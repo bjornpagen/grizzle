@@ -1,0 +1,2 @@
+bash: convert-check.sh: No such file or directory
+exit=127
