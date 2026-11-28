@@ -231,10 +231,19 @@ const reaches = (schema: HostSchema, to: string, from: string): boolean => {
 }
 
 /**
+ * Whether the rule judge holds a law at COMMIT, never a native object: a containment into a mutable relation, which a
+ * write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges), refused naming the
+ * containment with its witness unreported.
+ */
+const isJudged = (schema: HostSchema, law: HostLaw): boolean =>
+	law.kind === "contained" && relationOf(schema, law.target.relation).mutable
+
+/**
  * Whether a law is checked at the statement that breaks it: a key, a span key, a row check, and a containment whose
- * foreign key is immediate, one into an unselected target it references whole, every field of the target among the
- * fields it pairs, and on no cycle of containments, so no lawful ChangeSet replaces the referenced row in passing. A
- * coverage's PERIOD foreign key references its target's span as a period, never as a plain column, and is deferred.
+ * foreign key is immediate, one into a closed (`isJudged`), unselected target it references whole, every field of the
+ * target among the fields it pairs, and on no cycle of containments, so no lawful ChangeSet replaces the referenced row
+ * in passing. A coverage's PERIOD foreign key references its target's span as a period, never as a plain column, and is
+ * deferred.
  */
 export const isImmediate = (schema: HostSchema, law: HostLaw): boolean => {
 	switch (law.kind) {
@@ -246,6 +255,7 @@ export const isImmediate = (schema: HostSchema, law: HostLaw): boolean => {
 			return false
 		case "contained":
 			return (
+				!isJudged(schema, law) &&
 				law.target.selection.kind === "every" &&
 				Arr.every(relationOf(schema, law.target.relation).fields, (f) =>
 					law.target.fields.includes(f.name)
@@ -543,15 +553,19 @@ export const violatorsOf = (
 }
 
 /**
- * The violating facts `bad` of a deferred containment or coverage, by their source's primary key (Violation
- * `unmatched`); none of any other law.
+ * The violating facts `bad` of a deferred foreign key, a containment's or a coverage's, by their source's primary key
+ * (Violation `unmatched`), which its witness query names; none of any other law, a judged containment's among them.
  */
 const unmatchedOf = (
 	law: HostLaw,
 	bad: ReadonlyArray<HostFact>,
 	schema: HostSchema
 ): ReadonlyArray<Violator> => {
-	if ((law.kind !== "contained" && law.kind !== "covered") || isImmediate(schema, law)) {
+	if (
+		(law.kind !== "contained" && law.kind !== "covered") ||
+		isImmediate(schema, law) ||
+		isJudged(schema, law)
+	) {
 		return []
 	}
 	const source = law.source.relation

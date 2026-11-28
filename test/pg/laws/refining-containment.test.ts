@@ -6,10 +6,10 @@
  * (ir/desc.ts RetypeDesc). On PostgreSQL 19, over RefiningContainment (refining-containment.fixtures.ts): four types of
  * the base carrier int8, int8, natural, Low (a contract over int8 of the values at most 1, natural's sibling)
  * and Unit (a contract over natural of the values at most 1), each a target keyed by its unit g first and open in the
- * unit G, and for each ordered pair of two of them three containments of a field of the first into the second's: one
- * held by its foreign key, one whose source is selected by a literal, held by the judge whole, and one into the
- * second's values at every unit, a derived relation no unit holds, held by the judge's probes, both the gained side's
- * negated correlation and the lost side's positive read of the source at a lost row.
+ * unit G, and for each ordered pair of two of them three containments of a field of the first into the second's: a
+ * plain one, one whose source is selected by a literal, and one into the second's values at every unit, a derived
+ * relation no unit holds, each held by the judge's probes, its target open (laws/model/plan.ts targetChanges), both the
+ * gained side's negated correlation and the lost side's positive read of the source at a lost row.
  *
  * Each case writes up to four states, each at a unit of its own in a transaction of its own: each type's target values
  * from -1 to 2 that its type admits, some sources' rows, each a value its type admits and a kind, lawful ones mostly,
@@ -17,12 +17,12 @@
  * lacking the value its one row holds, or at a probe's reach across units, a value another unit holds and then loses.
  *
  * Oracle: specification, the laws' meaning turned into a checker over the database a state leaves
- * (refining-containment.fixtures.ts brokenIn): each pair held by its own discharge alone, and a state commits exactly
- * when no held row of a source, every row of a foreign key's and a probe's and a judged source's of kind 1, lacks its
- * value in its target, at its unit, or for a probe's at any unit, refused otherwise with 23503 under a containment it
- * breaks, through the installation's constraint map.
+ * (refining-containment.fixtures.ts brokenIn): each pair held by the judge's probes alone, and a state commits exactly
+ * when no held row of a source, every row of a plain one's and an every-unit one's and a selected source's of kind 1,
+ * lacks its value in its target, at its unit, or for an every-unit one's at any unit, refused otherwise with 23503 under
+ * a containment it breaks, through the installation's constraint map.
  *
- * Features: a committed state; a refusal at a foreign key, by the judge and by a probe; a refinement committed into its
+ * Features: a committed state; a refusal at a plain, a selected and an every-unit containment; a refinement committed into its
  * base, a base into its refinement and a contract into a sibling; a row its selection leaves out committed outside its
  * target; a probed value found at another unit; a target row dropped, and a lost one refused.
  */
@@ -50,9 +50,9 @@ export const containmentsAcrossRefiningTypesOfOneBaseCarrierAreInstalledAndCommi
 		needs: { fresh: Substrate.fresh(refiningTemplate) },
 		situations: [
 			"committed",
-			"refused at a foreign key",
-			"refused by the judge",
-			"refused by a probe",
+			"refused at a plain containment",
+			"refused at a selected containment",
+			"refused at a containment into every unit's values",
 			"a probed value found at another unit",
 			"a refinement committed into its base",
 			"a base committed into its refinement",
@@ -71,7 +71,7 @@ export const containmentsAcrossRefiningTypesOfOneBaseCarrierAreInstalledAndCommi
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "specification",
-			name: "the laws' meaning over the database a state leaves: each pair held by its own discharge alone, and a state commits exactly when no held source row lacks its value in its target, refused otherwise with 23503 under a containment it breaks"
+			name: "the laws' meaning over the database a state leaves: each pair held by the judge's probes alone, and a state commits exactly when no held source row lacks its value in its target, refused otherwise with 23503 under a containment it breaks"
 		},
 		kept: [],
 		kills: [

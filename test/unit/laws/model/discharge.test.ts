@@ -2,9 +2,11 @@
  * A scalar containment between ordinary relations is discharged one of two ways, chosen when the schema compiles
  * (laws/model/plan.ts ContainmentDischarge): natively, by its foreign key, the UNIQUE it references, the reverse index
  * over its source's columns and the law columns its selected sides lower to; or by the rule judge, whole or by its
- * probes, where it is unit-local, the admission a unit-local rule over a query passes (analysis/theory/unit.ts
- * wholeRule, physical/ddl/rules.ts addRules), installing nothing on either relation. The law is one law either way: its
- * identity, its evidence and its violation query are the theory's.
+ * probes, installing nothing on either relation. A containment into a target a write changes, a mutable relation, is
+ * the judge's by its probes wherever its sides lie (laws/model/plan.ts targetChanges), since its foreign key's RESTRICT
+ * check is PostgreSQL's planned RI query, which no advice reaches; any other is the judge's where it is unit-local, the
+ * admission a unit-local rule over a query passes (analysis/theory/unit.ts wholeRule, physical/ddl/rules.ts addRules).
+ * The law is one law either way: its identity, its evidence and its violation query are the theory's.
  *
  * The box, exhausted: H, keyed by g, and B and C, keyed by g first; D, keyed apart; E, keyed by the unit at its every field; F, with a field beyond a superkey of its key; G,
  * with a declared key (g, j) beside its primary key; containments from C's facts of kind 1 into B, from B's facts of
@@ -14,23 +16,24 @@
  * across units, or selected by a computed value; and with no relation mutable, or B, C, both or D, each inside its
  * unit, the group's holding H, B, C, E, F and G; H is immutable.
  *
- * - **discharge**: the specification, the decision table: every plain containment
- *   into a target a key holds native, at its declared key or a superkey, its foreign key stating it exactly with no
- *   law column, the plain one into E's every field immediate, the existence evidence a read inside a transaction relies
+ * - **discharge**: the specification, the decision table: every containment into a mutable target judged, its sides
+ *   selected by comparisons, across units too, the plain ones among them; every plain containment into an immutable
+ *   target a key holds native, at its declared key or a superkey, its foreign key stating it exactly with no law
+ *   column, the plain one into E's every field immediate, the existence evidence a read inside a transaction relies
  *   on; one with a side selected by a computed value native, its law column computing it where a query's site may
- *   refuse it; one joined across units native; the selected ones judged, over immutable relations or one unit's
- *   mutable ones alike; and the plain one into a target no key holds judged where it is unit-local, its relations
- *   immutable or all in one declared unit, the schema refused anywhere else, as one across units or selected by a
- *   computed value is. Each law is held exactly one way, and the laws that
- *   give containment evidence are those whose source selects by fixed fields alone (analysis/theory/theory.ts
- *   evidenceSides), whatever their discharge, a judged one's committed-snapshot, which the law model's existence
- *   evidence reads too where its sides select nothing.
+ *   refuse it; one joined across units into an immutable target native; the selected ones judged, over immutable
+ *   relations or one unit's mutable ones alike; and the plain one into a target no key holds judged where it is
+ *   unit-local, its relations immutable or all in one declared unit, or its target mutable, the schema refused anywhere
+ *   else, as one across units into an immutable target or selected by a computed value is. Each law is held exactly one
+ *   way, and the laws that give containment evidence are those whose source selects by fixed fields alone
+ *   (analysis/theory/theory.ts evidenceSides), whatever their discharge, a judged one's committed-snapshot, which the
+ *   law model's existence evidence reads too where its sides select nothing.
  * - **migration**: a migration that changes a containment's discharge checks its rows only where no previous
  *   installation held the law: the selected containment absent, native or judged before, and native or judged after,
- *   native where its two relations are mutable, each in a unit of its own, drafted from the previous version's
- *   snapshot. The law is checked over every row exactly when it is added judged,
- *   a new law the judge holds; a native one now judged is held already, its natives having held this very law on every
- *   write (deploy/diff/diff.ts heldBefore); and a native one PostgreSQL validates as it adds its foreign key.
+ *   native where its source is mutable in a unit its immutable target is no member of, drafted from the previous
+ *   version's snapshot. The law is checked over every row exactly when it is added judged, a new law the judge holds; a
+ *   native one now judged is held already, its natives having held this very law on every write (deploy/diff/diff.ts
+ *   heldBefore); and a native one PostgreSQL validates as it adds its foreign key.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -55,6 +58,7 @@ import {
 	evidenced,
 	expected,
 	lawOf,
+	intoMutable,
 	readsMutable,
 	type MigrationCase,
 	migrationCaseGen,
@@ -75,15 +79,19 @@ type Feature =
 	| "a judged plain containment into a target no key holds"
 	| "the existence evidence of a judged containment"
 	| "a judged plain containment into a target no key holds over a mutable relation"
+	| "a judged containment into a mutable target"
+	| "a judged plain containment into a mutable target"
+	| "a judged containment across units into a mutable target"
+	| "a judged containment into a target no key holds across units, its target mutable"
 	| "a refusal across units"
 	| "a refusal of a computed selection"
 
 /**
- * A containment is discharged by the rule judge where it is unit-local, selected by comparisons, and selected or into a
- * target no key holds, natively otherwise, and refused into a target no key holds where it is not judged, its evidence
- * the theory's either way.
+ * A containment is discharged by the rule judge into a mutable target, and where it is unit-local, selected by
+ * comparisons, and selected or into a target no key holds, natively otherwise, and refused into a target no key holds
+ * where it is not judged, its evidence the theory's either way.
  */
-export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKeyHoldsNativeOtherwiseItsEvidenceTheSame =
+export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelectedOrIntoATargetNoKeyHoldsNativeOtherwiseItsEvidenceTheSame =
 	property.exhaust(finite(caseGen), {
 		needs: {},
 		situations: [
@@ -98,6 +106,10 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 			"a judged plain containment into a target no key holds",
 			"the existence evidence of a judged containment",
 			"a judged plain containment into a target no key holds over a mutable relation",
+			"a judged containment into a mutable target",
+			"a judged plain containment into a mutable target",
+			"a judged containment across units into a mutable target",
+			"a judged containment into a target no key holds across units, its target mutable",
 			"a refusal across units",
 			"a refusal of a computed selection"
 		] satisfies ReadonlyArray<Reached<Feature>>,
@@ -122,7 +134,7 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 				const theory = installation.laws.theory
 				for (const of of containments) {
 					const law = lawOf(theory.laws, of)
-					const want = expected(of)
+					const want = expected(c, of)
 					assert.equal(
 						dischargedIn(installation, law.id),
 						want,
@@ -132,6 +144,15 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 						k.note("a judged containment")
 						if (readsMutable(c, of)) {
 							k.note("a judged containment over a mutable relation")
+						}
+						if (intoMutable(c, of)) {
+							k.note("a judged containment into a mutable target")
+							if (of === "plain" || of === "into declared key") {
+								k.note("a judged plain containment into a mutable target")
+							}
+							if (of === "across") {
+								k.note("a judged containment across units into a mutable target")
+							}
 						}
 						for (const e of Arr.filter(theory.evidence.containments, (e) => e.law === law.id)) {
 							assert.equal(e.context, "committedSnapshot", `the ${of} containment holds at COMMIT`)
@@ -178,8 +199,12 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 						"judged",
 						`the ${c.unkeyed} containment, ${c.mutable} mutable`
 					)
-					k.note("a judged plain containment into a target no key holds")
-					if (c.mutable !== "none" && c.mutable !== "D") {
+					k.note(
+						c.unkeyed === "unkeyed across"
+							? "a judged containment into a target no key holds across units, its target mutable"
+							: "a judged plain containment into a target no key holds"
+					)
+					if (c.unkeyed === "unkeyed" && c.mutable !== "none" && c.mutable !== "D") {
 						k.note("a judged plain containment into a target no key holds over a mutable relation")
 					}
 					const existence = Arr.filter(installation.laws.existence, (e) => e.laws.includes(law.id))
@@ -207,7 +232,7 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the decision table: a plain containment into a target a key holds, a computed selection or a join across units native, every other judged where it is unit-local over immutable relations or one declared unit's, a containment into a target no key holds refused where it is not; the evidence the same either way"
+			name: "the decision table: a containment into a mutable target judged; a plain containment into an immutable target a key holds, a computed selection or a join across units into an immutable target native; every other judged where it is unit-local over immutable relations or one declared unit's, a containment into a target no key holds refused where it is not judged; the evidence the same either way"
 		},
 		box: "H and B and C keyed by its unit first, D keyed apart, E keyed by the unit at its every field, F with a field beyond a superkey, G with a declared key beside its primary key, nine containments into a key of each, one into a target no key holds or none, and no relation mutable, or B, C, both or D",
 		kept: [],
@@ -220,9 +245,21 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\t(isPlain(d) && keyHolds(projected, d.to)) ||",
+				original: "\tif (alike && targetChanges(d.to)) {",
+				replacement: "\tif (false) {",
+				why: "A containment into a mutable target is discharged as one into an immutable target is: the plain ones into a mutable B are their foreign keys, whose RESTRICT check is PostgreSQL's planned RI query, and the one across units into a mutable D is native; the plain containment's discharge fails where B is mutable."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\t\trel.mutable ||\n",
+				replacement: "\t\tfalse ||\n",
+				why: "A mutable target counts as one no write changes, where its rows are deleted and changed in place: the plain containment into a mutable B is its foreign key; its discharge fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\tif ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {",
 				replacement:
-					"\t\t(isPlain(d) && d.to.rel.fields.every((f) => d.to.terms.some((t) => t.column === f))) ||",
+					"\tif ((isPlain(d) && d.to.rel.fields.every((f) => d.to.terms.some((t) => t.column === f))) || !alike) {",
 				why: "A plain containment into a declared key of a target holding a field it does not reference is judged where it is unit-local, as 59de77629 judged it though its foreign key states it exactly, its key gone and its writers serializable; the plain containment's discharge fails."
 			},
 			{
@@ -235,8 +272,8 @@ export const aContainmentIsJudgedWhereItIsUnitLocalAndSelectedOrIntoATargetNoKey
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\t(isPlain(d) && keyHolds(projected, d.to)) ||",
-				replacement: "\t\tisPlain(d) ||",
+				original: "\tif ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {",
+				replacement: "\tif (isPlain(d) || !alike) {",
 				why: "Every plain containment is native, into a target no key holds too, which no UNIQUE the law model may add states, so the unit-local one the judge holds is refused; the unkeyed containment's compile fails."
 			},
 			{

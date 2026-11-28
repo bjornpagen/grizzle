@@ -21,6 +21,7 @@ import { keyOf, type WFacts } from "#test/support/oracle/write/facts.ts"
 import {
 	columnOf,
 	isImmediate,
+	judgedContainment,
 	oracleSchemaOf,
 	relationIn,
 	type WContainment,
@@ -592,8 +593,19 @@ const expectUnder = (ctx: ExpectContext, facts: WFacts, c: WChangeSet): Expected
 	const applied = walked.outcome
 	const deferred = brokenContainments(ctx, ctx.group.containments, applied.state)
 	if (deferred.length > 0) {
+		const judged = new Set(
+			Arr.flatMap(ctx.group.containments, (x) =>
+				judgedContainment(ctx.group, x)
+					? [ctx.laws.containment(x.from.relation, x.from.fields)]
+					: []
+			)
+		)
 		return rejected(
-			Arr.map(deferred, ([law, violations]) => [law, { kind: "key", violations }] as const)
+			Arr.map(
+				deferred,
+				([law, violations]) =>
+					[law, judged.has(law) ? { kind: "unreported" } : { kind: "key", violations }] as const
+			)
 		)
 	}
 	return { kind: "applied", outcome: applied, initial }

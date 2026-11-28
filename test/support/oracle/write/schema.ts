@@ -17,14 +17,17 @@ import {
 	on,
 	type Relation,
 	role,
+	type RowScalars,
 	type Statement,
 	schema,
 	select,
 	wholeEntriesOf,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
+import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
+import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { foreignKeyColumns, installationNamesOf } from "#test/support/kernel/naming.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
@@ -65,6 +68,14 @@ export interface WRelation {
 export interface WContainment {
 	readonly from: { readonly relation: string; readonly fields: ReadonlyArray<string> }
 	readonly to: { readonly relation: string; readonly fields: ReadonlyArray<string> }
+	/**
+	 * Whether its source is selected by a computed condition every row meets (`computedOf`), `a <= a + 0` over its key
+	 * field: the same law as the plain containment, which grizzle holds by its foreign key over the selection's guarded
+	 * column even into a mutable target (laws/model/plan.ts containmentDischarge: a selection that computes is native),
+	 * so a stratum's writes still order by it; a plain containment into a mutable target is the rule judge's
+	 * (`judgedContainment`).
+	 */
+	readonly computed: boolean
 }
 
 /**
@@ -140,11 +151,19 @@ export const relationIn = (group: WGroup, name: string): WRelation => {
 	return r.value
 }
 
+/** Whether the rule judge holds a containment at COMMIT, never a foreign key: its target is mutable, which a write
+ * deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges), and its source unselected;
+ * a computed selection keeps its foreign key (`WContainment` `computed`). */
+export const judgedContainment = (group: WGroup, c: WContainment): boolean =>
+	relationIn(group, c.to.relation).mutable && !c.computed
+
 /**
- * Whether a containment is checked at every statement: its target has no field outside the referenced key, a pure set
- * referenced by its primary key, so the deferral rule keeps the foreign key immediate.
+ * Whether a containment is checked at every statement: its foreign key's, its target closed (`judgedContainment`) and with no
+ * field outside the referenced key, a pure set referenced by its primary key, so the deferral rule keeps the foreign
+ * key immediate.
  */
 export const isImmediate = (group: WGroup, c: WContainment): boolean =>
+	!judgedContainment(group, c) &&
 	Arr.every(relationIn(group, c.to.relation).columns, (col) => c.to.fields.includes(col.name))
 
 /** Two column lists name one key when they hold the same columns, in any order. */
@@ -370,7 +389,8 @@ const resolveGroup =
 				if (fields !== undefined) {
 					containments.push({
 						from: { relation: r.name, fields },
-						to: { relation: target.name, fields: [...referenced] }
+						to: { relation: target.name, fields: [...referenced] },
+						computed: false
 					})
 				}
 			}
@@ -459,9 +479,15 @@ type PlantedName = (typeof plantedNames)[number]
 
 const b = (kind: TypeKind): WColumn => ({ name: "b", kind })
 
-const contained = (from: WRelation, to: WRelation, field: string): WContainment => ({
+const contained = (
+	from: WRelation,
+	to: WRelation,
+	field: string,
+	computed: boolean
+): WContainment => ({
 	from: { relation: from.name, fields: ["b"] },
-	to: { relation: to.name, fields: [field] }
+	to: { relation: to.name, fields: [field] },
+	computed
 })
 
 /** The planted group of index `index` (see Planted), its relations named as a drawn group's are. */
@@ -520,12 +546,13 @@ const plantedGroup = (index: number): WGroup => {
 			marker
 		],
 		containments: [
-			contained(child, parent, "a"),
-			contained(referrer, keyed, "b"),
-			contained(member, pure, "a"),
+			contained(child, parent, "a", false),
+			contained(referrer, keyed, "b", false),
+			contained(member, pure, "a", true),
 			{
 				from: { relation: marker.name, fields: ["b", "c"] },
-				to: { relation: marked.name, fields: ["a", "c"] }
+				to: { relation: marked.name, fields: ["a", "c"] },
+				computed: true
 			}
 		],
 		projectedKeys: [
@@ -583,6 +610,18 @@ export type WRelationValue = Relation<
 	Record<string, FieldBase>,
 	readonly [string, ...Array<string>]
 >
+
+/**
+ * A condition every row of a relation meets over its integer key field `field`, `field <= field + 0`, which computes
+ * (laws/model/plan.ts readsAlike): a computed containment's selection (WContainment `computed`).
+ */
+const computedOf = (row: RowScalars<WRelationValue>, field: string): Predicate => {
+	const term = row[field]
+	if (term === undefined) {
+		throw new Error(`a computed selection reads ${field}, which its relation does not hold`)
+	}
+	return row.le(term, computeCore.add(term, 0))
+}
 
 const rosterOf = () => closed.ordered(rosterName, [...rosterHandles])
 type WRoster = ReturnType<typeof rosterOf>
@@ -655,10 +694,12 @@ export const buildWSchema = (w: WSchema, name: string): WBuiltSchema => {
 	appendAll(statements, opened(Arr.flatMap(all, (r) => (r.mutable ? [relationValue(r.name)] : []))))
 	for (const g of w.groups) {
 		for (const c of g.containments) {
+			const source = relationValue(c.from.relation)
+			const key = nonEmpty(relationIn(g, c.from.relation).primaryKey, `${c.from.relation}'s key`)[0]
 			statements.push(
 				containment(
 					on(
-						relationValue(c.from.relation),
+						c.computed ? select(source, (row) => computedOf(row, key)) : source,
 						...nonEmptyArgumentsOf(nonEmpty(c.from.fields, `a containment from ${c.from.relation}`))
 					),
 					on(
@@ -778,14 +819,14 @@ export const lawNames = (plan: RealInstallPlan): WriteLawNames => {
 		}
 		return k.constraint
 	}
-	/** The theory's law of the relation's containment from `fields` (as a set), of every fact of either side. */
+	/** The theory's law of the relation's containment from `fields` (as a set), the one a group draws from them: of every
+	 * fact of its source, or of those its computed condition selects, which every fact meets (WContainment `computed`). */
 	const containment = (relation: string, fields: ReadonlyArray<string>): LawId => {
 		for (const law of laws.theory.laws) {
 			const d = law.detail
 			if (
 				d.kind === "containment" &&
 				d.from.relation === relation &&
-				d.from.selection.conjuncts.length === 0 &&
 				sameColumns(
 					Arr.flatMap(d.from.terms, (t) => (t.kind === "field" ? [t.column.name] : [])),
 					fields
@@ -913,7 +954,7 @@ export const printGroup = (group: WGroup): string =>
 			...Arr.map(
 				group.containments,
 				(c) =>
-					`  contained(${c.from.relation}(${Arr.join(c.from.fields, ", ")}), ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${isImmediate(group, c) ? " immediate" : ""}`
+					`  contained(${c.from.relation}(${Arr.join(c.from.fields, ", ")})${c.computed ? " computed" : ""}, ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${isImmediate(group, c) ? " immediate" : ""}`
 			),
 			...Arr.map(
 				group.projectedKeys,

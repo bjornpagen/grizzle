@@ -196,14 +196,28 @@ export const standingGrants = (install: InstallSpec, role: string): ReadonlyArra
  * The indexes an installation creates of its own (physical/indexes/engine.ts PlannedIndex, `created`), each by its
  * relation and its name: an access index a role's read or a world object asks for, beside the key and enforcement
  * indexes its laws install, whose name its definition hashes, so the indexes a migration builds and drops are those one
- * installation's set holds and the other's lacks (deploy/diff/diff.ts index, buildConcurrently, removed).
+ * installation's set holds and the other's lacks (deploy/diff/diff.ts index, buildConcurrently, removed); and the field
+ * its first key reads, where it reads one.
  */
 export const createdIndexes = (
 	install: InstallSpec
-): ReadonlyArray<{ readonly relation: string; readonly name: string }> =>
-	Arr.flatMap(compiledOf(install).installation.indexes, (i) =>
-		i.index.kind === "created" ? [{ relation: i.relation, name: i.index.name }] : []
-	)
+): ReadonlyArray<{
+	readonly relation: string
+	readonly name: string
+	readonly leads: string | undefined
+}> =>
+	Arr.flatMap(compiledOf(install).installation.indexes, (i) => {
+		const first = i.keys[0]?.column
+		return i.index.kind === "created"
+			? [
+					{
+						relation: i.relation,
+						name: i.index.name,
+						leads: first?.kind === "field" ? first.field : undefined
+					}
+				]
+			: []
+	})
 
 /** The kinds of a role's world objects: what holds no data and is created again whenever it changes. */
 const worldKinds: ReadonlySet<string> = new Set(["view", "worldFunction", "policy"])

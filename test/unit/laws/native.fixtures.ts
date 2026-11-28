@@ -214,11 +214,20 @@ type Verdict =
 	| "a put"
 	| "a removal"
 
-/** The laws a state breaks, by the host law model. */
-export const brokenIn = (installed: Installed, state: State): ReadonlySet<LawId> =>
-	new Set(
-		Arr.map(violations(installed.schema.host, installed.schema.hostStateOf(state)), (v) => v.law)
+/**
+ * The laws a state breaks, by the host law model, that the installation's natives hold: a law the rule judge holds at
+ * COMMIT (laws/model/model.ts LawModel `rules`), a containment with a selected side that joins within one unit, is no
+ * native model's.
+ */
+export const brokenIn = (installed: Installed, state: State): ReadonlySet<LawId> => {
+	const judged = new Set(Arr.map(installed.schema.model.rules, (r) => String(r.law.id)))
+	return new Set(
+		Arr.filter(
+			Arr.map(violations(installed.schema.host, installed.schema.hostStateOf(state)), (v) => v.law),
+			(law) => !judged.has(String(law))
+		)
 	)
+}
 
 const lawsText = (laws: Iterable<LawId>): string => Arr.join([...laws], ", ") || "none"
 
@@ -1155,8 +1164,9 @@ export const PAIR_ORACLE: Oracle = {
  * A pair of rules of one kind over selections of one relation, judged on their schema. Two statements are one law
  * exactly when they are one in canonical form; each two distinct laws the pair's positions pair are each discharged by
  * a constraint of its own, which a state breaking it alone is refused by, but a law no state breaks alone (breaksWith),
- * which a constraint discharges; a rule restated installs the constraints of the rule alone; and the schema accepts a
- * state, and each order of its writes, exactly when its laws hold.
+ * which a constraint discharges, or by a rule of its own, a selected containment within one unit the rule judge holds
+ * whole (brokenIn); a rule restated installs the constraints of the rule alone; and the schema accepts a state, and
+ * each order of its writes, exactly when its laws hold.
  */
 export const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 	const { on, first, second } = pairLaws(p)
@@ -1180,18 +1190,23 @@ export const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 		[a.law, b.law] as const,
 		[b.law, a.law] as const
 	])
+	/** Whether the rule judge holds `law` (brokenIn), as a rule of its own, under its own name. */
+	const judged = (law: LawId): boolean =>
+		Arr.some(installed.schema.model.rules, (r) => r.law.id === law)
 	for (const [a, b] of Arr.flatMap(apart, ([a, b]) => [[a, b] as const, [b, a] as const])) {
 		if (breaksWith(a.stated, b.stated)) {
 			assert.ok(
-				Arr.some(installed.installation.constraints, (k) => k.laws.includes(a.law)),
+				judged(a.law) ||
+					Arr.some(installed.installation.constraints, (k) => k.laws.includes(a.law)),
 				`the law ${a.law}, which no state breaks without ${b.law}, has no constraint: ${Arr.join(constraintNames(installed), ", ")}`
 			)
 		} else {
 			assert.ok(
-				Arr.some(
-					installed.installation.constraints,
-					(k) => k.laws.includes(a.law) && !k.laws.includes(b.law)
-				),
+				judged(a.law) ||
+					Arr.some(
+						installed.installation.constraints,
+						(k) => k.laws.includes(a.law) && !k.laws.includes(b.law)
+					),
 				`the law ${a.law} has no constraint of its own beside ${b.law}'s: ${Arr.join(constraintNames(installed), ", ")}`
 			)
 		}

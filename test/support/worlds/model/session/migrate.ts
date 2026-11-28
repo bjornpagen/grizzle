@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { violations } from "#test/support/laws/model.ts"
 import { hostSchemaOf, judgedSchemaOf } from "#test/support/worlds/model/host.ts"
@@ -218,9 +218,60 @@ const asLeft = <S extends Unnamed>(state: S): S => state
 export type FolderFile = "setup" | "structure" | "indexes" | "concurrent" | "validate" | "publish"
 
 /**
+ * Whether the rule judge holds a law, never a native object: a containment into a mutable relation, which a write
+ * deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges). Every other law is native.
+ */
+const judged = (base: BaseSpec, law: LawSpec): boolean =>
+	law.kind === "contained" &&
+	Arr.some(base.relations, (r) => r.name === law.target.relation && r.mutability === "mutable")
+
+/**
+ * The digest of what a judged law reads of its relations, as its check's identity reads them
+ * (packages/engine/src/deploy/snapshot/violation.ts MigrationCheck): the law, and of its source and its target the keys
+ * within the columns it reads there, its side's fields, its selection's and its relation's primary key, which the
+ * violation's read of the relation states of the rows it reads.
+ */
+const judgedIdentity = (
+	base: BaseSpec,
+	law: Extract<LawSpec, { readonly kind: "contained" }>
+): string => {
+	const keysOf = (
+		side: Extract<LawSpec, { readonly kind: "contained" }>["source"]
+	): ReadonlyArray<string> => {
+		const primary = Arr.flatMap(base.relations, (r) => (r.name === side.relation ? r.key : []))
+		const read = new Set([...side.fields, ...Rec.keys(side.where), ...primary])
+		return Arr.sort(
+			[
+				Arr.join(primary, ","),
+				...Arr.flatMap(base.laws, (k) =>
+					k.kind === "key" &&
+					k.relation === side.relation &&
+					Arr.every(k.fields, (f) => read.has(f))
+						? [Arr.join(k.fields, ",")]
+						: []
+				)
+			],
+			Order.String
+		)
+	}
+	const sideText = (side: Extract<LawSpec, { readonly kind: "contained" }>["source"]): string =>
+		`${side.relation}(${Arr.join(side.fields, ",")})[${Arr.join(
+			Arr.sort(
+				Arr.map(
+					Rec.toEntries(side.where),
+					([field, value]) => `${field}=${Formatter.format(value)}`
+				),
+				Order.String
+			),
+			","
+		)}] keys ${Arr.join(keysOf(side), ";")}`
+	return `${sideText(law.source)} in ${sideText(law.target)}`
+}
+
+/**
  * The relations the native objects of a law are built on, each by a statement of its own that fails over data breaking
  * it: a key's or a span key's, a check's, a containment's or a coverage's source; none for a containment into a closed
- * roster, which its field's type enforces. Every law is native.
+ * roster, which its field's type enforces.
  */
 const builtOn = (base: BaseSpec, law: LawSpec): ReadonlyArray<string> => {
 	switch (law.kind) {
@@ -247,7 +298,25 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 	const held = (relation: string): boolean => Arr.some(was.relations, (r) => r.name === relation)
 	const fromDomains = new Set(Arr.map(lawDomainsOf(was), domainLawKey))
 	const added = Arr.filter(now.laws, (law) => !Arr.some(was.laws, (old) => samePlain(old, law)))
-	const native = added
+	const native = Arr.filter(added, (law) => !judged(now, law))
+	/**
+	 * The judged laws this folder checks over every row in Validate (packages/engine/src/deploy/diff/diff.ts
+	 * ruleChecks): each the previous installation did not hold, new, or judged there under another identity, its source's
+	 * or target's keys changed; never one the previous installation held natively, whose foreign key held this very law.
+	 */
+	const checked = Arr.filter(now.laws, (law) => {
+		if (law.kind !== "contained" || !judged(now, law)) {
+			return false
+		}
+		const before = Arr.findFirst(was.laws, (old) => samePlain(old, law))
+		return Option.match(before, {
+			onNone: () => true,
+			onSome: (old) =>
+				old.kind === "contained" &&
+				judged(was, old) &&
+				judgedIdentity(was, old) !== judgedIdentity(now, law)
+		})
+	})
 	const onHeld = (law: LawSpec): boolean => Arr.some(builtOn(now, law), held)
 	const notValid = Arr.filter(native, (law) => !uniqueIndexed(law) && onHeld(law))
 	/** The keys built concurrently on relations that may hold rows, each attached to its index in Publish. */
@@ -265,7 +334,7 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 				k.relation === law.target.relation &&
 				samePlain(Arr.sort(k.fields, Order.String), Arr.sort(law.target.fields, Order.String))
 		)
-	const revalidate = Arr.some(added, intoAttached)
+	const revalidate = Arr.some(native, intoAttached)
 	/** A roster both bases hold whose handles differ: a new names constant in Setup, its domain's CHECK re-pointed in
 	 * Structure, and in Publish the old constant dropped, the CHECK VALIDATEd once every dropped column is gone and the
 	 * new constant's COMMENT. */
@@ -273,7 +342,20 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 		const before = Option.getOrUndefined(Arr.findFirst(was.closed, (x) => x.name === c.name))
 		return before !== undefined && !samePlain(before.members, c.members)
 	})
+	/** The delta of each side of a table the judge captures, which Setup creates the row type of where the previous
+	 * installation captured no such side (physical/ddl/deltas.ts deltaOf): a judged containment's source gains, its news,
+	 * and its target losses, its olds. */
+	const capturedSides = (base: BaseSpec): ReadonlySet<string> =>
+		new Set(
+			Arr.flatMap(base.laws, (law) =>
+				law.kind === "contained" && judged(base, law)
+					? [`${law.source.relation}:news`, `${law.target.relation}:olds`]
+					: []
+			)
+		)
+	const capturedBefore = capturedSides(was)
 	const setup =
+		Arr.some([...capturedSides(now)], (side) => !capturedBefore.has(side)) ||
 		rosterChanged ||
 		Arr.some(now.closed, (c) => !Arr.some(was.closed, (x) => x.name === c.name)) ||
 		Arr.some(lawDomainsOf(now), (d) => !fromDomains.has(domainLawKey(d)))
@@ -315,6 +397,35 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 					old.source.relation === law.relation &&
 					samePlain(law.fields.slice(0, old.source.fields.length), old.source.fields)
 			)
+	)
+	/**
+	 * The judged containments whose judge Validate creates again over a held source: the judge's probe of the source at a
+	 * lost target row reads an index the source's created indexes lead with its first referencing field by, named in the
+	 * judge's advice, so a folder that swaps those indexes, a reverse index replaced by an access index leading with the
+	 * same field among them, creates the judge again once Indexes has built its new one.
+	 */
+	const leadingIndexes = (
+		indexes: ReadonlyArray<{
+			readonly relation: string
+			readonly name: string
+			readonly leads: string | undefined
+		}>,
+		law: Extract<LawSpec, { readonly kind: "contained" }>
+	): ReadonlyArray<string> =>
+		Arr.sort(
+			Arr.flatMap(indexes, (i) =>
+				i.relation === law.source.relation && i.leads === law.source.fields[0] ? [i.name] : []
+			),
+			Order.String
+		)
+	const rejudged = Arr.some(
+		now.laws,
+		(law) =>
+			law.kind === "contained" &&
+			judged(now, law) &&
+			held(law.source.relation) &&
+			!Arr.some(checked, (c) => samePlain(c, law)) &&
+			!samePlain(leadingIndexes(createdBefore, law), leadingIndexes(createdAfter, law))
 	)
 	const concurrent = attachesKeys || builtConcurrently
 	const removes =
@@ -368,7 +479,7 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 		...(structure ? ["structure" as const] : []),
 		...(indexes ? ["indexes" as const] : []),
 		...(concurrent ? ["concurrent" as const] : []),
-		...(addedNotValid.length > 0 ? ["validate" as const] : []),
+		...(addedNotValid.length > 0 || checked.length > 0 || rejudged ? ["validate" as const] : []),
 		...(publish || concurrent ? ["publish" as const] : []),
 		...(revalidate ? ["validate" as const] : [])
 	]

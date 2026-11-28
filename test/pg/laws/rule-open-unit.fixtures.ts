@@ -50,9 +50,11 @@ const learner = unit("Learner", { child: int4 })
 
 /**
  * The laws of each shape, over Presence and its seat, the seat a Seat of the presence's child or a Bench of the pupil
- * its child is: Seated, every presence at a seat, its foreign key; Present, a presence that scored stands at an open
+ * its child is: Seated, every presence at a seat, a plain containment; Present, a presence that scored stands at an open
  * seat, a containment between two selected sides; Capped, a presence scores at most its seat's cap, a check over their
- * join. Seated holds every Presence in its seat at the seat's key, so where the seat is immutable the check's region
+ * join. In one unit, Present is Covered, no presence of Exposed, the scored presences at no open seat: the same law
+ * stated as a rule over a query, its negation of Seat judged whole there. Seat and Bench are mutable, so each
+ * containment is the rule judge's probes (laws/model/plan.ts targetChanges), in one unit as across two. Seated holds every Presence in its seat at the seat's key, so where the seat is immutable the check's region
  * reads a seat written only where it replaces one removed (analysis/theory/unit.ts witnessesOf); Seat and Bench are
  * mutable, their caps updated in place, so it reads every seat written.
  */
@@ -66,19 +68,7 @@ const schemaOf = (shape: Shape) => {
 					learner,
 					mutable(Presence),
 					mutable(Seat),
-					contained(on(Presence, "child", "slot"), on(Seat, "child", "slot")),
-					contained(
-						on(
-							select(Presence, (p) => p.gt(p.score, 0)),
-							"child",
-							"slot"
-						),
-						on(
-							select(Seat, (s) => s.eq(s.open, 1)),
-							"child",
-							"slot"
-						)
-					)
+					contained(on(Presence, "child", "slot"), on(Seat, "child", "slot"))
 				]
 			)
 			/** Each presence's score beside its seat's cap, by its child alone: a unit no wider than the learner's, so its
@@ -96,11 +86,28 @@ const schemaOf = (shape: Shape) => {
 						.find({ child, score, cap })
 				})
 			)
+			/** The scored presences at no open seat, which Present forbids across two units, as a rule over a query states
+			 * it: a negation of Seat at its openness, under the presence's score, the one law of the shape that reads a seat
+			 * closed in place. By its child alone, as Over is, so it is live, and Covered is judged whole over its
+			 * definition in the learner's unit, never a CHECK of a table its upkeep keeps. */
+			const Exposed = derived(
+				"Exposed",
+				query(Base).rule((r) => {
+					const { child, slot, score } = v(Presence, "p")
+					return r
+						.match(Presence, { child, slot, score })
+						.where(r.gt(score, 0), r.not(Seat, { child, slot, open: 1 }))
+						.find({ child, score })
+				})
+			)
 			return schema.extend(
 				[Base],
 				"OpenUnitOne_1",
-				[Over],
-				[check("Capped", Over, (o) => o.le(o.score, o.cap))]
+				[Over, Exposed],
+				[
+					check("Capped", Over, (o) => o.le(o.score, o.cap)),
+					check("Covered", Exposed, (e) => e.le(e.score, 0))
+				]
 			)
 		}
 		case "two units": {
@@ -267,8 +274,8 @@ export const openCaseGen: Gen<OpenCase> = (s) => {
  * The kept cases, replayed by value (gen.ts recorded): a seat of cap 2 under a presence of score 2, its cap then lowered
  * to 1 in place, open as before, which breaks Capped through an update no side of olds captures, the side reading only
  * the key and openness the update leaves as they were; and an open seat of cap 2 under a presence of score 1, closed in
- * place, which breaks Present, the containment judged whole in one unit, through the seat's old row alone, the one its
- * target reads at a negative occurrence, on the side of what a write removes (analysis/theory/unit.ts sidesAt).
+ * place, which breaks Covered through the seat's old row alone, the side of what a write removes at its negative
+ * occurrence (analysis/theory/unit.ts sidesAt).
  */
 export const keptOpen: Arr.NonEmptyReadonlyArray<OpenCase> = [
 	{
@@ -343,17 +350,13 @@ const applied = (state: State, op: Op): State => {
 	}
 }
 
-/** Whether `state` breaks a law: a presence at no seat (Seated), a scored one at a closed seat (Present), or one that
- * scores past its seat's cap (Capped). */
+/** Whether `state` breaks a law: a presence at no seat (Seated), a scored one at a closed seat (Present, or Covered in
+ * one unit), or one that scores past its seat's cap (Capped). */
 const broken = (state: State): boolean =>
 	Arr.some([...state.presences.values()], (p) => {
 		const seat = state.seats.get(keyOf(p.child, p.slot))
 		return seat === undefined || (p.score > 0 && seat.open !== 1) || p.score > seat.cap
 	})
-
-/** Whether `state` breaks Seated, the foreign key, which no rule judges, so its refusal may name no rule. */
-const unseated = (state: State): boolean =>
-	Arr.some([...state.presences.values()], (p) => !state.seats.has(keyOf(p.child, p.slot)))
 
 /** The names a shape's writes spell: its seat's table and columns, its presence's. */
 const spelling = (installed: Installed, shape: Shape) => {
@@ -505,9 +508,12 @@ export const runOpen = (
 		const whole = drawn.shape === "one unit"
 		assert.ok(
 			Arr.isReadonlyArrayNonEmpty(rules) &&
-				Arr.every(rules, (r) => (r.rule.kind === "whole") === whole),
+				Arr.every(
+					rules,
+					(r) => (r.rule.kind === "whole") === (whole && r.law.detail.kind !== "containment")
+				),
 			whole
-				? "every rule over Presence and Seat, one unit's mutable relations, is judged whole"
+				? "Capped, over Presence and Seat, one unit's mutable relations, is judged whole, and each containment into the mutable Seat is probed"
 				: "every rule over Presence and Bench, two units' mutable relations, is probed"
 		)
 		c.note(whole ? "judged whole in one unit" : "probed across two units")
@@ -536,13 +542,11 @@ export const runOpen = (
 				`the transaction ${Option.isSome(verdict.refusal) ? "refused" : "accepted"} a state that breaks ${lawless ? "a law" : "none"}, ${where}`
 			)
 			if (Option.isSome(verdict.refusal)) {
-				if (whole && !unseated(state)) {
-					assert.ok(
-						verdict.refusal.value.constraint !== undefined &&
-							Arr.contains(verdict.raised, verdict.refusal.value.constraint),
-						`refused under ${verdict.refusal.value.constraint ?? "no constraint"}, a rule's, ${where}`
-					)
-				}
+				assert.ok(
+					verdict.refusal.value.constraint !== undefined &&
+						Arr.contains(verdict.raised, verdict.refusal.value.constraint),
+					`refused under ${verdict.refusal.value.constraint ?? "no constraint"}, a rule's, ${where}`
+				)
 				if (op.kind !== "delete presence") {
 					c.note(`${op.kind} refused`)
 				}

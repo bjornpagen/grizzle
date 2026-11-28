@@ -32,7 +32,6 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { openedDescs } from "#test/support/open.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { generatedOn, lawColumnsOf } from "#test/support/unit/laws/model/natives.ts"
@@ -307,9 +306,10 @@ const PROBED_FIELDS = ["y0", "y1", "y2"] as const
 
 /**
  * The schema of a case: T, K, each target's containment from U<i>, each probe's into V<j>, and the keys `restating`,
- * every relation open: a containment between immutable relations that joins within one unit, a probe out of T at its
- * id among them, is judged whole and installs no reverse probe (laws/model/plan.ts containmentDischarge), and this box
- * reads the native placement of the probes.
+ * every relation closed: a containment into a relation a write changes is the rule judge's (laws/model/plan.ts
+ * targetChanges), so T, every target's relation, and each V<j> stay closed, and this box reads the native placement of
+ * the targets and the probes; a selected probe out of T at its id joins T and V<j> within one unit and is judged whole
+ * (containmentDischarge), with no reverse probe of its own.
  */
 export const schemaOf = (s: Sketch, restating: ReadonlyArray<SideDesc>): SchemaDesc => {
 	const relations = [
@@ -342,8 +342,7 @@ export const schemaOf = (s: Sketch, restating: ReadonlyArray<SideDesc>): SchemaD
 					sideOfT(selectionAt(s, p.at), p.terms),
 					on(`V${j}`, Arr.take(PROBED_FIELDS, p.terms.length))
 				)
-			),
-			...openedDescs(relations)
+			)
 		],
 		bases: []
 	}

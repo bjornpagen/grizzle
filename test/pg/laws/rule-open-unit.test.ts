@@ -5,8 +5,11 @@
  * is captured as any write of its side is. Over the rows of two units, two borrows, the rule is probed. On PostgreSQL
  * 19, Presence(child, slot, score) and its seat, both mutable: Seat in the learner's unit, keyed by its child first, or
  * its twin Bench, keyed by its pupil in a unit of its own (rule-open-unit.fixtures.ts); under Seated, every presence at
- * a seat, a foreign key; Present, a scored presence at an open seat, a containment between selected sides; and Capped,
- * a check over their join that a presence scores at most its seat's cap.
+ * a seat, a plain containment; Present, a scored presence at an open seat, a containment between selected sides; and
+ * Capped, a check over their join that a presence scores at most its seat's cap; in one unit Present is Covered, the
+ * same law as a rule over a query, no scored presence at no open seat. Seated and Present are containments into a
+ * mutable seat, which the rule judge probes in either shape (laws/model/plan.ts targetChanges); Capped and Covered are
+ * judged whole in one unit, Capped probed across two.
  *
  * Each case writes a lawful state of two children, then one to four writes by direct SQL, each a put (INSERT ... ON
  * CONFLICT DO UPDATE), an UPDATE or a DELETE of one row, in one transaction rolled back after, the judge run (SET
@@ -14,7 +17,7 @@
  *
  * Oracle: the laws restated over the state the writes leave, kept apart from PostgreSQL: the transaction refuses
  * exactly when a presence stands at no seat, at a closed seat with a score, or past its seat's cap, under an integrity
- * SQLSTATE, and under a rule's name where one judged whole refuses; each rule's check over every row, the one a
+ * SQLSTATE, under a rule's name; each rule's check over every row, the one a
  * migration runs, finds a row exactly where its violation query lowered by the oracle baseline does.
  *
  * Features: judged whole in one unit, probed across two; each write accepted, and each that can break a law refused.
@@ -66,7 +69,7 @@ export const aRuleOverOneUnitsMutableRelationsIsJudgedWholeAndRefusesExactlyTheW
 					"test/pg/laws/rule-open-unit.test.ts#aRuleOverOneUnitsMutableRelationsIsJudgedWholeAndRefusesExactlyTheWritesUpdatesAndDeletesAmongThemWhoseStateBreaksALaw:-:2"
 				),
 				reason:
-					"an open seat closed in place under a scored presence: Present, judged whole, is broken through the seat's old row alone, the side of what a write removes at its target's negative occurrence, which no other law of the shape reads",
+					"an open seat closed in place under a scored presence: Present, or Covered in one unit, is broken through the seat's old row alone, the side of what a write removes at its target, or at Covered's negative occurrence, which no other law of the shape reads",
 				since: "2026-11-27"
 			}
 		],
@@ -75,13 +78,13 @@ export const aRuleOverOneUnitsMutableRelationsIsJudgedWholeAndRefusesExactlyTheW
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original: '\t\t\treturn ["removed"]',
 				replacement: "\t\t\treturn []",
-				why: "A whole rule's region holds no unit a write removed rows of at a negative occurrence: an open seat closed in place under a scored presence is judged by no region of Present, and the transaction that breaks it commits."
+				why: "A whole rule's region holds no unit a write removed rows of at a negative occurrence: an open seat closed in place under a scored presence is judged by no region of Covered, whose Exposed negates the open seats, and the transaction that breaks it commits."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original: '\tyields === "both" ? "both" : flipped(yields)',
 				replacement: "\tyields",
-				why: "A relation a containment's target reads keeps its polarity under the rule's negation, read on its side of news alone at the target's conditions: a seat closed in place leaves no new row open, so Present's region holds no unit, and the transaction that breaks it commits."
+				why: "A relation read under a negation keeps its polarity, read on its side of news alone at the negation's conditions: a seat closed in place leaves no new row open, so Covered's region holds no unit, and the transaction that breaks it commits."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
@@ -93,7 +96,7 @@ export const aRuleOverOneUnitsMutableRelationsIsJudgedWholeAndRefusesExactlyTheW
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original: "\t\t\tconditions.push(mapLeaves(c, leaves))",
 				replacement: '\t\t\tconditions.push({ kind: "not", arg: mapLeaves(c, leaves) })',
-				why: "The region keeps the written rows an occurrence's conditions refuse in place of those it reads, so Present's units are read at the presences of no score a transaction wrote and the seats it closed, never at a scored presence written or a seat it opened, and a presence that scores at a closed seat commits."
+				why: "The region keeps the written rows an occurrence's conditions refuse in place of those it reads, so Covered's units are read at the presences of no score a transaction wrote, never at a scored presence written, and a presence that scores at a closed seat commits."
 			}
 		]
 	})

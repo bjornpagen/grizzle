@@ -123,9 +123,10 @@ const Bind = relation("Bind", { pkg: int4, path: int4, at: int4, attr: int4, ide
  * __node_kind_in_declaration, whose check a migration runs over every row once. And every element of tag, group and
  * band 5 is one's, a selection over three columns that every element holds alike, which PostgreSQL estimates as the
  * product of the three, as QTI's __attribute_lexical_document_type_kind_name_in, whose name, kind and document type
- * it estimated at one row of 15,035. Node and Decl are mutable in their document's unit, so both containments are
- * judged whole (laws/model/plan.ts containmentDischarge), their check the violation query over every row the box
- * bounds, where over immutable relations the judge would probe them key by key.
+ * it estimated at one row of 15,035. Node is mutable in its document's unit and Decl closed in it, so both
+ * containments are judged whole (laws/model/plan.ts containmentDischarge), their check the violation query over every
+ * row the box bounds, where over immutable relations the judge would probe them key by key, and into a mutable Decl,
+ * which a write changes, too (targetChanges).
  */
 const Base = schema(
 	"CheckCost",
@@ -133,7 +134,6 @@ const Base = schema(
 	[
 		unit("Doc", { pkg: int4, path: int4 }),
 		mutable(Node),
-		mutable(Decl),
 		contained(
 			on(
 				select(Node, (n) => n.or([n.eq(n.kind, 1), n.eq(n.kind, 2)])),

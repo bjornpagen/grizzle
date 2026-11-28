@@ -49,16 +49,17 @@ const refines = (x: TypeName, y: TypeName): boolean =>
 	(x === "Unit" && (y === "Natural" || y === "Big"))
 
 /**
- * How a containment is discharged: a foreign key between its two tables, the judge whole over a selected side, or the
- * judge's probes into a derived relation no unit holds.
+ * What a containment states: a plain one between its two tables at its unit, one whose source a literal selects, or one
+ * into a derived relation of its target's values at every unit. Each target is open, so the rule judge holds each by
+ * its probes (laws/model/plan.ts targetChanges), the plain and the selected one as the derived one.
  */
-type Discharge = "foreign key" | "judge" | "probe"
+type Form = "plain" | "selected" | "every unit"
 
-/** A containment of the schema: its source's field of one type into a target's of another, discharged one way. */
+/** A containment of the schema: its source's field of one type into a target's of another, of one form. */
 interface Pair {
 	readonly from: TypeName
 	readonly into: TypeName
-	readonly discharge: Discharge
+	readonly form: Form
 	/** The source relation's name. */
 	readonly source: string
 }
@@ -152,10 +153,9 @@ const NaturalInUnitProbed = relation("NaturalInUnitProbed", { g: int4, v: natura
 const LowInUnitProbed = relation("LowInUnitProbed", { g: int4, v: Low, kind: int4 }, ["g", "v"])
 
 /**
- * The schema the property installs: every type's target, and each ordered pair of two types' containments, a plain one
- * into the target at its every field, which its foreign key holds, and one whose source is selected by a literal, every
- * relation immutable and keyed by its unit g first, so it joins within one unit and the judge holds it whole
- * (laws/model/plan.ts containmentDischarge). Each pairs fields of one base carrier, int8, of two types: a refinement
+ * The schema the property installs: every type's target, open in the unit G, and each ordered pair of two types'
+ * containments, a plain one into the target at its every field and one whose source is selected by a literal, each
+ * into an open target, which the judge's probes hold (laws/model/plan.ts targetChanges). Each pairs fields of one base carrier, int8, of two types: a refinement
  * with its base either way, or two contracts neither of which refines the other.
  */
 const Refining = schema(
@@ -376,11 +376,11 @@ const RefiningProbes = schema.extend(
 /** Each type's target relation's name. */
 const targetOf = (t: TypeName): string => `${t}Target`
 
-/** Each discharge's sources' suffix. */
-const suffix: { readonly [D in Discharge]: string } = {
-	"foreign key": "",
-	judge: "Judged",
-	probe: "Probed"
+/** Each form's sources' suffix. */
+const suffix: { readonly [F in Form]: string } = {
+	plain: "",
+	selected: "Judged",
+	"every unit": "Probed"
 }
 
 /** Each ordered pair of two types, a source's into a target's. */
@@ -399,15 +399,15 @@ const ordered: Arr.NonEmptyReadonlyArray<readonly [TypeName, TypeName]> = [
 	["Low", "Unit"]
 ]
 
-/** Every containment of the schema, each ordered pair of two types once for each discharge. */
+/** Every containment of the schema, each ordered pair of two types once for each form. */
 const pairs: Arr.NonEmptyReadonlyArray<Pair> = Arr.flatMap(
-	["foreign key", "judge", "probe"] as const,
-	(discharge) =>
+	["plain", "selected", "every unit"] as const,
+	(form) =>
 		Arr.map(ordered, ([from, into]) => ({
 			from,
 			into,
-			discharge,
-			source: `${from}In${into}${suffix[discharge]}`
+			form,
+			source: `${from}In${into}${suffix[form]}`
 		}))
 )
 
@@ -488,7 +488,7 @@ const written = (db: Db, state: State, g: number): Db => {
 }
 
 /** Whether a source row must find its value in its target: every row of a foreign key's or a probe's, a judged one's of kind 1. */
-const held = (p: Pair, row: SourceRow): boolean => p.discharge !== "judge" || row.kind === 1
+const held = (p: Pair, row: SourceRow): boolean => p.form !== "selected" || row.kind === 1
 
 /**
  * Whether the database's target of a pair holds a source row: its target at the row's unit and value, or for a probe's,
@@ -497,7 +497,7 @@ const held = (p: Pair, row: SourceRow): boolean => p.discharge !== "judge" || ro
 const holds = (db: Db, p: Pair, at: At<SourceRow>): boolean =>
 	Arr.some(
 		db.targets[p.into],
-		(x) => x.row === at.row.v && (p.discharge === "probe" || x.g === at.g)
+		(x) => x.row === at.row.v && (p.form === "every unit" || x.g === at.g)
 	)
 
 /** The containments a database breaks, as their laws say: a held row of its source its target holds not. */
@@ -590,7 +590,7 @@ const aimedAt =
 	}
 
 /** The pairs a probe holds. */
-const probed = Arr.filter(pairs, (p) => p.discharge === "probe")
+const probed = Arr.filter(pairs, (p) => p.form === "every unit")
 
 /**
  * States aimed at a probe's reach across units: the first holds a value both of a probed pair's types admit in its
@@ -635,9 +635,9 @@ export const space: Gen<ReadonlyArray<State>> = weighted<ReadonlyArray<State>>([
 
 export type RefiningFeature =
 	| "committed"
-	| "refused at a foreign key"
-	| "refused by the judge"
-	| "refused by a probe"
+	| "refused at a plain containment"
+	| "refused at a selected containment"
+	| "refused at a containment into every unit's values"
 	| "a probed value found at another unit"
 	| "a refinement committed into its base"
 	| "a base committed into its refinement"
@@ -656,11 +656,11 @@ const standingOf = (p: Pair): RefiningFeature =>
 			? "a base committed into its refinement"
 			: "a contract committed into a sibling"
 
-/** The feature a refusal under each discharge reaches. */
-const refusedBy: { readonly [D in Discharge]: RefiningFeature } = {
-	"foreign key": "refused at a foreign key",
-	judge: "refused by the judge",
-	probe: "refused by a probe"
+/** The feature a refusal of each form reaches. */
+const refusedBy: { readonly [F in Form]: RefiningFeature } = {
+	plain: "refused at a plain containment",
+	selected: "refused at a selected containment",
+	"every unit": "refused at a containment into every unit's values"
 }
 
 /** The statements writing a state at unit g: its drops, its targets' rows, then its sources'. */
@@ -738,13 +738,9 @@ export const runRefining = (seat: Seat, states: ReadonlyArray<State>, c: Case<Re
 			const rule = Arr.findFirst(installation.laws.rules, (r) => r.law.id === id)
 			const judged = Option.exists(rule, (r) => r.rule.kind === "whole")
 			const probed = Option.exists(rule, (r) => r.rule.kind !== "whole")
-			if (
-				native !== (p.discharge === "foreign key") ||
-				judged !== (p.discharge === "judge") ||
-				probed !== (p.discharge === "probe")
-			) {
+			if (native || judged || !probed) {
 				return yield* new Disagreed({
-					message: `the containment of ${p.source} is held by ${Formatter.format({ native, judged, probed })}, where its ${p.discharge} holds it alone`
+					message: `the ${p.form} containment of ${p.source} is held by ${Formatter.format({ native, judged, probed })}, where the judge's probes hold it alone, its target open`
 				})
 			}
 		}
@@ -776,7 +772,7 @@ export const runRefining = (seat: Seat, states: ReadonlyArray<State>, c: Case<Re
 						c.note("a row its selection leaves out committed outside its target")
 					}
 					if (
-						p.discharge === "probe" &&
+						p.form === "every unit" &&
 						Arr.some(rows, (r) => !state.targets[p.into].includes(r.v))
 					) {
 						c.note("a probed value found at another unit")
@@ -811,6 +807,6 @@ export const runRefining = (seat: Seat, states: ReadonlyArray<State>, c: Case<Re
 					message: `refused with ${fields.code} ${fields.constraint ?? "naming no constraint"} on ${table ?? "no table"}, where the state breaks ${Formatter.format(Arr.map(broken, (p) => p.source))}, ${where}`
 				})
 			}
-			c.note(refusedBy[named.discharge])
+			c.note(refusedBy[named.form])
 		}
 	})

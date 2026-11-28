@@ -134,6 +134,7 @@ import {
 	reverseIndexOf,
 	type ReverseIndexPlan,
 	type RuleDischarge,
+	type RuleHolder,
 	type TargetKey,
 	uniqueOrder
 } from "#compiler/laws/model/plan.ts"
@@ -416,15 +417,18 @@ export const constraintLawMap = (entries: ReadonlyArray<ConstraintLaw>): Constra
 }
 
 /**
- * A law the rule judge holds at every COMMIT (physical/ddl/rules.ts addRules) and the captures that feed it: a rule
- * over a query (analysis/theory/query.ts), or a containment the law model discharges to it (plan.ts
+ * A law judged at every COMMIT, held as `holder` says (plan.ts RuleHolder): by the set judge and the captures that feed
+ * it (physical/ddl/rules.ts addRules), or by its own deferred row trigger on each table it reads (addRowProbes); a rule
+ * over a query (analysis/theory/query.ts), or a containment the law model discharges to probes (plan.ts
  * ContainmentDischarge), with the rule it is judged as; its triggers' one name, minted from its law, which PostgreSQL
- * scopes to each table; and each ordinary relation it reads, what that relation's writes can break of it and the
- * function its trigger there runs. A closed relation it reads changes with no write, so it carries none.
+ * scopes to each table, the constraint its refusal names; and each ordinary relation it reads, what that relation's
+ * writes can break of it and the function its row trigger there runs. A closed relation it reads changes with no
+ * write, so it carries none.
  */
 export interface RuleTrigger {
 	readonly law: TheoryLaw
 	readonly rule: QueryRule
+	readonly holder: RuleHolder
 	readonly named: Identity<"lawTrigger">
 	readonly tables: NonEmptyReadonlyArray<RuleTable>
 	/** Each relation it reads whose occurrences a sibling covers (analysis/theory/query.ts coversOf), by name. */
@@ -1317,7 +1321,7 @@ class Specializer {
 
 		const rules = plans.flatMap((plan) =>
 			plan.discharge === "trigger" && !plan.law.reads.isDisjointFrom(this.changed)
-				? [this.#ruleTrigger(plan.law, plan.rule)]
+				? [this.#ruleTrigger(plan.law, plan.rule, plan.holder)]
 				: []
 		)
 		for (const r of rules) {
@@ -1462,7 +1466,7 @@ class Specializer {
 	 * ordinary relation it reads, a function of its own. A check's own name is no trigger's: its triggers stand on every table it reads, beside
 	 * each table's own constraints, so its name is unique in no table's namespace.
 	 */
-	#ruleTrigger(law: TheoryLaw, rule: QueryRule): RuleTrigger {
+	#ruleTrigger(law: TheoryLaw, rule: QueryRule, holder: RuleHolder): RuleTrigger {
 		const named = this.#named(identity.lawTrigger(law.named))
 		const tables = [...law.reads].flatMap((name): ReadonlyArray<RuleTable> => {
 			const relation = this.theory.relations[name]
@@ -1489,7 +1493,7 @@ class Specializer {
 			)
 			return c === undefined ? [] : [{ relation: name, covers: [c, ...cs], sides }]
 		})
-		return { law, rule, named, tables: [first, ...rest], covered }
+		return { law, rule, holder, named, tables: [first, ...rest], covered }
 	}
 
 	/** The law `id` names, which the theory states. */

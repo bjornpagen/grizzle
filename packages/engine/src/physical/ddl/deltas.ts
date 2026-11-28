@@ -37,6 +37,7 @@ import type {
 	ObjectName,
 	OperandSelect,
 	PlDeclaration,
+	PlRecord,
 	PlStatement,
 	SelectCore,
 	TransitionTable,
@@ -312,6 +313,41 @@ export const captured = (
 		before
 	)
 }
+
+/**
+ * The one row a row trigger's event wrote of `side`, the record `record` (NEW or OLD) of the row it fired for, as the
+ * array of its delta's rows, into the delta's variable: a rule's row probe's region (physical/ddl/rules.ts
+ * addRowProbes), the delta a statement that wrote that row alone would have logged. The side of news counts it 1, the
+ * weight of a row a statement put (core/zset.ts weightOf).
+ *
+ *   SELECT coalesce(array_agg(ROW(NEW.<column>, ..., 1)::<row type>), '{}') INTO <delta>
+ */
+export const eventRow = (
+	schema: string,
+	delta: RuleDelta,
+	side: ProbeSide,
+	record: PlRecord
+): PlStatement => {
+	const values = mapNonEmpty(delta.columns, (c): Expr => ({ kind: "field", record, field: c.name }))
+	const [first, ...rest] =
+		side === "added" ? [...values, lit.int(weightOf.added, types.smallint)] : values
+	return rowsInto(
+		schema,
+		delta,
+		delta.name,
+		[defined(first, "an event row's value"), ...rest],
+		[],
+		undefined,
+		undefined
+	)
+}
+
+/** The empty array of `delta`'s rows into its variable: the side a row trigger's event wrote no row of. */
+export const noEventRow = (schema: string, delta: RuleDelta): PlStatement => ({
+	kind: "assign",
+	target: delta.name,
+	value: lit.text("{}", deltaArrayType(schema, delta))
+})
 
 /**
  * The rows of `side`'s delta its table's captures logged into the transaction's log `log`, those of the rows at the

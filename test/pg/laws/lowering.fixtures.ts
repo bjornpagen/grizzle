@@ -3,7 +3,7 @@
  * templates, what each shape's plan decides, and one case of a shape against the containment's triggers.
  */
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Layer, Option, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -87,26 +87,15 @@ interface SRow {
 	readonly y: number
 }
 
-/** One statement of a transaction: an insert of a row, a delete of a key, or an update of one non-key field. */
+/**
+ * One statement of a transaction: an insert of a row, a delete of an S key, or an update of one of S's non-key fields.
+ * A and B are closed (lowering-support.ts), inserted alone.
+ */
 type Op =
 	| { readonly rel: "A"; readonly kind: "insert"; readonly row: ARow }
 	| { readonly rel: "B"; readonly kind: "insert"; readonly row: BRow }
 	| { readonly rel: "S"; readonly kind: "insert"; readonly row: SRow }
-	| { readonly rel: "A" | "B" | "S"; readonly kind: "delete"; readonly key: number }
-	| {
-			readonly rel: "A"
-			readonly kind: "update"
-			readonly key: number
-			readonly field: "kind" | "grp" | "v" | "txt"
-			readonly value: number | string
-	  }
-	| {
-			readonly rel: "B"
-			readonly kind: "update"
-			readonly key: number
-			readonly field: "grp" | "tag"
-			readonly value: number
-	  }
+	| { readonly rel: "S"; readonly kind: "delete"; readonly key: number }
 	| {
 			readonly rel: "S"
 			readonly kind: "update"
@@ -115,30 +104,14 @@ type Op =
 			readonly value: number
 	  }
 
-/** A change of an A row: its delete, or an update of one non-key field. */
-type AChange =
-	| { readonly kind: "delete" }
-	| {
-			readonly kind: "update"
-			readonly field: "kind" | "grp" | "v" | "txt"
-			readonly value: number | string
-	  }
-
 /**
  * A drawn statement, resolved against the case as it stands when it runs (resolved), each `pick` counted from the row
- * written last: an op; the change `by` of the A row the `pick`-th S row references, A's row `pick` where no S row is
- * stored, a target row's write under its sources; the insert of S row `sid` referencing the `pick`-th A row through
- * `via`, the row of keys `pick` where no A row is stored, a source row whose target may hold; or the insert of the
- * `pick`-th A or B row under key `id`, a row repeating a stored one on every field but its key.
+ * written last: an op; the insert of S row `sid` referencing the `pick`-th A row through `via`, the row of keys `pick`
+ * where no A row is stored, a source row whose target may hold; or the insert of the `pick`-th A or B row under key
+ * `id`, a row repeating a stored one on every field but its key.
  */
 type Drawn =
 	| Op
-	| {
-			readonly rel: "A"
-			readonly kind: "unreference"
-			readonly pick: number
-			readonly by: AChange
-	  }
 	| {
 			readonly rel: "S"
 			readonly kind: "reference"
@@ -167,7 +140,6 @@ interface LoweringCase {
 export type Feature =
 	| "committed a source row"
 	| "refused by the rule, a source row's write"
-	| "refused by the rule, a target row's write"
 	| "refused by the rule on a target outside its constants"
 	| "a primary key's duplicate refused beside its superkey"
 	| `a candidate key's duplicate refused beside its superkey, installed ${Order}`
@@ -245,67 +217,15 @@ const insertGen: Gen<Drawn> = weighted<Drawn>([
 	]
 ])
 
-/** An update of one non-key field of an A row, to a value of the field's domain. */
-const aUpdateGen: Gen<Extract<AChange, { readonly kind: "update" }>> = (s) => {
-	const field = s.draw(element(["kind", "grp", "v", "txt"] as const))
-	return {
-		kind: "update",
-		field,
-		value:
-			field === "kind"
-				? s.draw(element([1, 2]))
-				: field === "txt"
-					? s.draw(element(["a", "b"]))
-					: s.draw(element([0, 1]))
-	}
-}
+const deleteGen: Gen<Drawn> = (s) => ({ rel: "S", kind: "delete", key: s.draw(int(0, 2)) })
 
-/** A write of the A row a stored S row references: its delete, or an update of one non-key field. */
-const unreferenceGen: Gen<Drawn> = (s) => ({
-	rel: "A",
-	kind: "unreference",
-	pick: s.draw(int(0, 2)),
-	by: s.draw(
-		weighted<AChange>([
-			[2, () => ({ kind: "delete" })],
-			[1, aUpdateGen]
-		])
-	)
+const updateGen: Gen<Drawn> = (s) => ({
+	rel: "S",
+	kind: "update",
+	key: s.draw(int(0, 2)),
+	field: s.draw(element(["x", "y"] as const)),
+	value: s.draw(int(0, 2))
 })
-
-const deleteGen: Gen<Drawn> = weighted<Drawn>([
-	[1, (s) => ({ rel: "A", kind: "delete", key: s.draw(int(0, 2)) })],
-	[2, unreferenceGen],
-	[1, (s) => ({ rel: "B", kind: "delete", key: s.draw(int(0, 2)) })],
-	[1, (s) => ({ rel: "S", kind: "delete", key: s.draw(int(0, 2)) })]
-])
-
-const updateGen: Gen<Drawn> = weighted<Drawn>([
-	[2, (s) => ({ rel: "A", key: s.draw(int(0, 2)), ...s.draw(aUpdateGen) })],
-	[
-		1,
-		(s) => {
-			const field = s.draw(element(["grp", "tag"] as const))
-			return {
-				rel: "B",
-				kind: "update",
-				key: s.draw(int(0, 2)),
-				field,
-				value: field === "grp" ? s.draw(element([0, 1])) : s.draw(element([3, 4]))
-			}
-		}
-	],
-	[
-		2,
-		(s) => ({
-			rel: "S",
-			kind: "update",
-			key: s.draw(int(0, 2)),
-			field: s.draw(element(["x", "y"] as const)),
-			value: s.draw(int(0, 2))
-		})
-	]
-])
 
 /** A transaction's ops: one, then up to two more, each of `op`. */
 const opsOf = (s: Parameters<Gen<Drawn>>[0], op: Gen<Drawn>): Arr.NonEmptyReadonlyArray<Drawn> => [
@@ -338,26 +258,6 @@ const buildTx: Gen<Tx> = (s) => ({
 	]
 })
 
-/** A target write: of an A row a stored S row references, or of a B row. */
-const targetGen: Gen<Drawn> = weighted<Drawn>([
-	[4, unreferenceGen],
-	[1, (s) => ({ rel: "B", kind: "insert", row: bRow(s) })],
-	[1, (s) => ({ rel: "B", kind: "delete", key: s.draw(int(0, 2)) })],
-	[
-		1,
-		(s) => ({
-			rel: "B",
-			kind: "update",
-			key: s.draw(int(0, 2)),
-			field: "grp",
-			value: s.draw(element([0, 1]))
-		})
-	]
-])
-
-/** A transaction of target writes alone. */
-const targetTx: Gen<Tx> = (s) => ({ writer: "sql", ops: opsOf(s, targetGen) })
-
 const servedTx: Gen<Tx> = (s) => ({
 	writer: "served",
 	ops: opsOf(
@@ -372,42 +272,15 @@ const servedTx: Gen<Tx> = (s) => ({
 const txGen: Gen<Tx> = weighted<Tx>([
 	[3, sqlTx],
 	[2, servedTx],
-	[2, buildTx],
-	[2, targetTx]
+	[2, buildTx]
 ])
 
 const caseGen: Gen<LoweringCase> = (s) => ({
 	history: [s.draw(txGen), ...s.draw(array(txGen, { min: 0, max: 5 }))]
 })
 
-/**
- * A history aimed at a target row's write the rule refuses: a source built over an A row the shape's target holds, at
- * the kind its match fixes (lowering-support.ts fixedKinds) and group 0, then that row's delete, which the drawn
- * histories reach seldom.
- */
-const targetRefusedGen =
-	(shape: Shape): Gen<LoweringCase> =>
-	(s) => ({
-		history: [
-			{
-				writer: "sql",
-				ops: [
-					{
-						rel: "A",
-						kind: "insert",
-						row: { ...aRow(s), kind: fixedKinds[shape], grp: 0 }
-					},
-					{ rel: "B", kind: "insert", row: bRow(s) },
-					{ rel: "S", kind: "reference", sid: s.draw(int(0, 2)), pick: 0, via: { kind: "head" } }
-				]
-			},
-			{ writer: "sql", ops: [{ rel: "A", kind: "unreference", pick: 0, by: { kind: "delete" } }] }
-		]
-	})
-
-/** A shape's histories, aimed at a target row's write the rule refuses while it is pending (`targetRefusedGen`). */
-export const loweringSpaceOf = (shape: Shape) =>
-	aimed(caseGen, [["refused by the rule, a target row's write", targetRefusedGen(shape)] as const])
+/** A shape's histories. */
+export const loweringSpaceOf = (_shape: Shape): Gen<LoweringCase> => caseGen
 
 /** The rows every stored relation holds, by key. */
 interface State {
@@ -447,35 +320,13 @@ const sqlAfter = (state: State, ops: ReadonlyArray<Op>): State =>
 						return { ...st, S: withEntry(st.S, op.row.sid, op.row) }
 				}
 			case "delete":
-				switch (op.rel) {
-					case "A":
-						return { ...st, A: withEntry(st.A, op.key, undefined) }
-					case "B":
-						return { ...st, B: withEntry(st.B, op.key, undefined) }
-					case "S":
-						return { ...st, S: withEntry(st.S, op.key, undefined) }
-				}
-			case "update":
-				switch (op.rel) {
-					case "A": {
-						const row = st.A.get(op.key)
-						return row === undefined
-							? st
-							: { ...st, A: withEntry(st.A, op.key, { ...row, [op.field]: op.value }) }
-					}
-					case "B": {
-						const row = st.B.get(op.key)
-						return row === undefined
-							? st
-							: { ...st, B: withEntry(st.B, op.key, { ...row, [op.field]: op.value }) }
-					}
-					case "S": {
-						const row = st.S.get(op.key)
-						return row === undefined
-							? st
-							: { ...st, S: withEntry(st.S, op.key, { ...row, [op.field]: op.value }) }
-					}
-				}
+				return { ...st, S: withEntry(st.S, op.key, undefined) }
+			case "update": {
+				const row = st.S.get(op.key)
+				return row === undefined
+					? st
+					: { ...st, S: withEntry(st.S, op.key, { ...row, [op.field]: op.value }) }
+			}
 		}
 	})
 
@@ -486,24 +337,6 @@ const newest = <V>(rows: ReadonlyMap<number, V>, pick: number): Option.Option<V>
 /** The op a drawn statement is over `state` in a case of `shape` (Drawn). */
 const resolvedOp = (shape: Shape, state: State, d: Drawn): Op => {
 	switch (d.kind) {
-		case "unreference": {
-			const head = heads[shape]
-			const rows = [...state.A.values()]
-			const key = Option.match(newest(state.S, d.pick), {
-				onNone: () => d.pick,
-				onSome: (r) =>
-					Option.getOrElse(
-						Option.orElse(
-							Arr.findFirst(rows, (a) => a[head.x] === r.x && a[head.y] === r.y),
-							() => Arr.findFirst(rows, (a) => a[head.x] === r.x)
-						).pipe(Option.map((a) => a.id)),
-						() => r.x
-					)
-			})
-			return d.by.kind === "delete"
-				? { rel: "A", kind: "delete", key }
-				: { rel: "A", kind: "update", key, field: d.by.field, value: d.by.value }
-		}
 		case "reference": {
 			const target = newest(state.A, d.pick)
 			const via = d.via.kind === "head" ? heads[shape] : d.via
@@ -559,8 +392,8 @@ const resolved = (shape: Shape, state: State, ops: ReadonlyArray<Drawn>): Readon
 
 /**
  * The facts a served write states for `ops` over `state`: each insert of a key the state does not hold and each delete
- * of one it holds, the earlier of two ops at one key kept; a ChangeSet states a fact once, so an op at a key an earlier
- * op of the transaction wrote is dropped. Undefined where none is left.
+ * of an S key it holds, the earlier of two ops at one key kept; a ChangeSet states a fact once, so an op at a key an
+ * earlier op of the transaction wrote is dropped. Undefined where none is left.
  */
 interface ServedFacts {
 	readonly insert: {
@@ -569,8 +402,6 @@ interface ServedFacts {
 		readonly S: ReadonlyArray<SRow>
 	}
 	readonly delete: {
-		readonly A: ReadonlyArray<ARow>
-		readonly B: ReadonlyArray<BRow>
 		readonly S: ReadonlyArray<SRow>
 	}
 }
@@ -578,7 +409,7 @@ interface ServedFacts {
 const servedFactsOf = (state: State, ops: ReadonlyArray<Op>): ServedFacts | undefined => {
 	const touched = { A: new Set<number>(), B: new Set<number>(), S: new Set<number>() }
 	const insert = { A: new Array<ARow>(), B: new Array<BRow>(), S: new Array<SRow>() }
-	const removed = { A: new Array<ARow>(), B: new Array<BRow>(), S: new Array<SRow>() }
+	const removed = { S: new Array<SRow>() }
 	for (const op of ops) {
 		const key = op.kind === "insert" ? keyOfRow(op) : op.key
 		if (touched[op.rel].has(key)) {
@@ -606,28 +437,9 @@ const servedFactsOf = (state: State, ops: ReadonlyArray<Op>): ServedFacts | unde
 				}
 				break
 			case "delete": {
-				switch (op.rel) {
-					case "A": {
-						const row = state.A.get(op.key)
-						if (row !== undefined) {
-							removed.A.push(row)
-						}
-						break
-					}
-					case "B": {
-						const row = state.B.get(op.key)
-						if (row !== undefined) {
-							removed.B.push(row)
-						}
-						break
-					}
-					case "S": {
-						const row = state.S.get(op.key)
-						if (row !== undefined) {
-							removed.S.push(row)
-						}
-						break
-					}
+				const row = state.S.get(op.key)
+				if (row !== undefined) {
+					removed.S.push(row)
 				}
 				break
 			}
@@ -635,13 +447,7 @@ const servedFactsOf = (state: State, ops: ReadonlyArray<Op>): ServedFacts | unde
 				break
 		}
 	}
-	const count =
-		insert.A.length +
-		insert.B.length +
-		insert.S.length +
-		removed.A.length +
-		removed.B.length +
-		removed.S.length
+	const count = insert.A.length + insert.B.length + insert.S.length + removed.S.length
 	return count === 0 ? undefined : { insert, delete: removed }
 }
 
@@ -651,8 +457,6 @@ const keyOfRow = (op: Extract<Op, { readonly kind: "insert" }>): number =>
 /** The served facts as SQL ops, every delete before every insert, as the oracle writes them. */
 const servedOps = (facts: ServedFacts): ReadonlyArray<Op> => [
 	...Arr.map(facts.delete.S, (r): Op => ({ rel: "S", kind: "delete", key: r.sid })),
-	...Arr.map(facts.delete.A, (r): Op => ({ rel: "A", kind: "delete", key: r.id })),
-	...Arr.map(facts.delete.B, (r): Op => ({ rel: "B", kind: "delete", key: r.id })),
 	...Arr.map(facts.insert.A, (row): Op => ({ rel: "A", kind: "insert", row })),
 	...Arr.map(facts.insert.B, (row): Op => ({ rel: "B", kind: "insert", row })),
 	...Arr.map(facts.insert.S, (row): Op => ({ rel: "S", kind: "insert", row }))
@@ -838,7 +642,6 @@ const situationsOf = (
 	return [
 		"committed a source row",
 		"refused by the rule, a source row's write",
-		"refused by the rule, a target row's write",
 		"a served write accepted",
 		"a served write refused by the rule",
 		"refused by the rule on a target outside its constants",
@@ -1133,15 +936,9 @@ type ServedOutcome =
 	  }
 	| { readonly kind: "other"; readonly text: string }
 
-/** The full role's workload: one ChangeSet that inserts and deletes rows of A, B and S, from its call's facts. */
+/** The full role's workload: one ChangeSet that deletes rows of S and inserts rows of A, B and S, from its call's facts. */
 const programsOf = (value: LoweringSchema) => ({
-	write: ChangeSet.empty(value)
-		.delete(S, [])
-		.delete(A, [])
-		.delete(B, [])
-		.insert(A, [])
-		.insert(B, [])
-		.insert(S, [])
+	write: ChangeSet.empty(value).delete(S, []).insert(A, []).insert(B, []).insert(S, [])
 })
 
 /** Every row of each stored relation on `seat`, in key order, each a text of its fields in declared order. */
@@ -1505,11 +1302,7 @@ export const loweringCase = (pair: Pair) => (lc: LoweringCase, c: Case<Feature>)
 				continue
 			}
 			if (Arr.contains(lawsOracle, rule)) {
-				c.note(
-					Arr.some(ops, (op) => op.rel === "S" && op.kind !== "delete")
-						? "refused by the rule, a source row's write"
-						: "refused by the rule, a target row's write"
-				)
+				c.note("refused by the rule, a source row's write")
 				if (Arr.some(ops, (op) => outsideConstants(shape, op))) {
 					c.note("refused by the rule on a target outside its constants")
 				}
@@ -1534,7 +1327,4 @@ const verdictText = (verdict: Attempted, laws: ReadonlyArray<LawId>): string =>
 
 /** Whether an op writes an A row outside the constants of a shape's match: a kind other than the one it fixes. */
 const outsideConstants = (shape: Shape, op: Op): boolean =>
-	op.rel === "A" &&
-	(op.kind === "insert"
-		? op.row.kind !== fixedKinds[shape]
-		: op.kind === "update" && op.field === "kind" && op.value !== fixedKinds[shape])
+	op.rel === "A" && op.row.kind !== fixedKinds[shape]

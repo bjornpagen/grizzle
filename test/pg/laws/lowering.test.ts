@@ -33,13 +33,15 @@
  *
  * The box (lowering-support.ts): the two shapes of D whose containment references a superkey of its target's key, the
  * superkey's UNIQUE serving the containment beside the key: candidatePair's A (grp, v, kind) over key (grp, kind),
- * join's B (grp, tag) over key (grp); A, B and S over small domains, so a draw reaches a source row with no target, the
- * delete of a target row a source row references, a target outside D's constants, a duplicate of a primary key and of a
- * candidate key beside a superkey of it; histories of up to six transactions of up to three statements, by SQL on both
- * installations or served by grizzle on the lowered one.
+ * join's B (grp, tag) over key (grp); A, B and S over small domains, so a draw reaches a source row with no target, a
+ * target outside D's constants, a duplicate of a primary key and of a candidate key beside a superkey of it; histories
+ * of up to six transactions of up to three statements, by SQL on both installations or served by grizzle on the lowered
+ * one. A and B are closed, inserted alone (lowering-support.ts): a part lowers to a foreign key only into a relation no
+ * write changes, so no target row a source row references is ever deleted or changed; a containment into an open
+ * relation is the rule judge's, test/pg/laws/judged-containment's.
  *
- * Features: a committed source row, the rule refusing a source row's write and a target row's, a served write
- * accepted and refused by the rule, a target outside the constant its match fixes refused; and, where the fresh
+ * Features: a committed source row, the rule refusing a source row's write, a served write accepted and refused by the
+ * rule, a target outside the constant its match fixes refused; and, where the fresh
  * installation's plan holds a UNIQUE the lowering adds over a superkey of a declared key, each duplicate beside it
  * (lowering.fixtures.ts situationsOf), read off the plan, whose decision every installed catalog is held to.
  */
@@ -74,7 +76,7 @@ const keptOf: Readonly<Record<Shape, ReadonlyArray<Kept>>> = {
 	candidatePair: [
 		{
 			token: ReplayToken(
-				"test/pg/laws/lowering.test.ts#aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsTriggersDo/candidatePair:7fc0.9:0.0.1.0.0.0.0.1.0.0.0.0.0.1.1.0.0.1.0.0.0.0.0.1.0.0"
+				"test/pg/laws/lowering.test.ts#aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsTriggersDo/candidatePair:3fe0.8:0.0.1.0.0.0.0.1.0.0.0.0.0.1.1.0.0.1.0.0.0.0.0.1.0.0"
 			),
 			reason:
 				"Under keyChanged, two rows of A at grp 0, v 0, kind 2: the superkey (grp, v, kind), its index created first, refused the duplicate naming key (grp, kind) and the containment S in D its foreign key references, where the triggers' key named the key alone (PERF-SCHEMA on hub 60dc18f76)",
@@ -84,7 +86,7 @@ const keptOf: Readonly<Record<Shape, ReadonlyArray<Kept>>> = {
 	join: [
 		{
 			token: ReplayToken(
-				"test/pg/laws/lowering.test.ts#aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsTriggersDo/join:ffe0.5:0.0.1.0.0.0.0.1.2.0.0.0.0.0.0.1.0.0.0"
+				"test/pg/laws/lowering.test.ts#aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsTriggersDo/join:7ff0.4:0.0.1.0.0.0.0.1.2.0.0.0.0.0.0.1.0.0.0"
 			),
 			reason:
 				"Under keyChanged, a second row of B at grp 0, tag 3: the superkey (grp, tag), its index created first, refused the duplicate naming key (grp) and the containment S in D its foreign key references, where the triggers' key named the key alone (PERF-SCHEMA on hub 60dc18f76)",
@@ -99,10 +101,9 @@ const keptOf: Readonly<Record<Shape, ReadonlyArray<Kept>>> = {
  * case on its own clones of its shape's installations, fresh, through each history, and the oracle's, each
  * installed once per member.
  *
- * Its pre-conversion budget: runs 32, coverage cases 240 each, the steered cases measured on 4fdaafc3: the slowest
- * shape's last required feature, fixedTwo's "refused by the rule, a target row's write", is reached in the steered
- * window that ends at case 192 (at 176 it is not), candidatePair's at 160, existential's at 128, headFixed's at 112 and
- * doubled's at 48; 240 is three windows of 16 past the slowest (test/pg/laws/lowering.test.ts at fa10bca50).
+ * Its pre-conversion budget: runs 32, coverage cases 240 each, the steered cases measured on 4fdaafc3, when a target
+ * row's write was a feature the slowest shape reached last, in the steered window that ends at case 192; 240 is three
+ * windows of 16 past it (test/pg/laws/lowering.test.ts at fa10bca50).
  */
 export const aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsTriggersDo = family(
 	Rec.fromEntries(

@@ -22,7 +22,6 @@ import {
 	contained,
 	key,
 	mirrors,
-	mutable,
 	on,
 	pred,
 	relation,
@@ -30,8 +29,7 @@ import {
 	schema,
 	select,
 	type Selection,
-	type Statement,
-	unit
+	type Statement
 } from "#compiler/public/schema.ts"
 import type {
 	BinaryOperator,
@@ -394,21 +392,15 @@ export const containmentsOf = (left: MirrorLeft): ReadonlyArray<Statement> =>
 			]
 
 /**
- * The installation of a law's statements over the box's five relations, every one mutable, inside the unit of its own
- * id (Owner, Item, Note) or of its owner (Profile, Seat): a containment that joins within one unit, its relations
- * immutable or all in one declared unit, is judged whole and installs no foreign key (laws/model/plan.ts
- * containmentDischarge), and this box's join the rows of two units, so it reads the native lowering.
+ * The installation of a law's statements over the box's five relations, every one closed: a containment into a
+ * relation a write changes is the rule judge's (laws/model/plan.ts targetChanges), and so is a selected one that joins
+ * within one unit, its relations immutable, judged whole (containmentDischarge), which only the selected mirrors of
+ * Item and Profile do, whose check reads them as their two containments whatever discharges them; every other law of
+ * the box reads the native lowering.
  */
 export const installed = (statements: ReadonlyArray<Statement>): Installation => {
 	const relations = [Owner, Item, Note, Profile, Seat] as const
-	const owned = owning(
-		schema("Projections", relations, [
-			...statements,
-			unit("Row", { id: Id }),
-			unit("Owned", { owner: Id }),
-			...Arr.map(relations, (r) => mutable(r))
-		])
-	)
+	const owned = owning(schema("Projections", relations, statements))
 	const result = compileInstallation(owned, installOptions(owned))
 	if (!result.ok) {
 		throw result.error

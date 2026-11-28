@@ -16,8 +16,10 @@
  *   or that is created after one that does, is unproven where a description names its kind, and the replay is every
  *   unproven object with every object it is created after, in install order; and each hand edit's one mismatch, its
  *   kind and the fact the drift check spells.
- * - **Kept case:** the hand edit of an unchanged object, whose proof digest still matches, is caught.
- * - **Kills:** a full replay every time; a stored description digest that is never compared.
+ * - **Kept case:** the hand edit of an unchanged object, whose proof digest still matches, is caught; and an index
+ *   over a law column dropped, whose replay creates the column before it.
+ * - **Kills:** a full replay every time; a stored description digest that is never compared; an index over a law
+ *   column created after its table alone.
  * - **Features:** the first version, a version over another, nothing changed, and each hand edit.
  *
  * And a cast's type, which only its cast names (physical/obligations/graph.ts namedEdges): a set's schema migrated,
@@ -67,7 +69,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { applyOnSession, checkDrift } from "#adapter/migrate/apply.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
@@ -196,8 +198,22 @@ export const driftProofs = property.explore(caseGen, {
 		kind: "specification",
 		name: "the replay set restated by object over the two versions' manifests, and each hand edit's own mismatch"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken("test/pg/migrate/drift-proofs.test.ts#driftProofs:50.4:1.1.0"),
+			reason:
+				"The shop's second version, its first index dropped by hand: Task's index over the law column of its automatic tasks' ids, which the foreign key of Task's automatic tasks into AutomaticTask references from, was created after Task's table alone, so the drift check replayed Task's CREATE TABLE and the index without the ALTER TABLE ... ADD COLUMN of the column it names and could not build the snapshot beside it (42703); the index is created after the law columns it names (physical/ddl/context.ts BuiltTarget `after`). Reached once AutomaticTask's containment in Task's automatic tasks, Task mutable, is the rule judge's, so no UNIQUE over that column serves the foreign key's reverse probes in the index's place (FKJUDGE at fb5b7843)",
+			since: "2026-11-28"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/context.ts",
+			original:
+				'\t\t\t\t\t\tcolumns.flatMap((c) => (c.kind === "law" ? [this.lawColumn(relation, c.column)] : []))',
+			replacement: "\t\t\t\t\t\tcolumns.flatMap(() => [])",
+			why: "An index over a law column is created after its table alone, so a drift check that replays the index alone replays no ALTER TABLE ... ADD COLUMN of the column it names and refuses at the stage unchecked (42703)."
+		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original: "Arr.flatMap(rows, (row) => (proves(row) ? [] : [row.object]))",

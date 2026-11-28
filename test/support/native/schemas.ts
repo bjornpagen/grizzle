@@ -38,7 +38,6 @@ import {
 	type Span
 } from "#test/support/laws/model.ts"
 import type { NativeRow, NativeState } from "#test/support/native/model.ts"
-import { openedDescs } from "#test/support/open.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 
 /**
@@ -598,10 +597,11 @@ const spanOf = (
 /**
  * The schema of `laws` over `relations`, and both readings of it: the description grizzle compiles, and the host law
  * model's laws, each named by the law the compiler gives its statement. Every relation's primary key is a law, and so
- * is the natural contract wherever a natural field holds a value. Every relation is mutable, so every law is one
- * PostgreSQL enforces natively, which the native model evaluates: a containment with a selected side between immutable
- * relations of one unit is judged whole at COMMIT instead (laws/model/plan.ts ContainmentDischarge), which no native
- * model reads.
+ * is the natural contract wherever a natural field holds a value. Every relation is closed, so every containment into
+ * one is a law PostgreSQL enforces natively, which the native model evaluates, but one with a selected side that joins
+ * within one unit, which the rule judge holds whole at COMMIT (laws/model/plan.ts containmentDischarge) and no native
+ * model reads (native.fixtures.ts brokenIn): a containment into a mutable relation is the judge's wherever it lies
+ * (targetChanges).
  */
 export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compiled => {
 	const reading = new Reading(relations)
@@ -619,7 +619,7 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 	const desc: SchemaDesc = {
 		name: "Natives",
 		relations: Arr.map(stated, (r) => relation(r.name, r.fields, r.primaryKey)),
-		statements: [...Arr.flatMap(laws, (law) => reading.statements(law)), ...openedDescs(stated)],
+		statements: Arr.flatMap(laws, (law) => reading.statements(law)),
 		bases: []
 	}
 	const lawNames = lawNamesOf(desc)
@@ -734,7 +734,7 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 			column: fieldName
 		})),
 		key,
-		mutable: true
+		mutable: false
 	})
 	return {
 		relations,

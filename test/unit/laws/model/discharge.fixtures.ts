@@ -227,15 +227,33 @@ export const schemaOf = (c: Case): AnySchema =>
 /** How a law is discharged in an installation: by the rule judge, or by a foreign key that carries it. */
 export type Discharged = "judged" | "native"
 
+/** The target of each containment of the box, whose relation a case may declare mutable. */
+const targets: { readonly [K in Containment]: Name } = {
+	selected: "B",
+	listed: "C",
+	plain: "B",
+	"into declared key": "G",
+	"into superkey": "F",
+	"into whole": "E",
+	"selected into whole": "E",
+	across: "D",
+	computed: "B"
+}
+
 /**
- * The discharge the box's statement of each containment states (the specification, laws/model/plan.ts
- * ContainmentDischarge): judged exactly where it selects, each side selects by comparisons of its fields, every term a
- * field, every relation it reads is immutable or all of them sit in one declared unit, and its two sides join within
- * one unit, which the box's every statement but `across` does, the group's unit holding B, C, E, F, G and H wherever B
- * or C is mutable; native everywhere else, every plain containment among them, each into a target a key holds apart,
- * at a declared key's fields or a superkey's.
+ * The discharge the box's statement of each containment states in a case (the specification, laws/model/plan.ts
+ * containmentDischarge): judged wherever its target is mutable, which a write deletes from and changes in place, and
+ * its sides select by comparisons of their fields, every term a field, as every statement but `computed` does, by its
+ * probes across units too; else judged exactly where it selects, each side selects by comparisons of its fields, every
+ * relation it reads is immutable or all of them sit in one declared unit, and its two sides join within one unit,
+ * which the box's every statement but `across` does, the group's unit holding B, C, E, F, G and H wherever B or C is
+ * mutable; native everywhere else, every plain containment into an immutable target among them, each into a target a
+ * key holds apart, at a declared key's fields or a superkey's.
  */
-export const expected = (of: Containment): Discharged => {
+export const expected = (c: Case, of: Containment): Discharged => {
+	if (of !== "computed" && isMutable(c.mutable, targets[of])) {
+		return "judged"
+	}
 	switch (of) {
 		case "plain":
 		case "into declared key":
@@ -251,6 +269,9 @@ export const expected = (of: Containment): Discharged => {
 	}
 }
 
+/** Whether a case's containment `of` reads a target the case declares mutable. */
+export const intoMutable = (c: Case, of: Containment): boolean => isMutable(c.mutable, targets[of])
+
 /** Whether a case's containment `of` reads a relation the case declares mutable. */
 export const readsMutable = (c: Case, of: Containment): boolean =>
 	Arr.some(reads[of], (r) => isMutable(c.mutable, r))
@@ -258,9 +279,10 @@ export const readsMutable = (c: Case, of: Containment): boolean =>
 /**
  * What the box's statement of a case's unkeyed containment states (the specification, laws/model/plan.ts
  * containmentDischarge): no native constraint states it, so it is judged where its sides select by comparisons of their
- * fields, every relation it reads is immutable or all of them sit in one declared unit, and its two sides join within
- * one unit, as unkeyed does over C and B, mutable or not; and the schema is refused anywhere else, across units or
- * selected by a computed value.
+ * fields and its target is mutable, by its probes across units too, as unkeyed across does into a mutable D, or where
+ * every relation it reads is immutable or all of them sit in one declared unit and its two sides join within one unit,
+ * as unkeyed does over C and B, mutable or not; and the schema is refused anywhere else, across units into an immutable
+ * target, or selected by a computed value.
  */
 export const unkeyedExpected = (c: Case): "absent" | "judged" | "refused" => {
 	switch (c.unkeyed) {
@@ -269,6 +291,7 @@ export const unkeyedExpected = (c: Case): "absent" | "judged" | "refused" => {
 		case "unkeyed":
 			return "judged"
 		case "unkeyed across":
+			return c.mutable === "D" ? "judged" : "refused"
 		case "unkeyed computed":
 			return "refused"
 	}
@@ -370,8 +393,9 @@ export const migrationCaseGen: Gen<MigrationCase> = (s) => ({
 /** The migration case's B, keyed by its own h then i, so a unit of h holds it apart from C, keyed by g. */
 const Bh = relation("B", { h: int4, i: int4, kind: int4 }, ["h", "i"])
 
-/** The schema of one version of a migration case: B and C, the selected containment unless absent, native where B and C
- * are mutable, each in a unit of its own, so the containment reads the rows of two units, judged where neither is. */
+/** The schema of one version of a migration case: B and C, the selected containment unless absent, native where C is
+ * mutable in a unit B is no member of, so the containment reads the rows of two units into a target no write changes,
+ * judged where neither is mutable. */
 export const versionOf = (discharge: MigrationCase["before"]): AnySchema =>
 	schema(
 		"discharge_migrated",
@@ -389,9 +413,7 @@ export const versionOf = (discharge: MigrationCase["before"]): AnySchema =>
 							on(Bh, "h", "i")
 						)
 					]),
-			...(discharge === "native"
-				? [groupUnit, unit("Hs", { h: int4 }), mutable(Bh), mutable(C)]
-				: [])
+			...(discharge === "native" ? [groupUnit, mutable(C)] : [])
 		]
 	)
 

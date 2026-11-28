@@ -8,8 +8,10 @@
  *
  * A holds a primary key `id` and a candidate key (grp, kind), B a primary key `id` and a candidate key `grp`, and S a
  * primary key `sid`, its `x` and `y` the source terms. A and B are the root level's, D and S the level above's, so S's
- * level is at least every level D's definition matches. A case deletes and updates rows of each, so each is open,
- * mutable inside the unit its key leads with (test/support/open.ts opened), in every version. A history installs the same schema through a migration from an
+ * level is at least every level D's definition matches. A and B are closed, their rows inserted alone: a containment's
+ * part lowers to a foreign key only into a relation no write changes (laws/model/plan.ts ruleRoute), a part into an open
+ * one the rule judge's. A case deletes and updates rows of S, so S is open, mutable inside the unit its key leads with
+ * (test/support/open.ts opened), in every version. A history installs the same schema through a migration from an
  * earlier version (Order), so a declared key's index and a lowering's UNIQUE over a superkey of it are created in every
  * order a deployment creates them.
  */
@@ -40,21 +42,18 @@ export const S = relation("S", { sid: int4, x: int4, y: int4 }, ["sid"])
 /** The stored relations, every one a case writes. */
 export const RELATIONS = ["A", "B", "S"] as const
 
-/** A and B open, as every version of the root level holds them. */
-const openRoot = opened([A, B])
-
 /** The root level: A and B with their candidate keys, A's (grp, kind) and B's grp. */
 const rootOf = (name: string) =>
-	schema(name, [A, B], [key(on(A, "grp", "kind")), key(on(B, "grp")), ...openRoot])
+	schema(name, [A, B], [key(on(A, "grp", "kind")), key(on(B, "grp"))])
 
 type Root = ReturnType<typeof rootOf>
 
 /** The root level with other candidate keys, A's (v, kind) and B's tag, each inside a superkey a lowering keys on. */
 const otherRoot = (name: string) =>
-	schema(name, [A, B], [key(on(A, "v", "kind")), key(on(B, "tag")), ...openRoot])
+	schema(name, [A, B], [key(on(A, "v", "kind")), key(on(B, "tag"))])
 
-/** The root level with no candidate key: A and B open alone. */
-const keylessRoot = (name: string) => schema(name, [A, B], openRoot)
+/** The root level with no candidate key: A and B alone. */
+const keylessRoot = (name: string) => schema(name, [A, B], [])
 
 /**
  * `desc` with its root level's statements `statements`, every level above it as it is: the same schema over other

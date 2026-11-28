@@ -667,7 +667,23 @@ A show's places run from 0 with no gap. A holder waits at most once per show, an
 already called.
 
 Every rule holds at commit, for every writer. A rule over tables is PostgreSQL's own constraints, and grizzle installs
-no trigger and no function for it.
+no trigger and no function for it, but a containment into an open relation, which grizzle's own row trigger checks
+(below).
+
+**A containment's mechanism is chosen by its target.** Into a closed relation, whose facts no write changes or deletes,
+a containment is a foreign key, `FOREIGN KEY … MATCH SIMPLE DEFERRABLE INITIALLY DEFERRED`, and the only check
+PostgreSQL ever runs for it is at a source row's insert or update, PostgreSQL 19's direct probe of the referenced key's
+index, which no planner chooses. Into an open relation, `mutable(T)`, grizzle's own deferred constraint trigger on each
+of its tables checks it at COMMIT for each row the transaction wrote, whoever wrote it ([Rules over
+queries](#rules-over-queries)): each source row it inserted or changed probes the target at that row's values, and each
+target row it deleted or changed probes the sources at the old values, then the target again, so a row deleted and
+inserted again at its key leaves its sources met. Each probe is one read of one index, its plan carried in grizzle's
+advice like every statement grizzle emits, and a write pays the probes of the rows it wrote and nothing else. PostgreSQL's own check of a deleted or re-keyed
+referenced row is a query its RI code writes and plans itself, naming its table `x`, which advice cannot name: on a
+table a VACUUM counted empty while its load was open, every path costs about one row and the planner reads the
+smallest index that holds a probed column, a sibling a skip scan walks whole. One metis test row referenced by 20
+containments took 7,006 buffers to delete against a bound of 100; probed, its delete reads one descent of each
+referencing index (test/pg/laws/judged-containment). Both refuse with 23503 naming the containment.
 
 ### Sides
 
@@ -851,6 +867,20 @@ definition too.
   of a large unit, one row into a package of thousands, still reads the whole unit for each rule that reads that row's
   relation: a relation written row by row into large units is better declared in a unit of a longer key than the one
   its rules join within, where no borrow of one of its units covers a rule's unit, so its rules are probed.
+- **A containment into an open relation is its own row trigger's.** Its target's rows are deleted and changed in
+  place, so a foreign key would run PostgreSQL's planned RESTRICT check, which no advice reaches ([Rules](#rules)).
+  Wherever its sides lie, in one unit or across units, selected or not, into a key or a target no key holds apart, a
+  `DEFERRABLE INITIALLY DEFERRED` constraint trigger `FOR EACH ROW` on each of its tables, named by the containment,
+  holds it by the judge's own probes, for every writer: at COMMIT each row the transaction inserted into its source, or
+  updated at a column the side reads, probes its target at that row's fields, through the index its target's columns
+  lead, refusing only where the row still stands as it was written; and each row it deleted of its target, or updated
+  at a column the side reads, its selection's among them, probes the source at the lost row's fields, through the
+  source's index over its referencing columns, and the target again there. It installs no foreign key, UNIQUE or law
+  column, and the transaction no entry in the judge's log; each probe is one advised read of one index at the written
+  row's keys, so a delete of a row twenty containments reference reads one descent of each referencing index and the
+  row each held, an insert of one source row one descent of its target's, and a write that deletes or re-keys no target
+  row runs no probe of its sources. A broken one is refused with 23503 naming the containment. A containment
+  whose side has a pred term or a selection that computes stays its foreign key over law columns, as below.
 - **A unit-local containment with a selected side is the judge's.** A containment between two tables is a foreign key;
   one whose side is a selection, `on(select(T, φ), …)`, is a foreign key over STORED generated columns
   (`CASE WHEN φ THEN key END`), the UNIQUE it references and an index, kept on every row of the table. Where its tables
@@ -858,8 +888,8 @@ definition too.
   literals (`eq`, `in`, ranges, `and`, `or`, `not` and a closed relation's constants), the judge holds it instead: no
   column, no UNIQUE, no index and no foreign key. Over immutable tables, at COMMIT each row the transaction added to its
   source, and each source row at the fields of a row it took from its target, probes the target at those fields, a
-  lookup of its index whatever the unit's size; over a declared unit's mutable tables, whose rows change in place, it
-  reads every row of each unit the transaction wrote, as a whole rule does; either way a broken one is refused with
+  lookup of its index whatever the unit's size; from a declared unit's mutable source, whose rows change in place, into
+  a closed target, it reads every row of each unit the transaction wrote, as a whole rule does; either way a broken one is refused with
   23503 naming the containment. It is the same law, with the same identity and the same evidence; it holds at COMMIT
   rather than at each statement. A query's rewrite reads a containment's evidence from the law itself, whatever
   discharges it, in the context its discharge holds it in: at every statement for an immediate foreign key, in a
@@ -871,10 +901,11 @@ definition too.
   writes](errors-and-concurrency.md#read-committed-writes)), where a rule the judge holds keeps most of them SERIALIZABLE; it holds at every
   statement where it references every field of its target off a cycle, and at COMMIT where its target holds a field it
   does not reference. So does one whose selection computes (a pattern's match, an arithmetic), whose generated column a
-  query cannot always restate, and any containment over a mutable table outside its sides' one declared unit. A
+  query cannot always restate, and any containment from a mutable table into a closed one outside its sides' one
+  declared unit. A
   containment into a target no key holds apart, such as `on(T, "unit", "kind")` with T keyed by `(unit, id)`, has no
   UNIQUE grizzle may add, one over its columns refusing rows the schema admits: the judge holds it where it is
-  unit-local as above, and it is refused (`UnsupportedLawFamily`) anywhere else. A migration that moves a containment
+  unit-local as above or its target is open, and it is refused (`UnsupportedLawFamily`) anywhere else. A migration that moves a containment
   from its foreign key to the judge checks no row: the foreign key held this very law on every write.
 - **Judged live.** A rule reads its query as the tables stand at commit, a stored derived relation's table as its
   upkeep left it there included: the judge keeps every stored relation first, then judges the rules. A key or a check
@@ -1302,8 +1333,9 @@ export const Numbers = g.schema(
 Rows go by deletes. A family of rows that must go once its work is done, a finished run's leases, a removed package's
 content, a superseded load, is deleted by a ChangeSet of deletes of its relations, under the unit its rows sit under,
 which the call borrows exclusively, so a delete inside a unit is as safe as an insert. What must never come back, a run's
-idempotency key, a package's name, a release's attempt numbers, stays in a relation no ChangeSet deletes. A foreign key
-into a row refuses its delete while a row that references it remains (23503), as PostgreSQL holds it at every level.
+idempotency key, a package's name, a release's attempt numbers, stays in a relation no ChangeSet deletes. A containment
+into a row refuses its delete while a row that references it remains (23503), its row trigger's check at COMMIT: a
+containment into an open relation is never a foreign key ([Rules](#rules)).
 
 ```ts
 /** A run of a workflow, by the idempotency key its trigger gave it. */
