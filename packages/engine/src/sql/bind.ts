@@ -134,7 +134,13 @@ import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
 import { foldedCore, printPlannedQuery, printStatement } from "#compiler/sql/print.ts"
 import { simpleQuery } from "#compiler/sql/pull-up.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
-import { identityHooks, Transform, visitLevelExpr } from "#compiler/sql/transform.ts"
+import {
+	identityHooks,
+	inertVisitor,
+	Transform,
+	visitExpr,
+	visitLevelExpr
+} from "#compiler/sql/transform.ts"
 
 /** What a B-tree holds of a column: many values, or few (a roster's codes, a boolean), whose share of the rows no index
  * bounds, a filter beside a binding. */
@@ -447,86 +453,92 @@ const columnOf = (e: Expr): { readonly table: string; readonly column: string } 
 		: undefined
 }
 
-/** Every column reference of an expression, at its own level and in its sublinks, as `f` meets it. */
-const eachColumn = (e: Expr, f: (table: string, column: string) => void): void => {
-	new (class extends Transform {
-		override readonly expr = (x: Expr): Expr => {
+/** A column reference an expression holds, by its qualifier and its column. */
+interface ColumnRef {
+	readonly table: string
+	readonly column: string
+}
+
+/**
+ * What the binder asks of an expression, at its own level and in its sublinks, read off one walk of it (`exprFacts`):
+ * every column reference in the order the walk meets it (`columns`), the qualifiers of those that name no item a sublink
+ * of it binds itself (`free`), so an uncorrelated sublink, which PostgreSQL plans once as an InitPlan, has none and a
+ * correlated one the items of the levels it reads around it; whether it holds a sublink (`sublinked`), and whether a
+ * VOLATILE call, each evaluation of which may differ (`volatile`).
+ */
+interface ExprFacts {
+	readonly columns: ReadonlyArray<ColumnRef>
+	readonly qualifiers: ReadonlySet<string>
+	readonly free: ReadonlySet<string>
+	readonly sublinked: boolean
+	readonly volatile: boolean
+}
+
+/** An expression's facts (ExprFacts), read by one plain walk of it and every query it holds (transform.ts visitExpr). */
+const walkedFacts = (e: Expr): ExprFacts => {
+	const columns: Array<ColumnRef> = []
+	const bound = new Set<string>()
+	let sublinked = false
+	let volatile = false
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
 			if (x.kind === "column" && x.table !== undefined) {
-				f(x.table, x.column)
+				columns.push({ table: x.table, column: x.column })
 			}
-			return this.exprChildren(x)
-		}
-	})(identityHooks).expr(e)
-}
-
-/** The qualifiers of every column reference of an expression (`eachColumn`). */
-const qualifiersOf = (e: Expr): ReadonlySet<string> => {
-	const out = new Set<string>()
-	eachColumn(e, (table) => {
-		out.add(table)
-	})
-	return out
-}
-
-/** Whether an expression holds a VOLATILE call, at its level or in its sublinks: each evaluation of it may differ. */
-const volatile = (e: Expr): boolean => {
-	let found = false
-	new (class extends Transform {
-		override readonly expr = (x: Expr): Expr => {
-			if (
+			sublinked ||= x.kind === "exists" || x.kind === "subquery" || x.kind === "array"
+			volatile ||=
 				x.kind === "call" &&
 				!x.star &&
 				(x.fn.kind === "qualified"
 					? x.fn.volatility === "VOLATILE"
 					: builtinFunctions[x.fn.name].volatility === "VOLATILE")
-			) {
-				found = true
+		},
+		fromItem: (item) => {
+			if ("alias" in item && item.alias !== undefined) {
+				bound.add(item.alias)
 			}
-			return this.exprChildren(x)
 		}
-	})(identityHooks).expr(e)
-	return found
+	})
+	const qualifiers = new Set(columns.map((c) => c.table))
+	return {
+		columns,
+		qualifiers,
+		free: new Set([...qualifiers].filter((a) => !bound.has(a))),
+		sublinked,
+		volatile
+	}
 }
 
 /**
- * The free qualifiers of an expression: those of its column references that name no item a sublink of it binds itself,
- * so an uncorrelated sublink, which PostgreSQL plans once as an InitPlan, has none, and a correlated one the items of
- * the levels it reads around it.
+ * Each expression's facts, read once (walkedFacts) and kept by the expression, which no pass alters: every question the
+ * binder asks of a conjunct, at every level, candidate and step it weighs it at, reads them, where each question walked
+ * the conjunct again through a Transform of its own, about 1,300 a bound statement (the page_keys draft's 172 bound
+ * statements made 223,000).
  */
-const freeQualifiersOf = (e: Expr): ReadonlySet<string> => {
-	const read = new Set<string>()
-	const bound = new Set<string>()
-	new (class extends Transform {
-		override readonly expr = (x: Expr): Expr => {
-			if (x.kind === "column" && x.table !== undefined) {
-				read.add(x.table)
-			}
-			return this.exprChildren(x)
-		}
-		override source(s: FromSource): FromSource {
-			if ("alias" in s && s.alias !== undefined) {
-				bound.add(s.alias)
-			}
-			return super.source(s)
-		}
-	})(identityHooks).expr(e)
-	return new Set([...read].filter((a) => !bound.has(a)))
+const factsOf = new WeakMap<Expr, ExprFacts>()
+
+/** `e`'s facts (ExprFacts), walked at its first question (`factsOf`). */
+const exprFacts = (e: Expr): ExprFacts => factsOf.getOrInsertComputed(e, walkedFacts)
+
+/** Every column reference of an expression, at its own level and in its sublinks, as `f` meets it. */
+const eachColumn = (e: Expr, f: (table: string, column: string) => void): void => {
+	for (const c of exprFacts(e).columns) {
+		f(c.table, c.column)
+	}
 }
 
-/** Whether an expression holds a sublink, at its own level. */
-const sublinked = (e: Expr): boolean => {
-	let found = false
-	new (class extends Transform {
-		override readonly expr = (x: Expr): Expr => {
-			if (x.kind === "exists" || x.kind === "subquery" || x.kind === "array") {
-				found = true
-				return x
-			}
-			return this.exprChildren(x)
-		}
-	})(identityHooks).expr(e)
-	return found
-}
+/** The qualifiers of every column reference of an expression (ExprFacts `qualifiers`). */
+const qualifiersOf = (e: Expr): ReadonlySet<string> => exprFacts(e).qualifiers
+
+/** Whether an expression holds a VOLATILE call, at its level or in its sublinks: each evaluation of it may differ. */
+const volatile = (e: Expr): boolean => exprFacts(e).volatile
+
+/** The free qualifiers of an expression (ExprFacts `free`). */
+const freeQualifiersOf = (e: Expr): ReadonlySet<string> => exprFacts(e).free
+
+/** Whether an expression holds a sublink. */
+const sublinked = (e: Expr): boolean => exprFacts(e).sublinked
 
 /** Whether an expression holds a sublink or a VOLATILE call, which no binding or pushed conjunct carries. */
 const opaque = (e: Expr): boolean => sublinked(e) || volatile(e)
@@ -2347,8 +2359,19 @@ class Binder {
 		return { ...entry, source: viewRead }
 	}
 
-	/** A transform under `env`: each column reference read at its relation's new alias, each sublink bound. */
+	/**
+	 * The renamer under each env the binding met (`renamer`), made at its first expression: every expression of a level
+	 * is renamed by its level's one, where each made a Transform of its own, a class and twenty-odd closures an expression.
+	 */
+	readonly #renamers = new WeakMap<Env, Transform>()
+
+	/** A transform under `env`: each column reference read at its relation's new alias, each sublink bound (`#renamers`). */
 	renamer(env: Env): Transform {
+		return this.#renamers.getOrInsertComputed(env, (under) => this.#renamerUnder(under))
+	}
+
+	/** The renamer under `env` (`renamer`). */
+	#renamerUnder(env: Env): Transform {
 		const sublink = (q: OperandSelect) => this.sublink(q, env)
 		/**
 		 * An EXISTS no anti join of its level reads (`#anti`), read through one item of the scope's wherever PostgreSQL
