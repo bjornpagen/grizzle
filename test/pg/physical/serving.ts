@@ -700,6 +700,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 		const probe = yield* probeOf(session, installed, table, request, alias)
 		const label = `${probe.label} through ${host.name.name}`
 		const plan: ReadPlan<IndexRef> = {
+			instances: [],
 			levels: [
 				{
 					kind: "joins",

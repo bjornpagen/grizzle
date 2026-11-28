@@ -95,14 +95,22 @@ export interface WorldView {
 	 * (program/isolation/member-facts.ts roleWorld), each target the view's column of `binding` at its place. */
 	readonly definition: Select
 	readonly bound: Select
+	/** The body of its `k`-th instance, from the second (WorldBinding `instance`), bound under that instance's ordinal,
+	 * which the installation creates where a statement of its workload reads it (ReadPlan `instances`). */
+	readonly instanceBody: (k: number) => Select
 	readonly analysis: WorldAnalysis
 }
 
-/** A role of a login with its world views (`roleWorldViews`), as its compile hands them to the installation. */
+/**
+ * A role of a login with its world views (`roleWorldViews`), as its compile hands them to the installation, and the
+ * instances of them past each one's first its workload's statements read (ReadPlan `instances`), which the installation
+ * creates beside them.
+ */
 export interface RoleWorldViews {
 	readonly login: string
 	readonly role: string
 	readonly views: ReadonlyArray<WorldView>
+	readonly instances: ReadonlyArray<ObjectName>
 }
 
 /** What a role's world views are derived from (`roleWorldViews`). */
@@ -152,7 +160,8 @@ export const worldViewTypes = (checked: CheckedSchema<RoleWorld>): ServedTypes =
 export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView> => {
 	const { names, evidence, checked } = input
 	const role = checked.world.role
-	return worldEntries(checked).map(({ entry, analysis }, at): WorldView => {
+	const entries = worldEntries(checked)
+	return entries.map(({ entry, analysis }, at): WorldView => {
 		const viewName = input.views.get(entry.name)
 		if (viewName?.kind !== "query") {
 			return missing(`physical: the query entry ${role.name}.${entry.name} is named no view`)
@@ -190,6 +199,11 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 					)
 		const ordinal = at + 1
 		const body = bindView(definition, ordinal, input.catalog)
+		/**
+		 * The ordinal of the `k`-th instance, from the second: past every ordinal of the role's entries' firsts and of their
+		 * instances before the `k`-th, the entry's place among them, so no two views of the role share a view scope.
+		 */
+		const instanceOrdinal = (k: number): number => (k - 1) * entries.length + ordinal
 		const viewColumnNames =
 			columns === undefined
 				? mapNonEmpty(analysis.heading, (c) => identifierOf(identity.column(c.name)))
@@ -206,10 +220,18 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 					analysis.heading.flatMap((c) =>
 						leakyEquality(c.type) ? [identifierOf(identity.column(c.name))] : []
 					)
-				)
+				),
+				instance: (k) => ({
+					name: {
+						schema: name.schema,
+						name: identifierOf(identity.roleViewInstance(viewName.name, k))
+					},
+					ordinal: instanceOrdinal(k)
+				})
 			},
 			definition,
 			bound: body.bound,
+			instanceBody: (k) => bindView(definition, instanceOrdinal(k), input.catalog).bound,
 			analysis
 		}
 	})

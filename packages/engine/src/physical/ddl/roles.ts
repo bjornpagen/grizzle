@@ -225,10 +225,15 @@ const vectorLibraryLoad = (vectorSchema: TypeSchema): Select =>
 		undefined
 	)
 
-/** One installed role, by its declared name: its theory role. */
+/**
+ * One installed role, by its declared name: its theory role, and each instance past its first of a query entry's view
+ * its schema holds beside the view, one for each further time a statement of the workload reads the view (sql/bind.ts
+ * Binder `#world`, ReadPlan `instances`), in entry then instance order.
+ */
 export interface InstalledRole {
 	readonly name: string
 	readonly role: string
+	readonly instances: ReadonlyArray<ObjectName>
 }
 
 /**
@@ -472,15 +477,22 @@ const wholeView = (
 }
 
 /**
- * The view of a query entry, named `name`, as its role's world view `view` states it (physical/access/world-views.ts
- * roleWorldViews): its body bound under its view scope, behind a security barrier, the facts of its definition, which
- * hides the others, so a barrier keeps a reader's quals after its own. Each identity its name, its columns and its
- * decoded columns are named by is named at the installation's door here (`b.name`), as every object's is.
+ * The view of a query entry, or its `k`-th instance past its first, named `name`, as its role's world view `view` states
+ * it (physical/access/world-views.ts roleWorldViews): its body bound under its view scope, or the instance's under its
+ * own (WorldView `instanceBody`), behind a security barrier, the facts of its definition, which hides the others, so a
+ * barrier keeps a reader's quals after its own. Each identity its name, its columns and its decoded columns are named by
+ * is named at the installation's door here (`b.name`), as every object's is.
  */
-const worldViewPlan = (b: InstallBuilder, name: ObjectName, view: WorldView): ViewPlan => {
-	if (nameKey(name) !== nameKey(view.binding.name)) {
+const worldViewPlan = (
+	b: InstallBuilder,
+	name: ObjectName,
+	view: WorldView,
+	k: number
+): ViewPlan => {
+	const named = k === 1 ? view.binding.name : view.binding.instance(k).name
+	if (nameKey(name) !== nameKey(named)) {
 		return missing(
-			`physical: the world view ${name.schema}.${name.name}, which its role's compile named ${view.binding.name.schema}.${view.binding.name.name}`
+			`physical: the world view ${name.schema}.${name.name}, which its role's compile named ${named.schema}.${named.name}`
 		)
 	}
 	const analysis = view.analysis
@@ -498,7 +510,7 @@ const worldViewPlan = (b: InstallBuilder, name: ObjectName, view: WorldView): Vi
 			name,
 			columns: view.binding.columns,
 			barrier: true,
-			query: view.bound
+			query: k === 1 ? view.bound : view.instanceBody(k)
 		},
 		reads: analysis.reads.flatMap((read) => {
 			const object = b.readObject(read)
@@ -1506,8 +1518,9 @@ const addRole = (
 	login: { readonly role: string; readonly object: Node<"publish"> },
 	carried: RoleCarriers | undefined,
 	{ called: held, released }: Held,
-	worldViews: ReadonlyArray<WorldView>
+	{ views: worldViews, instances: instancesRead }: Pick<RoleWorldViews, "views" | "instances">
 ): RoleOutcome => {
+	const instances = new Set(instancesRead.map(nameKey))
 	const role = checked.world.role
 	const theory = b.name(named)
 	const why = [enforcement(`role ${role.name}`)]
@@ -1589,6 +1602,7 @@ const addRole = (
 	/** Its own schema, of its query entries' views, which it holds exactly when it holds a query entry. */
 	const ownSchema: Array<string> = []
 	const ownViews: Array<ObjectName> = []
+	const ownInstances: Array<ObjectName> = []
 	if (isNonEmpty(queries)) {
 		const schemaNamed = identity.roleSchema(named)
 		const schema = b.name(schemaNamed)
@@ -1609,31 +1623,37 @@ const addRole = (
 			if (name?.kind !== "query") {
 				return missing(`physical: the query entry ${role.name}.${r.entry.name} is named no view`)
 			}
-			const plan = worldViewPlan(
-				b,
-				objectName(schema, b.name(name.name)),
-				defined(
-					worldViews.find((v) => v.entry === r.entry.name),
-					`the world view of ${role.name}.${r.entry.name}`
+			const world = defined(
+				worldViews.find((v) => v.entry === r.entry.name),
+				`the world view of ${role.name}.${r.entry.name}`
+			)
+			/** The `k`-th instance of the view, `ident`, the view itself the first, created as its role's world reads it: the
+			 * view, then each instance past it the workload reads, from the second, as far as the next is read. */
+			const created = (k: number, ident: Identity<"roleView">): ObjectName => {
+				const plan = worldViewPlan(b, objectName(schema, b.name(ident)), world, k)
+				const columns = emptyUse()
+				columnDomains(b, plan.heading, columns)
+				const view = b.add(
+					{
+						kind: "view",
+						ident: { kind: "view", schema: schemaNamed, name: ident },
+						ddl: [plan.create],
+						reasons: why,
+						phase: "publish"
+					},
+					[schemaObject, ...plan.reads, ...usedNodes(columns)]
 				)
-			)
-			const columns = emptyUse()
-			columnDomains(b, plan.heading, columns)
-			const view = b.add(
-				{
-					kind: "view",
-					ident: { kind: "view", schema: schemaNamed, name: name.name },
-					ddl: [plan.create],
-					reasons: why,
-					phase: "publish"
-				},
-				[schemaObject, ...plan.reads, ...usedNodes(columns)]
-			)
-			columnDomains(b, plan.heading, use)
-			read.push(plan.create.name)
-			ownViews.push(plan.create.name)
-			viewStatements.push(plan.create)
-			after.push(view)
+				columnDomains(b, plan.heading, use)
+				read.push(plan.create.name)
+				ownViews.push(plan.create.name)
+				viewStatements.push(plan.create)
+				after.push(view)
+				return plan.create.name
+			}
+			created(1, name.name)
+			for (let k = 2; instances.has(nameKey(world.binding.instance(k).name)); k += 1) {
+				ownInstances.push(created(k, identity.roleViewInstance(name.name, k)))
+			}
 		}
 	}
 	appendAll(after, viewSchemas.values())
@@ -1784,7 +1804,7 @@ const addRole = (
 		]
 	)
 	return {
-		installed: { name: role.name, role: theory },
+		installed: { name: role.name, role: theory, instances: ownInstances },
 		vector: use.vector,
 		writers,
 		schemas: ownSchema,
@@ -1800,7 +1820,7 @@ const addLogin = (
 	carriers: ReadonlyArray<RoleCarriers>,
 	fenced: ReadonlyArray<string>,
 	held: (role: CheckedRole) => Held,
-	worldViews: (role: CheckedRole) => ReadonlyArray<WorldView>
+	worldViews: (role: CheckedRole) => Pick<RoleWorldViews, "views" | "instances">
 ): {
 	readonly installed: InstalledLogin
 	readonly vector: boolean
@@ -2124,18 +2144,22 @@ export const addWorlds = (
 			)
 			return { called, released }
 		}
-		/** A role's world views: the ones its compile computed, which an extension hands over, else computed here by the
-		 * one function of the role's world (physical/access/world-views.ts roleWorldViews), once. */
-		const worldViews = (role: CheckedRole): ReadonlyArray<WorldView> =>
-			handed.find((h) => h.login === login.login.name && h.role === role.checked.world.role.name)
-				?.views ??
-			roleWorldViews({
-				names: b.names,
-				evidence: cx.catalog,
-				checked: role.checked,
-				views: role.views,
-				catalog: servedCatalog(b.model, b.names, [])
-			})
+		/** A role's world views and the instances of them its workload reads: the ones its compile computed, which an
+		 * extension hands over, else its views computed here by the one function of the role's world
+		 * (physical/access/world-views.ts roleWorldViews), once, with no workload to read an instance of one. */
+		const worldViews = (role: CheckedRole): Pick<RoleWorldViews, "views" | "instances"> =>
+			handed.find(
+				(h) => h.login === login.login.name && h.role === role.checked.world.role.name
+			) ?? {
+				views: roleWorldViews({
+					names: b.names,
+					evidence: cx.catalog,
+					checked: role.checked,
+					views: role.views,
+					catalog: servedCatalog(b.model, b.names, [])
+				}),
+				instances: []
+			}
 		const added = addLogin(
 			b,
 			cx,

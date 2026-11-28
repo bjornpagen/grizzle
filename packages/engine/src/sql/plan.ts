@@ -19,6 +19,7 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { AccessIndexRequest } from "#compiler/ir/products.ts"
 import type { IndexRef } from "#compiler/physical/indexes/ref.ts"
+import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 
 /**
@@ -131,14 +132,20 @@ export type PlanLevel<I> =
 			readonly members: NonEmptyReadonlyArray<PlanItem<I>>
 	  }
 
-/** A plan of the statements of one advice scope, or of one of them (see the header). */
+/**
+ * A plan of the statements of one advice scope, or of one of them (see the header): its levels, and the instances of
+ * world views past each view's first that its reads read through (sql/bind.ts Binder #world), each a view its
+ * installation creates beside the first, whose levels are named apart from the first's (`instances`).
+ */
 export interface ReadPlan<I> {
 	readonly levels: ReadonlyArray<PlanLevel<I>>
+	readonly instances: ReadonlyArray<ObjectName>
 }
 
-/** The plan of several statements of one scope: their levels, in order. */
+/** The plan of several statements of one scope: their levels, in order, and the world view instances they read. */
 export const joinPlans = <I>(plans: ReadonlyArray<ReadPlan<I>>): ReadPlan<I> => ({
-	levels: plans.flatMap((p) => p.levels)
+	levels: plans.flatMap((p) => p.levels),
+	instances: plans.flatMap((p) => p.instances)
 })
 
 /** The items of a join member, in join order. */
@@ -213,6 +220,7 @@ export const resolvePlan = (
 	plan: ReadPlan<AccessIndexRequest>,
 	resolve: (request: AccessIndexRequest) => IndexRef
 ): ReadPlan<IndexRef> => ({
+	instances: plan.instances,
 	levels: plan.levels.map((level): PlanLevel<IndexRef> =>
 		level.kind === "joins"
 			? {

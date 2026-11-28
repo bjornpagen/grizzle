@@ -560,10 +560,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\tconst scope = new ViewScope(view.ordinal)\n\t\tconst nested = new Binder(scope, this.#catalog, this.#reads)\n",
-				replacement:
-					"\t\tconst scope = new ViewScope(view.ordinal + 1)\n\t\tconst nested = new Binder(scope, this.#catalog, this.#reads)\n",
+				original: "\t\tconst first = levelsAt(view.ordinal)\n",
+				replacement: "\t\tconst first = levelsAt(view.ordinal + 1)\n",
 				why: "A world view's body planned under another view's scope: its reads are named by aliases its installed body does not hold, and the advice of a read of it names no relation PostgreSQL plans."
 			},
 			{

@@ -79,6 +79,7 @@ import { workloadState } from "#compiler/program/workload/value.ts"
 import { inlineWorlds } from "#compiler/program/workload/world.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
+import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
@@ -422,17 +423,37 @@ export const servedAccess = (
  * ArtifactsWorld `role`), which the installation creates from, lowering none again (physical/install/extension.ts
  * InstallExtension `worldViews`), by the login's name and the role's, in that order.
  */
-const servedWorldViews = (changes: ServedWorkloadPlan["changes"]): ReadonlyArray<RoleWorldViews> =>
+const servedWorldViews = (
+	changes: ServedWorkloadPlan["changes"],
+	programs: ReadonlyArray<ServedProgram>
+): ReadonlyArray<RoleWorldViews> =>
 	[...changes]
 		.toSorted(([a], [b]) => compareStrings(a, b))
-		.flatMap(([login, roles]) =>
-			[...roles]
+		.flatMap(([login, roles]) => {
+			/** The world view instances the login's programs read, each by its name's key. */
+			const read = new Set(
+				programs.flatMap((p) =>
+					p.login === login ? p.plans.flatMap((plan) => plan.instances.map(nameKey)) : []
+				)
+			)
+			return [...roles]
 				.toSorted(([a], [b]) => compareStrings(a, b))
 				.flatMap(([role, r]): ReadonlyArray<RoleWorldViews> => {
 					const world = r.artifacts.world
-					return world.kind === "role" ? [{ login, role, views: world.views }] : []
+					if (world.kind !== "role") {
+						return []
+					}
+					/** Each view's instances its programs read, from its second, as far as the next is read. */
+					const instances = world.views.flatMap((view) => {
+						const out: Array<ObjectName> = []
+						for (let k = 2; read.has(nameKey(view.binding.instance(k).name)); k += 1) {
+							out.push(view.binding.instance(k).name)
+						}
+						return out
+					})
+					return [{ login, role, views: world.views, instances }]
 				})
-		)
+		})
 
 /**
  * Each login's served programs as the installation indexes them (physical/install/extension.ts ServedProgram), by the
@@ -1102,7 +1123,7 @@ export const servedWorkload = <S extends ParamSource>(
 				calls: calls.value,
 				fences: certified.fences,
 				programs,
-				worldViews: servedWorldViews(certified.served)
+				worldViews: servedWorldViews(certified.served, programs)
 			})
 		}
 	)

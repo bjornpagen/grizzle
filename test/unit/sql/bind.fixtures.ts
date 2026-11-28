@@ -233,7 +233,8 @@ const worldOf = (name: string, leaky: ReadonlyArray<string>): BindView => ({
 		ordinal: 1,
 		minted: worldBody.minted,
 		columns: ["wa", "wb"],
-		leaky: new Set(leaky)
+		leaky: new Set(leaky),
+		instance: (k) => ({ name: { schema: "app", name: `${name}__${k}` }, ordinal: k })
 	}
 })
 

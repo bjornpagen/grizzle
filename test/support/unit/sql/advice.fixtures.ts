@@ -182,7 +182,7 @@ export const planGen: Gen<ReadPlan<IndexRef>> = (source) => {
 		const appended = source.draw(array(member, { min: 0, max: 2 }))
 		return { kind: "joins", name, problem, appended }
 	}
-	return { levels: source.draw(array(level, { min: 1, max: 3 })) }
+	return { levels: source.draw(array(level, { min: 1, max: 3 })), instances: [] }
 }
 
 /** One atom of advice as PostgreSQL reads it: its tag, its targets, each `alias` or `alias@level`, and its index for a

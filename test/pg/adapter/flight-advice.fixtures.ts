@@ -67,6 +67,7 @@ const adviceOf = (scan: AdvisedScan, alias: AdviceScope, schema: string): Advice
 				}
 	return defined(
 		printAdvice({
+			instances: [],
 			levels: [
 				{
 					kind: "joins",

@@ -2002,6 +2002,19 @@ export const identity = Object.freeze({
 			readable(joined(segments))
 		)
 	},
+	/**
+	 * The `k`-th instance of a role's query entry's view `view`, from the second, `<view>__<k>`: a statement reads the view
+	 * with levels of its own as often as it reads it, each read through an instance of its own, whose levels PostgreSQL
+	 * names apart from every other's (sql/bind.ts Binder #world), the view itself the first.
+	 */
+	roleViewInstance: (view: Identity<"roleView">, k: number): Identity<"roleView"> =>
+		mint(
+			"roleView",
+			[view, `${k}`],
+			[...view.segments, `${k}`],
+			`instance ${k} of ${view.display}`,
+			readable(`${view.identifier}__${k}`)
+		),
 	/** A level's schema of the whole views of its relations, `__<schema>`, minted from the level's schema: what every
 	 * role holding one of them whole reads it through. */
 	wholeSchema: (level: string): Identity<"wholeSchema"> =>

@@ -252,9 +252,11 @@ export type BindView =
  * (`bindView`) and a reader binds again with the reader's quals PostgreSQL pushes past its barrier pushed into that
  * core, as PostgreSQL pushes them; its place among its role's query entries, whose view scope its body's aliases come
  * from (sql/naming.ts ViewScope); how many that binding mints; its
- * columns, as the view names them, each its definition's output at its place, which a reader's qual reads; and its
+ * columns, as the view names them, each its definition's output at its place, which a reader's qual reads; its
  * columns whose equality PostgreSQL holds leaky (physical/access/catalog.ts leakyEquality), no qual of which passes its
- * barrier.
+ * barrier; and its `k`-th instance, from the second, a view of its own its installation creates beside it, its body
+ * bound under an ordinal of its own (WorldInstance): a statement that reads the view with levels of its own more than
+ * once reads each read but its first through the next instance, so PostgreSQL names no level twice (Binder #world).
  */
 export interface WorldBinding {
 	readonly name: ObjectName
@@ -263,6 +265,14 @@ export interface WorldBinding {
 	readonly minted: number
 	readonly columns: NonEmptyReadonlyArray<string>
 	readonly leaky: ReadonlySet<string>
+	readonly instance: (k: number) => WorldInstance
+}
+
+/** An instance of a world view past its first (WorldBinding `instance`): its name, and the ordinal its body is bound
+ * under, its view scope's (sql/naming.ts ViewScope), whose names no other view of its role mints. */
+export interface WorldInstance {
+	readonly name: ObjectName
+	readonly ordinal: number
 }
 
 /**
@@ -2231,8 +2241,12 @@ class Binder {
 	#whole = false
 	/** Whether a statement of the binding read what it read whole, once (`#whole`), a PL/pgSQL block of whole reads. */
 	#readWhole = false
-	/** The world views the statement reads whose bodies hold levels of their own, by ordinal (`worldEntry`). */
-	readonly #worlds = new Set<number>()
+	/**
+	 * The reads so far of each world view whose body holds levels of its own, by the view's name, and the instances past
+	 * each view's first they read through (`#world`), which the plan states (ReadPlan `instances`).
+	 */
+	readonly #worldReads = new Map<NameKey, number>()
+	readonly #instances: Array<ObjectName> = []
 	/**
 	 * The bodies of the recursive CTEs the walk is in, each the UNION of its recursion, which PostgreSQL plans as a
 	 * recursion, never an append relation (prepjointree.c flatten_simple_union_all).
@@ -2264,8 +2278,25 @@ class Binder {
 			: { kind: "whole" }
 	}
 
+	/**
+	 * The plan of what the binding bound: its levels, in order, and the world view instances past their first they read
+	 * (`#world`). PostgreSQL names no two levels of a statement alike (planner.c choose_plan_name numbers a level whose
+	 * name another holds, `_1` on, which no target of the advice names), so a level named twice is an internal compiler
+	 * error naming it (Law 3).
+	 */
 	plan(): ReadPlan<AccessIndexRequest> {
-		return { levels: [...this.#levels] }
+		const named = new Set<Alias>()
+		for (const level of this.#levels) {
+			if (level.name.kind === "named") {
+				if (named.has(level.name.name)) {
+					defect(
+						`a plan that names the level ${level.name.name} twice, whose second PostgreSQL names apart from every target the advice names (Law 3)`
+					)
+				}
+				named.add(level.name.name)
+			}
+		}
+		return { levels: [...this.#levels], instances: [...this.#instances] }
 	}
 
 	/** Whether a statement of the binding read what it read whole, once, in a block of whole reads (`#readWhole`). */
@@ -2815,8 +2846,14 @@ class Binder {
 				const view = this.#catalog.view(nameKey(source.table))
 				switch (view?.kind) {
 					case "world":
-						this.#world(entry, source.alias, where, outer, alias, view.view)
-						return rows({ ...source, alias }, "set")
+						return rows(
+							{
+								...source,
+								table: this.#world(entry, source.alias, where, outer, alias, view.view),
+								alias
+							},
+							"set"
+						)
 					case "apart":
 						return rows({ ...source, alias }, "set")
 					case "whole":
@@ -3539,9 +3576,12 @@ class Binder {
 	 * PostgreSQL plans apart under that alias: its body bound again under its view scope, so every alias it mints is its
 	 * installation's, with each qual of the read's level that PostgreSQL pushes past the barrier pushed in first
 	 * (`passesBarrier`), a leakproof comparison of the view's columns with values the level fixes, its top level named by
-	 * `alias`, each level of its own by the scope's name. A body whose binding mints other names than its installation's,
-	 * or a statement that reads one world view whose body holds levels of its own twice, which PostgreSQL would name twice
-	 * (planner.c choose_plan_name), is an internal compiler error naming the view.
+	 * `alias`, each level of its own by the scope's name; and the name of the view it reads. A statement that reads one
+	 * world view whose body holds levels of its own twice reads it the second time through its second instance, and so
+	 * on (WorldBinding `instance`), each bound under its own ordinal, so PostgreSQL, which names a level by its alias
+	 * (planner.c choose_plan_name), names none twice, and the plan states each instance it reads past the first, which its
+	 * installation creates (ReadPlan `instances`). A body whose binding mints other names than its installation's is an
+	 * internal compiler error naming the view.
 	 */
 	#world(
 		entry: Entry,
@@ -3550,7 +3590,7 @@ class Binder {
 		outer: Env,
 		alias: Alias,
 		view: WorldBinding
-	): void {
+	): ObjectName {
 		const ons = entry.join === "on" || entry.join === "left" ? conjunctsOf(entry.on) : []
 		const pool = entry.join === "left" ? ons : [...where, ...ons]
 		const enclosing = (a: string) => {
@@ -3567,27 +3607,36 @@ class Binder {
 			}
 			query = pushedInto(query, written, c, "nothing") ?? query
 		}
-		const scope = new ViewScope(view.ordinal)
-		const nested = new Binder(scope, this.#catalog, this.#reads)
-		nested.#needs = neededBy((t) => t.select(query))
-		nested.#whole = this.#whole
-		nested.query(query, { ...outer, ctes: new Map() }, { kind: "named", name: alias })
-		const viewName = `${view.name.schema}.${view.name.name}`
-		if (scope.minted() !== view.minted) {
-			defect(
-				`the world view ${viewName}'s body bound again under its view scope mints ${scope.minted()} names, its installation's ${view.minted}`
-			)
-		}
-		const levels = nested.plan().levels
-		if (levels.length > 1) {
-			if (this.#worlds.has(view.ordinal)) {
+		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
+		const levelsAt = (ordinal: number): ReadonlyArray<PlanLevel<AccessIndexRequest>> => {
+			const scope = new ViewScope(ordinal)
+			const nested = new Binder(scope, this.#catalog, this.#reads)
+			nested.#needs = neededBy((t) => t.select(query))
+			nested.#whole = this.#whole
+			nested.query(query, { ...outer, ctes: new Map() }, { kind: "named", name: alias })
+			if (scope.minted() !== view.minted) {
 				defect(
-					`a statement that reads the world view ${viewName} twice, whose body holds levels of its own PostgreSQL would name twice: install the view in as many instances as one statement reads it, each read through its own`
+					`the world view ${view.name.schema}.${view.name.name}'s body bound again under its view scope mints ${scope.minted()} names, its installation's ${view.minted}`
 				)
 			}
-			this.#worlds.add(view.ordinal)
+			return nested.plan().levels
 		}
-		appendAll(this.#levels, levels)
+		const first = levelsAt(view.ordinal)
+		if (first.length <= 1) {
+			appendAll(this.#levels, first)
+			return view.name
+		}
+		const key = nameKey(view.name)
+		const k = (this.#worldReads.get(key) ?? 0) + 1
+		this.#worldReads.set(key, k)
+		if (k === 1) {
+			appendAll(this.#levels, first)
+			return view.name
+		}
+		const instance = view.instance(k)
+		appendAll(this.#levels, levelsAt(instance.ordinal))
+		this.#instances.push(instance.name)
+		return instance.name
 	}
 
 	/**
@@ -4437,7 +4486,7 @@ const costChosenOf = <S extends SqlStatement>(once: S): BoundStatement<S> =>
 	nominal<
 		{ readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement<S>
-	>()({ statement: once, plan: { levels: [] } })
+	>()({ statement: once, plan: { levels: [], instances: [] } })
 
 /** The statement `statement` no advice holds (`costChosenOf`), after its logical rewrites (sql/print-once.ts). */
 export const costChosenStatement = (statement: SqlStatement): BoundStatement =>

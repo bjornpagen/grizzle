@@ -364,16 +364,20 @@ export const installedScope = (
 					? [installation.names.rosterDomain(parsedName(entry.name))]
 					: []
 			)
-			/** Each query entry's view, by the naming door. */
+			/** Each query entry's view, by the naming door, and each instance of one the installation creates past its first
+			 * (physical/ddl/roles.ts InstalledRole `instances`). */
 			const theory = roleIdentity(
 				defined(installation.names.levels[r.base.levels.length - 1], `the level of role ${r.name}`),
 				parsedName(r.name),
 				r.loc
 			)
 			const roleSchema = identifierOf(identity.roleSchema(theory))
-			const barrierViews = Arr.flatMap(Rec.values(r.relations), (e) =>
-				e.kind === "world" ? [`${roleSchema}.${identifierOf(roleView(theory, e))}`] : []
-			)
+			const barrierViews = [
+				...Arr.flatMap(Rec.values(r.relations), (e) =>
+					e.kind === "world" ? [`${roleSchema}.${identifierOf(roleView(theory, e))}`] : []
+				),
+				...Arr.map(installedRole.instances, (view) => `${view.schema}.${view.name}`)
+			]
 			/** The whole view of `relation`, in its level's schema of whole views, as the installation names it where it
 			 * creates it (physical/ddl/names.ts InstallNames `wholeView`, the relation's naming: a derived name's hashed). */
 			const wholeView = (relation: string): string => {
