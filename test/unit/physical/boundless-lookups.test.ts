@@ -68,7 +68,26 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 					statements,
 					(st) => st.kind === "createIndex" && st.method === "hash"
 				)
-				const typeAt = Arr.findFirstIndex(statements, (st) => st.kind === "createRowType")
+				/** The composite type the hash index's row key casts its row to, none for a key of one column. */
+				const rowType = Option.flatMap(
+					Option.flatMap(indexAt, (at) => Arr.get(statements, at)),
+					(st) =>
+						st.kind === "createIndex"
+							? Arr.findFirst(st.keys, (k) =>
+									k.key.kind === "expr" &&
+									k.key.expr.kind === "cast" &&
+									k.key.expr.type.kind === "named"
+										? Option.some(k.key.expr.type.name)
+										: Option.none()
+								)
+							: Option.none()
+				)
+				const typeAt = Option.flatMap(rowType, (name) =>
+					Arr.findFirstIndex(
+						statements,
+						(st) => st.kind === "createRowType" && st.name.name === name
+					)
+				)
 				assert.deepEqual(
 					{
 						indexes: Arr.map(created, (x) => ({
