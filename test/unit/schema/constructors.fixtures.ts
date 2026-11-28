@@ -318,8 +318,8 @@ type Expected =
 			readonly kind: "fault"
 			readonly fault:
 				| "floatType"
-				| "realOverflow"
-				| "realUnderflow"
+				| "float4Overflow"
+				| "float4Underflow"
 				| "numericOverflow"
 				| "numericInfinity"
 				| "numericNaN"
@@ -383,10 +383,10 @@ export const expectedLiteral = (
 		}
 		const f = Math.fround(x)
 		if (!Number.isFinite(f)) {
-			return { compared, stored: { kind: "fault", fault: "realOverflow" }, outcome: "overflow" }
+			return { compared, stored: { kind: "fault", fault: "float4Overflow" }, outcome: "overflow" }
 		}
 		if (f === 0 && x !== 0) {
-			return { compared, stored: { kind: "fault", fault: "realUnderflow" }, outcome: "underflow" }
+			return { compared, stored: { kind: "fault", fault: "float4Underflow" }, outcome: "underflow" }
 		}
 		return {
 			compared,

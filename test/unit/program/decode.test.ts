@@ -124,7 +124,7 @@ export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFiel
 							if (refusal.fault === "codeHandle") {
 								k.note("a handle no roster holds")
 							}
-							if (refusal.fault === "bitsMember") {
+							if (refusal.fault === "bitMember") {
 								k.note("a set of a handle no roster holds")
 							}
 					}
@@ -359,7 +359,7 @@ export const theInsertOfRowsDecodeAdmittedIsTheInsertOfTheSameRowsUndecodedRefus
 				file: "packages/engine/src/scalar/values/identity.ts",
 				original: '\tbytes: "again",',
 				replacement: '\tbytes: "shared",',
-				why: "A write takes a decoded bytes value as decode read it, unchecked: a buffer detached since is stored as no bytes, where the copy's insert refuses it as bytesType."
+				why: "A write takes a decoded bytes value as decode read it, unchecked: a buffer detached since is stored as no bytes, where the copy's insert refuses it as byteaType."
 			},
 			{
 				file: "packages/engine/src/scalar/values/identity.ts",

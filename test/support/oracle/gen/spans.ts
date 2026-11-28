@@ -119,7 +119,7 @@ const endpointFieldDesc = (endpoint: SpanEndpointKind): FieldDesc => {
 }
 
 const spanFieldDesc = (endpoint: SpanEndpointKind): FieldDesc => ({
-	kind: "span",
+	kind: "range",
 	endpoint: endpointFieldDesc(endpoint),
 	width: undefined
 })
@@ -816,7 +816,7 @@ export const endsCaseGen: Gen<EndsCase> = map(
 /** r.range(lower(start), end), the endpoint descriptor reading the span's ends. */
 const endsHead = (start: ExprDesc, end: ExprDesc): HeadTermDesc => ({
 	kind: "producer",
-	fn: "span",
+	fn: "range",
 	args: [{ kind: "compute", fn: "lower", args: [start] }, end]
 })
 

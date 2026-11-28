@@ -26,7 +26,7 @@ export const nativeCapabilities = {
 		"hashing",
 		"minMax",
 		"ordering",
-		"spanEndpoint",
+		"rangeEndpoint",
 		"storage",
 		"sum"
 	],
@@ -38,7 +38,7 @@ export const nativeCapabilities = {
 		"hashing",
 		"minMax",
 		"ordering",
-		"spanEndpoint",
+		"rangeEndpoint",
 		"storage",
 		"sum"
 	],

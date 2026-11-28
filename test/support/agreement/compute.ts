@@ -447,7 +447,7 @@ const digestNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<DigestNo
 }
 
 /**
- * What a case over a constant of a contract reached where its contract refuses the value (ContractLiteral): a radicand,
+ * What a case over a constant of a contract reached where its contract refuses the value (DomainLiteral): a radicand,
  * a power's operand and a dividend, which the types read as values its contract judges, so the case's claim is that
  * refusal alone.
  */
@@ -473,7 +473,7 @@ const contractNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<Contra
 }
 
 /**
- * Whether the engine refuses a case for a contract's predicate (ContractLiteral), as its verdict reads: the types
+ * Whether the engine refuses a case for a contract's predicate (DomainLiteral), as its verdict reads: the types
  * decide it, both sides refuse it for different reasons (contested), or the types admit it, a literal's value.
  */
 const byContract = (verdict: Verdict): boolean => {
@@ -1206,7 +1206,7 @@ const baseDecimals = (): Arr.NonEmptyReadonlyArray<Lit> => {
 
 /**
  * Whether a field's refinements refuse a value of its base as a constant, in a world (World), as compilation judges it
- * (ContractLiteral): a contract's predicate, or a text's regex refinement.
+ * (DomainLiteral): a contract's predicate, or a text's regex refinement.
  */
 const literalRefused = (world: World, field: FieldName, value: unknown): boolean => {
 	const built = Result.try(() =>
@@ -1224,7 +1224,7 @@ const literalRefused = (world: World, field: FieldName, value: unknown): boolean
 	return (
 		!compiled.ok &&
 		compiled.error instanceof CompileError &&
-		compiled.error.reason._tag === "ContractLiteral"
+		compiled.error.reason._tag === "DomainLiteral"
 	)
 }
 
@@ -2911,7 +2911,7 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 			? engineDecides[reason.precondition]
 			: undefined
 	}
-	if (reason._tag === "ContractLiteral") {
+	if (reason._tag === "DomainLiteral") {
 		return engineDecides.literal
 	}
 	if (reason._tag === "GeneratedRefused" && reason.rule.kind === "disjoint") {
@@ -2979,20 +2979,20 @@ const decidedOr = (thrown: unknown, term: Admitted["term"]): Verdict => {
 }
 
 /**
- * Whether a refusal is a contract's predicate refusing a value (ContractLiteral), and not a text's regex refinement,
+ * Whether a refusal is a contract's predicate refusing a value (DomainLiteral), and not a text's regex refinement,
  * whose membership the types do not read of a value: the engine's alone, a literal's value.
  */
-const isContractLiteral = (thrown: unknown): boolean =>
+const isDomainLiteral = (thrown: unknown): boolean =>
 	thrown instanceof CompileError &&
-	thrown.reason._tag === "ContractLiteral" &&
-	Str.endsWith("violates its contract")(thrown.reason.capability)
+	thrown.reason._tag === "DomainLiteral" &&
+	Str.endsWith("violates its domain")(thrown.reason.capability)
 
 /** The Refusal the types state of a value its contract refuses where they decide it (scalar.ts Refutes). */
 const contractRefusal: ComputeRefusal =
 	"a value its domain refuses: it lacks a fact the domain declares"
 
 /**
- * The verdict on a case the engine refuses for a contract's predicate (ContractLiteral), by the engine's verdict on the
+ * The verdict on a case the engine refuses for a contract's predicate (DomainLiteral), by the engine's verdict on the
  * case as the types read its contracts (AsTyped), each its declared facts alone. Refused there for a contract too, the
  * value lacks a declared fact, which the types decide, and both sides refuse it alike. Refused there for anything else,
  * both sides refuse, the types for that, whose message the engine does not reach (contested). Admitted or decided there,
@@ -3007,7 +3007,7 @@ const contractVerdict = (
 	if (typed.ok) {
 		return { kind: "decided", note: engineDecides.literal, term }
 	}
-	if (isContractLiteral(typed.error)) {
+	if (isDomainLiteral(typed.error)) {
 		return { kind: "refused", claim: { kind: "refusal", refusal: contractRefusal } }
 	}
 	const read = decidedOr(typed.error, term)
@@ -3169,7 +3169,7 @@ const engineVerdict = (
 			}
 			return compiled.success.ok
 				? { kind: "admitted", admitted: { term: undefined, out: undefined, params: [] } }
-				: isContractLiteral(compiled.success.error)
+				: isDomainLiteral(compiled.success.error)
 					? { kind: "refused", claim: { kind: "refusal", refusal: contractRefusal } }
 					: decidedOr(compiled.success.error, undefined)
 		}
@@ -3194,7 +3194,7 @@ const engineVerdict = (
 					: { type: hostText(typed.type, uses, "term"), sql: typed.carrier.sql }
 			const template = compileTemplate(built.success.query, undefined, testCompile)
 			if (!template.ok) {
-				return isContractLiteral(template.error)
+				return isDomainLiteral(template.error)
 					? contractVerdict(spec, fields, term)
 					: decidedOr(template.error, term)
 			}

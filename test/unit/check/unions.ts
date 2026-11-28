@@ -474,7 +474,7 @@ const armRule = (s: DrawnSchema, arm: Arm): RuleDesc => {
 		head["k"] = lit(arm.k)
 	}
 	if (arm.marks !== "none") {
-		head["marks"] = typedLit({ handles: arm.marks }, { kind: "bits", roster: rosterName })
+		head["marks"] = typedLit({ handles: arm.marks }, { kind: "bit", roster: rosterName })
 	}
 	const [first] = arm.fields
 	const child = queryDesc(

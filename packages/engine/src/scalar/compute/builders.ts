@@ -1500,7 +1500,7 @@ interface OfSql<S extends SqlTag> {
  * mistake the TypeScript signatures already forbid, such as a contract meeting its bare base or a JavaScript number as
  * a numeric literal, throws CompileError MalformedDescription from a JavaScript caller; an operation PostgreSQL does
  * not define over the operand types, such as % over double precision, throws UnsupportedOperation with the missing
- * capability. The ContractLiteral check, and the refusal of charLength, octetLength and utf16Length in a query, are compilation's.
+ * capability. The DomainLiteral check, and the refusal of charLength, octetLength and utf16Length in a query, are compilation's.
  *
  * Literal operands are recorded as the host value of the base of the term they meet (scalar/registry.ts literalDescFor), so a
  * JavaScript number is refused where a numeric literal is required and an exact decimal string is parsed

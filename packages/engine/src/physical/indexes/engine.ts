@@ -130,7 +130,7 @@ const coveredRelationOf = (target: BuiltTarget, stored: boolean): IndexedTable =
 		holds: Object.fromEntries(fields.map(([text, field]) => [text, holdsOf(field.type)] as const)),
 		datums: Object.fromEntries(
 			fields.flatMap(([text, field]) => {
-				const datum = field.desc.kind === "bytes" ? undefined : datumBound(field.desc)
+				const datum = field.desc.kind === "bytea" ? undefined : datumBound(field.desc)
 				return datum === undefined ? [] : [[text, datum] as const]
 			})
 		),
@@ -258,7 +258,7 @@ const refusedUndigested = (
 		const field = o.field(readColumn(k.column))
 		return (
 			field !== undefined &&
-			field.desc.kind !== "bytes" &&
+			field.desc.kind !== "bytea" &&
 			baseOf(field.type).carrier === "text" &&
 			keyDatum(stated.relation, k) === undefined
 		)

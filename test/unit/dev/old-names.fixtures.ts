@@ -9,7 +9,10 @@
  * namespace under its old name (`Bits.of`), and not the contract entry. The scan reads a file's text whole, code, comments and strings alike, so a program a test builds as a string,
  * which tsgo or the codemod compiles, is held as its own module is. A document is held further: no code span opens with
  * an old name, and no line says a public name was renamed, formerly or previously something else, since the reference
- * reads as if each name had always been its own.
+ * reads as if each name had always been its own. A package's source is held in what it shows its user, the text of its
+ * refusals, errors, labels and diagnostics, its string literals but identifiers and module specifiers: no range by its
+ * old name (span), no domain by its (contract), no set namespace or descriptor by theirs (`Bits.of`, `bits(R)`), and no
+ * member of the pg namespace.
  */
 import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -115,11 +118,141 @@ const codeSpan = regex("`([^`\\n]+)`", "g")
 
 const isDocument = (file: string): boolean => Str.endsWith(".md")(file)
 
-/** The files the scan reads: the documents, the tests and the benchmarks, the scan's own modules apart. */
+/** A module of a package's source, whose user-facing texts the scan reads: its refusals, errors, labels and diagnostics. */
+const isSource = (file: string): boolean =>
+	regex("^packages/[^/]+/src/.+\\.ts$").test(file) && !Str.endsWith(".d.ts")(file)
+
+/**
+ * The old words a text grizzle shows its user may not hold: a range by its old name (span), a domain by its old name
+ * (contract), the set namespace and its descriptor by theirs (`Bits.of`, `bits(R)`), and a member of the pg namespace;
+ * bits alone stays a word, as a cidr's host bits are.
+ */
+const oldWords = regex(
+	`\\b(?:[Ss]pans?|[Cc]ontracts?|Bits)\\b|\\bbits\\(|\\bpg\\.(?:${PG_MEMBERS})\\b`,
+	"g"
+)
+
+/** A literal that is one identifier, a discriminant or a key, which names nothing to a user. */
+const identifierText = regex("^[A-Za-z_$][\\w$]*$")
+
+/** The source just before a literal that makes it a module specifier: an import's or an export's `from`, or import(). */
+const specifierBefore = regex("(?:\\bfrom|\\bimport\\s*\\(|\\bimport)\\s*$")
+
+/** One stretch of a string literal's static text: a quoted string's body, or a template's text between substitutions. */
+interface LiteralText {
+	/** Which literal of the module it is a stretch of, counted from 1 in source order. */
+	readonly literal: number
+	readonly start: number
+	readonly text: string
+}
+
+/**
+ * The static text of every string literal of a module's source, by the literal it is of and where it starts: comments
+ * are skipped, and a template's substitutions are read as code, so a literal nested in one is read too. A module of src
+ * holds no regex literal (the repository spells a regex as arkregex's `regex("…")`), so a slash outside a comment
+ * divides.
+ */
+const literalTextsOf = (source: string): ReadonlyArray<LiteralText> => {
+	const texts: Array<LiteralText> = []
+	let literal = 0
+	let at = 0
+	const quoted = (quote: string): void => {
+		literal += 1
+		const start = at + 1
+		let end = start
+		while (end < source.length && source[end] !== quote && source[end] !== "\n") {
+			end += source[end] === "\\" ? 2 : 1
+		}
+		texts.push({ literal, start, text: Str.slice(start, end)(source) })
+		at = end + 1
+	}
+	const template = (): void => {
+		literal += 1
+		const own = literal
+		at += 1
+		let start = at
+		while (at < source.length) {
+			if (source[at] === "\\") {
+				at += 2
+			} else if (source[at] === "`") {
+				texts.push({ literal: own, start, text: Str.slice(start, at)(source) })
+				at += 1
+				return
+			} else if (Str.startsWith("${", at)(source)) {
+				texts.push({ literal: own, start, text: Str.slice(start, at)(source) })
+				at += 2
+				code(true)
+				start = at
+			} else {
+				at += 1
+			}
+		}
+	}
+	const code = (inSubstitution: boolean): void => {
+		let depth = 0
+		while (at < source.length) {
+			const c = source[at]
+			if (Str.startsWith("//", at)(source)) {
+				while (at < source.length && source[at] !== "\n") {
+					at += 1
+				}
+			} else if (Str.startsWith("/*", at)(source)) {
+				at += 2
+				while (at < source.length && !Str.startsWith("*/", at)(source)) {
+					at += 1
+				}
+				at += 2
+			} else if (c === '"' || c === "'") {
+				quoted(c)
+			} else if (c === "`") {
+				template()
+			} else if (c === "{") {
+				depth += 1
+				at += 1
+			} else if (c === "}" && inSubstitution && depth === 0) {
+				at += 1
+				return
+			} else {
+				depth -= c === "}" ? 1 : 0
+				at += 1
+			}
+		}
+	}
+	code(false)
+	return texts
+}
+
+/** The old words a module of src holds in a text it shows its user, each by its line. */
+const oldWordsOf = (file: string, text: string): ReadonlyArray<string> => {
+	const texts = literalTextsOf(text)
+	const shown = Arr.filter(texts, (piece) => {
+		const pieces = Arr.filter(texts, (other) => other.literal === piece.literal)
+		const whole = Arr.join(
+			Arr.map(pieces, (other) => other.text),
+			""
+		)
+		const first = Arr.headNonEmpty(Arr.isReadonlyArrayNonEmpty(pieces) ? pieces : [piece])
+		return (
+			!(pieces.length === 1 && identifierText.test(whole)) &&
+			!specifierBefore.test(Str.slice(Math.max(0, first.start - 40), first.start - 1)(text))
+		)
+	})
+	return Arr.flatMap(shown, (piece) =>
+		Arr.map(
+			Arr.fromIterable(Str.matchAll(oldWords)(piece.text)),
+			(match) =>
+				`${file}:${lineAt(text, piece.start + (match.index ?? 0))}: "${match[0]}" is an old word in a text grizzle shows its user`
+		)
+	)
+}
+
+/** The files the scan reads: the documents, the tests, the benchmarks and the packages' sources, the scan's own modules
+ * apart. */
 const scanned = (file: string): boolean =>
 	!Arr.some(Str.split(file, "/"), (segment) => Str.startsWith(".")(segment)) &&
 	!Str.startsWith("test/unit/dev/old-names.")(file) &&
 	(regex("^(?:test|bench|packages/cli-generator/test)/.+\\.tsx?$").test(file) ||
+		isSource(file) ||
 		regex("^docs/[^/]+\\.md$").test(file) ||
 		Arr.contains(
 			["README.md", "CONTRIBUTING.md", "packages/grizzle/skills/grizzle/SKILL.md"],
@@ -129,12 +262,10 @@ const scanned = (file: string): boolean =>
 /** The cells of oldNameFiles, minted as a dictionary in its door (test/unit/dev/old-names.dictionary.ts). */
 export const oldNameFilesItems = await Effect.runPromise(
 	Effect.map(
-		Effect.forEach(
-			["test", "bench", "docs", "packages/cli-generator/test", "packages/grizzle/skills"],
-			(dir) =>
-				Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
-					Arr.map(entries, (entry) => `${dir}/${entry}`)
-				)
+		Effect.forEach(["test", "bench", "docs", "packages"], (dir) =>
+			Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
+				Arr.map(entries, (entry) => `${dir}/${entry}`)
+			)
 		),
 		(listed) =>
 			Arr.sort(
@@ -165,6 +296,9 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const text = yield* fs.readFileString(path.join(checkout, file))
+		if (isSource(file)) {
+			return oldWordsOf(file, text)
+		}
 		const at = (index: number | undefined, what: string, found: string): string =>
 			`${file}:${lineAt(text, index ?? 0)}: "${found}" is ${what}`
 		const spelt = Arr.flatMap(spellings, ([pattern, what]) =>

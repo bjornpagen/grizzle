@@ -2,7 +2,7 @@
  * A bytes column's binary array (codec/bytea.ts byteaArray) over admitted values whose callers may change them after
  * admission: each value is copied once into the array from its caller's array, and the copy is checked against the
  * digest worked out at admission, so the array is written exactly when no value changed, its bytes, its length or its
- * buffer, detached since, and is refused as bytesChanged otherwise. A case admits a few short values, some sharing one array, then writes into some
+ * buffer, detached since, and is refused as byteaChanged otherwise. A case admits a few short values, some sharing one array, then writes into some
  * of them, a byte changed or a byte written as it was, or detaches one's buffer, and writes the array.
  *
  * Oracle: the array binary format read back by a second reader (array_recv's layout: dimensions, flags, element type,
@@ -75,7 +75,7 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 						!written.ok && written.error._tag === "EncodingFailure",
 						"an array a caller changed since admission is refused"
 					)
-					assert.equal(written.error.reason._tag, "bytesChanged", "as bytesChanged")
+					assert.equal(written.error.reason._tag, "byteaChanged", "as byteaChanged")
 					return
 				}
 				assert.ok(written.ok, "an array no caller changed is written")
@@ -88,9 +88,9 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 			{
 				file: "packages/engine/src/codec/bytea.ts",
 				original:
-					'\t\tif (sha256Hex(out.subarray(at, at + n)) !== value.digest) {\n\t\t\treturn Result.err(encodeFailure("bytesChanged", slotPlace(input)))\n\t\t}\n',
+					'\t\tif (sha256Hex(out.subarray(at, at + n)) !== value.digest) {\n\t\t\treturn Result.err(encodeFailure("byteaChanged", slotPlace(input)))\n\t\t}\n',
 				replacement: "",
-				why: "The copy is written without its digest checked, so a value whose bytes changed since admission is written rather than refused as bytesChanged."
+				why: "The copy is written without its digest checked, so a value whose bytes changed since admission is written rather than refused as byteaChanged."
 			}
 		]
 	})

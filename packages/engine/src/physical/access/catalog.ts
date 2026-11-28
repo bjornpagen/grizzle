@@ -80,7 +80,7 @@ const columnOf = (field: TargetField, column: IndexColumn, vectorSchema: string)
 	if (carrier === "inet" || carrier === "cidr") {
 		return { kind: "network", column, holds }
 	}
-	if (field.desc.kind === "bytes") {
+	if (field.desc.kind === "bytea") {
 		return { kind: "bytes", column, holds }
 	}
 	return { kind: carrier === "text" ? "text" : "scalar", column, holds }

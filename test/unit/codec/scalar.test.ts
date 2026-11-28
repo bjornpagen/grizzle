@@ -99,7 +99,7 @@ export const eachCarriersCodecWritesPostgreSQLsOutputFormReadsItBackAndRefusesEa
 				file: "packages/engine/src/scalar/values/span.ts",
 				original: "\tif (!(s.value < e.value)) {",
 				replacement: "\tif (!(s.value <= e.value)) {",
-				why: "A span whose start is its end is admitted, not refused as spanOrder."
+				why: "A span whose start is its end is admitted, not refused as rangeOrder."
 			}
 		]
 	})

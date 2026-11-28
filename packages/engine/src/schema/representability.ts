@@ -677,13 +677,13 @@ const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 		case "exact":
 		case "computedNumeric":
 		case "uuid":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "text":
 		case "pattern":
-		case "span":
+		case "range":
 		case "closedId":
-		case "bits":
+		case "bit":
 		case "vector":
 		case "search":
 		case "variant":
@@ -773,7 +773,7 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 			return fixed(varlenaHeaderBytes + sha256Octets, 4, "bytea")
 		case "closedId":
 			return fixed(typlens.int2, 2, "code")
-		case "bits":
+		case "bit":
 			return fixed(bitsBytes, 4, "bit")
 		case "numeric":
 			return fixed(numericMaximumSize(desc.precision), 4, "numeric")
@@ -781,7 +781,7 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 			return exactDatum[desc.carrier]
 		case "computedNumeric":
 			return numericDatum(desc.bound)
-		case "span":
+		case "range":
 			return isDateEndpoint(desc.endpoint)
 				? fixed(rangeBytes(typlens.date), 4, "range")
 				: integerFamily(desc.endpoint) === "int4"
@@ -791,7 +791,7 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 			return fixed(vectorHeaderBytes + typlens.float4 * desc.dimensions, 4, "vector")
 		case "variant":
 			return variantDatum(desc)
-		case "bytes":
+		case "bytea":
 		case "pattern":
 		case "search":
 			return undefined
@@ -981,7 +981,7 @@ export interface KeyLayout {
 }
 
 const isSpanDesc = (desc: FieldDesc): boolean =>
-	desc.kind === "span" || (desc.kind === "domain" && isSpanDesc(desc.base))
+	desc.kind === "range" || (desc.kind === "domain" && isSpanDesc(desc.base))
 
 /**
  * A key's fields with their descriptors, each a field of the keyed relation: a declared key's, or a derived relation's
@@ -1051,7 +1051,7 @@ const datumsBy = (
 	}
 	const out: Array<KeyDatums[number]> = []
 	for (const [at, { field, desc }] of fields.entries()) {
-		if (desc.kind === "bytes") {
+		if (desc.kind === "bytea") {
 			return Result.err({ kind: "storageOnly", field })
 		}
 		const bound = datumOf(desc, at)

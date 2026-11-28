@@ -468,10 +468,10 @@ that refusal's.
 | `UnorderableStratum`                            | the `cycle` of a stratum's writes (`{ relation, op }`: an insert, put or delete, or a family's insert, update or delete of its members' rows or count of its owners), each of which immediate keys order before the next and the last before the first, so no order of the stratum's statements keeps them all |
 | `UnstatedKey`                                   | a put or delete (`op`) of a `relation` whose `key` (`{ kind, fields }`: its primary key, or a declared one a put compares) holds fields grizzle writes (`unstated`) |
 | `UndeclaredDrop`                                | the name a migration would drop, which no `--drop` or `--rename` declares                                |
-| `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `ContractLiteral` | a `capability` sentence |
+| `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `DomainLiteral` | a `capability` sentence |
 
 **`EncodingFailure`**'s reason is its codec's fault word, never the value, the word of the exact parse that refused it:
-`numericScale` for a `Numeric` past its field's scale and `realInexact` for a `number` no binary32 value is among them;
+`numericScale` for a `Numeric` past its field's scale and `float4Inexact` for a `number` no binary32 value is among them;
 its `place` is the `Slot` the value fills, by `name`, or a whole `Fact`. **`CallInputRefused`**'s `fault` names what
 of a call's input it refuses: `envelope`, no record of exactly `params` and `facts` (and a paged member's `window`);
 `params`, params that are no record; `{ program, parameter }`, a key of the params that names none of the member's

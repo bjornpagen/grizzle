@@ -590,7 +590,7 @@ const guardOf = (
  * The lowering of a typed term where it is compiled: its tape's entries taken in order (typing.ts TapeEntry), each node
  * judged then emitted, each refusal of the site and each judgement every compiled site makes, made where it stands.
  * What a node is, its types, its bounds and facts, its overload and its conversions, is its typing's; the lowering adds
- * only what the site and judgement decide: a partial operation's proof, a native proof, a literal's ContractLiteral
+ * only what the site and judgement decide: a partial operation's proof, a native proof, a literal's DomainLiteral
  * check, a pattern's admission, and the refusals of what the site cannot hold.
  */
 class Lowering<R extends Refs> {
@@ -735,7 +735,7 @@ class Lowering<R extends Refs> {
 
 	/**
 	 * The proof of a domain cast's coercion into its target's contract or regex refinement, which PostgreSQL validates:
-	 * a literal judged before any SQL (ContractLiteral), a parameter PostgreSQL checks as it binds it
+	 * a literal judged before any SQL (DomainLiteral), a parameter PostgreSQL checks as it binds it
 	 * (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each contract level's predicate;
 	 * else PartialOperation.
 	 */
@@ -755,8 +755,8 @@ class Lowering<R extends Refs> {
 
 	/**
 	 * Whether a literal's or a parameter's check covers `to`'s refinements: its own type carries them, which its
-	 * admission judged (a literal adopting a contract, ContractLiteral) or its binding checks (a parameter of its declared
-	 * type); or, a literal, it is judged against them here, a violation ContractLiteral. Undecided, the cast is proved as
+	 * admission judged (a literal adopting a contract, DomainLiteral) or its binding checks (a parameter of its declared
+	 * type); or, a literal, it is judged against them here, a violation DomainLiteral. Undecided, the cast is proved as
 	 * any value's is.
 	 */
 	checkedAgainst(
@@ -775,9 +775,9 @@ class Lowering<R extends Refs> {
 		const member = literalMember(literal, to, this.env.patterns)
 		if (member === false) {
 			return stop(
-				"ContractLiteral",
+				"DomainLiteral",
 				at,
-				`a literal of ${typeLabel(to)}: the literal violates its ${to.contract === undefined ? "regex refinement" : "contract"}`
+				`a literal of ${typeLabel(to)}: the literal violates its ${to.contract === undefined ? "regex refinement" : "domain"}`
 			)
 		}
 		return member === true
@@ -1388,14 +1388,14 @@ const lowered = <R extends Refs>(
  * (ir/proof.ts PreconditionProof): its operands' facts (a literal's value, a contract's declaration, a Logic.when
  * guard, the facts a term's TypeScript type states), or, for what rests on magnitudes no type states, the bound domain
  * (bounds.ts). Otherwise it is PartialOperation, naming the guard to write. A literal adopting a contract or a regex
- * refinement is checked against it here, the ContractLiteral check.
+ * refinement is checked against it here, the DomainLiteral check.
  *
  * The sites differ only in what they hold:
  * - "query": queries and scalar outputs, which lower the predicates of other packages and refuse a text function,
  *   a concatenation but in an equation, and a regex read or a translation of a text no pattern bounds within the bytes
  *   PostgreSQL allocates for.
  * - "check": contract predicates and row checks, which read only their VALUE or row and admit the operations the host
- *   evaluates for the ContractLiteral check (registry.ts computeSpecs, check); float arithmetic, whose IEEE rendering
+ *   evaluates for the DomainLiteral check (registry.ts computeSpecs, check); float arithmetic, whose IEEE rendering
  *   binds operands in a subquery, and money arithmetic, which reads money through its STABLE cast, are refused there,
  *   since a CHECK holds neither.
  *

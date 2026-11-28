@@ -108,7 +108,7 @@ export const sqlNotes = (values: ReadonlyArray<Value>): ReadonlyArray<SqlFeature
 /** A bytes column, the operand every digest reads. */
 const contentColumn: LeafBinding = {
 	kind: "column",
-	type: field({ kind: "bytes" }, "bytea").scalar
+	type: field({ kind: "bytea" }, "bytea").scalar
 }
 
 /** Crypto.sha256 of the variable v, as a Description states it. */

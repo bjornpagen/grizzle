@@ -58,10 +58,10 @@ const signatureType = (t: FieldDesc): boolean => {
 			return signatureType(t.base)
 		case "exact":
 		case "computedNumeric":
-		case "bytes":
+		case "bytea":
 		case "pattern":
-		case "span":
-		case "bits":
+		case "range":
+		case "bit":
 		case "vector":
 		case "search":
 			return false

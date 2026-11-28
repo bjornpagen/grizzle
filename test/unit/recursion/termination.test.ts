@@ -202,7 +202,7 @@ export const theSeenStateEstimateRefusesASetStateColumnWhichNoHashOperatorClassD
 					upTo(n, (i) => `h${i + 1}`),
 					"a roster holds one handle at least"
 				)
-				const set: FieldDesc = { kind: "bits", roster: "Flag" }
+				const set: FieldDesc = { kind: "bit", roster: "Flag" }
 				const of = (members: ReadonlyArray<string>) => typedLit({ handles: members }, set)
 				const r = checkAuthored(
 					checking(setsOver(handles)),

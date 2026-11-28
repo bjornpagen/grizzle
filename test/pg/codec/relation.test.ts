@@ -8,7 +8,7 @@
  *   to +0 (scalar/values/float.ts; relation.fixtures.ts fields). Each field's domain is values its type holds as they
  *   are, which the input boundary admits (scalar/values/identity.ts parseValue): a numeric(5,2) value is constructed
  *   from hundredths at the typmod's scale, and a real is a binary32 value, a double rounded by Math.fround. A value
- *   PostgreSQL's coercion would round is refused at the boundary (numericScale, realInexact), never grouped, and is
+ *   PostgreSQL's coercion would round is refused at the boundary (numericScale, float4Inexact), never grouped, and is
  *   test/pg/values/numeric.test.ts's to hold against PostgreSQL.
  * - The arrays encoder deduplicates, so PostgreSQL receives a set, which it reads back from the arrays in the
  *   select-list form the lowering prints (sql/print.ts printArrays).

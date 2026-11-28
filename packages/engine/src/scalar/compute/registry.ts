@@ -434,7 +434,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 /**
  * What a scalar function is, one record each (computeSpecs): how many arguments it takes, a count or any number of
  * one or more (least and greatest); whether a contract predicate or a row check admits it, which is whether the host
- * evaluates its nodes for the ContractLiteral check (evaluate.ts), beside comparisons, boolean composition,
+ * evaluates its nodes for the DomainLiteral check (evaluate.ts), beside comparisons, boolean composition,
  * Logic.cond, Logic.when and casts; and the nodes it lowers to (typing.ts), the node of its own name or the nodes it
  * composes: Num.numeric is a cast into numeric, Range.width a span's upper endpoint less its lower,
  * Bits.singleton a set with one more handle over the empty set.

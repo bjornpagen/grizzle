@@ -70,7 +70,7 @@ interface AggregateValue<out T, out S extends SqlTag, out N extends AggregateNam
 interface ProducerValue<
 	out T,
 	out S extends SqlTag,
-	out F extends "intersection" | "difference" | "pack" | "span"
+	out F extends "intersection" | "difference" | "pack" | "range"
 >
 	extends Built, TermCarrier<T, S> {
 	readonly produces: F
@@ -122,7 +122,7 @@ const carriedTerm = <T, S extends SqlTag>(
  * operand is not an untyped term, so a JavaScript caller's mismatch that the TypeScript signatures forbid is refused at
  * construction, exactly as grizzle refuses it. A literal never stands first; a literal
  * opposite a term is a value of that term's base, checked for its host representation now and against
- * any contract or regex refinement by the checker (ContractLiteral). `r.not` is relational negation only;
+ * any contract or regex refinement by the checker (DomainLiteral). `r.not` is relational negation only;
  * a mask is an Allen mask over the thirteen basic relations, nonempty because the empty
  * mask can never hold. Aggregates and producers are head terms only.
  *
@@ -494,7 +494,7 @@ export const pack = <T, S extends SqlTag>(
 export const spanFromEnds = <T, S extends SqlTag>(
 	start: TermCarrier<T, S>,
 	end: unknown
-): ProducerValue<Span<T>, "range", "span"> => {
+): ProducerValue<Span<T>, "range", "range"> => {
 	const s = firstTerm(start, "r.range")
 	carried(start, "r.range")
 	const e = termExpr(end)
@@ -520,11 +520,11 @@ export const spanFromEnds = <T, S extends SqlTag>(
 	return headValue(
 		Object.freeze({
 			...builtMark,
-			produces: "span",
+			produces: "range",
 			column: spanColumn(start.column),
 			sql: "range"
 		}),
-		{ kind: "producer", fn: "span", args: [s.expr, e] },
+		{ kind: "producer", fn: "range", args: [s.expr, e] },
 		typing
 	)
 }

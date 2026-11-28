@@ -145,7 +145,7 @@ const fieldDescFor = (t: ScalarType): FieldDesc => {
 	}
 	const s = spanOf(t)
 	if (s?.endpoint.contract !== undefined) {
-		return { kind: "span", endpoint: fieldDescFor(s.endpoint), width: s.width }
+		return { kind: "range", endpoint: fieldDescFor(s.endpoint), width: s.width }
 	}
 	if (t.carrier === "variant") {
 		return {
@@ -210,9 +210,9 @@ export const contentFeatures: Arr.NonEmptyReadonlyArray<ContentFeature> = [
 	"kind uuid",
 	"kind text",
 	"kind closedId",
-	"kind bits",
+	"kind bit",
 	"kind vector",
-	"kind span",
+	"kind range",
 	"kind domain"
 ]
 
@@ -260,12 +260,12 @@ const readingDescGen: Gen<FieldDesc> = weighted([
 			only: undefined
 		}))
 	],
-	[1, map(element(["Kind", "Mode"]), (roster): FieldDesc => ({ kind: "bits", roster }))],
+	[1, map(element(["Kind", "Mode"]), (roster): FieldDesc => ({ kind: "bit", roster }))],
 	[1, map(element([3, 4]), (dimensions): FieldDesc => ({ kind: "vector", dimensions }))],
 	[
 		1,
 		(source) => ({
-			kind: "span" as const,
+			kind: "range" as const,
 			endpoint: source.draw(endpointGen),
 			width: source.draw(element([undefined, 2n, 3n]))
 		})
@@ -421,7 +421,7 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 			assert.deepEqual(numericBoundOf(t), desc.bound, at)
 			assert.deepEqual(capsOf(t), capabilitiesOf("numeric"), at)
 			return
-		case "bytes":
+		case "bytea":
 			assert.equal(t.carrier, "bytes", at)
 			assert.deepEqual(capsOf(t), capabilitiesOf("bytes"), at)
 			return
@@ -447,7 +447,7 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 			assert.equal(t.carrier, "code", at)
 			assert.deepEqual(rosterOf(t), envRoster(env, desc.roster), at)
 			return
-		case "bits":
+		case "bit":
 			assert.equal(t.carrier, "bits", at)
 			assert.deepEqual(rosterOf(t), envRoster(env, desc.roster), at)
 			return
@@ -457,7 +457,7 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 		case "search":
 			assert.deepEqual("configuration" in t ? t.configuration : "none", desc.configuration, at)
 			return
-		case "span": {
+		case "range": {
 			const s = defined(spanOf(t), at)
 			assert.equal(s.width, desc.width, at)
 			describes(s.endpoint, desc.endpoint, env, `${at} endpoint`)
@@ -549,7 +549,7 @@ export const contentOf = (desc: FieldDesc, env: ScalarEnv): Content => {
 			return { kind: "exact", carrier: desc.carrier, digits: numericMaxIntegerDigits }
 		case "computedNumeric":
 			return { kind: "numericValue", bound: { digits: desc.bound.digits, scale: desc.bound.scale } }
-		case "bytes":
+		case "bytea":
 			return { kind: "bytes" }
 		case "sha256":
 			return { kind: "plain", carrier: "sha256" }
@@ -561,13 +561,13 @@ export const contentOf = (desc: FieldDesc, env: ScalarEnv): Content => {
 			return { kind: "text", text: "pattern" }
 		case "closedId":
 			return { kind: "closedId", roster: envRoster(env, desc.roster) }
-		case "bits":
+		case "bit":
 			return { kind: "bits", roster: envRoster(env, desc.roster) }
 		case "vector":
 			return { kind: "vector", dims: desc.dimensions }
 		case "search":
 			return { kind: "search", configuration: desc.configuration }
-		case "span":
+		case "range":
 			return { kind: "span", endpoint: contentOf(desc.endpoint, env), width: desc.width }
 		case "domain":
 			return {
@@ -696,18 +696,18 @@ const spanJudge =
 	(endpoint: (x: unknown) => x is number | bigint) =>
 	(value: unknown): Verdict => {
 		if (!hasProperties(value) || Arr.isArray(value)) {
-			return faultOf("spanType")
+			return faultOf("rangeType")
 		}
 		if (Rec.keys(value).length !== 2 || !Rec.has(value, "start") || !Rec.has(value, "end")) {
-			return faultOf("spanType")
+			return faultOf("rangeType")
 		}
 		if (!("start" in value) || !("end" in value)) {
-			return faultOf("spanType")
+			return faultOf("rangeType")
 		}
 		const { start, end } = value
 		return endpoint(start) && endpoint(end)
 			? literalOf({ span: { start, end } })
-			: faultOf("spanEndpoint")
+			: faultOf("rangeEndpoint")
 	}
 
 /** The closed relation the closed handle carrier and the closedId boundary read. */

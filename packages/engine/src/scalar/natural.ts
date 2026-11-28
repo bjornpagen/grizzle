@@ -100,13 +100,13 @@ const isIntegerDesc = (desc: FieldDesc): boolean => {
 		case "exact":
 		case "computedNumeric":
 		case "uuid":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "text":
 		case "pattern":
-		case "span":
+		case "range":
 		case "closedId":
-		case "bits":
+		case "bit":
 		case "vector":
 		case "search":
 		case "variant":

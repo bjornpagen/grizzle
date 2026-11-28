@@ -237,7 +237,7 @@ export const readsAsRule = (lookup: Lookup, reading: DomainRefusal | undefined):
 				reading.refused.kind === "every" &&
 				Arr.every(
 					reading.refused.laws,
-					(l) => l.law.kind === "contract" && l.law.contract === contractName
+					(l) => l.law.kind === "domain" && l.law.domain === contractName
 				)
 			)
 		}

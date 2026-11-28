@@ -80,7 +80,7 @@ export const schemaOf = (w: World): SchemaDesc => {
 	for (const [i, s] of ss.entries()) {
 		fields[codeField(i)] = f.closedId(s.closed)
 		if (w.sets[i] === true) {
-			fields[setField(i)] = { kind: "bits", roster: s.closed }
+			fields[setField(i)] = { kind: "bit", roster: s.closed }
 		}
 	}
 	const first = ss[0]
@@ -101,7 +101,7 @@ export const schemaOf = (w: World): SchemaDesc => {
 		relations: [
 			...Arr.map(ss, (s) => closed.ordered(s.closed, liveOf(s))),
 			relation("Item", fields, ["id"]),
-			relation("Tags", { id: f.uuid, set: { kind: "bits", roster: first.closed } }, ["id"]),
+			relation("Tags", { id: f.uuid, set: { kind: "bit", roster: first.closed } }, ["id"]),
 			grade
 		],
 		statements: [],

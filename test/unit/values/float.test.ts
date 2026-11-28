@@ -3,8 +3,8 @@
  * stores, and both float types order as PostgreSQL's float comparison does, one text per value.
  *
  * - Admission: toReal stores a double as the binary32 value nearest it, ties to the even significand, -0 as -0, and
- *   NaN and the infinities as they are; it refuses a finite double the cast rounds to an infinity as realOverflow and a
- *   nonzero one it rounds to zero as realUnderflow.
+ *   NaN and the infinities as they are; it refuses a finite double the cast rounds to an infinity as float4Overflow and a
+ *   nonzero one it rounds to zero as float4Underflow.
  * - Order: compareFloat is PostgreSQL's float order, NaN equal to NaN and above every other value, -0 equal to 0, and
  *   otherwise the values' own order; two values compare equal exactly when their identity texts (floatText) are one,
  *   but -0 and 0, which compare equal with an identity text each, as a key holds them apart.
@@ -43,8 +43,8 @@ export const realAdmissionStoresADoubleAsItsNearestBinary32ValueTiesToEvenEachZe
 			"rounded",
 			"stored exactly",
 			"a binary32 subnormal stored",
-			"realOverflow",
-			"realUnderflow",
+			"float4Overflow",
+			"float4Underflow",
 			"-0 stored as -0",
 			"a special kept"
 		] satisfies ReadonlyArray<Reached<RealFeature>>,
@@ -62,7 +62,7 @@ export const realAdmissionStoresADoubleAsItsNearestBinary32ValueTiesToEvenEachZe
 				file: "packages/engine/src/scalar/values/float.ts",
 				original: "\tif (rounded === 0 && x !== 0) {",
 				replacement: "\tif (Math.abs(rounded) < 2 ** -126 && x !== 0) {",
-				why: "A double that rounds to a binary32 subnormal is refused as realUnderflow; the admission property fails."
+				why: "A double that rounds to a binary32 subnormal is refused as float4Underflow; the admission property fails."
 			}
 		]
 	})

@@ -66,7 +66,7 @@ const schemaOf = (
 		),
 		relation(
 			"T",
-			{ id: f.integer, k: f.closedId(roster), s: { kind: "bits", roster }, x: f.integer },
+			{ id: f.integer, k: f.closedId(roster), s: { kind: "bit", roster }, x: f.integer },
 			["id"]
 		)
 	],

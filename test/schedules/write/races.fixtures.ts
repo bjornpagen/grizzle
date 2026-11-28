@@ -802,7 +802,7 @@ const lawsOf = (o: Opened): ReadonlyArray<LawSpec> => {
 			`the schedule schema's relation ${relation}`
 		).fields
 	const keyOver = (law: LawId, relation: Rel, fields: ReadonlyArray<string>): LawSpec =>
-		Arr.some(fields, (f) => fieldsOf(relation)[f]?.type.kind === "span")
+		Arr.some(fields, (f) => fieldsOf(relation)[f]?.type.kind === "range")
 			? { kind: "spanKey", law, relation }
 			: { kind: "unique", law, relation, columns: Arr.map(fields, (f) => columnOf(relation, f)) }
 	const primaryKeys = Arr.map(relations, (r): LawSpec => {

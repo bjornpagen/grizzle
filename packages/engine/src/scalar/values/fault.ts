@@ -32,7 +32,7 @@ export const varlenaHeaderBytes = 4
 /**
  * The most bytes one bytes value holds, the most one bytea holds: a value arrives in binary, which bytearecv copies into
  * an allocation of its bytes and its header, and palloc refuses an allocation past MaxAllocSize, which also bounds a
- * varlena's length word, so no bytea of any writer is longer. A longer value is refused at its boundary (bytesLength),
+ * varlena's length word, so no bytea of any writer is longer. A longer value is refused at its boundary (byteaLength),
  * before any SQL.
  *
  * @limitKind derived
@@ -298,10 +298,11 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 		"an integer host value: a JavaScript integer for int2 and int4, a bigint for int8 and numeric(p, 0)",
 	integerRange: "an integer within the PostgreSQL type's signed range",
 	floatType: "a JavaScript number",
-	realInexact:
+	float4Inexact:
 		"a real that is a binary32 value exactly: a double binary32 cannot hold is refused, never rounded to the nearest one",
-	realOverflow: "a real within binary32 range: the value overflows to infinity in single precision",
-	realUnderflow:
+	float4Overflow:
+		"a real within binary32 range: the value overflows to infinity in single precision",
+	float4Underflow:
 		"a real within binary32 range: the nonzero value underflows to zero in single precision",
 	boolType: "a boolean",
 	uuidSyntax: "a uuid in the hyphenated 8-4-4-4-12 hexadecimal form",
@@ -316,25 +317,25 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	textType: "a string",
 	textNul: "text without NUL: PostgreSQL text cannot store U+0000",
 	textSurrogate: "well-formed text: an unpaired UTF-16 surrogate is not a Unicode scalar",
-	bytesType: "bytea: a Uint8Array",
-	bytesLength: `bytes one bytea holds: at most ${byteaMaxLength} bytes`,
-	bytesChanged:
+	byteaType: "bytea: a Uint8Array",
+	byteaLength: `bytes one bytea holds: at most ${byteaMaxLength} bytes`,
+	byteaChanged:
 		"bytes its caller leaves as they were from their admission to their send: a value changed meanwhile is refused rather than sent unlike the identity the write worked out from it",
-	bytesCollision:
+	byteaCollision:
 		"bytes whose SHA-256 digest no other bytes value of the write shares: two different values of one digest are a SHA-256 collision, refused rather than taken as one",
-	bytesLiteral:
+	byteaLiteral:
 		"bytes in no literal: a bytea value is written and read back whole, never a rule's or a query's constant",
 	sha256Value: `a SHA-256 digest: a Uint8Array of exactly ${sha256Octets} bytes`,
 	sha256Syntax: `a SHA-256 digest's hex: exactly ${sha256Octets} pairs of lowercase hex digits`,
 	codeHandle: "a handle of the closed relation's roster",
 	codeSubset: "a handle of the subset of its roster the closed id holds",
-	bitsType: "a set of handles: a Set whose members are strings",
-	bitsMember: "a set of handles of the closed relation's roster",
-	spanType: "a range: an object with exactly the fields start and end",
-	spanEndpoint:
+	bitType: "a set of handles: a Set whose members are strings",
+	bitMember: "a set of handles of the closed relation's roster",
+	rangeType: "a range: an object with exactly the fields start and end",
+	rangeEndpoint:
 		"a range endpoint of the endpoint type: an integer number for int4, a bigint for int8, in range",
-	spanOrder: "a nonempty range: start < end",
-	spanWidth: "a range of the declared fixed width: end - start equals the width",
+	rangeOrder: "a nonempty range: start < end",
+	rangeWidth: "a range of the declared fixed width: end - start equals the width",
 	vectorType: "a vector: a Float32Array of its components",
 	vectorDimensions: `vector dimensions: an integer 1-${vectorMaxDimensions} that the components match`,
 	vectorNonFinite: "a finite vector component: NaN and infinity are not vector values",

@@ -164,7 +164,7 @@ export const classFault: { readonly [F in Field]: ValueFault } = {
 	b: "integerRange",
 	flag: "boolType",
 	label: "textNul",
-	during: "spanOrder"
+	during: "rangeOrder"
 }
 
 /** The form a fact is planted in: a call's fact of an array member, or a parameter of the described member. */

@@ -1471,7 +1471,7 @@ type LiteralJudgment =
 
 /** A literal's refusal at a typed slot. */
 interface LiteralRefusal {
-	readonly reason: "MalformedDescription" | "ContractLiteral" | "UnsupportedOperation"
+	readonly reason: "MalformedDescription" | "DomainLiteral" | "UnsupportedOperation"
 	readonly capability: string
 }
 
@@ -1479,7 +1479,7 @@ interface LiteralRefusal {
  * The pure evaluator of a check's scalar expression IR over exact carriers: the language's one semantics, on the host.
  *
  * The places grizzle evaluates an expression outside PostgreSQL are a literal that adopts a contract, which the compiler
- * checks against the contract's predicate at compile time (a refusal is CompileError ContractLiteral), constant folding
+ * checks against the contract's predicate at compile time (a refusal is CompileError DomainLiteral), constant folding
  * of a comparison, BETWEEN or IN over literals (lower/optimize/simplify/boolean.ts, by comparisonHolds), a constant
  * subterm of a persistent expression (physical/ddl/expr.ts), and a write's fills and witness over its rows
  * (runtime/write/fill.ts, runtime/write/witness.ts). A contract predicate reads only its VALUE through a check's
@@ -1505,7 +1505,7 @@ interface LiteralRefusal {
  * computed: its host kind and range against the base type first, as it meets the type (literal.ts LiteralMeeting: a
  * stored value coerced to a typmod, a compared one held to it as written), MalformedDescription when it is none of the
  * base's values whatever contract the type carries; then a value of the base against the contract's predicates and the
- * regex refinements, ContractLiteral when they refuse it and UnsupportedOperation when the check cannot be evaluated.
+ * regex refinements, DomainLiteral when they refuse it and UnsupportedOperation when the check cannot be evaluated.
  */
 export const admitLiteral = (
 	value: LiteralDesc,
@@ -1527,7 +1527,7 @@ export const admitLiteral = (
 
 /**
  * A value of `type`'s base held to `type`'s refinements at every level, a contract's predicate and a pattern: the
- * ContractLiteral judgment, which admitLiteral makes after the value's base, and which a closed relation's admitted cell
+ * DomainLiteral judgment, which admitLiteral makes after the value's base, and which a closed relation's admitted cell
  * meets alone, its base proved where it was admitted (ir/desc.ts AdmittedClosedRelation). A type with no refinement
  * holds every value of its base.
  */
@@ -1543,13 +1543,13 @@ export const refined = (
 	if (!member.ok) {
 		return Result.err({
 			reason: "UnsupportedOperation",
-			capability: `the ContractLiteral check of ${typeLabel(type)}: ${member.error.kind === "unsupported" ? member.error.what : `an operation its predicate holds undefined at the literal (${member.error.precondition})`}`
+			capability: `the DomainLiteral check of ${typeLabel(type)}: ${member.error.kind === "unsupported" ? member.error.what : `an operation its predicate holds undefined at the literal (${member.error.precondition})`}`
 		})
 	}
 	if (!member.value) {
 		return Result.err({
-			reason: "ContractLiteral",
-			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.contract === undefined ? "regex refinement" : "contract"}`
+			reason: "DomainLiteral",
+			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.contract === undefined ? "regex refinement" : "domain"}`
 		})
 	}
 	return Result.ok(literal)
@@ -1636,7 +1636,7 @@ const variantMembership = (
 
 /**
  * Whether a typed literal is a value of `type`'s refinements at every level (membership), or undefined where the
- * evaluator cannot decide it: the ContractLiteral judgment of a literal cast into a refined type.
+ * evaluator cannot decide it: the DomainLiteral judgment of a literal cast into a refined type.
  */
 export const literalMember = (
 	literal: TypedLiteral,

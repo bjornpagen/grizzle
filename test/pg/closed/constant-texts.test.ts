@@ -26,7 +26,7 @@
  * NULL, texts ordered by code point. A list value is a bare literal, which adopts its subject's type and is judged by it,
  * and a concatenation is text of at most its operands' bytes together, a literal operand by its own (README,
  * Text.concat), so a schema whose constant lists a value of more bytes than a concatenation of two literals is
- * refused at compile, ContractLiteral; any other schema must install. Each row written by grizzle's writer is accepted where
+ * refused at compile, DomainLiteral; any other schema must install. Each row written by grizzle's writer is accepted where
  * lawful and refused by its relation's one law otherwise, and every stored generated value is the model's.
  */
 
@@ -60,7 +60,7 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 				),
 		oracle: {
 			kind: "specification",
-			name: "SQL's three-valued logic over the drawn texts ordered by code point, a closed read at an absent key NULL, a list value longer than a concatenation of literals ContractLiteral, and a schema that compiles installs"
+			name: "SQL's three-valued logic over the drawn texts ordered by code point, a closed read at an absent key NULL, a list value longer than a concatenation of literals DomainLiteral, and a schema that compiles installs"
 		},
 		budget: { runs: 24, steered: 48 },
 		kept: [
@@ -77,7 +77,7 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 					"test/pg/closed/constant-texts.test.ts#aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueInEveryPosition:-:2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"main at 38a1b476: a key's selection of '' || '' IN ('Z'), a list of one value, which the schema owns as the equality '' || '' = 'Z' (schema/own.ts), and an equation with a concatenation typed its literal as any text (scalar/compute/typing.ts concatEquation), so the schema installed where 'Z' is no value of a concatenation of no bytes (ContractLiteral)",
+					"main at 38a1b476: a key's selection of '' || '' IN ('Z'), a list of one value, which the schema owns as the equality '' || '' = 'Z' (schema/own.ts), and an equation with a concatenation typed its literal as any text (scalar/compute/typing.ts concatEquation), so the schema installed where 'Z' is no value of a concatenation of no bytes (DomainLiteral)",
 				since: "2026-11-26"
 			}
 		],

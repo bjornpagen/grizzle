@@ -1,4 +1,4 @@
-import { contractLaw } from "#compiler/analysis/theory/description.ts"
+import { domainLaw } from "#compiler/analysis/theory/description.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import {
 	type DeclaredName,
@@ -272,7 +272,7 @@ export const spanConstraintLaws = (
 								{
 									law,
 									described: recordedLaw(
-										contractLaw(e.contract.name),
+										domainLaw(e.contract.name),
 										declared.get(e.contract.name) ?? derivedStatement
 									)
 								}

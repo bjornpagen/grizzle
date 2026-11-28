@@ -221,7 +221,7 @@ export const schemas: Gen<Draft> = (s) => {
 export const rosterName = (i: number): string => `R${i}`
 
 /** A set over roster i, as a field's description. */
-const setOver = (i: number) => ({ kind: "bits", roster: rosterName(i) }) as const
+const setOver = (i: number) => ({ kind: "bit", roster: rosterName(i) }) as const
 
 /** A set's or a value's literal, its type taken from the term it meets. */
 const literalOfDesc = (value: LiteralDesc): ExprDesc => ({

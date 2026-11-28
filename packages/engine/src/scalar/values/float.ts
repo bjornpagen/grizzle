@@ -98,14 +98,14 @@ export const toDouble = (x: unknown): Result.Result<number, ValueFault> =>
 
 /**
  * A caller's real parsed exactly: a number that is a binary32 value as it is, NaN, the infinities and either zero
- * included; any other is realInexact, never rounded as PostgreSQL's float8-to-float4 cast would round it (toReal).
+ * included; any other is float4Inexact, never rounded as PostgreSQL's float8-to-float4 cast would round it (toReal).
  */
 export const parseReal = (x: unknown): Result.Result<number, ValueFault> => {
 	if (typeof x !== "number") {
 		return Result.err("floatType")
 	}
 	const real = fround(x)
-	return real === x || Number.isNaN(x) ? Result.ok(real) : Result.err("realInexact")
+	return real === x || Number.isNaN(x) ? Result.ok(real) : Result.err("float4Inexact")
 }
 
 /**
@@ -118,10 +118,10 @@ export const toReal = (x: unknown): Result.Result<number, ValueFault> => {
 	}
 	const rounded = fround(x)
 	if (!Number.isFinite(rounded) && Number.isFinite(x)) {
-		return Result.err("realOverflow")
+		return Result.err("float4Overflow")
 	}
 	if (rounded === 0 && x !== 0) {
-		return Result.err("realUnderflow")
+		return Result.err("float4Underflow")
 	}
 	return Result.ok(rounded)
 }

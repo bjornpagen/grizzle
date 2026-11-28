@@ -82,7 +82,7 @@ const literalCodec = (names: PhysicalNames, type: ScalarType): RosterCodec => {
 /**
  * A typed literal of `type`'s base, the one literal spelling of every site (lowerScalar): a query's, a write's and a
  * persistent expression's alike. A literal is never cast to a domain: its refinement was checked at compile time (the
- * ContractLiteral check), and a persistent expression compares a domain column with a base-typed value, since a
+ * DomainLiteral check), and a persistent expression compares a domain column with a base-typed value, since a
  * constant cast to the domain would be rechecked against the domain's current constraints and a tightened domain would
  * make every later insert fail.
  *
@@ -548,7 +548,7 @@ const declaredCall = (
  * A query's site (lowerScalar): a column is its qualified reference in `env`, a parameter its typed placeholder, and
  * VALUE is refused. Types: a comparison parameter is cast to its base type and a written or emitted one to its domain,
  * which the IR records as the parameter's type; a literal is typed by its base, since its refinement was checked at
- * compile time (the ContractLiteral check); a domain cast always names the domain, because the database validation it
+ * compile time (the DomainLiteral check); a domain cast always names the domain, because the database validation it
  * carries is its point.
  */
 const querySite = (cx: LowerContext, env: Env): ScalarSite => ({

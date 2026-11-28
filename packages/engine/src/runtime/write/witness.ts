@@ -1183,8 +1183,8 @@ const brokenLaws = (
  */
 const levelStates = (level: ScalarType, law: StatedLaw): boolean => {
 	switch (law.kind) {
-		case "contract":
-			return level.contract?.name === law.contract
+		case "domain":
+			return level.contract?.name === law.domain
 		case "pattern":
 		case "variant":
 			return level.contract === undefined

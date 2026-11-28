@@ -27,7 +27,7 @@ export const proseTags: Arr.NonEmptyReadonlyArray<ProseTag> = [
 	"AttachedParentUnbound",
 	"AttachedPage",
 	"DescribedHeadingMismatch",
-	"ContractLiteral"
+	"DomainLiteral"
 ]
 
 /** Every reason a planted thunk names: the located ones and the collision. */

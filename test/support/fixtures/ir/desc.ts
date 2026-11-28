@@ -188,7 +188,7 @@ export const f = {
 		facts: []
 	}),
 	span: (endpoint: FieldDesc, width: bigint | undefined): FieldDesc => ({
-		kind: "span",
+		kind: "range",
 		endpoint,
 		width
 	}),

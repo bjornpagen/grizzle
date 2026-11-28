@@ -132,7 +132,7 @@ export const carriers: Arr.NonEmptyReadonlyArray<Carrier> = [
 				? { fault: "floatType" }
 				: Number.isNaN(value) || Math.fround(value) === value
 					? { stored: value }
-					: { fault: "realInexact" }
+					: { fault: "float4Inexact" }
 	},
 	{
 		spec: { carrier: "numeric", typmod: probeTypmod },
@@ -232,12 +232,12 @@ export const carriers: Arr.NonEmptyReadonlyArray<Carrier> = [
 		]),
 		judge: (value) =>
 			!(value instanceof Set)
-				? { fault: "bitsType" }
+				? { fault: "bitType" }
 				: Arr.some([...value], (m) => typeof m !== "string")
-					? { fault: "bitsType" }
+					? { fault: "bitType" }
 					: Arr.every([...value], (m) => typeof m === "string" && handles.includes(m))
 						? { stored: value }
-						: { fault: "bitsMember" }
+						: { fault: "bitMember" }
 	},
 	{
 		spec: { carrier: "vector", dimensions: 2 },
@@ -330,23 +330,25 @@ function spanCarrier(carrier: "range4" | "range8"): Carrier {
 				Arr.isArray(value) ||
 				value instanceof Date
 			) {
-				return { fault: "spanType" }
+				return { fault: "rangeType" }
 			}
 			const keys = Rec.keys(value)
 			if (keys.length !== 2 || !("start" in value) || !("end" in value)) {
-				return { fault: "spanType" }
+				return { fault: "rangeType" }
 			}
 			const { start, end } = value
 			if (!endpointOk(start) || !endpointOk(end)) {
-				return { fault: "spanEndpoint" }
+				return { fault: "rangeEndpoint" }
 			}
 			if (typeof start === "number" && typeof end === "number") {
-				return start < end ? { stored: { start: start + 0, end: end + 0 } } : { fault: "spanOrder" }
+				return start < end
+					? { stored: { start: start + 0, end: end + 0 } }
+					: { fault: "rangeOrder" }
 			}
 			if (typeof start === "bigint" && typeof end === "bigint") {
-				return start < end ? { stored: { start, end } } : { fault: "spanOrder" }
+				return start < end ? { stored: { start, end } } : { fault: "rangeOrder" }
 			}
-			return { fault: "spanEndpoint" }
+			return { fault: "rangeEndpoint" }
 		}
 	}
 }

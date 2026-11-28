@@ -1,7 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { contractLaw } from "#compiler/analysis/theory/description.ts"
+import { domainLaw } from "#compiler/analysis/theory/description.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { type ExprTable, predicateTable } from "#compiler/ir/expr.ts"
@@ -871,7 +871,7 @@ export const lawChecksOf = (
 								{
 									law,
 									described: recordedLaw(
-										contractLaw(contract.name),
+										domainLaw(contract.name),
 										laws.owned.declared.contracts.get(contract.name) ?? derivedStatement
 									)
 								}

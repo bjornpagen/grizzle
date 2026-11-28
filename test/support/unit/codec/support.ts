@@ -52,14 +52,14 @@ export const codecTypes = {
 	bool: ofCarrier("bool", plainType("bool")),
 	uuid: ofCarrier("uuid", scalarOf(f.uuid, {})),
 	text: ofCarrier("text", wildcardText),
-	bytes: ofCarrier("bytes", scalarOf({ kind: "bytes" }, {})),
+	bytes: ofCarrier("bytes", scalarOf({ kind: "bytea" }, {})),
 	kind: ofCarrier(
 		"code",
 		scalarOf(f.closedId("Kind"), { Kind: ["Manual", "Automatic", "Ünïcode"] })
 	),
 	kinds: ofCarrier(
 		"bits",
-		scalarOf({ kind: "bits", roster: "Kind" }, { Kind: ["Manual", "Automatic", "Ünïcode"] })
+		scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Manual", "Automatic", "Ünïcode"] })
 	),
 	range4: ofCarrier("range4", scalarOf(f.span(f.integer, undefined), {})),
 	range8: ofCarrier("range8", scalarOf(f.span(f.bigint, undefined), {})),

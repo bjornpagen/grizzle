@@ -241,7 +241,7 @@ type Lacks<F, G, K extends keyof Facts> = F extends { readonly [P in K]-?: true 
 /**
  * Whether a contract whose values have the facts F refuses a JavaScript value V that TypeScript sees: V lacks one of
  * them, a zero where the contract declares nonzero, a negative value where it declares nonnegative. A contract declares
- * only facts its predicate implies, which compilation verifies, so its predicate refuses V (ContractLiteral). A value
+ * only facts its predicate implies, which compilation verifies, so its predicate refuses V (DomainLiteral). A value
  * TypeScript cannot see, and one outside bounds its predicate states, which no type carries, is compilation's to judge.
  */
 export type Refutes<F, V> =

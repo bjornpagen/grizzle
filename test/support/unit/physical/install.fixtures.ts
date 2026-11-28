@@ -73,7 +73,7 @@ export const typeChecks = (i: Installation): ReadonlySet<string> => {
 		const ident = (check: string) => `constraint:${N.schema}.${N.tableIdent(r.desc)}.${check}`
 		for (const [field, desc] of Record.toEntries(r.desc.fields)) {
 			const value = valueDesc(desc.type)
-			if (value.kind === "span") {
+			if (value.kind === "range") {
 				checks.add(ident(N.spanCheck(r.desc, field, { kind: "shape" })))
 				if (value.width !== undefined) {
 					checks.add(ident(N.spanCheck(r.desc, field, { kind: "width" })))

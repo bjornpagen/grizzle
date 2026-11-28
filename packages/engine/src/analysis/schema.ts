@@ -583,7 +583,7 @@ export const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTab
  * - Types. A FieldDesc resolves through the descriptor registry (scalar/registry.ts) with the environment the
  *   registry leaves to the checker: the schema's rosters, the text package's canonical regex metadata (a
  *   proved tautology is the canonical wildcard), and each contract's predicate as the total-fragment
- *   table its ContractLiteral check evaluates. Regex membership of a constant is the text package's
+ *   table its DomainLiteral check evaluates. Regex membership of a constant is the text package's
  *   NFA, never RegExp.
  * - Query descriptors. A query may carry descriptors of its own: a Type.cast target, a Type.literal type, a
  *   relation parameter's heading, a context's fields. A contract named there with a descriptor other than the schema's,
@@ -1641,7 +1641,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						`storage: accumulated field ${r.name}.${f.name} of ${typeLabel(type)}, which is stored only, written by its caller and never by grizzle's fill`
 					)
 				}
-				if (f.desc.kind === "span" || f.desc.kind === "vector") {
+				if (f.desc.kind === "range" || f.desc.kind === "vector") {
 					return fail(
 						"MalformedDescription",
 						at,
@@ -1949,14 +1949,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/**
 	 * A literal of a declared value: the typed IR literal, checked against the type's contract and regex
-	 * (ContractLiteral).
+	 * (DomainLiteral).
 	 *
 	 * Construction checks the literal's host kind and gives it its value as it meets the type (`meeting`,
 	 * scalar/compute/literal.ts LiteralMeeting): a stored one the value its field stores, a compared one its value as
 	 * written. A JavaScript number for a bigint or numeric type, a non-integer or out-of-range integer, a numeric(p, s)
 	 * overflow, or a compared decimal of more digits than numeric(p, s) holds is a malformed literal whatever contract the
 	 * type carries (MalformedDescription). Only a well-formed literal that the contract's predicate or the regex
-	 * refinement refuses is ContractLiteral, judged by `patterns`, the admitted patterns of the caller's compile.
+	 * refinement refuses is DomainLiteral, judged by `patterns`, the admitted patterns of the caller's compile.
 	 */
 	literal(
 		value: LiteralDesc,
@@ -1979,7 +1979,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * The reader of a closed relation's or a roster's cells of type `type`, each admitted (ir/desc.ts
 	 * AdmittedClosedRelation, a roster's rows its own handles): converted at the type and never held to its base again
 	 * (scalar/compute/literal.ts admittedLiteral). Only the type's refinements, a contract's predicate and a pattern,
-	 * which only a schema reads, are judged here (ContractLiteral), so a type without one judges no cell, and a refused
+	 * which only a schema reads, are judged here (DomainLiteral), so a type without one judges no cell, and a refused
 	 * cell is placed at `at` of its row, which no admitted cell spells.
 	 */
 	#cells(

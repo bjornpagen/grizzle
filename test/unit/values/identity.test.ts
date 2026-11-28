@@ -241,7 +241,7 @@ export const factIdentityRefusesFactsThatAreNotExactlyTheHeadingNamingTheFieldWh
 													? [
 															heading,
 															{ ...fact, ratio: binary32Max * 2 },
-															{ fault: "realInexact", field: "ratio" }
+															{ fault: "float4Inexact", field: "ratio" }
 														]
 													: malformed === "a real no binary32 value holds"
 														? [
@@ -250,7 +250,7 @@ export const factIdentityRefusesFactsThatAreNotExactlyTheHeadingNamingTheFieldWh
 																	...fact,
 																	ratio: fact.ratio === 0 ? 0.1 : fact.ratio * (1 + Number.EPSILON)
 																},
-																{ fault: "realInexact", field: "ratio" }
+																{ fault: "float4Inexact", field: "ratio" }
 															]
 														: malformed === "an amount past the scale"
 															? [

@@ -57,8 +57,8 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 		}
 		case "check":
 			return Object.freeze({ kind: "check", relation: d.relation, name: d.name })
-		case "contract":
-			return contractLaw(d.contract)
+		case "domain":
+			return domainLaw(d.domain)
 		case "projectedKey":
 			return Object.freeze({ kind: "key", side: side(d.side) })
 		case "containment":
@@ -137,9 +137,8 @@ const ruleLawDescription = (law: RuleLaw<LawSide>): StatedLaw => {
 /** A rule over a query's side as its statement declares it. */
 const ruleSideOf = (side: LawSide): SideDesc => sideDesc(side, [...side.selection.conjuncts])
 
-/** A contract's law, wherever its domain is installed (theory.ts contractLawIdentity): its name. */
-export const contractLaw = (contract: string): StatedLaw =>
-	Object.freeze({ kind: "contract", contract })
+/** A domain's law, wherever the domain is installed (theory.ts domainLawIdentity): its name. */
+export const domainLaw = (domain: string): StatedLaw => Object.freeze({ kind: "domain", domain })
 
 /**
  * A stored field generated from its row, by PostgreSQL or, a key generation, by grizzle (ir/law.ts generationOf): its

@@ -68,7 +68,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
-import { contractLawIdentity } from "#compiler/analysis/theory/theory.ts"
+import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
@@ -1286,7 +1286,7 @@ const drawnCount = (
 	if (narrowing === undefined) {
 		return count
 	}
-	const law = identifierOf(contractLawIdentity(narrowing.contract))
+	const law = identifierOf(domainLawIdentity(narrowing.contract))
 	const refusal = raised({
 		kind: "law",
 		law,

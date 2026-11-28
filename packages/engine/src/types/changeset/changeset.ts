@@ -2217,7 +2217,7 @@ export type StatedLaw =
 			readonly step: SideDesc
 			readonly end: SideDesc
 	  }
-	| { readonly kind: "contract"; readonly contract: string }
+	| { readonly kind: "domain"; readonly domain: string }
 	| {
 			readonly kind: "pattern"
 			readonly relation: string

@@ -211,7 +211,7 @@ import { digestible } from "#compiler/scalar/variant-digest.ts"
  * builder reads to type the term it constructs and the lowering (lower.ts) replays to emit and judge the term where it
  * is compiled. What the typing decides of each node, its types, what is proved of its values, its overload, its
  * conversions and the type a literal adopts, it decides once, at no site, and nothing decides it again; what depends
- * on the site or on judgement, a refusal one site makes, a literal's ContractLiteral check, a partial operation's
+ * on the site or on judgement, a refusal one site makes, a literal's DomainLiteral check, a partial operation's
  * proof, a native proof or a pattern's admission, it records on the tape (TapeEntry), in the order the lowering takes
  * it.
  */
@@ -565,7 +565,7 @@ export interface HeldLeaf {
  * What a leaf reference reads: its expression, typed as the expression is, or its expression read at a type that
  * subsumes the expression's (ir/scalar.ts subsumes), with no node of its own: a contract predicate's VALUE over a
  * stored value of the contract, read at the contract's base, which the predicate is stated over, the stored column
- * bare (analysis/theory/laws.ts contractViolation).
+ * bare (analysis/theory/laws.ts domainViolation).
  */
 export type LeafRead =
 	| ExprSpec
@@ -738,7 +738,7 @@ export interface BuiltNode {
 /**
  * A node the typing records: the spec the lowering emits, over the nodes recorded before it, and what the lowering
  * judges of it first. Stated, it is emitted as it is, a leaf as the environment resolved it; a literal is judged against the refinements of the type it
- * adopts (ContractLiteral); an IEEE 754 overload into a float is emitted with the proof that PostgreSQL's own overload
+ * adopts (DomainLiteral); an IEEE 754 overload into a float is emitted with the proof that PostgreSQL's own overload
  * computes it where its operands' premises give one (native.ts nativeProof); a partial one with the proof of its
  * preconditions; a domain cast with the proof that its value satisfies the target's refinement; a match with the table
  * of the values its pattern can take.
@@ -796,7 +796,7 @@ export type ExtensionDesc<R extends Refs> = Extract<
  * another package lowers where it stands, typing its children under the Logic.whens around it; a refusal at one site
  * of what the term holds there (UnsupportedOperation); a numeric bound past numeric's own digits, ResourceBound
  * wherever the term is compiled; or a literal judged by the contract of the term it stands beside in arithmetic
- * (ContractLiteral).
+ * (DomainLiteral).
  */
 export type TapeEntry<R extends Refs> =
 	| { readonly kind: "node"; readonly node: RecordedNode }
@@ -877,7 +877,7 @@ export interface TermTyping<R extends Refs> {
  * (catchRefusal, core/canonical.ts).
  */
 export const stop = (
-	reason: Extract<ProseTag, "MalformedDescription" | "UnsupportedOperation" | "ContractLiteral">,
+	reason: Extract<ProseTag, "MalformedDescription" | "UnsupportedOperation" | "DomainLiteral">,
 	loc: SourceLoc,
 	capability: string
 ): never => {
@@ -1066,7 +1066,7 @@ export const factsOfType = (t: ScalarType): FactSet => {
 	const facts: { [F in Fact]?: FactSet[F] } = { ...carrierFacts(t) }
 	for (const c of contractLevels(t)) {
 		for (const f of c.facts) {
-			facts[f] = facts[f] ?? { kind: "contract", name: c.name }
+			facts[f] = facts[f] ?? { kind: "domain", name: c.name }
 		}
 	}
 	return Object.freeze(facts)
@@ -2159,7 +2159,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * A coercion into `to`'s contract or regex refinement, which PostgreSQL validates: the lowering admits it with the
-	 * proof that the value satisfies it, a literal judged before any SQL (ContractLiteral), a parameter PostgreSQL checks
+	 * proof that the value satisfies it, a literal judged before any SQL (DomainLiteral), a parameter PostgreSQL checks
 	 * as it binds it (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each contract level's
 	 * predicate; else PartialOperation. `checked` is how the value's own refinement is checked before any SQL.
 	 */
@@ -2316,7 +2316,7 @@ class Typing<R extends Refs> {
 	 * oppositeLiteralProblem), as a match's binding and a side's selector are: the comparison reads it exactly, never
 	 * rounded. A bare literal beside a contract's term in arithmetic is a value opposite that term, so it is a value of
 	 * its type, as README reads a value opposite a term: the contract judges it where the term is compiled
-	 * (ContractLiteral, the tape's admission), and the operation reads it at the base it computes over.
+	 * (DomainLiteral, the tape's admission), and the operation reads it at the base it computes over.
 	 */
 	operand(desc: ExprDesc<Located, R>, against: ScalarType, role: Role, at: SourceLoc): Typed {
 		if (desc.kind === "literal" && desc.type === undefined) {
@@ -2382,7 +2382,7 @@ class Typing<R extends Refs> {
 	 * A comparison's operand by `op` opposite a term of the type `against`: an equality's (`equated`), any other
 	 * comparison's (`operand`). A comparison's second side and an equation's whole opposite its concatenation
 	 * (concatEquation) are each typed by it, so a bare literal there adopts the type of the term it meets and is judged
-	 * by it where the term is compiled (ContractLiteral), whatever lowering the comparison takes.
+	 * by it where the term is compiled (DomainLiteral), whatever lowering the comparison takes.
 	 */
 	opposite(op: CompareOp, desc: ExprDesc<Located, R>, against: ScalarType, at: SourceLoc): Typed {
 		return op === "eq"
@@ -2775,7 +2775,7 @@ class Typing<R extends Refs> {
 	 * unanalyzed: the type of a text operation's term whose operands bound its bytes (concat, resolveReference, cut,
 	 * replace), and of an equation's concatenation (concatEquation), so a literal opposite a concatenation adopts it
 	 * however the comparison is lowered and is judged by it: one of more bytes than the parts take together is no value
-	 * of the concatenation (ContractLiteral).
+	 * of the concatenation (DomainLiteral).
 	 */
 	textWithinBytes(bytes: number | undefined, at: SourceLoc): ScalarType {
 		const analysis = this.env.analysis
@@ -2805,7 +2805,7 @@ class Typing<R extends Refs> {
 	 *
 	 * t is the comparison's operand opposite the concatenation (opposite), a term of its type, text within the bytes its
 	 * parts take together (textWithinBytes, concatBytes), as Text.concat's term is: a bare literal t adopts that type and
-	 * is judged by it where the equation is compiled, so one of more bytes than the parts take is ContractLiteral, as it
+	 * is judged by it where the equation is compiled, so one of more bytes than the parts take is DomainLiteral, as it
 	 * is opposite a concatenation in an IN list of two values or more. Undefined for any other comparison.
 	 */
 	concatEquation(
@@ -4533,7 +4533,7 @@ class Typing<R extends Refs> {
 	/**
 	 * A numeric value coerced into `target`'s typmod: a numeric literal as the literal of the value the coercion stores,
 	 * rounded to the scale half away from zero (values/decimal.ts normalizeNumeric), so a contract over the typmod judges
-	 * that literal (ContractLiteral); any other value, or a literal the precision cannot hold, by the typmod cast and its
+	 * that literal (DomainLiteral); any other value, or a literal the precision cannot hold, by the typmod cast and its
 	 * fits proof.
 	 */
 	typmodCoercion(value: Typed, target: ScalarType, at: SourceLoc): Typed {
@@ -4560,7 +4560,7 @@ class Typing<R extends Refs> {
 			this.refusedAt(
 				"check",
 				here,
-				`${fn} in a domain predicate or row check: a check admits the operations the host evaluates for the ContractLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
+				`${fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
 			)
 		}
 		const expected = computeSpecs[fn].arity
@@ -5664,7 +5664,7 @@ const typed = <R extends Refs>(
  *
  * What the term's lowering does beside it is recorded on the tape in the order it does it (TapeEntry): the nodes it
  * emits, each with what it judges first (TypedNode), the refusals of one site, and the judgements of every compiled
- * site, a literal's ContractLiteral check and a numeric bound past numeric's own digits (ResourceBound). Nothing here
+ * site, a literal's DomainLiteral check and a numeric bound past numeric's own digits (ResourceBound). Nothing here
  * depends on where the term is compiled: a typing refuses only a description no site types.
  *
  * Types a term: a scalar expression, a reference, or a typed literal.

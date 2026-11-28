@@ -212,9 +212,9 @@ export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNot
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original:
-					'\t\t\tlaw.detail.kind === "contract" ? [[law.id, law.detail.owned.level] as const] : []',
-				replacement: '\t\t\tlaw.detail.kind === "contract" ? [[law.id, 0] as const] : []',
-				why: "Every contract's law is the root's: Cents, which only the level's A uses, is recorded among the root's laws."
+					'\t\t\tlaw.detail.kind === "domain" ? [[law.id, law.detail.owned.level] as const] : []',
+				replacement: '\t\t\tlaw.detail.kind === "domain" ? [[law.id, 0] as const] : []',
+				why: "Every domain's law is the root's: Cents, which only the level's A uses, is recorded among the root's laws."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",

@@ -52,7 +52,7 @@ const clampScale = (scale: number): number =>
  * their one form, trim_scale(x), the operands SQL rendering gives every display-scale reading (registry.ts
  * OperandReading): where numeric.c reads a display scale (sqrt's result scale) this reads the least scale. sqrt rounds
  * the exact root at the scale numeric_sqrt picks; every other operation is exact. The total fragment's arithmetic
- * (+, -, *, /, %, div, neg, abs, sign) is src's (scalar/compute/numeric.ts), which the ContractLiteral check runs.
+ * (+, -, *, /, %, div, neg, abs, sign) is src's (scalar/compute/numeric.ts), which the DomainLiteral check runs.
  * test/pg/compute compares every function with PostgreSQL on generated operands, padded ones among them.
  *
  * numeric_round(a, s): half away from zero at scale s.

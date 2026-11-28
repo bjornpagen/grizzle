@@ -127,7 +127,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `SearchDocument` for `tsvector` is the text PostgreSQL prints for a document, its lexemes in their one order,
   each once, and anything else is an `EncodingFailure` (`searchDocumentForm`), never sent to be stored as another
   document; a `number` for `float4` must be a binary32 value as it is, `Math.fround(x) === x`, or it is an
-  `EncodingFailure` (`realInexact`), never rounded to the nearest one. A uuid's case is a spelling of one value, a
+  `EncodingFailure` (`float4Inexact`), never rounded to the nearest one. A uuid's case is a spelling of one value, a
   float's `-0` a value of its own, kept as written, and nothing else is changed. Everything else a field's type says, its pattern and domain, is
   PostgreSQL's to check ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)).
 
@@ -218,10 +218,10 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   round trip, wherever it is delivered: a query's rows, an attachment's, a window's, a family's stored members. grizzle
   writes the chunks into a fresh `Uint8Array` you own, so a value never passes through one string. A write reads back
   only a value's SHA-256 digest, which is how the host knows it: two values of one digest that differ are a SHA-256
-  collision, refused as an `EncodingFailure` (`bytesCollision`) rather than taken as one. grizzle reads your array
+  collision, refused as an `EncodingFailure` (`byteaCollision`) rather than taken as one. grizzle reads your array
   where it is and copies it once, into its column's binary array, as the call is sent, checking the copy against the
   digest: an array you change or detach after passing it to a write's `apply`, before the call is sent, is an
-  `EncodingFailure` (`bytesChanged`) rather than sent unlike the value the write was worked out from. Its bound,
+  `EncodingFailure` (`byteaChanged`) rather than sent unlike the value the write was worked out from. Its bound,
   1,073,741,819 bytes (`byteaMaxLength`), is PostgreSQL's longest bytea: a longer value is an `EncodingFailure` naming
   its field, before any SQL. An attachment whose rows hold a bytea field is a statement of its own, so one under rows
   that read `.approximateNearest` is refused: query the nearest rows, then attach to their keys in a second query.

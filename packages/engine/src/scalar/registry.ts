@@ -699,7 +699,7 @@ const scalarAt = (
 			return Result.ok(numericOfBound(desc.bound))
 		case "uuid":
 			return Result.ok(plainType("uuid"))
-		case "bytes":
+		case "bytea":
 			return Result.ok(
 				Object.freeze({ carrier: "bytes", caps: capabilitiesOf("bytes"), contract: undefined })
 			)
@@ -737,7 +737,7 @@ const scalarAt = (
 					})
 				)
 			)
-		case "bits":
+		case "bit":
 			return Result.map(rosterAt(desc.roster, env, loc), (roster) =>
 				Object.freeze({
 					carrier: "bits",
@@ -759,7 +759,7 @@ const scalarAt = (
 		}
 		case "search":
 			return Result.ok(searchType(desc.configuration))
-		case "span":
+		case "range":
 			return Result.flatMap(scalarAt(desc.endpoint, env, childLoc(loc, "endpoint")), (endpoint) =>
 				spanType(endpoint, desc.width, loc)
 			)
@@ -1013,7 +1013,7 @@ export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
 			return capabilitiesOf(desc.carrier)
 		case "uuid":
 			return capabilitiesOf("uuid")
-		case "bytes":
+		case "bytea":
 			return capabilitiesOf("bytes")
 		case "sha256":
 			return capabilitiesOf("sha256")
@@ -1022,13 +1022,13 @@ export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
 			return capabilitiesOf("text")
 		case "closedId":
 			return capabilitiesOf("code")
-		case "bits":
+		case "bit":
 			return capabilitiesOf("bits")
 		case "vector":
 			return capabilitiesOf("vector")
 		case "search":
 			return capabilitiesOf("tsvector")
-		case "span": {
+		case "range": {
 			const endpoint = endpointBase(desc.endpoint)
 			return capabilitiesOf(
 				endpoint.kind === "pg" && endpoint.type === "date"
@@ -1086,7 +1086,11 @@ export const spanType = (
 	}
 	if (endpoint.carrier !== "int4" && endpoint.carrier !== "int8") {
 		return Result.err(
-			capabilityError(loc, "spanEndpoint", `${typeLabel(endpoint)} ${spanEndpointDetail(endpoint)}`)
+			capabilityError(
+				loc,
+				"rangeEndpoint",
+				`${typeLabel(endpoint)} ${spanEndpointDetail(endpoint)}`
+			)
 		)
 	}
 	const carrier = endpoint.carrier === "int4" ? "range4" : "range8"
@@ -1212,7 +1216,7 @@ export const contractInfoOf = (
 /**
  * The declared type of a FieldDesc (ir/scalar.ts DeclaredType): carrier, typmod, bound, refinements and capability set,
  * a computed numeric's and an exact field's among them. A span over an endpoint without the
- * spanEndpoint capability is a capability diagnostic and a contract over a set a refusal (both UnsupportedOperation); an unknown roster, and a contract name the declared-name rule refuses, is MalformedDescription.
+ * rangeEndpoint capability is a capability diagnostic and a contract over a set a refusal (both UnsupportedOperation); an unknown roster, and a contract name the declared-name rule refuses, is MalformedDescription.
  */
 export const scalarTypeOf = (
 	desc: FieldDesc,

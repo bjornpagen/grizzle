@@ -122,7 +122,7 @@ const answerOf = (answer: WriteAnswer<WriteOutcome<Issued>>): Answer => {
 			return {
 				kind: "refused",
 				contracts: Arr.flatMap(refusedEntries(answer.refused), (l) =>
-					l.law.kind === "contract" ? [l.law.contract] : []
+					l.law.kind === "domain" ? [l.law.domain] : []
 				),
 				text: Formatter.format(answer.refused)
 			}
@@ -460,7 +460,7 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 										assert.ok(
 											Arr.some(
 												refusedEntries(answer.refused),
-												(l) => l.law.kind === "contract" && l.law.contract === contractOf.Tall
+												(l) => l.law.kind === "domain" && l.law.domain === contractOf.Tall
 											),
 											`the refusal names the contract ${contractOf.Tall}: ${Formatter.format(answer.refused)}`
 										)

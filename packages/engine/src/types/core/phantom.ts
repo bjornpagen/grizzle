@@ -1103,7 +1103,7 @@ export type Parameterless<X> = [keyof ParamsOfTerm<X>] extends [never]
 
 /**
  * A term or predicate the host evaluates: a contract predicate, a row check of a stored relation and a generated field
- * are evaluated on the host for the ContractLiteral check and the fill (scalar/compute/typing.ts compute), which admits
+ * are evaluated on the host for the DomainLiteral check and the fill (scalar/compute/typing.ts compute), which admits
  * no scalar function computeSpecs marks check false, so a term computed by one anywhere inside (UnhostedOrigin) is
  * refused; a query, a selection and a derived relation's check read it in SQL.
  */

@@ -159,15 +159,15 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 			}
 			return codeColumn(desc.roster, declared.handles)
 		}
-		case "bits":
+		case "bit":
 			return bitsColumn(desc.roster)
-		case "bytes":
+		case "bytea":
 			return bytesColumn
 		case "vector":
 			return vectorColumn(desc.dimensions)
 		case "search":
 			return plainColumns.text
-		case "span":
+		case "range":
 			return spanColumn(columnOf(desc.endpoint))
 		case "domain":
 			return columnOf(desc.base)
@@ -267,7 +267,7 @@ export const testContract = (
 ): TestField => testDeclaringContract(name, base, predicate, [])
 
 export const testSpan = (endpoint: TestField): TestField =>
-	field({ kind: "span", endpoint: endpoint.desc, width: undefined }, "range")
+	field({ kind: "range", endpoint: endpoint.desc, width: undefined }, "range")
 
 /** The build the variables `v` makes belong to, which runs as long as the tests do. */
 const testBuild: BuilderScope = { active: true }
@@ -503,7 +503,7 @@ export const lowerWith = (
 /**
  * A literal compared with a column of `type`, lowered in a query predicate: the literal adopts the column's type as it
  * is written (scalar/compute/literal.ts LiteralMeeting `compared`), refused where it has more digits than the type holds,
- * since PostgreSQL compares it at the base type exactly, and lowering runs the ContractLiteral check of its contract and
+ * since PostgreSQL compares it at the base type exactly, and lowering runs the DomainLiteral check of its contract and
  * regex refinement, as a match's literal binding does. A literal stated as a value of the type meets it as stored
  * instead (`admittedStored`).
  */

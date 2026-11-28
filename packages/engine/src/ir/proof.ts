@@ -87,7 +87,7 @@ export const factsSorted = (facts: ReadonlyArray<Fact>): boolean =>
  */
 export type FactSource =
 	| { readonly kind: "literal" }
-	| { readonly kind: "contract"; readonly name: string }
+	| { readonly kind: "domain"; readonly name: string }
 	| { readonly kind: "guard" }
 	| { readonly kind: "type" }
 
@@ -96,7 +96,7 @@ export type FactSource =
  * lies in, and whether NaN is among its values, which the bound domain derived from carrier ranges, typmods, a
  * computed numeric's proved bound, contracts' atoms, literals, exact digit bounds, guards and recursion bounds; or
  * an operand whose value is checked against a refinement where it is no read's evaluation: a literal at compile time
- * (ContractLiteral), a parameter at bind, or a written value by the write itself, whose refusal is the write's outcome
+ * (DomainLiteral), a parameter at bind, or a written value by the write itself, whose refusal is the write's outcome
  * (README: writes keep their value checks).
  */
 export type OperandPremise =

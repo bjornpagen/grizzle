@@ -400,7 +400,7 @@ const consumedIn = (scope: Around): ReadonlyArray<CountOp> => {
  * its readers determinize (subset.ts).
  *
  * The host evaluates regex membership where the compiler decides a constant (a literal written in a description against
- * its field's refinement, ContractLiteral, and the finite and tautology proofs of dfa.ts) and where it evaluates a row:
+ * its field's refinement, DomainLiteral, and the finite and tautology proofs of dfa.ts) and where it evaluates a row:
  * a value's domain and a Text.matches, in a write's fill and its witness, a preview and rowEvaluator (match.ts
  * Matcher). It never builds a JavaScript RegExp.
  *

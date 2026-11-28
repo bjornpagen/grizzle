@@ -98,7 +98,7 @@ const fields: Readonly<Record<string, FieldDecl<object>>> = {
 	id: caller({ kind: "uuid" }),
 	account: caller({ kind: "uuid" }),
 	kind: caller({ kind: "closedId", roster: "Kind", only: undefined }),
-	kinds: caller({ kind: "bits", roster: "Kind" }),
+	kinds: caller({ kind: "bit", roster: "Kind" }),
 	budget: caller(budget),
 	title: caller(textDesc("^[A-Za-z ]{1,80}$", "u")),
 	priority: caller({ kind: "pg", type: "int4" }),
@@ -118,7 +118,7 @@ const fields: Readonly<Record<string, FieldDecl<object>>> = {
 	},
 	at: { type: { kind: "pg", type: "int4" }, writing: { kind: "drawn" } },
 	running: { type: { kind: "pg", type: "int8" }, writing: { kind: "accumulated", start: 0n } },
-	window: caller({ kind: "span", endpoint: { kind: "pg", type: "int8" }, width: 86_400n }),
+	window: caller({ kind: "range", endpoint: { kind: "pg", type: "int8" }, width: 86_400n }),
 	embedding: caller({ kind: "vector", dimensions: 3 }),
 	cost: caller({ kind: "pg", type: "money" })
 }

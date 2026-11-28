@@ -71,7 +71,7 @@ interface SpanParts {
  * span(endpoint, width?): a bounded half-open extent over an integer or a date endpoint.
  *
  * Span support is a separately admitted capability: an endpoint is a descriptor whose type has the
- * registry's spanEndpoint capability, which is exactly int4, int8, date and contracts over them, aliases
+ * registry's rangeEndpoint capability, which is exactly int4, int8, date and contracts over them, aliases
  * included. Every other endpoint is refused with a capability diagnostic naming the endpoint type, the operation and
  * the missing capability: smallint (int4range plus endpoint bounds would be required), numeric, the floats and money.
  * There is no slow mode and no custom range type.
@@ -104,7 +104,7 @@ export const spanParts = (endpoint: unknown, rest: ReadonlyArray<unknown>): Span
 	if (instantEnd) {
 		throw unsupported(
 			loc,
-			"spanEndpoint: an instant is the database's alone, stamped by an insert or read from a stored row, and a range's ends are values a caller states; ranges are over integer, bigint and domains over them"
+			"rangeEndpoint: an instant is the database's alone, stamped by an insert or read from a stored row, and a range's ends are values a caller states; ranges are over integer, bigint and domains over them"
 		)
 	}
 	const unchecked = spanType(described.scalar, undefined, loc)
@@ -119,7 +119,7 @@ export const spanParts = (endpoint: unknown, rest: ReadonlyArray<unknown>): Span
 		endpoint: described,
 		width: given,
 		desc: {
-			kind: "span",
+			kind: "range",
 			endpoint: described.desc,
 			width: given === undefined ? undefined : BigInt(given)
 		},

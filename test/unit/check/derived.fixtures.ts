@@ -482,7 +482,7 @@ export const levelGen: Gen<LevelCase> = (source) => ({
 	nested: source.draw(boolean)
 })
 
-const setOfQ: FieldDesc = { kind: "bits", roster: "Q" }
+const setOfQ: FieldDesc = { kind: "bit", roster: "Q" }
 
 /** C.at(K, w, q), K's payload at q, or C.row(K2, q), the set of q's completions in K2. */
 const closedReadOf = (read: LevelCase["read"], q: AuthoredExprDesc): AuthoredExprDesc =>

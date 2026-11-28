@@ -330,11 +330,11 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					[...primaryKeys, ...middle, ...patterns, ...variants, ...generated, ...seals],
 					"lawsOf opens with the primary keys and closes with the pattern laws, then the variant fields' laws, then the generated fields' laws, then the sealed units' seal laws, as the case declares them"
 				)
-				const contracts = Arr.flatMap(middle, (l) => (l.kind === "contract" ? [l.contract] : []))
+				const contracts = Arr.flatMap(middle, (l) => (l.kind === "domain" ? [l.domain] : []))
 				assert.deepEqual(
 					Arr.drop(middle, middle.length - contracts.length),
 					Arr.map(Arr.sort(contracts, Order.String), (contract): OwnLaw =>
-						derivedLaw({ kind: "contract", contract })
+						derivedLaw({ kind: "domain", domain: contract })
 					),
 					"every contract's law follows every statement's, by domain name"
 				)
@@ -421,7 +421,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				const fromStatements = Arr.flatMap(looked, (l) => l.laws)
 				const unstated = [
 					...primaryKeys,
-					...Arr.filter(reported, (l) => l.kind === "contract"),
+					...Arr.filter(reported, (l) => l.kind === "domain"),
 					...patterns,
 					...variants,
 					...generated
@@ -509,7 +509,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				for (const cl of installation.constraintLaws) {
 					if (
 						(cl.kind === "domainConstraint" || cl.kind === "unstoredDomainConstraint") &&
-						Arr.filter(constraintLawsOf(cl), (l) => l.described.kind === "contract").length > 1
+						Arr.filter(constraintLawsOf(cl), (l) => l.described.kind === "domain").length > 1
 					) {
 						k.note("two contracts of one domain")
 					}

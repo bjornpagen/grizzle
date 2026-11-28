@@ -366,19 +366,19 @@ export const admitHandles = (
 	roster: LiveHandles
 ): Result.Result<ReadonlySet<string>, ValueFault> => {
 	if (!(value instanceof Set)) {
-		return Result.err("bitsType")
+		return Result.err("bitType")
 	}
 	const stated = statedRoster(value)
 	if (stated !== undefined && stated !== roster.roster) {
-		return Result.err("bitsMember")
+		return Result.err("bitMember")
 	}
 	const handles = new Set<string>()
 	for (const member of value) {
 		if (typeof member !== "string") {
-			return Result.err("bitsType")
+			return Result.err("bitType")
 		}
 		if (!roster.rank.has(member)) {
-			return Result.err("bitsMember")
+			return Result.err("bitMember")
 		}
 		handles.add(member)
 	}
@@ -506,13 +506,13 @@ export const unreadableOf: { readonly [C in Carrier]: () => ValueFault } = {
 	inet: () => "inetSyntax",
 	cidr: () => "cidrSyntax",
 	text: () => "textType",
-	bytes: () => "bytesType",
+	bytes: () => "byteaType",
 	sha256: () => "sha256Value",
 	code: () => "codeHandle",
-	bits: () => "bitsType",
-	range4: () => "spanType",
-	range8: () => "spanType",
-	rangeDate: () => "spanType",
+	bits: () => "bitType",
+	range4: () => "rangeType",
+	range8: () => "rangeType",
+	rangeDate: () => "rangeType",
 	vector: () => "vectorType",
 	tsvector: () => "textType",
 	exactInteger: () => "integerType",

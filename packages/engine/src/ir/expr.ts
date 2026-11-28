@@ -1070,7 +1070,7 @@ export const integerLiteral = (literal: TypedLiteral): bigint | undefined => {
 /**
  * Why `literal` cannot be a value of `type`, or undefined when it can: a handle is one of its roster's, and one of the
  * subset a closed id of a subset holds, so a typed literal's type is a type its value is of. The type's refinements (a
- * contract predicate, a regex) are not evaluated here: checking a literal against them is the ContractLiteral check. A computed numeric,
+ * contract predicate, a regex) are not evaluated here: checking a literal against them is the DomainLiteral check. A computed numeric,
  * numeric of no typmod, holds every numeric value: its bound is what the node's making proves (scalar/compute/lower.ts
  * literalNode types a literal by its own value), never a domain a literal adopting it is checked against.
  */

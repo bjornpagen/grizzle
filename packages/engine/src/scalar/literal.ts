@@ -28,7 +28,7 @@ const isSafeInteger = (value: unknown): value is number =>
  * numeric literal, an exact decimal string is parsed into its Numeric, a uuid takes its canonical lowercase spelling,
  * text must be storable, a handle must be in the roster, a vector must have the type's dimensions, and the
  * float specials travel wrapped. Ranges, typmods and refinements are the checker's: a value that is the right kind
- * but does not fit is ContractLiteral or MalformedDescription at compilation. The value is read once through hostRead:
+ * but does not fit is DomainLiteral or MalformedDescription at compilation. The value is read once through hostRead:
  * reading it can run the caller's code (a proxy's traps, a getter), and a value whose reading throws is refused by its
  * carrier's host-type fault, as admission refuses it (values/identity.ts).
  */
@@ -130,7 +130,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 		case "text":
 			return validateText(value)
 		case "bytes":
-			return Result.err("bytesLiteral")
+			return Result.err("byteaLiteral")
 		case "sha256":
 			return Result.map(toSha256(value), (digest) => ({ sha256: sha256Text(digest) }))
 		case "tsvector":
@@ -147,11 +147,11 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 		case "range8":
 		case "rangeDate": {
 			if (!hasProperties(value) || isList(value)) {
-				return Result.err("spanType")
+				return Result.err("rangeType")
 			}
 			const keys = Object.keys(value)
 			if (keys.length !== 2 || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "end")) {
-				return Result.err("spanType")
+				return Result.err("rangeType")
 			}
 			const { start, end } = value
 			const ok = (x: unknown): x is number | bigint | CalendarDate =>
@@ -161,7 +161,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 						? typeof x === "bigint"
 						: toCalendarDate(x).ok
 			if (!ok(start) || !ok(end)) {
-				return Result.err("spanEndpoint")
+				return Result.err("rangeEndpoint")
 			}
 			return Result.ok({ span: { start, end } })
 		}
@@ -176,24 +176,24 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 
 /**
  * A set's literal: a Set whose members are each a handle of the roster, as its handles in the roster's declared order,
- * so one set has one literal. A value that is no Set, or holds a member that is no string, is bitsType; a string the
+ * so one set has one literal. A value that is no Set, or holds a member that is no string, is bitType; a string the
  * roster does not hold, or a set Bits.of made over another roster, whose handles are that roster's whatever their
- * names, is bitsMember.
+ * names, is bitMember.
  */
 const bitsLiteral = (value: unknown, roster: Roster): Result.Result<LiteralDesc, ValueFault> => {
 	if (!(value instanceof Set)) {
-		return Result.err("bitsType")
+		return Result.err("bitType")
 	}
 	const stated = statedRoster(value)
 	if (stated !== undefined && stated !== roster.closed) {
-		return Result.err("bitsMember")
+		return Result.err("bitMember")
 	}
 	const members: ReadonlyArray<unknown> = Array.from(value)
 	if (!members.every((member) => typeof member === "string")) {
-		return Result.err("bitsType")
+		return Result.err("bitType")
 	}
 	if (!members.every((member) => roster.handles.includes(member))) {
-		return Result.err("bitsMember")
+		return Result.err("bitMember")
 	}
 	return Result.ok({
 		handles: Object.freeze(roster.handles.filter((handle) => members.includes(handle)))

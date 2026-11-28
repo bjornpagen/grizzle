@@ -191,7 +191,7 @@ export const relationNormalizationAdmitsAMemberSpanOfItsColumnsFixedWidthAndRefu
 								result,
 								Result.err(
 									EncodingFailure.make({
-										reason: { _tag: "spanWidth" },
+										reason: { _tag: "rangeWidth" },
 										place: { _tag: "Slot", name: "slots.fixed" }
 									})
 								)

@@ -986,7 +986,7 @@ export const addContractDomains = (b: InstallBuilder): ReadonlyArray<ObjectName>
 }
 
 /** A contract the base does not declare that the installation gives a domain, a context field's or a served
- * parameter's: its declared name (which names its law, analysis/theory/theory.ts contractLawIdentity), its type, and its
+ * parameter's: its declared name (which names its law, analysis/theory/theory.ts domainLawIdentity), its type, and its
  * CHECK. Its domain is named by its definition, as a base contract's is (InstallNames.contractNamed). */
 export interface OutsideContract {
 	readonly name: DeclaredName
@@ -1065,7 +1065,7 @@ export const outsideContracts = (
 			unwrap(declareRelation(types, r, r.kind === "closed" ? "closed relation" : "relation", r.loc))
 		}
 		for (const c of Object.values(owned.contracts)) {
-			unwrap(types.declare(c.name, "contract", c.loc))
+			unwrap(types.declare(c.name, "domain", c.loc))
 		}
 		const plan = (
 			desc: ContractFieldDesc,
@@ -1094,7 +1094,7 @@ export const outsideContracts = (
 			}
 			planned.set(info.name, text)
 			context.push({
-				name: unwrap(types.declare(info.name, "contract", loc)),
+				name: unwrap(types.declare(info.name, "domain", loc)),
 				contract: info,
 				check: domainCheck(info)
 			})
@@ -1113,7 +1113,7 @@ export const outsideContracts = (
 			}
 			named.add(contract.name)
 			served.push({
-				name: unwrap(types.declare(contract.name, "contract", loc)),
+				name: unwrap(types.declare(contract.name, "domain", loc)),
 				contract,
 				check: domainCheck(contract)
 			})

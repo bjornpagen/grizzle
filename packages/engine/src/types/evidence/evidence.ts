@@ -433,7 +433,7 @@ export type EvidenceOf<
 	Pr extends Proofs<true, boolean> = NoProofs,
 	B extends RuleBindings<boolean, Card> = RuleBindings<
 		IsPinned<Keys> extends true ? true : never,
-		H[ProducerFields<H>] extends { readonly produces: "intersection" | "span" } ? never : "many"
+		H[ProducerFields<H>] extends { readonly produces: "intersection" | "range" } ? never : "many"
 	>
 > = [ProducerFields<H>] extends [never]
 	? [AggregateFields<H>] extends [never]
@@ -519,7 +519,7 @@ type ReadingPins<S, Os, H, St, Rd> =
  */
 export type ProducedCard<S, H, Os, St> = [ProducerFields<H>] extends [never]
 	? "many"
-	: H[ProducerFields<H>] extends { readonly produces: "intersection" | "span" }
+	: H[ProducerFields<H>] extends { readonly produces: "intersection" | "range" }
 		? IsPinned<HeadKeys<S, Os, RegionHead<Os>, St>> extends true
 			? "atMostOne"
 			: "many"

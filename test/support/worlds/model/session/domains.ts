@@ -100,7 +100,7 @@ const domainFault = (domain: FieldDomain, value: HostValue): DomainFault | undef
  * Whether a value is one of its field's domain, domainFault admitting it: what grizzle admits as a literal of the field
  * in a query, its builder refusing a fault of the base type (MalformedDescription: a uuid of another form, an integer
  * past its type, a handle outside its roster, a text holding U+0000) and its compile a value the field's law domain
- * refuses (ContractLiteral: a text past its pattern, an integer past its contract).
+ * refuses (DomainLiteral: a text past its pattern, an integer past its contract).
  */
 export const inFieldDomain = (domain: FieldDomain, value: HostValue): boolean =>
 	domainFault(domain, value) === undefined

@@ -386,7 +386,7 @@ export const accumulatedField = <F extends FieldBase>(
 	const described = valueTypeOf(type, "accumulated type", () =>
 		builderRefusal("accumulated", valueType)
 	)
-	if (described.desc.kind === "span" || described.desc.kind === "vector") {
+	if (described.desc.kind === "range" || described.desc.kind === "vector") {
 		throw builderRefusal("accumulated", valueType)
 	}
 	admitMintKey(
@@ -1149,7 +1149,7 @@ const closedReadTyping = (
 		kind: "builder",
 		roster: (n) => (n === roster ? rosterOf(lastType) : undefined)
 	}
-	const set = orThrow(scalarTypeOf({ kind: "bits", roster }, env, SourceLoc(label, [])))
+	const set = orThrow(scalarTypeOf({ kind: "bit", roster }, env, SourceLoc(label, [])))
 	return {
 		relation: desc.name,
 		key: mapNonEmpty(desc.key, (field) => ({ field, type: typeOf(field).scalar })),

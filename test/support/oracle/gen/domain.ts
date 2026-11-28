@@ -173,9 +173,9 @@ const specDesc = (spec: TypeSpec): FieldDesc => {
 		case "vector":
 			return { kind: "vector", dimensions: vectorDimensions }
 		case "range4":
-			return { kind: "span", endpoint: { kind: "pg", type: "int4" }, width: undefined }
+			return { kind: "range", endpoint: { kind: "pg", type: "int4" }, width: undefined }
 		case "range8":
-			return { kind: "span", endpoint: { kind: "pg", type: "int8" }, width: undefined }
+			return { kind: "range", endpoint: { kind: "pg", type: "int8" }, width: undefined }
 	}
 }
 
@@ -453,9 +453,9 @@ export const fieldDescOf = (type: ScalarType): FieldDesc => {
 		case "code":
 			return { kind: "closedId", roster: codeRoster(type).closed, only: undefined }
 		case "range4":
-			return { kind: "span", endpoint: { kind: "pg", type: "int4" }, width: undefined }
+			return { kind: "range", endpoint: { kind: "pg", type: "int4" }, width: undefined }
 		case "range8":
-			return { kind: "span", endpoint: { kind: "pg", type: "int8" }, width: undefined }
+			return { kind: "range", endpoint: { kind: "pg", type: "int8" }, width: undefined }
 		case "vector":
 			return {
 				kind: "vector",
@@ -816,7 +816,7 @@ const admissionPatterns = new CompilePatterns()
 
 /**
  * Whether a value of a type's base is one of the type's values: every contract level's predicate and refinement holding
- * of it, judged as a schema's literal at the type is (scalar/compute/evaluate.ts refined, admitLiteral's ContractLiteral
+ * of it, judged as a schema's literal at the type is (scalar/compute/evaluate.ts refined, admitLiteral's DomainLiteral
  * judgment), the door a literal goes through, where literalProblem judges the base alone, so a contract's classes hold
  * only what it admits (natural over bigint none of int8's negatives).
  */

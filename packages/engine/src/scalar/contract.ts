@@ -121,7 +121,7 @@ interface ContractParts {
 export const admitContractCall = (first: ReadonlyArray<unknown>): void => {
 	if (first.length > 0) {
 		throw malformedDescription(
-			captureLoc("contract", []),
+			captureLoc("domain", []),
 			"domain<typeof key>()(name, base), domain<typeof key>()(name, base, predicate) or domain<typeof key>()(name, base, predicate, { proves }): the type of its key is the first call's type argument, and the first call takes no value"
 		)
 	}
@@ -140,7 +140,7 @@ export const admitContractCall = (first: ReadonlyArray<unknown>): void => {
  * under the consumer's key, which only the consumer's mint makes (core/brand.ts mintOf), and its column delivers it
  * from the base's (core/decoder.ts hostColumn). The public contract is a descriptor with the contract's members, which
  * this admission core decides. PostgreSQL evaluates the predicate on writes into the domain and on an explicit domain
- * cast; the library evaluates it for a literal the contract reads, the ContractLiteral check at compilation. A parameter its uses type by the
+ * cast; the library evaluates it for a literal the contract reads, the DomainLiteral check at compilation. A parameter its uses type by the
  * contract is PostgreSQL's to check, its placeholder typed by the contract's domain (lower/conservative/context.ts
  * paramTypeRef).
  *

@@ -106,7 +106,7 @@ export const doorVerdict = (
 			const encoded = codec.encode(set)
 			if (!encoded.ok) {
 				assert.ok(
-					encoded.error === "bitsMember" || encoded.error === "bitsType",
+					encoded.error === "bitMember" || encoded.error === "bitType",
 					`the codec refuses a set as a set's fault: ${encoded.error}`
 				)
 				return Effect.succeed({ kind: "refused" })

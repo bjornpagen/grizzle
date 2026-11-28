@@ -242,7 +242,7 @@ const columnText = (carrier: Carrier): string => {
 		case "code":
 			return `closedId(${carrier.column.roster})`
 		case "bits":
-			return `bits(${carrier.column.roster})`
+			return `bit(${carrier.column.roster})`
 		case "variant":
 			return `variant over ${carrier.column.roster}`
 		case "convert":

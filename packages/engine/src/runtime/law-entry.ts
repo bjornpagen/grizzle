@@ -109,8 +109,8 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 				`${law.monoid} fold over ${slotsSource(law.family)} of ${sideName(law.step)} into ${sideName(law.end)}`,
 				`fold(${slotsSource(law.family)}, Monoid.${law.monoid}, ${sideSource(law.step)}, ${sideSource(law.end)})`
 			)
-		case "contract":
-			return derived(law.contract, `contract(${quoted(law.contract)}, …)`)
+		case "domain":
+			return derived(law.domain, `domain<…>()(${quoted(law.domain)}, …)`)
 		case "pattern":
 			return derived(
 				`pattern of ${law.relation}.${law.field}`,

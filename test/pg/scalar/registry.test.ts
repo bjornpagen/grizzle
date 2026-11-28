@@ -246,7 +246,7 @@ export const descriptorsAgainstThePostgreSQL19CatalogClaimsOnlyNativeCapabilitie
 						[types[carrier]]
 					)
 					const discrete = defined(row, carrier)[0] === "true"
-					const spannable = claimedBy(carrier).includes("spanEndpoint")
+					const spannable = claimedBy(carrier).includes("rangeEndpoint")
 					const limited = unspanned[carrier] !== undefined
 					assert.deepEqual(
 						{ spannable, limited },

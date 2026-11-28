@@ -61,7 +61,7 @@ export const decDigits = 4
  * numeric.c's special-value branches say, and a finite division by an infinity is zero. Division rounds half away from
  * zero at the result scale select_div_scale picks; every other operation is exact. The host never substitutes
  * JavaScript arithmetic for a SQL expression: these functions exist so the compiler can evaluate a literal against a
- * contract predicate (ContractLiteral) and cast a value.
+ * contract predicate (DomainLiteral) and cast a value.
  */
 export type NumericResult = Result.Result<Numeric, Undefined>
 

@@ -2,7 +2,7 @@
  * What a check answers, a refusal for its reason at the place the input determines, or the checked result:
  *
  * - **A literal at a typed slot:** a literal of another host kind or outside its base's range is no literal of the
- *   base (MalformedDescription), one outside the slot's contract or language is ContractLiteral, and one within is
+ *   base (MalformedDescription), one outside the slot's contract or language is DomainLiteral, and one within is
  *   admitted; a literal an import's bind map binds is refused at that bind entry.
  * - **A query's contracts:** one descriptor per name across the query and its schema; a name declared with two is
  *   refused as DuplicateIdentity naming one of the clashing names (test/unit/check/contracts.ts).
@@ -60,7 +60,7 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 			"lower-case label compared",
 			"lower-case label bound",
 			"admitted",
-			"ContractLiteral",
+			"DomainLiteral",
 			"MalformedDescription"
 		] satisfies ReadonlyArray<Reached<LiteralFeature>>,
 		check:
@@ -82,8 +82,8 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 					c.note(
 						expected.kind === "admitted"
 							? "admitted"
-							: expected.reason === "ContractLiteral"
-								? "ContractLiteral"
+							: expected.reason === "DomainLiteral"
+								? "DomainLiteral"
 								: "MalformedDescription"
 					)
 				}),

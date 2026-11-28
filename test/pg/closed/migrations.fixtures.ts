@@ -677,7 +677,7 @@ const codeType = (state: RosterState): ScalarType =>
 	)
 
 const setType = (state: RosterState): ScalarType =>
-	scalarOf({ kind: "bits", roster: state.closed }, { [state.closed]: liveOf(state) })
+	scalarOf({ kind: "bit", roster: state.closed }, { [state.closed]: liveOf(state) })
 
 /** The names each names constant of the schema holds, in subscript order: every function of it returning name[]. */
 const namesConstantsOf = (owner: RawSession, schema: string) =>

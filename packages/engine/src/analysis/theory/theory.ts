@@ -257,8 +257,8 @@ export interface EvidencedTheory extends Theory {
 }
 
 /** A contract's law: its name, which one contract has wherever its domain is installed. */
-const contractStatement = (contract: string): LawStatement => ({
-	parts: ["contract", contract],
+const domainStatement = (contract: string): LawStatement => ({
+	parts: ["domain", contract],
 	stem: [contract],
 	display: `domain ${contract}`
 })
@@ -291,8 +291,8 @@ export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement =>
 				display: `check ${d.name} of ${relation}`
 			}
 		}
-		case "contract":
-			return contractStatement(d.contract)
+		case "domain":
+			return domainStatement(d.domain)
 		case "projectedKey":
 			return {
 				parts: [law.shape, sidePart(d.side, spell)],
@@ -389,8 +389,8 @@ export const lawIdentityOf = (law: LawIdentity): Identity<"law"> =>
 	identity.law(lawStatement(law, ownSpelling))
 
 /** A contract's law at the naming door, a context field's contract's included, which no theory of the base states. */
-export const contractLawIdentity = (contract: string): Identity<"law"> =>
-	identity.law(contractStatement(contract))
+export const domainLawIdentity = (contract: string): Identity<"law"> =>
+	identity.law(domainStatement(contract))
 
 /** Where a field of `rel` uses the contract `name`: its own type, and both endpoints of its span's. */
 const contractUses = (
@@ -811,8 +811,8 @@ class Builder {
 		const declared =
 			detail.kind === "key" && k.draft.identity.source.kind === "relation"
 				? this.owned.declared.primaryKeys.get(detail.relation)
-				: detail.kind === "contract"
-					? this.owned.declared.contracts.get(detail.contract)
+				: detail.kind === "domain"
+					? this.owned.declared.contracts.get(detail.domain)
 					: undefined
 		return declared ?? derivedStatement
 	}

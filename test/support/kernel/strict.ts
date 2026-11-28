@@ -44,7 +44,7 @@ import { upTo } from "#test/support/up-to.ts"
 /**
  * Why a text is no output text of the type: the words the library's decoders used before the conversions trusted their
  * texts, and the value words of the carriers whose boundaries the strict reading shares (uuidSyntax, textNul,
- * textSurrogate, integerRange, codeHandle, bitsMember, vectorDimensions).
+ * textSurrogate, integerRange, codeHandle, bitMember, vectorDimensions).
  */
 const strictFaults = [
 	"integerSyntax",
@@ -449,7 +449,7 @@ const readCode =
  * bit(n)'s output text of a set over the roster: exactly n characters, the roster's codes rounded up to whole bytes
  * (test/support/closed/bit-text.ts setWidth), each 0 or 1, position c code c, every 1 at a live code (a set holds no
  * hole, and no padding position past the last code). Another length or character is bitsSyntax; a 1 at a hole or past
- * the last code is bitsMember.
+ * the last code is bitMember.
  */
 const readBits =
 	(roster: RosterCodec) =>
@@ -463,7 +463,7 @@ const readBits =
 			if (bit === "1") {
 				const name = roster.names[code]
 				if (name === undefined || name === "") {
-					return Result.fail("bitsMember")
+					return Result.fail("bitMember")
 				}
 				handles.add(name)
 			} else if (bit !== "0") {

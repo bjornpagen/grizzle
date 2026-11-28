@@ -90,8 +90,8 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 						const m = modelOf(desc)
 						assert.deepEqual(
 							Arr.map(m.theory.laws, (l) =>
-								l.detail.kind === "contract"
-									? { contract: l.detail.contract, uses: l.detail.uses.length }
+								l.detail.kind === "domain"
+									? { contract: l.detail.domain, uses: l.detail.uses.length }
 									: { contract: undefined, uses: 0 }
 							),
 							[{ contract: "natural", uses: 0 }],

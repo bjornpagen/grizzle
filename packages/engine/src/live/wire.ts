@@ -101,14 +101,14 @@ export type WireSchema = { readonly [keyword: string]: Json }
  */
 export const schemaGaps = [
 	"binary32",
-	"contract",
+	"domain",
 	"lawShape",
 	"network",
 	"octets",
 	"pattern",
 	"searchDocument",
-	"spanOrder",
-	"spanWidth",
+	"rangeOrder",
+	"rangeWidth",
 	"vectorNorm",
 	"witnessKey"
 ] as const
@@ -139,8 +139,8 @@ export const wireFaults = [
 	"repeated",
 	"scale",
 	"searchDocument",
-	"spanOrder",
-	"spanWidth",
+	"rangeOrder",
+	"rangeWidth",
 	"spelling",
 	"text",
 	"vectorNorm"
@@ -556,10 +556,10 @@ const spanOf = <E>(
 		Result.flatMap(endpoint(json["end"]), (end): Result.Result<Span<E>, WireFaultKind> => {
 			const length = units(end) - units(start)
 			if (length <= 0n) {
-				return Result.err("spanOrder")
+				return Result.err("rangeOrder")
 			}
 			return width.kind === "fixed" && length !== BigInt(width.units)
-				? Result.err("spanWidth")
+				? Result.err("rangeWidth")
 				: Result.ok(Object.freeze({ start, end }))
 		})
 	)
@@ -574,7 +574,7 @@ const spanSchema = (endpoint: WireSchema, width: WireWidth): WireSchema =>
 			required: ["start", "end"],
 			additionalProperties: false
 		},
-		width.kind === "fixed" ? ["spanOrder", "spanWidth"] : ["spanOrder"]
+		width.kind === "fixed" ? ["rangeOrder", "rangeWidth"] : ["rangeOrder"]
 	)
 
 /** A span's JSON: its two endpoints, each `endpoint`'s. */

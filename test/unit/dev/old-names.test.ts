@@ -1,7 +1,8 @@
 /**
  * Nothing in grizzle's tree spells its API as it was spelt before PostgreSQL's names (old-names.fixtures.ts): no
  * member of the pg namespace, no name gone from every entry, no old name read off an entry's namespace or imported from
- * a public module, no contract entry, and in a document no code span of an old name and no word of a name's history.
+ * a public module, no contract entry, in a document no code span of an old name and no word of a name's history, and in
+ * a package's source no old word in a text it shows its user.
  * The documents (README, CONTRIBUTING, SKILL and docs/), the tests and the benchmarks are read whole, so a program a
  * test builds as a string is held as a module is; the codemod that rewrites a consumer's old spellings
  * (scripts/dev/star-imports.sh and its plugin) is no file of the scan, since spelling them is its job.
@@ -38,6 +39,12 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			original: "export const feed = g.query(Member).rule((r) => {",
 			replacement: "export const feed = g.query(Member).rule((r) => { const old = pg.integer",
 			why: "A README block reads the pg namespace's integer, a name the root exports as int4: the reference spells the API as it was."
+		},
+		{
+			file: "packages/engine/src/core/errors.ts",
+			original: "the installation installs no domain ",
+			replacement: "the installation installs no contract ",
+			why: "A refusal names a domain by its old name, contract: grizzle's voice teaches the vocabulary the cutover deleted to every user who reads it."
 		},
 		{
 			file: "test/support/agreement/changesets.ts",

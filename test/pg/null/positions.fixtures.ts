@@ -535,7 +535,7 @@ const lawName = (law: Law): string => {
 		case "tree":
 		case "above":
 		case "fold":
-		case "contract":
+		case "domain":
 		case "pattern":
 		case "variant":
 		case "sealed":

@@ -251,8 +251,8 @@ export type LawDetail =
 	  }
 	| StatedCheck
 	| {
-			readonly kind: "contract"
-			readonly contract: string
+			readonly kind: "domain"
+			readonly domain: string
 			readonly owned: OwnedContract
 			readonly uses: ReadonlyArray<ContractUse>
 	  }
@@ -1192,7 +1192,7 @@ export class Normalizer {
 					shape: "domain",
 					source: { statement: index, kind: "domain" },
 					reads: new Set(uses.map((u) => u.relation)),
-					detail: { kind: "contract", contract: name, owned, uses }
+					detail: { kind: "domain", domain: name, owned, uses }
 				},
 				sources: []
 			},
@@ -2077,11 +2077,11 @@ export const lawViolation = (
 			return keyViolation(b, d.rel, d.key)
 		case "check":
 			return checkViolation(b, env, d.rel, d.predicate, loc)
-		case "contract":
-			return contractViolation(
+		case "domain":
+			return domainViolation(
 				b,
 				env,
-				d.contract,
+				d.domain,
 				d.owned.desc.predicate,
 				d.uses,
 				() => sides.type(d.owned.desc.base, d.owned.loc),
@@ -2420,7 +2420,7 @@ const lowerTotal = (
  * reports no key. A contract without a predicate admits every value of its base, and one no relation
  * stores has no stored value, so their violation queries are the empty relation.
  */
-const contractViolation = (
+const domainViolation = (
 	b: ViolationBuilder,
 	env: SidesEnv,
 	name: string,

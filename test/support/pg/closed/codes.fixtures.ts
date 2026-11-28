@@ -158,7 +158,7 @@ export const setsOf = (name: string, state: RosterState) => {
 
 /** A set's type over the roster's live handles: the column's codec's type. */
 export const setType = (state: RosterState): ScalarType =>
-	scalarOf({ kind: "bits", roster: state.closed }, { [state.closed]: liveOf(state) })
+	scalarOf({ kind: "bit", roster: state.closed }, { [state.closed]: liveOf(state) })
 
 /** Handles in one order, so two sets compare as sets. */
 export const sortedHandles = (handles: Iterable<string>): ReadonlyArray<string> =>

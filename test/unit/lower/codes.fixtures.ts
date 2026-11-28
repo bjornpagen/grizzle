@@ -113,7 +113,7 @@ export const lowersByCodes = (history: RosterHistory, c: Case<RosterFeature>) =>
 			}
 		}
 		const set = c.draw(subset(live, { min: 0, max: live.length }))
-		const bits = typeOver(state, { kind: "bits", roster: closed })
+		const bits = typeOver(state, { kind: "bit", roster: closed })
 		const literal = lowerLiteral(names, { kind: "handles", handles: set }, bits)
 		assert.deepEqual(
 			literal,

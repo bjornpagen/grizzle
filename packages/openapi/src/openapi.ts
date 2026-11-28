@@ -87,7 +87,7 @@ const retrySafe: Retry = "safe"
  */
 const typeSchema = (type: ScalarType): WireSchema => {
 	const carrier = scalarSchema(wireScalarOf(type))
-	const gaps: Array<SchemaGap> = type.contract === undefined ? [] : ["contract"]
+	const gaps: Array<SchemaGap> = type.contract === undefined ? [] : ["domain"]
 	const refinements: Array<WireSchema> = []
 	const text = regexRefOf(type)
 	if (text !== undefined) {

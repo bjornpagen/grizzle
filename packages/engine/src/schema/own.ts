@@ -1270,7 +1270,7 @@ const fixedField = (e: ExprDesc): string | undefined => {
 
 /** Whether a field is a span, through any depth of contracts: a containment pairing one is a coverage law. */
 const spanned = (desc: FieldDesc | undefined): boolean =>
-	desc?.kind === "span" || (desc?.kind === "domain" && spanned(desc.base))
+	desc?.kind === "range" || (desc?.kind === "domain" && spanned(desc.base))
 
 /**
  * Whether a side of an ordinary relation reads its facts by fields of no span, every fact or a selection of them: the
@@ -1638,7 +1638,7 @@ class Owner {
 			const locOf = (field: string): SourceLoc =>
 				labeledChildLoc(entry.desc.loc, field, `field ${entry.desc.name}.${field}`)
 			visitDeclaredFields(entry.desc, (field, d, desc) => {
-				if (d.kind === "closedId" || d.kind === "bits") {
+				if (d.kind === "closedId" || d.kind === "bit") {
 					this.#rosterAt(d.roster, entry, locOf(field), d.kind === "closedId" ? "closedId" : "bits")
 				}
 				if (d.kind === "pattern" && (entry.desc.kind !== "closedRelation" || d !== desc)) {
@@ -2247,7 +2247,7 @@ class Owner {
 				}
 				const fieldsOf = entry.desc.fields
 				if (
-					d.side.terms.some((t) => t.kind === "field" && fieldsOf[t.field]?.type.kind === "bits")
+					d.side.terms.some((t) => t.kind === "field" && fieldsOf[t.field]?.type.kind === "bit")
 				) {
 					failWith({
 						_tag: "Refused",
@@ -2688,9 +2688,9 @@ class Owner {
 	/** Each contract by its declared name, a contract's name its type-level brand alone (OwnedContract). */
 	#ownContracts(): Readonly<Record<string, OwnedContract>> {
 		const out: Record<string, OwnedContract> = {}
-		const names = DeclaredNamespace.of("contract")
+		const names = DeclaredNamespace.of("domain")
 		for (const [declared, c] of byName(this.#contracts)) {
-			const name = declareName(names, declared, "contract", c.loc)
+			const name = declareName(names, declared, "domain", c.loc)
 			out[name] = { name, desc: c.desc, loc: c.loc, level: c.level }
 		}
 		return out

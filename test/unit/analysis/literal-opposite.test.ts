@@ -77,7 +77,7 @@ export const aBareLiteralOppositeAColumnTakesTheColumnsTypeAsWrittenCompiledWher
 			{
 				file: "packages/engine/src/scalar/compute/literal.ts",
 				original:
-					'\t\treturn !real.ok && real.error === "realInexact" ? more(String(value)) : undefined\n',
+					'\t\treturn !real.ok && real.error === "float4Inexact" ? more(String(value)) : undefined\n',
 				replacement: "\t\treturn undefined\n",
 				why: "A bare number no real holds is accepted opposite a real column: 0.1 compiles, rounded to binary32's nearest where the comparison reads it exactly."
 			},

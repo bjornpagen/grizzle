@@ -1034,7 +1034,7 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		start: A & FirstTerm<A> & Term<D, PA, OA, ES, H, ProvedFacts, L> & NotInstant<D>,
 		end: B
 	): Producer<Span<H>, PA & P<B>, Span<D>, Span<L>, ComputedOrigin<OA | OperandOrigin<B>>> & {
-		readonly produces: "span"
+		readonly produces: "range"
 	}
 
 	/**

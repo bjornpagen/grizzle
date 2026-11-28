@@ -599,7 +599,7 @@ const levelsOf = (installation: Installation): ReadonlyArray<SnapshotLevel> => {
 	const undeclared = new Map<string, number>([
 		...theory.primaryKeys.map((p) => [p.law.id, p.relation.level] as const),
 		...theory.laws.flatMap((law) =>
-			law.detail.kind === "contract" ? [[law.id, law.detail.owned.level] as const] : []
+			law.detail.kind === "domain" ? [[law.id, law.detail.owned.level] as const] : []
 		)
 	])
 	const statementLevel = (statement: number): number =>

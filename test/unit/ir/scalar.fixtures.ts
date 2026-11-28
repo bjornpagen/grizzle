@@ -231,7 +231,7 @@ const types: Arr.NonEmptyReadonlyArray<ScalarType> = [
 	plainType("inet"),
 	plainType("cidr"),
 	scalarTypes.kind,
-	scalarOf({ kind: "bits", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
+	scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
 	scalarOf(f.span(f.integer, undefined), {}),
 	scalarTypes.range8,
 	scalarTypes.vector3,

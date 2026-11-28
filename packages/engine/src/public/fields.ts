@@ -538,7 +538,7 @@ export const bit: BitConstructor = <C extends AnyRoster>(
 	return defineField(
 		{},
 		carrierSql.bits,
-		{ kind: "bits", roster: parts.roster.closed },
+		{ kind: "bit", roster: parts.roster.closed },
 		{ roster, column: bitsColumn<BitsValue<C>>(parts.roster.closed) },
 		SourceLoc(`bit(${parts.roster.closed})`, []),
 		parts.env

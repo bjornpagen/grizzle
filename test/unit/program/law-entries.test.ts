@@ -218,9 +218,9 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 							case "generated":
 								k.note("a generated field's declared entry")
 								break
-							case "contract":
+							case "domain":
 								k.note(
-									l.contract === "natural"
+									l.domain === "natural"
 										? "a builtin contract's declared entry"
 										: "a contract's declared entry"
 								)
@@ -492,8 +492,8 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			{
 				file: "packages/engine/src/physical/install/plan.ts",
 				original:
-					"described: recordedLaw(contractLaw(contract), declared.get(contract) ?? derivedStatement)",
-				replacement: "described: recordedLaw(contractLaw(contract), derivedStatement)",
+					"described: recordedLaw(domainLaw(contract), declared.get(contract) ?? derivedStatement)",
+				replacement: "described: recordedLaw(domainLaw(contract), derivedStatement)",
 				why: "A contract's domain names its law by its derived entry, its author's dropped."
 			},
 			{

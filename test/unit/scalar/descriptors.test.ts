@@ -412,11 +412,11 @@ export const spanEndpointEligibilityAdmitsIntegerBigintAndContractsOverThemAsInt
 				assert.equal(scalarOf(s).carrier, expected)
 				assert.ok(s.endpoint === endpoint, "the span keeps its endpoint descriptor")
 				assert.deepEqual(descOf(s), {
-					kind: "span",
+					kind: "range",
 					endpoint: descOf(endpoint),
 					width: undefined
 				})
-				assert.ok(capsOf(scalarOf(endpoint)).includes("spanEndpoint"), "an endpoint")
+				assert.ok(capsOf(scalarOf(endpoint)).includes("rangeEndpoint"), "an endpoint")
 				const contracted = defined(spanOf(scalarOf(s)), "the span").endpoint.contract
 				assert.equal(contracted?.name, scalarOf(endpoint).contract?.name)
 			}),

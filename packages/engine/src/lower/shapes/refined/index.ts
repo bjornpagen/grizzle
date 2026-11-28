@@ -185,7 +185,7 @@ const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Refined
  *      and a cast to the base type relabels without changing the value, so each is proved when its operands are;
  *    - unproved: anything else, an array column of a relation parameter, a base-typed placeholder or literal, a
  *      base-typed recursive state column, a derived relation's column, or a definition this trace does not follow. A
- *      base-typed literal is checked at compilation (ContractLiteral), but the compiler relies on its
+ *      base-typed literal is checked at compilation (DomainLiteral), but the compiler relies on its
  *      membership only once PostgreSQL has validated it, and no admission path runs the constant validation of a
  *      query's literals, so it is cast like any other unproved value.
  *

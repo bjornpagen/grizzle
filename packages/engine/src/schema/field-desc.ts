@@ -88,7 +88,7 @@ export const declaredDescOf = (
 		case "uuid":
 			return Result.ok({ kind: "uuid" })
 		case "bytes":
-			return Result.ok({ kind: "bytes" })
+			return Result.ok({ kind: "bytea" })
 		case "sha256":
 			return Result.ok({ kind: "sha256" })
 		case "date":
@@ -115,7 +115,7 @@ export const declaredDescOf = (
 		case "code":
 			return Result.ok({ kind: "closedId", roster: type.roster.closed, only: type.only })
 		case "bits":
-			return Result.ok({ kind: "bits", roster: type.roster.closed })
+			return Result.ok({ kind: "bit", roster: type.roster.closed })
 		case "range4":
 		case "range8":
 		case "rangeDate": {
@@ -123,7 +123,7 @@ export const declaredDescOf = (
 			if (!endpoint.ok) {
 				return endpoint
 			}
-			return Result.ok({ kind: "span", endpoint: endpoint.value, width: type.span.width })
+			return Result.ok({ kind: "range", endpoint: endpoint.value, width: type.span.width })
 		}
 		case "vector":
 			return Result.ok({ kind: "vector", dimensions: type.typmod.dims })

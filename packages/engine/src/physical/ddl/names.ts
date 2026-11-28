@@ -673,7 +673,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		const named = identity.contractDomain(
 			source !== undefined
 				? input.define(names, contract, source)
-				: (recorded ?? uninstalled({ kind: "contract", contract }))
+				: (recorded ?? uninstalled({ kind: "domain", domain: contract }))
 		)
 		domains.set(contract, named)
 		return named

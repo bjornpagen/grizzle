@@ -505,7 +505,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 		case "tree":
 		case "above":
 		case "fold":
-		case "contract":
+		case "domain":
 		case "pattern":
 		case "variant":
 		case "sealed":
@@ -548,8 +548,8 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 		) {
 			const refused = yield* Effect.flip(install)
 			assert.ok(
-				refused._tag === "CompileError" && refused.reason._tag === "ContractLiteral",
-				`a list value no value of its concatenation is ContractLiteral, not ${Formatter.format(refused)}: ${Formatter.format(c)}`
+				refused._tag === "CompileError" && refused.reason._tag === "DomainLiteral",
+				`a list value no value of its concatenation is DomainLiteral, not ${Formatter.format(refused)}: ${Formatter.format(c)}`
 			)
 			notes.note("a list value no value of its concatenation, refused")
 			return

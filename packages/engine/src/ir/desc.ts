@@ -149,7 +149,7 @@ export type FieldDesc =
 	| { readonly kind: "exact"; readonly carrier: ExactValueCarrier }
 	| { readonly kind: "computedNumeric"; readonly bound: NumericBound }
 	| { readonly kind: "uuid" }
-	| { readonly kind: "bytes" }
+	| { readonly kind: "bytea" }
 	| { readonly kind: "sha256" }
 	| {
 			readonly kind: "text"
@@ -172,7 +172,7 @@ export type FieldDesc =
 			/** The facts the contract declares its predicate proves, distinct and in the one order (ir/proof.ts). */
 			readonly facts: ReadonlyArray<Fact>
 	  }
-	| { readonly kind: "span"; readonly endpoint: FieldDesc; readonly width: bigint | undefined }
+	| { readonly kind: "range"; readonly endpoint: FieldDesc; readonly width: bigint | undefined }
 	| {
 			readonly kind: "closedId"
 			readonly roster: string
@@ -182,7 +182,7 @@ export type FieldDesc =
 			 */
 			readonly only: NonEmptyReadonlyArray<string> | undefined
 	  }
-	| { readonly kind: "bits"; readonly roster: string }
+	| { readonly kind: "bit"; readonly roster: string }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| {
 			readonly kind: "search"
@@ -218,7 +218,7 @@ export const nestedFields = (desc: FieldDesc, visit: (d: FieldDesc) => void): vo
 	visit(desc)
 	if (desc.kind === "domain") {
 		nestedFields(desc.base, visit)
-	} else if (desc.kind === "span") {
+	} else if (desc.kind === "range") {
 		nestedFields(desc.endpoint, visit)
 	} else if (desc.kind === "variant") {
 		for (const arm of desc.arms) {
@@ -692,7 +692,7 @@ const named = {
 	low: ["low"],
 	high: ["high"],
 	point: ["point"],
-	span: ["span"]
+	range: ["range"]
 } as const satisfies Readonly<Record<string, readonly [string]>>
 
 const standsWhereItsNodeDoes: ReadonlyArray<never> = Object.freeze([])
@@ -760,7 +760,7 @@ export const exprChildren = <L, R extends Refs>(
 		case "pointIn":
 			return [
 				{ term: e.point, at: named.point },
-				{ term: e.span, at: named.span }
+				{ term: e.span, at: named.range }
 			]
 		case "call":
 			return Object.entries(e.args).map(([arg, term]) => ({ term, at: ["args", arg] }))
@@ -1235,10 +1235,10 @@ export const contextFieldAdmits = (desc: FieldDesc): boolean => {
 		case "exact":
 		case "computedNumeric":
 		case "pattern":
-		case "bytes":
+		case "bytea":
 		case "sha256":
-		case "span":
-		case "bits":
+		case "range":
+		case "bit":
 		case "vector":
 		case "search":
 		case "variant":
@@ -1277,7 +1277,7 @@ export type ProducerDesc<L = Located, R extends Refs = Spelled> =
 	| { readonly kind: "producer"; readonly fn: "pack"; readonly args: readonly [ExprDesc<L, R>] }
 	| {
 			readonly kind: "producer"
-			readonly fn: "intersection" | "difference" | "span"
+			readonly fn: "intersection" | "difference" | "range"
 			readonly args: readonly [ExprDesc<L, R>, ExprDesc<L, R>]
 	  }
 
@@ -3466,7 +3466,7 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 		`a computed numeric's bound narrower than numeric's own limits: digits -${numericMaxFractionDigits}..${numericMaxIntegerDigits} and a scale 0..${numericMaxFractionDigits}`
 	),
 	uuid: S.struct({}),
-	bytes: S.struct({}),
+	bytea: S.struct({}),
 	sha256: S.struct({}),
 	text: S.refine(
 		S.structStated(
@@ -3491,13 +3491,13 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 		{ predicate: exprDescShape },
 		{}
 	),
-	span: S.structStated(
+	range: S.structStated(
 		{ endpoint: fieldDescShape },
 		{ width: S.refine(S.bigint, (w) => w > 0n, "a positive range width") },
 		{}
 	),
 	closedId: S.structStated({ roster: name }, { only: S.nonEmptyUniqueStrings("handles") }, {}),
-	bits: S.struct({ roster: name }),
+	bit: S.struct({ roster: name }),
 	vector: S.struct({
 		dimensions: S.refine(
 			S.positiveInteger,
@@ -3547,7 +3547,7 @@ const headTermDescShape: S.Shape<HeadTermDesc> = S.normalized<ReadHead, HeadTerm
 		producer: S.unionShape(
 			S.struct({ fn: S.literalsShape(["pack"]), args: S.single(exprDescShape) }),
 			S.struct({
-				fn: S.literalsShape(["intersection", "difference", "span"]),
+				fn: S.literalsShape(["intersection", "difference", "range"]),
 				args: S.pairShape(exprDescShape)
 			})
 		)
@@ -3919,10 +3919,10 @@ const closedFieldAdmits = (desc: FieldDesc): boolean => {
 		case "domain":
 			return desc.name !== "instant" && closedFieldAdmits(desc.base)
 		case "exact":
-		case "bytes":
+		case "bytea":
 		case "sha256":
-		case "span":
-		case "bits":
+		case "range":
+		case "bit":
 		case "vector":
 		case "search":
 		case "variant":

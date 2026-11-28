@@ -299,7 +299,7 @@ export const aContractsPredicateReadsAStoredValueBareAtItsBaseAndALiteralOpposit
 					file: "packages/engine/src/analysis/theory/laws.ts",
 					original: '? Result.ok({ kind: "subsumed", spec: value, type: info.base })',
 					replacement: "? Result.ok(value)",
-					why: "The contract's violation query reads its VALUE at the contract itself, so a literal opposite it is a value of the contract, which the contract's own predicate refuses (ContractLiteral)."
+					why: "The contract's violation query reads its VALUE at the contract itself, so a literal opposite it is a value of the contract, which the contract's own predicate refuses (DomainLiteral)."
 				}
 			]
 		}

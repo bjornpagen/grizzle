@@ -465,7 +465,7 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  *   owner of `family`, in a ChangeSet that appends `member` to that family.
  * - `UnstatedKey`: a put or a delete, `op`, of `relation`, whose `key` holds the fields `unstated`, which grizzle writes
  *   and no fact states: its primary key, which names no row then, or a declared key a put's same-key check compares.
- * - `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `ContractLiteral`:
+ * - `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `DomainLiteral`:
  *   the rule `capability` names, a sentence nothing reads the parts of.
  * - `DuplicateIdentity`: a name declared twice differently (Duplicate), with the earlier declaration's location.
  * - `OutsideRole`: a program over `role` makes an access the role does not hold (RoleAccess).
@@ -608,7 +608,7 @@ export type CompileReason =
 			readonly at: SourceLoc
 			readonly capability: string
 	  }
-	| { readonly _tag: "ContractLiteral"; readonly at: SourceLoc; readonly capability: string }
+	| { readonly _tag: "DomainLiteral"; readonly at: SourceLoc; readonly capability: string }
 	| { readonly _tag: "DuplicateIdentity"; readonly at: SourceLoc; readonly duplicate: Duplicate }
 	| {
 			readonly _tag: "OutsideRole"
@@ -800,15 +800,15 @@ export type CompileReasonTag = CompileReason["_tag"]
  * patterns' text, which no program of the installation's served workload declares at that place.
  */
 export type UninstalledType =
-	| { readonly kind: "contract"; readonly contract: string }
+	| { readonly kind: "domain"; readonly domain: string }
 	| { readonly kind: "param"; readonly param: string; readonly pattern: string }
 	| { readonly kind: "text"; readonly pattern: string }
 
 /** What an installation would need to install `domain`, and what installs it (UninstalledDomain). */
 const uninstalledText = (domain: UninstalledType): string => {
 	switch (domain.kind) {
-		case "contract":
-			return `the installation installs no domain of domain ${domain.contract}, which none of its artifacts and no program of its served workload types a value by: serve the program from a workload of a login of the installation and run grizzle generate`
+		case "domain":
+			return `the installation installs no domain ${domain.domain}, which none of its artifacts and no program of its served workload types a value by: serve the program from a workload of a login of the installation and run grizzle generate`
 		case "param":
 			return `the installation installs no pattern domain of parameter ${domain.param} over ${domain.pattern}, which no program of its served workload declares: serve the program from a workload of a login of the installation and run grizzle generate`
 		case "text":
@@ -1025,7 +1025,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "AttachedParentUnbound":
 		case "AttachedPage":
 		case "DescribedHeadingMismatch":
-		case "ContractLiteral":
+		case "DomainLiteral":
 			return reason.capability
 		case "UnrepresentableKey": {
 			const [first, ...rest] = reason.keys
@@ -1348,9 +1348,9 @@ export const valueFaultWords = [
 	"integerType",
 	"integerRange",
 	"floatType",
-	"realInexact",
-	"realOverflow",
-	"realUnderflow",
+	"float4Inexact",
+	"float4Overflow",
+	"float4Underflow",
 	"boolType",
 	"uuidSyntax",
 	"dateSyntax",
@@ -1360,21 +1360,21 @@ export const valueFaultWords = [
 	"textType",
 	"textNul",
 	"textSurrogate",
-	"bytesType",
-	"bytesLength",
-	"bytesCollision",
-	"bytesChanged",
-	"bytesLiteral",
+	"byteaType",
+	"byteaLength",
+	"byteaCollision",
+	"byteaChanged",
+	"byteaLiteral",
 	"sha256Value",
 	"sha256Syntax",
 	"codeHandle",
 	"codeSubset",
-	"bitsType",
-	"bitsMember",
-	"spanType",
-	"spanEndpoint",
-	"spanOrder",
-	"spanWidth",
+	"bitType",
+	"bitMember",
+	"rangeType",
+	"rangeEndpoint",
+	"rangeOrder",
+	"rangeWidth",
 	"vectorType",
 	"vectorDimensions",
 	"vectorNonFinite",

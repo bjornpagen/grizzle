@@ -101,7 +101,7 @@ export const carrierOf = (desc: FieldDesc): string => {
 		case "numeric":
 		case "exact":
 		case "computedNumeric":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "uuid":
 		case "text":
@@ -110,9 +110,9 @@ export const carrierOf = (desc: FieldDesc): string => {
 		case "domain":
 			return carrierOf(desc.base)
 		case "closedId":
-		case "bits":
+		case "bit":
 			return `${desc.kind} of ${desc.roster}`
-		case "span":
+		case "range":
 			return `span over ${endpointOf(desc.endpoint)}`
 		case "vector":
 			return `vector(${desc.dimensions})`
@@ -139,16 +139,16 @@ export const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 					? desc
 					: { ...desc, name: `C${side}${depth}`, base: rename(desc.base, depth + 1) }
 			case "closedId":
-			case "bits":
+			case "bit":
 				return { ...desc, roster: `R${side}` }
-			case "span":
+			case "range":
 				return { ...desc, endpoint: rename(desc.endpoint, depth + 1) }
 			case "variant":
 			case "pg":
 			case "numeric":
 			case "exact":
 			case "computedNumeric":
-			case "bytes":
+			case "bytea":
 			case "sha256":
 			case "uuid":
 			case "text":
@@ -182,7 +182,7 @@ const refinementOf = (a: DeclaredSketch): DeclaredSketch | undefined => {
 	if (a.desc.kind === "domain") {
 		return { desc: a.desc.base, rosters: a.rosters }
 	}
-	return a.desc.kind === "bits"
+	return a.desc.kind === "bit"
 		? undefined
 		: {
 				desc: { kind: "domain", name: "Cb", base: a.desc, predicate: undefined, facts: [] },
@@ -213,18 +213,18 @@ export const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSke
 					case "text":
 						return ["another typmod or refinement", { desc: source.draw(textGen), rosters: {} }]
 					case "closedId":
-					case "bits":
+					case "bit":
 						return ["another roster", sided(a, "b")]
 					case "variant":
 					case "pg":
 					case "exact":
 					case "computedNumeric":
-					case "bytes":
+					case "bytea":
 					case "sha256":
 					case "uuid":
 					case "pattern":
 					case "domain":
-					case "span":
+					case "range":
 					case "vector":
 					case "search":
 						return ["a twin", a]

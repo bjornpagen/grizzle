@@ -1172,7 +1172,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 		case "tree":
 		case "above":
 		case "fold":
-		case "contract":
+		case "domain":
 		case "pattern":
 		case "variant":
 		case "sealed":

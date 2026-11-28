@@ -76,7 +76,7 @@ export const pointInDescription = (pointType: Endpoint, endpoint: Endpoint): Que
 						span: {
 							kind: "param",
 							name: "window",
-							type: { kind: "span", endpoint: { kind: "pg", type: endpoint }, width: undefined }
+							type: { kind: "range", endpoint: { kind: "pg", type: endpoint }, width: undefined }
 						}
 					}
 				],

@@ -181,7 +181,7 @@ export const Heads = headsOver(Cells, Cell)
 /**
  * Cell's schema as the types read its contracts: each one its declared facts alone, since no type states a contract's
  * predicate. Rate declares none, so it holds every value of its base here; Cents, EpochDay, Divisor and Body are their
- * declared facts already. Where the engine refuses a case for a contract's predicate (ContractLiteral), the population
+ * declared facts already. Where the engine refuses a case for a contract's predicate (DomainLiteral), the population
  * judges it over this schema too: a refusal here is one the types decide, and any other is theirs to state.
  */
 const RateAsTyped = domain<typeof rateKey>()("Rate", numeric(7, 6))

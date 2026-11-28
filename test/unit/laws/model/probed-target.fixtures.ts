@@ -604,7 +604,7 @@ const heldApartBy = (law: TheoryLaw): ((x: Row, y: Row) => boolean) | undefined 
 				)
 		}
 		case "check":
-		case "contract":
+		case "domain":
 		case "containment":
 		case "rule":
 		case "family":

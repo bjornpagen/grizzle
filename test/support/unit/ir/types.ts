@@ -113,7 +113,7 @@ const contractBaseGen: Gen<DeclaredSketch> = oneOf<DeclaredSketch>([
 	})),
 	(source) => ({
 		desc: {
-			kind: "span",
+			kind: "range",
 			endpoint: source.draw(endpointGen),
 			width: Option.getOrUndefined(source.draw(option(bigint(1n, 86_400n))))
 		},
@@ -127,7 +127,7 @@ const contractBaseGen: Gen<DeclaredSketch> = oneOf<DeclaredSketch>([
 
 /** A set over a drawn roster. */
 const setGen: Gen<DeclaredSketch> = map(rosterGen, (roster) => ({
-	desc: { kind: "bits", roster: roster.name },
+	desc: { kind: "bit", roster: roster.name },
 	rosters: { [roster.name]: roster.handles }
 }))
 

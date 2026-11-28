@@ -51,8 +51,8 @@ const kindTypes: { readonly [K in ColumnKind]: ScalarType } = {
 	integer: int4,
 	"ordered closed id": closedIdTypeOf("Kind", "ordered", ["Automatic", "Manual"]),
 	"unordered closed id": closedIdTypeOf("Hue", "unordered", ["Automatic", "Manual"]),
-	set: scalarOf({ kind: "bits", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
-	bytes: scalarOf({ kind: "bytes" }, {}),
+	set: scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
+	bytes: scalarOf({ kind: "bytea" }, {}),
 	"search document": scalarOf({ kind: "search", configuration: "english" }, {})
 }
 

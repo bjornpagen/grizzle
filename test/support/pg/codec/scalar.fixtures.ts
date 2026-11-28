@@ -99,9 +99,9 @@ const scalars = Object.freeze({
 	numeric10: scalarOf({ kind: "numeric", precision: 1, scale: 0 }, {}),
 	numeric10000: scalarOf({ kind: "numeric", precision: 1000, scale: 0 }, {}),
 	kind: scalarOf({ kind: "closedId", roster: "Kind", only: undefined }, { Kind: kindHandles }),
-	kinds: scalarOf({ kind: "bits", roster: "Kind" }, { Kind: kindHandles }),
-	range4: scalarOf({ kind: "span", endpoint: { kind: "pg", type: "int4" }, width: undefined }, {}),
-	range8: scalarOf({ kind: "span", endpoint: { kind: "pg", type: "int8" }, width: undefined }, {}),
+	kinds: scalarOf({ kind: "bit", roster: "Kind" }, { Kind: kindHandles }),
+	range4: scalarOf({ kind: "range", endpoint: { kind: "pg", type: "int4" }, width: undefined }, {}),
+	range8: scalarOf({ kind: "range", endpoint: { kind: "pg", type: "int8" }, width: undefined }, {}),
 	vector3: scalarOf({ kind: "vector", dimensions: 3 }, {}),
 	vector16: scalarOf({ kind: "vector", dimensions: 16 }, {}),
 	cents: scalarOf(
@@ -294,7 +294,7 @@ export const cases: Arr.NonEmptyReadonlyArray<Case> = [
 	},
 	...Arr.map(setWidths, (w): Case => ({
 		label: `set over ${w} codes`,
-		type: scalarOf({ kind: "bits", roster: `Set${w}` }, { [`Set${w}`]: setHandles(w) }),
+		type: scalarOf({ kind: "bit", roster: `Set${w}` }, { [`Set${w}`]: setHandles(w) }),
 		values: map(subset(setHandles(w), { min: 0, max: w }), (hs) => new Set(hs))
 	})),
 	{ label: "int4range", type: scalars.range4, values: span(int4Gen, int4Neighbour) },

@@ -57,19 +57,19 @@ const endpointChecks: {
 			value < int4Min ||
 			value > int4Max
 		) {
-			return Result.err("spanEndpoint")
+			return Result.err("rangeEndpoint")
 		}
 		return Result.ok(value === 0 ? 0 : value)
 	},
 	int8: (value) => {
 		if (typeof value !== "bigint" || value < int8Min || value > int8Max) {
-			return Result.err("spanEndpoint")
+			return Result.err("rangeEndpoint")
 		}
 		return Result.ok(value)
 	},
 	date: (value) => {
 		const day = toCalendarDate(value)
-		return day.ok ? day : Result.err("spanEndpoint")
+		return day.ok ? day : Result.err("rangeEndpoint")
 	}
 }
 
@@ -99,24 +99,24 @@ export const admitSpan = <P extends SpanEndpointCarrier>(
 	width: bigint | undefined
 ): Result.Result<Span<SpanEndpointHost[P]>, ValueFault> => {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return Result.err("spanType")
+		return Result.err("rangeType")
 	}
 	const proto: unknown = Object.getPrototypeOf(value)
 	if (proto !== Object.prototype && proto !== null) {
-		return Result.err("spanType")
+		return Result.err("rangeType")
 	}
 	const keys = Reflect.ownKeys(value)
 	if (keys.length !== 2 || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "end")) {
-		return Result.err("spanType")
+		return Result.err("rangeType")
 	}
 	if (!("start" in value) || !("end" in value)) {
-		return Result.err("spanType")
+		return Result.err("rangeType")
 	}
 	const span = makeSpan(endpoint, value.start, value.end)
 	if (width === undefined || !span.ok) {
 		return span
 	}
-	return units(span.value.end) - units(span.value.start) === width ? span : Result.err("spanWidth")
+	return units(span.value.end) - units(span.value.start) === width ? span : Result.err("rangeWidth")
 }
 
 /** A span from its two endpoints. */
@@ -134,7 +134,7 @@ export const makeSpan = <P extends SpanEndpointCarrier>(
 		return Result.err(e.error)
 	}
 	if (!(s.value < e.value)) {
-		return Result.err("spanOrder")
+		return Result.err("rangeOrder")
 	}
 	return Result.ok(Object.freeze({ start: s.value, end: e.value }))
 }

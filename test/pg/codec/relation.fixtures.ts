@@ -24,7 +24,7 @@ const scale52 = 2
 const numeric52 = scalarOf({ kind: "numeric", precision: 5, scale: scale52 }, {})
 
 const range4 = scalarOf(
-	{ kind: "span", endpoint: { kind: "pg", type: "int4" }, width: undefined },
+	{ kind: "range", endpoint: { kind: "pg", type: "int4" }, width: undefined },
 	{}
 )
 

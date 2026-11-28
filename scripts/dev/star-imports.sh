@@ -40,15 +40,15 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 # One pass: oxlint with --fix over the paths, every built-in category off so it runs the one rule of the one plugin. It
 # exits 0 where nothing is left reported and 1 where something is, each report a `file:line:column: message
-# [Error/rule]` line; a configuration or plugin oxlint could not load exits 1 with no report at all, which stops the
-# codemod.
+# [Error/rule]` line, or `[Error]` alone for a file oxlint cannot parse, which the pass leaves as it is; a configuration
+# or plugin oxlint could not load exits 1 with no report at all, which stops the codemod.
 pass() {
 	local name=$1 plugin=$2 rule=$3 status=0 output
 	shift 3
 	printf '{"plugins":[],"categories":{"correctness":"off","nursery":"off","pedantic":"off","perf":"off","restriction":"off","style":"off","suspicious":"off"},"jsPlugins":["%s"],"ignorePatterns":["**/vendor/**"],"rules":{"%s":"error"}}\n' \
 		"$plugin" "$rule" >"$scratch/$name.json"
 	output=$(oxlint -c "$scratch/$name.json" --format=unix --fix "$@") || status=$?
-	if [ "$status" -ne 0 ] && ! grep -qE '^[^:]+:[0-9]+:[0-9]+: .*\[Error/[^]]+\]$' <<<"$output"; then
+	if [ "$status" -ne 0 ] && ! grep -qE '^[^:]+:[0-9]+:[0-9]+: .*\[(Error|Warning)(/[^]]+)?\]$' <<<"$output"; then
 		printf 'star-imports: the %s pass did not run:\n%s\n' "$name" "$output" >&2
 		exit 1
 	fi

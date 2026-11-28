@@ -494,7 +494,7 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 						})
 						const error = refused(
 							lowered(guarded(`${longest}${codePointsText([p.point])}`), p.mode),
-							"ContractLiteral",
+							"DomainLiteral",
 							label
 						)
 						assert.deepEqual(pathOf(error), ["when", "proved", "eq", "right"], label)

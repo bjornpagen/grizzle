@@ -197,14 +197,14 @@ export const roundTrips = (
 						),
 						() => 0
 					)
-					return { value: new Set([...members, handleOf(hole)]), fault: "bitsMember" }
+					return { value: new Set([...members, handleOf(hole)]), fault: "bitMember" }
 				}
 				case "another roster's handle":
-					return { value: new Set([...members, "elsewhere"]), fault: "bitsMember" }
+					return { value: new Set([...members, "elsewhere"]), fault: "bitMember" }
 				case "no Set":
-					return { value: members, fault: "bitsType" }
+					return { value: members, fault: "bitType" }
 				case "a member that is no string":
-					return { value: new Set<unknown>([...members, 0]), fault: "bitsType" }
+					return { value: new Set<unknown>([...members, 0]), fault: "bitType" }
 			}
 		})()
 		c.note(variant)

@@ -186,7 +186,7 @@ export interface Field<
  * Every text field carries patterns, a non-empty conjunction: str.regex's one, or each joined text's for str.and. Its
  * host type and language are its patterns' (RegexInfer), intersected, and its domain is text: the checker meets text
  * with text whatever their patterns, as PostgreSQL compares them, and checks a JavaScript value against the patterns
- * (ContractLiteral), as the language does.
+ * (DomainLiteral), as the language does.
  */
 export interface TextField<out Host extends string> extends Field<Host, "text", string> {
 	readonly patterns: Patterns

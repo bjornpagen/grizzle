@@ -1,10 +1,10 @@
 /**
- * A domain predicate's check mode (scalar/compute/lower.ts, scalar/compute/total.ts), and the ContractLiteral check.
+ * A domain predicate's check mode (scalar/compute/lower.ts, scalar/compute/total.ts), and the DomainLiteral check.
  *
  * - The check fragment: a domain predicate lowered in the check mode reads only its VALUE and admits only the
- *   operations the host evaluates for the ContractLiteral check; every other verdict is the query mode's over a column
+ *   operations the host evaluates for the DomainLiteral check; every other verdict is the query mode's over a column
  *   of the base. Oracle: a differential, the same predicate lowered in the query mode.
- * - ContractLiteral: a literal opposite a contract's term, compared with it or beside it in arithmetic, is admitted
+ * - DomainLiteral: a literal opposite a contract's term, compared with it or beside it in arithmetic, is admitted
  *   exactly when the contract's predicate holds of it. Oracle: the README's rule, a value opposite a term is a value of
  *   its type.
  *
@@ -108,8 +108,8 @@ export const contractPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredi
 		]
 	})
 
-/** The ContractLiteral check checks a literal opposite a contract's term against its predicate, compared with it or beside it in arithmetic. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
-export const theContractLiteralCheckChecksALiteralOppositeAContractsTermAgainstItsPredicateComparedWithItOrBesideItInArithmetic =
+/** The DomainLiteral check checks a literal opposite a contract's term against its predicate, compared with it or beside it in arithmetic. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+export const theDomainLiteralCheckChecksALiteralOppositeADomainsTermAgainstItsPredicateComparedWithItOrBesideItInArithmetic =
 	property.explore(
 		(source) => ({
 			n: source.draw(bigint(-1000n, 1000n)),
@@ -155,7 +155,7 @@ export const theContractLiteralCheckChecksALiteralOppositeAContractsTermAgainstI
 							succeeded(result)
 						} else {
 							c.note(`${site} refused`)
-							refused(result, "ContractLiteral")
+							refused(result, "DomainLiteral")
 						}
 					}),
 			oracle: {

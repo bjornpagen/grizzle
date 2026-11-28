@@ -153,7 +153,7 @@ export const oppositeLiteralProblem = (value: LiteralDesc, t: ScalarType): strin
 			return undefined
 		}
 		const real = parseReal(value)
-		return !real.ok && real.error === "realInexact" ? more(String(value)) : undefined
+		return !real.ok && real.error === "float4Inexact" ? more(String(value)) : undefined
 	}
 	if (base.carrier !== "numeric" || base.typmod === undefined || typeof value === "number") {
 		return undefined

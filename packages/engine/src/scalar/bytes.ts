@@ -13,7 +13,7 @@ import { bareEnv, carrierSql, defineField } from "#compiler/scalar/registry.ts"
 export const bytesDescriptor = defineField(
 	{},
 	carrierSql.bytes,
-	{ kind: "bytes" },
+	{ kind: "bytea" },
 	{ column: bytesColumn },
 	SourceLoc("bytes", []),
 	bareEnv

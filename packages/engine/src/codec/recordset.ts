@@ -431,7 +431,7 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		for (const at of bytesAt) {
 			const field = defined(s.plan.entries[at], "a bytea field of the heading").name
 			if (!book.holds(admitted({ carrier: "bytes" }, admittedFact.fact[field]))) {
-				return Result.err(encodeFailure("bytesCollision", placeOf(s, field)))
+				return Result.err(encodeFailure("byteaCollision", placeOf(s, field)))
 			}
 		}
 		return Result.ok(admittedFact)

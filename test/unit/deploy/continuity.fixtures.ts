@@ -405,7 +405,7 @@ const fieldOf = (m: Model, name: FieldName): FixtureField => {
 		return f.smallint
 	}
 	const roster = nameOf(rosterNamed(m, t.roster))
-	return carriers[name] === "code" ? f.closedId(roster) : { kind: "bits", roster }
+	return carriers[name] === "code" ? f.closedId(roster) : { kind: "bit", roster }
 }
 
 const descOf = (m: Model): SchemaDesc => ({

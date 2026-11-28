@@ -905,7 +905,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   computes from the bytes, never one the caller sends: `generated(sha256, Crypto.sha256(row.content))`. A value holds at most 1,073,741,819
   bytes (`byteaMaxLength`), PostgreSQL's longest bytea, and is read back in chunks, one round trip still; a write reads
   back only its SHA-256 digest. grizzle copies a value once, as the call is sent; one changed
-  before then is `bytesChanged`. An attachment whose rows hold one is a statement of its own, so under rows that read
+  before then is `byteaChanged`. An attachment whose rows hold one is a statement of its own, so under rows that read
   `.approximateNearest` attach in a second query instead.
 - A key, a UNIQUE, a family's axis and a reference's target hold each column as itself, never by a digest grizzle
   makes: one whose widest entry, in any order of its columns, could pass PostgreSQL's 2,704-byte B-tree limit is

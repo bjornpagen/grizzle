@@ -428,7 +428,7 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
  * whatever compilation would find first. Before it, a JavaScript value a contract reads, a constant of one or a value
  * opposite a term of one, states its contract's refusal where the types decide it (Refutes): it lacks a fact the
  * contract declares, which its predicate implies. A bound the predicate states is in no type, so a value outside one is
- * compilation's to refuse (ContractLiteral). A refused call's result is never (Admitted), which meets every position,
+ * compilation's to refuse (DomainLiteral). A refused call's result is never (Admitted), which meets every position,
  * so a call over it states no refusal of its own, as the engine, which builds a call's operands first, refuses the
  * inner call.
  *
@@ -1221,7 +1221,7 @@ export interface TextApi {
 	/**
 	 * a || b, PostgreSQL's textcat: text of no pattern, which compilation reads within a's bytes and b's where both are
 	 * bounded, a string or a typed constant by its own; a literal compared with it, in an equation or an IN list, of more
-	 * bytes than that is refused at compile (ContractLiteral). The second operand is a text term the first meets, a parameter among them, or a
+	 * bytes than that is refused at compile (DomainLiteral). The second operand is a text term the first meets, a parameter among them, or a
 	 * string. Admitted in contract predicates, row checks, generated fields and folds; in a query wherever a's and b's
 	 * types bound its bytes within the most one varlena holds, a query's head among them, since it allocates its
 	 * result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; and over any texts as a side of

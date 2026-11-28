@@ -8,8 +8,8 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { closedTableOf, derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { CheckedSchema, RealityReading } from "#compiler/analysis/schema.ts"
-import { contractLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
-import { contractLawIdentity } from "#compiler/analysis/theory/theory.ts"
+import { domainLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
+import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { catchRefusal, metFirst, settled, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
@@ -543,8 +543,8 @@ export const contractChain = (t: ScalarType): ReadonlyArray<DeclaredName> => {
 const describedContract =
 	(declared: DeclaredEntries["contracts"]) =>
 	(contract: DeclaredName): ConstraintLawOf => ({
-		law: identifierOf(contractLawIdentity(contract)),
-		described: recordedLaw(contractLaw(contract), declared.get(contract) ?? derivedStatement)
+		law: identifierOf(domainLawIdentity(contract)),
+		described: recordedLaw(domainLaw(contract), declared.get(contract) ?? derivedStatement)
 	})
 
 /**

@@ -71,8 +71,8 @@ export type RealFeature =
 	| "rounded"
 	| "stored exactly"
 	| "a binary32 subnormal stored"
-	| "realOverflow"
-	| "realUnderflow"
+	| "float4Overflow"
+	| "float4Underflow"
 	| "-0 stored as -0"
 	| "a special kept"
 
@@ -84,12 +84,12 @@ export const realVerdict = (x: number): RealFeature => {
 		return "a special kept"
 	}
 	if (Math.abs(x) >= overflowAt) {
-		faulted(real, "realOverflow", `${x}`)
-		return "realOverflow"
+		faulted(real, "float4Overflow", `${x}`)
+		return "float4Overflow"
 	}
 	if (x !== 0 && Math.abs(x) <= underflowAt) {
-		faulted(real, "realUnderflow", `${x}`)
-		return "realUnderflow"
+		faulted(real, "float4Underflow", `${x}`)
+		return "float4Underflow"
 	}
 	const stored = succeeded(real, `${x}`)
 	assert.ok(Object.is(Math.fround(stored), stored), `${x} is stored as ${stored}, a binary32 value`)

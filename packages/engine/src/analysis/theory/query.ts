@@ -1179,7 +1179,7 @@ export const refuseAggregatesAcrossUnits = (
 			refuse(
 				"UnsupportedLawFamily",
 				loc,
-				`a rule judged by its probes over an aggregate whose groups lie inside one unit; ${relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${spanning.relation}'s unit fields (${fields}), so a write would fold again every row of a group that spans ${spanning.relation}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
+				`a rule judged by its probes over an aggregate whose groups lie inside one unit; ${relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${spanning.relation}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${spanning.relation}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
 			)
 		}
 		const fields = found.free.fields.join(", ")

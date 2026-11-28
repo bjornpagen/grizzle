@@ -136,7 +136,7 @@ const keyRoster = (relation: TheoryRelation, at: number): string | undefined =>
 const descRoster = (t: FieldDesc): string | undefined => {
 	switch (t.kind) {
 		case "closedId":
-		case "bits":
+		case "bit":
 			return t.roster
 		case "domain":
 			return descRoster(t.base)
@@ -145,11 +145,11 @@ const descRoster = (t: FieldDesc): string | undefined => {
 		case "exact":
 		case "computedNumeric":
 		case "uuid":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "text":
 		case "pattern":
-		case "span":
+		case "range":
 		case "vector":
 		case "search":
 		case "variant":
@@ -255,11 +255,11 @@ const restatedValue = (
 const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined => {
 	switch (t.kind) {
 		case "closedId":
-		case "bits": {
+		case "bit": {
 			const roster = names.relation(t.roster)
 			return roster === undefined ? undefined : { ...t, roster }
 		}
-		case "span": {
+		case "range": {
 			const endpoint = restatedType(t.endpoint, names)
 			return endpoint === undefined ? undefined : { ...t, endpoint }
 		}
@@ -302,7 +302,7 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 		case "exact":
 		case "computedNumeric":
 		case "uuid":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "text":
 		case "pattern":

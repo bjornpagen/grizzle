@@ -5,7 +5,7 @@
  * the same names, which states no roster.
  *
  * The oracle: every door admits the set exactly when it states the field's own roster or none and every handle is one
- * the field's roster holds, a literal's refusal MalformedDescription and the codec's the fault bitsMember or bitsType;
+ * the field's roster holds, a literal's refusal MalformedDescription and the codec's the fault bitMember or bitType;
  * an admitted literal holds exactly its handles, in the field roster's order, and the codec encodes the set as it
  * encodes a plain Set of the same handles.
  *
@@ -103,7 +103,7 @@ export const aSetOverARosterIsAdmittedAtAFieldExactlyWhenItStatesThatFieldsRoste
 				{
 					file: "packages/engine/src/scalar/values/identity.ts",
 					original:
-						'\tconst stated = statedRoster(value)\n\tif (stated !== undefined && stated !== roster.roster) {\n\t\treturn Result.err("bitsMember")\n\t}\n',
+						'\tconst stated = statedRoster(value)\n\tif (stated !== undefined && stated !== roster.roster) {\n\t\treturn Result.err("bitMember")\n\t}\n',
 					replacement: "",
 					why: 'The codec\'s door reads a set\'s handles alone, its stated roster unchecked, so Bit.of(Alpha, ["low"]) at a field over Beta is admitted where Beta holds "low"; the door property fails at the codec.'
 				}

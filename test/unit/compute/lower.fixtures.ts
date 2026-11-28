@@ -319,7 +319,7 @@ type CombinedCase =
 
 export const variable = (name: string): ExprDesc => ({ kind: "var", var: name })
 
-const fixedSpan = field({ kind: "span", endpoint: testPg.bigint.desc, width: 5n }, "range")
+const fixedSpan = field({ kind: "range", endpoint: testPg.bigint.desc, width: 5n }, "range")
 
 const Shift = testContract("Shift", fixedSpan, undefined)
 

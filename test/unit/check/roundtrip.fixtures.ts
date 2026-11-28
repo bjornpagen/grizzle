@@ -82,7 +82,7 @@ import { checking, checkMemberOf, checkOptions } from "#test/support/policy.ts"
 import { sitesRead } from "#test/support/sites.ts"
 
 /** The Description of the test Id contract (test/support/ids.ts), the type every uuid field of the live schemas is. */
-const idDesc: JsonRecord = { kind: "contract", name: "Id", base: { kind: "uuid" }, facts: [] }
+const idDesc: JsonRecord = { kind: "domain", name: "Id", base: { kind: "uuid" }, facts: [] }
 
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
 
@@ -1126,7 +1126,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		 * The member's rules are checked first, typed against the relation (check/index.ts checkMember runs them before
 		 * checkMemberHeading): an untyped literal the head writes takes its field's type (check/member.ts), and
 		 * CheckedSchema.literal (analysis/schema.ts) refuses it there as MalformedDescription (no value of the base, as a
-		 * bigint for int4), UnsupportedOperation (membership not evaluable) or ContractLiteral (the field's regex or
+		 * bigint for int4), UnsupportedOperation (membership not evaluable) or DomainLiteral (the field's regex or
 		 * contract refuses it). A member none of whose head literals is refused reaches the heading.
 		 */
 		sites: (live) => {
@@ -1147,7 +1147,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 			 * The first refusal the member's head literals meet, in the checker's order (arms below unions first, then
 			 * head keys in order): CheckedSchema.literal (analysis/schema.ts) types an untyped head literal by its target
 			 * field and refuses it MalformedDescription (no value of the base), UnsupportedOperation (membership not
-			 * evaluable) or ContractLiteral (the field's regex or contract refuses it), all before the heading comparison.
+			 * evaluable) or DomainLiteral (the field's regex or contract refuses it), all before the heading comparison.
 			 */
 			const checkedSchema = checking(live.schema)
 			const headTerms = Arr.flatMap(headArms(desc.stage), (arm) => Record.toEntries(arm.head))

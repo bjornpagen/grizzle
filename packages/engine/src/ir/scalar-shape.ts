@@ -742,7 +742,7 @@ const preconditionShape: S.Shape<Precondition> = S.tagged<Precondition>()("kind"
 
 const factSourceShape: S.Shape<FactSource> = S.tagged<FactSource>()("kind", {
 	literal: S.struct({}),
-	contract: S.struct({ name: S.nonEmptyString }),
+	domain: S.struct({ name: S.nonEmptyString }),
 	guard: S.struct({}),
 	type: S.struct({})
 })

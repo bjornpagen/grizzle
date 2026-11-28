@@ -7,7 +7,7 @@
  *   pointIn's point. Oracle: the specification, nominal compatibility.
  * - Fixed-width spans: a window or an equated value of Shift's slot, a span of integer fixed at width 15, is bound at
  *   its declared type, int4range, in every statement of both artifacts, and its encoder admits exactly the spans of
- *   width 15, written as [start, end), refusing every other width at bind (spanWidth). The widths are drawn from the
+ *   width 15, written as [start, end), refusing every other width at bind (rangeWidth). The widths are drawn from the
  *   column's, its neighbours one unit either side, where the encoder's comparison turns, and 1 to 60. Oracle: the
  *   specification.
  *
@@ -155,7 +155,7 @@ export const spanParametersAndWindowsBindsAWindowOrAnEquatedValueOfAFixedWidthSp
 								if (width === 15) {
 									assert.deepEqual(encoded, Result.ok(paramText(`[${start},${start + width})`)))
 								} else {
-									refused(encoded, "spanWidth")
+									refused(encoded, "rangeWidth")
 								}
 							}
 						})
@@ -169,9 +169,9 @@ export const spanParametersAndWindowsBindsAWindowOrAnEquatedValueOfAFixedWidthSp
 				{
 					file: "packages/engine/src/scalar/values/span.ts",
 					original:
-						'\treturn units(span.value.end) - units(span.value.start) === width ? span : Result.err("spanWidth")',
+						'\treturn units(span.value.end) - units(span.value.start) === width ? span : Result.err("rangeWidth")',
 					replacement:
-						'\treturn [width, width + 1n].includes(units(span.value.end) - units(span.value.start))\n\t\t? span\n\t\t: Result.err("spanWidth")',
+						'\treturn [width, width + 1n].includes(units(span.value.end) - units(span.value.start))\n\t\t? span\n\t\t: Result.err("rangeWidth")',
 					why: "A fixed width admitting one more unit at bind (scalar/values/span.ts); the fixed-width binding property fails."
 				}
 			]

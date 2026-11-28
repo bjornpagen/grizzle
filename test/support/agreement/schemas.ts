@@ -883,7 +883,7 @@ const reasonKey = (reason: CompileReason): string => {
 		case "AttachedParentUnbound":
 		case "AttachedPage":
 		case "DescribedHeadingMismatch":
-		case "ContractLiteral":
+		case "DomainLiteral":
 		case "IdentifierCollision":
 		case "IdentifierTooLong":
 		case "DecodedColumnTooLong":
@@ -2500,7 +2500,7 @@ const hostOfDesc = (desc: FieldDesc, base: Base, ids: Ids): string => {
 		case "uuid":
 			return "Fi.Uuid"
 		case "sha256":
-		case "bytes":
+		case "bytea":
 			return "Uint8Array<ArrayBuffer>"
 		case "pattern":
 			return "string"
@@ -2513,11 +2513,11 @@ const hostOfDesc = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			return builtinDesc(desc)
 				? hostOfDesc(desc.base, base, ids)
 				: `Fi.Marked<${hostOfDesc(desc.base, base, ids)}, ${keyText(desc.name)}>`
-		case "span":
+		case "range":
 			return `Cp.Range<${hostOfDesc(desc.endpoint, base, ids)}>`
 		case "closedId":
 			return literalUnion(rosterNamed(base, desc.roster).handles)
-		case "bits":
+		case "bit":
 			return `Ff.Bits<typeof ${ids(desc.roster)}>`
 		case "vector":
 			return `Fi.Vector<${desc.dimensions}>`
@@ -5481,7 +5481,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 		case "uuid":
 			return 'Fi.Field<Fi.Uuid, "uuid">'
 		case "sha256":
-		case "bytes":
+		case "bytea":
 			return "Fi.ByteaField"
 		case "text":
 			return `Tx.RegexText<${hostOfDesc(desc, base, ids)}>`
@@ -5495,11 +5495,11 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			}
 			return `Fi.Domain<${jsonText(desc.name)}, ${valueDescriptorType(desc.base, base, ids)}, ${keyText(desc.name)}>`
 		}
-		case "span":
+		case "range":
 			return `Fi.RangeField<${hostOfDesc(desc.endpoint, base, ids)}, Ph.DomainOf<${valueDescriptorType(desc.endpoint, base, ids)}>>`
 		case "closedId":
 			return `Fi.ClosedIdField<typeof ${ids(desc.roster)}>`
-		case "bits":
+		case "bit":
 			return `Fi.BitField<typeof ${ids(desc.roster)}>`
 		case "vector":
 			return `Fi.VectorField<${desc.dimensions}>`
@@ -5530,18 +5530,18 @@ const literalType = (
 			return desc.scale === 0 ? "bigint" : "Fi.Numeric | bigint | string"
 		case "computedNumeric":
 			return "Fi.Numeric | bigint | string"
-		case "bits":
+		case "bit":
 			return `ReadonlySet<${literalUnion(rosterNamed(base, desc.roster).handles)}>`
 		case "pg":
 			return pgLiteral[desc.type]
 		case "variant":
 		case "exact":
-		case "bytes":
+		case "bytea":
 		case "sha256":
 		case "uuid":
 		case "text":
 		case "pattern":
-		case "span":
+		case "range":
 		case "closedId":
 		case "search":
 			return hostOfDesc(desc, base, ids)

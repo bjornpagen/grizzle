@@ -225,7 +225,7 @@ export const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
 
 /**
  * The answer the literal's type gives it: a value of another host kind or outside the base's range is no literal of
- * the base (MalformedDescription), one outside the contract or the language is ContractLiteral, else admitted. The
+ * the base (MalformedDescription), one outside the contract or the language is DomainLiteral, else admitted. The
  * language is judged here by RegExp; the checker decides it by its own NFA.
  */
 export const expectedOf = (
@@ -238,13 +238,13 @@ export const expectedOf = (
 			return typeof value !== "bigint"
 				? located("MalformedDescription")
 				: value < 0n
-					? located("ContractLiteral")
+					? located("DomainLiteral")
 					: admitted
 		case "lower-case label compared":
 		case "lower-case label bound":
 			return typeof value === "string" && regex("^[a-z]+$", "u").test(value)
 				? admitted
-				: located("ContractLiteral")
+				: located("DomainLiteral")
 		case "Qty an import binds":
 		case "Qty bound":
 		case "Qty compared":
@@ -254,7 +254,7 @@ export const expectedOf = (
 				value > int4.max
 				? located("MalformedDescription")
 				: value < 0
-					? located("ContractLiteral")
+					? located("DomainLiteral")
 					: admitted
 	}
 }
@@ -286,7 +286,7 @@ export const literalAt = (
 	}
 }
 
-export type LiteralFeature = Slot | "admitted" | "ContractLiteral" | "MalformedDescription"
+export type LiteralFeature = Slot | "admitted" | "DomainLiteral" | "MalformedDescription"
 
 /** What a planted fault's case reached: the live Description, a fault by its rule, and the reasons refused. */
 export type FaultFeature = CorruptedFeature<FaultRule> | "admitted as a read-back"

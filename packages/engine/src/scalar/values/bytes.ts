@@ -41,21 +41,21 @@ export class AdmittedBytes extends BytesDigest {
 
 /**
  * The encode-time boundary of a bytes value, which reads its length and nothing else: a value that is no Uint8Array, or
- * one over a detached buffer, which reads as no bytes at all, is bytesType; one longer than
- * byteaMaxLength, which no bytea holds, is bytesLength. A value it passes is the caller's array itself, whose bytes
+ * one over a detached buffer, which reads as no bytes at all, is byteaType; one longer than
+ * byteaMaxLength, which no bytea holds, is byteaLength. A value it passes is the caller's array itself, whose bytes
  * are read only once its input is known to fit its statement (write/normalize/normalize.ts), for its digest
  * (`AdmittedBytes`).
  */
 export const checkBytes = (value: unknown): Result.Result<Uint8Array, ValueFault> => {
 	if (!(value instanceof Uint8Array)) {
-		return Result.err("bytesType")
+		return Result.err("byteaType")
 	}
 	const buffer: ArrayBufferLike = value.buffer
 	if (buffer instanceof ArrayBuffer && buffer.detached) {
-		return Result.err("bytesType")
+		return Result.err("byteaType")
 	}
 	if (value.length > byteaMaxLength) {
-		return Result.err("bytesLength")
+		return Result.err("byteaLength")
 	}
 	return Result.ok(value)
 }
@@ -102,7 +102,7 @@ export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
 
 /**
  * The bytes values one write admits, each the one value of its digest there: a value whose digest another value of
- * different bytes already holds is a SHA-256 collision, which its admission refuses (bytesCollision) before any fact is
+ * different bytes already holds is a SHA-256 collision, which its admission refuses (byteaCollision) before any fact is
  * taken as another. So within one write two facts of one identity are one fact, and every site that takes them as one
  * (codec/recordset.ts, write/normalize/normalize.ts, write/family/nesting.ts) compares no bytes. One book is made for
  * each write's normalization (write/normalize/normalize.ts normalizeChangeSet) and dropped with it.

@@ -58,7 +58,7 @@ export const polymorphic: Readonly<Partial<Record<Carrier, string>>> = {
 }
 
 /**
- * The capabilities test/pg/scalar checks against the catalog. spanEndpoint, storage, expressionIndex and
+ * The capabilities test/pg/scalar checks against the catalog. rangeEndpoint, storage, expressionIndex and
  * vectorDistance are checked separately below.
  */
 const catalogCapabilities = [

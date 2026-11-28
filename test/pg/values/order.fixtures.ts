@@ -106,11 +106,11 @@ export const orderCases: Arr.NonEmptyReadonlyArray<OrderCase> = [
 	{ label: "date", type: plainType("date"), values: dateGen, ordered: "ordered" },
 	{
 		label: "daterange",
-		type: scalarOf({ kind: "span", endpoint: { kind: "pg", type: "date" }, width: undefined }, {}),
+		type: scalarOf({ kind: "range", endpoint: { kind: "pg", type: "date" }, width: undefined }, {}),
 		values: dateSpanGen,
 		ordered: "ordered"
 	},
-	{ label: "bytea", type: scalarOf({ kind: "bytes" }, {}), values: bytesGen, ordered: "ordered" },
+	{ label: "bytea", type: scalarOf({ kind: "bytea" }, {}), values: bytesGen, ordered: "ordered" },
 	{
 		label: "unordered closed id",
 		type: closedIdTypeOf("Mark", "unordered", nonEmpty([...markHandles])),

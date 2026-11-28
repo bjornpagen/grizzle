@@ -86,7 +86,7 @@ export interface Producer<out T, in P = unknown, out D = T, out L = T, out O = u
 			readonly needs: ParamNeeds<P>
 			readonly origin: O
 		}> {
-	readonly produces: "intersection" | "difference" | "pack" | "span"
+	readonly produces: "intersection" | "difference" | "pack" | "range"
 	readonly column: Column<T>
 	readonly sql: "range"
 }

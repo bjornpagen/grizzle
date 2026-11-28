@@ -175,7 +175,7 @@ export const floatAgreementWithPostgreSQLRefusesExactlyTheOverflowsAndUnderflows
 				{
 					file: "packages/engine/src/scalar/values/float.ts",
 					original:
-						'\tif (rounded === 0 && x !== 0) {\n\t\treturn Result.err("realUnderflow")\n\t}\n',
+						'\tif (rounded === 0 && x !== 0) {\n\t\treturn Result.err("float4Underflow")\n\t}\n',
 					replacement: "",
 					why: "toReal admits a nonzero value that rounds to zero."
 				}

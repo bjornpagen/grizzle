@@ -100,7 +100,7 @@ export const theInputBoundaryAgainstPostgreSQL19StoresExactlyTheValueParsedOrRef
 							if (parsed.error === "numericScale") {
 								c.note("numeric past its scale refused")
 							}
-							if (parsed.error === "realInexact") {
+							if (parsed.error === "float4Inexact") {
 								c.note("real no binary32 value refused")
 							}
 							continue
@@ -152,7 +152,7 @@ export const theInputBoundaryAgainstPostgreSQL19StoresExactlyTheValueParsedOrRef
 			{
 				file: "packages/engine/src/scalar/values/float.ts",
 				original:
-					'\treturn real === x || Number.isNaN(x) ? Result.ok(real) : Result.err("realInexact")',
+					'\treturn real === x || Number.isNaN(x) ? Result.ok(real) : Result.err("float4Inexact")',
 				replacement: "\treturn toReal(x)",
 				why: "parseReal rounds a double to binary32 as toReal does."
 			}

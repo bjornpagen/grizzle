@@ -151,7 +151,7 @@ const proseTags: Arr.NonEmptyReadonlyArray<ProseTag> = [
 	"AttachedParentUnbound",
 	"AttachedPage",
 	"DescribedHeadingMismatch",
-	"ContractLiteral"
+	"DomainLiteral"
 ]
 
 const artifacts: Arr.NonEmptyReadonlyArray<Artifact> = [

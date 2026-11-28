@@ -946,7 +946,7 @@ const codeType = (state: RosterState): ScalarType =>
 	)
 
 const setType = (state: RosterState): ScalarType =>
-	scalarOf({ kind: "bits", roster: state.closed }, { [state.closed]: liveOf(state) })
+	scalarOf({ kind: "bit", roster: state.closed }, { [state.closed]: liveOf(state) })
 
 const countType: ScalarType = scalarOf({ kind: "pg", type: "int8" }, {})
 

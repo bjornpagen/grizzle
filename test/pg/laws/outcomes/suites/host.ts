@@ -106,7 +106,7 @@ const lawOf = {
 	positive: derivedLaw({ kind: "check", relation: "Account", name: "Positive" }),
 	withinRate: derivedLaw({ kind: "check", relation: "Account", name: "WithinRate" }),
 	distinct: derivedLaw({ kind: "check", relation: "Account", name: "Distinct" }),
-	units: derivedLaw({ kind: "contract", contract: "Units" }),
+	units: derivedLaw({ kind: "domain", domain: "Units" }),
 	code: derivedLaw({
 		kind: "pattern",
 		relation: "Account",
@@ -275,8 +275,8 @@ const brokenOf = (law: Law): Broken | undefined => {
 						: law.name === "Distinct"
 							? "distinct"
 							: undefined
-		case "contract":
-			return law.contract === "Units" ? "units" : undefined
+		case "domain":
+			return law.domain === "Units" ? "units" : undefined
 		case "pattern":
 			return law.relation !== "Account"
 				? undefined

@@ -61,9 +61,9 @@ const fields: Readonly<Record<string, TestField>> = {
 	cents: testContract("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n)),
 	mood: field({ kind: "closedId", roster: "Mood", only: undefined }, "code"),
 	zone: testPg.zone,
-	moods: field({ kind: "bits", roster: "Mood" }, "bit"),
+	moods: field({ kind: "bit", roster: "Mood" }, "bit"),
 	span: testSpan(testPg.integer),
-	bin: field({ kind: "bytes" }, "bytea"),
+	bin: field({ kind: "bytea" }, "bytea"),
 	addr: testPg.inet,
 	block: testPg.cidr
 }

@@ -277,23 +277,23 @@ export const carried = {
 			)}00000`
 		})),
 		refusedValues: [
-			[new Set(["Other"]), "bitsMember"],
-			[["Manual"], "bitsType"]
+			[new Set(["Other"]), "bitMember"],
+			[["Manual"], "bitType"]
 		],
 		refusedTexts: [
 			["101", "bitsSyntax"],
 			["10100", "bitsSyntax"],
 			["1001", "bitsSyntax"],
 			["1x000000", "bitsSyntax"],
-			["10000001", "bitsMember"]
+			["10000001", "bitMember"]
 		]
 	},
 	int4range: {
 		type: codecTypes.range4,
 		live: writtenSpan4(int4Min, int4Max),
 		refusedValues: [
-			[{ start: 2, end: 2 }, "spanOrder"],
-			[{ start: 1n, end: 2n }, "spanEndpoint"]
+			[{ start: 2, end: 2 }, "rangeOrder"],
+			[{ start: 1n, end: 2n }, "rangeEndpoint"]
 		],
 		refusedTexts: Arr.map(
 			["empty", "(1,2)", "[1,2]", "[,2)", "[1,)", "[2,1)", "[1, 2)", "[01,2)", "[1,2147483648)"],
@@ -303,16 +303,16 @@ export const carried = {
 	int8range: {
 		type: codecTypes.range8,
 		live: writtenSpan8(int8Min, int8Max),
-		refusedValues: [[{ start: 1, end: 2 }, "spanEndpoint"]],
+		refusedValues: [[{ start: 1, end: 2 }, "rangeEndpoint"]],
 		refusedTexts: []
 	},
 	daterange: {
 		type: codecTypes.rangeDate,
 		live: writtenDateSpan,
 		refusedValues: [
-			[{ start: "2024-03-01", end: "2024-02-29" }, "spanOrder"],
-			[{ start: "2024-02-30", end: "2024-03-01" }, "spanEndpoint"],
-			[{ start: 1, end: 2 }, "spanEndpoint"]
+			[{ start: "2024-03-01", end: "2024-02-29" }, "rangeOrder"],
+			[{ start: "2024-02-30", end: "2024-03-01" }, "rangeEndpoint"],
+			[{ start: 1, end: 2 }, "rangeEndpoint"]
 		],
 		refusedTexts: Arr.map(
 			[
@@ -334,9 +334,9 @@ export const carried = {
 			text: `[${start},${start + 15})`
 		})),
 		refusedValues: [
-			[{ start: 0, end: 14 }, "spanWidth"],
-			[{ start: 0, end: 16 }, "spanWidth"],
-			[{ start: 15, end: 0 }, "spanOrder"]
+			[{ start: 0, end: 14 }, "rangeWidth"],
+			[{ start: 0, end: 16 }, "rangeWidth"],
+			[{ start: 15, end: 0 }, "rangeOrder"]
 		],
 		refusedTexts: []
 	},
@@ -348,8 +348,8 @@ export const carried = {
 			text: `[${start},${start + int8Max})`
 		})),
 		refusedValues: [
-			[{ start: int8Min, end: int8Max }, "spanWidth"],
-			[{ start: 1n, end: int8Max }, "spanWidth"]
+			[{ start: int8Min, end: int8Max }, "rangeWidth"],
+			[{ start: 1n, end: int8Max }, "rangeWidth"]
 		],
 		refusedTexts: []
 	},

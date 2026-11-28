@@ -937,7 +937,7 @@ export const lawKinds = {
 	family: "a family law",
 	tree: "a tree law",
 	fold: "a fold law",
-	contract: "a contract law",
+	domain: "a domain law",
 	pattern: "a pattern law",
 	variant: "a variant law",
 	generated: "a generated law",

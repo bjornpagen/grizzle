@@ -140,7 +140,7 @@ const binaryArray = <E>(
  * One bytes column's bytea[] in the array binary format (`binaryArray`). Each value is copied into it once, from its
  * caller's array (scalar/values/bytes.ts AdmittedBytes), the one copy grizzle makes of it, and the copy is checked
  * against the value's digest: a value its caller changed since admission, its bytes, its length or its buffer, detached
- * since, is refused as bytesChanged at `input`, so the bytes sent are the bytes every identity of the write was worked
+ * since, is refused as byteaChanged at `input`, so the bytes sent are the bytes every identity of the write was worked
  * out from.
  */
 export const byteaArray = (
@@ -153,11 +153,11 @@ export const byteaArray = (
 		const value = defined(values[i], "each value counted")
 		const n = defined(lengths[i], "the length of each value counted")
 		if (value.bytes.length !== n || detached(value.bytes)) {
-			return Result.err(encodeFailure("bytesChanged", slotPlace(input)))
+			return Result.err(encodeFailure("byteaChanged", slotPlace(input)))
 		}
 		out.set(value.bytes, at)
 		if (sha256Hex(out.subarray(at, at + n)) !== value.digest) {
-			return Result.err(encodeFailure("bytesChanged", slotPlace(input)))
+			return Result.err(encodeFailure("byteaChanged", slotPlace(input)))
 		}
 		return Result.ok(undefined)
 	})

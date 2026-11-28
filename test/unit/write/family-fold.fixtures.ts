@@ -102,7 +102,7 @@ const fieldOf: { readonly [C in Carrier]: FieldDesc } = {
 	natural: f.natural,
 	numeric: f.numeric(4, 1),
 	money: f.pg("money"),
-	set: { kind: "bits", roster: "Flag" },
+	set: { kind: "bit", roster: "Flag" },
 	code: f.closedId("Kind")
 }
 

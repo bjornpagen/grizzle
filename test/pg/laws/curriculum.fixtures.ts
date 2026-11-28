@@ -478,7 +478,7 @@ const lawOf = (refused: Law): CurriculumLaw | undefined => {
 		case "primaryKey":
 			return primaryKeysByRelation[law.relation]
 		case "check":
-		case "contract":
+		case "domain":
 		case "coverage":
 		case "family":
 		case "fold":

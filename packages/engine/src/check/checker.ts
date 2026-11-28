@@ -1000,7 +1000,7 @@ const producerKinds = {
 	intersection: "spanIntersection",
 	difference: "spanDifference",
 	pack: "spanPack",
-	span: "spanFromEnds"
+	range: "spanFromEnds"
 } as const satisfies Readonly<Record<ProducerHead["fn"], ProducerKind>>
 
 /**
@@ -1027,7 +1027,7 @@ const spanFromEnds = (
 		return fail("MalformedDescription", childLoc(at, 1), "endpoints of one type for range")
 	}
 	return {
-		call: { producer: producerKinds.span, args: [first.expr, last.expr] },
+		call: { producer: producerKinds.range, args: [first.expr, last.expr] },
 		type: spanned.value
 	}
 }
@@ -1090,7 +1090,7 @@ const int4TakeBound = (k: bigint, loc: SourceLoc): TakeBound => {
  *   importer's region, placed LATERAL by the lowering.
  * - A parameter is typed from its uses and unified across the query (params.ts), bound as its base type wherever it is
  *   compared and cast to the refinement where it is written or emitted. A literal adopts the type of the
- *   term it meets and is checked against that type's contract and regex refinement (ContractLiteral).
+ *   term it meets and is checked against that type's contract and regex refinement (DomainLiteral).
  *
  * - A context is a Context leaf of at most one row, its heading the context's fields typed against the schema (a closed
  *   handle names a roster of the schema). One query names each context with one descriptor (DuplicateIdentity).
@@ -6213,7 +6213,7 @@ class RuleCheck {
 					type: first.expr.type
 				}
 			}
-			case "span":
+			case "range":
 				return spanFromEnds(p.args, env, at)
 		}
 	}

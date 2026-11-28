@@ -1252,7 +1252,7 @@ const scalarParts = (
 		case "key":
 		case "projectedKey":
 		case "check":
-		case "contract":
+		case "domain":
 		case "family":
 		case "tree":
 		case "fold":
@@ -2225,7 +2225,7 @@ export class Recognizer {
 				case "key":
 				case "projectedKey":
 				case "check":
-				case "contract":
+				case "domain":
 				case "containment":
 				case "rule":
 					break
@@ -2312,7 +2312,7 @@ export class Recognizer {
 								predicate: d.predicate
 							}
 						])
-			case "contract":
+			case "domain":
 				return done([{ kind: "Domain", contract: d.owned }])
 			case "containment":
 				return this.#containment(law, d, loc, done)

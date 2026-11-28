@@ -248,10 +248,10 @@ const otherDescs: Arr.NonEmptyReadonlyArray<FieldDesc> = [
 	{ kind: "uuid" },
 	f.natural,
 	f.closedId("Kind"),
-	{ kind: "bits", roster: "Kind" },
-	{ kind: "span", endpoint: { kind: "pg", type: "int8" }, width: 10n },
-	{ kind: "span", endpoint: { kind: "pg", type: "int4" }, width: undefined },
-	{ kind: "span", endpoint: { kind: "pg", type: "date" }, width: undefined },
+	{ kind: "bit", roster: "Kind" },
+	{ kind: "range", endpoint: { kind: "pg", type: "int8" }, width: 10n },
+	{ kind: "range", endpoint: { kind: "pg", type: "int4" }, width: undefined },
+	{ kind: "range", endpoint: { kind: "pg", type: "date" }, width: undefined },
 	{ kind: "vector", dimensions: 3 }
 ]
 

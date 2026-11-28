@@ -105,7 +105,7 @@ export interface SchemaReading {
 	relation(name: string, loc: SourceLoc): ReadRelation
 	/**
 	 * A literal of a declared value as it meets its type (LiteralMeeting), checked against the type's contract and regex
-	 * (ContractLiteral), by the admitted patterns of the caller's compile.
+	 * (DomainLiteral), by the admitted patterns of the caller's compile.
 	 */
 	literal(
 		value: LiteralDesc,
