@@ -1,8 +1,14 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { RoleGrants } from "#compiler/physical/ddl/roles.ts"
 import type {
 	EmittedSql,
 	EmittedText,
@@ -21,6 +27,7 @@ import {
 	type ReadCatalog
 } from "#compiler/sql/bind.ts"
 import type { CatalogStatement } from "#compiler/sql/catalog.ts"
+import { ungrantedColumns } from "#compiler/sql/grants.ts"
 import type { AdviceScope, NameMap } from "#compiler/sql/naming.ts"
 import { printCatalogStatement, printCommands, printStatement } from "#compiler/sql/print.ts"
 
@@ -29,7 +36,9 @@ const emitted = nominal<string, EmittedText>()
 /**
  * What a statement is emitted under: `advised`, bound (sql/bind.ts) under the advice scope of the transaction that
  * sends it, which mints every alias of every statement the transaction may send, over the catalog of the installation
- * it reads; or `costChosen`, held by no advice, PostgreSQL choosing its plan by cost, bound by nothing: every name its
+ * it reads, run by the tables' owner; `served`, bound so too and run under a role, its grants each table privilege the
+ * role holds (physical/ddl/roles.ts RoleGrants), every column the bound statement reads or writes held by them, a
+ * statement outside them an internal compiler error (sql/grants.ts ungrantedColumns); or `costChosen`, held by no advice, PostgreSQL choosing its plan by cost, bound by nothing: every name its
  * builder wrote kept and none minted, so it names nothing an advice scope mints, whichever transaction sends it, and its
  * plan empty (sql/bind.ts costChosenStatement). A transaction's control, a lock, a call, a guard's bracket, a row of the
  * deploy ledger or of the drift check's proofs, each named by its table's own name, a read of PostgreSQL's system
@@ -38,6 +47,12 @@ const emitted = nominal<string, EmittedText>()
  */
 export type Emitting =
 	| { readonly kind: "advised"; readonly scope: AdviceScope; readonly catalog: ReadCatalog }
+	| {
+			readonly kind: "served"
+			readonly scope: AdviceScope
+			readonly catalog: ReadCatalog
+			readonly grants: RoleGrants
+	  }
 	| { readonly kind: "costChosen" }
 
 /** The emitting of a statement no advice holds (Emitting `costChosen`). */
@@ -64,12 +79,32 @@ export const emitText = (
 	binding: Emitting
 ): EmittedSql =>
 	printedOf(
-		binding.kind === "advised"
-			? bindStatement(statement, binding.scope, binding.catalog, keyedReads)
-			: costChosenStatement(statement),
+		binding.kind === "costChosen"
+			? costChosenStatement(statement)
+			: granted(binding, bindStatement(statement, binding.scope, binding.catalog, keyedReads)),
 		nameMap,
 		statement
 	)
+
+/**
+ * `bound`, a statement bound under `binding`, held to its role's grants where it is served (sql/grants.ts): a column
+ * outside them, which PostgreSQL would refuse with 42501, is an internal compiler error, since grizzle's statements
+ * choose only what the role's grants unlock (sql/bind.ts `written`, write/delete/unit.ts, write/family/keyset.ts).
+ */
+const granted = <S extends BoundStatement>(
+	binding: Exclude<Emitting, { readonly kind: "costChosen" }>,
+	bound: S
+): S => {
+	if (binding.kind === "served") {
+		const outside = ungrantedColumns(bound.statement, binding.catalog, binding.grants)
+		if (isNonEmpty(outside)) {
+			defect(
+				`a statement served under a role reads or writes what its grants do not hold, which PostgreSQL refuses with 42501: ${outside.join(", ")}`
+			)
+		}
+	}
+	return bound
+}
 
 /** A bound statement's text, the plan it was bound with, its generated-name map, and the statement it was bound from. */
 const printedOf = (bound: BoundStatement, nameMap: NameMap, source: SqlStatement): EmittedSql => ({
@@ -89,9 +124,9 @@ export const emitSelect = (
 	binding: Emitting
 ): { readonly ast: Select; readonly sql: EmittedSql } => {
 	const bound =
-		binding.kind === "advised"
-			? bindSelect(query, binding.scope, binding.catalog)
-			: costChosenSelect(query)
+		binding.kind === "costChosen"
+			? costChosenSelect(query)
+			: granted(binding, bindSelect(query, binding.scope, binding.catalog))
 	return { ast: bound.statement, sql: printedOf(bound, nameMap, query) }
 }
 

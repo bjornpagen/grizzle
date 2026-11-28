@@ -1993,17 +1993,22 @@ const compileAt = (
 	const placed = writeFacts(placement)
 	/**
 	 * What every statement the write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for
-	 * all of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes.
+	 * all of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes;
+	 * a role's served under its grants, every statement held to them (sql/grants.ts).
 	 */
-	const binding: Emitting = {
-		kind: "advised",
-		scope: new AdviceScope(),
-		catalog: servedCatalog(
-			options.laws,
-			options.names,
-			options.world.kind === "role" ? options.world.views : []
-		)
-	}
+	const binding: Emitting =
+		options.world.kind === "role"
+			? {
+					kind: "served",
+					scope: new AdviceScope(),
+					catalog: servedCatalog(options.laws, options.names, options.world.views),
+					grants: options.world.grants
+				}
+			: {
+					kind: "advised",
+					scope: new AdviceScope(),
+					catalog: servedCatalog(options.laws, options.names, [])
+				}
 	/** The statements every lowering below builds, shared where their requests are equal. */
 	const share = new StatementShare<EmittedSql>()
 	/** A write's described members lower statement by statement, and no CTE policy shares their stages. */

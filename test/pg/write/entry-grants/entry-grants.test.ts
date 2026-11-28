@@ -8,7 +8,9 @@
  *
  * The box: Note(id, author, body) with ann's note and bob's stored, written by ann (subject 1) through MyNote, whose
  * writer holds SELECT and INSERT of each field, UPDATE of the body and DELETE of the table (entry-grants.fixtures.ts):
- * a put of her note unchanged, one with another body, one of a new note, and a delete of her note.
+ * a put of her note unchanged, one with another body, one of a new note, and a delete of her note, the root of its
+ * unit. Each statement the writer is served is held to its grants where generate compiles it (sql/grants.ts), so a
+ * statement outside them would refuse the installation there, never answer 42501 here.
  *
  * Oracle: the model of each write (entry-grants.fixtures.ts modelOf): its outcome, accepted where it changes a row and
  * unchanged otherwise, and the notes the owner reads back after it.
@@ -127,7 +129,7 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 				original: "\t\t\tconst drivenWhere = conjunction(where.map((x) => rename.expr(x)))\n",
 				replacement:
 					"\t\t\tconst drivenWhere = conjunction([eq(col(alias, tupleId), col(alias, tupleId)), ...where.map((x) => rename.expr(x))])\n",
-				why: "The target read at its tuple id again, a system column PostgreSQL checks against the table's SELECT, which a column-granted writer does not hold: ann's put of another body and her delete are refused 42501, permission denied for table note, as test/pg/live/errors' edit was."
+				why: "The target read at its tuple id again, a system column PostgreSQL checks against the table's SELECT, which a column-granted writer does not hold: generate refuses the writer's put and delete (sql/grants.ts, an internal compiler error), where they were refused 42501 in production, permission denied for table note, as test/pg/live/errors' edit was."
 			}
 		]
 	})

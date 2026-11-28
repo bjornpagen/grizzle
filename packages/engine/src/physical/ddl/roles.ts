@@ -50,7 +50,7 @@ import type { DeployPhase } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { derivedEvidence, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import type { LawModel } from "#compiler/laws/model/model.ts"
+import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { servedCatalog, wholeViewAliases } from "#compiler/physical/access/catalog.ts"
 import {
 	type RoleWorldViews,
@@ -774,6 +774,31 @@ const entryPrivileges = (w: WrittenEntry): EntryPrivileges => {
 	}
 }
 
+/**
+ * The columns a role's write of a query entry is granted on the table it writes, each by `column`, the one source its
+ * column grants (`writePlan`) and its RoleGrants (`roleGrants`) read: SELECT of every field; INSERT of every column a
+ * write names, every field but a generated one, the caller's and those grizzle writes for it (a family's drawn index
+ * and count, a fold's accumulator), then the drawn law columns grizzle writes; UPDATE of its updatable fields where its
+ * entry holds UPDATE (`entryPrivileges`). A generated field, which PostgreSQL computes, takes no INSERT or UPDATE.
+ */
+const queryEntryColumns = (
+	natives: ReadonlyArray<NamedNative>,
+	w: WrittenEntry,
+	writable: CheckedEntry,
+	column: (field: LawField) => string
+): {
+	readonly select: ReadonlyArray<string>
+	readonly insert: ReadonlyArray<string>
+	readonly update: ReadonlyArray<string>
+} => ({
+	select: w.relation.fields.map(column),
+	insert: [
+		...w.relation.fields.filter((f) => f.writing.kind !== "generated").map(column),
+		...drawnColumnsOf(natives, w.relation.name)
+	],
+	update: entryPrivileges(w).includes("UPDATE") ? updatableFields(writable).map(column) : []
+})
+
 const writePlan = (
 	b: InstallBuilder,
 	cx: WorldsContext,
@@ -809,15 +834,11 @@ const writePlan = (
 	const relation = written.name
 	const tableName = b.names.relation(relation)
 	const column = (field: LawField): string => b.names.column(relation, field.name)
-	const all = written.fields.map(column)
-	/** The columns a write names: every field but a generated one, the caller's and those grizzle writes for it (a
-	 * family's drawn index and count, a fold's accumulator), then the drawn law columns
-	 * grizzle writes. A generated field, which PostgreSQL computes, takes no INSERT or UPDATE. */
-	const insertable = [
-		...written.fields.filter((f) => f.writing.kind !== "generated").map(column),
-		...drawnColumnsOf(b, relation)
-	]
-	const updatable = held.includes("UPDATE") ? updatableFields(writable).map(column) : []
+	const {
+		select: all,
+		insert: insertable,
+		update: updatable
+	} = queryEntryColumns(b.natives, w, writable, column)
 	const columnGrant = (
 		privilege: ColumnPrivilege,
 		columns: ReadonlyArray<string>
@@ -980,8 +1001,11 @@ interface RoleOutcome {
 }
 
 /** The drawn law columns of `relation`, in the law model's order: columns the host writes beside the caller's fields. */
-const drawnColumnsOf = (b: InstallBuilder, relation: string): ReadonlyArray<string> =>
-	b.natives.flatMap(({ object: o }) =>
+const drawnColumnsOf = (
+	natives: ReadonlyArray<NamedNative>,
+	relation: string
+): ReadonlyArray<string> =>
+	natives.flatMap(({ object: o }) =>
 		o.kind === "LawColumn" && o.value.kind === "drawn" && o.relation.name === relation
 			? [o.column]
 			: []
@@ -1181,85 +1205,117 @@ export const seamHolds = (
 }
 
 /**
- * Whether a role holds UPDATE on a column of a relation, as its grants hold it (writePlan, ownerHolds, seamHolds):
- * every column of a relation it writes whole with UPDATE, a table grant; a query entry's updatable fields; an owner
- * hold's count and ends; a member's successors; no column of any other relation. What an UPDATE the role runs may
- * assign, its anchor among them (laws/model/generation.ts).
+ * A privilege a role holds on a relation's table (RoleGrants): on the table, every column and every system column, a
+ * tuple id among them (a GRANT ... ON TABLE); or on the columns named alone (a column grant), which PostgreSQL never
+ * extends to a system column, whose reference it checks against the table's privilege alone.
+ */
+export type TableHeld =
+	| { readonly kind: "table" }
+	| { readonly kind: "columns"; readonly columns: ReadonlySet<string> }
+
+/**
+ * The privileges a role holds on each relation's table, by the relation's name and the privilege, as its installation
+ * grants them (`writePlan`, `seamHolds`, `ownerHolds`): on each relation it writes, its entry's (`entryPrivileges`),
+ * a whole entry's on the table and a query entry's on its columns (`queryEntryColumns`); UPDATE of a member's
+ * successors it sets (`seamHolds`); on each owner of a family whose member it writes and which it does not write whole,
+ * SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it (`ownerHolds`); a
+ * relation held two ways holds both, a table grant covering every column. No other table: the role reads through its
+ * views. The one derivation of what the role may read and write of a table: its certification (`grantedPrivileges`),
+ * its UPDATEs (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes
+ * may make (write/delete/unit.ts, write/family/keyset.ts) read it.
+ */
+export type RoleGrants = ReadonlyMap<string, ReadonlyMap<TablePrivilege, TableHeld>>
+
+/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier. */
+export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
+	const written = roleWrites(world)
+	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
+	const hold = (relation: string, privilege: TablePrivilege, held: TableHeld): void => {
+		const at = out.getOrInsertComputed(relation, () => new Map())
+		const was = at.get(privilege)
+		at.set(
+			privilege,
+			was === undefined
+				? held
+				: was.kind === "table" || held.kind === "table"
+					? { kind: "table" }
+					: { kind: "columns", columns: new Set([...was.columns, ...held.columns]) }
+		)
+	}
+	const columns = (
+		relation: string,
+		privilege: TablePrivilege,
+		list: ReadonlyArray<string>
+	): void => {
+		if (isNonEmpty(list)) {
+			hold(relation, privilege, { kind: "columns", columns: new Set(list) })
+		}
+	}
+	for (const w of written) {
+		const relation = w.relation.name
+		const privileges = entryPrivileges(w)
+		if (w.write.kind !== "rows") {
+			for (const p of privileges) {
+				hold(relation, p, { kind: "table" })
+			}
+			continue
+		}
+		const granted = queryEntryColumns(model.natives, w, w.write.writable, (f) => f.column)
+		columns(relation, "SELECT", granted.select)
+		columns(relation, "INSERT", granted.insert)
+		columns(relation, "UPDATE", granted.update)
+		if (privileges.includes("DELETE")) {
+			hold(relation, "DELETE", { kind: "table" })
+		}
+	}
+	for (const [member, successors] of seamHolds(model, written)) {
+		columns(member, "UPDATE", successors)
+	}
+	for (const h of ownerHolds(model, written)) {
+		const owner = h.owner.name
+		const of = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
+			fields.map((f) => f.column)
+		columns(owner, "SELECT", h.kind === "apart" ? of(h.select) : [])
+		columns(owner, "UPDATE", of(h.update))
+	}
+	return out
+}
+
+/** Whether `held` covers the column `column` of its table (TableHeld): a table grant every column, a column grant its own. */
+export const holdsColumn = (held: TableHeld | undefined, column: string): boolean =>
+	held !== undefined && (held.kind === "table" || held.columns.has(column))
+
+/**
+ * Whether a role holds UPDATE on a column of a relation, as its grants hold it (`roleGrants`): what an UPDATE the role
+ * runs may assign, its anchor among them (laws/model/generation.ts).
  */
 export const roleUpdates = (
 	model: LawModel,
 	world: RoleWorld
-): ((relation: string, column: string) => boolean) => {
-	const written = roleWrites(world)
-	const whole = new Set<string>()
-	const columns = new Map<string, Set<string>>()
-	const hold = (relation: string, fields: ReadonlyArray<LawField>): void => {
-		const at = columns.getOrInsertComputed(relation, () => new Set())
-		for (const f of fields) {
-			at.add(f.column)
-		}
-	}
-	for (const w of written) {
-		if (!entryPrivileges(w).includes("UPDATE")) {
-			continue
-		}
-		if (w.write.kind === "rows") {
-			hold(w.relation.name, updatableFields(w.write.writable))
-		} else {
-			whole.add(w.relation.name)
-		}
-	}
-	const full = fullyWrittenBy(written)
-	for (const held of heldFamilies(model, written)) {
-		const owner = held.families[0].owner
-		hold(owner.name, holdOn(owner, held, full).update)
-	}
-	for (const [member, successors] of seamHolds(model, written)) {
-		const at = columns.getOrInsertComputed(member, () => new Set())
-		for (const c of successors) {
-			at.add(c)
-		}
-	}
-	return (relation, column) => whole.has(relation) || (columns.get(relation)?.has(column) ?? false)
-}
+): ((relation: string, column: string) => boolean) => updatesOf(roleGrants(model, world))
+
+/** Whether `grants` hold UPDATE on a column of a relation (`roleUpdates`). */
+export const updatesOf =
+	(grants: RoleGrants) =>
+	(relation: string, column: string): boolean =>
+		holdsColumn(grants.get(relation)?.get("UPDATE"), column)
 
 /**
- * The table privileges a role holds on each relation of its base, by the relation's name, as its installation grants
- * them: on each relation it writes, its entry's (`entryPrivileges`), and UPDATE where it sets a member's successors
- * (`seamHolds`); on each owner of a family whose member it writes and which it does not write whole, SELECT, and UPDATE
- * where it recounts the owner (`ownerHolds`); a relation written both ways holds both. A column privilege counts as its table's. No other table: the role reads through its views.
- * What certification reads (analysis/isolation/facts.ts RoleFacts.privileges), and a relation's guard with it.
+ * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`), a column
+ * privilege counting as its table's. What certification reads (analysis/isolation/facts.ts RoleFacts.privileges), and
+ * a relation's guard with it.
  */
 export const grantedPrivileges = (
 	model: LawModel,
 	checked: CheckedSchema<RoleWorld>
-): ReadonlyMap<string, ReadonlySet<TablePrivilege>> => {
-	const written = roleWrites(checked.world)
-	const held = new Map<string, Set<TablePrivilege>>()
-	const hold = (relation: string, privileges: ReadonlyArray<TablePrivilege>): void => {
-		const at = held.getOrInsertComputed(relation, () => new Set())
-		for (const p of privileges) {
-			at.add(p)
-		}
-	}
-	for (const w of written) {
-		hold(w.relation.name, entryPrivileges(w))
-	}
-	for (const member of seamHolds(model, written).keys()) {
-		hold(member, ["UPDATE"])
-	}
-	for (const h of ownerHolds(model, written)) {
-		const privileges: Array<TablePrivilege> = []
-		if (h.kind === "apart" && isNonEmpty(h.select)) {
-			privileges.push("SELECT")
-		}
-		if (isNonEmpty(h.update)) {
-			privileges.push("UPDATE")
-		}
-		hold(h.owner.name, privileges)
-	}
-	return held
-}
+): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
+	privilegesOf(roleGrants(model, checked.world))
+
+/** The table privileges `grants` hold on each relation, a column privilege counting as its table's (`grantedPrivileges`). */
+export const privilegesOf = (
+	grants: RoleGrants
+): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
+	new Map([...grants].map(([r, held]) => [r, new Set(held.keys())] as const))
 
 /**
  * The canonical relations a role reads that its base names nowhere (analysis/derived/canonical.ts), an anonymous one or
