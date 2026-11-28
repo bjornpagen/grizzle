@@ -3,7 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import { keyTermText } from "#compiler/physical/indexes/engine.ts"
+import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"

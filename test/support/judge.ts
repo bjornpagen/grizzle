@@ -33,7 +33,7 @@ import {
 	printStatement
 } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { routineAdviceHeld } from "#test/support/advice.ts"
+import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -829,7 +829,7 @@ export const runsNow = <E>(
  * Each of `statements` the judge runs over the transaction's deltas, in their order, explained (EXPLAIN ANALYZE) as it
  * runs it: each statement whose block's arguments hold a row at its turn (physical/ddl/rules.ts partBody), each argument
  * its value as the judge would pass it over the log as it stands then (`argumentValue`), under its block's advice
- * (test/support/advice.ts routineAdviceHeld). An upkeep's write runs, as EXPLAIN ANALYZE runs a write, so its stored
+ * (test/support/advice-held.ts routineAdviceHeld). An upkeep's write runs, as EXPLAIN ANALYZE runs a write, so its stored
  * table's captures log the rows it writes into the deltas it `writes`, which the statements after it read, as phase A's
  * writes do for phase B (rules.ts addRules); its writes stand after the measurement, as the judge's would, so a case that
  * measures again first ends the transaction or runs the judge, and measures over a write of its own. Explained before

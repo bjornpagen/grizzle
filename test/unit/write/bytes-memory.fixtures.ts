@@ -10,7 +10,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 
 /** The one value every fact of a case holds: 1 MiB. */
 export const valueLength = 1024 * 1024
@@ -63,7 +63,7 @@ export const notes = (d: Drawn): ReadonlyArray<Feature> => [
 	...(d.columns === 2 ? (["two bytes columns"] as const) : [])
 ]
 
-export const reality = realityWrite(succeeded(testArtifacts(Large, testCompile)))
+export const reality = writeOver(succeeded(testArtifacts(Large, testCompile)))
 
 /** What the search built once before its cases (value), now once per worker: every case on it reads them. */
 export const valueNeed = {

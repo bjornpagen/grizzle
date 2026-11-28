@@ -1,4 +1,4 @@
-import { vectorCosineOpclass } from "#compiler/ir/products.ts"
+import { vectorCosineOpclass } from "#compiler/core/opclass.ts"
 
 /**
  * The most dimensions pgvector's HNSW index indexes: an indexed vector space of more is refused at compile time

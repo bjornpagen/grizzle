@@ -38,12 +38,7 @@ import { Effect } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import {
-	type FixtureSchema,
-	realityWrite,
-	testArtifacts,
-	testCompile
-} from "#test/support/compile.ts"
+import { type FixtureSchema, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -91,7 +86,7 @@ const readBack: Sketch = {
  */
 const compileOf = (shape: Shape): { readonly compile: () => unknown } => {
 	const over = (schema: FixtureSchema, change: unknown) => {
-		const reality = realityWrite(succeeded(testArtifacts(schema, testCompile)))
+		const reality = writeOver(succeeded(testArtifacts(schema, testCompile)))
 		const desc = descOf(change)
 		return { compile: () => succeeded(compileWrite(checking(schema), desc, reality)) }
 	}

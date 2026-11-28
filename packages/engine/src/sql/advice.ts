@@ -36,10 +36,10 @@
  * and no advice tag, the parser downcasing a bare one and reading a tag's name as the tag; double-quoted, each quote
  * doubled, otherwise. An index is printed schema-qualified, each part so.
  */
+import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
-import type { IndexRef, IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
+import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import {
 	type JoinMember,
@@ -52,11 +52,7 @@ import {
 	type PlanLevel,
 	type ReadPlan
 } from "#compiler/sql/plan.ts"
-
-declare const adviceBrand: unique symbol
-
-/** A pg_plan_advice string: items separated by one space, each one atom (see the header). */
-export type Advice = string & { readonly [adviceBrand]: true }
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 const mint = nominal<string, Advice>()
 
@@ -220,5 +216,5 @@ export const printAdvice = (plan: ReadPlan<IndexRef>): Advice =>
  */
 export const transactionAdvice = (
 	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
-	resolve: IndexResolver
+	resolve: PlanResolver
 ): Advice => printAdvice(resolvePlan(joinPlans(plans), resolve))

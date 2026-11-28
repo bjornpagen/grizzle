@@ -2,11 +2,9 @@
 
 import { array, element, type Gen, int, option } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import type { WriteOp } from "#compiler/ir/desc.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { accumulated, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -22,13 +20,11 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
-import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { checking } from "#test/support/policy.ts"
 import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** Ledger(id, total, n drawn, t accumulated): the owner of the counted family of Entry. */
@@ -128,29 +124,18 @@ export const stratumOf = (s: Stratum): ChangeSetValue => {
 	})
 }
 
-const owned = owning(Books)
-
-const names: WriteNames = succeeded(
-	compileInstallation(owned, {
-		...installOptions(owned),
-		levels: [identity.schema(parsedSchemaName("books"))]
-	})
-).names
-
 const artifacts = succeeded(testArtifacts(Books, testCompile))
 
 /** A write over Books compiled as the platform capture compiles it, or its refusal. */
 export const compile = (value: unknown) =>
 	compileWrite(checking(Books), descOf(value), {
-		names,
-		reads: names,
-		claims: { kind: "facts", present: new Set<string>() },
-		world: { kind: "reality" },
-		laws: artifacts.laws,
-		derived: artifacts.derived,
-		level: "serializable",
-		clock: noClock,
-		source: transactionClock
+		...writeOptionsOf(
+			artifacts,
+			{ kind: "facts", present: new Set<string>() },
+			noClock,
+			transactionClock
+		),
+		level: "serializable"
 	})
 
 /** The first stratum whose owners a query may insert beside an insert or put of their members: the refusal's place,

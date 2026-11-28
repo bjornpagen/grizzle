@@ -32,6 +32,7 @@ import type { Identifier, LawId, SchemaFingerprint } from "#compiler/core/ids.ts
 import { SchemaFingerprint as toSchemaFingerprint } from "#compiler/core/ids.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { indexOpclassText } from "#compiler/core/opclass.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -79,10 +80,8 @@ import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import {
-	type AccessIndexRequest,
 	accessKeyText,
 	type InstallationManifest,
-	indexOpclassText,
 	type PhysicalObject,
 	type PhysicalReason,
 	type ProgramAccess,
@@ -105,7 +104,7 @@ import type { ClosedNames, NamedClosed } from "#compiler/physical/ddl/constants.
 import { type TextDomainNames, textDomainNames } from "#compiler/physical/ddl/domains.ts"
 import { isolationFunctionIdent } from "#compiler/physical/ddl/isolation.ts"
 import { definitionMeanings } from "#compiler/physical/derived/meaning.ts"
-import type { KeyTerm } from "#compiler/physical/indexes/engine.ts"
+import type { KeyTerm } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, namedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -127,6 +126,7 @@ import {
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { ConstantFunctions } from "#compiler/sql/constants.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
 
 /** Entries in the code-unit order of their keys. */
@@ -1487,7 +1487,7 @@ const indexedForm = (c: IndexedColumn): IndexedColumn =>
 		? { kind: c.kind, field: c.field }
 		: { kind: c.kind, holds: c.holds, laws: c.laws }
 
-/** The JSON form of an index key's column (physical/indexes/engine.ts KeyTerm), its members in their fixed order. */
+/** The JSON form of an index key's column (physical/indexes/coverage.ts KeyTerm), its members in their fixed order. */
 const keyTermForm = (c: KeyTerm): SnapshotForm => {
 	switch (c.kind) {
 		case "suffix":

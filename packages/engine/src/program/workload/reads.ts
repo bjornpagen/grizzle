@@ -2,7 +2,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { CompileError, prose } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
 import {
 	compilePageOf,
 	type PageTemplate,
@@ -17,9 +16,12 @@ import {
 	type ExecutionRequest,
 	templateFor
 } from "#compiler/program/template.ts"
+import type { ChangeRefused, ServableRole } from "#compiler/program/workload/change.ts"
+import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { queryState } from "#compiler/query/build/state.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
  * How a read member's rows compile (program/template.ts ExecutionRequest): in the snapshot context a served read runs
@@ -168,4 +170,45 @@ export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIn
 		case "paged":
 			return [...readPlans(read.rows.compiled.template), ...pagePlans(read.page.page)]
 	}
+}
+
+/**
+ * Every read member of a role's workloads compiled for the role, once (CompiledRead), by the program's name:
+ * what the workload plan reads each read's plans of (readPlansOf) and the role's served form is projected from
+ * (adapter/served/login.ts), its served file compiling none again.
+ */
+export type RoleReads = ReadonlyMap<string, CompiledRead>
+
+/**
+ * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), for the role over
+ * its artifacts, its clocked readings counting from `clock` (reads.ts compiledRead), by the role's name, in the roles'
+ * order: what the installation asks the indexes of a login's reads for (servedWorkload), before any of them is
+ * projected, so the served file each is projected into later resolves every read it makes, and what that served file
+ * projects. A read that does not compile on a role is that role's ChangeRefused at the program.
+ */
+export const loginReads = (
+	workload: ReadonlyArray<unknown>,
+	roles: ReadonlyMap<string, ServableRole>,
+	clock: ClockSource
+): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
+	const out = new Map<string, RoleReads>()
+	for (const [name, role] of roles) {
+		const running = programsOn(role.input, workload)
+		if (!running.ok) {
+			return Result.err({ role: name, program: undefined, error: running.error })
+		}
+		const reads = new Map<string, CompiledRead>()
+		for (const member of running.value) {
+			if (member.kind === "changeSet") {
+				continue
+			}
+			const read = compiledRead(member, role.input, role.artifacts, clock)
+			if (!read.ok) {
+				return Result.err({ role: name, program: member.name, error: read.error })
+			}
+			reads.set(member.name, read.value)
+		}
+		out.set(name, reads)
+	}
+	return Result.ok(out)
 }

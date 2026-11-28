@@ -108,13 +108,13 @@ import {
 } from "#compiler/write/entry/precheck.ts"
 
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
-import { servedCatalog } from "#compiler/physical/access/catalog.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { noExclusion, type WriteExclusion } from "#compiler/runtime/write/flight.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
 import type { FamilyWriteStep } from "#compiler/runtime/write/steps.ts"
 import type { UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { unprintedText } from "#compiler/sql/emit.ts"
 import type { Emitting } from "#compiler/sql/emit.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -248,6 +248,12 @@ export interface PrepareWriteOptions {
 	readonly clock: ClockBinding
 	/** Where its readings of the clock count from (write/frontend/compile.ts FrontendOptions `source`). */
 	readonly source: ClockSource
+	/**
+	 * The catalog of the installation it writes, which every statement its transaction may send is bound over
+	 * (sql/bind.ts ReadCatalog): its caller's, the one the workload planner derives from the law model, the installed
+	 * names and the world's views (program/write-world.ts writeOptionsOf), as it takes its names.
+	 */
+	readonly catalog: ReadCatalog
 }
 
 export interface CompileWriteOptions extends PrepareWriteOptions {
@@ -2001,14 +2007,10 @@ const compileAt = (
 			? {
 					kind: "served",
 					scope: new AdviceScope(),
-					catalog: servedCatalog(options.laws, options.names, options.world.views),
+					catalog: options.catalog,
 					grants: options.world.grants
 				}
-			: {
-					kind: "advised",
-					scope: new AdviceScope(),
-					catalog: servedCatalog(options.laws, options.names, [])
-				}
+			: { kind: "advised", scope: new AdviceScope(), catalog: options.catalog }
 	/** The statements every lowering below builds, shared where their requests are equal. */
 	const share = new StatementShare<EmittedSql>()
 	/** A write's described members lower statement by statement, and no CTE policy shares their stages. */

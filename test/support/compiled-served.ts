@@ -16,7 +16,7 @@ import {
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
-import type { AccessIndexRequest, WorkloadAccess } from "#compiler/ir/products.ts"
+import type { WorkloadAccess } from "#compiler/ir/products.ts"
 import { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { namedLogin } from "#compiler/physical/ddl/names.ts"
@@ -30,6 +30,7 @@ import {
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
 import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"

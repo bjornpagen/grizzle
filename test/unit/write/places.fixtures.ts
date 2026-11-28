@@ -19,7 +19,7 @@ import {
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { asDrafted, compile, installedStatements } from "#test/support/migrate/kit.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -415,7 +415,7 @@ export const installedAndWritten = (twin: ReturnType<typeof twinOf>) => {
 		compileWrite(
 			checking(twin.schema),
 			descOf(ChangeSet.empty(twin.schema).insert(twin.Twin, [])),
-			realityWrite(artifacts)
+			writeOver(artifacts)
 		),
 		"the twin's insert compiles"
 	)

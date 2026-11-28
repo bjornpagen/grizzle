@@ -3,9 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { descText } from "#compiler/ir/desc.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { role } from "#compiler/public/schema.ts"
 import {
@@ -27,7 +25,7 @@ import {
 	Work
 } from "#test/support/agreement/changeset-schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { conservativeWrite } from "#test/support/conservative.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -191,7 +189,7 @@ export const caseGen: Gen<InsertAllCase> = (source) => {
 const reality = Object.freeze(
 	(() => {
 		const artifacts = succeeded(testArtifacts(Work, testCompile))
-		return { checked: checking(Work), options: realityWrite(artifacts) }
+		return { checked: checking(Work), options: writeOver(artifacts) }
 	})()
 )
 
@@ -205,17 +203,7 @@ const roleWorld = Object.freeze(
 		}
 		return {
 			checked: world.checked,
-			options: {
-				names: artifacts.names,
-				reads: artifacts.reads,
-				claims: { kind: "every" } as const,
-				world: writeWorldOf(world, artifacts.laws),
-				laws: artifacts.laws,
-				derived: artifacts.derived,
-				level: "serializable" as const,
-				clock: noClock,
-				source: transactionClock
-			}
+			options: writeOver(artifacts)
 		}
 	})()
 )

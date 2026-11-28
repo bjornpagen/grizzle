@@ -6,8 +6,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, boolean, element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
-import { defaultOpclass } from "#compiler/ir/law.ts"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
+import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
 	Expr,
 	FromSource,
@@ -57,6 +56,7 @@ import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { JoinedMember, JoinMember, PlanItem, ReadPlan } from "#compiler/sql/plan.ts"
 import { levelItems, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 

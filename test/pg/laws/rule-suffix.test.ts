@@ -1,6 +1,6 @@
 /**
  * A rule whose probe seeks a suffix it holds fixed reads by the B-tree on its text's suffix key (sql/suffix.ts, the
- * binding's suffix-key range, sql/bind.ts RangedKey, physical/indexes/engine.ts KeyTerm `suffix`): edullm's Media type in miniature, the references that end with a
+ * binding's suffix-key range, sql/bind.ts RangedKey, physical/indexes/coverage.ts KeyTerm `suffix`): edullm's Media type in miniature, the references that end with a
  * forbidden suffix (rule-suffix.fixtures.ts Ending), a check refusing one of kind 1. A forbidden suffix inserted is
  * judged by a probe of its side of news that reads Ref by the suffix it holds, the suffix test's subject Ref's target:
  * the judged read states the key's range in place of the test, and the installation holds the B-tree its request asks

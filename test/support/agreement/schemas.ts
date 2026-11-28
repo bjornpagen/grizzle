@@ -122,7 +122,7 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import {
 	compileTemplate,
 	inputArtifacts,
-	realityWrite,
+	writeOver,
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
@@ -7653,7 +7653,7 @@ const topLevelInserts = (
 		)
 	}
 	const checked = checking(level)
-	const options = realityWrite(artifacts.value)
+	const options = writeOver(artifacts.value)
 	const compiles = (names: ReadonlyArray<string>): boolean => {
 		const built = catchCompileError(() =>
 			changeSetOver.empty(level).insertAll(Rec.fromEntries(Arr.map(names, (n) => [n, []] as const)))

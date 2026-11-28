@@ -30,7 +30,7 @@ import { succeeded } from "#test/support/assert.ts"
 import {
 	compileTemplate,
 	programAsts,
-	realityWrite,
+	writeOver,
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
@@ -200,7 +200,7 @@ export const statementsOf = (c: WorkCase): ReadonlyArray<SqlStatement> => {
 			compileWrite(
 				checking(Values),
 				defined(changeSetDesc(changes), `${at}'s Description`),
-				realityWrite(succeeded(testArtifacts(Values, testCompile)))
+				writeOver(succeeded(testArtifacts(Values, testCompile)))
 			),
 			`${at} compiles`
 		)

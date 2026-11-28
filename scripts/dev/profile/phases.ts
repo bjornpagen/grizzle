@@ -18,6 +18,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { servedAccess } from "#compiler/program/workload/compile.ts"
 import { workload } from "#compiler/program/workload/value.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
@@ -276,15 +277,8 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 							checked,
 							defined(changeSetDesc(value), `the write ${label}'s Description`),
 							{
-								names: installation.names,
-								reads: installation.names,
-								claims: { kind: "every" },
-								world: { kind: "reality" },
-								laws: artifacts.laws,
-								derived: artifacts.derived,
-								level: "serializable",
-								clock: noClock,
-								source: transactionClock
+								...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
+								level: "serializable"
 							}
 						)
 					)

@@ -18,7 +18,7 @@ import { Array as Arr, Effect, Record as Rec, Result } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
-import type { AccessUse } from "#compiler/ir/products.ts"
+import type { AccessUse } from "#compiler/sql/requests.ts"
 import {
 	drawnRequests,
 	inEveryState,

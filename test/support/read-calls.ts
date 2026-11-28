@@ -8,7 +8,7 @@ import {
 	type BatchStatement,
 	runFramed
 } from "#adapter/wire/batch.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 
 /**
  * A read member's call run through a flight of a suite's own (adapter/db/handles.ts readCallOf): what a suite reads when

@@ -43,7 +43,6 @@ import {
 	type SchemaArtifacts,
 	type SchemaFingerprint
 } from "#compiler/plan/common.ts"
-import type { Advice, IndexResolver } from "#compiler/plan/migration.ts"
 import {
 	type CompiledRead,
 	type CompiledTemplate,
@@ -54,7 +53,9 @@ import {
 	type ReadTemplate,
 	servedPage,
 	servedSource,
-	servedSpine
+	servedSpine,
+	type Advice,
+	type IndexResolver
 } from "#compiler/plan/read.ts"
 import type { ServedSpine } from "#compiler/plan/serve.ts"
 

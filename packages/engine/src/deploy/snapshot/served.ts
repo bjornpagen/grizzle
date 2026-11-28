@@ -1,6 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { fromJson, noRevivers, type Path, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formatKey, isFormatOf } from "#compiler/core/format.ts"
@@ -27,7 +26,7 @@ import type { ReferenceChoice } from "#compiler/laws/model/plan.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import type { NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import type { InstalledParams, TextDomainNames } from "#compiler/physical/ddl/domains.ts"
-import { type IndexSet, indexHosts, landingIn } from "#compiler/physical/indexes/engine.ts"
+import { type IndexSet, indexHosts, landingIn } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { CertifiedRole } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
@@ -234,7 +233,8 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
 
 /**
  * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/engine.ts
- * landingIn), each request's relation read as `schema` installs it: what a served compile from the snapshot resolves
+ * landingIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts CheckedSchema
+ * installedAs): what a served compile from the snapshot resolves
  * every read of its programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A
  * request no index the snapshot records serves is a program read through an index the installation does not hold,
  * refused where it is compiled as UninstalledIndex, thrown for the refusal-catching compile of its program: a snapshot
@@ -242,11 +242,11 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
  */
 export const snapshotResolver = (
 	snapshot: ServedSnapshot,
-	schema: Pick<CheckedSchema, "installedAs">
+	installedAs: (relation: string) => string
 ): IndexResolver => {
 	const hosts = indexHosts(snapshot.derived.indexSet)
 	return (request) => {
-		const landing = landingIn(hosts, (relation) => schema.installedAs(relation), request)
+		const landing = landingIn(hosts, installedAs, request)
 		if (landing.kind === "served") {
 			return landing.index
 		}

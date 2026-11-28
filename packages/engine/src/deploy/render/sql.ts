@@ -7,6 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { Advice } from "#compiler/core/advice.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Lines } from "#compiler/core/lines.ts"
@@ -30,7 +31,6 @@ import {
 	noTransactionMarker,
 	placeholderMarker
 } from "#compiler/deploy/render/markers.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
 import type {
 	AlterTableAction,
 	ColumnDef,

@@ -126,8 +126,7 @@ export { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"
 export { completeInstallOptions } from "#compiler/physical/complete.ts"
 export { literalPackFault, type PackFault } from "#compiler/physical/ddl/literal.ts"
 export type { Installation } from "#compiler/physical/install/compile.ts"
-export type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
-export { type Advice, noAdvice } from "#compiler/sql/advice.ts"
+export { noAdvice } from "#compiler/sql/advice.ts"
 export {
 	type InstalledIdentifier,
 	installationOver,
@@ -138,10 +137,8 @@ export {
 	accessDriftText,
 	compileWorkload,
 	loginFootprints,
-	loginReads,
 	planWorkload,
 	type ProgramFootprints,
-	type RoleReads,
 	servedAccess,
 	type ServedWorkloadPlan,
 	servedWorkload,

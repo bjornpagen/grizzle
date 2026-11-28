@@ -5,14 +5,8 @@ import {
 	type NonEmptyReadonlyArray,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import {
-	combineAll,
-	compareNumbers,
-	compareStrings,
-	type Direction,
-	flip,
-	mapInput
-} from "#compiler/core/order.ts"
+import { combineAll, compareNumbers, compareStrings, flip, mapInput } from "#compiler/core/order.ts"
+import { type OrderKey, ordersTogether } from "#compiler/physical/indexes/coverage.ts"
 
 /**
  * The fewest indexes a relation's chained requests share (physical/indexes/engine.ts `chainsOf`): each request is a
@@ -22,7 +16,7 @@ import {
  * along, in the fewest groups.
  *
  * Two requests may share an index exactly when every set of the one is comparable with every set of the other and their
- * orders are together (`together`); a group whose members do pairwise has sets that are one chain and orders together
+ * orders are together (coverage.ts `ordersTogether`); a group whose members do pairwise has sets that are one chain and orders together
  * all at once, so the groups are the cliques of a cover of the graph that joins the requests that may share, and the
  * fewest groups are its fewest cliques.
  *
@@ -48,7 +42,7 @@ import {
  * So the fewest groups are found in exact stages, each polynomial but the last, and the last searches only the requests
  * no earlier stage settles:
  * 1. **Canonical requests.** Requests of the same sets whose orders constrain alike (`constraintOf`: an order of two keys
- *    or more, taken up to reversing it whole and to its keys' order, since `together` reads neither; an order of one key
+ *    or more, taken up to reversing it whole and to its keys' order, since `ordersTogether` reads neither; an order of one key
  *    or none constrains nothing) are one request: whatever may share with one may share with the other, and they may
  *    share with each other. A request whose sets are all sets of another's and whose order the other's implies (none, or
  *    its keys among the other's and together with them) rides the other's group: whatever may share with the other may
@@ -92,26 +86,6 @@ import {
  * one step a request.
  */
 
-/** A key an ordered request's index holds in its direction, every one of them, or opposite, every one: its identity
- * and direction. */
-export interface OrderKey {
-	readonly key: string
-	readonly dir: Direction
-}
-
-/**
- * Whether two orders take one direction on the keys they share: each key of one in the other's direction, or each
- * opposite. An index holds an order when its keys and the order are together, its leading columns having placed the
- * order's keys, since a B-tree scanned backward yields the exact reverse of its order; two orders one index holds are
- * together, and orders together pairwise are together all at once on any index whose leading runs hold each, since each
- * order fixes only the relative direction of keys adjacent in it, adjacent in the index too, and those pairs make a
- * path, which no two of them constrain apart (physical/indexes/engine.ts `directionsOf`).
- */
-export const together = (a: ReadonlyArray<OrderKey>, b: ReadonlyArray<OrderKey>): boolean => {
-	const along = a.flatMap((k) => b.filter((l) => l.key === k.key).map((l) => l.dir === k.dir))
-	return along.every((same) => same) || along.every((same) => !same)
-}
-
 /** A chained request: the chain of sets, each a proper subset of the next, its index must lead with in order, and its
  * order keys, whose directions its index takes up to reversal (none for an unordered request). */
 export interface SharingRequest {
@@ -138,7 +112,7 @@ interface Read {
 	readonly signature: string
 }
 
-/** An order where it constrains its index's directions: two keys or more, since `together` holds of any order of one. */
+/** An order where it constrains its index's directions: two keys or more, since `ordersTogether` holds of any order of one. */
 const constraintOf = (
 	order: ReadonlyArray<OrderKey> | undefined
 ): NonEmptyReadonlyArray<OrderKey> | undefined =>
@@ -162,7 +136,7 @@ const implied = (
 	b: ReadonlyArray<OrderKey> | undefined
 ): boolean =>
 	a === undefined ||
-	(b !== undefined && a.every((k) => b.some((l) => l.key === k.key)) && together(a, b))
+	(b !== undefined && a.every((k) => b.some((l) => l.key === k.key)) && ordersTogether(a, b))
 
 /** Whether request `r` rides `s` (see the module's doc): every set of `r` is one of `s`'s, and `s`'s order implies
  * `r`'s. */
@@ -446,7 +420,7 @@ export const fewestSharingGroups = (requests: ReadonlyArray<SharingRequest>): Sh
 				a.sets.every((x) => b.sets.every((y) => comparable(x, y))) &&
 				(a.constraint === undefined ||
 					b.constraint === undefined ||
-					together(a.constraint, b.constraint))
+					ordersTogether(a.constraint, b.constraint))
 			)
 		})
 	)

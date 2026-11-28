@@ -1,8 +1,10 @@
 /**
  * The read plan: what a compiled read or page is, and what the shell runs and decodes it by — the template and its
- * programs, their statements, forms and placeholders, and the codecs of their parameters and rows.
+ * programs, their statements, forms and placeholders, and the codecs of their parameters and rows; a login's reads
+ * compiled for each of its roles, and the resolver and advice a served read is planned under.
  */
 export { parentUse } from "#compiler/check/scan.ts"
+export type { Advice } from "#compiler/core/advice.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
 	columnLiteral,
@@ -34,6 +36,7 @@ export {
 } from "#compiler/lower/conservative/types.ts"
 export { type FusedAttachment, fusedTexts, type FusedTexts } from "#compiler/runtime/lower/fused.ts"
 export type { PartDivision, TaggedPart } from "#compiler/lower/parts.ts"
+export type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 export type { DeliveredPart, FusedStatement } from "#compiler/lower/shapes/index.ts"
 export {
 	compilePageOf,
@@ -73,8 +76,10 @@ export {
 export { workloadState } from "#compiler/program/workload/value.ts"
 export {
 	type CompiledRead,
+	loginReads,
 	pageOf,
 	type ReadTemplate,
+	type RoleReads,
 	type RowsMember
 } from "#compiler/program/workload/reads.ts"
 export { hostArguments } from "#compiler/query/build/host.ts"

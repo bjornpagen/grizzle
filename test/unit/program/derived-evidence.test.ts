@@ -4,6 +4,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { changeSetOver as ChangeSet, changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -52,15 +53,8 @@ export const aQueryOverAStoredDerivedRelationRestsItsOptimizedProofAndAReadBacks
 						checking(view.schema),
 						defined(changeSetDesc(readBack), "the ChangeSet's Description"),
 						{
-							names: artifacts.names,
-							reads: artifacts.reads,
-							claims: { kind: "every" },
-							world: { kind: "reality" },
-							laws: artifacts.laws,
-							derived: artifacts.derived,
-							level: "serializable",
-							clock: noClock,
-							source: transactionClock
+							...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
+							level: "serializable"
 						}
 					)
 					if (!write.ok) {

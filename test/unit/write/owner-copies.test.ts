@@ -45,7 +45,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -83,11 +83,7 @@ export const aMembersCopyOfItsOwnersFieldReadsTheOwnersRowsAsItsFamilyStatementH
 					"the case's schema compiles"
 				)
 				const value = copying.changeSet("changeSet")
-				const compiled = compileWrite(
-					checking(copying.schema),
-					descOf(value),
-					realityWrite(artifacts)
-				)
+				const compiled = compileWrite(checking(copying.schema), descOf(value), writeOver(artifacts))
 				if (verdictOf(c) === "refused") {
 					k.note("a write refused")
 					refused(

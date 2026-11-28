@@ -20,7 +20,7 @@ import { check, contained, derived, on, relation, schema } from "#compiler/publi
 import type { OperandSelect, PlStatement } from "#compiler/sql/ast.ts"
 import { derived as derivedTable, lit, simpleSelect, types } from "#compiler/sql/build.ts"
 import { printPlannedQuery, printStatement } from "#compiler/sql/print.ts"
-import { routineAdviceHeld } from "#test/support/advice.ts"
+import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"

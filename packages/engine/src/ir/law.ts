@@ -9,6 +9,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { DeclaredName, Identity, IndexMethod, HeldName } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import {
 	type CanonicalSet,
@@ -630,17 +631,6 @@ export const declaredKeyOf = <Named extends "primaryKey" | "key" | "derivedKey">
 	key: KeyColumnSet
 ): KeyName<Named> | undefined =>
 	relation.keyNames.find((k) => sameKey(declaredKeySet(relation.name, k), key))
-
-/**
- * The operator class of an index key: its column type's default, or the one class beyond it the compiler asks for,
- * pgvector's cosine class in the schema the vector extension is installed in. A key names no class by free text, so a
- * default class stated by name is no state a request can hold.
- */
-export type IndexOpclass =
-	| { readonly kind: "default" }
-	| { readonly kind: "vectorCosine"; readonly schema: string }
-
-export const defaultOpclass: IndexOpclass = Object.freeze({ kind: "default" })
 
 /**
  * The suffix key of a text field (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through

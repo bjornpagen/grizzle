@@ -96,7 +96,6 @@ import {
 	type PlannedDraft,
 	type ProgramFootprints,
 	renderMigration,
-	type RoleReads,
 	servedAccess,
 	type ServedWorkloadPlan,
 	servedWorkload,
@@ -105,6 +104,7 @@ import {
 	writeRuntimeSnapshot,
 	writeSnapshot
 } from "#compiler/plan/migration.ts"
+import type { RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DeploySnapshot,
 	derivedHolds,

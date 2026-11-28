@@ -1,11 +1,12 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { DecoderForm, RowDecoder } from "#compiler/core/decoder.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import { isList } from "#compiler/core/record.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import type { AccessIndexRequest, PageFill } from "#compiler/ir/products.ts"
+import type { PageFill } from "#compiler/ir/products.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
 import type { Footprint } from "#compiler/logical/routes.ts"
 import type {
@@ -16,7 +17,6 @@ import type {
 import type { PageVariant } from "#compiler/lower/shapes/page/seek.ts"
 import { sentSpec } from "#compiler/lower/template.ts"
 import { loginStartupOptions, ownerStartupOptions } from "#compiler/physical/ddl/roles.ts"
-import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { QueryTemplate } from "#compiler/program/compile.ts"
 import { pageStatementSlotOf } from "#compiler/runtime/lower/slots.ts"
 import type {
@@ -33,12 +33,14 @@ import type {
 } from "#compiler/served/forms.ts"
 import { servedHeading, servedProgram, servedSource } from "#compiler/served/read.ts"
 import { servedSpine } from "#compiler/served/spine.ts"
-import { type Advice, transactionAdvice } from "#compiler/sql/advice.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import * as C from "#compiler/sql/catalog.ts"
 import { emitCatalog, costChosen, emitText } from "#compiler/sql/emit.ts"
+import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
  * A query compiled for a role's rows, served as one call reads it (served/forms.ts ServedRead): the declared parameters
@@ -82,14 +84,14 @@ export const pagePlans = (page: PageTemplate): ReadonlyArray<ReadPlan<AccessInde
  * What a read of `template` is planned under (served/forms.ts ServedRead `advice`): its statement's plan (`readPlans`),
  * each read resolved by the installation that serves it (`resolve`).
  */
-export const readAdvice = (template: QueryTemplate, resolve: IndexResolver): Advice =>
+export const readAdvice = (template: QueryTemplate, resolve: PlanResolver): Advice =>
 	transactionAdvice(readPlans(template), resolve)
 
 /**
  * What a page of `page` is planned under (served/forms.ts ServedPage `advice`): every window variant's statement's
  * plan (`pagePlans`), each read resolved by the installation that serves it (`resolve`).
  */
-export const pageAdvice = (page: PageTemplate, resolve: IndexResolver): Advice =>
+export const pageAdvice = (page: PageTemplate, resolve: PlanResolver): Advice =>
 	transactionAdvice(pagePlans(page), resolve)
 
 /**

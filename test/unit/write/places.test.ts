@@ -26,7 +26,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -199,7 +199,7 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 				const compiled = compileWrite(
 					checking(Placed),
 					descOf(c.changeSet()),
-					realityWrite(succeeded(testArtifacts(Placed, testCompile), "the schema's artifacts"))
+					writeOver(succeeded(testArtifacts(Placed, testCompile), "the schema's artifacts"))
 				)
 				if (c.verdict.kind === "compiled") {
 					succeeded(compiled, `${c.name} compiles`)
@@ -271,11 +271,7 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 				)
 				const [compiled, counts] = yield* callCounts(
 					Effect.sync(() =>
-						compileWrite(
-							checking(nested.schema),
-							descOf(nested.changeSet()),
-							realityWrite(artifacts)
-						)
+						compileWrite(checking(nested.schema), descOf(nested.changeSet()), writeOver(artifacts))
 					),
 					{
 						stamps: { file: "packages/engine/src/write/insert/stamp.ts", name: "headStampsCte" },

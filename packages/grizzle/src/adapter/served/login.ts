@@ -57,12 +57,14 @@ import {
 	transactionClock,
 	type WorldStem
 } from "#compiler/plan/common.ts"
-import { type IndexResolver, loginReads, type RoleReads } from "#compiler/plan/migration.ts"
 import {
 	type CompiledRead,
 	type ReadTemplate,
 	type RowsMember,
-	templateFor
+	templateFor,
+	type IndexResolver,
+	loginReads,
+	type RoleReads
 } from "#compiler/plan/read.ts"
 import {
 	type CompileFacts,

@@ -9,7 +9,7 @@ import { closed, fn, relation, row, rows, schema } from "#compiler/public/schema
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -318,7 +318,7 @@ const changesOf = (box: Box) => {
 	}
 }
 
-const reality = realityWrite(succeeded(testArtifacts(Core, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Core, testCompile)))
 
 /** The text of each statement the case's write sends whole, its parts assembled. */
 export const statementsOf = (box: Box): ReadonlyArray<string> =>

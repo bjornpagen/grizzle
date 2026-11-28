@@ -26,7 +26,7 @@ import {
 import type { FamilyNode } from "#compiler/write/frontend/schedule.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -59,7 +59,7 @@ const Edits = schema(
 
 const artifacts = succeeded(testArtifacts(Edits, testCompile))
 
-const reality = realityWrite(artifacts)
+const reality = writeOver(artifacts)
 
 const checked = checking(Edits)
 

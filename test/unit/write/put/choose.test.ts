@@ -35,7 +35,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { inputGuarantees } from "#compiler/write/insert/input.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -69,7 +69,7 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 						compileWrite(
 							checking(s),
 							descOf(changeSetOf(s, form)),
-							realityWrite(succeeded(testArtifacts(s, testCompile)))
+							writeOver(succeeded(testArtifacts(s, testCompile)))
 						),
 						"the write"
 					)

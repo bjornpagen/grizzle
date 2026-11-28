@@ -18,7 +18,7 @@ import {
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
 /**
@@ -210,7 +210,7 @@ const paramsOf = (c: InsertAllComputedCase): Readonly<Record<string, unknown>> =
 /** What a ChangeSet over Packages compiles against. */
 const packages = (() => {
 	const artifacts = succeeded(testArtifacts(Packages, testCompile))
-	return { checked: checking(Packages), options: realityWrite(artifacts) }
+	return { checked: checking(Packages), options: writeOver(artifacts) }
 })()
 
 /**

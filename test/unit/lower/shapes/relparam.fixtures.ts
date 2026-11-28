@@ -7,7 +7,7 @@ import { str } from "#compiler/public/text.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -38,4 +38,4 @@ export type CountFeature = "a few facts" | "a hundred thousand facts or more"
 const artifacts = succeeded(testArtifacts(Shop, testCompile))
 
 export const program = (changes: unknown) =>
-	succeeded(compileWrite(checking(Shop), descOf(changes), realityWrite(artifacts)))
+	succeeded(compileWrite(checking(Shop), descOf(changes), writeOver(artifacts)))

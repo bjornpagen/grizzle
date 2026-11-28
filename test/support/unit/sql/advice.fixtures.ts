@@ -5,7 +5,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { IndexMethod } from "#compiler/core/identity.ts"
-import { indexRef, type IndexRef } from "#compiler/physical/indexes/ref.ts"
+import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import type {

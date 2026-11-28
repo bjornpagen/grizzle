@@ -40,7 +40,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -134,11 +134,7 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 					"the case's schema compiles"
 				)
 				const value = changeSetOf(c, built)
-				const compiled = compileWrite(
-					checking(built.schema),
-					descOf(value),
-					realityWrite(artifacts)
-				)
+				const compiled = compileWrite(checking(built.schema), descOf(value), writeOver(artifacts))
 				const verdict = verdictOf(c)
 				if (verdict.kind === "unfillable") {
 					const reason = refused(

@@ -9,7 +9,7 @@ import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -155,7 +155,7 @@ const openMember = query(Restricted).rule((r) => {
 /** The session the call names: the write's `sittings`. */
 const named = query(Restricted).rule((r) => r.find({ session: r.param("session", int4) }))
 
-const reality = realityWrite(succeeded(testArtifacts(Restricted, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Restricted, testCompile)))
 
 /** The text of each statement the case's write sends whole, its parts assembled. */
 export const statementsOf = (box: Box): ReadonlyArray<string> =>

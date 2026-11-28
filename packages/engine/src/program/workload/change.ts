@@ -19,7 +19,7 @@ import { compiledFacts, extractNames } from "#compiler/program/isolation/member-
 import { programSchema, roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import {
 	type ChangeSetValue,
 	parseChangeSet,
@@ -347,16 +347,10 @@ const preparedFrom = <S extends ParamSource>(
 ): Result.Result<PreparedEntry<S>, CompileError> => {
 	const world = artifacts.world
 	return Result.map(
-		prepare(world.kind === "role" ? world.checked : artifacts.derived.schema, {
-			names: artifacts.names,
-			reads: artifacts.reads,
-			claims: { kind: "facts", present: claims },
-			world: writeWorldOf(world, artifacts.laws),
-			laws: artifacts.laws,
-			derived: artifacts.derived,
-			clock,
-			source
-		}),
+		prepare(
+			world.kind === "role" ? world.checked : artifacts.derived.schema,
+			writeOptionsOf(artifacts, { kind: "facts", present: claims }, clock, source)
+		),
 		(prepared): PreparedEntry<S> => ({
 			params: artifacts.params,
 			prepared,

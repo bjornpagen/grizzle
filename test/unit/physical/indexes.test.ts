@@ -321,19 +321,19 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 		],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: '\t\tcase "membership":\n\t\t\treturn membershipPlacements(keys)\n',
 				replacement: '\t\tcase "membership":\n\t\t\treturn equalityPlacements(keys, columns)\n',
 				why: "A lookup binding a key by membership lands on a GiST index led by its keys, whose scan reads `= ANY` as a filter (amsearcharray false): serving's probe of DatetimePl bound bool IN (0, 1, 0) beside a span's equality, read through the GiST index of (pg_create_physical_replication_slot, span_40, tick_0, fixed_0, bool), bool outside its index condition (Law 2)."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\t\t\t\t? reversePlacements(blocks, keys, columns)",
 				replacement: "\t\t\t\t? equalityPlacements(keys, columns)",
 				why: "A law's request is placed as one block of every column it binds, as a workload's equality lookup is, so a probe of two blocks, a unit-local law's whose unit's key leads, lands on an index that holds its columns in another block order: the equality lookup's index of Event (tenant, account) serves the probe of (account; tenant), and the property fails."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\t\t\t\tif (!sameSet(keys.slice(at, at + block.length), block)) {",
 				replacement: "\t\t\t\tif (!block.every((k) => keys.some((l) => sameKey(l, k)))) {",
 				why: "An index serves a block of a request's columns wherever it holds them, not only as its leading run: a lookup lands on an index that holds its columns after one it leaves unbound, which reads every row of that column's values and filters the rest."
@@ -390,7 +390,7 @@ type ShelfFeature =
 	| "a primary key beside a lesser key"
 
 /**
- * A request two key indexes serve alike lands on the one its content puts first (physical/indexes/engine.ts hostOrder),
+ * A request two key indexes serve alike lands on the one its content puts first (physical/indexes/coverage.ts hostOrder),
  * its relation's primary key before another key, then the fewest keys, then its keys by name, whichever order the keys'
  * statements stand in: over a shelf's two keys of b and a drawn column, stated in either order, its equality lookup on
  * b lands on the key of the lesser column, or on the primary key where the key of the greater column is the shelf's
@@ -445,7 +445,7 @@ export const aRequestTwoKeysServeLandsOnTheKeyItsContentPutsFirstWhicheverOrderT
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
 					"\t\tmapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),\n\t\tmapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),\n\t\tmapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)\n",
 				replacement: "",
@@ -522,7 +522,7 @@ export const aSuperkeySeekLandsOnItsKeyAndTheEngineCreatesNoIndexForIt = propert
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
 					'\t\tothers: isNonEmpty(bound) ? [{ kind: "keyed", method: "btree", within: bound }] : []\n',
 				replacement: "\t\tothers: []\n",
@@ -635,7 +635,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
 					"\tconst table = Object.hasOwn(hosts.set.relations, relation)\n\t\t? hosts.set.relations[relation]\n\t\t: undefined\n",
 				replacement: "\tconst table = Object.values(hosts.set.relations)[0]\n",
@@ -656,7 +656,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 				why: "A B-tree held to return nothing: no read through one is ever an index-only scan, though every column it needs is stored."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\tconst host = hostIn(hosts, covered.value)\n",
 				replacement: "\tconst host = [...hosts.byRelation.values()][0]?.[0]\n",
 				why: "Every request resolved to the installation's first index: a request it does not serve names it all the same, and one no index serves names an index."

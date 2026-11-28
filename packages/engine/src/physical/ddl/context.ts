@@ -15,7 +15,7 @@ import {
 	type Identity,
 	identity
 } from "#compiler/core/identity.ts"
-import type { ColumnIdent, ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
+import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
@@ -60,6 +60,7 @@ import {
 	type TypeRef
 } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
+import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { type StoredColumns, storedColumns } from "#compiler/sql/stored.ts"
 import {
 	type AstHooks,
@@ -117,14 +118,6 @@ export interface TargetField {
  * created after; a derived relation no extension installs, whose objects are deferred with it, as the installation
  * reports it (Installation.deferred); or no stored or derived relation at all. */
 type RelationTarget = BuiltTarget | { readonly kind: "deferred" } | { readonly kind: "none" }
-
-/**
- * A column an index or statistics object of a relation names, by its arm: a field by its name, or a law column a law
- * adds to a stored relation by its identifier. The arm says which, so no name is looked up as either.
- */
-export type IndexColumn =
-	| { readonly kind: "field"; readonly field: string }
-	| { readonly kind: "law"; readonly column: ColumnIdent }
 
 /** A relation an object can be built on: a stored relation's table or a registered view, each column an object on it
  * may name and the installed column it is. */

@@ -8,11 +8,12 @@ import {
 	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { indexRef, type IndexRef } from "#compiler/physical/indexes/ref.ts"
 import { textParam } from "#compiler/plan/read.ts"
-import { type Advice, printAdvice } from "#compiler/sql/advice.ts"
+import { printAdvice } from "#compiler/sql/advice.ts"
+import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { PlanScan } from "#compiler/sql/plan.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"

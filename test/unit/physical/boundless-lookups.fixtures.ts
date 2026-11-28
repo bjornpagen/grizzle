@@ -1,13 +1,13 @@
 /** What the properties of boundless-lookups.test.ts read: a stored derived relation of two bytes columns of no byte bound. */
 
 import { Array as Arr } from "effect"
-import { defaultOpclass } from "#compiler/ir/law.ts"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
+import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { bytea, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"

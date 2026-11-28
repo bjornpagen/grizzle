@@ -194,7 +194,7 @@ const servedRoleOf = (
 				owned,
 				artifacts,
 				lawsAbove(snapshot),
-				snapshotResolver(snapshot, artifacts.derived.schema)
+				snapshotResolver(snapshot, (relation) => artifacts.derived.schema.installedAs(relation))
 			),
 			(refused) => refused.error
 		)

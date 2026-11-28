@@ -9,7 +9,7 @@ import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 import { type PlanShape, planShapeNames } from "#test/support/plan-shapes.ts"
 import { checking } from "#test/support/policy.ts"
@@ -219,7 +219,7 @@ export const putTargets = (w: Write): ReadonlyArray<PutChoice["target"]> => {
 	if (desc === undefined) {
 		throw new Error(`the program ${w} has no Description`)
 	}
-	const compiled = compileWrite(checking(Zeros), desc, realityWrite(artifacts.value))
+	const compiled = compileWrite(checking(Zeros), desc, writeOver(artifacts.value))
 	if (!compiled.ok) {
 		throw compiled.error
 	}

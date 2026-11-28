@@ -22,7 +22,7 @@ import { Effect } from "effect"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -54,7 +54,7 @@ export const aRelationParameterTwoMembersReadIsOneDeclarationTheChangeSetCompile
 					const compiled = compileWrite(
 						checking(Pair),
 						descOf(write),
-						realityWrite(succeeded(testArtifacts(Pair, testCompile)))
+						writeOver(succeeded(testArtifacts(Pair, testCompile)))
 					)
 					const [mine, theirs] = [fieldsOf(first), fieldsOf(second)]
 					if (deepEquals(mine, theirs)) {

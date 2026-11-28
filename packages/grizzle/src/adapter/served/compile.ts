@@ -37,11 +37,11 @@ import {
 import {
 	loginFootprints,
 	type ProgramFootprints,
-	type RoleReads,
 	servedText,
 	type UnservedMember,
 	type WorkloadPlanRefused
 } from "#compiler/plan/migration.ts"
+import type { RoleReads } from "#compiler/plan/read.ts"
 import {
 	certifiedLevels,
 	type ServedRecords,
@@ -184,7 +184,9 @@ const compileServed = Effect.fn("compileServed")(function* (
 		atLogin
 	)
 	/** The installation's indexes its snapshot records, the one resolver of every read the login's programs make. */
-	const resolve = snapshotResolver(served, artifacts.derived.schema)
+	const resolve = snapshotResolver(served, (relation) =>
+		artifacts.derived.schema.installedAs(relation)
+	)
 	const roles = yield* Effect.mapError(
 		plannedLoginRoles(login.login, changes, reads, artifacts, lawsAbove(served), clock, resolve),
 		atRole

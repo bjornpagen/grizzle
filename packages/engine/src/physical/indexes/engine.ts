@@ -8,9 +8,9 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import { canonicalTextOf, catchRefusal, Refusal } from "#compiler/core/canonical.ts"
+import { canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
-import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
+import { CompileError } from "#compiler/core/errors.ts"
 import {
 	type EntryRole,
 	identifierOf,
@@ -19,6 +19,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, IndexName, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { defaultOpclass, vectorCosineOpclass } from "#compiler/core/opclass.ts"
 import {
 	type Comparator,
 	combineAll,
@@ -28,55 +29,69 @@ import {
 	flip,
 	listOrder,
 	mapInput,
-	type Direction,
 	opposite
 } from "#compiler/core/order.ts"
-import {
-	defaultOpclass,
-	type IndexOpclass,
-	type LawIndexRequest,
-	type NativeColumn
-} from "#compiler/ir/law.ts"
+import type { LawIndexRequest } from "#compiler/ir/law.ts"
 import { lawColumnType } from "#compiler/ir/physical.ts"
 import {
-	type AccessUse,
 	type AskedIndexRequest,
 	askerText,
 	type IndexAsker,
 	type IndexRequest,
-	indexOpclassText,
-	type PhysicalReason,
-	sameIndexOpclass,
-	vectorCosineOpclass
+	type PhysicalReason
 } from "#compiler/ir/products.ts"
 import { baseOf, fewValued, type ScalarType, spanCarrierOf } from "#compiler/ir/scalar.ts"
-import type {
-	BuiltTarget,
-	IndexColumn,
-	InstallBuilder,
-	TargetField
-} from "#compiler/physical/ddl/context.ts"
-import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
+import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
+import { fewestSharingGroups } from "#compiler/physical/indexes/chains.ts"
 import {
-	fewestSharingGroups,
-	type OrderKey,
-	together as ordersTogether
-} from "#compiler/physical/indexes/chains.ts"
-import {
-	type IndexRef,
-	type IndexResolver,
-	type IndexServing,
-	indexRef
-} from "#compiler/physical/indexes/ref.ts"
+	type Block,
+	type Columns,
+	type Covered,
+	type Holds,
+	type IndexKey,
+	type IndexSet,
+	type IndexedTable,
+	type InstalledIndex,
+	type KeyTerm,
+	type KeyedIndex,
+	type Keys,
+	type Placement,
+	type Standing,
+	type Stated,
+	coveredOf,
+	fail,
+	fittingKeys,
+	hostIn,
+	indexColumnOf,
+	indexHosts,
+	keyDatum,
+	keyIdentity,
+	keyOrder,
+	keyTermText,
+	leavingOut,
+	methodOf,
+	orderKeyOf,
+	ownMethod,
+	readColumn,
+	requestLabel,
+	resolverOf,
+	sameColumn,
+	sameKey,
+	serves,
+	servingOf,
+	statedOf,
+	together,
+	without
+} from "#compiler/physical/indexes/coverage.ts"
+import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import type { Node } from "#compiler/physical/obligations/graph.ts"
 import {
-	type DatumBound,
 	datumBound,
 	gistEntryBytes,
 	gistMaxItemSize,
 	indexMaxKeys,
-	keyDatums,
-	lookupEntry
+	keyDatums
 } from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
 import {
@@ -88,147 +103,13 @@ import {
 	row,
 	tableCol
 } from "#compiler/sql/build.ts"
+import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
+import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
-/**
- * What an index key holds: a column by its arm, a field or a law column; or a text field's suffix key,
- * `chr(1) || reverse(column)` (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through as a
- * range of the key (sql/bind.ts, ir/products.ts AccessKeyTerm), every judged read of a stored text stating the range in
- * place of its suffix test (seekingSuffixes), a key past its request's equalities that only an index holding the same field's
- * suffix key serves. No key holds a column by an image: an index holds a column as itself or not at all (docs/limits.md "Keys
- * and indexes").
- *
- * The suffix key's coordinates are code points: its range is code point order, which comparing two texts collated
- * pg_catalog.pg_c_utf8 is, the one collation grizzle stores a text in (sql/ast.ts Collation), which PostgreSQL defines
- * for the UTF8 encoding alone, so an installation stands only in a UTF8 database; PostgreSQL's reverse() reverses by
- * code points, a multibyte character kept whole; and the leading U+0001 is a sentinel under which every suffix has a
- * least text above its keys, the key's last code point not U+10FFFF raised by one, U+D7FF to U+E000 past the
- * surrogates, which no text holds. The engine drafts a B-tree on a suffix key only where a judged read's plan ranges one
- * (physical/ddl/rules.ts routineRequests), never a workload's, whose statements state no suffix range.
- */
-export type KeyTerm = IndexColumn | { readonly kind: "suffix"; readonly of: IndexColumn }
-
-/** A key of an index, or one a request asks an index for. */
-export interface IndexKey {
-	readonly column: KeyTerm
-	readonly dir: Direction
-	readonly opclass: IndexOpclass
-}
-
-/** A native object's column as an index names it, by its arm. */
-const indexColumnOf = (c: NativeColumn): IndexColumn =>
-	c.kind === "field" ? { kind: "field", field: c.field.name } : c
-
-/**
- * A key's text as the plan orders, labels and names its indexes by: a field's name, a law column's identifier, or a
- * suffix key's `suffix(<column>)`. A law column's identifier starts with `__`, and no declared name holds a parenthesis,
- * so the texts of a relation's keys are distinct.
- */
-export const keyTermText = (c: KeyTerm): string => {
-	switch (c.kind) {
-		case "field":
-			return c.field
-		case "law":
-			return c.column
-		case "suffix":
-			return `suffix(${keyTermText(c.of)})`
-	}
-}
-
-/** Whether two keys hold one thing: one field, one law column, or the suffix key of one, which no equality reads. */
-const sameColumn = (a: KeyTerm, b: KeyTerm): boolean => {
-	if (a.kind === "suffix" || b.kind === "suffix") {
-		return a.kind === "suffix" && b.kind === "suffix" && sameColumn(a.of, b.of)
-	}
-	switch (a.kind) {
-		case "field":
-			return b.kind === "field" && a.field === b.field
-		case "law":
-			return b.kind === "law" && a.column === b.column
-	}
-}
-
-/**
- * A suffix key's datum (sql/suffix.ts suffixKeyOf): its text's, which it holds reversed, and the sentinel U+0001
- * before it, one byte of UTF-8 more.
- */
-const suffixDatum = (text: DatumBound): DatumBound => ({ ...text, bytes: text.bytes + 1 })
-
-/** The column a key reads: its own, or the column it is the suffix key of. */
-const readColumn = (c: KeyTerm): IndexColumn => (c.kind === "suffix" ? c.of : c)
-
-/** What a column of `relation` holds, by its text (`keyTermText`): none for a column it does not hold. */
-const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undefined => {
-	const text = keyTermText(column)
-	return Object.hasOwn(relation.holds, text) ? relation.holds[text] : undefined
-}
-
-/** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
- * (`suffixDatum`); none for a text of no byte bound or a bytes field, which no entry holds. */
-const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
-	const text = keyTermText(readColumn(k.column))
-	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
-	return k.column.kind === "suffix" && datum !== undefined ? suffixDatum(datum) : datum
-}
-
-/**
- * The B-tree entry over `keys` on `relation`, each key in its role (`roleOf`), as lookupEntry holds it
- * (schema/representability.ts): the places of the keys that fit it, each equality left out a filter beside it, or its
- * fault. A law column, which a guard or a predecessor's first slot leaves NULL, gives the entry its null bitmap; a field
- * is NOT NULL.
- */
-const fittingKeys = (
-	relation: IndexedTable,
-	keys: NonEmptyReadonlyArray<IndexKey>,
-	roleOf: (k: IndexKey, at: number) => EntryRole
-): ReturnType<typeof lookupEntry> =>
-	lookupEntry(
-		mapNonEmpty(keys, (k, at) => ({
-			name: keyTermText(k.column),
-			datum: keyDatum(relation, k),
-			nullable: readColumn(k.column).kind === "law",
-			role: roleOf(k, at)
-		}))
-	)
-
-/**
- * What each of a request's keys, in their order, is to its entry (core/identity.ts EntryRole): a law's probe's every
- * key an equality but a suffix key, which its seek matches a prefix of; a workload request's every key its path binds
- * by equality (AccessIndexRequest `fixed`) an equality, a seek's fixed prefix among them, and every key past them a
- * prefix matched where it is a prefix search's and read in its order otherwise.
- */
-const keyRoles = (
-	request: IndexRequest,
-	keys: ReadonlyArray<IndexKey>
-): ReadonlyArray<EntryRole> => {
-	if (request.role === "lawMaintenance") {
-		return keys.map((k) => (k.column.kind === "suffix" ? "prefix" : "equality"))
-	}
-	const past: EntryRole = request.use === "prefix search" ? "prefix" : "order"
-	return keys.map((_, at) => (at < request.fixed ? "equality" : past))
-}
-
-/**
- * What a column holds, by its field's type: a scalar of few values, a closed id's roster code or a boolean (fewValued);
- * a scalar of many values; or a span. A GiST index names btree_gist's class for a scalar,
- * whose equality and comparison operators search a B-tree's conditions, and the range type's own for a span; it places
- * an entry by its first column of many values, a scalar's or a span's, so a column of few values places none, and a
- * scan descends once per value of one before that column that its condition leaves unbound.
- */
-export type Holds = "few" | "many" | "span"
-
 const holdsOf = (type: ScalarType): Holds =>
 	spanCarrierOf(type) !== undefined ? "span" : fewValued[baseOf(type).carrier] ? "few" : "many"
-
-/** What serving reads of an index (see `planIndexes`): its relation, access method, keys in index order, and whether it
- * holds at most one row per key. */
-export interface KeyedIndex {
-	readonly relation: string
-	readonly method: IndexMethod
-	readonly keys: ReadonlyArray<IndexKey>
-	readonly unique: boolean
-}
 
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is
@@ -240,19 +121,6 @@ export interface PlannedIndex extends KeyedIndex {
 	readonly object: Node<"structure" | "indexes">
 	/** The requests it serves, merged provenance. */
 	readonly requests: ReadonlyArray<IndexRequest>
-}
-
-/**
- * What coverage reads of the table a relation's indexes are on (see `planIndexes`): what each column an index of it may
- * name holds (Holds), a field by its name and a law column by its identifier (`keyTermText`); each such column's widest
- * datum in an index entry, but a text's of no byte bound and a bytes field's, which no B-tree entry holds; and whether
- * it is a stored derived relation's table, a lookup of which by equalities of columns no B-tree entry holds reads a hash
- * index.
- */
-export interface IndexedTable {
-	readonly holds: Readonly<Record<string, Holds>>
-	readonly datums: Readonly<Record<string, DatumBound>>
-	readonly stored: boolean
 }
 
 /** A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order. */
@@ -268,33 +136,6 @@ const coveredRelationOf = (target: BuiltTarget, stored: boolean): IndexedTable =
 		),
 		stored
 	}
-}
-
-/**
- * What an index stands as among the indexes that serve a request (`hostOrder`): its relation's primary key's or another
- * key's, which the schema's statements state, or one the engine created, `at` its place among the installation's
- * indexes when it was created, the plan's canonical order (`canonical`).
- */
-export type Standing =
-	| { readonly kind: KeyRole }
-	| { readonly kind: "created"; readonly at: number }
-
-/** An index the installation holds as coverage reads it: what serving reads of it, how it stands, and the reference a plan
- * names it by. */
-export interface InstalledIndex extends KeyedIndex {
-	readonly standing: Standing
-	readonly ref: IndexRef
-}
-
-/**
- * The installation's indexes as coverage reads them, with the table of every relation one is on (see `planIndexes`):
- * the one input of resolution (`resolverOf`), planning's over the indexes it planned and every served compile's over the
- * ones its snapshot records (deploy/snapshot/types.ts SnapshotDerived `indexSet`), so a read resolves to one index
- * whichever compile binds it.
- */
-export interface IndexSet {
-	readonly indexes: ReadonlyArray<InstalledIndex>
-	readonly relations: Readonly<Record<string, IndexedTable>>
 }
 
 /**
@@ -329,14 +170,6 @@ const returnsOf = (method: IndexMethod, carriers: ReadonlyArray<string>): boolea
 	}
 }
 
-/** A function declaration, so that control flow knows a call never returns. */
-function fail(tag: ProseTag, label: string, capability: string): never {
-	throw new Refusal(CompileError.make(prose(tag, SourceLoc(label, []), capability)))
-}
-
-const requestLabel = (r: IndexRequest): string =>
-	`${r.role} index request on ${r.relation}(${requestColumns(r).map(keyTermText).join(", ")}) for ${r.use}`
-
 /** A request as planning's refusals locate it: what it asks, and every reader that asked for it (IndexAsker), in the
  * order they asked. */
 const askedLabel = (asked: AskedIndexRequest): string =>
@@ -363,26 +196,6 @@ const everyAsker = (asked: ReadonlyArray<AskedIndexRequest>): ReadonlyArray<Aske
 		)
 	}))
 }
-
-/** The keys a request states, in key order, each column by its arm, an access request's its field, its law column or
- * the field's suffix key (AccessKeyTerm). */
-const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
-	r.role === "lawMaintenance"
-		? lawBlocks(r).flat()
-		: r.keys.map((k): IndexKey => ({
-				column:
-					typeof k.expr === "string"
-						? { kind: "field", field: k.expr }
-						: "law" in k.expr
-							? { kind: "law", column: k.expr.law }
-							: { kind: "suffix", of: { kind: "field", field: k.expr.suffix } },
-				dir: k.dir,
-				opclass: k.opclass
-			}))
-
-/** The columns a request's keys name, in key order (statedKeys). */
-const requestColumns = (r: IndexRequest): ReadonlyArray<KeyTerm> =>
-	statedKeys(r).map((k) => k.column)
 
 const reasonOf = (r: IndexRequest): PhysicalReason =>
 	r.role === "lawMaintenance" ? r.justification : { kind: "access" }
@@ -420,382 +233,6 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 			askedBy: [{ kind: "lawModel" }]
 		}))
 	})
-
-type Keys = NonEmptyReadonlyArray<IndexKey>
-
-/** What each key of a request's relation holds (Holds), by field. */
-interface Columns {
-	readonly holds: (column: KeyTerm) => Holds
-}
-
-/** A run of columns that lead an index together, in any order among themselves. */
-type Block = NonEmptyReadonlyArray<IndexKey>
-
-/** A law's request's blocks of keys (ir/law.ts LawIndexRequest), each column an index column, a suffix key over one. */
-const lawBlocks = (r: LawIndexRequest): NonEmptyReadonlyArray<Block> =>
-	mapNonEmpty(r.blocks, (block) =>
-		mapNonEmpty(block, (k): IndexKey => ({
-			column:
-				k.column.kind === "suffix"
-					? { kind: "suffix", of: indexColumnOf(k.column.of) }
-					: indexColumnOf(k.column),
-			dir: k.dir,
-			opclass: k.opclass
-		}))
-	)
-
-/**
- * Columns leading an index as blocks, each block's columns in any order among themselves, an ordered request's order
- * keys in their directions or all opposite: a B-tree's, which narrows its scan by its leading columns in order whatever
- * values they hold; the one column of a hash or an HNSW index; or a GiST index's leading columns where its first block
- * holds a column of many values, which places its entries (`gistLed`), so a scan binding that block descends once.
- */
-interface BlocksPlacement {
-	readonly kind: "blocks"
-	readonly method: IndexMethod
-	readonly blocks: NonEmptyReadonlyArray<Block>
-	/**
-	 * An ordered request's order keys, those past the columns it fixes by equality, each a block of its own after them,
-	 * whose directions its index takes up to reversal (`together`); none for any other request, and none for a fixed
-	 * column, which one value holds within the seek, so any direction serves it.
-	 */
-	readonly directed: Keys | undefined
-}
-
-/**
- * A GiST index whose first column of many values is one of `lead`, every column of few values before it one of `bound`,
- * holding each of `bound`: GiST places an entry by that column (see `planIndexes`), and its scan descends once per value
- * of a column of few values before it that the request leaves unbound, so a request binding every one of them reads, in
- * one descent, the entries its condition on that column selects, and searches every other condition within the index.
- */
-interface PlacedPlacement {
-	readonly kind: "placed"
-	readonly lead: Keys
-	readonly bound: Keys
-}
-
-/** A unique index of `method` all of whose keys are among `within`: it finds at most one row, on which PostgreSQL
- * rechecks the request's other columns. */
-interface KeyedPlacement {
-	readonly kind: "keyed"
-	readonly method: KeyIndex["method"]
-	readonly within: Keys
-}
-
-/** Where a request's columns sit in a serving index (see `planIndexes`), each by the access method that holds them so:
- * blocks leading an index, a GiST index placed by one of them and holding the rest, which serves a GiST request alone, or,
- * for a unique index, its every key among some of them. */
-type Placement = BlocksPlacement | PlacedPlacement | KeyedPlacement
-
-/** The access method of the indexes that hold a placement. */
-const methodOf = (placement: Placement): IndexMethod => {
-	switch (placement.kind) {
-		case "blocks":
-		case "keyed":
-			return placement.method
-		case "placed":
-			return "gist"
-	}
-}
-
-/** A request's placements: the one an index created for it takes, and every other one an index may hold to serve it. */
-interface Placements {
-	readonly own: BlocksPlacement | PlacedPlacement
-	readonly others: ReadonlyArray<Placement>
-}
-
-/** The columns of `fixed` that place an entry, of many values or a span: any may be a GiST index's first column of many
- * values. */
-const placingOf = (fixed: ReadonlyArray<IndexKey>, columns: Columns): ReadonlyArray<IndexKey> =>
-	fixed.filter((k) => columns.holds(k.column) !== "few")
-
-/**
- * A GiST index leading with `blocks`, a B-tree request's own, as a B-tree would (`placementsOf`), where its first block
- * holds a column of many values, which places the index's entries, so the request's scan descends once, and btree_gist
- * searches each of its columns by its equality and comparison operators, a scalar under the default class.
- */
-const gistLed = (
-	blocks: NonEmptyReadonlyArray<Block>,
-	columns: Columns
-): ReadonlyArray<Placement> =>
-	isNonEmpty(placingOf(blocks[0], columns)) &&
-	blocks.every((block) =>
-		block.every((k) => columns.holds(k.column) !== "span" && k.opclass.kind === "default")
-	)
-		? [{ kind: "blocks", method: "gist", blocks, directed: undefined }]
-		: []
-
-/**
- * A law's lookup, an equality lookup on every column that PostgreSQL's RI trigger or the rule judge runs once per row a
- * write touches (ri_triggers.c, RI_FKey_noaction_del): an index whose leading columns are exactly the requested set, its
- * blocks in order (ir/law.ts LawIndexRequest), a B-tree's or a GiST index's (`gistLed`), or a unique B-tree all of whose
- * keys it binds, which finds at most one row.
- */
-const reversePlacements = (
-	blocks: NonEmptyReadonlyArray<Block>,
-	keys: Keys,
-	columns: Columns
-): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks, directed: undefined },
-	others: [{ kind: "keyed", method: "btree", within: keys }, ...gistLed(blocks, columns)]
-})
-
-/** An equality lookup on every column: an index whose leading columns are exactly its set, or a unique B-tree all of
- * whose keys it binds. */
-const equalityPlacements = (keys: Keys, columns: Columns): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [keys], directed: undefined },
-	others: [{ kind: "keyed", method: "btree", within: keys }, ...gistLed([keys], columns)]
-})
-
-/** A lookup binding a key by membership (AccessUse `membership lookup`): an equality lookup's B-tree placements alone,
- * no GiST index led by its keys, which reads the membership as a filter (amsearcharray). */
-const membershipPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [keys], directed: undefined },
-	others: [{ kind: "keyed", method: "btree", within: keys }]
-})
-
-/** An equality prefix and one range column, `keys` the prefix and then the range column: an index whose leading columns
- * are exactly the prefix's set and then the range column, or a unique B-tree all of whose keys the prefix binds. */
-const prefixedRangePlacements = (
-	prefix: Keys,
-	bounded: IndexKey,
-	columns: Columns
-): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [prefix, [bounded]], directed: undefined },
-	others: [
-		{ kind: "keyed", method: "btree", within: prefix },
-		...gistLed([prefix, [bounded]], columns)
-	]
-})
-
-/** One range column alone: an index led by it. */
-const bareRangePlacements = (bounded: IndexKey, columns: Columns): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [[bounded]], directed: undefined },
-	others: gistLed([[bounded]], columns)
-})
-
-/** An equality prefix and one range column: the prefix places a GiST index's entries, or, empty, the range column. */
-const rangePlacements = (keys: Keys, columns: Columns): Placements => {
-	const prefix = keys.slice(0, -1)
-	const bounded = lastNonEmpty(keys)
-	return isNonEmpty(prefix)
-		? prefixedRangePlacements(prefix, bounded, columns)
-		: bareRangePlacements(bounded, columns)
-}
-
-/**
- * An order, which only a B-tree has, its first `fixed` keys bound by equality: a B-tree leading with those keys as one
- * block, in any order and any direction, since one value holds each within the seek, then each order key after them in
- * its direction, or each opposite (BlocksPlacement `directed`), so two seeks that differ only in their fixed keys' order
- * or directions ask for one index; or, a superkey seek, a unique B-tree all of whose keys those equalities bind, which
- * finds at most one row, in every order, so the seek asks for no index of its own beside the key's.
- */
-const orderedPlacements = (keys: Keys, fixed: number): Placements => {
-	const bound = keys.slice(0, fixed)
-	const order = keys.slice(fixed)
-	return {
-		own: {
-			kind: "blocks",
-			method: "btree",
-			blocks: isNonEmpty(bound)
-				? extendNonEmpty<Block>(
-						[bound],
-						order.map((k): Block => [k])
-					)
-				: mapNonEmpty(keys, (k): Block => [k]),
-			directed: isNonEmpty(order) ? order : undefined
-		},
-		others: isNonEmpty(bound) ? [{ kind: "keyed", method: "btree", within: bound }] : []
-	}
-}
-
-/** A GiST probe binding every column, a scalar by equality through btree_gist and a span by overlap or equality: a GiST
- * index holding them all, placed by one of theirs of many values, a span's at least, or a unique index all of whose keys
- * the probe binds and the index applies the probe to, a GiST index any, a B-tree its scalars. A probe binding no span
- * and no scalar of many values places no GiST entry: no request extraction or the law model makes is one. */
-const gistPlacements = (keys: Keys, columns: Columns, label: string): Placements => {
-	const lead = placingOf(keys, columns)
-	const scalars = keys.filter((k) => columns.holds(k.column) !== "span")
-	return {
-		own: isNonEmpty(lead)
-			? { kind: "placed", lead, bound: keys }
-			: fail(
-					"MalformedDescription",
-					label,
-					"a GiST request binding a range or a column of many values"
-				),
-		others: [
-			{ kind: "keyed", method: "gist", within: keys },
-			...(isNonEmpty(scalars)
-				? [{ kind: "keyed" as const, method: "btree" as const, within: scalars }]
-				: [])
-		]
-	}
-}
-
-/**
- * An equality probe that no B-tree entry holds, which only a hash index serves: on its one column, or, a row equality,
- * on the row of its columns (`createIndex`), its one hash code the row's: no B-tree, GiST or HNSW request ever lands on
- * a hash index, nor a hash request on another.
- */
-const hashPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "hash", blocks: [keys], directed: undefined },
-	others: []
-})
-
-/**
- * The documents a query matches, which only a GIN index on the search document's column finds: tsvector's default GIN
- * class indexes each lexeme a document holds, so a match reads the documents of the query's lexemes and no other row.
- */
-const textSearchPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "gin", blocks: [keys], directed: undefined },
-	others: []
-})
-
-/**
- * The values of a network column that contain, lie within or overlap a known value, which only a GiST index on the
- * column under inet_ops finds for every one of the three: a B-tree reads a column's networks within a constant as a
- * range, but none containing it.
- */
-const containmentPlacements = (keys: Keys): Placements => ({
-	own: { kind: "placed", lead: keys, bound: keys },
-	others: []
-})
-
-/** The nearest vectors, which only an HNSW index on the column under its class finds. */
-const nearestPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "hnsw", blocks: [keys], directed: undefined },
-	others: []
-})
-
-/** What each workload use asks of a B-tree (`accessUses` names them): every column fixed by equality, or by membership
- * too, which a B-tree alone serves, an equality prefix and one range column, or an order; none of a span predicate, GiST's, or an approximate retrieval, HNSW's, which
- * extraction never asks of a B-tree. */
-const btreeNeeds: Readonly<
-	Record<AccessUse, "lookup" | "membership" | "range" | "order" | "none">
-> = {
-	"key lookup": "lookup",
-	"equality lookup": "lookup",
-	"join key": "lookup",
-	"membership lookup": "membership",
-	"write target": "lookup",
-	range: "range",
-	"prefix search": "range",
-	"take seek": "order",
-	"page seek": "order",
-	"range predicate": "none",
-	"approximate vector retrieval": "none",
-	"text search": "none",
-	"network containment": "none",
-	"row equality": "none"
-}
-
-/** A workload B-tree request's placements, by what its use asks of a B-tree (btreeNeeds), its first `fixed` keys bound
- * by equality (AccessIndexRequest `fixed`). */
-const btreeAccessPlacements = (
-	use: AccessUse,
-	keys: Keys,
-	fixed: number,
-	columns: Columns,
-	label: string
-): Placements => {
-	switch (btreeNeeds[use]) {
-		case "lookup":
-			return equalityPlacements(keys, columns)
-		case "membership":
-			return membershipPlacements(keys)
-		case "range":
-			return rangePlacements(keys, columns)
-		case "order":
-			return orderedPlacements(keys, fixed)
-		case "none":
-			return fail("MalformedDescription", label, `a use a B-tree serves; ${use} is none`)
-	}
-}
-
-/** A request's placements, its keys those it states over `columns`, read once from its access method, role and use: a
- * row equality binds the row of its columns, a GiST request binds every column, an HNSW request asks the nearest
- * vectors, a law's B-tree probe looks every column up by equality, and a workload B-tree request needs what its use
- * does. */
-const placementsOf = (
-	request: IndexRequest,
-	keys: Keys,
-	blocks: NonEmptyReadonlyArray<Block>,
-	columns: Columns,
-	label: string
-): Placements => {
-	if (request.role === "access" && request.use === "row equality") {
-		return hashPlacements(keys)
-	}
-	switch (request.method) {
-		case "gist":
-			return request.role === "access" && request.use === "network containment"
-				? containmentPlacements(keys)
-				: gistPlacements(keys, columns, label)
-		case "hnsw":
-			return nearestPlacements(keys)
-		case "gin":
-			return textSearchPlacements(keys)
-		case "hash":
-			return hashPlacements(keys)
-		case "btree":
-			return request.role === "lawMaintenance"
-				? reversePlacements(blocks, keys, columns)
-				: btreeAccessPlacements(request.use, keys, request.fixed, columns, label)
-	}
-}
-
-/** A request's keys as blocks (`placementsOf`): a law's request's blocks, any other's keys as one. */
-const blocksOf = (request: IndexRequest, keys: Keys): NonEmptyReadonlyArray<Block> =>
-	request.role === "lawMaintenance" ? lawBlocks(request) : [keys]
-
-/** Whether two keys name one column under one class. */
-const sameKey = (a: IndexKey, b: IndexKey): boolean =>
-	sameColumn(a.column, b.column) && sameIndexOpclass(a.opclass, b.opclass)
-
-/** Whether keys, as many of each, name exactly the same columns under the same classes, in any order. */
-const sameSet = (have: ReadonlyArray<IndexKey>, want: ReadonlyArray<IndexKey>): boolean =>
-	have.length === want.length &&
-	want.every((k) => have.some((l) => sameKey(l, k))) &&
-	have.every((l) => want.some((k) => sameKey(l, k)))
-
-/** Whether two lists of keys take one direction on the columns they share (indexes/chains.ts `together`): an index
- * holds an order (BlocksPlacement `directed`) when its keys and the order are together, its blocks having placed the
- * order's columns. */
-const together = (a: ReadonlyArray<IndexKey>, b: ReadonlyArray<IndexKey>): boolean =>
-	ordersTogether(a.map(orderKeyOf), b.map(orderKeyOf))
-
-/** A key as an order's key (indexes/chains.ts OrderKey): its identity in a chain's sets, and its direction. */
-const orderKeyOf = (k: IndexKey): OrderKey => ({ key: keyIdentity(k), dir: k.dir })
-
-/** Whether an index's keys hold a placement (see `planIndexes`), over `columns`, what its relation's columns hold. */
-const placed = (index: KeyedIndex, placement: Placement, columns: Columns): boolean => {
-	const keys = index.keys
-	switch (placement.kind) {
-		case "placed": {
-			const at = keys.findIndex((l) => columns.holds(l.column) !== "few")
-			const first = keys[at]
-			return (
-				first !== undefined &&
-				placement.lead.some((c) => sameKey(first, c)) &&
-				keys.slice(0, at).every((l) => placement.bound.some((c) => sameKey(l, c))) &&
-				placement.bound.every((c) => keys.some((l) => sameKey(l, c)))
-			)
-		}
-		case "keyed":
-			return index.unique && keys.every((k) => placement.within.some((c) => sameKey(k, c)))
-		case "blocks": {
-			let at = 0
-			for (const block of placement.blocks) {
-				if (!sameSet(keys.slice(at, at + block.length), block)) {
-					return false
-				}
-				at += block.length
-			}
-			return placement.directed === undefined || together(keys, placement.directed)
-		}
-	}
-}
 
 /**
  * Refuses each text of no byte bound a B-tree request binds by equality where it binds no digest of it (its target's
@@ -850,147 +287,9 @@ const refusedUndigested = (
 	return true
 }
 
-/**
- * A request as its statement reads on its relation's table (`statedOf`): its keys as it states them (`statedKeys`), each
- * a column `relation` holds; their blocks (`blocksOf`), each key as a created index holds it; what each key, in their
- * order, is to its entry (`keyRoles`); what each column holds; and its placements as its access method, role and use
- * read them (`placementsOf`).
- */
-interface Stated {
-	readonly request: IndexRequest
-	readonly relation: IndexedTable
-	readonly keys: Keys
-	readonly blocks: NonEmptyReadonlyArray<Block>
-	readonly roles: ReadonlyArray<EntryRole>
-	readonly columns: Columns
-	readonly placements: Placements
-	readonly label: string
-}
-
-/**
- * `request` as it reads on `relation`, its relation's table (Stated): a request naming a column the table does not hold,
- * or one its access method, role and use place nowhere, refused as its asker's malformed description.
- */
-const statedOf = (request: IndexRequest, relation: IndexedTable, label: string): Stated => {
-	const stated = statedKeys(request)
-	if (!isNonEmpty(stated)) {
-		return fail("MalformedDescription", label, "an index request with a key")
-	}
-	const held = (column: IndexColumn): Holds =>
-		columnHolds(relation, column) ??
-		fail(
-			"UnsupportedOperation",
-			label,
-			`a key column of ${request.relation}; ${keyTermText(column)} is none, and expression keys are the workload compiler's`
-		)
-	for (const key of stated) {
-		held(readColumn(key.column))
-	}
-	const blocks = blocksOf(request, stated)
-	const keys = extendNonEmpty(blocks[0], blocks.slice(1).flat())
-	const columns: Columns = {
-		holds: (column) => (column.kind === "suffix" ? "many" : held(column))
-	}
-	return {
-		request,
-		relation,
-		keys,
-		blocks,
-		roles: keyRoles(request, keys),
-		columns,
-		placements: placementsOf(request, keys, blocks, columns, label),
-		label
-	}
-}
-
-/**
- * A request as coverage reads it (see `planIndexes`): as it states itself on its relation's table (Stated), its
- * placements those an index serving it holds, and the keys a B-tree of its own leaves out of its entry, each an
- * equality its reads apply as a filter beside the index (`fittingKeys`), none where every key fits or its index is no
- * B-tree: an index holding the rest serves it too.
- */
-interface Covered extends Stated {
-	readonly filtered: ReadonlyArray<IndexKey>
-}
-
-/**
- * A stated request as coverage reads it (Covered): its entry's keys judged where its own index is a B-tree; a lookup of a
- * stored derived relation's table by equalities of one column no B-tree entry holds reads a hash index on it, and the
- * binding states a lookup of several such columns as one equality of their row (AccessUse `row equality`), which a hash
- * index over the row serves, so no lookup of several reaches here: one is an internal compiler error. The one derivation
- * of what serves a request, planning's and resolution's (`resolverOf`).
- */
-const coveredOf = (stated: Stated): Covered => {
-	const { request, relation, keys, roles, placements, label } = stated
-	const entry =
-		methodOf(placements.own) === "btree"
-			? fittingKeys(relation, keys, (_, at) => defined(roles[at], "a role per key"))
-			: undefined
-	if (
-		entry !== undefined &&
-		!entry.ok &&
-		entry.error.kind === "unboundedText" &&
-		roles.every((role) => role === "equality") &&
-		relation.stored
-	) {
-		return isNonEmpty(keys.slice(1))
-			? defect(
-					`${label}: a lookup of the stored relation ${request.relation} binding ${keys.map((k) => keyTermText(k.column)).join(", ")}, each of no byte bound, by an equality of each, which the binding states as one equality of their row (sql/bind.ts HashRow, AccessUse "row equality")`
-				)
-			: { ...stated, placements: hashPlacements(keys), filtered: [] }
-	}
-	return {
-		...stated,
-		filtered:
-			entry === undefined || !entry.ok ? [] : keys.filter((_, at) => !entry.value.held.includes(at))
-	}
-}
-
 /** A request as the engine plans it: as coverage reads it, and the table an index created for it is built on. */
 interface Planned extends Covered {
 	readonly target: BuiltTarget
-}
-
-/** The access method of the index a planned request creates. */
-const ownMethod = (planned: Covered): IndexMethod => methodOf(planned.placements.own)
-
-/** Whether an index's relation, access method and keys serve a request (see `planIndexes`): it holds one of the
- * request's placements, as an index of that placement's method, or one of them without the keys the request's entry
- * leaves out as filters (`leavingOut`). */
-const serves = (index: KeyedIndex, planned: Covered): boolean =>
-	index.relation === planned.request.relation &&
-	[planned.placements.own, ...planned.placements.others].some((p) => {
-		const holds = (at: Placement): boolean =>
-			methodOf(at) === index.method && placed(index, at, planned.columns)
-		const fitting = isNonEmpty(planned.filtered) ? leavingOut(p, planned.filtered) : undefined
-		return holds(p) || (fitting !== undefined && holds(fitting))
-	})
-
-/** `keys` but each of `left`. */
-const without = (
-	keys: ReadonlyArray<IndexKey>,
-	left: ReadonlyArray<IndexKey>
-): ReadonlyArray<IndexKey> => keys.filter((k) => !left.some((l) => sameKey(k, l)))
-
-/**
- * A placement without the keys `left`, the equalities a request's entry leaves out as filters (Planned `filtered`): an
- * index that holds the rest serves the request, its reads applying the filters beside it; none where no key would place
- * it. A GiST and a unique index's placements leave nothing out, since only a B-tree's entry leaves an equality out, and
- * an order's keys stay directed, since none is an equality (BlocksPlacement `directed`).
- */
-const leavingOut = (p: Placement, left: ReadonlyArray<IndexKey>): Placement | undefined => {
-	switch (p.kind) {
-		case "blocks": {
-			const blocks = p.blocks.flatMap((block): ReadonlyArray<Block> => {
-				const kept = without(block, left)
-				return isNonEmpty(kept) ? [kept] : []
-			})
-			return isNonEmpty(blocks) ? { ...p, blocks } : undefined
-		}
-		case "placed":
-		case "keyed":
-			return p
-	}
 }
 
 /** An index under construction (see `planIndexes`): its access method, its own request's, blocks covering its columns,
@@ -1205,23 +504,6 @@ const directionsOf = (
 		[{ ...first, dir: "asc" }]
 	)
 }
-
-/** The plan's fixed orders compare structurally: strings by code unit; lists elementwise, the longer first on a common
- * prefix (core/order.ts listOrder); a key's default operator class after any named one. */
-const opclassOrder: Comparator<IndexOpclass> = (a, b) =>
-	a.kind === "default"
-		? b.kind === "default"
-			? 0
-			: 1
-		: b.kind === "default"
-			? -1
-			: compareStrings(`${a.schema}.${vectorCosineOpclass}`, `${b.schema}.${vectorCosineOpclass}`)
-
-const keyOrder: Comparator<IndexKey> = combineAll([
-	mapInput(compareStrings, (k: IndexKey) => keyTermText(k.column)),
-	mapInput(compareStrings, (k: IndexKey) => k.dir),
-	mapInput(opclassOrder, (k: IndexKey) => k.opclass)
-])
 
 /** A law's request before the workload's access, then by the law. */
 const justificationOrder: Comparator<IndexRequest> = (a, b) => {
@@ -1688,125 +970,6 @@ const canonical: Comparator<Planned> = combineAll([
 	mapInput(compareStrings, (x: Planned) => x.request.use)
 ])
 
-/** The serving indexes a request lands on first (see `planIndexes`): a key or enforcement index before a created one, so
- * a request a key serves adds nothing; then one of the request's own access method before one standing in for it; then
- * its relation's primary key before another key; then of created indexes the first the plan created, and of keys by what
- * the key is, never by the order its statement stands in: the fewest keys, then its keys (listOrder), then its name,
- * which its content mints. */
-const hostOrder = (entry: Covered): Comparator<InstalledIndex> =>
-	combineAll([
-		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind === "created"),
-		mapInput(compareBooleans, (c: InstalledIndex) => c.method !== ownMethod(entry)),
-		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind !== "primary"),
-		mapInput(compareNumbers, (c: InstalledIndex) =>
-			c.standing.kind === "created" ? c.standing.at : 0
-		),
-		mapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),
-		mapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),
-		mapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)
-	])
-
-/** An index of an IndexSet with its place among the set's indexes. */
-interface Hosted {
-	readonly index: InstalledIndex
-	readonly at: number
-}
-
-/**
- * An IndexSet as a request's landing reads it (`hostIn`): the set, and its indexes by their relation, each with its
- * place, in the set's order, built once per set (`indexHosts`), so a request reads its own relation's indexes alone, the
- * only ones that can serve it (`serves`), never every index of the installation.
- */
-export interface IndexHosts {
-	readonly set: IndexSet
-	readonly byRelation: ReadonlyMap<string, ReadonlyArray<Hosted>>
-}
-
-/** `set` as a request's landing reads it (IndexHosts). */
-export const indexHosts = (set: IndexSet): IndexHosts => {
-	const byRelation = new Map<string, Array<Hosted>>()
-	for (const [at, index] of set.indexes.entries()) {
-		byRelation.getOrInsertComputed(index.relation, () => []).push({ index, at })
-	}
-	return { set, byRelation }
-}
-
-/** The index of `hosts` a request lands on (see `planIndexes`): the first by `hostOrder` of those of its relation that
- * serve it, none where none does. */
-const hostIn = (hosts: IndexHosts, entry: Covered): Hosted | undefined => {
-	const order = hostOrder(entry)
-	const [host] = (hosts.byRelation.get(entry.request.relation) ?? [])
-		.filter((c) => serves(c.index, entry))
-		.toSorted((x, y) => order(x.index, y.index))
-	return host
-}
-
-/**
- * Where a request lands among the indexes of a set (IndexSet, read as `hosts` holds it), its relation read as it is
- * installed (`installedAs`, analysis/schema.ts CheckedSchema installedAs): the index it lands on (`hostIn`), read through
- * the one derivation of what serves a request (`statedOf`, `coveredOf`) on the table the set records of its relation, as
- * planning lands every request it plans; else why no index serves it: its relation one the set holds no index of, a
- * request its table cannot state, or one no index of the table serves. The one landing `servingOf` and `resolverOf`
- * read, and a served compile under a snapshot (deploy/snapshot/served.ts snapshotResolver), whose miss is a refusal of
- * its program; each builds `hosts` once for its set.
- */
-export const landingIn = (
-	hosts: IndexHosts,
-	installedAs: (relation: string) => string,
-	request: IndexRequest
-):
-	| { readonly kind: "served"; readonly index: IndexRef }
-	| { readonly kind: "unserved"; readonly label: string; readonly why: string } => {
-	const relation = installedAs(request.relation)
-	const asked = relation === request.relation ? request : { ...request, relation }
-	const unserved = (why: string) => ({ kind: "unserved", label: requestLabel(asked), why }) as const
-	const table = Object.hasOwn(hosts.set.relations, relation)
-		? hosts.set.relations[relation]
-		: undefined
-	if (table === undefined) {
-		return unserved(`of ${relation}, which the installation indexes none of`)
-	}
-	const covered = catchRefusal(() => coveredOf(statedOf(asked, table, requestLabel(asked))))
-	if (!covered.ok) {
-		return unserved(`of ${relation}, whose table refuses it: ${covered.error.message}`)
-	}
-	const host = hostIn(hosts, covered.value)
-	return host === undefined
-		? unserved(`the installation holds on ${relation}`)
-		: { kind: "served", index: host.index.ref }
-}
-
-/**
- * The index of `set` each request lands on (`landingIn`), none where no index of `set` serves it: what a migration's
- * data step reads through, its requests planned no index (sql/bind.ts BoundReads `whole`), each read at a constant
- * sought where an index serves it and read whole beside its filter where none does.
- */
-export const servingOf = (
-	set: IndexSet,
-	installedAs: (relation: string) => string
-): IndexServing => {
-	const hosts = indexHosts(set)
-	return (request) => {
-		const landing = landingIn(hosts, installedAs, request)
-		return landing.kind === "served" ? landing.index : undefined
-	}
-}
-
-/**
- * The resolver of `set` (IndexSet): the index each request lands on (`landingIn`), as `servingOf` finds it, every
- * request one an index serves. A request no index of `set` serves is a missed index, the asker's internal compiler
- * error, never an index guessed.
- */
-const resolverOf = (set: IndexSet, installedAs: (relation: string) => string): IndexResolver => {
-	const hosts = indexHosts(set)
-	return (request) => {
-		const landing = landingIn(hosts, installedAs, request)
-		return landing.kind === "served"
-			? landing.index
-			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)
-	}
-}
-
 /** The requests the draft of the index created for the unserved `plan[at]` reads ahead (see `planIndexes`): the later
  * requests of its relation no planned index serves yet, those of its own access method first. */
 const ahead = (
@@ -1868,10 +1031,6 @@ const chainedOf = (entry: Planned): Chained | undefined => {
 		? { entry, blocks: own.blocks, directed: own.directed }
 		: undefined
 }
-
-/** A key's identity in a chain's sets: its column's text and its class. */
-const keyIdentity = (k: IndexKey): string =>
-	`${keyTermText(k.column)}\u0000${indexOpclassText(k.opclass) ?? ""}`
 
 /** One set of keys a chain holds as the leading columns of its index: its identity, its members' and its keys. */
 interface ChainSet {

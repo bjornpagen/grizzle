@@ -34,7 +34,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -146,7 +146,7 @@ interface Paths {
 
 const pathsOf = (selection: Selection, weighed: boolean): Paths => {
 	const built = schemaOf(selection, weighed)
-	const reality = realityWrite(succeeded(testArtifacts(built.schema, testCompile)))
+	const reality = writeOver(succeeded(testArtifacts(built.schema, testCompile)))
 	const compiled = (value: unknown): CompiledWrite =>
 		succeeded(compileWrite(checking(built.schema), descOf(value), reality))
 	const nested = compiled(shapeOf(built, "nested", []))

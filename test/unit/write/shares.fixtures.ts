@@ -30,7 +30,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -45,7 +45,7 @@ const Wide = relation("Wide", { doc: int8, path: Text, at: int8, body: Text }, [
 
 const Shared = schema("Shares", [Wide], [])
 
-const reality = realityWrite(succeeded(testArtifacts(Shared, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Shared, testCompile)))
 
 /** A case: how wide each fact's body is, and how the call's facts are drawn, one share at a time or all at once. */
 export interface Drawn {
@@ -207,7 +207,7 @@ const Families = schema(
 	]
 )
 
-const familiesReality = realityWrite(succeeded(testArtifacts(Families, testCompile)))
+const familiesReality = writeOver(succeeded(testArtifacts(Families, testCompile)))
 
 /**
  * A case of the families: how many owners, trees and areas, how many members each holds (an owner's ordered members,

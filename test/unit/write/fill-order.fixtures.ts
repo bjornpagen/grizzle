@@ -12,7 +12,7 @@ import { columnKeyOf } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
@@ -26,7 +26,7 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt } from "#test/support/cells.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
 	admittedFillSpecGen,
 	type Axis,
@@ -472,7 +472,7 @@ export const guards = (spec: FillSpec, note: (situation: FillSituation) => void)
 	const built = buildFill(spec)
 	const value = built.rename("Fill")
 	const artifacts = succeeded(testArtifacts(value, testCompile), "the specification's artifacts")
-	const options = realityWrite(artifacts)
+	const options = writeOver(artifacts)
 	const checked = checking(value)
 	/** An open relation no family has, whose put changes nothing a refill reads: named first beside a refused write, it
 	 * is never the write the refusal names. */
@@ -565,15 +565,13 @@ export const guards = (spec: FillSpec, note: (situation: FillSituation) => void)
 						: ChangeSet.empty(app).delete(relation, [])
 				const refusal = refusalOf(
 					compileWrite(world.checked, descOf(cs), {
-						names: roleArtifacts.names,
-						reads: roleArtifacts.reads,
-						claims: { kind: "facts", present: new Set<string>() },
-						world: writeWorldOf(world, roleArtifacts.laws),
-						laws: roleArtifacts.laws,
-						derived: roleArtifacts.derived,
-						level: "serializable",
-						clock: noClock,
-						source: transactionClock
+						...writeOptionsOf(
+							roleArtifacts,
+							{ kind: "facts", present: new Set<string>() },
+							noClock,
+							transactionClock
+						),
+						level: "serializable"
 					})
 				)
 				const label = `a ${op} of ${written} under a role leaving out ${left}`
@@ -712,7 +710,7 @@ export const property = (
 					break
 			}
 		}
-		const options = realityWrite(artifacts.value)
+		const options = writeOver(artifacts.value)
 		const checked = checking(value)
 		const inserted = insertedRelations(spec)
 		const facts = instanceFacts(spec, rows)

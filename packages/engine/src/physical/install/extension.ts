@@ -5,13 +5,14 @@ import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { RoleIsolation } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
-import type { AccessIndexRequest, AskedIndexRequest } from "#compiler/ir/products.ts"
+import type { AskedIndexRequest } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import type { RoleWorldViews } from "#compiler/physical/access/world-views.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { noServedTypes, type ServedTypes } from "#compiler/physical/ddl/domains.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
  * A served program whose statements the installation indexes by what they read: a login's read or ChangeSet, by the

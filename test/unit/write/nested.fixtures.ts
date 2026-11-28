@@ -3,10 +3,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, parents } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { identity } from "#compiler/core/identity.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	fin,
@@ -20,13 +16,12 @@ import {
 	tree,
 	unit
 } from "#compiler/public/schema.ts"
-import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { lawNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { lawNamesOf } from "#test/support/kernel/naming.ts"
+import { checking } from "#test/support/policy.ts"
 import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** Doc(id, lines drawn, total accumulated): the owner of the ordered family of Line. */
@@ -66,32 +61,11 @@ export const Nested = schema(
 	]
 )
 
-const nested = owning(Nested)
-
-const names: WriteNames = succeeded(
-	compileInstallation(nested, {
-		...installOptions(nested),
-		levels: [identity.schema(parsedSchemaName("nested"))]
-	})
-).names
-
 const artifacts = succeeded(testArtifacts(Nested, testCompile))
 
 /** A ChangeSet value compiled over the nested schema, at SERIALIZABLE. */
 export const nestedCompiled = (value: unknown): CompiledWrite =>
-	succeeded(
-		compileWrite(checking(Nested), descOf(value), {
-			names,
-			reads: names,
-			claims: { kind: "every" },
-			world: { kind: "reality" },
-			laws: artifacts.laws,
-			derived: artifacts.derived,
-			level: "serializable",
-			clock: noClock,
-			source: transactionClock
-		})
-	)
+	succeeded(compileWrite(checking(Nested), descOf(value), writeOver(artifacts)))
 
 interface NestedCase {
 	readonly docs: ReadonlyArray<ReadonlyArray<number>>

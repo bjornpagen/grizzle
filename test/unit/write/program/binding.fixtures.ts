@@ -14,7 +14,7 @@ import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { evaluationOf, hostFillOf } from "#compiler/write/program/decide.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
 	buildFill,
 	type FillSpec,
@@ -117,7 +117,7 @@ export const property = (
 			return
 		}
 		const all = insertAll(value, built, instanceFacts(spec, rows), insertedRelations(spec))
-		const compiled = compileWrite(checking(value), descOf(all), realityWrite(artifacts.value))
+		const compiled = compileWrite(checking(value), descOf(all), writeOver(artifacts.value))
 		if (!compiled.ok) {
 			return
 		}

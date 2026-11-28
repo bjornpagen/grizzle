@@ -85,7 +85,7 @@ export const aDataStepsRecheckAsksNoIndexOfItsOwn = property.exhaust(shapeGen, {
 	],
 	kills: [
 		{
-			file: "packages/engine/src/physical/indexes/engine.ts",
+			file: "packages/engine/src/physical/indexes/coverage.ts",
 			original: '\t\treturn landing.kind === "served" ? landing.index : undefined\n',
 			replacement: "\t\treturn undefined\n",
 			why: "A whole read finds no index serving it (servingOf): the re-check reads Snap whole beside a partner that binds its sitting, every row of it, where Snap's key's index, which stands for its key, reaches the partner's rows alone."

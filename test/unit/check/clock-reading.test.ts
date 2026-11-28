@@ -17,7 +17,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -42,7 +42,7 @@ export const aDeadlineOfAClockReadingAndABoundedDelayTypesWithNoGuardExactlyWher
 				k.note(deadlineFeature(d))
 				const deadline = deadlineOf(d)
 				const compiled = compileWrite(checking(deadline.schema), descOf(deadline.changeSet()), {
-					...realityWrite(
+					...writeOver(
 						succeeded(testArtifacts(deadline.schema, testCompile), "the case's artifacts")
 					),
 					clock: { now: d.unit }

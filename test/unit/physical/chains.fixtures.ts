@@ -7,11 +7,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
-import {
-	fewestSharingGroups,
-	type OrderKey,
-	type SharingRequest
-} from "#compiler/physical/indexes/chains.ts"
+import { fewestSharingGroups, type SharingRequest } from "#compiler/physical/indexes/chains.ts"
+import type { OrderKey } from "#compiler/physical/indexes/coverage.ts"
 
 export type ChainFeature =
 	| "an antichain of three"

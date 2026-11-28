@@ -15,7 +15,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { dictionaryNameGenOtherThan } from "#test/support/kernel/dict.ts"
 import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -138,4 +138,4 @@ export type NestedFeature =
 	| "only a later member states beyond its caller's fields"
 	| "every fact states its caller's fields alone"
 
-export const reality = realityWrite(succeeded(testArtifacts(Sequenced, testCompile)))
+export const reality = writeOver(succeeded(testArtifacts(Sequenced, testCompile)))

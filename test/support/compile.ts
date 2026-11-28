@@ -46,15 +46,11 @@ import { type ServedTypes, servedTypesOf } from "#compiler/physical/ddl/domains.
 import { namedRole } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
-	type InstallExtension,
-	noCarriers,
-	noCalls,
-	noCertificates,
-	noContribution,
-	noFences,
-	noWorldViews
-} from "#compiler/physical/install/extension.ts"
-import { installBasis, type ParamSource, unserved } from "#compiler/physical/install/plan.ts"
+	basisOf,
+	installBasis,
+	type ParamSource,
+	unserved
+} from "#compiler/physical/install/plan.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { textOfParam } from "#test/support/wire.ts"
 
@@ -68,11 +64,11 @@ import {
 	type SchemaArtifacts,
 	schemaArtifacts
 } from "#compiler/program/schema.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
 import { publishingLedger } from "#compiler/deploy/ledger/ledger.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
-import { noLive } from "#compiler/live/notify.ts"
 import {
 	compileWorkload,
 	type LoginWorkloads,
@@ -394,20 +390,14 @@ const templateOver = (
 }
 
 /**
- * The options a write over reality compiles under, from the schema's artifacts: its installed names written and read,
- * every context's fact held, and the derived relations' keys. What a full role's program over its base compiles to
- * (write/program/compile.ts CompileWriteOptions); a test that writes through a world states the role's.
+ * The options a write compiles under over `artifacts`, as the workload planner builds them (program/write-world.ts
+ * writeOptionsOf): the world they are the artifacts of, reality or a role's, its installed names written and read and
+ * the catalog they serve, every context's fact held, the derived relations' keys, its clocked readings the
+ * transaction's, at SERIALIZABLE (write/program/compile.ts CompileWriteOptions).
  */
-export const realityWrite = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
-	names: artifacts.names,
-	reads: artifacts.names,
-	claims: { kind: "every" },
-	world: { kind: "reality" },
-	laws: artifacts.laws,
-	derived: artifacts.derived,
-	level: "serializable",
-	clock: noClock,
-	source: transactionClock
+export const writeOver = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
+	...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
+	level: "serializable"
 })
 
 /**
@@ -443,28 +433,20 @@ export const declaredTypes = (program: string, params: ReadonlyArray<ParamDecl>)
 	servedTypesOf(program, params, [])
 
 /**
- * The types the declared parameters `params` of the one program `program` cast them to (declaredTypes), and nothing
- * else: an installer extension whose plan states them (InstallExtension.params), so a harness that lowers a program
- * over the installation's names and executes it, with no login, installs every pattern domain and outside contract it
- * casts a parameter to, and the catalog stays the bare migration's otherwise. An installation with a login serves its
- * programs as its workload, drafted as `grizzle generate` drafts it (install-migrate.ts generatedDraft).
+ * The artifacts of the installation that serves the one program `program`, whose declared parameters are `params`, over
+ * `artifacts`' law model and codes: planned as generate plans the installation of a workload (physical/install/plan.ts
+ * ParamSource `planned`), with the types those parameters cast to (declaredTypes) and nothing else of a workload, so a
+ * write compiled over them (program/write-world.ts writeOptionsOf) names only a pattern domain or contract the
+ * installation installs, and the catalog stays the bare migration's otherwise.
  */
-export const declaredParams = (
+export const servingArtifacts = (
+	artifacts: SchemaArtifacts,
 	program: string,
 	params: ReadonlyArray<ParamDecl>
-): InstallExtension => {
-	const types = declaredTypes(program, params)
-	return {
-		contribute: () => Result.ok(noContribution),
-		params: () => Result.ok(types),
-		certifies: noCertificates,
-		carriers: noCarriers,
-		calls: noCalls,
-		live: noLive,
-		fences: noFences,
-		worldViews: noWorldViews
-	}
-}
+): Result.Result<SchemaArtifacts, CompileError> =>
+	Result.flatMap(basisOf(artifacts.laws, artifacts.names.codes), (basis) =>
+		baseArtifacts(basis, { kind: "planned", types: declaredTypes(program, params) })
+	)
 
 /**
  * A generated query, which no checker handed over, admitted as the optimized lowering takes it (check/index.ts

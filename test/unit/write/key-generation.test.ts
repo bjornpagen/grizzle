@@ -32,7 +32,7 @@ import { keyLookup } from "#compiler/query/build/key.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { draftedSql, realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { draftedSql, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -120,7 +120,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 						compileWrite(
 							checking(keyed.s),
 							descOf(changeSetOf(keyed, form)),
-							realityWrite(succeeded(testArtifacts(keyed.s, testCompile)))
+							writeOver(succeeded(testArtifacts(keyed.s, testCompile)))
 						),
 						`a ${form} of R keyed by ${primary}`
 					)

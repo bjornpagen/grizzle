@@ -1,4 +1,5 @@
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
 import type {
@@ -36,7 +37,6 @@ import type {
 	ServedSource,
 	ServedSpine
 } from "#compiler/served/read.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { AboveLaw, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"

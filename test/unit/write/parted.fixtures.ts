@@ -15,7 +15,7 @@ import { inForce } from "#compiler/runtime/write/transport.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import { compileWrite, type CompiledWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -127,7 +127,7 @@ export const changesOf = (rider: boolean) => {
 /** The box's write compiled for reality over its schema. */
 export const programOf = (changes: ReturnType<typeof changesOf>): CompiledWrite =>
 	succeeded(
-		compileWrite(checking(Parted), descOf(changes), realityWrite(artifacts)),
+		compileWrite(checking(Parted), descOf(changes), writeOver(artifacts)),
 		"the box's write compiles"
 	)
 

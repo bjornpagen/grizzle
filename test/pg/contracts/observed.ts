@@ -36,8 +36,8 @@ import {
 	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
 import { carrierSetting, settingCarrier } from "#compiler/sql/carriers.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import {

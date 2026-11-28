@@ -1,6 +1,6 @@
 /**
  * A snapshot resolves every read as the installation it records does (deploy/snapshot/served.ts snapshotResolver over
- * SnapshotDerived `indexSet`, physical/indexes/engine.ts resolverOf): resolution is one function of the installation's
+ * SnapshotDerived `indexSet`, physical/indexes/coverage.ts resolverOf): resolution is one function of the installation's
  * indexes and the request, the coverage rule planning lands its requests by, so a served compile from snapshot.json
  * alone, an application's or a test's, prints the advice generate's does, byte for byte, and a read no compile planned
  * resolves to the index that serves it all the same.
@@ -32,7 +32,8 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import { derivedOf, emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/deploy/snapshot/served.ts"
-import { type AccessIndexRequest, accessKeyText } from "#compiler/ir/products.ts"
+import { accessKeyText } from "#compiler/ir/products.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import {
@@ -81,7 +82,9 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					"the runtime snapshot writes"
 				)
 				const served = succeeded(servedSnapshot(jsonOf(text), 0), "the runtime snapshot reads")
-				const resolve = snapshotResolver(served, installation.checked)
+				const resolve = snapshotResolver(served, (relation) =>
+					installation.checked.installedAs(relation)
+				)
 				const access = Arr.flatMap(requestsOf(sketch), (r): ReadonlyArray<AccessIndexRequest> =>
 					r.role === "access" ? [r] : []
 				)
@@ -154,13 +157,13 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 				why: "The snapshot records every index but the first: a served compile from it alone resolves a read the first index serves to another or refuses it, where generate's advice names that index."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\t\t.filter((c) => serves(c.index, entry))\n",
 				replacement: "\t\t.filter(() => true)\n",
 				why: "The coverage rule mutated in its one place, every request landing on its relation's first index whether it serves it or not: planning and the snapshot's resolver agree on it, and the read no index serves resolves to Ledger's key all the same."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\tconst host = hostIn(hosts, covered.value)\n",
 				replacement:
 					"\tconst host = hostIn(hosts, covered.value) ?? hosts.byRelation.get(relation)?.[0]\n",

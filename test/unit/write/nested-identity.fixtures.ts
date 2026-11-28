@@ -31,7 +31,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { lawNamesOf } from "#test/support/kernel/naming.ts"
 import { checking } from "#test/support/policy.ts"
@@ -62,7 +62,7 @@ export const Bodies = schema(
 	]
 )
 
-const reality = realityWrite(succeeded(testArtifacts(Bodies, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Bodies, testCompile)))
 
 export const lawNames = lawNamesOf(Bodies)
 

@@ -25,7 +25,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -58,7 +58,7 @@ export const anInsertsComputedRecordIsEvaluatedOnceByOneCteOfTheStatementWriting
 				const [compiled, counts] = yield* callCounts(
 					Effect.sync(() =>
 						compileWrite(checking(computing.schema), descOf(computing.changeSet()), {
-							...realityWrite(artifacts),
+							...writeOver(artifacts),
 							clock: { now: "millis" }
 						})
 					),

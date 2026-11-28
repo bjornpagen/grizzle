@@ -35,7 +35,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -65,7 +65,7 @@ export const aChangeSetWritesAnInstantAsTheSchemasLawsMakeItStampingWhatItLeaves
 				const compiled = compileWrite(
 					checking(Clocks),
 					descOf(c.changeSet()),
-					realityWrite(succeeded(testArtifacts(Clocks, testCompile), "the schema's artifacts"))
+					writeOver(succeeded(testArtifacts(Clocks, testCompile), "the schema's artifacts"))
 				)
 				if (c.verdict.kind === "compiled") {
 					succeeded(compiled, `${c.name} compiles`)

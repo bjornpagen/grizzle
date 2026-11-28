@@ -12,12 +12,7 @@ import type { Isolation } from "#compiler/core/isolation.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
-import {
-	type ClockBinding,
-	type ClockSource,
-	noClock,
-	transactionClock
-} from "#compiler/ir/clock.ts"
+import { type ClockBinding, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { noneWritten, servedQuery } from "#compiler/ir/derived.ts"
 import {
 	type ChangeSetDesc,
@@ -27,13 +22,7 @@ import {
 	type ProgramDesc,
 	type QueryDesc
 } from "#compiler/ir/desc.ts"
-import type {
-	AccessIndexRequest,
-	AccessPath,
-	ParamDecl,
-	ProgramAccess,
-	WorkloadAccess
-} from "#compiler/ir/products.ts"
+import type { AccessPath, ParamDecl, ProgramAccess, WorkloadAccess } from "#compiler/ir/products.ts"
 import type { RelNode, Rooted, RootedDag } from "#compiler/ir/rel.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import {
@@ -73,7 +62,7 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { type PlannedFrontend, PlannedFrontends } from "#compiler/program/workload/planned.ts"
-import { type CompiledRead, compiledRead, readPlansOf } from "#compiler/program/workload/reads.ts"
+import { loginReads, readPlansOf, type RoleReads } from "#compiler/program/workload/reads.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import { workloadState } from "#compiler/program/workload/value.ts"
 import { inlineWorlds } from "#compiler/program/workload/world.ts"
@@ -81,6 +70,7 @@ import { hostArguments } from "#compiler/query/build/host.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
 
@@ -912,47 +902,6 @@ export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends
 	readonly programs: ReadonlyArray<ServedProgram>
 	/** Every role of every login with its world views (servedWorldViews), which the installation creates them from. */
 	readonly worldViews: ReadonlyArray<RoleWorldViews>
-}
-
-/**
- * Every read member of a role's workloads compiled for the role, once (reads.ts CompiledRead), by the program's name:
- * what the workload plan reads each read's plans of (readPlansOf) and the role's served form is projected from
- * (adapter/served/login.ts), its served file compiling none again.
- */
-export type RoleReads = ReadonlyMap<string, CompiledRead>
-
-/**
- * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), for the role over
- * its artifacts, its clocked readings counting from `clock` (reads.ts compiledRead), by the role's name, in the roles'
- * order: what the installation asks the indexes of a login's reads for (servedWorkload), before any of them is
- * projected, so the served file each is projected into later resolves every read it makes, and what that served file
- * projects. A read that does not compile on a role is that role's ChangeRefused at the program.
- */
-export const loginReads = (
-	workload: ReadonlyArray<unknown>,
-	roles: ReadonlyMap<string, ServableRole>,
-	clock: ClockSource
-): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
-	const out = new Map<string, RoleReads>()
-	for (const [name, role] of roles) {
-		const running = programsOn(role.input, workload)
-		if (!running.ok) {
-			return Result.err({ role: name, program: undefined, error: running.error })
-		}
-		const reads = new Map<string, CompiledRead>()
-		for (const member of running.value) {
-			if (member.kind === "changeSet") {
-				continue
-			}
-			const read = compiledRead(member, role.input, role.artifacts, clock)
-			if (!read.ok) {
-				return Result.err({ role: name, program: member.name, error: read.error })
-			}
-			reads.set(member.name, read.value)
-		}
-		out.set(name, reads)
-	}
-	return Result.ok(out)
 }
 
 /** The plans of every read of a login's roles (loginReads), by program: every role's, in the roles' order. */

@@ -8,8 +8,12 @@ import type {
 	ParsedRole,
 	RoleDesc
 } from "#compiler/plan/common.ts"
-import type { IndexResolver } from "#compiler/plan/migration.ts"
-import type { CompiledTemplate, ExecutionRequest, QueryInput } from "#compiler/plan/read.ts"
+import type {
+	CompiledTemplate,
+	ExecutionRequest,
+	QueryInput,
+	IndexResolver
+} from "#compiler/plan/read.ts"
 
 /**
  * What compiling a program for one role reads: the role, its artifacts and its compilation, against which every
@@ -56,7 +60,7 @@ export interface RoleContext {
 	readonly clock: ClockSource
 	/**
 	 * The index each read of the role's programs reaches through, as the installation behind its artifacts resolves it
-	 * (engine physical/indexes/engine.ts resolverOf over the snapshot's `indexSet`): what every program compiled through
+	 * (engine physical/indexes/coverage.ts resolverOf over the snapshot's `indexSet`): what every program compiled through
 	 * the role is advised by (engine sql/advice.ts transactionAdvice).
 	 */
 	readonly resolve: IndexResolver

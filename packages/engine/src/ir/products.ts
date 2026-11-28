@@ -2,9 +2,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
-import type { IndexMethod } from "#compiler/core/identity.ts"
 import type {
-	ColumnIdent,
 	DomainName,
 	LawId,
 	ParamId,
@@ -20,13 +18,19 @@ import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { Int8Type } from "#compiler/ir/clock.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
-import type { IndexOpclass, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
+import type { LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type {
+	AccessIndexRequest,
+	AccessKeyTerm,
+	AccessUse,
+	WorkloadIndexMethod
+} from "#compiler/sql/requests.ts"
 
 /**
  * Codec contracts ("codec"). Codecs are straight-line closures with no eval.
@@ -378,57 +382,10 @@ export interface CarrierDecl {
 	readonly heading: Heading
 }
 
-/**
- * The accesses workload programs ask an index for; each decides how a request's keys must lead a serving index
- * (physical/indexes/engine.ts).
- *
- * - key lookup: An equality lookup whose columns contain a declared key: the key's own index serves it.
- * - equality lookup: An equality lookup on parameters or outer values.
- * - join key: The probe of one occurrence from a join partner, an attachment's delivered parents, or an EXISTS.
- * - membership lookup: An equality lookup one of whose columns it binds by membership, `IN (…)` or `= ANY (…)`: a
- *   B-tree alone serves it, the one access method that searches an array (nbtree.c amsearcharray), so no GiST index led
- *   by its keys does, whose scan reads the membership as a filter (amsearcharray false).
- * - range: An equality prefix followed by one range column.
- * - prefix search: An equality prefix followed by a text column bounded on both sides: a code-point interval.
- * - take seek: An equality prefix followed by an order its reader takes rows in: a take's completed order, or the order
- *   a write's probe reads a group's rows, or its last row, in (sql/bind.ts drivenRequest).
- * - page seek: An equality prefix followed by a paged ordered program's completed order.
- * - span predicate: A span predicate: one GiST index per span field, scalar prefix through btree_gist.
- * - approximate vector retrieval: ApproximateNearest over a cosine distance: HNSW with the cosine operator class.
- * - text search: A match of a stored search document against a query: GIN under tsvector's default class.
- * - network containment: A stored inet's or cidr's `<<=`, `<<` or `&&` against a value the probe knows: GiST under
- *   inet's default class, inet_ops.
- * - write target: The key a ChangeSet's statement matches written facts on: exact deletion, put occupants, the
- *   insert arbiter.
- * - row equality: An equality of every key at once, as one row, `ROW(<keys>)::<its type> = ROW(<values>)::<its type>`,
- *   its keys in the index's key order, the relation's heading's: a stored table's lookup by several bytes columns of no
- *   byte bound, which no B-tree entry holds, read through a hash index over their row's composite type.
- */
-const accessUses = [
-	"key lookup",
-	"equality lookup",
-	"join key",
-	"membership lookup",
-	"range",
-	"prefix search",
-	"take seek",
-	"page seek",
-	"range predicate",
-	"approximate vector retrieval",
-	"text search",
-	"network containment",
-	"write target",
-	"row equality"
-] as const
-export type AccessUse = (typeof accessUses)[number]
-
 export interface AccessKey {
 	readonly field: string
 	readonly dir: Direction
 }
-
-/** The access methods a workload's access path asks for: every one but hash, which no access path's probe needs. */
-type WorkloadIndexMethod = Exclude<IndexMethod, "hash">
 
 /**
  * What a workload program's predicates, joins, seeks and approximate retrievals ask of an index.
@@ -469,50 +426,10 @@ export interface ProgramAccess {
 /** Each login's workload programs' access, by login name, then by program name. */
 export type WorkloadAccess = Readonly<Record<string, Readonly<Record<string, ProgramAccess>>>>
 
-/** pgvector's cosine operator class, whose ordering operator is `<=>` (check/approximate/policy.ts hnswPolicy). */
-export const vectorCosineOpclass = "vector_cosine_ops"
-
-/** Whether two keys' operator classes are one class. */
-export const sameIndexOpclass = (a: IndexOpclass, b: IndexOpclass): boolean =>
-	a.kind === "default" ? b.kind === "default" : b.kind === "vectorCosine" && a.schema === b.schema
-
-/** A class as DDL and a snapshot spell it: none for the default, the schema-qualified class otherwise. */
-export const indexOpclassText = (c: IndexOpclass): string | undefined =>
-	c.kind === "default" ? undefined : `${c.schema}.${vectorCosineOpclass}`
-
-/**
- * What a key of an access request holds: a field, by its name; a law column a law adds to its relation, by its
- * identifier, the arm saying which, as an index names it (physical/ddl/context.ts IndexColumn); or the suffix key of a
- * text field (sql/suffix.ts suffixKeyOf), which a judged read's suffix test reads as a range where its suffix is fixed
- * beside the row (physical/indexes/engine.ts KeyTerm `suffix`).
- */
-export type AccessKeyTerm = string | { readonly law: ColumnIdent } | { readonly suffix: string }
-
 /** A key's term as a path and a snapshot spell it: its field's name, a law column's identifier, its installed name, or
- * `suffix(<field>)` (engine.ts keyTermText). */
+ * `suffix(<field>)` (coverage.ts keyTermText). */
 export const accessKeyText = (term: AccessKeyTerm): string =>
 	typeof term === "string" ? term : "law" in term ? term.law : `suffix(${term.suffix})`
-
-/**
- * An index the workload's programs and the installation's routines ask for, by the access they make: each key a field
- * or a text field's suffix key (AccessKeyTerm), and its operator class. A program's access reads every row of its
- * relation, so its request names none. Which programs make it, the snapshot's workload access records, so a program
- * edit that moves no index changes no request. A key carries no collation: every collatable key is
- * pg_catalog.pg_c_utf8, the closed constant of the SQL AST, so the request carries no option for it.
- */
-export interface AccessIndexRequest {
-	readonly relation: string
-	readonly keys: ReadonlyArray<{
-		readonly expr: AccessKeyTerm
-		readonly dir: Direction
-		readonly opclass: IndexOpclass
-	}>
-	readonly method: WorkloadIndexMethod
-	/** How many of its keys, from the first, its lookups bind by equality (AccessPath `fixed`). */
-	readonly fixed: number
-	readonly role: "access"
-	readonly use: AccessUse
-}
 
 /** Every index is justified by a law's maintenance or by the workload's access. */
 export type IndexRequest = LawIndexRequest | AccessIndexRequest

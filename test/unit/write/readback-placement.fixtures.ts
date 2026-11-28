@@ -4,10 +4,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Equivalence, Option, Order, Record as Rec } from "effect"
 import type { NamedSide } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -22,9 +18,8 @@ import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import type { WriteArtifact } from "#compiler/write/program/artifact.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { type FixtureSchema, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { checking } from "#test/support/policy.ts"
 
 const M = relation("M", { id: int4, v: int4 }, ["id"])
 
@@ -196,30 +191,20 @@ export const verdictOf = (s: Sketch): Verdict => {
 	}
 }
 
-/** What a box's ChangeSets are built and compiled over: a schema, its M and the relations W may be, and its names and
- * artifacts. */
-const subjectOf = (value: FixtureSchema, name: string, m: unknown, a: unknown, z: unknown) => {
-	const owned = owning(value)
-	return {
-		schema: value,
-		m,
-		a,
-		z,
-		checked: checking(value),
-		names: succeeded(
-			compileInstallation(owned, {
-				...installOptions(owned),
-				levels: [identity.schema(parsedSchemaName(name))]
-			})
-		).names,
-		artifacts: succeeded(testArtifacts(value, testCompile))
-	}
-}
+/** What a box's ChangeSets are built and compiled over: a schema, its M and the relations W may be, and its artifacts. */
+const subjectOf = (value: FixtureSchema, m: unknown, a: unknown, z: unknown) => ({
+	schema: value,
+	m,
+	a,
+	z,
+	checked: checking(value),
+	artifacts: succeeded(testArtifacts(value, testCompile))
+})
 
 type Subject = ReturnType<typeof subjectOf>
 
-/** The box's subject built afresh: its names and artifacts objects of their own, which no compile has read under. */
-export const freshSubject = (): Subject => subjectOf(S, schemaName, M, A, Z)
+/** The box's subject built afresh: its artifacts an object of its own, which no compile has read under. */
+export const freshSubject = (): Subject => subjectOf(S, M, A, Z)
 
 /** The box's subject, built once when a worker loads the module and read by every case. */
 export const subject: Subject = freshSubject()
@@ -283,17 +268,11 @@ const changeOf = (s: Sketch, at: Subject): ChangeSetValue => {
 
 /** A case's ChangeSet, compiled over reality at SERIALIZABLE. */
 export const compiledSketch = (s: Sketch, at: Subject) =>
-	compileWrite(at.checked, defined(changeSetDesc(changeOf(s, at)), "a ChangeSet"), {
-		names: at.names,
-		reads: at.names,
-		claims: { kind: "every" },
-		world: { kind: "reality" },
-		laws: at.artifacts.laws,
-		derived: at.artifacts.derived,
-		level: "serializable",
-		clock: noClock,
-		source: transactionClock
-	})
+	compileWrite(
+		at.checked,
+		defined(changeSetDesc(changeOf(s, at)), "a ChangeSet"),
+		writeOver(at.artifacts)
+	)
 
 /** The kind of write a statement's result says made its delta: a put's insert half of the mutable M is its upsert. */
 const makerOf = (result: WriteStepResult): Maker | undefined => {

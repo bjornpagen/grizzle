@@ -49,7 +49,7 @@ import { succeeded } from "#test/support/assert.ts"
 import {
 	type FixtureSchema,
 	frontendOptions,
-	realityWrite,
+	writeOver,
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
@@ -131,7 +131,7 @@ export const aCompiledWriteHoldsNoneOfItsCompilesFoldsThoseAliveWhileItIsHeldAre
 				Effect.gen(function* () {
 					const written = writtenOf(shape)
 					k.note(written.members === 1 ? "one member" : "several members")
-					const reality = realityWrite(succeeded(testArtifacts(written.schema, testCompile)))
+					const reality = writeOver(succeeded(testArtifacts(written.schema, testCompile)))
 					const desc = descOf(written.change)
 					const { before, after, program } = yield* onColdCode(() => {
 						const counted = foldsAlive()

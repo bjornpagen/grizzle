@@ -5,7 +5,7 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { type BindResult, bindWrite } from "#compiler/runtime/write/bind.ts"
 import { memberFactsOf } from "#compiler/runtime/write/members.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
@@ -48,15 +48,8 @@ const compiledUnder = (
 		return assert.fail("a role's artifacts hold its world")
 	}
 	return compileWrite(world.checked, change.desc, {
-		names: artifacts.names,
-		reads: artifacts.reads,
-		claims,
-		world: writeWorldOf(world, artifacts.laws),
-		laws: artifacts.laws,
-		derived: artifacts.derived,
-		level: "serializable",
-		clock: noClock,
-		source: transactionClock
+		...writeOptionsOf(artifacts, claims, noClock, transactionClock),
+		level: "serializable"
 	})
 }
 

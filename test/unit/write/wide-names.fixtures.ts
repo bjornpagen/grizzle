@@ -2,11 +2,7 @@
 
 import { int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, on, schema } from "#compiler/public/schema.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
@@ -15,9 +11,8 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -62,27 +57,14 @@ export const wideInsert = (n: number): Planned => {
 		relations,
 		Arr.map(relations, (r) => key(on(r, "ref")))
 	)
-	const owned = owning(wide)
-	const names = succeeded(
-		compileInstallation(owned, {
-			...installOptions(owned),
-			levels: [identity.schema(parsedSchemaName("w"))]
-		})
-	).names
 	const artifacts = succeeded(testArtifacts(wide, testCompile))
 	const facts = Rec.fromEntries(upTo(n, (i) => [`R${i}`, [{ id: 1, ref: 2, v: 3 }]] as const))
 	const compiled = succeeded(
-		compileWrite(checking(wide), descOf(ChangeSet.empty(wide).insertAll(facts)), {
-			names,
-			reads: names,
-			claims: { kind: "every" },
-			world: { kind: "reality" },
-			laws: artifacts.laws,
-			derived: artifacts.derived,
-			level: "serializable",
-			clock: noClock,
-			source: transactionClock
-		})
+		compileWrite(
+			checking(wide),
+			descOf(ChangeSet.empty(wide).insertAll(facts)),
+			writeOver(artifacts)
+		)
 	)
 	return {
 		nodes: Arr.reduce(compiled.artifact.statements, 0, (n, s) => n + nodesOf(printedOnce(s.ast))),

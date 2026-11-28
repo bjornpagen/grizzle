@@ -68,8 +68,8 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import type { AdvisedFile, BoundDraft } from "#compiler/deploy/render/advise.ts"
-import type { AccessIndexRequest, StatementSpec } from "#compiler/ir/products.ts"
-import type { IndexRef, IndexResolver } from "#compiler/physical/indexes/ref.ts"
+import type { StatementSpec } from "#compiler/ir/products.ts"
+import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileParsed, parsedChange, servableEntry } from "#compiler/plan/change.ts"
 import {
@@ -88,6 +88,7 @@ import {
 import type { AnyContext, AnySchema } from "#compiler/public/schema.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { type EmittedSql, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
 	joinPlans,
 	type PlanLevel,
@@ -96,7 +97,9 @@ import {
 	scannedItems
 } from "#compiler/sql/plan.ts"
 import { printPlannedQuery, printStatement, textArrayLiteral } from "#compiler/sql/print.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
+import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { paramTexts } from "#test/support/compile.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
@@ -1490,18 +1493,6 @@ const lawPlan = (session: BenchSession, sql: string) =>
 /** The advice in force for the rest of the transaction `session` holds open: `advice`, or none where it is empty. */
 const holdAdvice = (session: HeldTransaction, advice: string) =>
 	session.values("SELECT pg_catalog.set_config('pg_plan_advice.advice', $1::text, true)", [advice])
-
-/**
- * The statement that puts the advice routine `fn`'s SET clause holds (pg_proc.proconfig) in force for the rest of the
- * transaction it runs in, and answers it, none where the routine holds no clause: a routine's vehicle read from the
- * catalog, as PostgreSQL applies it at each call, for whatever plans a routine's statements outside a call of it.
- */
-export const routineAdviceHeld = (fn: ObjectName): string =>
-	"SELECT pg_catalog.set_config('pg_plan_advice.advice', COALESCE((SELECT pg_catalog.substr(c, " +
-	"pg_catalog.length('pg_plan_advice.advice=') + 1) FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n " +
-	"ON n.oid = p.pronamespace CROSS JOIN LATERAL pg_catalog.unnest(p.proconfig) AS c " +
-	`WHERE n.nspname = ${quoteString(fn.schema)} AND p.proname = ${quoteString(fn.name)} ` +
-	"AND pg_catalog.starts_with(c, 'pg_plan_advice.advice=')), ''), true)"
 
 /**
  * The advice `scope`'s vehicle holds (`Vehicle`), put in force for the rest of the transaction `session` holds open: a

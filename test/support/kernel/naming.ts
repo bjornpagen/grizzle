@@ -72,7 +72,7 @@ import {
 } from "#compiler/physical/ddl/domains.ts"
 import { libraryRef } from "#compiler/physical/ddl/library.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
-import { keyTermText } from "#compiler/physical/indexes/engine.ts"
+import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"

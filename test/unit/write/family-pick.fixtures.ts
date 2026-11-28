@@ -14,7 +14,7 @@ import type { FillFamily, FillRelation } from "#compiler/runtime/write/fill.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -155,7 +155,7 @@ export const pickFeatures = (c: PickCase): ReadonlyArray<PickFeature> => {
 export const compiledInOrder = (shape: Shape, order: ReadonlyArray<Family>): CompiledWrite =>
 	succeeded(
 		compileWrite(checking(Picked), descOf(changeSetOf(shape)), {
-			...realityWrite(artifacts),
+			...writeOver(artifacts),
 			laws: lawsInOrder(order)
 		})
 	)

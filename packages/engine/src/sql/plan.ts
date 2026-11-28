@@ -17,10 +17,10 @@
  * resolved it to after (`ReadPlan<IndexRef>`, `resolvePlan`), which alone prints as advice.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
-import type { IndexRef } from "#compiler/physical/indexes/ref.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
+import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
  * How a member after a join's first joins the members before it (`JoinedMember`): a nested loop, the member inner and
@@ -178,7 +178,7 @@ export const planRequests = (
 /** An item with its index read resolved by `resolve`. */
 const resolvedItem = (
 	item: PlanItem<AccessIndexRequest>,
-	resolve: (request: AccessIndexRequest) => IndexRef
+	resolve: PlanResolver
 ): PlanItem<IndexRef> => {
 	const scan = item.scan
 	switch (scan.kind) {

@@ -7,7 +7,7 @@ import { conditionsRewritten } from "#compiler/sql/transform.ts"
 
 /**
  * The suffix key of a text, `chr(1) || reverse(text)`: what a B-tree a probe seeks a suffix through holds for a text
- * column (physical/indexes/engine.ts KeyTerm `suffix`), so a text ends with a suffix exactly where its key lies in the
+ * column (physical/indexes/coverage.ts KeyTerm `suffix`), so a text ends with a suffix exactly where its key lies in the
  * range `[suffixLow(suffix), suffixHigh(suffix))` (`suffixRange`): its reversal begins with the suffix's reversal.
  *
  * The range is code point order, the one order grizzle compares texts in: every text it stores is collated

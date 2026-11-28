@@ -43,7 +43,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { type ModelValue, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
 import { patternMember } from "#test/support/oracle/reference/evaluate.ts"
@@ -77,7 +77,7 @@ const Judged = schema(
 		check("Child", T, (t) => t.or([t.ne(t.kind, 2n), t.ge(t.children, 1n)]))
 	]
 )
-const reality = realityWrite(succeeded(testArtifacts(Judged, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Judged, testCompile)))
 const tName = StoredRelationName("T")
 const rootId = uuidOf(1)
 

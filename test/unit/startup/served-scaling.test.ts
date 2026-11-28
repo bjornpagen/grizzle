@@ -10,7 +10,7 @@
  *   factor, proportional: condition 5b reads each statement's outside reads once for the statement
  *   (statementOutsides), each read's group written once, where each write of the statement filtered every outside read
  *   of it by its group again, the writes times the reads;
- * - the index engine's test of whether an index serves a request (physical/indexes/engine.ts serves), once per index of
+ * - coverage's test of whether an index serves a request (physical/indexes/coverage.ts serves), once per index of
  *   a request's relation, 60 calls a factor and 31 beside them, affine, the workload's lookups and the first
  *   relation's missing containment its constant: a landing reads its own relation's indexes (IndexHosts), where every
  *   request scanned every index of the installation;
@@ -43,7 +43,7 @@ import { fullWorld } from "#test/support/worlds.ts"
 /** The sites the property counts, each by its module and its function's name. */
 const sites = {
 	groupOf: { file: "packages/engine/src/analysis/isolation/certify.ts", name: "groupOf" },
-	serves: { file: "packages/engine/src/physical/indexes/engine.ts", name: "serves" },
+	serves: { file: "packages/engine/src/physical/indexes/coverage.ts", name: "serves" },
 	setBit: { file: "packages/engine/src/core/hex.ts", name: "setBit" }
 } as const
 
@@ -120,7 +120,7 @@ export const generatesCompileOfAServedLoginDoesEachRequestWriteAndRosterUseOnce 
 				why: "Each write groups its statement's outside reads again, every read's group written per write: certify's groupOf calls grow with the writes times the reads, the square of the schema."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\tconst [host] = (hosts.byRelation.get(entry.request.relation) ?? [])\n",
 				replacement: "\tconst [host] = [...hosts.byRelation.values()].flat()\n",
 				why: "A request's landing scans every index of the installation, whichever relation it is on: serves' calls grow with the requests times the indexes, the square of the schema."

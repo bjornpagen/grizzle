@@ -1,11 +1,9 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
+import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	check,
@@ -24,18 +22,16 @@ import { type QueryValue, queryOver as query, varsOver as v } from "#compiler/qu
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
-import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import {
 	type CompiledWrite,
 	type CompileWriteOptions,
 	compileWrite
 } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { declaredParams, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { servingArtifacts, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { conservativeWrite } from "#test/support/conservative.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** Shared fixtures for the put, read-back, scheduling and WriteProgram tests: a small schema whose
@@ -129,49 +125,33 @@ interface ShopWriter {
 }
 
 /**
- * The write compiler of a Shop: its names as installed under the schema `shop` by the installation that serves the
- * write, the keys of its views as its artifacts know them, and the reality it writes. A write's installation installs
- * the types its declared parameters cast to, which its front end reads (write/frontend/compile.ts compileChangeSet), and
- * nothing else of a workload (test/support/compile.ts declaredParams), so the write names only a pattern domain or
- * contract its installation installs.
+ * The write compiler of a Shop: the artifacts of the installation that serves the write (test/support/compile.ts
+ * servingArtifacts), which installs the types its declared parameters cast to, which its front end reads
+ * (write/frontend/compile.ts compileChangeSet), and nothing else of a workload, so the write names only a pattern
+ * domain or contract its installation installs; and the reality it writes, under the options production builds
+ * (program/write-world.ts writeOptionsOf).
  */
 const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {
-	const owned = owning(s)
 	const artifacts = succeeded(testArtifacts(s, testCompile))
-	const names = (params: ReadonlyArray<ParamDecl>): Result.Result<WriteNames, CompileError> =>
-		Result.map(
-			compileInstallation(owned, {
-				...installOptions(owned),
-				levels: [identity.schema(parsedSchemaName("shop"))],
-				extensions: [declaredParams("the Shop's write", params)]
-			}),
-			(installation) => installation.names
-		)
+	const serving = (params: ReadonlyArray<ParamDecl>) =>
+		servingArtifacts(artifacts, "the Shop's write", params)
 	return {
 		write: (value: unknown, options: ShopCompile) => {
 			const desc = descOf(value)
-			const over: Pick<CompileWriteOptions, "claims" | "world" | "laws" | "derived"> = {
-				claims: options.claims,
-				world: { kind: "reality" },
-				laws: artifacts.laws,
-				derived: artifacts.derived
-			}
 			return Result.flatMap(
 				compileChangeSet(checking(s), desc, {
-					...over,
+					claims: options.claims,
+					laws: artifacts.laws,
+					derived: artifacts.derived,
 					codes: artifacts.names.codes,
 					clock: noClock,
 					source: transactionClock
 				}),
 				(frontend) =>
-					Result.flatMap(names(frontend.params), (installed) =>
+					Result.flatMap(serving(frontend.params), (served) =>
 						compileWrite(checking(s), desc, {
-							...over,
-							names: installed,
-							reads: installed,
-							level: options.level,
-							clock: noClock,
-							source: transactionClock
+							...writeOptionsOf(served, options.claims, noClock, transactionClock),
+							level: options.level
 						})
 					)
 			)
@@ -179,12 +159,11 @@ const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {
 		/** The write oracle's baseline of a write of the Shop (write/program/compile.ts conservativeWrite), over the names
 		 * of the installation that serves it. */
 		conservative: (program: CompiledWrite) =>
-			Result.flatMap(names(program.frontend.params), (installed) =>
-				conservativeWrite(program, {
-					names: installed,
-					reads: installed,
-					world: { kind: "reality" }
-				})
+			Result.flatMap(serving(program.frontend.params), (served) =>
+				conservativeWrite(
+					program,
+					writeOptionsOf(served, { kind: "every" }, noClock, transactionClock)
+				)
 			)
 	}
 }

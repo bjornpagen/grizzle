@@ -15,10 +15,11 @@ import {
 	type Runtime,
 	sentStatements
 } from "#bench/query/support/kit.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { PageArtifact } from "#compiler/lower/shapes/page/compile.ts"
 import { pageAdvice } from "#compiler/plan/read.ts"
-import { type Advice, noAdvice } from "#compiler/sql/advice.ts"
+import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Select } from "#compiler/sql/ast.ts"
 import { programAsts } from "#test/support/compile.ts"
 import { conservativePageRuntime } from "#test/support/conservative.ts"

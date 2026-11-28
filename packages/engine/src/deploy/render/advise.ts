@@ -3,7 +3,7 @@
  * data step a transactional file drafts, a statement that reads stored rows and a law's violation check, bound against
  * the target installation (sql/bind.ts) under the one advice scope of its file's transaction, each read whole and joined
  * by a hash (`whole`), since a migration runs each step once over every row it reads, a read at the values it fixes
- * sought where an index of the installation serves it (physical/indexes/engine.ts servingOf), since index planning plans
+ * sought where an index of the installation serves it (physical/indexes/coverage.ts servingOf), since index planning plans
  * a data step no index, else read whole beside its filter; the file's advice the join of its steps' plans (sql/advice.ts
  * transactionAdvice), which meta.json records beside the file's lock demand and the runner sets as its transaction's
  * first statement. Each index a step reads through stands where the step runs, the previous installation's or one a
@@ -13,18 +13,19 @@
  * a reviewer's value of a set-aside field and a consumer's custom migration are no statement grizzle binds.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { Draft, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import type { StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
-import type { AccessIndexRequest } from "#compiler/ir/products.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { type Advice, noAdvice, transactionAdvice } from "#compiler/sql/advice.ts"
+import { noAdvice, transactionAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, PlBlock, SqlStatement } from "#compiler/sql/ast.ts"
 import { bindBlock, type BoundReads, bindStatement } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { type ReadPlan, scannedItems } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
  * A draft as its file writes it: a data step bound (see the header) with the plan its advice is printed of, a statement

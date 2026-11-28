@@ -22,7 +22,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
-import { keyTermText } from "#compiler/physical/indexes/engine.ts"
+import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { servedInstallation } from "#test/support/compiled-served.ts"
 import {
 	canonical,
@@ -134,7 +134,7 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/chains.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\treturn along.every((same) => same) || along.every((same) => !same)",
 				replacement: "\treturn along.every((same) => same)",
 				why: "An index serves its order forward alone, so a vector and its exact reverse install two indexes."

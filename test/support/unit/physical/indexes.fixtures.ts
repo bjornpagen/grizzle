@@ -18,17 +18,15 @@ import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
 import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
-import { defaultOpclass, type NativeColumn } from "#compiler/ir/law.ts"
-import {
-	type AccessIndexRequest,
-	accessKeyText,
-	type AccessUse,
-	type IndexRequest
-} from "#compiler/ir/products.ts"
-import { keyTermText, type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
+import { defaultOpclass } from "#compiler/core/opclass.ts"
+import { type NativeColumn } from "#compiler/ir/law.ts"
+import { accessKeyText, type IndexRequest } from "#compiler/ir/products.ts"
+import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
+import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
+import type { AccessIndexRequest, AccessUse } from "#compiler/sql/requests.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"

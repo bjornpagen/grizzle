@@ -20,16 +20,11 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { identity } from "#compiler/core/identity.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { checking, owning } from "#test/support/policy.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { checking } from "#test/support/policy.ts"
 import {
 	type BoundCase,
 	boundGen,
@@ -43,14 +38,7 @@ type Feature =
 	| `reads back ${BoundCase["read"]}`
 	| "a delta carried"
 
-const owned = owning(Bounded)
 const checked = checking(Bounded)
-const names = succeeded(
-	compileInstallation(owned, {
-		...installOptions(owned),
-		levels: [identity.schema(parsedSchemaName("CarrierBound"))]
-	})
-).names
 const artifacts = succeeded(testArtifacts(Bounded, testCompile))
 
 /** Every carrier states the rank its rows are bounded at: a key's, a unit's, the call's own, or an unbounded one. */
@@ -68,17 +56,11 @@ export const everyCarrierStatesTheRankItsRowsAreBoundedAt = property.exhaust(fin
 		Effect.sync(() => {
 			k.note(`reaches ${c.reach}`)
 			k.note(`reads back ${c.read}`)
-			const compiled = compileWrite(checked, defined(changeSetDesc(changeOf(c)), "a ChangeSet"), {
-				names,
-				reads: names,
-				claims: { kind: "every" },
-				world: { kind: "reality" },
-				laws: artifacts.laws,
-				derived: artifacts.derived,
-				level: "serializable",
-				clock: noClock,
-				source: transactionClock
-			})
+			const compiled = compileWrite(
+				checked,
+				defined(changeSetDesc(changeOf(c)), "a ChangeSet"),
+				writeOver(artifacts)
+			)
 			const program = succeeded(compiled)
 			const bound = Arr.map([...program.plan.bound.values()], (carrier) => carrier.bound)
 			const expected = expectedBound(c.reach)

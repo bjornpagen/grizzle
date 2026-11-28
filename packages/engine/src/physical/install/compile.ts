@@ -21,7 +21,6 @@ import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
-	AccessIndexRequest,
 	AccessPath,
 	AskedIndexRequest,
 	IndexRequest,
@@ -57,13 +56,13 @@ import { addTables } from "#compiler/physical/ddl/tables.ts"
 import { addVariants } from "#compiler/physical/ddl/variants.ts"
 import { wholeTables } from "#compiler/physical/ddl/whole.ts"
 import { storedTablesExtension } from "#compiler/physical/derived/objects.ts"
+import type { IndexSet } from "#compiler/physical/indexes/coverage.ts"
 import {
-	type IndexSet,
 	type PlannedIndex,
 	planIndexes,
 	reverseRequests
 } from "#compiler/physical/indexes/engine.ts"
-import type { IndexRef, IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
+import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { commentsOf } from "#compiler/physical/install/comments.ts"
 import type {
 	InstallExtension,
@@ -86,8 +85,10 @@ import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import { bindRoutine, keyedReads, type ReadCatalog } from "#compiler/sql/bind.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan, resolvePlan } from "#compiler/sql/plan.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /** The settings the installation runs under (`InstallSettings`: the PostgreSQL schema; the vector extension's and
  * btree_gist's schemas; the logins over the schema), the
@@ -127,9 +128,9 @@ export interface Installation extends InstallPlan {
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly textDomains: ReadonlyArray<TextDomain>
 	readonly indexes: ReadonlyArray<PlannedIndex>
-	/** Its indexes as coverage reads them (physical/indexes/engine.ts IndexSet), which its snapshot records; their
-	 * resolver (engine.ts resolverOf), the one every compile of a read against the installation resolves it by; and its
-	 * partial form (engine.ts servingOf), what a migration's data step reads through, its requests planned no index. */
+	/** Its indexes as coverage reads them (physical/indexes/coverage.ts IndexSet), which its snapshot records; their
+	 * resolver (coverage.ts resolverOf), the one every compile of a read against the installation resolves it by; and its
+	 * partial form (coverage.ts servingOf), what a migration's data step reads through, its requests planned no index. */
 	readonly indexSet: IndexSet
 	readonly resolve: IndexResolver
 	readonly serving: IndexServing

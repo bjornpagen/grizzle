@@ -9,6 +9,7 @@
  * in process as much as a served one, so what the file holds is exactly what an application reads.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { Advice } from "#compiler/core/advice.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
@@ -34,7 +35,6 @@ import {
 } from "#compiler/runtime/write/parted.ts"
 import type { OwnStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 
 /** A form of a write statement as an execution sends it: its text with its name (core/prepared.ts), and what fills

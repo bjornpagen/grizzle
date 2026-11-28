@@ -3,8 +3,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, shuffled, subarray, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order as Ord, Record as Rec } from "effect"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { Money, int8 } from "#compiler/public/fields.ts"
 import { param } from "#compiler/public/query.ts"
@@ -30,7 +28,7 @@ import {
 } from "#test/support/agreement/changeset-schema.ts"
 import { Wherer } from "#test/support/agreement/delete-where.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { conservativeWrite } from "#test/support/conservative.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -410,7 +408,7 @@ export const selectionQueryOf = (over: unknown, key: Key): QueryValue =>
 const reality = Object.freeze(
 	(() => {
 		const artifacts = succeeded(testArtifacts(Work, testCompile))
-		return { checked: checking(Work), options: realityWrite(artifacts) }
+		return { checked: checking(Work), options: writeOver(artifacts) }
 	})()
 )
 
@@ -424,17 +422,7 @@ const roleWorld = Object.freeze(
 		}
 		return {
 			checked: world.checked,
-			options: {
-				names: artifacts.names,
-				reads: artifacts.reads,
-				claims: { kind: "every" } as const,
-				world: writeWorldOf(world, artifacts.laws),
-				laws: artifacts.laws,
-				derived: artifacts.derived,
-				level: "serializable" as const,
-				clock: noClock,
-				source: transactionClock
-			}
+			options: writeOver(artifacts)
 		}
 	})()
 )

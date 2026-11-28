@@ -40,7 +40,6 @@ import {
 	servedMembers,
 	servedRosters,
 	servesRead,
-	type IndexResolver,
 	type UnservedMember
 } from "#compiler/plan/migration.ts"
 import {
@@ -49,7 +48,8 @@ import {
 	readAdvice,
 	servedReadLive,
 	servedRead,
-	templateKey
+	templateKey,
+	type IndexResolver
 } from "#compiler/plan/read.ts"
 import {
 	ledgerStatements,

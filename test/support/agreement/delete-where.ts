@@ -1,8 +1,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { Money, bool, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -27,7 +25,7 @@ import {
 	Work
 } from "#test/support/agreement/changeset-schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
 /**
@@ -427,20 +425,10 @@ const worlds = (() => {
 		return assert.fail("the role's artifacts hold its world")
 	}
 	return {
-		Work: { checked: checking(Work), options: realityWrite(work) },
+		Work: { checked: checking(Work), options: writeOver(work) },
 		Wherer: {
 			checked: world.checked,
-			options: {
-				names: wherer.names,
-				reads: wherer.reads,
-				claims: { kind: "every" } as const,
-				world: writeWorldOf(world, wherer.laws),
-				laws: wherer.laws,
-				derived: wherer.derived,
-				level: "serializable" as const,
-				clock: noClock,
-				source: transactionClock
-			}
+			options: writeOver(wherer)
 		}
 	}
 })()

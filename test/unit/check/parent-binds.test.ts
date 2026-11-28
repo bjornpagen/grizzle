@@ -36,7 +36,7 @@ import { checkQuery } from "#compiler/check/index.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compileTemplate, realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 import {
 	attemptsOf,
@@ -90,7 +90,7 @@ export const anAttachmentChildsImportBoundToAParentVariableFormsARegionItsLoweri
 					compileWrite(
 						checking(ParentBinds),
 						descOf(readBackOf(c.binder, c.form)),
-						realityWrite(artifacts)
+						writeOver(artifacts)
 					),
 					`${situation}: compiles as a write`
 				)

@@ -8,13 +8,9 @@ import {
 	thenBy
 } from "#compiler/core/order.ts"
 
-import { defaultOpclass, type IndexOpclass } from "#compiler/ir/law.ts"
-import {
-	type AccessIndexRequest,
-	type AccessKey,
-	type AccessPath,
-	accessKeyText
-} from "#compiler/ir/products.ts"
+import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
+import { type AccessKey, type AccessPath, accessKeyText } from "#compiler/ir/products.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /** The operator class every key of a path takes, by its access method: the column type's default for a B-tree or a
  * GiST index, pgvector's cosine class for an HNSW one, whose schema is the installation's vector extension schema. */

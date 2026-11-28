@@ -18,7 +18,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compileTemplate, realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -171,7 +171,7 @@ const attachedOf = (heading: Heading) => {
 	)
 }
 
-const reality = realityWrite(succeeded(testArtifacts(Ledger, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Ledger, testCompile)))
 
 /** The checked DAG of a case's program: its read's, the write's recording each duration, or the attaching read's. */
 const dagOf = (box: Box): ValidDag => {

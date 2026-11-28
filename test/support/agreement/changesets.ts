@@ -10,10 +10,8 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { CompileError, type CompileReason } from "#compiler/core/errors.ts"
 import { unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { isSequence } from "#compiler/ir/family.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import { writeWorldOf } from "#compiler/program/write-world.ts"
 import { Bit, Money, int8 } from "#compiler/public/fields.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -63,7 +61,7 @@ import {
 	Work,
 	Writer
 } from "#test/support/agreement/changeset-schema.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
 import { refinedMember } from "#test/support/oracle/refinement.ts"
 import { checking } from "#test/support/policy.ts"
@@ -2428,7 +2426,7 @@ interface RowShape {
  * addition's: with the count field of each sequence it owns, at which its members nest. A tree's root states its root fields; its nesting supplies them, and
  * the drawn parent, to the nodes below it only.
  */
-const rowShapeOf = (laws: ReturnType<typeof realityWrite>["laws"], name: string): RowShape => {
+const rowShapeOf = (laws: ReturnType<typeof writeOver>["laws"], name: string): RowShape => {
 	const relation = laws.relations.get(name)
 	if (relation === undefined) {
 		throw new Error(`the law model holds no relation ${name}, which a member writes`)
@@ -2566,7 +2564,7 @@ const realityOf = (level: Level) => {
 	if (!artifacts.ok) {
 		throw artifacts.error
 	}
-	return { checked: checking(levels[level]), options: realityWrite(artifacts.value) }
+	return { checked: checking(levels[level]), options: writeOver(artifacts.value) }
 }
 
 const roles = { Writer, Clerk, Reader } as const
@@ -2605,17 +2603,7 @@ const roleWorldOf = (name: RoleName) => {
 	}
 	return {
 		checked: world.checked,
-		options: {
-			names: artifacts.value.names,
-			reads: artifacts.value.reads,
-			claims: { kind: "every" } as const,
-			world: writeWorldOf(world, artifacts.value.laws),
-			laws: artifacts.value.laws,
-			derived: artifacts.value.derived,
-			level: "serializable" as const,
-			clock: noClock,
-			source: transactionClock
-		}
+		options: writeOver(artifacts.value)
 	}
 }
 
@@ -2649,7 +2637,7 @@ const bound = (
  * Whether a member fact holds a value outside its column's refinements (oracle/refinement.ts refinedMember): no host
  * check refuses it, and its column's domain refuses it when the ChangeSet applies.
  */
-const outsideItsDomain = (laws: ReturnType<typeof realityWrite>["laws"], c: ChangeSpec): boolean =>
+const outsideItsDomain = (laws: ReturnType<typeof writeOver>["laws"], c: ChangeSpec): boolean =>
 	Arr.some(builtsOf(c), (b) =>
 		Arr.some(b.members, (m) => {
 			if (m.kind !== "array" && m.kind !== "widened") {

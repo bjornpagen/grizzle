@@ -32,7 +32,7 @@ import {
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import type { IndexColumn, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
 import {
 	judgeLogColumns,
@@ -51,6 +51,7 @@ import type {
 } from "#compiler/sql/bind.ts"
 import { namedType } from "#compiler/sql/build.ts"
 import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
+import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /**

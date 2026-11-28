@@ -45,10 +45,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
-import { defaultOpclass, type IndexOpclass } from "#compiler/ir/law.ts"
-import type { AccessIndexRequest, AccessKeyTerm, AccessUse } from "#compiler/ir/products.ts"
-import type { IndexColumn } from "#compiler/physical/ddl/context.ts"
 import {
 	type AccessTag,
 	type BinaryOperator,
@@ -133,6 +131,12 @@ import type {
 import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
 import { foldedCore, printPlannedQuery, printStatement } from "#compiler/sql/print.ts"
 import { simpleQuery } from "#compiler/sql/pull-up.ts"
+import type {
+	AccessIndexRequest,
+	AccessKeyTerm,
+	AccessUse,
+	IndexColumn
+} from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
 	identityHooks,
@@ -4548,7 +4552,7 @@ export const bindSelect = (
  * routine's; or `whole`, each read whole or at the values it fixes and joined by a hash, as a statement
  * that runs once over every row reads them: a migration's data step, O(n + m) by a hash where n probes cost n descents.
  * A data step's requests are planned no index, so a read of it at the values it fixes is sought where an index `serves`
- * its request (engine.ts servingOf) and read whole beside its filter where none does.
+ * its request (coverage.ts servingOf) and read whole beside its filter where none does.
  */
 export type BoundReads =
 	| { readonly kind: "keyed" }

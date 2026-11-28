@@ -4,7 +4,6 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { range, int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
@@ -14,10 +13,9 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
-import { writeNamesOf } from "#test/unit/write/insert/support.ts"
 
 /** Booking(id, room, during, ref): a room held over a span, keyed by id. */
 export const Booking = relation(
@@ -30,24 +28,10 @@ export const bookingSpan = key(on(Booking, "room", "during"))
 
 export const U = schema("U", [Booking], [bookingSpan, key(on(Booking, "ref"))])
 
-const names = writeNamesOf(U, "u")
-
 const artifacts = succeeded(testArtifacts(U, testCompile))
 
 const program = (changes: unknown): CompiledWrite =>
-	succeeded(
-		compileWrite(checking(U), descOf(changes), {
-			names,
-			reads: names,
-			claims: { kind: "every" },
-			world: { kind: "reality" },
-			laws: artifacts.laws,
-			derived: artifacts.derived,
-			level: "serializable",
-			clock: noClock,
-			source: transactionClock
-		})
-	)
+	succeeded(compileWrite(checking(U), descOf(changes), writeOver(artifacts)))
 
 /** The value's program bound to its members, as the runtime collects them. */
 export const bind = (value: ReturnType<typeof ChangeSet.empty>) =>

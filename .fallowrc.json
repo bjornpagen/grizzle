@@ -168,8 +168,14 @@
 				// installation's DDL and its indexes, a data step's re-check (physical/ddl/recheck.ts), the workload's access
 				// compile, and their facade (plan/migration.ts). No
 				// zone a login's runtime loads imports one, so DbLayer.make and a Db load none of them; plan/serve.ts is the
-				// runtime's facade. plan/usage.ts is the command line's usage's facade over one module of constants of it
-				// (deploy/render/layout.ts), which `grizzle --help` loads alone.
+				// runtime's facade. What a served compile reads at the runtime is no installer's: the binder's catalog of the
+				// installation (physical/access/catalog.ts) and its roles' world views (world-views.ts), coverage, the one
+				// rule that lands each read of a program compiled under a snapshot on an index the snapshot records
+				// (physical/indexes/coverage.ts landingIn, deploy/snapshot/served.ts snapshotResolver), the index a read
+				// resolves to (physical/indexes/ref.ts), and an exact numeric's storage, which a variant's arm reads
+				// (physical/numeric/storage.ts); the engine that plans and creates the indexes by coverage, and the chains its
+				// indexes share, are the installer's. plan/usage.ts is the command line's usage's facade over one module of
+				// constants of it (deploy/render/layout.ts), which `grizzle --help` loads alone.
 				"name": "install",
 				"patterns": [
 					"packages/engine/src/plan/migration.ts",
@@ -182,7 +188,7 @@
 					"packages/engine/src/deploy/phases/**",
 					"packages/engine/src/deploy/render/**",
 					"packages/engine/src/laws/model/restate.ts",
-					"packages/engine/src/physical/access/**",
+					"packages/engine/src/physical/access/{extension,paths}.ts",
 					"packages/engine/src/physical/complete.ts",
 					"packages/engine/src/physical/date/storage.ts",
 					"packages/engine/src/physical/ddl/column-checks.ts",
@@ -191,8 +197,7 @@
 					"packages/engine/src/physical/ddl/rules.ts",
 					"packages/engine/src/physical/ddl/recheck.ts",
 					"packages/engine/src/physical/ddl/tables.ts",
-					"packages/engine/src/physical/indexes/**",
-					"packages/engine/src/physical/numeric/storage.ts",
+					"packages/engine/src/physical/indexes/{chains,engine}.ts",
 					"packages/engine/src/physical/install/comments.ts",
 					"packages/engine/src/physical/install/compile.ts",
 					"packages/engine/src/physical/refined/constants.ts",
@@ -204,8 +209,9 @@
 			},
 			{
 				// The shell's migration, drift and manifest readers, which only generate, check and migrate run, the one compile
-				// of a login's workload, whose served file generate writes and check holds to it, and the lock demand a
-				// migrations directory states (@bjornpagen/grizzle/locks).
+				// of a login's workload, whose served file generate writes and check holds to it, the queries a call of it may
+				// plan, which the compile entry projects (adapter/served/planned.ts, @bjornpagen/grizzle/compile
+				// plannedQueriesOf), and the lock demand a migrations directory states (@bjornpagen/grizzle/locks).
 				"name": "adapter-install",
 				"patterns": [
 					"packages/grizzle/src/adapter/admission/drift.ts",
@@ -216,6 +222,7 @@
 					"packages/grizzle/src/adapter/public/compile.ts",
 					"packages/grizzle/src/adapter/public/locks.ts",
 					"packages/grizzle/src/adapter/served/compile.ts",
+					"packages/grizzle/src/adapter/served/planned.ts",
 					"packages/grizzle/src/adapter/served/project.ts",
 					"packages/grizzle/src/compile.ts",
 					"packages/grizzle/src/locks.ts"

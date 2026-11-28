@@ -91,7 +91,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 			why: "A level's first scan atom dropped: PostgreSQL chooses that read's scan itself, the counted-empty tie's index among its choices, an atom grizzle does not carry (Law 1)."
 		},
 		{
-			file: "packages/engine/src/physical/indexes/engine.ts",
+			file: "packages/engine/src/physical/indexes/coverage.ts",
 			original: "\tconst host = hostIn(hosts, covered.value)\n",
 			replacement:
 				"\tconst host = hosts.byRelation.get(relation)?.at(-1) ?? hostIn(hosts, covered.value)\n",

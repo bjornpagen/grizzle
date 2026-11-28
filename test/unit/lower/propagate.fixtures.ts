@@ -28,7 +28,7 @@ import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
 /** A child's unit; each relation keyed by its child first sits in it, a stage's plan outside every unit. */
@@ -248,7 +248,7 @@ export const sentOf = (program: Program): ReadonlyArray<Sent> => {
 		compileWrite(
 			checking(Ledger),
 			defined(changeSetDesc(changeOf(program)), `the ${program} program's Description`),
-			{ ...realityWrite(succeeded(testArtifacts(Ledger, testCompile))), level: "readCommitted" }
+			{ ...writeOver(succeeded(testArtifacts(Ledger, testCompile))), level: "readCommitted" }
 		),
 		`the ${program} program compiles`
 	).artifact

@@ -6,15 +6,11 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import {
-	type AccessIndexRequest,
-	type CallerParamDecl,
-	callerParams,
-	type ClockParamDecl
-} from "#compiler/ir/products.ts"
+import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
 import type {
 	DeclaredValue,
 	RelationColumn,
@@ -22,7 +18,6 @@ import type {
 	SlotColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
-import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { HostBinding } from "#compiler/runtime/write/bind.ts"
 import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
 import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
@@ -39,10 +34,12 @@ import type { OwnStep, UniqueAbort } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
-import { type Advice, transactionAdvice } from "#compiler/sql/advice.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { EmittedText, Dml } from "#compiler/sql/ast.ts"
+import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { CarrierColumn } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, FormText } from "#compiler/write/program/artifact.ts"
@@ -274,7 +271,7 @@ export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWri
  * statement its flight may send (ServableWrite `plan`), each read resolved by the installation that serves it
  * (`resolve`).
  */
-export const writeAdvice = (compiled: ServableWrite, resolve: IndexResolver): Advice =>
+export const writeAdvice = (compiled: ServableWrite, resolve: PlanResolver): Advice =>
 	transactionAdvice([compiled.plan], resolve)
 
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under

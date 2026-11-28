@@ -18,7 +18,7 @@ import { plainType } from "#compiler/scalar/native.ts"
 import { changeSetOver as ChangeSet, type MemberInput } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -190,7 +190,7 @@ export const observedOf = (c: CountCase): Observed =>
 				compileWrite(
 					checking(Counts),
 					descOf(ChangeSet.empty(Counts).insert(Into, of)),
-					realityWrite(succeeded(testArtifacts(Counts, testCompile), "the schema's artifacts"))
+					writeOver(succeeded(testArtifacts(Counts, testCompile), "the schema's artifacts"))
 				)
 			)
 		switch (r.kind) {

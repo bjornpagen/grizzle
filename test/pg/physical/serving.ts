@@ -25,7 +25,7 @@ import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
  * - and no Sort stands above its scan when it asks for an order (a take or page seek's, the nearest vectors'), but over
  *   a scan that binds a unique index's every key by equality, whose one row is in every order.
  *
- * Each index the engine created is needed: without it, some request it serves lands on no index (engine.ts servingOf
+ * Each index the engine created is needed: without it, some request it serves lands on no index (coverage.ts servingOf
  * over the installation's set less it) or on one its probe is not served by. An index whose every request another serves as well is one the engine built
  * beside an index that already served them.
  *
@@ -39,24 +39,15 @@ import { Array as Arr, Effect, Option } from "effect"
 import { type MalformedPlan, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { defaultOpclass, type LawField } from "#compiler/ir/law.ts"
-import {
-	type AccessIndexRequest,
-	accessKeyText,
-	type AccessUse,
-	type IndexRequest
-} from "#compiler/ir/products.ts"
+import { type LawField } from "#compiler/ir/law.ts"
+import { accessKeyText, type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
-import {
-	type IndexKey,
-	type IndexSet,
-	type PlannedIndex,
-	servingOf
-} from "#compiler/physical/indexes/engine.ts"
-import type { IndexRef } from "#compiler/physical/indexes/ref.ts"
+import { type IndexKey, type IndexSet, servingOf } from "#compiler/physical/indexes/coverage.ts"
+import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
 	type InstallExtension,
@@ -69,9 +60,11 @@ import {
 	servesNoParams
 } from "#compiler/physical/install/extension.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
+import type { AccessIndexRequest, AccessUse } from "#compiler/sql/requests.ts"
 import {
 	advisedExplain,
 	budgetOfPlan,

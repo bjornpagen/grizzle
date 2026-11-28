@@ -56,7 +56,7 @@ import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -634,7 +634,7 @@ const insertAll = succeeded(
 	compileWrite(
 		checking(Decoded),
 		descOf(changeSetOver.empty(Decoded).insertAll({ Flat: [], Owner: [], Node: [] })),
-		realityWrite(succeeded(testArtifacts(Decoded, testCompile), "the schema compiles"))
+		writeOver(succeeded(testArtifacts(Decoded, testCompile), "the schema compiles"))
 	),
 	"insertAll compiles"
 )

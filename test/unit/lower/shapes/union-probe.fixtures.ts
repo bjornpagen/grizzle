@@ -8,7 +8,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compileTemplate, realityWrite, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -163,7 +163,7 @@ const openedAt = query(Written).rule((r) => {
 	return r.match(Attempt, { session, attempt, opened: r.param("opened", int4) }).find({ session })
 })
 
-const reality = realityWrite(succeeded(testArtifacts(Written, testCompile)))
+const reality = writeOver(succeeded(testArtifacts(Written, testCompile)))
 
 /** The text of each statement `write` sends. */
 const writeOf = (write: unknown): ReadonlyArray<string> =>

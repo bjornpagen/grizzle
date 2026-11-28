@@ -228,20 +228,20 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				why: "A key is met once whatever its fault: a lookup of two texts of no bound, each undigested, is refused naming the first alone, and the second text's want of a digest goes unnamed."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: '(at < request.fixed ? "equality" : past)',
 				replacement:
 					'(at < request.fixed && request.use !== "page seek" && request.use !== "take seek" ? "equality" : past)',
 				why: "A seek's fixed prefix read as keys it orders by, as every seek key was: a page of a document by (package, path, start) keeps a fixed identity text in its index, so a fixed text of no bound is refused as an ordered one, unbounded, where its want of a digest to seek by is the fault, and a wide fixed text is refused for its bytes where a filter beside the index serves it."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: 'const past: EntryRole = request.use === "prefix search" ? "prefix" : "order"',
 				replacement: 'const past: EntryRole = "equality"',
 				why: "A key past a request's fixed prefix read as an equality: a range's last text, or a seek's ordered one, left out as a filter, so the range or the page reads the whole relation in no order its index keeps."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\t\treturn holds(p) || (fitting !== undefined && holds(fitting))",
 				replacement: "\t\treturn holds(p)",
 				why: "An index serves a request only by every key it states: a request whose entry leaves an equality out creates the index again for each time it is stated, two CREATE INDEX of one name, which the migration refuses (42P07)."

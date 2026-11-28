@@ -7,12 +7,12 @@ import type { ReadError } from "#adapter/errors/execution.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
 import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { BatchStatement } from "#adapter/wire/batch.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { KeyFields } from "#compiler/live/index.ts"
 import { queryDescOf } from "#compiler/schema/protocol.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
 import { servedSource } from "#compiler/served/read.ts"
-import type { Advice } from "#compiler/sql/advice.ts"
 import { readOnce } from "#test/support/calls.ts"
 import {
 	compileTemplate,
