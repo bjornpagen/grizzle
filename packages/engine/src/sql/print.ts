@@ -1390,6 +1390,9 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 	return first === undefined ? undefined : { ...frame, distinct: true, targets: [first, ...rest] }
 }
 
+/** Whether `core` is a pass-through projection (`passedThrough`), which the print folds into the core it reads. */
+export const passesThrough = (core: SelectCore): boolean => passedThrough(core, false) !== undefined
+
 /**
  * `core` with every pass-through projection it begins with folded into the core it reads (`passedThrough`), each target
  * under the name it delivered where its reader reads its rows by name (`named`): a statement's rows, a view's, a CTE's

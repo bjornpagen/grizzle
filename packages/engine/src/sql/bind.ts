@@ -132,7 +132,12 @@ import type {
 	ReadPlan
 } from "#compiler/sql/plan.ts"
 import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
-import { foldedCore, printPlannedQuery, printStatement } from "#compiler/sql/print.ts"
+import {
+	foldedCore,
+	passesThrough,
+	printPlannedQuery,
+	printStatement
+} from "#compiler/sql/print.ts"
 import { simpleQuery } from "#compiler/sql/pull-up.ts"
 import type {
 	AccessIndexRequest,
@@ -2219,6 +2224,139 @@ const pushedInto = (
 }
 
 /**
+ * A world view's body with a conjunct of its reader pushed past its barrier (Binder `#world`) placed where PostgreSQL's
+ * planning of the installed text puts it, the text's shape unchanged, or undefined where the body takes none of it, a
+ * filter of its reader's scan of it; each conjunct placed in a core's WHERE added to `pinned`, which the body's binding
+ * keeps where it stands (Binder `#pinned`). A query fenced by a WITH, LIMIT or OFFSET takes none (allpaths.c
+ * subquery_is_pushdown_safe). A set operation, but an EXCEPT, takes it in each arm (recurse_push_qual): an arm that is
+ * an append member as written (`appendMember`) in its one item, never in its own WHERE, which would bind it as a level
+ * of its own (`armed`); an arm read through its wrapper, fenced, as the filter of its scan. A pass-through projection
+ * (`passesThrough`), which PostgreSQL pulls up and the print folds, passes it on to its one item, keeping no WHERE of its
+ * own. Any other core takes it where its targets let it (`pushedCore`), read through them, and passes it on to the one
+ * derived item it then reads, where that item takes it, PostgreSQL pushing it on (set_subquery_pathlist), or keeps it in
+ * its WHERE, where it reads a table or more than one item. So the body's levels and every name its binding mints are its
+ * installation's, whatever a reader pushes.
+ */
+const placedPastBarrier = (
+	q: OperandSelect,
+	alias: string,
+	c: Expr,
+	pinned: Set<Expr>
+): OperandSelect | undefined => {
+	if (
+		opaque(c) ||
+		!qualifiersOf(c).has(alias) ||
+		q.with !== undefined ||
+		q.limit !== undefined ||
+		q.offset !== undefined
+	) {
+		return undefined
+	}
+	const names = selectColumns(q)
+	const at = (column: string) => names.indexOf(column)
+	/** The conjunct read through a query of the same outputs, by place, under that query's names. */
+	const renamedFor = (inner: OperandSelect): Expr => {
+		const innerNames = selectColumns(inner)
+		return new (class extends Transform {
+			override readonly expr = (x: Expr): Expr =>
+				x.kind === "column" && x.table === alias
+					? { ...x, column: innerNames[at(x.column)] ?? x.column }
+					: this.exprChildren(x)
+		})(identityHooks).expr(c)
+	}
+	/** The conjunct read through a core's one derived item, placed in its query: the core with it, or as it was. */
+	const throughItem = (level: SelectCore): SelectCore => {
+		const [item, ...others] = level.from
+		const translated = throughTargets(level, alias, c, at)
+		if (item?.kind !== "derived" || others.length > 0 || translated === undefined) {
+			return level
+		}
+		const inner = placedPastBarrier(item.query, item.alias, translated, pinned)
+		return inner === undefined ? level : { ...level, from: [{ ...item, query: inner }] }
+	}
+	const body = q.body
+	switch (body.kind) {
+		case "select": {
+			const inner = placedPastBarrier(body, alias, renamedFor(body), pinned)
+			return inner === undefined ? undefined : { ...q, body: inner }
+		}
+		case "setOp": {
+			if (body.op === "EXCEPT") {
+				return undefined
+			}
+			const arm = (o: SetOperand): SetOperand => {
+				if (o.kind !== "core") {
+					return placedPastBarrier(o, alias, renamedFor(o), pinned) ?? o
+				}
+				return appendMember(operandSelect(o)) ? throughItem(o) : o
+			}
+			const [a0, a1, ...as] = body.arms
+			const one = arm(a0)
+			const two = arm(a1)
+			const rest = as.map(arm)
+			if (body.op !== "UNION ALL" || body.rows === "oneRow" || body.rows === "operand") {
+				return { ...q, body: { ...body, arms: [one, two, ...rest] } }
+			}
+			const set = (o: SetOperand) =>
+				o.kind === "core"
+					? isSetBodyCore(o)
+					: isSetQuery(o)
+						? o
+						: defect("a UNION ALL arm a placed conjunct keeps a set, as its proof requires")
+			return { ...q, body: { ...body, arms: [set(one), set(two), ...rest.map(set)] } }
+		}
+		case "core": {
+			if (passesThrough(body)) {
+				return { ...q, body: throughItem(body) }
+			}
+			const translated =
+				pushedCore(body, alias, c, at) === undefined
+					? undefined
+					: throughTargets(body, alias, c, at)
+			if (translated === undefined) {
+				return undefined
+			}
+			const written = new Set(entriesOf(body.from).flatMap((e) => writtenOf(e.source) ?? []))
+			const [only, ...more] = [...qualifiersOf(translated)].filter((a) => written.has(a))
+			const item = body.from.find((f) => f.kind === "derived" && f.alias === only)
+			const inner =
+				item?.kind === "derived" && more.length === 0
+					? placedPastBarrier(item.query, item.alias, translated, pinned)
+					: undefined
+			if (inner !== undefined) {
+				const from = body.from.map((f) => (f === item ? { ...item, query: inner } : f))
+				return { ...q, body: { ...body, from } }
+			}
+			pinned.add(translated)
+			const where = conjunction(distinctConjuncts([...conjunctsOf(body.where), translated]))
+			return { ...q, body: { ...body, where } }
+		}
+	}
+}
+
+/**
+ * The conjunct `c` with each column of `alias` it reads the target of `level` at the place `at` gives, or undefined where
+ * one names no target.
+ */
+const throughTargets = (
+	level: SelectCore,
+	alias: string,
+	c: Expr,
+	at: (column: string) => number
+): Expr | undefined => {
+	const read = namedBy((t) => t.expr(c)).get(alias) ?? new Set<string>()
+	if (![...read].every((column) => level.targets[at(column)] !== undefined)) {
+		return undefined
+	}
+	return new (class extends Transform {
+		override readonly expr = (x: Expr): Expr =>
+			x.kind === "column" && x.table === alias
+				? (level.targets[at(x.column)]?.expr ?? x)
+				: this.exprChildren(x)
+	})(identityHooks).expr(c)
+}
+
+/**
  * A query with a conjunct of its reader pushed into its body (`pushedBody`), each column of `alias` it reads its output
  * at the place `at` gives: a query of no WITH, LIMIT or OFFSET, but for a fence (`fenceOnly`) where the binding moves
  * the conjunct itself (`past` "fences"), which PostgreSQL pushes no qual past, never where it states what PostgreSQL
@@ -2373,6 +2511,12 @@ class Binder {
 	 * each view's first they read through (`#world`), which the plan states (ReadPlan `instances`).
 	 */
 	readonly #worldReads = new Map<NameKey, number>()
+	/**
+	 * The conjuncts a reader of a world view pushed past its barrier, placed where PostgreSQL puts them
+	 * (`placedPastBarrier`): each stays in the WHERE it stands in, never pushed on into a derived item, which would change
+	 * the installed body's shape.
+	 */
+	#pinned: ReadonlySet<Expr> = new Set()
 	readonly #instances: Array<ObjectName> = []
 	/**
 	 * The bodies of the recursive CTEs the walk is in, each the UNION of its recursion, which PostgreSQL plans as a
@@ -3796,6 +3940,8 @@ class Binder {
 			)
 			return name
 		}
+		/** The conjuncts placed in a WHERE of the body, which its binding keeps where they stand. */
+		const pinned = new Set<Expr>()
 		for (const c of pool) {
 			if (
 				!passesBarrier(c, written, view.leaky) ||
@@ -3809,7 +3955,7 @@ class Binder {
 						? { ...x, table: apart(x.table) }
 						: this.exprChildren(x)
 			})(identityHooks).expr(c)
-			query = pushedInto(query, written, read, "nothing") ?? query
+			query = placedPastBarrier(query, written, read, pinned) ?? query
 		}
 		const apartEnv: Env = { relations, ctes: new Map(), depth: outer.depth }
 		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
@@ -3818,6 +3964,7 @@ class Binder {
 			const nested = new Binder(scope, this.#catalog, this.#reads)
 			nested.#needs = neededBy((t) => t.select(query))
 			nested.#whole = this.#whole
+			nested.#pinned = pinned
 			nested.query(query, apartEnv, { kind: "named", name: alias })
 			if (scope.minted() !== view.minted) {
 				defect(
@@ -3909,7 +4056,10 @@ class Binder {
 		let lateral = source.lateral
 		for (const c of pool.slice()) {
 			const qualifiers = [...qualifiersOf(c)]
-			if (!qualifiers.every((a) => a === written || enclosing(a) || earlier(a))) {
+			if (
+				this.#pinned.has(c) ||
+				!qualifiers.every((a) => a === written || enclosing(a) || earlier(a))
+			) {
 				continue
 			}
 			const joins = qualifiers.some(earlier)
