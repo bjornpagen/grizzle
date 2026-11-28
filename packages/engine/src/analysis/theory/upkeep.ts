@@ -4,8 +4,10 @@
  * (`classOf`), one form for each class:
  *
  * - `founded`: its declared unit sealed (analysis/theory/frozen.ts foundedAt), so the one transaction that founds a key
- *   writes every row of every holder there and no other write changes them: its upkeep is the unit form, the definition
- *   read at the units the founding write wrote, each fact derived once, the optimum for a write whose delta is its unit;
+ *   writes every row of every holder there and no other write changes them: its upkeep is the founded form
+ *   (analysis/theory/unit.ts FoundedForm), the definition read at the units the founding write wrote and inserted, each
+ *   fact derived once, the optimum for a write whose delta is its unit, and nothing removed, since no stored row stands
+ *   at a unit before the transaction that founds it;
  * - `checked`: every arm a join of relations, each negation of one relation, and each rule's every match reached from
  *   its head by a key, so a fact's every derivation is read at the fact by one probe of each relation's key (the rule's
  *   closure from its head, analysis/theory/unit.ts ruleClosures). Its upkeep is its delta program, both ways: the facts
@@ -196,8 +198,9 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 	}
 	switch (c.kind) {
 		case "founded":
+			return storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "founded")
 		case "other":
-			return storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc)
+			return storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "unit")
 		case "checked": {
 			const gained = gainedQuery(u, c.arms, bothSides)
 			const [first, ...rest] = c.lost.rules

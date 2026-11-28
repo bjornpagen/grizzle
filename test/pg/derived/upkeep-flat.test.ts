@@ -25,15 +25,11 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type FlatFeature,
-	type FoundFeature,
 	flatGen,
-	foundFlatTemplate,
-	foundGen,
 	type LostFeature,
 	lostFlatTemplate,
 	lostGen,
 	runFlat,
-	runFound,
 	runLost,
 	upkeepFlatTemplate
 } from "#test/pg/derived/upkeep-flat.fixtures.ts"
@@ -74,49 +70,6 @@ export const aOneRowWritesUpkeepReadsTheSameRowsHoweverManyRowsItsStoredUnitHold
 				original: "\t\t\treturn gained.map((rule) => withSolved(rule, u.fieldOf))",
 				replacement: "\t\t\treturn gained",
 				why: "A gained rule states no computed equality solved: a visit of session k + 1 reads the sitting's every suspension and keeps the one at k by `k + 1 = next.k`, where `k = next.k - 1` probes the suspension's key, so a resumption's upkeep reads ten times the suspensions beside ten times the sessions."
-			}
-		]
-	})
-
-/**
- * A publish's upkeep of a stored relation over a sealed unit derives each of its facts once: its upkeep is the unit
- * form's (analysis/theory/upkeep.ts `founded`), its definition read at the units the publish founded, whose delta is
- * the whole package, never a delta program, which reads the publish's rows again from each occurrence. On PostgreSQL
- * 19, over FoundFlat (upkeep-flat.fixtures.ts): a package's nodes and their attributes, closed, in the package's sealed
- * unit, and Named, each attribute beside its node's kind, stored at the package's nodes.
- *
- * Oracle: the plan's shape: Named's upkeep is one removal DELETE and one INSERT, and the INSERT's source produces exactly the
- * rows of Named's facts, each once, counted over every loop, never a clock.
- *
- * The box, exhausted: one or eight nodes, one or three attributes each.
- */
-export const aPublishsUpkeepOfAStoredRelationOverASealedUnitDerivesEachOfItsFactsOnce =
-	property.exhaust(finite(foundGen), {
-		needs: { found: Substrate.fresh(foundFlatTemplate) },
-		situations: [
-			"the upkeep of Named ran at a publish of 1 attributes a node",
-			"the upkeep of Named ran at a publish of 3 attributes a node"
-		] satisfies ReadonlyArray<Reached<FoundFeature>>,
-		check:
-			({ found }, c) =>
-			(drawn) =>
-				Effect.gen(function* () {
-					const { substrate, value } = yield* found
-					const session = yield* substrate.session({ ...ownerSession(), label: "found flat" })
-					yield* runFound(value, session, drawn, c)
-				}).pipe(Effect.scoped),
-		oracle: {
-			kind: "universal",
-			name: "the plan's shape: a publish's upkeep of a stored relation over a sealed unit is one removal DELETE and one INSERT whose source produces each of its facts once"
-		},
-		box: "one or eight nodes, one or three attributes each",
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: '\tif (u.founded) {\n\t\treturn { kind: "founded" }\n\t}\n',
-				replacement: "",
-				why: "A stored relation over a sealed unit is kept by a delta program where its definition is monotone: a publish's upkeep reads the package's nodes and joins each node's attributes, then reads its attributes and joins each one's node again, every fact derived twice."
 			}
 		]
 	})

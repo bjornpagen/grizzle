@@ -4,11 +4,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
-import { type PlanNode, rowsRead } from "#bench/harness/explain.ts"
+import { descentsOf, type PlanNode, planNodes, rowsRead } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import { pgClassStates, standIn } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -29,7 +29,23 @@ const Node = relation("Node", { package: i, path: i, start: i, kind: i, parent: 
 	"path",
 	"start"
 ])
-const Content = schema("ImportUpkeep", [Node], [sealed(unit("Package", { package: i }))])
+/**
+ * The elements of a document that bear a name, pantry's Named: a row of its own at the element's place, which a node
+ * holds (the containment), as pantry's assessment parts and sections hold their identifiers.
+ */
+const Named = relation("Named", { package: i, path: i, start: i, identifier: i }, [
+	"package",
+	"path",
+	"start"
+])
+const Content = schema(
+	"ImportUpkeep",
+	[Node, Named],
+	[
+		sealed(unit("Package", { package: i })),
+		contained(on(Named, "package", "path", "start"), on(Node, "package", "path", "start"))
+	]
+)
 
 /** The kinds of a branch rule's element and of the target a branch names, as pantry's QTI kinds. */
 const kinds = { rule: 302, target: 106 } as const
@@ -62,7 +78,26 @@ const Forward = derived(
 			.find({ package: pkg, path, rule, target })
 	})
 )
-const Ledger = schema.extend([Content], "ImportUpkeepStored", [Forward], [])
+/**
+ * Each named element with its node's kind, pantry's StructureNode: Named and Node joined at a place, unit-local at the
+ * place, sealed in the package, so stored, its upkeep founded (analysis/theory/unit.ts FoundedForm). Named's rows lie
+ * within Node's (the containment), so a node the founding write gave Node opens a fact only beside a name it gave Named:
+ * its upkeep reads the places of the names the write wrote, never those of its nodes (analysis/theory/unit.ts
+ * `proofsOf`), where it read every node's place, pantry's one-document publish probing Named at each of its 409 nodes
+ * and finding none.
+ */
+const Structure = derived(
+	"Structure",
+	query(Content).rule((r) => {
+		const { package: pkg, path, start, identifier } = v(Named, "named")
+		const { kind } = v(Node, "node")
+		return r
+			.match(Named, { package: pkg, path, start, identifier })
+			.match(Node, { package: pkg, path, start, kind })
+			.find({ package: pkg, path, start, identifier, kind })
+	})
+)
+const Ledger = schema.extend([Content], "ImportUpkeepStored", [Forward, Structure], [])
 
 /** The schemas installed through their first migration, with no login. */
 export const importUpkeepTemplate = migratedTemplate({
@@ -108,15 +143,23 @@ const nodesOf = (installed: Installed, c: ImportUpkeepCase, from: number, to: nu
 	`FROM generate_series(${String(from)}, ${String(to)}) AS g(p), generate_series(1, ${String(c.documents)}) AS h(d), generate_series(1, ${String(c.rules)}) AS k(r), ` +
 	`(SELECT 0 UNION ALL SELECT t FROM generate_series(1, ${String(c.targets)}) AS t UNION ALL SELECT 50 + t FROM generate_series(1, ${String(c.targets)}) AS t) AS x(e)`
 
+/** The statement naming packages `from` to `to`'s rule elements, the first element of each rule, as Named rows. */
+const namedOf = (installed: Installed, c: ImportUpkeepCase, from: number, to: number): string =>
+	`INSERT INTO ${namesOf(installed).table(Named)} SELECT p, d, 100 * r, r ` +
+	`FROM generate_series(${String(from)}, ${String(to)}) AS g(p), generate_series(1, ${String(c.documents)}) AS h(d), generate_series(1, ${String(c.rules)}) AS k(r)`
+
 /**
  * One case in its one transaction, which the case's end rolls back, held in every pg_class state (test/support/advice.ts
  * PgClassState), each within a savepoint rolled back after it: the judge stood up, `beside` packages written a package
- * at a time and judged (SET CONSTRAINTS ALL IMMEDIATE, Forward's upkeep storing their rows and the deltas emptied), the
- * nodes and Forward's table stood in the state (standIn); then one package founded, and Forward's upkeep's statements explained with
- * ANALYZE over its deltas as the judge runs them, its removal's loop, its query and each DELETE of one stale row, and
- * then its INSERT (support/judge.ts upkeepRuns). Every statement of the upkeep reads at most four times the founded package's nodes,
- * its region of the written package and the closed import of targets read at it: the targets' definition read at the
- * package the founding write wrote, never every package's targets, which grow with the packages beside it.
+ * at a time, their nodes and names, and judged (SET CONSTRAINTS ALL IMMEDIATE, the upkeeps storing their rows and the
+ * deltas emptied), the tables stood in the state (standIn); then one package founded, and each upkeep's statements
+ * explained with ANALYZE over its deltas as the judge runs them (support/judge.ts upkeepRuns). Each upkeep, founded, is
+ * one INSERT and removes nothing (analysis/theory/unit.ts FoundedForm). Forward's reads at most four times the founded
+ * package's nodes, its region of the written package and the closed import of targets read at it: the targets'
+ * definition read at the package the founding write wrote, never every package's targets, which grow with the packages
+ * beside it. Structure's reads at most twice the founded package's names by at most as many index descents, each name
+ * and its node read at the name's place: its region is the places of the names written, never those of the nodes, which
+ * outnumber them, and a probe of Named at a node's place that finds nothing is a descent all the same.
  */
 export const runImportUpkeep = (
 	installed: Installed,
@@ -128,31 +171,57 @@ export const runImportUpkeep = (
 	Effect.gen(function* () {
 		const names = namesOf(installed)
 		const own = c.documents * c.rules * (1 + 2 * c.targets)
+		const named = c.documents * c.rules
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		const bound = 4 * own
+		/** Each statement of `relation`'s upkeep over the founding write's deltas, explained, the upkeep founded: one. */
+		const founded = (relation: string) =>
+			Effect.gen(function* () {
+				const plans: ReadonlyArray<PlanNode> = yield* upkeepRuns(
+					(sql, params) => connection.queryValues(sql, params),
+					installed.installation,
+					relation
+				)
+				assert.equal(
+					plans.length,
+					1,
+					`${Formatter.format(c)}: ${relation}'s founded upkeep runs ${String(plans.length)} statements, its INSERT alone, where no stored row stands at a unit before the write that founds it`
+				)
+				return plans
+			})
 		for (const state of pgClassStates) {
 			yield* bare.query("SAVEPOINT the_state", [])
 			yield* standIn(
 				{ values: connection.queryValues },
 				{
-					tables: [names.table(Node), names.table(Forward)],
+					tables: [
+						names.table(Node),
+						names.table(Named),
+						names.table(Forward),
+						names.table(Structure)
+					],
 					units: c.beside,
 					load: (from, to) =>
 						run([
 							nodesOf(installed, c, from + 1, to + 1),
+							namedOf(installed, c, from + 1, to + 1),
 							"SET CONSTRAINTS ALL IMMEDIATE",
 							"SET CONSTRAINTS ALL DEFERRED"
 						])
 				},
 				state
 			)
-			yield* run([nodesOf(installed, c, 1, 1)])
-			const plans: ReadonlyArray<PlanNode> = yield* upkeepRuns(
-				(sql, params) => connection.queryValues(sql, params),
-				installed.installation,
-				Forward.name
-			)
+			yield* run([nodesOf(installed, c, 1, 1), namedOf(installed, c, 1, 1)])
+			for (const plan of yield* founded(Structure.name)) {
+				const read = rowsRead(plan)
+				const descents = planNodes(plan).reduce((sum, n) => sum + descentsOf(n), 0)
+				assert.ok(
+					read <= 2 * named && descents <= 2 * named,
+					`${Formatter.format(c)}, with every table ${state}: Structure's upkeep reads ${String(read)} rows by ${String(descents)} index descents, past twice the founded package's ${String(named)} names: it reads the places of the ${String(own)} nodes the write gave Node, which open no fact but beside a name`
+				)
+			}
+			const plans = yield* founded(Forward.name)
 			for (const [at, plan] of plans.entries()) {
 				const read = rowsRead(plan)
 				assert.ok(

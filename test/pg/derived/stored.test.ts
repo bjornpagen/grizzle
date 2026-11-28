@@ -118,8 +118,8 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\tconst every = found.regions.map((r): RegionRead => ({ ...r, polarity }))",
-				replacement: "\tconst every = found.regions",
+				original: '\t\t{ kind: "upkeep", polarity }',
+				replacement: '\t\t{ kind: "rule" }',
 				why: "The upkeep's region reads only the sides that can break a law: a place taken, which no positive occurrence's added side reads, puts no unit in the region, and the stored rows of a removed place outlive it."
 			},
 			{

@@ -109,8 +109,10 @@ export const aUnitLocalRuleIsJudgedWholeOverTheUnitsATransactionWroteAsItsWholeC
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\tfor (const side of sidesAt(r.polarity)) {",
-				replacement: "\t\tfor (const side of at === undefined ? sidesAt(r.polarity) : []) {",
+				original:
+					'\t\tfor (const side of sidesAt(reading.kind === "rule" ? r.polarity : reading.polarity)) {',
+				replacement:
+					'\t\tfor (const side of at === undefined ? sidesAt(reading.kind === "rule" ? r.polarity : reading.polarity) : []) {',
 				why: "A proved occurrence reads no row its relation gained, not even one that replaces a row it lost, so a node replaced under its tag by one of kind 1 is never judged, and a transaction that breaks Marked commits."
 			},
 			{

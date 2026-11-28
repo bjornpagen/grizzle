@@ -1848,8 +1848,8 @@ const oneRowLimit = (e: Expr): boolean =>
 	e.kind === "literal" && e.value.kind === "int" && e.value.value === 1n
 
 /**
- * A take's core (a LIMIT that states its level's B-tree order, sql/ast.ts AccessTag `ordered`) with no fence between
- * its ORDER BY and the stored read it orders, and its ORDER BY read through the
+ * A take's core (a LIMIT that states its level's B-tree order, sql/ast.ts AccessTag `ordered`, or a LIMIT of one row
+ * under no ORDER BY) with no fence between its ORDER BY and the stored read it orders, and its ORDER BY read through the
  * fold: each projection it begins with folded into the core it reads, the projection's OFFSET 0 fence with it, where
  * the take's core reads that one derived table alone, under no GROUP BY, HAVING or DISTINCT, and the derived table's
  * query is one core of no WITH, ORDER BY, LIMIT, DISTINCT, GROUP BY or HAVING, and an OFFSET of 0 or none, each of its
@@ -2515,11 +2515,21 @@ class Binder {
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 	} {
 		const limit = stated.limit
-		/** A take's core with its fences folded away under its ORDER BY (`takenThrough`). */
+		/**
+		 * A take's core with its fences folded away under its ORDER BY (`takenThrough`): an ordered take's, or that of a
+		 * take of one row that orders nothing, its order cut to no key (logical/order.ts keyedPrefix): its one row is any
+		 * order's first, so a DISTINCT folds under it as under an ordered take of one. A pinned head's one witness
+		 * (analysis/theory/navigate.ts oneWitness) is such a take: Unmoved's upkeep read every shown item of the session
+		 * once its order was cut away, 23 rows where 7 bound it.
+		 */
 		const taken =
-			limit?.kind === "access" && limit.access.kind === "ordered" && b.kind === "core"
-				? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))
-				: undefined
+			b.kind !== "core"
+				? undefined
+				: limit?.kind === "access" && limit.access.kind === "ordered"
+					? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))
+					: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)
+						? takenThrough(b, stated.orderBy, true)
+						: undefined
 		const orderBy = taken?.orderBy ?? stated.orderBy
 		const order: OrderIntent | undefined =
 			limit?.kind === "access" ? { tag: limit.access, orderBy } : undefined

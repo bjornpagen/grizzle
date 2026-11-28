@@ -1921,7 +1921,8 @@ const regionOf = (
 	regions: ReadonlyArray<RegionRead>,
 	facts: RegionFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	loc: SourceLoc
+	loc: SourceLoc,
+	reading: RegionReading
 ): Region => {
 	const holders = holdersOf(unit)
 	const rules: Array<InferredRule> = []
@@ -1963,7 +1964,7 @@ const regionOf = (
 		const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(varOf(f)) }
 		const conditions = r.where.map(textOf)
 		const closed = isClosedRelation(relations.get(r.relation))
-		for (const side of sidesAt(r.polarity)) {
+		for (const side of sidesAt(reading.kind === "rule" ? r.polarity : reading.polarity)) {
 			if (side === "removed" ? closed || withdrawn.has(place) : proofs.has(place)) {
 				continue
 			}
@@ -2010,6 +2011,18 @@ const regionOf = (
 	}
 }
 
+/**
+ * The sides of each occurrence's writes a region reads (`regionOf`): a whole rule's, the sides its own polarity reads
+ * (`sidesAt`), those that can break the rule; an upkeep's, the sides `polarity` names for every occurrence, both for a
+ * unit form, since a row a holder gains or loses at either polarity changes the stored rows, the rows removed alone for
+ * a monotone delta form's re-derived units (analysis/theory/upkeep.ts). Either way the proofs read each occurrence at
+ * its own polarity (`proofsOf`, `withdrawnAlone`): a positive occurrence of a closed holder a witness proves opens no
+ * fact by a row it gained, so its unit changes no stored row either, the stored rows being the facts.
+ */
+type RegionReading =
+	| { readonly kind: "rule" }
+	| { readonly kind: "upkeep"; readonly polarity: "both" | "negative" }
+
 /** A whole rule's region (`regionOf`): the step of its unit keys, and each side of a holder its rules read. */
 interface Region {
 	readonly source: InferredSource
@@ -2029,9 +2042,10 @@ const restrictToUnits = (
 	facts: RegionFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
 	loc: SourceLoc,
-	calls: CallAdmission
+	calls: CallAdmission,
+	reading: RegionReading
 ): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & { readonly region: InferredQuery } => {
-	const region = regionOf(unit, regions, facts, relations, loc)
+	const region = regionOf(unit, regions, facts, relations, loc, reading)
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
 	const read = walked(violation, top, {
 		holders: holdersOf(unit),
@@ -2205,7 +2219,8 @@ export const wholeRule = (
 			facts,
 			relations,
 			loc,
-			"rule"
+			"rule",
+			{ kind: "rule" }
 		)
 		return Object.freeze({
 			kind: "whole",
@@ -3514,9 +3529,9 @@ export interface StoredUpkeep {
 	 * bind: what the judge captures for it, so a closed holder's rows removed, which no served write removes, and a
 	 * holder's rows no rule of its form reads are captured for no upkeep (analysis/theory/upkeep.ts). */
 	readonly sides: ReadonlyArray<RegionSide>
-	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, or its
-	 * delta program. */
-	readonly form: UnitForm | DeltaForm
+	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, read
+	 * and inserted at the units a founding write founded, or its delta program. */
+	readonly form: UnitForm | FoundedForm | DeltaForm
 	/** The stored relation's declaration, which a refusal of its upkeep names. */
 	readonly loc: SourceLoc
 }
@@ -3525,8 +3540,9 @@ export interface StoredUpkeep {
  * The unit form of an upkeep (analysis/theory/upkeep.ts): the units a transaction wrote (`region`, a query of their keys
  * under u0…u(k-1)), and its definition read at those units alone (`judged`), whose rows replace the stored rows there;
  * and the definition each query `judged` reads was walked from (WholeRule `definitionOf`). Its region reads both sides of
- * every occurrence and no witness narrows it (`witnessesOf` proves only a positive occurrence), where a rule's reads only
- * the sides that can break it: a removal, which no positive occurrence of a rule reads, is a change of the stored rows.
+ * every occurrence, where a rule's reads only the sides that can break it: a removal, which no positive occurrence of a
+ * rule reads, is a change of the stored rows. A witness narrows it as it narrows a rule's (`proofsOf`): a positive
+ * occurrence of a closed holder its witness proves opens no fact by a row it gained, so it changes no stored row there.
  */
 export interface UnitForm {
 	readonly kind: "unit"
@@ -3535,18 +3551,44 @@ export interface UnitForm {
 	readonly definitionOf: (query: InferredQuery) => InferredQuery
 }
 
+/**
+ * The founded form of an upkeep (analysis/theory/upkeep.ts), its stored relation's declared unit founded (analysis/
+ * theory/frozen.ts foundedAt): its definition read at the units a founding write wrote (`judged`, a unit form's, read
+ * from the same region), inserted, and nothing removed. The one transaction that founds a key writes every row of every
+ * holder there and no other write changes them (physical/ddl/seal.ts), so the stored rows at a unit the region holds
+ * are the ones this upkeep inserts, in that transaction's COMMIT, and none stood there before it: a unit form's removal
+ * of the stale rows at the units, a probe of the stored relation's key at each, finds none at every write, so it is
+ * never emitted. pantry's publish of one document ran 175 such removals, 8,990 probes that found nothing.
+ */
+export interface FoundedForm {
+	readonly kind: "founded"
+	readonly judged: InferredQuery
+	readonly definitionOf: (query: InferredQuery) => InferredQuery
+}
+
 /** The upkeep of stored relation `relation`, admitted at `stored` over `definition`, read live (`StoredUpkeep`), its
- * unit form. */
+ * unit form, or its founded form where its declared unit is founded (`founded`). */
 export const storedUpkeep = (
 	relation: string,
 	definition: InferredQuery,
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>,
 	facts: RegionFacts,
-	loc: SourceLoc
+	loc: SourceLoc,
+	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
 	const { reads, form, sides } = unitForm(definition, stored, relations, facts, loc, "both")
-	return Object.freeze({ relation, stored, reads, sides, form, loc })
+	return Object.freeze({
+		relation,
+		stored,
+		reads,
+		sides,
+		form:
+			kind === "unit"
+				? form
+				: Object.freeze({ kind, judged: form.judged, definitionOf: form.definitionOf }),
+		loc
+	})
 }
 
 /**
@@ -3568,15 +3610,15 @@ export const unitForm = (
 	readonly sides: ReadonlyArray<RegionSide>
 } => {
 	const { found, reads } = upkeepFound(definition, stored, relations)
-	const every = found.regions.map((r): RegionRead => ({ ...r, polarity }))
 	const { judged, definitionOf, region, sides } = restrictToUnits(
 		definition,
 		found.unit,
-		every,
+		found.regions,
 		facts,
 		relations,
 		loc,
-		"stored"
+		"stored",
+		{ kind: "upkeep", polarity }
 	)
 	return { reads, sides, form: Object.freeze({ kind: "unit", region, judged, definitionOf }) }
 }

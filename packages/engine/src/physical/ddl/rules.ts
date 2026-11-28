@@ -28,7 +28,7 @@ import {
 	touchedOn,
 	type WholeRule
 } from "#compiler/analysis/theory/query.ts"
-import type { StoredUpkeep, UnitForm } from "#compiler/analysis/theory/unit.ts"
+import type { FoundedForm, StoredUpkeep, UnitForm } from "#compiler/analysis/theory/unit.ts"
 import type { CheckedLoss, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
@@ -1198,6 +1198,8 @@ export const addRules = (
 	 *   bound, which no primary key range serves. The loop's query is headed whole (deltas.ts headed), so its region and the
 	 *   region its definition reads read one selection of each delta, and the INSERT reads the region once, in its
 	 *   definition.
+	 * - A founded form (analysis/theory/unit.ts FoundedForm) is a unit form's INSERT alone: its units are founded by the
+	 *   transaction that writes them, and no stored row stands at a unit before it, so a removal there finds none.
 	 * - A delta form first removes the facts the transaction withdraws, then inserts the facts it gains
 	 *   (analysis/theory/query.ts gainedFacts), each read from the rows it wrote outward, a step of a lookup by the
 	 *   columns the steps before it bound, its requests a probe's, led by no unit:
@@ -1293,8 +1295,8 @@ export const addRules = (
 		 * scan, nested in the ids' read (sql/bind.ts Binder `written`), as its advice holds it, so its plan is the ids'
 		 * rows each fetched, whatever PostgreSQL estimates of how many there are: never a Hash Join over a Seq Scan of S,
 		 * nor `r1.ctid = ANY (ARRAY(<tids>))` as a Seq Scan of S filtered by an array whose length it guesses, all 1,370
-		 * rows of Forward's table read beside 1,370 packages at a founding write whose bound is 12
-		 * (test/pg/lower-shapes/import-upkeep).
+		 * rows of Forward's table read beside 1,370 packages at a founding write whose bound was 12, before a founded
+		 * upkeep removed nothing (`foundedBody`; test/pg/derived/upkeep-bound holds the removal's bound).
 		 *
 		 * What bounds it: the ids are those of S's rows at the write's units (or at the facts it withdraws), each found by
 		 * a probe of S's key at a row of the delta (the binding's), so the DELETE fetches each such row and no other,
@@ -1317,15 +1319,18 @@ export const addRules = (
 				}
 			]
 		})
-		const unitBody = (form: UnitForm): Asked => {
-			const requester: Requester = {
-				justification,
-				unit: u.stored.unit,
-				references: u.stored.references,
-				display
-			}
-			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
-			const rows = loweredJudged(
+		/** A unit form's and a founded form's requester: their reads stand in the stored relation's unit, each request
+		 * led by its unit's key (`unitLead`). */
+		const unitRequester: Requester = {
+			justification,
+			unit: u.stored.unit,
+			references: u.stored.references,
+			display
+		}
+		/** The definition's rows at the units a write wrote (UnitForm and FoundedForm `judged`), lowered as every judged
+		 * read is. */
+		const unitRows = (form: UnitForm | FoundedForm): Compiled =>
+			loweredJudged(
 				b,
 				catalog,
 				form.judged,
@@ -1335,6 +1340,24 @@ export const addRules = (
 				deltas,
 				"units"
 			)
+		/**
+		 * A founded form's one statement (analysis/theory/unit.ts FoundedForm): the definition's rows at the units the
+		 * founding write wrote, inserted, and nothing removed, since no stored row stands at a unit before the
+		 * transaction that founds it.
+		 */
+		const foundedBody = (form: FoundedForm): Asked => {
+			const rows = unitRows(form)
+			return {
+				by: unitRequester,
+				body: {
+					declare: [],
+					body: [inserting(headed(rows.statement, selections), headingOf(rows))]
+				}
+			}
+		}
+		const unitBody = (form: UnitForm): Asked => {
+			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
+			const rows = unitRows(form)
 			const heading = headingOf(rows)
 			const unitNames = lastNumbered(units.statement)
 			const rowNames = lastNumbered(rows.statement)
@@ -1387,7 +1410,7 @@ export const addRules = (
 			)
 			const removed = removal(stale, idsAlias)
 			return {
-				by: requester,
+				by: unitRequester,
 				body: {
 					declare: removed.declare,
 					body: [...removed.body, inserting(headed(rows.statement, selections), heading)]
@@ -1504,6 +1527,8 @@ export const addRules = (
 			switch (form.kind) {
 				case "unit":
 					return [partCall("units", unitBody(form))]
+				case "founded":
+					return [partCall("units", foundedBody(form))]
 				case "delta":
 					return deltaCalls(form)
 			}

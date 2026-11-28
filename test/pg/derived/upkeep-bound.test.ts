@@ -87,6 +87,19 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 				why: "A write's target its condition states at a tuple id read whole: SessionCount's upkeep deletes each stale row of its table by a Seq Scan of it, every learner's row read for each, where a TID scan fetches the one row."
 			},
 			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: '\t\t\t\t\t\twhere: eq(col("r1", "ctid"), col(ids, "c1")),\n',
+				replacement:
+					'\t\t\t\t\t\twhere: eq({ kind: "cast", expr: col("r1", "ctid"), type: types.tid }, col(ids, "c1")),\n',
+				why: "The removal's condition states no tid the binding reads its target at, the same rows by a cast of its own ctid: SessionCount's upkeep's DELETE reads its table whole, advised a Seq Scan joined to the stale ids, every learner's sessions read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: `\t\t\t\t\t\t...mapNonEmpty(u.stored.fields, (field, j) =>\n\t\t\t\t\t\t\teq(col(seekAlias, columnOf(field)), col(regionAlias, \`c\${j + 1}\`))\n\t\t\t\t\t\t),\n`,
+				replacement: "",
+				why: "The upkeep's removal reads its stored rows apart from the units the write wrote: every learner's SessionCount rows read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
+			},
+			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
 					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
@@ -173,8 +186,8 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
-				replacement: "\t\t\t\t? undefined\n",
+				original: "\t\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
+				replacement: "\t\t\t\t\t? undefined\n",
 				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session past the item and sorts them for the one past the cut, 24 rows where 8 bound the upkeep, growing with the session."
 			}
 		]
@@ -248,8 +261,8 @@ export const aFoldThatDerivesOneFactAtAUnitReadsOneRowOfItAtItsUpkeepHoweverMany
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
-				replacement: "\t\t\t\t? undefined\n",
+				original: "\t\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
+				replacement: "\t\t\t\t\t? undefined\n",
 				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session and sorts them for the last, 23 rows where 7 bound Latest's upkeep, growing with the session."
 			},
 			{
@@ -257,6 +270,13 @@ export const aFoldThatDerivesOneFactAtAUnitReadsOneRowOfItAtItsUpkeepHoweverMany
 				original: "\t\t(body.distinct !== false && !(one && body.distinct === true)) ||\n",
 				replacement: "\t\tbody.distinct !== false ||\n",
 				why: "A take of one row keeps the DISTINCT beneath it: Unmoved's witness reads every shown item of the session, each probed against Moment, and sorts their one distinct session for the first, 22 rows where 6 bound its upkeep, growing with the session, where the first unmoved item in Shown's key order is the witness."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\t\t: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)\n",
+				replacement: "\t\t\t\t\t: false\n",
+				why: "A take of one row whose order is cut to no key folds nothing: Unmoved's witness, its pinned head's order cut away (logical/order.ts keyedPrefix), keeps the DISTINCT beneath its LIMIT 1, and its upkeep reads every shown item of the session, 23 rows where 7 bound it (GATE's census of main 1cb0ad04)."
 			}
 		]
 	})

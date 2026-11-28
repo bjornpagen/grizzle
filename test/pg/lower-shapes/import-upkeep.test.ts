@@ -1,22 +1,25 @@
 /**
- * A stored relation's upkeep reads every derivation its definition imports at the units the write wrote (lower/shapes/
- * share/keys.ts KeyAnalysis, magic sets): the closed import a rule reads beside its region is computed at the region's
- * keys, never whole; and its removal reads its stored rows at those units alone, a fenced seek of the table's unit key
- * for each unit, each stale row deleted at its tid by a DELETE of its own (physical/ddl/rules.ts upkeepBlock
- * `removal`), where a join of the units to the table by PostgreSQL's
- * estimates, each delta's reader a function it prices at a thousand rows, read the table whole at every write.
- * pantry's ForwardBranchRule's upkeep read its targets, a closed import of the nodes of one kind, by a sequential scan of
- * every package's nodes at each publish: 69 pages at 0 packages beside the published one, 399 at 20, 1,405 at 80
- * (UNITKEY's measurement on the QTI copy). The bound, from first principles: a founding write's upkeep
- * re-derives its package's rows, each rule element and the targets under it read by a seek of the package's key, O(n
- * log N) for the package's n nodes, however many packages the store holds.
+ * A founded stored relation's upkeep is one INSERT of its definition read at the units the founding write wrote, each
+ * read keyed by them, and removes nothing (analysis/theory/unit.ts FoundedForm): no stored row stands at a unit before
+ * the write that founds it. Its definition reads every derivation it imports at those units (lower/shapes/share/keys.ts
+ * KeyAnalysis, magic sets): the closed import a rule reads beside its region is computed at the region's keys, never
+ * whole. And its region holds the units of the occurrences no witness proves (analysis/theory/unit.ts `proofsOf`): a
+ * node a founding write gives Node opens a fact of Named joined to Node only beside a name the write gave Named, whose
+ * rows lie within Node's, so the region reads the names' places alone. pantry's ForwardBranchRule's upkeep read its
+ * targets, a closed import of the nodes of one kind, by a sequential scan of every package's nodes at each publish: 69
+ * pages at 0 packages beside the published one, 399 at 20, 1,405 at 80 (UNITKEY's measurement on the QTI copy); and a
+ * one-document publish ran 175 founded upkeeps' removals, 8,990 probes that found nothing, and StructureNode's and its
+ * like's INSERTs probed Named at each of the document's 409 nodes, 818 probes each that found nothing (PUBLISHPERF on
+ * qti-pie kb3-on-repin 796c77a3, grizzle ce3bc4fa). The bound, from first principles: a founding write's upkeep derives
+ * its package's rows once, each read a seek of the written keys, O(n log N) for the package's n rows a definition's
+ * region holds, however many packages the store holds, and no statement over a unit no stored row stands at.
  *
  * On PostgreSQL 19 (import-upkeep.fixtures.ts): a few packages or a few hundred, written and judged, the tables stood in
- * each pg_class state (test/support/advice.ts PgClassState), then one founded, and Forward's upkeep explained over its
- * deltas under the advice it carries.
+ * each pg_class state (test/support/advice.ts PgClassState), then one founded, and each upkeep explained over its deltas
+ * under the advice it carries.
  *
- * Oracle: the bound, each statement of the upkeep reads at most four times the founded package's nodes, in every
- * pg_class state, under no planner setting.
+ * Oracle: the bound, each founded upkeep one statement; Forward's reads at most four times the founded package's nodes,
+ * Structure's at most twice its names, in every pg_class state, under no planner setting.
  *
  * Features: a founding beside a few packages and beside hundreds.
  */
@@ -32,8 +35,8 @@ import {
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A founding write's upkeep of a stored relation that imports a selection of the package's nodes reads the founded
- * package's nodes alone, the import among them, however many packages stand beside it.
+ * A founding write's upkeep of a stored relation is one INSERT, reading a closed import at the founded package's nodes
+ * alone and a join at the places of its names alone, however many packages stand beside it.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -51,7 +54,7 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 			}),
 	oracle: {
 		kind: "universal",
-		name: "the bound: each statement of the upkeep reads at most four times the founded package's nodes, beside a few packages and a few hundred, under no planner setting"
+		name: "the bound: each founded upkeep is one statement, Forward's reading at most four times the founded package's nodes and Structure's at most twice its names, beside a few packages and a few hundred, under no planner setting"
 	},
 	kept: [
 		{
@@ -59,23 +62,26 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 				"test/pg/lower-shapes/import-upkeep.test.ts#anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote:3.0:0.0.0.0"
 			),
 			reason:
-				"A founding write beside 1,370 packages: the upkeep's DELETE of Forward's stale rows at their tuple ids, r1.ctid = ANY (ARRAY(...)), PostgreSQL planned as a Seq Scan of Forward's table filtered by the array, whose length it guesses, all 1,370 rows read against the bound of 12 (the founded package's 3 nodes) (SEALED-P4 at c112ddb3)",
+				"A founding write beside 1,370 packages: the upkeep's DELETE of Forward's stale rows at their tuple ids, r1.ctid = ANY (ARRAY(...)), PostgreSQL planned as a Seq Scan of Forward's table filtered by the array, whose length it guesses, all 1,370 rows read against the bound of 12 (the founded package's 3 nodes) (SEALED-P4 at c112ddb3); a founded upkeep now removes nothing (PUBLISHPERF)",
 			since: "2026-11-27"
 		}
 	],
 	kills: [
 		{
-			file: "packages/engine/src/physical/ddl/rules.ts",
-			original: '\t\t\t\t\t\twhere: eq(col("r1", "ctid"), col(ids, "c1")),\n',
+			file: "packages/engine/src/analysis/theory/upkeep.ts",
+			original:
+				'\t\t\treturn storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "founded")\n',
 			replacement:
-				'\t\t\t\t\t\twhere: eq({ kind: "cast", expr: col("r1", "ctid"), type: types.tid }, col(ids, "c1")),\n',
-			why: "The removal's condition states no tid the binding reads its target at, the same rows by a cast of its own ctid: the DELETE reads Forward's table whole, advised a Seq Scan joined to the stale ids, every package's row read at a founding write, past four times the founded package's nodes."
+				'\t\t\treturn storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "unit")\n',
+			why: "A founded upkeep kept by the unit form: each founding write's upkeep removes the stale rows at its units before it inserts, a second statement whose probes of the stored relation's key at every unit find nothing, pantry's 8,990 probes at a one-document publish."
 		},
 		{
-			file: "packages/engine/src/physical/ddl/rules.ts",
-			original: `\t\t\t\t\t\t...mapNonEmpty(u.stored.fields, (field, j) =>\n\t\t\t\t\t\t\teq(col(seekAlias, columnOf(field)), col(regionAlias, \`c\${j + 1}\`))\n\t\t\t\t\t\t),\n`,
-			replacement: "",
-			why: "The upkeep's DELETE reads its stored rows apart from the units the write wrote: every package's rows of Forward's table read at each founding write, past four times the founded package's nodes."
+			file: "packages/engine/src/analysis/theory/unit.ts",
+			original:
+				'\t\t\tif (side === "removed" ? closed || withdrawn.has(place) : proofs.has(place)) {\n',
+			replacement:
+				'\t\t\tif (side === "removed" ? closed || withdrawn.has(place) : reading.kind === "rule" && proofs.has(place)) {\n',
+			why: "An upkeep's region reads the units of every occurrence a witness proves: Structure's reads the places of every node the founding write gave Node, Named probed at each, where the names' places alone hold its facts."
 		}
 	]
 })
