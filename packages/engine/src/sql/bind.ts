@@ -605,6 +605,40 @@ const namedBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 	return out
 }
 
+/** Every name `query` writes a FROM source under, or reads a column of, at any depth of it. */
+const namesIn = (query: OperandSelect): ReadonlySet<string> => {
+	const names = new Set(namedBy((t) => t.select(query)).keys())
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			const written = writtenOf(source)
+			if (written !== undefined) {
+				names.add(written)
+			}
+			return source
+		}
+	}).select(query)
+	return names
+}
+
+/**
+ * Names apart from `taken`, one per name it is asked for, the same each time it is asked for one: `e1`, `e2` and on,
+ * each the first of them neither in `taken` nor given already.
+ */
+const apartFrom = (taken: ReadonlySet<string>): ((name: string) => string) => {
+	const given = new Map<string, string>()
+	let next = 1
+	return (name) =>
+		given.getOrInsertComputed(name, () => {
+			while (taken.has(`e${next}`)) {
+				next += 1
+			}
+			const apart = `e${next}`
+			next += 1
+			return apart
+		})
+}
+
 /**
  * Whether PostgreSQL may leave unread a target of a derived table over `query` that no reference outside the table
  * reads: a plain core's, neither a set operation nor DISTINCT, whose rows no GROUP BY, HAVING or ORDER BY reads by its
@@ -3586,6 +3620,12 @@ class Binder {
 	 * (planner.c choose_plan_name), names none twice, and the plan states each instance it reads past the first, which its
 	 * installation creates (ReadPlan `instances`). A body whose binding mints other names than its installation's is an
 	 * internal compiler error naming the view.
+	 *
+	 * The body is bound where PostgreSQL plans it, apart from its reader: it sees no relation of the reader's statement
+	 * but those of the enclosing levels a pushed qual reads, each under a name of its own the body neither writes nor reads
+	 * (`apartFrom`), the qual read through that name. So no reference of the body to an item of its own is read as the
+	 * reader's relation of the same written name, before that item is bound or after, and no pushed qual's reference to an
+	 * enclosing relation as an item of the body's.
 	 */
 	#world(
 		entry: Entry,
@@ -3602,6 +3642,17 @@ class Binder {
 			return d !== undefined && d.depth <= outer.depth
 		}
 		let query: OperandSelect = namedQuery(view.prepared, view.columns)
+		const named = apartFrom(namesIn(query))
+		/** The enclosing relations the pushed quals read, each under its name apart from the body's. */
+		const relations = new Map<string, Declared>()
+		const apart = (a: string): string => {
+			const name = named(a)
+			relations.set(
+				name,
+				defined(outer.relations.get(a), "an enclosing relation a pushed qual reads")
+			)
+			return name
+		}
 		for (const c of pool) {
 			if (
 				!passesBarrier(c, written, view.leaky) ||
@@ -3609,15 +3660,22 @@ class Binder {
 			) {
 				continue
 			}
-			query = pushedInto(query, written, c, "nothing") ?? query
+			const read = new (class extends Transform {
+				override readonly expr = (x: Expr): Expr =>
+					x.kind === "column" && x.table !== undefined && x.table !== written
+						? { ...x, table: apart(x.table) }
+						: this.exprChildren(x)
+			})(identityHooks).expr(c)
+			query = pushedInto(query, written, read, "nothing") ?? query
 		}
+		const apartEnv: Env = { relations, ctes: new Map(), depth: outer.depth }
 		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
 		const levelsAt = (ordinal: number): ReadonlyArray<PlanLevel<AccessIndexRequest>> => {
 			const scope = new ViewScope(ordinal)
 			const nested = new Binder(scope, this.#catalog, this.#reads)
 			nested.#needs = neededBy((t) => t.select(query))
 			nested.#whole = this.#whole
-			nested.query(query, { ...outer, ctes: new Map() }, { kind: "named", name: alias })
+			nested.query(query, apartEnv, { kind: "named", name: alias })
 			if (scope.minted() !== view.minted) {
 				defect(
 					`the world view ${view.name.schema}.${view.name.name}'s body bound again under its view scope mints ${scope.minted()} names, its installation's ${view.minted}`
