@@ -763,6 +763,13 @@ export default defineConfig(
 				})
 			},
 			{
+				files: ["test/pg/adapter/warm-pool.fixtures.ts"],
+				rules: active({
+					/** The bursts' pauses, a Node timer's least delay and a few times it: the subject's own time on the live clock, which any idle timer a pool set at the release before a pause would fire in, and a warm pool sets none; no verdict reads it. The reap case's silence is its own clock's (standingClock), which the case moves. */
+					"testing/no-wall-clock-verdict": "off"
+				})
+			},
+			{
 				/** The engine, grizzle-openapi and grizzle-text, which load no Effect at run time: `import type { T } from "effect"` passes allowTypeImports, but type stripping leaves `import {} from "effect"`, which loads Effect at run time. */
 				files: ["packages/engine/**", "packages/openapi/**", "packages/text/**"],
 				rules: active({ "typescript/no-import-type-side-effects": "error" })

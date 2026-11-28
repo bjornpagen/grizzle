@@ -6,7 +6,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { liveSleep } from "@bjornpagen/testing/live"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Duration, Effect, Formatter, Layer, Result } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Formatter, Layer, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { SslRequestTransport } from "#adapter/types/layer.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -272,8 +272,8 @@ export const runVisits = (taken: SubstrateCase<Generated>, visits: Visits, c: Ca
 
 /**
  * The reap window the case's database gives each session of the login, pg_settings' tcp_keepalives_idle 1 s,
- * tcp_keepalives_interval 1 s and tcp_keepalives_count 1 (wire/reap.ts reapWindowOf): 2,000 ms of silence, which a case
- * waits out once.
+ * tcp_keepalives_interval 1 s and tcp_keepalives_count 1 (wire/reap.ts reapWindowOf): 2,000 ms of silence, past which
+ * a case's clock moves once (standingClock).
  */
 const keepalives = [
 	"tcp_keepalives_idle = 1",
@@ -283,6 +283,30 @@ const keepalives = [
 
 /** The window `keepalives` gives: their idle time and one probe's interval, in milliseconds. */
 const reapWindowMs = (1 + 1 * 1) * 1000
+
+/**
+ * A clock whose readings stand where the case moves them (`advance`), its sleeps the live clock's: the pool reads a
+ * session's silence off its two readings (wire/pool.ts silentFor), so the case states the silence the pool judges and
+ * no verdict waits on the machine's time. Where the case waited the reap window out on the live clock, the warm call's
+ * "at once" held only while the machine kept the two calls inside the window.
+ */
+const standingClock = () => {
+	const at = { elapsed: Duration.zero }
+	const nanos = (): bigint => Duration.toNanosUnsafe(at.elapsed)
+	const clock: Clock.Clock = {
+		currentTimeMillisUnsafe: () => Duration.toMillis(at.elapsed),
+		currentTimeMillis: Effect.sync(() => Duration.toMillis(at.elapsed)),
+		currentTimeNanosUnsafe: nanos,
+		currentTimeNanos: Effect.sync(nanos),
+		monotonicTimeNanosUnsafe: nanos,
+		monotonicTimeNanos: Effect.sync(nanos),
+		sleep: (duration) => Clock.Clock.defaultValue().sleep(duration)
+	}
+	const advance = (by: Duration.Duration): void => {
+		at.elapsed = Duration.sum(at.elapsed, by)
+	}
+	return { clock, advance }
+}
 
 /** One connection through the proxy, its client's side and its server's, and what the proxy does with it. */
 interface Link {
@@ -388,7 +412,8 @@ export const reapGen: Gen<Program> = element<Program>(["put", "read"])
  * login's layer built once, a pool of one session over a proxy that plays a frozen client (FreezingProxy). Two calls of
  * the program, each a Db.open of its own, the first on a new session, which reads its window, the second at once,
  * warm, which plans nothing, so it sent no probe: the window's read is an unnamed statement, planned at each run. Then the proxy freezes the session's link, the case
- * waits out the window, the session's backend is terminated, which the client never hears, and the link answers the
+ * moves the pool's clock past the window (standingClock, the clock the layer and every call read), the session's
+ * backend is terminated, which the client never hears, and the link answers the
  * client's next bytes with a reset. The third call is answered as a call on a live session is: the pool probed the
  * silent session, which failed before anything of the call was sent, closed it and opened another, so no call answers
  * commitUnknown or transport; the proxy reset one connection and the pool opened two.
@@ -429,14 +454,19 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 			o.installed.as(o.server).password
 		)
 		const { proxy, port } = yield* proxyFor(connection.transport.host, connection.transport.port)
-		const context = yield* Layer.build(
-			sourcedDbLayer(o.installed, {
-				...connection,
-				transport: { ...connection.transport, host: "127.0.0.1", port },
-				pool: { max: 1 },
-				login: o.served.login,
-				verify: testVerify
-			})
+		const { clock, advance } = standingClock()
+		const context = yield* Effect.provideService(
+			Layer.build(
+				sourcedDbLayer(o.installed, {
+					...connection,
+					transport: { ...connection.transport, host: "127.0.0.1", port },
+					pool: { max: 1 },
+					login: o.served.login,
+					verify: testVerify
+				})
+			),
+			Clock.Clock,
+			clock
 		)
 		const call = (round: number) =>
 			Effect.provideContext(
@@ -457,7 +487,7 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 								(rows) => String([...rows].length)
 							)
 					}
-				}),
+				}).pipe(Effect.provideService(Clock.Clock, clock)),
 				context
 			)
 		yield* call(1)
@@ -471,7 +501,7 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 		const [first, ...others] = yield* backends
 		assert.ok(first !== undefined && others.length === 0, "one session of the login stands")
 		proxy.freeze()
-		yield* liveSleep(Duration.millis(reapWindowMs))
+		advance(Duration.millis(reapWindowMs))
 		yield* substrate.admin.query(`GRANT ${quoteIdent(role)} TO CURRENT_USER WITH INHERIT TRUE`, [])
 		const [ended] = yield* substrate.admin.queryValues(
 			"SELECT pg_catalog.pg_terminate_backend($1::int4, $2::int8)",
