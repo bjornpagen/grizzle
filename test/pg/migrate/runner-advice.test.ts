@@ -19,7 +19,6 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import type { BatchStatement } from "#adapter/wire/batch.ts"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
@@ -35,7 +34,13 @@ import {
 	rowsScope,
 	runnerSchema
 } from "#test/pg/migrate/runner-advice.fixtures.ts"
-import { fileScope, type LawScope, lawsOver, plannedScope } from "#test/support/advice.ts"
+import {
+	fileScope,
+	heldTransaction,
+	type LawScope,
+	lawsOver,
+	plannedScope
+} from "#test/support/advice.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { sentSql } from "#test/support/flight/scripted.ts"
@@ -111,14 +116,11 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						/** A scope planned in a transaction of its own under its vehicle's advice, rolled back. */
 						const planned = (scope: LawScope) =>
 							Effect.scoped(
-								Effect.flatMap(s.admin.pin, (pinned) => {
-									const session: BenchSession = { values: pinned.queryValues }
-									return Effect.acquireUseRelease(
-										pinned.query("BEGIN", []),
-										() => plannedScope(session, scope),
-										() => Effect.orDie(pinned.query("ROLLBACK", []))
+								Effect.flatMap(s.admin.pin, (pinned) =>
+									heldTransaction({ values: pinned.queryValues }, (session) =>
+										plannedScope(session, scope)
 									)
-								})
+								)
 							)
 						for (const file of advised) {
 							assert.ok(

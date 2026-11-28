@@ -10,13 +10,14 @@ import { natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
-	type StateLoad,
 	servedRead,
 	servedRun,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
@@ -198,7 +199,7 @@ export const runWitness = (clone: RolledBack<Generated>, c: Witness, k: Case<Wit
 	Effect.gen(function* () {
 		const { connection } = clone
 		const installed = clone.value.installed
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const read = yield* servedRead(
 			installed,

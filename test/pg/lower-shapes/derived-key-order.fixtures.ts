@@ -4,26 +4,26 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
 	servedRead,
 	servedRun,
-	type StateLoad,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 const i = int4
 
@@ -183,12 +183,12 @@ const besidePackages = (installed: Installed, rows: number): ReadonlyArray<strin
  */
 export const runKeyOrder = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: KeyOrderCase,
 	k: Case<KeyOrderFeature>
 ) =>
 	Effect.gen(function* () {
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		/** The child's sessions and their items' allowances. */
 		const own = c.sessions * (1 + c.scopes)
 		const bound = 3 * own

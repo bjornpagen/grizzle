@@ -64,7 +64,13 @@ import {
 	worldOf,
 	writeOutcome
 } from "#test/pg/claims/claims.fixtures.ts"
-import { lawNodes, lawsOver, plannedScope, servedRead } from "#test/support/advice.ts"
+import {
+	heldTransaction,
+	lawNodes,
+	lawsOver,
+	plannedScope,
+	servedRead
+} from "#test/support/advice.ts"
 import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedEntries } from "#test/support/refused.ts"
@@ -651,10 +657,8 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 								firsts: firsts[c.claims.role]
 							})) {
 								const read = yield* servedRead(m, served, program, `${c.claims.role}'s ${name}`)
-								const planned = yield* Effect.acquireUseRelease(
-									session.values("BEGIN", []),
-									() => plannedScope(session, read.scope),
-									() => Effect.orDie(session.values("ROLLBACK", []))
+								const planned = yield* heldTransaction(session, (held) =>
+									plannedScope(held, read.scope)
 								)
 								for (const problem of lawsOver(read.scope, planned)) {
 									problems.push(problem)

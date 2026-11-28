@@ -29,6 +29,7 @@ import {
 	String as Str
 } from "effect"
 import { ChildProcessSpawner } from "effect/process"
+import { nominal } from "#compiler/core/brand.ts"
 import {
 	identifierOf,
 	identity,
@@ -1201,6 +1202,17 @@ const freshCases = <T>(
 	}
 }
 
+declare const caseBrand: unique symbol
+
+/**
+ * A connection inside a case's one transaction (RolledBack `connection` and `bare`), which it holds open until the case
+ * ends, so a setting local to a transaction, a vehicle's plan advice among them (test/support/advice.ts
+ * caseTransaction), stays in force on it from the statement that sets it on. Minted here alone.
+ */
+export type CaseConnection = PgConnection & { readonly [caseBrand]: true }
+
+const inCase = nominal<PgConnection, CaseConnection>()
+
 /**
  * One case's transaction on the worker's own clone of a template (Substrate.rolledBack): an owner connection inside the
  * case's one transaction, each statement its own savepoint within it (a statement PostgreSQL refuses is undone alone, as
@@ -1209,12 +1221,12 @@ const freshCases = <T>(
  * second session: whatever the case makes, it makes inside the transaction, which is rolled back when the case ends.
  */
 export interface RolledBack<T> {
-	readonly connection: PgConnection
+	readonly connection: CaseConnection
 	/**
 	 * The connection itself, its statements not savepointed: for a harness that sets a savepoint of its own inside the
 	 * case's transaction and rolls back to it (oracle/seat.ts), whose savepoint a statement's own release would end.
 	 */
-	readonly bare: PgConnection
+	readonly bare: CaseConnection
 	/** The same connection as a case's session: its statements, each its own savepoint, and no end of the transaction. */
 	readonly session: CaseSession
 	readonly cluster: BudgetedCluster
@@ -1690,8 +1702,8 @@ const rolledBackCases = <T>(
 				const connection = exchanging(held.connection.processId, undoneAlone(held.connection))
 				return {
 					...binding,
-					connection,
-					bare: held.connection,
+					connection: inCase(connection),
+					bare: inCase(held.connection),
 					session: {
 						label: form,
 						role: pgCluster.owner,

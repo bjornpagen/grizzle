@@ -8,7 +8,7 @@ import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harnes
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
+import { fullWorldRole, heldTransaction, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
@@ -192,7 +192,9 @@ const shared = (c: Corpus): boolean =>
 
 /**
  * The read's one statement for package `p` run under its carried advice once the plan laws hold over it
- * (test/support/advice.ts servedRun), and its answer: each part's rows as the delivery sends them.
+ * (test/support/advice.ts servedRun), and its answer: each part's rows as the delivery sends them, both in one
+ * transaction, which the advice its flight's prologue sets stays in force in, as a served Db's read runs its prologue and
+ * its statement in one; the case's connection, a fresh clone's, holds none of its own.
  */
 const measured = (installed: Installed, connection: PgConnection, p: number) =>
 	Effect.gen(function* () {
@@ -202,9 +204,13 @@ const measured = (installed: Installed, connection: PgConnection, p: number) =>
 			documents,
 			`the read of package ${p}'s files`
 		)
-		const plan = yield* servedRun({ values: connection.queryValues }, read, { pkg: p })
-		const rows = yield* connection.queryValues(read.statement.sql, read.params({ pkg: p }))
-		return { plan, rows }
+		return yield* heldTransaction({ values: connection.queryValues }, (held) =>
+			Effect.gen(function* () {
+				const plan = yield* servedRun(held, read, { pkg: p })
+				const rows = yield* held.values(read.statement.sql, read.params({ pkg: p }))
+				return { plan, rows }
+			})
+		)
 	})
 
 /**

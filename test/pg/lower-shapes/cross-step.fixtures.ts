@@ -4,27 +4,27 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
 	servedRead,
 	servedRun,
-	type StateLoad,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 const i = int4
 
@@ -202,12 +202,12 @@ const besidePackages = (installed: Installed, rows: number): ReadonlyArray<strin
  */
 export const runCross = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: CrossCase,
 	k: Case<CrossFeature>
 ) =>
 	Effect.gen(function* () {
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		/** The learner's own rows: its sessions, their documents' named files, each file and each type tested against it. */
 		const own = c.sessions * (1 + c.named * (2 + c.types))
 		const bound = 3 * own

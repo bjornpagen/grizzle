@@ -4,11 +4,10 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import { fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
+import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
@@ -168,7 +167,7 @@ export const runScope = (clone: RolledBack<Generated>, c: ScopeCase, k: Case<Sco
 		for (const sql of stored(installed, c)) {
 			yield* connection.query(sql, [])
 		}
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		const read = yield* servedRead(
 			installed,
 			fullWorldRole(installed, Ledger, []),
@@ -304,7 +303,7 @@ export const runOrder = (clone: RolledBack<Generated>, c: OrderCase, k: Case<Ord
 		for (const sql of storedOrder(installed, c)) {
 			yield* connection.query(sql, [])
 		}
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		const read = yield* servedRead(
 			installed,
 			fullWorldRole(installed, Suspensions, []),

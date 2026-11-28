@@ -8,12 +8,12 @@ import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
-import { fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
+import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /**
  * edullm's learning-commons crosswalk, as its Knowledge Graph stores it: which learning components support which
@@ -206,7 +206,7 @@ const rowOf = (row: ReadonlyArray<unknown>): string => {
  */
 export const runFoldProbe = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: FoldProbe,
 	k: Case<FoldProbeFeature>
 ) =>
@@ -221,7 +221,7 @@ export const runFoldProbe = (
 			`the crosswalk of ${askedOf(c)}`
 		)
 		const params = { standard: askedOf(c) }
-		const plan = yield* servedRun({ values: connection.queryValues }, read, params)
+		const plan = yield* servedRun(caseTransaction(connection), read, params)
 		const rows = yield* connection.queryValues(read.statement.sql, read.params(params))
 		const want = expected(c)
 		assert.deepEqual(

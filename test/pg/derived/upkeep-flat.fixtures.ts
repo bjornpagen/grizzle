@@ -10,7 +10,7 @@ import { Num, Type } from "#compiler/public/compute.ts"
 import { natural, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
-import { lawsHold, routineScopes } from "#test/support/advice.ts"
+import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
@@ -699,42 +699,36 @@ export const runLost = (
 		assert.ok(checked.has("Open"), "Open kept by its checked form")
 		assert.ok(checked.has("Suspended"), "Suspended kept by its checked form")
 		const work = (open: number) =>
-			Effect.gen(function* () {
-				yield* session.begin
-				const plans = yield* Effect.onError(
-					Effect.gen(function* () {
-						yield* session.query(lostSql(installed, d.write, open), [])
-						const run = yield* judgeRun(
-							(sql, params) => session.values(sql, params),
-							installed.installation,
-							judgeStatementsOf(installed.installation)
+			heldTransaction(session, (held) =>
+				Effect.gen(function* () {
+					yield* held.values(lostSql(installed, d.write, open), [])
+					const run = yield* judgeRun(
+						(sql, params) => held.values(sql, params),
+						installed.installation,
+						judgeStatementsOf(installed.installation)
+					)
+					/** The routines of the checked upkeeps measured, whose plans the laws hold over. */
+					const routines = new Set(
+						Arr.flatMap(run, (p) =>
+							p.statement.kind === "upkeep" && checked.has(p.statement.relation)
+								? [`${p.statement.routine.fn.schema}.${p.statement.routine.fn.name}`]
+								: []
 						)
-						/** The routines of the checked upkeeps measured, whose plans the laws hold over. */
-						const routines = new Set(
-							Arr.flatMap(run, (p) =>
-								p.statement.kind === "upkeep" && checked.has(p.statement.relation)
-									? [`${p.statement.routine.fn.schema}.${p.statement.routine.fn.name}`]
-									: []
-							)
-						)
-						for (const scope of routineScopes(installed.installation)) {
-							if (
-								scope.vehicle.kind === "routine" &&
-								routines.has(`${scope.vehicle.routine.schema}.${scope.vehicle.routine.name}`)
-							) {
-								yield* lawsHold(session, scope)
-							}
+					)
+					for (const scope of routineScopes(installed.installation)) {
+						if (
+							scope.vehicle.kind === "routine" &&
+							routines.has(`${scope.vehicle.routine.schema}.${scope.vehicle.routine.name}`)
+						) {
+							yield* lawsHold(held, scope)
 						}
-						return run
-					}),
-					() => Effect.ignore(session.rollback)
-				)
-				yield* session.rollback
-				return Arr.filter(
-					plans,
-					(p) => p.statement.kind === "upkeep" && checked.has(p.statement.relation)
-				)
-			})
+					}
+					return Arr.filter(
+						run,
+						(p) => p.statement.kind === "upkeep" && checked.has(p.statement.relation)
+					)
+				})
+			)
 		yield* committedJudged(session, [
 			`INSERT INTO ${namesOf(installed).table(Cohort)} (child, cohort) VALUES (${child}, 1)`,
 			...openSessionsSql(installed, 0, d.few - 1, d.per),

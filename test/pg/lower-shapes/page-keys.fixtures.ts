@@ -55,6 +55,7 @@ import {
 	advisedExplain,
 	apart,
 	budgetOfPlan,
+	caseTransaction,
 	fullWorldRole,
 	grownBeside,
 	inState,
@@ -1556,7 +1557,7 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 		const installed = clone.value.installed
 		const names = namesOf(installed)
 		const codes = names.installation.names.codes
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		yield* opened(clone)
 		const page = yield* servedPageRead(
 			installed,

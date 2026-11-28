@@ -5,7 +5,6 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -22,6 +21,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
@@ -37,6 +37,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { indexesRead, plainIndexesOf } from "#test/support/read-indexes.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /** A Clerk user, as metis's ClerkUser. */
 const Clerk = str.regex("^user_[0-9A-Za-z]{1,64}$")
@@ -666,7 +667,7 @@ const paramsOf = (read: Read): Readonly<Record<string, unknown>> => {
 const filled = (
 	storage: Storage,
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: Omit<ReadyCase, "read">
 ) =>
 	Effect.gen(function* () {
@@ -727,7 +728,7 @@ const filled = (
 				`INSERT INTO ${names.table(Grant)} SELECT 'person ' || g.c, ${capability("superAdmin")} ${learners} WHERE g.c % 4 = 0`
 			]
 		}
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		const tablesIn = Arr.isReadonlyArrayNonEmpty(tables)
@@ -789,7 +790,7 @@ const filled = (
 export const runReady = (
 	storage: Storage,
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: ReadyCase,
 	k: Case<ReadyFeature>
 ) =>
@@ -856,7 +857,7 @@ const accessIndexes: Readonly<Record<Storage, ReadonlyArray<string>>> = {
 export const runWorkload = (
 	storage: Storage,
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	laws: { readonly installed: Installed; readonly connection: PgConnection },
 	c: WorkloadCase,
 	k: Case<WorkloadFeature>

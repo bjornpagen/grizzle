@@ -9,13 +9,14 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { drawnRequests, type RequestSpec } from "#test/pg/physical/serving.ts"
 import {
 	budgetOfScope,
+	heldTransaction,
 	lawsOver,
 	type PgClassState,
 	pgClassStates,
 	plannedScope,
 	routineScopes,
-	type StateLoad,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import {
@@ -451,35 +452,27 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 			note("a routine read through an index")
 		}
 		const problems = yield* Effect.scoped(
-			Effect.flatMap(substrate.admin.pin, (pinned) => {
-				const session: BenchSession = { values: pinned.queryValues }
-				return Effect.acquireUseRelease(
-					pinned.query("BEGIN", []),
-					() =>
-						Effect.gen(function* () {
-							for (const [at, r] of sketch.relations.entries()) {
-								yield* standIn(
-									session,
-									loadOf(session, loadedOf(installation, sketch, at)),
-									r.state
-								)
+			Effect.flatMap(substrate.admin.pin, (pinned) =>
+				heldTransaction({ values: pinned.queryValues }, (session) =>
+					Effect.gen(function* () {
+						for (const [at, r] of sketch.relations.entries()) {
+							yield* standIn(session, loadOf(session, loadedOf(installation, sketch, at)), r.state)
+						}
+						const found: Array<string> = []
+						for (const scope of scopes) {
+							const planned = yield* plannedScope(session, scope)
+							for (const problem of lawsOver(scope, planned)) {
+								found.push(problem)
 							}
-							const found: Array<string> = []
-							for (const scope of scopes) {
-								const planned = yield* plannedScope(session, scope)
-								for (const problem of lawsOver(scope, planned)) {
-									found.push(problem)
-								}
-								const budget = yield* budgetOfScope(session, read, scope)
-								for (const problem of budget) {
-									found.push(problem)
-								}
+							const budget = yield* budgetOfScope(session, read, scope)
+							for (const problem of budget) {
+								found.push(problem)
 							}
-							return found
-						}),
-					() => Effect.orDie(pinned.query("ROLLBACK", []))
+						}
+						return found
+					})
 				)
-			})
+			)
 		)
 		assert.deepEqual(problems, [], `the plan laws hold over every routine of ${desc.name}`)
 	})

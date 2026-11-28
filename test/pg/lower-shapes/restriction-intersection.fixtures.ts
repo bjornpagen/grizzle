@@ -4,18 +4,18 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
 	servedRead,
 	servedRun,
-	type StateLoad,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
@@ -23,6 +23,7 @@ import { fullWorldTemplate } from "#test/support/installed.ts"
 import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 const i = int4
 
@@ -267,12 +268,12 @@ const besideFirst = 1_000_000
  */
 export const runControls = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: IntersectionCase,
 	k: Case<IntersectionFeature>
 ) =>
 	Effect.gen(function* () {
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		/** The stage's controls, its sessions' holds and pauses, which each of its sessions delivers; and its sitting and sessions. */
 		const stageControls = 2 * c.sessions * c.controls
 		const bound = 4 * (c.sessions * stageControls + 1 + c.sessions)
@@ -382,12 +383,12 @@ const besideScores = (installed: Installed, rows: number): ReadonlyArray<string>
  */
 export const runProbes = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: ProbeCase,
 	k: Case<ProbeFeature>
 ) =>
 	Effect.gen(function* () {
-		const session: BenchSession = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		/** The probes' stage's scores of both kinds, which each probe's derivation reads. */
 		const stageScores = 2 * c.xs * c.ys
 		const bound = 4 * (c.probes * stageScores + c.probes + 1)

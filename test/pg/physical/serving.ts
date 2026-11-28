@@ -76,13 +76,15 @@ import {
 	advisedExplain,
 	budgetOfPlan,
 	callScope,
+	heldTransaction,
+	type HeldTransaction,
 	lawsOver,
 	type MalformedAdvice,
 	type PgClassState,
 	pgClassStates,
 	plannedScope,
-	type StateLoad,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -653,7 +655,7 @@ type SuperuserRead = (sql: string) => Effect.Effect<ReadonlyArray<ReadonlyArray<
 
 /** What a probe is judged in: the transaction its session holds open, the superuser's reads, and the installation. */
 interface Judging {
-	readonly session: BenchSession
+	readonly session: HeldTransaction
 	readonly read: SuperuserRead
 	readonly installed: Judged
 	readonly tables: Map<string, Table>
@@ -755,7 +757,7 @@ const without = (set: IndexSet, index: PlannedIndex): IndexSet => ({
  * none where every request is served and every created index needed. `note` records what was judged.
  */
 export const judgeServing = (
-	session: BenchSession,
+	session: HeldTransaction,
 	read: SuperuserRead,
 	installed: Judged,
 	note: (feature: ServingFeature) => void
@@ -840,7 +842,7 @@ const clearedStats = (tables: ReadonlyArray<string>): string =>
  */
 export const inEveryState = <E>(
 	load: (session: BenchSession) => StateLoad,
-	judge: (session: BenchSession, read: SuperuserRead) => Effect.Effect<ReadonlyArray<string>, E>
+	judge: (session: HeldTransaction, read: SuperuserRead) => Effect.Effect<ReadonlyArray<string>, E>
 ): Effect.Effect<ReadonlyArray<string>, E | SqlError, Substrate> =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
@@ -856,14 +858,11 @@ export const inEveryState = <E>(
 						discard: true
 					})
 					yield* pinned.query(clearedStats(loading.tables), [])
-					return yield* Effect.acquireUseRelease(
-						pinned.query("BEGIN", []),
-						() =>
-							Effect.gen(function* () {
-								yield* standIn(session, loading, state)
-								return yield* judge(session, read)
-							}),
-						() => Effect.orDie(pinned.query("ROLLBACK", []))
+					return yield* heldTransaction(session, (held) =>
+						Effect.gen(function* () {
+							yield* standIn(held, loading, state)
+							return yield* judge(held, read)
+						})
 					)
 				})
 			)

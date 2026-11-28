@@ -4,7 +4,6 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { planNodes } from "#bench/harness/explain.ts"
-import type { BenchSession } from "#bench/harness/session.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
@@ -28,6 +27,7 @@ import {
 } from "#test/pg/recursion/graph/support.ts"
 import {
 	advisedExplain,
+	caseTransaction,
 	flightScope,
 	inState,
 	lawsHold,
@@ -122,7 +122,8 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 										throw new Error("lowering failed")
 									}
 									const edgeTable = defined(plan.tables["E"], "the installed table of E").name.name
-									const bench: BenchSession = { values: session.queryValues }
+									/** The reading's connection, the case's own beneath its reading's savepoint (OracleSeat.rolledBack). */
+									const bench = caseTransaction(held.bare)
 									/**
 									 * The case's facts written once, a chain at a time (test/support/advice.ts
 									 * storedOnce), each read standing them in its pg_class state (inState).

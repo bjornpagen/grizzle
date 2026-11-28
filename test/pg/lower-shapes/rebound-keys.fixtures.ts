@@ -9,6 +9,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
@@ -21,7 +22,7 @@ import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /** A learner's id as the ledger keys it, a text of a byte bound, as metis's LearnerId. */
 const Learner = str.bytes(69, str.regex("^.+$", "su"))
@@ -158,7 +159,7 @@ const besideLearners = (installed: Installed, rows: number): ReadonlyArray<strin
  */
 export const runDurations = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: DurationsCase,
 	k: Case<DurationsFeature>
 ) =>
@@ -178,7 +179,7 @@ export const runDurations = (
 				`INSERT INTO ${names.table(Moment)} SELECT 'learner ' || c, 0, 10 * j + 5 ${presented}`
 			]
 		}
-		const session = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		/** The sitting's own rows: its claim, its sitting, its test's items, its presentations, and for each the moments. */
@@ -209,7 +210,7 @@ export const runDurations = (
 			"the read of learner 1's sitting"
 		)
 		const explained = Effect.map(
-			servedRun({ values: connection.queryValues }, read, { claim: 1n }),
+			servedRun(caseTransaction(connection), read, { claim: 1n }),
 			readWork
 		)
 		const bounded = (learners: number) =>

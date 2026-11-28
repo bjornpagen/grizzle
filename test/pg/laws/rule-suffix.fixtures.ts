@@ -15,7 +15,7 @@ import { str } from "#compiler/public/text.ts"
 import { param, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
-import { lawsHold, routineScopes } from "#test/support/advice.ts"
+import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
 import { judgedDeltaReadsOf, judgedPlans, scannedWork } from "#test/support/judge.ts"
 import { type Seat, type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -127,29 +127,25 @@ const footprintOf = (seat: Seat, key: number) =>
 				scope.vehicle.kind === "routine" &&
 				routines.has(`${scope.vehicle.routine.schema}.${scope.vehicle.routine.name}`)
 		)
-		yield* session.begin
-		const footprint = yield* Effect.onError(
+		return yield* heldTransaction(session, (held) =>
 			Effect.gen(function* () {
-				yield* session.query(
+				yield* held.values(
 					`INSERT INTO ${seat.table("Forbidden")} (${seat.column("Forbidden", "suffix")}) VALUES ('.z${key}')`,
 					[]
 				)
 				const plans = yield* judgedPlans(
-					(sql, params) => session.values(sql, params),
+					(sql, params) => held.values(sql, params),
 					seat.installed.installation,
 					probes
 				)
 				const rows = Arr.map(plans, ({ plan }) => scannedWork(plan))
 				for (const scope of scopes) {
-					yield* lawsHold(session, scope)
+					yield* lawsHold(held, scope)
 				}
-				yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
+				yield* held.values("SET CONSTRAINTS ALL IMMEDIATE", [])
 				return { rows, locks: yield* siReadLocks(session) } satisfies Footprint
-			}),
-			() => Effect.ignore(session.rollback)
+			})
 		)
-		yield* session.rollback
-		return footprint
 	})
 
 /** The footprint of forbidding key `key`'s suffix once keys `from` to `to` are loaded beside those the seat holds. */

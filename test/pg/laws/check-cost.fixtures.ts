@@ -56,6 +56,7 @@ import {
 	advisedExplain,
 	apart,
 	budgetOfPlan,
+	caseTransaction,
 	draftPlanned,
 	fileScope,
 	inState,
@@ -602,7 +603,7 @@ interface Steps {
 const lawfulRuns = (clone: RolledBack<Installed>, steps: Steps, label: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const session: BenchSession = { values: clone.connection.queryValues }
+			const session = caseTransaction(clone.connection)
 			const superuser = yield* superuserClient(clone.cluster, clone.database, "check cost heights")
 			for (const file of steps.files) {
 				yield* lawsHold(session, file.scope)

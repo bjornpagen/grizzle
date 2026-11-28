@@ -9,6 +9,7 @@ import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
@@ -20,7 +21,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /**
  * A package's XML, every element of every document one row of one table, as pantry stores QTI content: the package,
@@ -470,7 +471,7 @@ const reported = (r: Rerun) => ({
  */
 const measured = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	program: typeof sets | typeof versions
 ) =>
 	Effect.gen(function* () {
@@ -480,7 +481,7 @@ const measured = (
 			program,
 			program === sets ? "the read of the terms" : "the read of the versions"
 		)
-		const plan = yield* servedRun({ values: connection.queryValues }, read, {})
+		const plan = yield* servedRun(caseTransaction(connection), read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		return { plan, rows }
 	})
@@ -521,7 +522,7 @@ const answerOf = (rows: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<st
  */
 export const runReadOnce = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: ReadOnce,
 	k: Case<ReadOnceFeature>
 ) =>
@@ -532,7 +533,7 @@ export const runReadOnce = (
 			[10, 9 + c.packages],
 			[10 + c.packages, 9 + c.packages + c.more]
 		] as const
-		const session = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		for (const [from, to] of rounds) {
 			yield* standIn(
 				session,

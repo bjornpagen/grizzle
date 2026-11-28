@@ -64,6 +64,7 @@ import {
 	underGenericPlans
 } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
@@ -102,6 +103,8 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
+import { beginSerializable } from "#test/support/substrate/session.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** Advice or a plan PostgreSQL printed that the harness cannot read: a defect of the reader or of the text. */
@@ -1178,13 +1181,52 @@ export const servedPageRead = (
 		}
 	})
 
+declare const heldBrand: unique symbol
+
+/**
+ * A session holding a transaction open, which a vehicle's advice is put in force in and stays in force in until it ends:
+ * a flight's prologue sets it local to its transaction (`holdAdvice`, set_config's `is_local`), and a routine's SET
+ * clause holds for its call, read here into the transaction (`routineAdviceHeld`), so on a session of no transaction the
+ * advice ends with the statement that set it and every statement after it is planned under none (attach-union's read
+ * of a package's files, planned on its fresh clone's connection in autocommit). Every law and every advised run reads
+ * one (`plannedScope`, `lawsHold`, `advisedExplain`, `advisedRun`, `servedRun`), minted here alone: a rolled-back case's
+ * connection, in its case's transaction (`caseTransaction`), or a session around a transaction it opens for a body
+ * (`heldTransaction`).
+ */
+export type HeldTransaction = BenchSession & { readonly [heldBrand]: true }
+
+const held = nominal<BenchSession, HeldTransaction>()
+
+/** A rolled-back case's connection, which holds the case's transaction open until the case ends (CaseConnection). */
+export const caseTransaction = (connection: CaseConnection): HeldTransaction =>
+	held({ values: connection.queryValues })
+
+/**
+ * `body` on `session` in a transaction it opens first and rolls back after, whatever `body` answers, so a law run leaves
+ * nothing behind: a session of no transaction of its own, a fresh clone's, a pinned connection's or a substrate
+ * session's. It opens SERIALIZABLE, the one level grizzle's certified model admits a direct writer of its tables at
+ * (physical/ddl/isolation.ts: a guarded table refuses a write below it with 25000), and every law run is one: its loads,
+ * its tables' pg_class states and its planner function are the harness's own writes. No served write runs through it,
+ * so no certificate's level is raised: PostgreSQL's planner reads no isolation level, and a served read runs at
+ * SERIALIZABLE itself (docs/reads-and-writes.md).
+ */
+export const heldTransaction = <A, E, R>(
+	session: BenchSession,
+	body: (held: HeldTransaction) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E | SqlError, R> =>
+	Effect.acquireUseRelease(
+		session.values(beginSerializable, []),
+		() => body(held(session)),
+		() => Effect.orDie(session.values("ROLLBACK", []))
+	)
+
 /**
  * The statement `read` sends run at `params`, each parameter a caller's value by its name, under the read's flight
  * advice once the plan laws hold over it (`advisedRun`), in the transaction `session` holds open: the plan a budget
  * over it reads.
  */
 export const servedRun = (
-	session: BenchSession,
+	session: HeldTransaction,
 	read: ServedRead,
 	params: Readonly<Record<string, unknown>>
 ): Effect.Effect<PlanNode, SqlError | MalformedAdvice | MalformedPlan> =>
@@ -1447,7 +1489,7 @@ const lawPlan = (session: BenchSession, sql: string) =>
 	)
 
 /** The advice in force for the rest of the transaction `session` holds open: `advice`, or none where it is empty. */
-const holdAdvice = (session: BenchSession, advice: string) =>
+const holdAdvice = (session: HeldTransaction, advice: string) =>
 	session.values("SELECT pg_catalog.set_config('pg_plan_advice.advice', $1::text, true)", [advice])
 
 /**
@@ -1466,7 +1508,7 @@ export const routineAdviceHeld = (fn: ObjectName): string =>
  * The advice `scope`'s vehicle holds (`Vehicle`), put in force for the rest of the transaction `session` holds open: a
  * flight's, the advice its record ships; a routine's, its SET clause as the catalog stores it.
  */
-const holdVehicle = (session: BenchSession, scope: LawScope): Effect.Effect<string, SqlError> =>
+const holdVehicle = (session: HeldTransaction, scope: LawScope): Effect.Effect<string, SqlError> =>
 	Effect.gen(function* () {
 		const vehicle = scope.vehicle
 		if (vehicle.kind === "flight") {
@@ -1483,7 +1525,7 @@ const holdVehicle = (session: BenchSession, scope: LawScope): Effect.Effect<stri
  * library must be loaded on the session: without it EXPLAIN has no PLAN_ADVICE option.
  */
 export const plannedScope = (
-	session: BenchSession,
+	session: HeldTransaction,
 	scope: LawScope
 ): Effect.Effect<PlannedScope, SqlError | MalformedAdvice> =>
 	Effect.gen(function* () {
@@ -1560,7 +1602,7 @@ const capturedPlans = (
  * is the case's failure, with every problem the laws found.
  */
 export const lawsHold = (
-	session: BenchSession,
+	session: HeldTransaction,
 	scope: LawScope
 ): Effect.Effect<void, SqlError | MalformedAdvice> =>
 	Effect.map(plannedScope(session, scope), (planned) =>
@@ -1580,7 +1622,7 @@ export const lawsHold = (
  * EXPLAIN ANALYZE runs the statement: a write writes.
  */
 export const advisedRun = (
-	session: BenchSession,
+	session: HeldTransaction,
 	scope: LawScope,
 	sql: string,
 	params: ReadonlyArray<string>
@@ -1595,7 +1637,7 @@ export const advisedRun = (
  * session of grizzle runs. EXPLAIN ANALYZE runs the statement: a write writes.
  */
 export const advisedExplain = (
-	session: BenchSession,
+	session: HeldTransaction,
 	sql: string,
 	params: ReadonlyArray<string>
 ): Effect.Effect<PlanNode, SqlError | MalformedPlan> =>
@@ -2421,7 +2463,7 @@ export const budgetOfPlan = (
  * alone (RoutineFiring `capture`): their budget is the firing write's, held where a test writes.
  */
 export const budgetOfScope = (
-	session: BenchSession,
+	session: HeldTransaction,
 	read: SuperuserRead,
 	scope: LawScope
 ): Effect.Effect<ReadonlyArray<string>, SqlError | MalformedPlan> =>

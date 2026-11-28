@@ -7,7 +7,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
-import { fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
+import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
@@ -15,7 +15,7 @@ import { judgedPlans, judgedStatementsOf, readWork } from "#test/support/judge.t
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
-import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
+import type { CaseConnection, SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 /**
  * metis's first budget in small (test/unit/physical/judge-copies.fixtures.ts): the sitting limits, a union of `arms`
@@ -339,7 +339,7 @@ export type ReadFeature = "read beside a few children" | "read beside many child
  */
 export const runRead = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: Read,
 	k: Case<ReadFeature>
 ) =>
@@ -368,7 +368,7 @@ export const runRead = (
 			"the read of child 1's budgets"
 		)
 		const explained = Effect.map(
-			servedRun({ values: connection.queryValues }, read, { child: 1 }),
+			servedRun(caseTransaction(connection), read, { child: 1 }),
 			readWork
 		)
 		const few = yield* explained

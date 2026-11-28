@@ -12,14 +12,15 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	heightsOf,
 	type PgClassState,
 	pgClassStates,
-	type StateLoad,
 	servedRead,
 	servedRun,
-	standIn
+	standIn,
+	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -28,6 +29,7 @@ import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 const i = int4
 
@@ -200,7 +202,7 @@ const ownPages = (n: PlanNode): number =>
 export const runTakeProbe = (
 	installed: Installed,
 	clone: {
-		readonly connection: PgConnection
+		readonly connection: CaseConnection
 		readonly cluster: BudgetedCluster
 		readonly database: string
 	},
@@ -218,7 +220,7 @@ export const runTakeProbe = (
 		)
 		/** The parents read: the first `parents` ids, or every other id of the first twice as many. */
 		const plan = yield* servedRun(
-			{ values: connection.queryValues },
+			caseTransaction(connection),
 			read,
 			c.form === "an attachment's child"
 				? { upto: c.parents }

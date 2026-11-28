@@ -10,6 +10,7 @@ import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, fn, key, on, relation, rows, schema, unit } from "#compiler/public/schema.ts"
 import {
+	caseTransaction,
 	fullWorldRole,
 	type PgClassState,
 	pgClassStates,
@@ -22,7 +23,7 @@ import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection } from "#test/support/pg.ts"
+import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 const i = int4
 
@@ -506,7 +507,7 @@ const runsOf = (plan: PlanNode, table: string): number =>
  */
 export const runStage = (
 	installed: Installed,
-	connection: PgConnection,
+	connection: CaseConnection,
 	c: StageCase,
 	k: Case<StageFeature>,
 	by: StageRead
@@ -555,7 +556,7 @@ export const runStage = (
 			] as const,
 			(t) => names.table(t)
 		)
-		const session = { values: connection.queryValues }
+		const session = caseTransaction(connection)
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		yield* standIn(
@@ -584,7 +585,7 @@ export const runStage = (
 			program,
 			`the read of child 1's stage by ${by}`
 		)
-		const explained = servedRun({ values: connection.queryValues }, read, at)
+		const explained = servedRun(caseTransaction(connection), read, at)
 		/**
 		 * The stage's stored rows: child 1's sitting of stage 0 where the read reaches it, its sessions, their attempts and
 		 * marks; for the slot read, the course, child 1's seats and their grades; for the grade read, child 1's seats and
