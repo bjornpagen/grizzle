@@ -250,6 +250,19 @@ const attachmentForms = (template: OracleTemplate): ReadonlyMap<string, "fused" 
 }
 
 /**
+ * Whether a read's rows can stand in more than one order: its checked root's completed order holds a key, in some
+ * heading group (logical/order.ts completeGroups). A completed order holds none exactly where every order of the rows is
+ * one, a result proved to hold at most one row, `.take(1)` over a level that neither joins nor unnests among them, which
+ * the order's cut leaves empty (logical/order.ts keyedPrefix), so its statements need state no ORDER BY: the one
+ * cardinality fact the cut reads, read here, never a second proof of it. The answers' comparison still holds every
+ * delivered order to the reference's.
+ */
+const orderable = (template: OracleTemplate): boolean => {
+	const root = template.programs.checked.dag.roots[0]
+	return root.kind !== "OrderedResult" || Arr.some(root.orders, (order) => order.keys.length > 0)
+}
+
+/**
  * The artifacts of a template whose delivered relations leave their rows unordered. PostgreSQL delivers rows in an
  * order only under an ORDER BY, whatever plan it picks, so a root delivered in an order states one in every delivered
  * statement of the conservative artifact, and in the optimized one's one part, or numbers each of its delivered parts'
@@ -258,6 +271,9 @@ const attachmentForms = (template: OracleTemplate): ReadonlyMap<string, "fused" 
 const unorderedArtifacts = (
 	template: OracleTemplate
 ): ReadonlyArray<"optimized" | "conservative"> => {
+	if (!orderable(template)) {
+		return []
+	}
 	const optimized = template.programs.optimized
 	const parts = optimized.parts
 	const optimizedOrdered =

@@ -78,8 +78,23 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				reason:
 					"lane REDS11's floor case 20, shrunk: a paged read ordered by Rel0x0's key, then a text of no byte bound and a closed id, whose page seek asked an index over all three, refused as UnrepresentableKey, where the key orders the read alone",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:1ffffffffffffff.1:0.2.1.0.1.0.1.0.1.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"lane REDS11's floor case 1 after the order's cut, shrunk: Rel0x0 read ordered by its key Bool and a closed id, take(1), a result of at most one row whose completed order is empty, so its optimized statement states no outer ORDER BY, which the order law demanded of every ordered read",
+				since: "2026-11-28"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/index.ts",
+				original: "\t\t\tordered === undefined || heading.length === 0\n",
+				replacement: "\t\t\tordered === undefined || heading.length >= 0\n",
+				why: "A delivered relation's rows sent in no stated order, its subquery's order assumed to survive the outer level, which PostgreSQL never promises: the order law refuses a read whose rows can stand in more than one order and whose statements state no ORDER BY."
+			}
+		]
 	}
 )
