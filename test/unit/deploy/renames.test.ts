@@ -13,13 +13,17 @@
  * the target's names; a declared rename of a relation is a chain of renames taking the old table to the target's, and
  * of a login a chain of ALTER ROLE ... RENAME taking the old login's role to the target's, which the draft neither
  * creates nor drops; a kept login's role is neither renamed, created nor dropped; a dropped login's role is dropped,
- * and a new login's created; and a renamed handle keeps its code, the codes read back from the snapshot.
+ * and a new login's created; and a renamed handle keeps its code, the codes read back from the snapshot. A relation or
+ * field track stands at the root or at a level above it, its relations installed in the level's own schema, each there
+ * keyed by its number, revision and position, contained in two root relations, as metis's recorded questions are, and
+ * holding a field grizzle generates: a declared rename of one takes its table to the target's in that schema, neither
+ * creates nor drops it, and neither adds nor drops a column of it.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, Result } from "effect"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
@@ -193,8 +197,17 @@ export const declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairO
 			kind: "second-implementation",
 			name: "a model of declared identities predicting the target's names and every verdict"
 		},
-		box: "every one or two operations (a rename, a drop, an addition, each rename and drop declared or not) over the names a, b, c, from a and b, on relations, on one relation's fields, on a roster's handles and on logins, and every one operation on relations beside one or two on logins",
-		kept: [],
+		box: "every one or two operations (a rename, a drop, an addition, each rename and drop declared or not) over the names a, b, c, from a and b, on relations, on one relation's fields, on a roster's handles and on logins, the relations and the fields at the root or at a level above it, and every one operation on relations beside one or two on logins",
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/renames.test.ts#declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairOfRenamesDropsAndAdditionsOverThreeNamesRefusingEveryDropNoDeclarationNamesAndEveryDeclarationTheSnapshotsDoNotBearOutByWhatItMisses@small-stack:-:0.0.1.0.1"
+				),
+				reason:
+					"metis's RecordedQuestionAwaiting renamed alone to RecordedQuestionUngraded (METIS-DELIVERY-CUTOVER on dfc9f60e): A, at a level above the root, keyed by its number, revision and position and contained in two root relations, renamed to C by a declaration: generate died on an internal error, the manifest installing no a in the root's schema (deploy/diff/declared.ts holderOf), and with the holder found the manifest kept the level's table under its stale name, so the draft created C's table again",
+				since: "2026-11-28"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/ir/codes.ts",
@@ -208,6 +221,14 @@ export const declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairO
 				original: '\t\t\t\tif (code < 0) {\n\t\t\t\t\treturn "dropUnheld"\n\t\t\t\t}\n',
 				replacement: '\t\t\t\tif (code < 0) {\n\t\t\t\t\treturn "dropKept"\n\t\t\t\t}\n',
 				why: "A handle's drop over a roster that holds its code as a hole, as a draft run again over the folder it wrote finds it, is refused as a drop of a handle the schema keeps, naming the wrong side."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/aside.ts",
+				original:
+					"\t\t\t\tconst to = relations.get(nameKey({ schema: parsed.schema, name: parsed.name }))\n",
+				replacement:
+					"\t\t\t\tconst to = relations.get(nameKey({ schema: previous.schema, name: parsed.name }))\n",
+				why: "The manifest keeps a level's renamed table under its stale name: renames are looked up in the root's schema alone, so a relation renamed at a level above the root, metis's RecordedQuestionAwaiting, is created again under its new name beside the old table, which is dropped."
 			}
 		]
 	})

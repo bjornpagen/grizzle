@@ -247,23 +247,26 @@ export const setAside = (
 		return previous
 	}
 	const relationAsides = asides.flatMap((a) => (a.kind === "table" ? [a] : []))
+	/** Each part of a relation of `kinds` that lies in pg_class, by its name in the relation's schema. */
 	const owned = (kinds: ReadonlyArray<AsidePart["kind"]>) =>
 		relationAsides.flatMap((a) =>
-			a.owned.filter((o) => kinds.includes(o.kind)).map((o) => [o.name, o.to] as const)
+			a.owned
+				.filter((o) => kinds.includes(o.kind))
+				.map((o) => [nameKey({ ...a.name, name: o.name }), o.to] as const)
 		)
 	return withNames(previous, {
 		relations: new Map([
-			...relationAsides.map((a) => [a.name.name, a.to] as const),
+			...relationAsides.map((a) => [nameKey(a.name), a.to] as const),
 			...owned(["key", "index"])
 		]),
 		types: new Map(
-			asides.flatMap((a) => (a.kind === "domain" ? [[a.name.name, a.to] as const] : []))
+			asides.flatMap((a) => (a.kind === "domain" ? [[nameKey(a.name), a.to] as const] : []))
 		),
 		keys: new Map(
 			relationAsides.map(
 				(a) =>
 					[
-						a.name.name,
+						nameKey(a.name),
 						new Map(a.owned.filter((o) => o.kind === "key").map((o) => [o.name, o.to] as const))
 					] as const
 			)
@@ -271,13 +274,14 @@ export const setAside = (
 	})
 }
 
-/** Renames of the names a snapshot's schema holds, each namespace's by the name it renames: its relations' in pg_class
- * (tables, stored tables, indexes and a key's index), its types', and each relation's own constraints', by the
- * relation's name before the renames. */
+/** Renames of the names a snapshot's schemas hold, each namespace's by the schema-qualified name it renames
+ * (sql/ast.ts NameKey), in whichever level's schema the object stands: its relations' in pg_class (tables, stored tables,
+ * indexes and a key's index), its types', and each relation's own constraints', by the relation's qualified name before
+ * the renames. */
 export interface Renamed {
-	readonly relations: ReadonlyMap<string, string>
-	readonly types: ReadonlyMap<string, string>
-	readonly keys: ReadonlyMap<string, ReadonlyMap<string, string>>
+	readonly relations: ReadonlyMap<NameKey, string>
+	readonly types: ReadonlyMap<NameKey, string>
+	readonly keys: ReadonlyMap<NameKey, ReadonlyMap<string, string>>
 }
 
 /** A snapshot with every name `names` renames renamed, in its identities, its definitions, its dependencies and every
@@ -286,7 +290,6 @@ export interface Renamed {
  * sequences in the relations' namespace and the types in the types'. Its fingerprint
  * stays the committed one. */
 export const withNames = (previous: DeploySnapshot, names: Renamed): DeploySnapshot => {
-	const schema = previous.schema
 	const { relations, types, keys } = names
 	const maps: ReadonlyArray<QualifiedRenames> = [
 		inConstraints(keys),
@@ -300,24 +303,21 @@ export const withNames = (previous: DeploySnapshot, names: Renamed): DeploySnaps
 			case "index":
 			case "rowSecurity":
 			case "replicaIdentity": {
-				const to = parsed.schema === schema ? relations.get(parsed.name) : undefined
+				const to = relations.get(nameKey({ schema: parsed.schema, name: parsed.name }))
 				return to === undefined ? id : qualifiedIdent(parsed.kind, parsed.schema, to)
 			}
 			case "domain":
 			case "type": {
-				const to = parsed.schema === schema ? types.get(parsed.name) : undefined
+				const to = types.get(nameKey({ schema: parsed.schema, name: parsed.name }))
 				return to === undefined ? id : qualifiedIdent(parsed.kind, parsed.schema, to)
 			}
 			case "column":
 			case "constraint":
 			case "trigger":
 			case "policy": {
-				if (parsed.schema !== schema) {
-					return id
-				}
-				const to = relations.get(parsed.relation)
-				const key =
-					parsed.kind === "constraint" ? keys.get(parsed.relation)?.get(parsed.name) : undefined
+				const table = nameKey({ schema: parsed.schema, name: parsed.relation })
+				const to = relations.get(table)
+				const key = parsed.kind === "constraint" ? keys.get(table)?.get(parsed.name) : undefined
 				return to === undefined && key === undefined
 					? id
 					: innerIdent(parsed.kind, parsed.schema, to ?? parsed.relation, key ?? parsed.name)
@@ -336,14 +336,11 @@ export const withNames = (previous: DeploySnapshot, names: Renamed): DeploySnaps
 		}
 	}
 	const statements = (list: ReadonlyArray<SqlStatement>): ReadonlyArray<SqlStatement> =>
-		maps.reduce<ReadonlyArray<SqlStatement>>((acc, m) => renameQualified(acc, schema, m), list)
+		maps.reduce<ReadonlyArray<SqlStatement>>((acc, m) => renameQualified(acc, m), list)
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),
-		ddl: maps.reduce<ReadonlyArray<RecordedStatement>>(
-			(acc, m) => renameRecorded(acc, schema, m),
-			o.ddl
-		)
+		ddl: maps.reduce<ReadonlyArray<RecordedStatement>>((acc, m) => renameRecorded(acc, m), o.ddl)
 	})
 	return {
 		...previous,

@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -569,16 +569,21 @@ export const applyDeclarations = (
 	 * columns move. */
 	const touched = new Map(
 		[
-			...[...renamed.values()].flatMap((to) => {
+			...[...renamed].flatMap(([from, to]): ReadonlyArray<ObjectName> => {
+				const was = heldIn(before, from)
 				const now = heldIn(after, to)
-				return now?.kind === "relation" ? [now.ident] : []
+				return was?.kind === "relation" && now?.kind === "relation"
+					? [{ schema: levelSchemaOf(previous, was), name: now.ident }]
+					: []
 			}),
-			...[...fields.keys()].flatMap((r) => {
+			...[...fields.keys()].flatMap((r): ReadonlyArray<ObjectName> => {
+				const was = heldIn(before, r)
 				const now = heldAlike(after, targetName(r))
-				return now?.kind === "relation" ? [now.ident] : []
+				return was?.kind === "relation" && now?.kind === "relation"
+					? [{ schema: levelSchemaOf(previous, was), name: now.ident }]
+					: []
 			})
 		]
-			.map((name): ObjectName => ({ schema: previous.schema, name }))
 			.concat(columns.tables)
 			.map((table) => [nameKey(table), table] as const)
 	)
@@ -1199,7 +1204,7 @@ const lawColumnRenames = (
 } => {
 	const laws = new Map(installation.laws.theory.laws.map((l) => [l.id, l] as const))
 	const held = lawColumnDefinitions(previous.manifest.objects)
-	const defined = lawColumnDefinitions(installation.manifest.objects)
+	const targetDefinitions = lawColumnDefinitions(installation.manifest.objects)
 	const targets = new Map<
 		NameKey,
 		{
@@ -1222,7 +1227,7 @@ const lawColumnRenames = (
 	const columnsOf = new Map(
 		[...targets].map(([key, { table, natives }]) => {
 			const holds = held.get(key) ?? new Map<string, ColumnDef>()
-			const definitions = defined.get(key) ?? new Map<string, ColumnDef>()
+			const definitions = targetDefinitions.get(key) ?? new Map<string, ColumnDef>()
 			const taken = new Set(natives.map((n) => n.column))
 			/** Each held column paired so far, by the target column it is: what a held generation reads it as. */
 			const into = new Map<string, string>()
@@ -1346,13 +1351,23 @@ const lawColumnRenames = (
 	}
 }
 
-/** The object of a relation record in a manifest: its table's or its roster domain's. */
+/**
+ * The PostgreSQL schema a relation record's table or roster domain stands in: its declaring level's (SnapshotRelation
+ * `level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every level above it
+ * installs its relations in a schema of its own.
+ */
+const levelSchemaOf = (snapshot: Pick<DeploySnapshot, "levels">, r: Held): string =>
+	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
+		.schema
+
+/** The object of a relation record in a manifest: its table's or its roster domain's, in its level's schema. */
 const holderOf = (
-	snapshot: { readonly manifest: { readonly objects: ReadonlyArray<AnyObject> } },
-	schema: string,
+	snapshot: Pick<DeploySnapshot, "levels"> & {
+		readonly manifest: { readonly objects: ReadonlyArray<AnyObject> }
+	},
 	r: Held
 ): ObjectName => {
-	const name: ObjectName = { schema, name: r.ident }
+	const name: ObjectName = { schema: levelSchemaOf(snapshot, r), name: r.ident }
 	const found = snapshot.manifest.objects.some((o) => {
 		const v = installed(o)
 		return (
@@ -1375,7 +1390,6 @@ const renamedSnapshot = (
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	temporaries: TemporaryCensus
 ): Applied & { readonly asides: ReadonlyArray<string> } => {
-	const schema = previous.schema
 	const before = previous.theory.relations
 	const after = target.theory.relations
 	/** Each renamed relation, and each dropped one whose name a rename takes, renamed aside whole. */
@@ -1390,7 +1404,7 @@ const renamedSnapshot = (
 		}
 	)
 	const moving = movers.map(([name, r]) => {
-		const holder = holderOf(previous, schema, r)
+		const holder = holderOf(previous, r)
 		const first: Aside =
 			r.kind === "relation"
 				? relationAside(previous, "table", holder, { kind: "declared" }, temporaries)
@@ -1451,7 +1465,7 @@ const renamedSnapshot = (
 		if (now === undefined) {
 			defect(`the target holds ${to}, which applyDeclarations checked each rename to name`)
 		}
-		const from: ObjectName = { schema, name: first.to }
+		const from: ObjectName = { schema: first.name.schema, name: first.to }
 		if (r.kind === "closed" || first.kind === "domain") {
 			return [{ kind: "domain", name: from, cause: { kind: "declared" }, to: now.ident }]
 		}
@@ -1580,8 +1594,8 @@ const pairedParts = (
 	const outward: Array<{ readonly table: ObjectName; readonly owned: ReadonlyArray<AsidePart> }> =
 		[]
 	const back: Array<{ readonly table: ObjectName; readonly owned: ReadonlyArray<AsidePart> }> = []
-	const relations = new Map<string, string>()
-	const keys = new Map<string, ReadonlyMap<string, string>>()
+	const relations = new Map<NameKey, string>()
+	const keys = new Map<NameKey, ReadonlyMap<string, string>>()
 	const wasParts = partsByTable(previous.manifest.objects, wasIdent)
 	const nowParts = partsByTable(target.manifest.objects, nowIdent)
 	for (const table of tables) {
@@ -1637,11 +1651,11 @@ const pairedParts = (
 		const final: ReadonlyArray<AsidePart> = [...moves, ...vacated]
 		for (const p of final) {
 			if (p.kind !== "constraint") {
-				relations.set(p.name, p.to)
+				relations.set(nameKey({ ...table, name: p.name }), p.to)
 			}
 		}
 		keys.set(
-			table.name,
+			nameKey(table),
 			new Map(
 				final.flatMap((p) =>
 					p.kind === "key" || p.kind === "constraint" ? [[p.name, p.to] as const] : []
@@ -1674,7 +1688,6 @@ const columnRenames = (
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	temporaries: TemporaryCensus
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
-	const schema = previous.schema
 	const statements: Array<SqlStatement> = []
 	/** Each table's renamed columns, by its name key, and each renamed fields' relation's record after the renames. */
 	const tableColumns = new Map<NameKey, ReadonlyMap<string, string>>()
@@ -1687,7 +1700,8 @@ const columnRenames = (
 		if (was?.kind !== "relation" || now?.kind !== "relation") {
 			continue
 		}
-		const table: ObjectName = { schema, name: now.ident }
+		/** Its table in its level's schema, under the name a rename of its relation gave it. */
+		const table: ObjectName = { schema: levelSchemaOf(previous, was), name: now.ident }
 		const columnOf = (r: Held & { readonly kind: "relation" }, field: string): ColumnIdent => {
 			const f = r.fields.find((x) => x.name === field)
 			if (f === undefined) {

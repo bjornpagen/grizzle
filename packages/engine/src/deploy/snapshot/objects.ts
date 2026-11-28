@@ -925,60 +925,57 @@ export const partsByTable = (
 }
 
 /** Renames of schema-qualified names of one catalog namespace (`NameSpace`): a relation's, with its indexes', all in
- * pg_class, or a type's. */
+ * pg_class, or a type's, each by its schema-qualified name (sql/ast.ts NameKey) to the name it takes in its own schema,
+ * so an object of any level's schema is renamed by the same lookup as the root's. */
 export interface QualifiedNames {
 	readonly namespace: "relation" | "type"
-	readonly names: ReadonlyMap<string, string>
+	readonly names: ReadonlyMap<NameKey, string>
 }
 
-/** Renames of the names that lie in a relation's own namespace, its constraints', by the relation's name in the schema:
- * a key's constraint, whose index PostgreSQL renames with it. */
+/** Renames of the names that lie in a relation's own namespace, its constraints', by the relation's schema-qualified
+ * name (NameKey): a key's constraint, whose index PostgreSQL renames with it. */
 export interface ConstraintNames {
 	readonly namespace: "constraint"
-	readonly names: ReadonlyMap<string, ReadonlyMap<string, string>>
+	readonly names: ReadonlyMap<NameKey, ReadonlyMap<string, string>>
 }
 
 /** Renames of the names of one namespace: a schema's catalog namespace, or each relation's own. */
 export type QualifiedRenames = QualifiedNames | ConstraintNames
 
-export const inRelations = (names: ReadonlyMap<string, string>): QualifiedNames => ({
+export const inRelations = (names: ReadonlyMap<NameKey, string>): QualifiedNames => ({
 	namespace: "relation",
 	names
 })
 
-export const inTypes = (names: ReadonlyMap<string, string>): QualifiedNames => ({
+export const inTypes = (names: ReadonlyMap<NameKey, string>): QualifiedNames => ({
 	namespace: "type",
 	names
 })
 
 export const inConstraints = (
-	names: ReadonlyMap<string, ReadonlyMap<string, string>>
+	names: ReadonlyMap<NameKey, ReadonlyMap<string, string>>
 ): ConstraintNames => ({ namespace: "constraint", names })
 
-/** The rewrite hooks that rename every name in `schema` that `renames` maps and that is looked up in its namespace, at
+/** The rewrite hooks that rename every schema-qualified name `renames` maps and that is looked up in its namespace, at
  * once, so two names may swap: an object name of that namespace, and for types a named TypeRef; or, a relation's own
- * namespace, a constraint name of a statement on that relation, by the relation's name the statement spells. Every
- * other value is shared. A name of another namespace is never renamed. Across a migration one name may denote a removed
- * relation and an added type, such as a roster renamed onto the name a relation left, and the relation's rename then
- * leaves the type's references alone. */
-const renameHooks = (schema: string, renames: QualifiedRenames): AstHooks => {
+ * namespace, a constraint name of a statement on that relation, by the relation's qualified name the statement spells.
+ * Every other value is shared. A name of another namespace is never renamed. Across a migration one name may denote a
+ * removed relation and an added type, such as a roster renamed onto the name a relation left, and the relation's rename
+ * then leaves the type's references alone. */
+const renameHooks = (renames: QualifiedRenames): AstHooks => {
 	switch (renames.namespace) {
 		case "constraint": {
 			const scoped = renames.names
 			return {
 				...identityHooks,
-				constraintName: (table, name) =>
-					(table.schema === schema ? scoped.get(table.name)?.get(name) : undefined) ?? name
+				constraintName: (table, name) => scoped.get(nameKey(table))?.get(name) ?? name
 			}
 		}
 		case "relation":
 		case "type": {
 			const { namespace, names } = renames
 			const renamed = <Q extends ObjectName>(q: Q): Q => {
-				if (q.schema !== schema) {
-					return q
-				}
-				const to = names.get(q.name)
+				const to = names.get(nameKey(q))
 				return to === undefined ? q : { ...q, name: to }
 			}
 			return {
@@ -990,25 +987,18 @@ const renameHooks = (schema: string, renames: QualifiedRenames): AstHooks => {
 	}
 }
 
-/** A list of statements with every schema-qualified name in `schema` that `renames` maps renamed: the same list when
- * none is. */
+/** A list of statements with every schema-qualified name `renames` maps renamed: the same list when none is. */
 export const renameQualified = (
 	statements: ReadonlyArray<SqlStatement>,
-	schema: string,
 	renames: QualifiedRenames
 ): ReadonlyArray<SqlStatement> =>
-	renames.names.size === 0
-		? statements
-		: transformStatements(statements, renameHooks(schema, renames))
+	renames.names.size === 0 ? statements : transformStatements(statements, renameHooks(renames))
 
-/** Recorded statements with every schema-qualified name in `schema` that `renames` maps renamed, a function's header
+/** Recorded statements with every schema-qualified name `renames` maps renamed, a function's header
  * as its CREATE FUNCTION's and its source's digest kept, since PostgreSQL carries no rename into a PL/pgSQL function's
  * source (snapshot/recorded.ts transformRecorded): the same list when none is. */
 export const renameRecorded = (
 	statements: ReadonlyArray<RecordedStatement>,
-	schema: string,
 	renames: QualifiedRenames
 ): ReadonlyArray<RecordedStatement> =>
-	renames.names.size === 0
-		? statements
-		: transformRecorded(statements, renameHooks(schema, renames))
+	renames.names.size === 0 ? statements : transformRecorded(statements, renameHooks(renames))

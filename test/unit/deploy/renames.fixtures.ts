@@ -46,11 +46,13 @@ import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import {
 	closed,
+	contained,
 	eq,
 	f,
 	field,
 	key,
 	literal,
+	on,
 	onWhere,
 	relation,
 	type SchemaDesc
@@ -80,9 +82,19 @@ interface Track {
 	readonly operations: ReadonlyArray<Operation>
 }
 
-/** A box: one dimension's track, or a relation track beside a login track, the relation's checked first. */
+/**
+ * Where a track's relations stand: the root level, or a level above it, which installs them in a schema of its own
+ * (SnapshotLevel `schema`), its root holding Assignment(number) and Question(revision), and each relation of the
+ * relation dimension there keyed by its number, revision and position and contained in both, as metis's recorded
+ * questions are.
+ */
+type Level = "root" | "above"
+
+/** A box: one dimension's track, or a relation track beside a login track, the relation's checked first, and the level
+ * its relations stand at, a relation or field track's either (Level), every other's the root. */
 interface Box {
 	readonly tracks: readonly [Track] | readonly [Track, Track]
+	readonly level: Level
 }
 
 /** What the model predicts of a box: the draft accepted; refused as UndeclaredDrop naming `name` of `dimension`;
@@ -102,6 +114,7 @@ const verdictFeature = (verdict: Verdict): VerdictFeature =>
 
 export type Feature =
 	| `${Dimension} ${Operation["kind"] | VerdictFeature | "taken"}`
+	| `${"relation" | "field"} above`
 	| `login and relation ${VerdictFeature}`
 
 export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
@@ -150,7 +163,9 @@ export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
 	"login and relation renameUnheld",
 	"login and relation renameUndeclared",
 	"login and relation dropUnheld",
-	"login and relation dropKept"
+	"login and relation dropKept",
+	"relation above",
+	"field above"
 ]
 
 /** The names each dimension starts from. */
@@ -208,14 +223,22 @@ const trackGen =
 		return { dimension, operations: [first, second] }
 	}
 
-/** A box: one dimension's track of one or two operations, or one operation on relations beside one or two on logins. */
+/** A box: one dimension's track of one or two operations, or one operation on relations beside one or two on logins;
+ * a relation or field track's relations at the root or at a level above it. */
 export const boxGen: Gen<Box> = (source) => {
 	const shape = source.draw(
 		element(["relation", "field", "handle", "login", "login and relation"] as const)
 	)
-	return shape === "login and relation"
-		? { tracks: [source.draw(trackGen("relation", 1)), source.draw(trackGen("login", 2))] }
-		: { tracks: [source.draw(trackGen(shape, 2))] }
+	if (shape === "login and relation") {
+		return {
+			tracks: [source.draw(trackGen("relation", 1)), source.draw(trackGen("login", 2))],
+			level: "root"
+		}
+	}
+	const tracks: readonly [Track] = [source.draw(trackGen(shape, 2))]
+	return shape === "relation" || shape === "field"
+		? { tracks, level: source.draw(element(["root", "above"] as const)) }
+		: { tracks, level: "root" }
 }
 
 /** The declared renames, from the previous name to the target's. */
@@ -395,7 +418,13 @@ const subjectOf = (box: Box, at: "start" | "target"): Subject => {
 	const [only, second] = box.tracks
 	if (second === undefined && only.dimension !== "login") {
 		const held = heldOf(box, only.dimension, at)
-		return { desc: descOf(only.dimension, held), logins: [] }
+		return {
+			desc:
+				box.level === "above" && only.dimension !== "handle"
+					? aboveOf(only.dimension, held)
+					: descOf(only.dimension, held),
+			logins: []
+		}
 	}
 	const Doc = relationValue("Doc", { id: Id }, ["id"])
 	const stored = Rec.fromEntries(
@@ -417,6 +446,62 @@ const subjectOf = (box: Box, at: "start" | "target"): Subject => {
 				)
 			)
 		)
+	}
+}
+
+/** The root a level above it stands on (Level `above`): Assignment(number) and Question(revision). */
+const aboveRoot: SchemaDesc = {
+	name: "Renames",
+	relations: [
+		relation("Assignment", { number: f.integer }, ["number"]),
+		relation("Question", { revision: f.integer }, ["revision"])
+	],
+	statements: [],
+	bases: []
+}
+
+/**
+ * The level above the root of one dimension's names (Level `above`): relations named by them, each keyed by its number,
+ * revision and position, contained in Assignment by its number and in Question by its revision, and a field grizzle
+ * generates from its position (`placed`), whose writing the diff reads off the relation's record by its table; or fields
+ * of one relation, P, keyed by its id.
+ */
+const aboveOf = (dimension: "relation" | "field", held: ReadonlyArray<Name>): SchemaDesc => {
+	switch (dimension) {
+		case "relation":
+			return {
+				name: "Renames_above",
+				relations: Arr.map(held, (n) =>
+					relation(
+						upper(n),
+						{
+							number: f.integer,
+							revision: f.integer,
+							position: f.integer,
+							placed: f.generated(f.integer, field("position"))
+						},
+						["number", "revision", "position"]
+					)
+				),
+				statements: Arr.flatMap(held, (n) => [
+					contained(on(upper(n), ["number"]), on("Assignment", ["number"])),
+					contained(on(upper(n), ["revision"]), on("Question", ["revision"]))
+				]),
+				bases: [aboveRoot]
+			}
+		case "field":
+			return {
+				name: "Renames_above",
+				relations: [
+					relation(
+						"P",
+						{ id: f.uuid, ...Rec.fromEntries(Arr.map(held, (n) => [n, f.integer] as const)) },
+						["id"]
+					)
+				],
+				statements: [],
+				bases: [aboveRoot]
+			}
 	}
 }
 
@@ -618,19 +703,42 @@ const judgeTrack = (
 		case "relation": {
 			const relations = Arr.sort(Rec.keys(snapshot.theory.relations), Order.String)
 			const doc = Arr.some(tracksOf(box), (x) => x.dimension === "login") ? ["Doc"] : []
+			const root = box.level === "above" ? ["Assignment", "Question"] : []
 			assert.deepEqual(
 				relations,
-				Arr.sort([...Arr.map(target, upper), ...doc], Order.String),
+				Arr.sort([...Arr.map(target, upper), ...doc, ...root], Order.String),
 				`${at}: the snapshot holds the target's relations`
 			)
 			for (const op of t.operations) {
-				if (op.kind === "rename" && op.declared) {
-					assert.equal(
-						renamedThrough(statements, tableOf(op.from)),
-						tableOf(op.to),
-						`${at}: the renames take ${op.from}'s table to ${op.to}'s`
-					)
+				if (op.kind !== "rename" || !op.declared) {
+					continue
 				}
+				assert.equal(
+					renamedThrough(statements, tableOf(op.from)),
+					tableOf(op.to),
+					`${at}: the renames take ${op.from}'s table to ${op.to}'s`
+				)
+				assert.ok(
+					!Arr.some(
+						statements,
+						(s) =>
+							(s.kind === "createTable" && s.table.name === tableOf(op.to)) ||
+							(s.kind === "drop" &&
+								s.object === "TABLE" &&
+								(s.name.name === tableOf(op.from) || s.name.name === tableOf(op.to)))
+					),
+					`${at}: ${op.from}'s table, renamed to ${op.to}'s, is neither created nor dropped`
+				)
+				assert.ok(
+					!Arr.some(
+						statements,
+						(s) =>
+							s.kind === "alterTable" &&
+							s.table.name === tableOf(op.to) &&
+							Arr.some(s.actions, (a) => a.kind === "addColumn" || a.kind === "dropColumn")
+					),
+					`${at}: ${op.to}'s table keeps every column ${op.from}'s held`
+				)
 			}
 			return
 		}
@@ -716,6 +824,9 @@ export const judge = (box: Box, note: (feature: Feature) => void): void => {
 		}
 		if (t.dimension !== "handle" && takenNames(t).size > 0) {
 			note(`${t.dimension} taken`)
+		}
+		if (box.level === "above" && (t.dimension === "relation" || t.dimension === "field")) {
+			note(`${t.dimension} above`)
 		}
 	}
 	const previous = previousOf(box)
