@@ -2390,25 +2390,24 @@ const pushedInto = (
 const noRow = "no row"
 
 /**
- * A world view's body with a conjunct of its reader pushed past its barrier (Binder `#world`) placed where PostgreSQL's
- * planning of the installed text puts it, the text's shape unchanged, or undefined where the body takes none of it, a
- * filter of its reader's scan of it; each conjunct placed in a core's WHERE added to `pinned`, which the body's binding
- * keeps where it stands (Binder `#pinned`). A query fenced by a WITH, LIMIT or OFFSET takes none (allpaths.c
- * subquery_is_pushdown_safe). A set operation, but an EXCEPT, takes it in each arm (recurse_push_qual): an arm that is
- * an append member as written (`appendMember`) in its one item, never in its own WHERE, which would bind it as a level
- * of its own (`armed`); an arm read through its wrapper, fenced, as the filter of its scan. A pass-through projection
- * (`passesThrough`), which PostgreSQL pulls up and the print folds, passes it on to its one item, keeping no WHERE of its
- * own. Any other core takes it where its targets let it (`pushedCore`), read through them, and passes it on to the one
- * derived item it then reads, where that item takes it, PostgreSQL pushing it on (set_subquery_pathlist), or keeps it in
- * its WHERE, where it reads a table or more than one item. So the body's levels and every name its binding mints are its
- * installation's, whatever a reader pushes.
+ * The restrictions a conjunct of a world view's reader pushed past its barrier (Binder `#world`) puts on the body's
+ * stored reads, where PostgreSQL's planning of the installed text applies it, each added to `into` under the table read it
+ * restricts: none at a query fenced by a WITH, LIMIT or OFFSET (allpaths.c subquery_is_pushdown_safe), where it is a
+ * filter of its reader's scan; in each arm of a set operation but an EXCEPT (recurse_push_qual), through an arm that is
+ * an append member as written (`appendMember`) to its one item, and none through an arm read through its wrapper,
+ * fenced; through a pass-through projection (`passesThrough`), which PostgreSQL pulls up and the print folds, to its one
+ * item; and through any other core's targets where they let it (`pushedCore`), to the one item it then reads, a derived
+ * table's query or a table read, where it reads one item alone, else none, a filter or a join clause of the level. The
+ * restrictions never reach the body's text: the body is bound as its installation bound it, its structure and its names
+ * its installation's by construction, and each restriction only lets its table read's access path take what it fixes
+ * (Binder `tableEntry`), as an index condition where an index serves it.
  */
-const placedPastBarrier = (
+const restrictionsPast = (
 	q: OperandSelect,
 	alias: string,
 	c: Expr,
-	pinned: Set<Expr>
-): OperandSelect | undefined => {
+	into: Map<FromSource, Array<Expr>>
+): void => {
 	if (
 		opaque(c) ||
 		!qualifiersOf(c).has(alias) ||
@@ -2416,7 +2415,7 @@ const placedPastBarrier = (
 		q.limit !== undefined ||
 		q.offset !== undefined
 	) {
-		return undefined
+		return
 	}
 	const names = selectColumns(q)
 	const at = (column: string) => names.indexOf(column)
@@ -2430,72 +2429,55 @@ const placedPastBarrier = (
 					: this.exprChildren(x)
 		})(identityHooks).expr(c)
 	}
-	/** The conjunct read through a core's one derived item, placed in its query: the core with it, or as it was. */
-	const throughItem = (level: SelectCore): SelectCore => {
+	/** The conjunct read through a core's targets, on to the one derived item it reads alone. */
+	const throughItem = (level: SelectCore): void => {
 		const [item, ...others] = level.from
 		const translated = throughTargets(level, alias, c, at)
-		if (item?.kind !== "derived" || others.length > 0 || translated === undefined) {
-			return level
+		if (item?.kind === "derived" && others.length === 0 && translated !== undefined) {
+			restrictionsPast(item.query, item.alias, translated, into)
 		}
-		const inner = placedPastBarrier(item.query, item.alias, translated, pinned)
-		return inner === undefined ? level : { ...level, from: [{ ...item, query: inner }] }
 	}
 	const body = q.body
 	switch (body.kind) {
-		case "select": {
-			const inner = placedPastBarrier(body, alias, renamedFor(body), pinned)
-			return inner === undefined ? undefined : { ...q, body: inner }
-		}
-		case "setOp": {
+		case "select":
+			restrictionsPast(body, alias, renamedFor(body), into)
+			return
+		case "setOp":
 			if (body.op === "EXCEPT") {
-				return undefined
+				return
 			}
-			const arm = (o: SetOperand): SetOperand => {
+			for (const o of body.arms) {
 				if (o.kind !== "core") {
-					return placedPastBarrier(o, alias, renamedFor(o), pinned) ?? o
+					restrictionsPast(o, alias, renamedFor(o), into)
+				} else if (appendMember(operandSelect(o))) {
+					throughItem(o)
 				}
-				return appendMember(operandSelect(o)) ? throughItem(o) : o
 			}
-			const [a0, a1, ...as] = body.arms
-			const one = arm(a0)
-			const two = arm(a1)
-			const rest = as.map(arm)
-			if (body.op !== "UNION ALL" || body.rows === "oneRow" || body.rows === "operand") {
-				return { ...q, body: { ...body, arms: [one, two, ...rest] } }
-			}
-			const set = (o: SetOperand) =>
-				o.kind === "core"
-					? isSetBodyCore(o)
-					: isSetQuery(o)
-						? o
-						: defect("a UNION ALL arm a placed conjunct keeps a set, as its proof requires")
-			return { ...q, body: { ...body, arms: [set(one), set(two), ...rest.map(set)] } }
-		}
+			return
 		case "core": {
 			if (passesThrough(body)) {
-				return { ...q, body: throughItem(body) }
+				throughItem(body)
+				return
 			}
 			const translated =
 				pushedCore(body, alias, c, at, false) === undefined
 					? undefined
 					: throughTargets(body, alias, c, at)
 			if (translated === undefined) {
-				return undefined
+				return
 			}
-			const written = new Set(entriesOf(body.from).flatMap((e) => writtenOf(e.source) ?? []))
+			const items = entriesOf(body.from)
+			const written = new Set(items.flatMap((e) => writtenOf(e.source) ?? []))
 			const [only, ...more] = [...qualifiersOf(translated)].filter((a) => written.has(a))
-			const item = body.from.find((f) => f.kind === "derived" && f.alias === only)
-			const inner =
-				item?.kind === "derived" && more.length === 0
-					? placedPastBarrier(item.query, item.alias, translated, pinned)
-					: undefined
-			if (inner !== undefined) {
-				const from = body.from.map((f) => (f === item ? { ...item, query: inner } : f))
-				return { ...q, body: { ...body, from } }
+			const item = items.find((e) => writtenOf(e.source) === only)?.source
+			if (only === undefined || more.length > 0 || item === undefined) {
+				return
 			}
-			pinned.add(translated)
-			const where = conjunction(distinctConjuncts([...conjunctsOf(body.where), translated]))
-			return { ...q, body: { ...body, where } }
+			if (item.kind === "derived") {
+				restrictionsPast(item.query, item.alias, translated, into)
+			} else if (item.kind === "table") {
+				into.getOrInsertComputed(item, () => []).push(translated)
+			}
 		}
 	}
 }
@@ -3346,11 +3328,10 @@ class Binder {
 	 */
 	readonly #worldReads = new Map<NameKey, number>()
 	/**
-	 * The conjuncts a reader of a world view pushed past its barrier, placed where PostgreSQL puts them
-	 * (`placedPastBarrier`): each stays in the WHERE it stands in, never pushed on into a derived item, which would change
-	 * the installed body's shape.
+	 * The restrictions a reader of a world view puts on the body's table reads (`restrictionsPast`), by the read: each
+	 * lets that read's access path take what it fixes, and nothing else of the binding reads it (Binder `#world`).
 	 */
-	#pinned: ReadonlySet<Expr> = new Set()
+	#restrictions: ReadonlyMap<FromSource, ReadonlyArray<Expr>> = new Map()
 	readonly #instances: Array<ObjectName> = []
 	/**
 	 * The bodies of the recursive CTEs the walk is in, each the UNION of its recursion, which PostgreSQL plans as a
@@ -4244,7 +4225,14 @@ class Binder {
 		const table = stored?.table
 		const ons: Array<Expr> =
 			entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
-		const pools: ReadonlyArray<Array<Expr>> = entry.join === "left" ? [ons] : [where, ons]
+		const stated: ReadonlyArray<Array<Expr>> = entry.join === "left" ? [ons] : [where, ons]
+		/**
+		 * What a world view's reader fixes of this read (`#restrictions`), which its access path alone takes: an index
+		 * condition of the read as its installed text states it, never a range split at points into seeks, which would
+		 * be levels that text lacks.
+		 */
+		const restricted: ReadonlyArray<Expr> = this.#restrictions.get(source) ?? []
+		const pools: ReadonlyArray<Array<Expr>> = [...stated, [...restricted]]
 		if (table !== undefined) {
 			for (const pool of pools) {
 				owedDigests(table, written, pool)
@@ -4352,8 +4340,12 @@ class Binder {
 		 * the column in its index condition and again in its filter, each entry at a point read and discarded (Law 2).
 		 */
 		const excluded =
-			access.kind === "range" && access.key.term === "column"
-				? pools.flat().flatMap((c) => {
+			access.kind === "range" &&
+			access.key.term === "column" &&
+			![...access.eq.map((b) => b.conjunct), ...access.conjuncts].some((c) =>
+				restricted.includes(c)
+			)
+				? stated.flat().flatMap((c) => {
 						const value = excludedPoint(c, written, access.key.column)
 						return value !== undefined &&
 							fixed(value) &&
@@ -4772,10 +4764,12 @@ class Binder {
 
 	/**
 	 * The plan of a read of the world view `view`, under the reference's alias `alias` (BindView `world`), which
-	 * PostgreSQL plans apart under that alias: its body bound again under its view scope, so every alias it mints is its
-	 * installation's, with each qual of the read's level that PostgreSQL pushes past the barrier pushed in first
-	 * (`passesBarrier`), a leakproof comparison of the view's columns with values the level fixes, its top level named by
-	 * `alias`, each level of its own by the scope's name; and the name of the view it reads. A statement that reads one
+	 * PostgreSQL plans apart under that alias: its body bound again under its view scope as its installation bound it, its
+	 * text, its levels and every alias it mints its installation's by construction, its top level named by `alias`, each
+	 * level of its own by the scope's name; and the name of the view it reads. Each qual of the read's level that
+	 * PostgreSQL pushes past the barrier (`passesBarrier`), a leakproof comparison of the view's columns with values the
+	 * level fixes, is a restriction of the table reads it reaches (`restrictionsPast`), which their access paths alone take
+	 * (Binder `#restrictions`), never a conjunct of the body's text, which no reader changes. A statement that reads one
 	 * world view whose body holds levels of its own twice reads it the second time through its second instance, and so
 	 * on (WorldBinding `instance`), each bound under its own ordinal, so PostgreSQL, which names a level by its alias
 	 * (planner.c choose_plan_name), names none twice, and the plan states each instance it reads past the first, which its
@@ -4802,7 +4796,7 @@ class Binder {
 			const d = outer.relations.get(a)
 			return d !== undefined && d.depth <= outer.depth
 		}
-		let query: OperandSelect = namedQuery(view.prepared, view.columns)
+		const query: OperandSelect = namedQuery(view.prepared, view.columns)
 		const named = apartFrom(namesIn(query))
 		/** The enclosing relations the pushed quals read, each under its name apart from the body's. */
 		const relations = new Map<string, Declared>()
@@ -4814,8 +4808,8 @@ class Binder {
 			)
 			return name
 		}
-		/** The conjuncts placed in a WHERE of the body, which its binding keeps where they stand. */
-		const pinned = new Set<Expr>()
+		/** The restrictions the pushed quals put on the body's table reads, by the read. */
+		const restrictions = new Map<FromSource, Array<Expr>>()
 		for (const c of pool) {
 			if (
 				!passesBarrier(c, written, view.leaky) ||
@@ -4829,16 +4823,23 @@ class Binder {
 						? { ...x, table: apart(x.table) }
 						: this.exprChildren(x)
 			})(identityHooks).expr(c)
-			query = placedPastBarrier(query, written, read, pinned) ?? query
+			restrictionsPast(query, written, read, restrictions)
 		}
 		const apartEnv: Env = { relations, ctes: new Map(), depth: outer.depth }
 		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
 		const levelsAt = (ordinal: number): ReadonlyArray<PlanLevel<AccessIndexRequest>> => {
 			const scope = new ViewScope(ordinal)
 			const nested = new Binder(scope, this.#catalog, this.#reads)
-			nested.#needs = neededBy((t) => t.select(query))
+			nested.#needs = neededBy((t) => {
+				t.select(query)
+				for (const restricting of restrictions.values()) {
+					for (const c of restricting) {
+						t.expr(c)
+					}
+				}
+			})
 			nested.#whole = this.#whole
-			nested.#pinned = pinned
+			nested.#restrictions = restrictions
 			nested.query(query, apartEnv, { kind: "named", name: alias })
 			if (scope.minted() !== view.minted) {
 				defect(
@@ -4930,10 +4931,7 @@ class Binder {
 		let lateral = source.lateral
 		for (const c of pool.slice()) {
 			const qualifiers = [...qualifiersOf(c)]
-			if (
-				this.#pinned.has(c) ||
-				!qualifiers.every((a) => a === written || enclosing(a) || earlier(a))
-			) {
+			if (!qualifiers.every((a) => a === written || enclosing(a) || earlier(a))) {
 				continue
 			}
 			const joins = qualifiers.some(earlier)
