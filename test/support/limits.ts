@@ -6,11 +6,10 @@
  * runs; every other bound a test reads derives from it, is a published constant, or is read from the machine the tests
  * run on.
  */
-import { Duration } from "effect"
 
 /**
  * How long one case of a search, one substrate's build, or one wait inside a test may run before it is
- * judged hung and reported, with the case's replay token: the hang guard (caseHang) and the bound of each wait derived
+ * judged hung and reported, with the case's replay token: the bound of each wait derived
  * below. It bounds no test: every search runs its counted budget, and a case reported hung is a case that never ended.
  * No test states a timeout of its own.
  *
@@ -33,24 +32,6 @@ import { Duration } from "effect"
 export const hangLimit = 3_600_000
 
 /**
- * How long one case or shrink candidate of a search may run before it is stopped and reported as hung
- * (Exploration.caseHang): the hang limit.
- *
- * @limitKind derived
- * @owner grizzle's test tiers
- * @unit milliseconds
- * @scope one case or shrink candidate of a search, under a test of pnpm test or pnpm test:network or under a fuzz run
- *   of its suite
- * @derivation a case is the unit the hang limit bounds: no test is bounded by the clock, so a case that never ends is
- *   stopped here and reported with its replay token, under a test and under a fuzz run alike
- * @from {@link hangLimit}
- */
-const caseHangMillis = hangLimit
-
-/** Every search's hang guard, caseHangMillis as the Duration an exploration's caseHang takes. */
-export const caseHang: Duration.Duration = Duration.millis(caseHangMillis)
-
-/**
  * How long a test's pg_terminate_backend waits for a terminated backend to exit: the hang limit. A backend that never
  * exits is a hang.
  *
@@ -65,19 +46,3 @@ export const caseHang: Duration.Duration = Duration.millis(caseHangMillis)
  * @from {@link hangLimit}
  */
 export const testExitWait = hangLimit
-
-/**
- * The step a test's wait on another backend's state checks it at: PostgreSQL's own step when it waits on another
- * backend, pg_terminate_backend's wait for the backend's exit, so a test checks the server's state no more often than
- * the server checks its own.
- *
- * @limitKind published
- * @owner PostgreSQL
- * @unit milliseconds
- * @scope one step of a test's wait on another backend's state, on the local cluster
- * @constraint compile-time constant
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/backend/storage/ipc/signalfuncs.c
- * @quote Wait in steps of waittime milliseconds until this function exits or timeout. [...] int64 waittime = 100;
- * @verified 2026-11-20
- */
-export const backendWaitStep = 100

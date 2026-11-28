@@ -136,7 +136,7 @@ export const integerPositionNames = [
  * The integer values each integer position states: the consumer's 1, a negative, one past a bigint, the greatest
  * magnitude of a sum's digits and the least past it, and the least past an exact field's.
  */
-export const integerValues: ReadonlyArray<bigint> = [
+const integerValues: ReadonlyArray<bigint> = [
 	1n,
 	-7n,
 	10n ** 30n,
@@ -146,9 +146,9 @@ export const integerValues: ReadonlyArray<bigint> = [
 ]
 
 /** The integer digits of the computed exact money an amount meets: 99.99 at most. */
-export const moneyDigits = 2
+export const amountDigits = 2
 
-/** Where an amount meets a term of exact money of moneyDigits digits in a query: a branch beside it, or compared with it. */
+/** Where an amount meets a term of exact money of amountDigits digits in a query: a branch beside it, or compared with it. */
 export const moneyPlaces = [
 	"a branch beside exact money of 2 digits",
 	"a comparison opposite exact money of 2 digits"
@@ -160,7 +160,7 @@ export type MoneyPlace = (typeof moneyPlaces)[number]
  * The amounts compared with each: 1.25, 99.99, the greatest of 2 integer digits, 100.00, the least past them, money's
  * greatest, and the least amount past an exact field's digits, which only a Money.exact the host built spells.
  */
-export const moneyValues: ReadonlyArray<Money> = [
+const moneyValues: ReadonlyArray<Money> = [
 	Money.of(125n),
 	Money.of(9999n),
 	Money.of(10000n),
@@ -170,7 +170,7 @@ export const moneyValues: ReadonlyArray<Money> = [
 
 /**
  * A case: a literal of an exact integer at a position of a relation's generated field, the consumer's door; or an amount
- * beside or compared with a term of exact money of moneyDigits digits in a query.
+ * beside or compared with a term of exact money of amountDigits digits in a query.
  */
 export type LiteralCase =
 	| { readonly door: "position"; readonly position: IntegerPosition; readonly value: bigint }

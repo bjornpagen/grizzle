@@ -126,9 +126,9 @@ export const memberOf: { readonly [O in Owner]: Member } = { Store: "Item", Shel
 export const isOwner = (t: Written): t is Owner => t === "Store" || t === "Shelf"
 
 /** The owner of a family's member. */
-export const ownerOf: { readonly [M in Member]: Owner } = { Item: "Store", Slot: "Shelf" }
+const ownerOf: { readonly [M in Member]: Owner } = { Item: "Store", Slot: "Shelf" }
 
-export const isMember = (t: Written): t is Member => t === "Item" || t === "Slot"
+const isMember = (t: Written): t is Member => t === "Item" || t === "Slot"
 
 /**
  * Whether a role sets the successor ‹s› of a member it writes (physical/ddl/roles.ts seamHolds): the member of a

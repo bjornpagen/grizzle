@@ -47,7 +47,7 @@ import { noExtension } from "#test/support/compute.ts"
 import {
 	fieldDescOf,
 	floatSpecialSketches,
-	numeric,
+	wideNumericType,
 	numericPaddings,
 	type ValueSketch
 } from "#test/support/oracle/gen/domain.ts"
@@ -506,7 +506,7 @@ const resolveLeaf = (
 	if (want !== undefined && (s.literal || columns.length === 0)) {
 		const spelled = literalCarrier(want.carrier)
 		const at = isComputedNumeric(want)
-			? numeric
+			? wideNumericType
 			: spelled === want.carrier
 				? want
 				: plainOf(spelled, want)
@@ -531,7 +531,7 @@ const resolveLeaf = (
  * numeric), which a typed literal or a parameter can declare, as a computed numeric cannot.
  */
 const plainOf = (c: Carrier, fallback: ScalarType): ScalarType =>
-	c === "numeric" ? numeric : isPlain(c) ? plainType(c) : fallback
+	c === "numeric" ? wideNumericType : isPlain(c) ? plainType(c) : fallback
 
 /**
  * The term a sketch resolves to, of a type meeting `want` when one is given (types.ts meets), each node typed as the

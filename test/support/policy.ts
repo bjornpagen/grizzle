@@ -55,7 +55,7 @@ export const schemaDescIn = (schema: FixtureSchema): Result.Result<SchemaDesc, C
 	)
 
 /** The checked schema an input's queries are checked against: a role's, over its base, or reality's. */
-export const checkedInput = (input: SchemaInput): Result.Result<CheckedSchema, CompileError> =>
+const checkedInput = (input: SchemaInput): Result.Result<CheckedSchema, CompileError> =>
 	input.kind === "role"
 		? Result.flatMap(ownRole(input.desc), (role) =>
 				Result.flatMap(checkedSchema(role.base), (base) => checkedRoleOver(role, base))

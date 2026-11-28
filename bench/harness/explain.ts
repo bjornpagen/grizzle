@@ -607,7 +607,7 @@ export type PlanMode = "generic" | "custom"
  * planner setting is ever set beside it. A reset that fails leaves the session in a state no later measurement may run
  * on, so it is a defect.
  */
-export const underGenericPlans = <A, E, R>(
+const underGenericPlans = <A, E, R>(
 	session: BenchSession,
 	use: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | SqlError, R> =>

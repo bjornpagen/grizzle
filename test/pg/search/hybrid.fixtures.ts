@@ -220,7 +220,7 @@ export const hybridInstall = { label: "hybrid", programs } as const
 export const hybridTemplate = fixtureTemplate(import.meta, Catalog, hybridInstall)
 
 /** The seeded catalog's installation: the same programs, under a label of its own. */
-export const seededInstall = { label: "hybrid-seeded", programs } as const
+const seededInstall = { label: "hybrid-seeded", programs } as const
 
 /** The words a text is drawn of: inflections english stems together, stop words, and a few other words. */
 const vocabulary = [
@@ -326,7 +326,7 @@ const mostLessons = 2400
  * backend CPU loading them and 7 s of its own, past the runner's 60 s case deadline, which counts the backends a case's
  * sockets hold since 875c04cf22 (lane TOOLBUMP), before its first probe (lane REDB, 2026-11-27).
  */
-export const seededCatalog: CatalogSpec = { lessons: 2 ** 16, subjects: 2, apps: 2, draw: 1 }
+const seededCatalog: CatalogSpec = { lessons: 2 ** 16, subjects: 2, apps: 2, draw: 1 }
 
 /** A case's catalog, its own or the seeded one. */
 export const catalogOf = (population: Population): CatalogSpec =>
@@ -368,7 +368,7 @@ export const vectorOf = (n: number) =>
 	Vector.make(Float32Array.from(unitVector(generator(n))), dimensions)
 
 /** A catalog's facts: each lesson by its position, its route, texts and embedding drawn from the catalog's number. */
-export const catalogFacts = (c: CatalogSpec): FactSet => {
+const catalogFacts = (c: CatalogSpec): FactSet => {
 	const next = generator(c.draw)
 	const pick = (count: number): number => Math.floor(next() * count)
 	const words = (least: number, most: number): string =>

@@ -94,7 +94,7 @@ interface JoinRow {
 }
 
 /** The case's schema under `name`, its full world's login, whose workload holds its programs, and the programs. */
-export const builtPlan = (s: PlanSketch, name: string) => {
+const builtPlan = (s: PlanSketch, name: string) => {
 	const members = Arr.map(s.members, (_, at): RelationValue =>
 		relationBuilder(memberName(at), { doc: int8, k0: int8, v0: int8 }, ["doc", "k0"], [])
 	)

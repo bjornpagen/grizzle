@@ -52,11 +52,9 @@ const Name = str.bytes(40, str.regex("^.*$", "su"))
 const Kind = closed.unordered("Kind", ["flag", "name"])
 /** The row's cell: a flag, or a name, the arm a cell reads. */
 const Value = variant("Value", Kind, { flag: { value: bool }, name: { text: Name } })
-export const Row = relation(
-	"Row",
-	{ id: int4, cell: Value, list: Text, base: Text, lo: int4, hi: int4 },
-	["id"]
-)
+const Row = relation("Row", { id: int4, cell: Value, list: Text, base: Text, lo: int4, hi: int4 }, [
+	"id"
+])
 /** A declared function's rows of a list: each piece at its place, the rows PostgreSQL alone evaluates. */
 const pieces = fn("pieces", {
 	calls: [],

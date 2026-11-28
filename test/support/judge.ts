@@ -208,17 +208,6 @@ export const judgedStatementsOf = (installation: Installation): ReadonlyArray<Ju
  */
 type Modified = Extract<PlStatement, { readonly kind: "modify" }>["statement"]
 
-/**
- * The bodies of stored relation `relation`'s upkeep blocks (physical/ddl/rules.ts upkeepBlock, identity.storedUpkeep),
- * each block's in its function's order, the blocks in their parts' (upkeepParts): a unit form's one, or a delta form's
- * removal of the facts a write withdraws, then its insert of the facts it gains.
- */
-export const upkeepBodyOf = (
-	installation: Installation,
-	relation: string
-): ReadonlyArray<PlStatement> =>
-	Arr.flatMap(upkeepFunctionsOf(installation, relation), (f) => f.body)
-
 /** Whether `named`, an identity the installation minted, is part `part` of stored relation `relation`'s upkeep. */
 const isUpkeepPart = (
 	named: Identity<IdentityKind>,
@@ -233,7 +222,7 @@ const isUpkeepPart = (
 }
 
 /**
- * The functions of stored relation `relation`'s upkeep (`upkeepBodyOf`), in their parts' order: each named by its part
+ * The functions of stored relation `relation`'s upkeep, in their parts' order: each named by its part
  * and the selections it takes (identity.storedUpkeep), found among the identities the installation minted.
  */
 export const upkeepFunctionsOf = (
@@ -939,23 +928,6 @@ export const upkeepRuns = <E>(
 		),
 		(plans) => Arr.map(plans, (p) => p.plan)
 	)
-
-/**
- * The upkeep's statements explained (`upkeepRuns`) under a savepoint the explanation rolls back to, so the upkeep's
- * table and the log stand as the captures left them.
- */
-export const upkeepPlans = <E>(
-	query: (sql: string) => Effect.Effect<unknown, E>,
-	values: Values<E>,
-	installation: Installation,
-	relation: string
-): Effect.Effect<ReadonlyArray<PlanNode>, E> =>
-	Effect.gen(function* () {
-		yield* query("SAVEPOINT upkeep_explained")
-		const plans = yield* upkeepRuns(values, installation, relation)
-		yield* query("ROLLBACK TO SAVEPOINT upkeep_explained")
-		return plans
-	})
 
 /** The rows a scan reads a loop: its output and what its filters removed. */
 export const scannedRowsOf = (n: PlanNode): number =>

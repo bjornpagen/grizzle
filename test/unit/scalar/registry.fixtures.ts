@@ -85,7 +85,7 @@ import { scalarOf as registryTypeOf, undeclared } from "#test/support/fixtures/i
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
 import type { DescriptorSketch } from "#test/support/unit/scalar/support.ts"
-import { numericText, plantedStringGen } from "#test/support/unit/values/support.ts"
+import { numericTextGen, plantedStringGen } from "#test/support/unit/values/support.ts"
 
 /** A descriptor's capabilities, as describeField reads them. */
 export const caps = (field: unknown) =>
@@ -775,7 +775,7 @@ export const literalCases: Arr.NonEmptyReadonlyArray<LiteralCase> = [
 		carrier: "numeric",
 		type: scalarOf(numeric(9, 2)),
 		live: weighted<unknown>([
-			[1, numericText],
+			[1, numericTextGen],
 			[1, element<unknown>(["1.50", "1e", "0x10", " 1", "NaN", Numeric.of("0.062"), 2n, 1])]
 		]),
 		judge: numericJudge

@@ -37,7 +37,7 @@ import { ownStatement } from "#compiler/write/insert/statement.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { float8 } from "#test/support/oracle/gen/domain.ts"
+import { float8Type } from "#test/support/oracle/gen/domain.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { type DirectActor, openActors, textOfValue } from "#test/support/schedules/actors.ts"
 import { exploreEnv } from "#test/support/schedules/interleave.ts"
@@ -96,7 +96,7 @@ const numericField: BoxField = {
 
 /** A float field: its zero `0` whatever its sign, so -0 and 0 are one value. */
 const floatField: BoxField = {
-	type: float8,
+	type: float8Type,
 	sqlType: types.double,
 	value: (t) => (Number(t) === 0 ? "0" : t)
 }

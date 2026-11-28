@@ -33,7 +33,7 @@ import {
 	renamedDrawGen,
 	type RenamedPath,
 	statedRenamedDrawGen,
-	type Version
+	type GenVersion
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	apply,
@@ -136,7 +136,7 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				bc: carried(b, c, p.choose),
 				ac: carried(a, c, p.choose)
 			})
-			const load = (schema: string, v: Version, facts: ValueFacts) =>
+			const load = (schema: string, v: GenVersion, facts: ValueFacts) =>
 				Effect.gen(function* () {
 					const statements = factStatements(planOf(v, schema), factSetOf(v, facts))
 					if (!statements.ok) {
@@ -148,7 +148,7 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				notes.note("facts carried")
 			}
 			/** (a): the migrated schema `migrated` holds the catalog of a fresh installation of `v`. */
-			const fresh = (migrated: string, v: Version, what: string) =>
+			const fresh = (migrated: string, v: GenVersion, what: string) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const f = yield* substrate.schema({ create: false, label: "paths_fresh" })

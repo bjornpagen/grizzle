@@ -35,7 +35,7 @@ import {
 	type Previous
 } from "#test/support/migrate/kit.ts"
 import { readsBack, review } from "#test/support/migrate/review.ts"
-import { int4, int8, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
+import { int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
 import type { LiteralRow, ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
@@ -47,7 +47,7 @@ import {
 	noExtras,
 	type Renames,
 	typedValue,
-	type Version,
+	type GenVersion,
 	versionOf
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
@@ -634,9 +634,9 @@ const tierCodes = (m: Model): RosterCodes =>
 const scalarOf = (m: Model, f: FieldModel): ScalarType => {
 	switch (f.type) {
 		case "narrow":
-			return int4
+			return int4Type
 		case "wide":
-			return int8
+			return int8Type
 		case "tier":
 			return tierType(m)
 	}
@@ -649,7 +649,7 @@ const schemaOf = (m: Model): GenSchema => ({
 	relations: Arr.map(m.relations, (r) => ({
 		name: nameOf(r),
 		columns: [
-			{ name: "id", type: int8 },
+			{ name: "id", type: int8Type },
 			...Arr.map(r.fields, (f) => ({ name: f.name, type: scalarOf(m, f) }))
 		],
 		primaryKey: ["id"],
@@ -660,7 +660,7 @@ const schemaOf = (m: Model): GenSchema => ({
 	containments: []
 })
 
-const versionOfModel = (m: Model): Version => versionOf(schemaOf(m), noExtras)
+const versionOfModel = (m: Model): GenVersion => versionOf(schemaOf(m), noExtras)
 
 const wide: FieldDomain = { kind: "integer", bits: 64 }
 

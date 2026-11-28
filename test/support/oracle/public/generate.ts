@@ -34,7 +34,7 @@ import {
 	canonicallySpelled,
 	declaredParamType,
 	hasCap,
-	numeric as wideNumeric,
+	wideNumericType as wideNumeric,
 	numericPaddings,
 	paddedText,
 	scalarOfSpec,

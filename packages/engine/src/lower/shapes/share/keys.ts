@@ -1558,16 +1558,13 @@ const commonRestriction = <V>(
  * CTE in the root's query's WITH, which every read of it under the root reads where it stands, so a chain step over it
  * seeks nothing of it at the step's own columns (physical/access extract.ts `chained`).
  */
-export interface RowReading {
+interface RowReading {
 	readonly readers: ReadonlyMap<RelNode, ReadonlySet<RelNode>>
 	readonly restricted: ReadonlyMap<NodeOf<"MatchRegion">, ReadonlyArray<ReadonlyArray<string>>>
 	readonly held: ReadonlyMap<RelNode, ReadonlyArray<ReadonlyArray<string>>>
 }
 
-export const rowReading = (
-	nodes: Iterable<RelNode>,
-	paged: ReadonlyArray<PagedRead>
-): RowReading => {
+const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): RowReading => {
 	const statement = [...nodes]
 	/** How many of the statement's nodes read each node (`inputsOf`), each read of one reader counted. */
 	const readCounts = new Map<RelNode, number>()

@@ -60,8 +60,7 @@ import {
 	explainServerStatement,
 	type MalformedPlan,
 	type PlanNode,
-	planNodes,
-	underGenericPlans
+	planNodes
 } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
@@ -825,7 +824,7 @@ export interface ScopeStatement {
  * the units its call's facts need and whose read-backs and refused COMMIT's witness are sent where it needs them, so each
  * atom is matched in at most one of them, an atom of what the call did not send in none (Law 3).
  */
-export const scopeSends = ["every", "sent"] as const
+const scopeSends = ["every", "sent"] as const
 
 export type ScopeSends = (typeof scopeSends)[number]
 
@@ -859,7 +858,7 @@ const targetAt = (level: PlanLevel<IndexRef>, alias: string): string =>
  * alias and target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
  * name, and each read's binding, an index or bitmap read's bound columns and a TID read's ctid.
  */
-export const planFacts = (
+const planFacts = (
 	plan: ReadPlan<IndexRef>
 ): Pick<LawScope, "aliases" | "targets" | "levels" | "reads" | "catalog"> => ({
 	aliases: Arr.flatMap(plan.levels, (level) => Arr.map(scannedItems(level), (item) => item.alias)),
@@ -1621,7 +1620,7 @@ export const lawsHold = (
  * it reads: the laws held over its scope first (`lawsHold`), then, under the same advice, run (`advisedExplain`).
  * EXPLAIN ANALYZE runs the statement: a write writes.
  */
-export const advisedRun = (
+const advisedRun = (
 	session: HeldTransaction,
 	scope: LawScope,
 	sql: string,
@@ -2083,70 +2082,6 @@ export const autovacuumIdle = (
 		{ discard: true }
 	)
 
-/**
- * The replan case (e2 finding 3): each statement of `scope` PREPAREd and planned, its generic plan cached, in one
- * transaction `frame` opens as its vehicle would; then `invalidate`, which moves a table's statistics and so every plan
- * over it; then explained again by EXECUTE in a later transaction `frame` opens, as the next flight's or call's would:
- * the plan PostgreSQL replanned it by, under the advice that later transaction held. The plans are generic, as every
- * session grizzle opens plans (bench/harness/explain.ts underGenericPlans), and read with
- * pg_plan_advice.always_store_advice_details on this session alone, which records a cached plan's advice and changes no
- * plan (see the header). Every statement and the setting are released before the effect ends.
- */
-export const replannedScope = (
-	session: BenchSession,
-	scope: LawScope,
-	frame: <A, E>(use: Effect.Effect<A, E>) => Effect.Effect<A, E | SqlError>,
-	invalidate: Effect.Effect<void, SqlError>
-): Effect.Effect<PlannedScope, SqlError | MalformedAdvice> => {
-	const named = Arr.map(scope.statements, (s, at) => ({ sql: s.sql, name: `gz_laws_replan_${at}` }))
-	/** An EXECUTE of a statement: every parameter NULL, which a generic plan never reads. */
-	const execute = (s: { readonly sql: string; readonly name: string }): string => {
-		const highest = Arr.reduce(
-			Array.from(Str.matchAll(regex("\\$([0-9]+)", "gu"))(s.sql)),
-			0,
-			(most, m) => Math.max(most, Number(m[1]))
-		)
-		return highest === 0
-			? `EXECUTE ${s.name}`
-			: `EXECUTE ${s.name}(${Arr.join(
-					Array.from({ length: highest }, () => "NULL"),
-					", "
-				)})`
-	}
-	const planned = Effect.forEach(named, (s) =>
-		Effect.andThen(
-			session.values(`PREPARE ${s.name} AS ${s.sql}`, []),
-			session.values(`EXPLAIN (COSTS OFF) ${execute(s)}`, [])
-		)
-	)
-	const replanned = Effect.forEach(named, (s) =>
-		Effect.flatMap(
-			session.values(`EXPLAIN (PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) ${execute(s)}`, []),
-			(rows) => Effect.fromResult(advisedPlanOf(rows[0]?.[0]))
-		)
-	)
-	return underGenericPlans(
-		session,
-		Effect.acquireUseRelease(
-			session.values("SET pg_plan_advice.always_store_advice_details = on", []),
-			() =>
-				Effect.gen(function* () {
-					yield* frame(planned)
-					yield* invalidate
-					const plans = yield* frame(replanned)
-					return { inForce: scope.advice, plans }
-				}),
-			() =>
-				Effect.orDie(
-					Effect.andThen(
-						Effect.forEach(named, (s) => session.values(`DEALLOCATE ${s.name}`, [])),
-						session.values("RESET pg_plan_advice.always_store_advice_details", [])
-					)
-				)
-		)
-	)
-}
-
 /** A read as the bootstrap superuser (test/support/substrate/substrate.ts SubstrateShape `superuserRead`): its rows. */
 type SuperuserRead = (sql: string) => Effect.Effect<ReadonlyArray<ReadonlyArray<string | null>>>
 
@@ -2366,7 +2301,7 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
  * unless its index condition binds an array (`= ANY`), each descent of `heights[index]` pages; `pagesOf` a table's
  * current pages. The problems: none where the plan holds its budget.
  */
-export const budgetOver = (
+const budgetOver = (
 	label: string,
 	plan: PlanNode,
 	heights: ReadonlyMap<string, number>,

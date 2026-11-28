@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Effect, Predicate } from "effect"
+import { Array as Arr, Effect, Predicate } from "effect"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 
 /**
@@ -21,37 +21,6 @@ export interface VolumeFill {
 	readonly rows: number
 	readonly conflicts: "refused" | "skipped"
 }
-
-/**
- * A fill a chunking could split a law of: a table of it whose INSERT fires an enabled INITIALLY DEFERRED trigger that
- * is no foreign key's (a constraint trigger, as grizzle's family, fold and rule laws are, or a deferred unique check),
- * or that is the check of a deferred foreign key into a table a later fill fills, whose rows no chunk of this one could
- * meet. It names the table and the deferred object, by its constraint or its own name. Its rows are lawful only as a
- * whole, in one transaction.
- */
-export class VolumeFillRefused extends Data.TaggedError("VolumeFillRefused")<{
-	readonly table: string
-	readonly deferred: string
-}> {}
-
-/**
- * The enabled INITIALLY DEFERRED triggers of the table $1 names that an INSERT fires (tgtype's TRIGGER_TYPE_INSERT bit,
- * 1 << 2, REL_19_0 src/include/catalog/pg_trigger.h), each by the constraint it implements where it implements one (a
- * foreign key's or a unique check's trigger, named by PostgreSQL after an OID), else by its own name, and the OID of the
- * table a foreign key's check references, or none. A fill only inserts, so a deferred trigger of another event, as the
- * referenced side of a deferred foreign key holds for UPDATE and DELETE, never judges its rows.
- */
-const deferredTriggers = `SELECT coalesce(c.conname, t.tgname)::text, CASE WHEN c.contype = 'f' THEN c.confrelid::int8 END
-FROM pg_catalog.pg_trigger AS t LEFT JOIN pg_catalog.pg_constraint AS c ON c.oid = t.tgconstraint
-WHERE t.tgrelid = $1::pg_catalog.regclass AND t.tginitdeferred AND t.tgenabled <> 'D' AND (t.tgtype::int4 & 4) <> 0
-ORDER BY 1`
-
-/** The OID of the table $1 names. */
-const tableOid = "SELECT $1::pg_catalog.regclass::oid::int8"
-
-/** The cluster's WAL segment, in bytes. */
-const segmentBytes =
-	"SELECT pg_catalog.pg_size_bytes(pg_catalog.current_setting('wal_segment_size'))"
 
 /**
  * The WAL this backend has written, in bytes, as its statistics stand at their last flush. A backend flushes its
@@ -108,7 +77,7 @@ export const insertOf = (
  * inserted (fewer than its indices where keys already held skipped some), and the WAL its transaction wrote, none where
  * it inserted no row: such a transaction takes no XID and writes nothing.
  */
-export interface VolumeChunk {
+interface VolumeChunk {
 	readonly fill: number
 	readonly from: number
 	readonly to: number
@@ -203,54 +172,3 @@ const fillFrom = (
 					}
 				)
 			})
-
-/**
- * The first refusal the fills' tables meet, in order (VolumeFillRefused): a deferred trigger an INSERT fires that is no
- * foreign key's, or a deferred foreign key into a table a later fill fills. A deferred foreign key into a table already
- * complete, or into a table of its own fill, is admitted: each chunk's COMMIT judges it over rows that are all there.
- */
-const admission = (
-	session: PgConnection,
-	fills: Arr.NonEmptyReadonlyArray<VolumeFill>
-): Effect.Effect<void, SqlError | VolumeFillRefused> =>
-	Effect.gen(function* () {
-		const oids = yield* Effect.forEach(fills, (f) =>
-			Effect.forEach(f.tables, (t) => int8Cell(session, tableOid, [t.table]))
-		)
-		for (const [at, f] of fills.entries()) {
-			const later = Arr.flatten(Arr.drop(oids, at + 1))
-			for (const t of f.tables) {
-				const deferred = yield* session.queryValues(deferredTriggers, [t.table])
-				for (const [name, referenced] of deferred) {
-					if (!Predicate.isBigInt(referenced) || Arr.contains(later, referenced)) {
-						return yield* new VolumeFillRefused({ table: t.table, deferred: String(name) })
-					}
-				}
-			}
-		}
-	})
-
-/**
- * Fills `fills` in order, each a volume fixture whose every chunk boundary is a lawful state, so no fill holds a
- * transaction across more than one chunk of it. The fills are admitted first, against the catalog, before any row is
- * written (admission). Then each fill's rows commit chunk by chunk (fillFrom) on one pinned session of `connection`, a
- * fill's rows after every row of the fills before it. It answers every chunk it committed, in order.
- */
-export const volumeFill = (
-	connection: PgConnection,
-	fills: Arr.NonEmptyReadonlyArray<VolumeFill>
-): Effect.Effect<ReadonlyArray<VolumeChunk>, SqlError | VolumeFillRefused> =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const session = yield* connection.pin
-			yield* admission(session, fills)
-			const segment = yield* Effect.map(int8Cell(session, segmentBytes, []), Number)
-			const written = yield* flushedWal(session)
-			const filled = yield* Effect.reduce(
-				Arr.map(fills, (f, at) => [at, f] as const),
-				(): Filled => ({ chunks: [], written }),
-				(done, [at, f]) => fillFrom(session, segment, f, at, f.first, 1, done)
-			)
-			return filled.chunks
-		})
-	)

@@ -64,7 +64,7 @@ import {
 	databases,
 	type Dominated,
 	edgeFacts,
-	type Evidence,
+	type EvidenceContext,
 	existenceOnlyOverCorrelated,
 	type Left,
 	ledgerFacts,
@@ -301,7 +301,7 @@ export const setComparisonsNeedAPhysicallyUniqueLeftInputAKeyedLeftInputAdmitsTh
 		finite((source) => ({
 			op: source.draw(element<"Intersect" | "Difference">(["Intersect", "Difference"])),
 			left: source.draw(element<Left>(["account ids", "posting accounts"])),
-			evidence: source.draw(element<Evidence>(["snapshot", "transaction"]))
+			evidence: source.draw(element<EvidenceContext>(["snapshot", "transaction"]))
 		})),
 		{
 			needs: {},

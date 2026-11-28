@@ -94,7 +94,7 @@ export const documentedBlocksItems = nonEmpty(
 )
 
 /** A sql block of README.md, by its place among the README's sql blocks and the line it starts on. */
-export type ReadmeSqlBlock = Readonly<{ at: number; firstLine: number }>
+type ReadmeSqlBlock = Readonly<{ at: number; firstLine: number }>
 
 /**
  * The cells of readmeSqlBlocks, minted as a dictionary in its door (test/types/examples/generates.dictionary.ts): each

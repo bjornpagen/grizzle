@@ -18,7 +18,7 @@ import {
 	type QueryCase,
 	queryCaseGen
 } from "#test/support/oracle/gen/case.ts"
-import { canonicallySpelled, int4, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
+import { canonicallySpelled, int4Type, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { aggregateOpId, aggregateResult } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
@@ -69,7 +69,7 @@ export const perEvaluationRequired = [
  */
 const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4 })),
+	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
 	primaryKey: ["k"],
 	keys: [],
 	mutable: false
@@ -78,7 +78,7 @@ const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 const factsOf = (
 	rows: ReadonlyArray<ReadonlyArray<number>>
 ): ReadonlyArray<ReadonlyArray<TypedLiteral>> =>
-	Arr.map(rows, (row) => Arr.map(row, (value) => literalOfValue(BigInt(value), int4)))
+	Arr.map(rows, (row) => Arr.map(row, (value) => literalOfValue(BigInt(value), int4Type)))
 
 /** The case of the query `build` makes over the stored relations, each with its facts; `base` reads a relation. */
 const keptCase = (
@@ -203,7 +203,7 @@ const lateralReader = (q: Q, r0: () => RelNode): RelNode => {
 	const first = r0()
 	const inner = q.regionWith([{ source: r0(), bind: { a: "a" }, constants: {} }], {
 		...plainRegion,
-		correlated: [{ name: "at", type: int4, expr: q.col(first, "a") }]
+		correlated: [{ name: "at", type: int4Type, expr: q.col(first, "a") }]
 	})
 	const read = q.region([
 		{ source: first, bind: { a: "a" }, constants: {} },
@@ -211,7 +211,7 @@ const lateralReader = (q: Q, r0: () => RelNode): RelNode => {
 	])
 	const beside = q.regionWith([{ source: r0(), bind: { a: "b" }, constants: {} }], {
 		...plainRegion,
-		correlated: [{ name: "at", type: int4, expr: q.col(read, "a") }]
+		correlated: [{ name: "at", type: int4Type, expr: q.col(read, "a") }]
 	})
 	return q.region([
 		{ source: read, bind: { a: "a" }, constants: {} },
@@ -263,8 +263,8 @@ const sharedLateralReaderCase = (): QueryCase => {
 const unheldCorrelationCase = (): QueryCase =>
 	keptCase([[keyed("R0", ["k"]), []]], (q) => {
 		const heading = [
-			{ name: "p0", type: int4 },
-			{ name: "p1", type: int4 }
+			{ name: "p0", type: int4Type },
+			{ name: "p1", type: int4Type }
 		]
 		const lead = q.closed(
 			"K0",
@@ -305,7 +305,7 @@ const unheldCorrelationCase = (): QueryCase =>
 
 /** An integer stored in its canonical spelling. */
 const storedInt = (value: number): SpelledValue =>
-	canonicallySpelled(literalOfValue(BigInt(value), int4))
+	canonicallySpelled(literalOfValue(BigInt(value), int4Type))
 
 /**
  * The per-evaluation population's escaped counterexamples, each a red it caught or a shape a kill needs that it never
@@ -324,7 +324,7 @@ const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	selfSemiJoinCase(),
 	withinOneParentCase(),
 	foldKeyTwiceCase(
-		int4,
+		int4Type,
 		["a", "b"],
 		[
 			[storedInt(1), storedInt(2)],

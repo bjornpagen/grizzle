@@ -23,7 +23,7 @@ import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { validateDag } from "#test/support/oracle/dag-validate.ts"
-import { float8, valueClasses } from "#test/support/oracle/gen/domain.ts"
+import { float8Type, valueClasses } from "#test/support/oracle/gen/domain.ts"
 import { answerEquivalence, answersReport, shapeOf } from "#test/support/oracle/public/answer.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
@@ -440,7 +440,7 @@ const negativeZero = ((values) =>
 			Option.getOrThrowWith(() => new Error("-0 among double precision's values"))
 		),
 		values.length
-	))(valueClasses(float8, true))
+	))(valueClasses(float8Type, true))
 
 /**
  * A case sketch of navigatedSketchGen over an import and a join, never dense, every field of every relation but its

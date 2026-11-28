@@ -43,7 +43,7 @@ import type { ServableWrite } from "#compiler/write/program/served.ts"
  * The users a call's entries run as: the login's own, its session user (`login`); the role its prologue enters (`role`);
  * the installation's owner, every definer function's, table's and referential action's (`owner`).
  */
-export const plannedUsers = ["login", "role", "owner"] as const
+const plannedUsers = ["login", "role", "owner"] as const
 
 /** A user a call's entries run as (plannedUsers). */
 export type PlannedUser = (typeof plannedUsers)[number]

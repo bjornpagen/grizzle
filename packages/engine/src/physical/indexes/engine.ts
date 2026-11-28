@@ -136,9 +136,6 @@ export const keyTermText = (c: KeyTerm): string => {
 	}
 }
 
-/** A native column's text, as an index's key names it (`keyTermText`). */
-export const nativeText = (c: NativeColumn): string => keyTermText(indexColumnOf(c))
-
 /** Whether two keys hold one thing: one field, one law column, or the suffix key of one, which no equality reads. */
 const sameColumn = (a: KeyTerm, b: KeyTerm): boolean => {
 	if (a.kind === "suffix" || b.kind === "suffix") {
@@ -162,14 +159,14 @@ const suffixDatum = (text: DatumBound): DatumBound => ({ ...text, bytes: text.by
 const readColumn = (c: KeyTerm): IndexColumn => (c.kind === "suffix" ? c.of : c)
 
 /** What a column of `relation` holds, by its text (`keyTermText`): none for a column it does not hold. */
-const columnHolds = (relation: CoveredRelation, column: IndexColumn): Holds | undefined => {
+const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undefined => {
 	const text = keyTermText(column)
 	return Object.hasOwn(relation.holds, text) ? relation.holds[text] : undefined
 }
 
-/** A key's widest datum on `relation`: its column's (CoveredRelation `datums`), a suffix key's with the sentinel's byte
+/** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
  * (`suffixDatum`); none for a text of no byte bound or a bytes field, which no entry holds. */
-const keyDatum = (relation: CoveredRelation, k: IndexKey): DatumBound | undefined => {
+const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
 	const text = keyTermText(readColumn(k.column))
 	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
 	return k.column.kind === "suffix" && datum !== undefined ? suffixDatum(datum) : datum
@@ -182,7 +179,7 @@ const keyDatum = (relation: CoveredRelation, k: IndexKey): DatumBound | undefine
  * is NOT NULL.
  */
 const fittingKeys = (
-	relation: CoveredRelation,
+	relation: IndexedTable,
 	keys: NonEmptyReadonlyArray<IndexKey>,
 	roleOf: (k: IndexKey, at: number) => EntryRole
 ): ReturnType<typeof lookupEntry> =>
@@ -252,14 +249,14 @@ export interface PlannedIndex extends KeyedIndex {
  * it is a stored derived relation's table, a lookup of which by equalities of columns no B-tree entry holds reads a hash
  * index.
  */
-export interface CoveredRelation {
+export interface IndexedTable {
 	readonly holds: Readonly<Record<string, Holds>>
 	readonly datums: Readonly<Record<string, DatumBound>>
 	readonly stored: boolean
 }
 
-/** A relation's table as coverage reads it (CoveredRelation), each column of its target by its text, in text order. */
-const coveredRelationOf = (target: BuiltTarget, stored: boolean): CoveredRelation => {
+/** A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order. */
+const coveredRelationOf = (target: BuiltTarget, stored: boolean): IndexedTable => {
 	const fields = target.fields.toSorted(([a], [b]) => compareStrings(a, b))
 	return {
 		holds: Object.fromEntries(fields.map(([text, field]) => [text, holdsOf(field.type)] as const)),
@@ -297,7 +294,7 @@ export interface InstalledIndex extends KeyedIndex {
  */
 export interface IndexSet {
 	readonly indexes: ReadonlyArray<InstalledIndex>
-	readonly relations: Readonly<Record<string, CoveredRelation>>
+	readonly relations: Readonly<Record<string, IndexedTable>>
 }
 
 /**
@@ -861,7 +858,7 @@ const refusedUndigested = (
  */
 interface Stated {
 	readonly request: IndexRequest
-	readonly relation: CoveredRelation
+	readonly relation: IndexedTable
 	readonly keys: Keys
 	readonly blocks: NonEmptyReadonlyArray<Block>
 	readonly roles: ReadonlyArray<EntryRole>
@@ -874,7 +871,7 @@ interface Stated {
  * `request` as it reads on `relation`, its relation's table (Stated): a request naming a column the table does not hold,
  * or one its access method, role and use place nowhere, refused as its asker's malformed description.
  */
-const statedOf = (request: IndexRequest, relation: CoveredRelation, label: string): Stated => {
+const statedOf = (request: IndexRequest, relation: IndexedTable, label: string): Stated => {
 	const stated = statedKeys(request)
 	if (!isNonEmpty(stated)) {
 		return fail("MalformedDescription", label, "an index request with a key")
@@ -1476,10 +1473,10 @@ const planOver = (
 		 * each, since a hash index on one of them reads every row sharing that one value (`coveredOf`).
 		 */
 		const stored = new Set(b.indexedViews().map((view) => view.relation))
-		/** Each relation's table as coverage reads it (CoveredRelation), once: what the plan and its resolver read alike. */
+		/** Each relation's table as coverage reads it (IndexedTable), once: what the plan and its resolver read alike. */
 		const tables = new Map<
 			string,
-			{ readonly target: BuiltTarget; readonly covered: CoveredRelation }
+			{ readonly target: BuiltTarget; readonly covered: IndexedTable }
 		>()
 		const tableOf = (relation: string, label: string) => {
 			const known = tables.get(relation)
@@ -1800,10 +1797,7 @@ export const servingOf = (
  * request one an index serves. A request no index of `set` serves is a missed index, the asker's internal compiler
  * error, never an index guessed.
  */
-export const resolverOf = (
-	set: IndexSet,
-	installedAs: (relation: string) => string
-): IndexResolver => {
+const resolverOf = (set: IndexSet, installedAs: (relation: string) => string): IndexResolver => {
 	const hosts = indexHosts(set)
 	return (request) => {
 		const landing = landingIn(hosts, installedAs, request)

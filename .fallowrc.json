@@ -8,6 +8,15 @@
 		// The read trace's probe, which a child Node process imports by path before its entry point (node --import,
 		// test/unit/cli/draft-key.fixtures.ts).
 		"test/support/read-trace-probe.ts",
+		// The child process the I/O-waiting work counts run in, which test/support/kernel/child-counts.ts spawns by its path
+		// (`entry`), so no module imports it.
+		"test/support/kernel/count-child.ts",
+		// The work the counting child runs, each a fixture module it imports by the path a test names and an export it calls
+		// by name (test/support/kernel/child-counts.ts countedInChild): reached only through that dynamic door.
+		"test/unit/kernel/calls.fixtures.ts",
+		"test/unit/startup/guarded-keys.fixtures.ts",
+		"test/unit/startup/work.fixtures.ts",
+		"bench/compile/measure.ts",
 		"bench/**/main.ts",
 		// The performance gates, which the bench runner discovers by name (bench/harness/runner.ts).
 		"bench/**/*.bench.ts",
@@ -2151,6 +2160,24 @@
 	// each facade re-exports a name explicitly from the one module it names, so no name resolves ambiguously through
 	// them, and renaming same-named builders and types apart would make worse code.
 	"ignoreExports": [
+		// The public field builders: each the typed public face of its PostgreSQL type's scalar descriptor (scalar/pg.ts,
+		// scalar/vector.ts), which the engine reads untyped, one value under the public API's type.
+		{
+			"file": "packages/engine/src/public/fields.ts",
+			"exports": [
+				"bool",
+				"cidr",
+				"float4",
+				"float8",
+				"inet",
+				"int2",
+				"int4",
+				"int8",
+				"money",
+				"numeric",
+				"vector"
+			]
+		},
 		{ "file": "packages/engine/src/codec/recordset.ts", "exports": ["RelationSpec"] },
 		{ "file": "packages/engine/src/core/canonical.ts", "exports": ["Refusal"] },
 		{

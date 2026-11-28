@@ -60,7 +60,7 @@ export const dayGen: Gen<Day> = oneOf<Day>([
 
 export type Feature = "stored and read back" | `refused: ${Day["kind"]}` | "refused past 9999"
 
-export const range = identifierOf(identity.dateCheck("Event", "day"))
+export const rangeCheck = identifierOf(identity.dateCheck("Event", "day"))
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
 export const eventsInstall = Object.freeze({ label: "dates", programs: { days } })

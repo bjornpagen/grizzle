@@ -382,13 +382,13 @@ export const baseTypeSpecs: ReadonlyArray<TypeSpec> = drawnSpecs("base")
 /** Every type spec, the base types first. */
 export const allTypeSpecs: ReadonlyArray<TypeSpec> = [...baseTypeSpecs, ...drawnSpecs("extended")]
 
-export const bool: ScalarType = scalarOfSpec({ carrier: "bool" })
-export const int4: ScalarType = scalarOfSpec({ carrier: "int4" })
-export const int8: ScalarType = scalarOfSpec({ carrier: "int8" })
-export const numeric: ScalarType = scalarOfSpec(wideNumericSpec)
-export const float4: ScalarType = scalarOfSpec({ carrier: "float4" })
-export const float8: ScalarType = scalarOfSpec({ carrier: "float8" })
-export const money: ScalarType = scalarOfSpec({ carrier: "money" })
+export const boolType: ScalarType = scalarOfSpec({ carrier: "bool" })
+export const int4Type: ScalarType = scalarOfSpec({ carrier: "int4" })
+export const int8Type: ScalarType = scalarOfSpec({ carrier: "int8" })
+export const wideNumericType: ScalarType = scalarOfSpec(wideNumericSpec)
+export const float4Type: ScalarType = scalarOfSpec({ carrier: "float4" })
+export const float8Type: ScalarType = scalarOfSpec({ carrier: "float8" })
+export const moneyType: ScalarType = scalarOfSpec({ carrier: "money" })
 
 export const genCarrierOf = (type: ScalarType): GenCarrier => {
 	const carrier = type.carrier
@@ -964,7 +964,7 @@ export interface ValueSketch {
  * generator reaches it as Num.neg(0).
  */
 export const floatSpecialSketches: ReadonlyArray<ValueSketch> = Arr.flatMap(
-	valueClasses(float8, false),
+	valueClasses(float8Type, false),
 	(literal, k): ReadonlyArray<ValueSketch> =>
 		literal.kind === "floatSpecial" ? [{ cls: k, sp: 0 }] : []
 )

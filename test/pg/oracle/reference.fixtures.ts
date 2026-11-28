@@ -5,7 +5,7 @@ import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
 import { type AttachedTree, mapTree, type StatementTree } from "#compiler/runtime/lower/tree.ts"
 import { labeledStatements, type StructuralDifference } from "#test/support/oracle/compare.ts"
 import { defaultGenConfig, type QueryCase } from "#test/support/oracle/gen/case.ts"
-import { float4 } from "#test/support/oracle/gen/domain.ts"
+import { float4Type } from "#test/support/oracle/gen/domain.ts"
 import { defaultQueryConfig, queryGenerators } from "#test/support/oracle/gen/query.ts"
 import { rootedCaseGen } from "#test/support/oracle/mutants/cases.ts"
 import { reference, type SentProgram } from "#test/support/oracle/runner.ts"
@@ -149,7 +149,7 @@ const plantIn = (
 							? {
 									...s,
 									heading: Arr.map(s.heading, (h): HeadingColumn =>
-										h === target.column ? { ...h, type: float4 } : h
+										h === target.column ? { ...h, type: float4Type } : h
 									)
 								}
 							: s
@@ -160,7 +160,7 @@ const plantIn = (
 						kind: "type",
 						label: target.label,
 						column: target.column.name,
-						left: float4,
+						left: float4Type,
 						right: target.column.type
 					}
 				]

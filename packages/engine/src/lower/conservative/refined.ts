@@ -41,14 +41,19 @@ type Verdict = "proved" | "unproved" | { readonly kind: "parameter"; readonly na
  * columns whose definitions are being traced around it (a recursive CTE's step reads itself), and the enclosing core,
  * for a LATERAL or correlated reference, or undefined at the outermost core.
  */
-export interface Scope {
+export interface RefinedScope {
 	readonly items: ReadonlyMap<string, FromSource>
 	readonly ctes: ReadonlyArray<With>
 	readonly active: ReadonlySet<string>
-	readonly outer: Scope | undefined
+	readonly outer: RefinedScope | undefined
 }
 
-export const emptyScope: Scope = { items: new Map(), ctes: [], active: new Set(), outer: undefined }
+export const emptyScope: RefinedScope = {
+	items: new Map(),
+	ctes: [],
+	active: new Set(),
+	outer: undefined
+}
 
 const collectItems = (items: ReadonlyArray<FromItem>, into: Map<string, FromSource>): void => {
 	for (const item of items) {
@@ -77,13 +82,13 @@ const collectItems = (items: ReadonlyArray<FromItem>, into: Map<string, FromSour
 	}
 }
 
-export const coreScope = (core: SelectCore, enclosing: Scope): Scope => {
+export const coreScope = (core: SelectCore, enclosing: RefinedScope): RefinedScope => {
 	const items = new Map<string, FromSource>()
 	collectItems(core.from, items)
 	return { items, ctes: enclosing.ctes, active: enclosing.active, outer: enclosing }
 }
 
-export const withScope = (select: OperandSelect, enclosing: Scope): Scope =>
+export const withScope = (select: OperandSelect, enclosing: RefinedScope): RefinedScope =>
 	select.with === undefined ? enclosing : { ...enclosing, ctes: [select.with, ...enclosing.ctes] }
 
 /** Whether `type` is the claim's domain. */
@@ -195,14 +200,19 @@ export class Tracer {
 	select(
 		select: OperandSelect,
 		position: number,
-		scope: Scope,
+		scope: RefinedScope,
 		claim: Claim
 	): ReadonlyArray<Verdict> {
 		return this.body(select.body, position, withScope(select, scope), claim)
 	}
 
 	/** A core whose WHERE is false delivers no row, so it defines no value: an empty Closed source's placeholder rows. */
-	body(body: OperandBody, position: number, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
+	body(
+		body: OperandBody,
+		position: number,
+		scope: RefinedScope,
+		claim: Claim
+	): ReadonlyArray<Verdict> {
 		switch (body.kind) {
 			case "core": {
 				if (body.where !== undefined && isFalse(body.where)) {
@@ -219,7 +229,7 @@ export class Tracer {
 	}
 
 	/** A cast to the base type relabels a value of the domain without changing it. */
-	expr(e: Expr, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
+	expr(e: Expr, scope: RefinedScope, claim: Claim): ReadonlyArray<Verdict> {
 		switch (e.kind) {
 			case "param":
 				return [isDomain(e.type, claim) ? "proved" : this.#supplied(e.slot.number, claim)]
@@ -294,8 +304,8 @@ export class Tracer {
 		}
 	}
 
-	column(alias: string, column: string, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
-		for (let at: Scope | undefined = scope; at !== undefined; at = at.outer) {
+	column(alias: string, column: string, scope: RefinedScope, claim: Claim): ReadonlyArray<Verdict> {
+		for (let at: RefinedScope | undefined = scope; at !== undefined; at = at.outer) {
 			const item = at.items.get(alias)
 			if (item !== undefined) {
 				return this.item(item, column, at, claim)
@@ -305,7 +315,12 @@ export class Tracer {
 	}
 
 	/** A CTE of the statement holding this one as a part, which the part does not see. */
-	item(item: FromSource, column: string, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
+	item(
+		item: FromSource,
+		column: string,
+		scope: RefinedScope,
+		claim: Claim
+	): ReadonlyArray<Verdict> {
 		switch (item.kind) {
 			case "table":
 			case "read": {
@@ -379,7 +394,7 @@ export class Tracer {
 	 * A recursive CTE's step reads itself: its values are the seed's and the step's own, so the feedback
 	 * reference adds no definition of its own.
 	 */
-	cte(name: string, column: string, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
+	cte(name: string, column: string, scope: RefinedScope, claim: Claim): ReadonlyArray<Verdict> {
 		for (const [i, w] of scope.ctes.entries()) {
 			const cte = w.ctes.find((c) => c.name === name)
 			if (cte === undefined) {
@@ -393,7 +408,7 @@ export class Tracer {
 			 * The body sees its own WITH list (an earlier sibling, or itself when recursive) and the enclosing ones,
 			 * and no FROM item of the core that references it.
 			 */
-			const body: Scope = {
+			const body: RefinedScope = {
 				items: new Map(),
 				ctes: scope.ctes.slice(i),
 				active: new Set([...scope.active, key]),
@@ -405,7 +420,7 @@ export class Tracer {
 	}
 
 	/** A data-modifying CTE's columns are its RETURNING targets', which the lowering never reads a claim from: unproved. */
-	cteBody(cte: Cte, column: string, scope: Scope, claim: Claim): ReadonlyArray<Verdict> {
+	cteBody(cte: Cte, column: string, scope: RefinedScope, claim: Claim): ReadonlyArray<Verdict> {
 		if (cte.query.kind !== "select") {
 			return ["unproved"]
 		}

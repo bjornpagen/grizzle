@@ -13,7 +13,7 @@ import type {
 	MatchDesc,
 	QueryDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
@@ -82,9 +82,9 @@ const blogFactsOf = (commentKey: CommentKey): GenSchema => ({
 		{
 			name: "Post",
 			columns: [
-				{ name: "id", type: int4 },
-				{ name: "org", type: int4 },
-				{ name: "views", type: int4 }
+				{ name: "id", type: int4Type },
+				{ name: "org", type: int4Type },
+				{ name: "views", type: int4Type }
 			],
 			primaryKey: ["id"],
 			keys: [],
@@ -93,9 +93,9 @@ const blogFactsOf = (commentKey: CommentKey): GenSchema => ({
 		{
 			name: "Comment",
 			columns: [
-				{ name: "id", type: int4 },
-				{ name: "post", type: int4 },
-				{ name: "author", type: int4 }
+				{ name: "id", type: int4Type },
+				{ name: "post", type: int4Type },
+				{ name: "author", type: int4Type }
 			],
 			primaryKey: commentKey,
 			keys: [],

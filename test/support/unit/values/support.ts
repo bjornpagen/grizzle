@@ -44,7 +44,7 @@ const exponent: Gen<number | undefined> = weighted([
  * An exact decimal literal: sign, integer digits, fraction digits, and sometimes an exponent. A literal with no integer
  * digit has fraction digits, so every drawn text is one.
  */
-export const numericText: Gen<string> = (source) => {
+export const numericTextGen: Gen<string> = (source) => {
 	const sign = source.draw(
 		weighted([
 			[2, constant("")],
@@ -61,7 +61,9 @@ export const numericText: Gen<string> = (source) => {
 	return `${sign}${whole}${frac === undefined ? "" : `.${frac}`}${exp === undefined ? "" : `e${exp}`}`
 }
 
-const finiteDecimal: Gen<Numeric> = map(numericText, (text) => succeeded(Numeric.fromString(text)))
+const finiteDecimal: Gen<Numeric> = map(numericTextGen, (text) =>
+	succeeded(Numeric.fromString(text))
+)
 
 /**
  * Shared helpers and generators for the value-carrier tests (test/unit/values and test/pg/values).

@@ -415,24 +415,6 @@ export const stagingArea = Effect.fn("stagingArea")(
 		)
 )
 
-export const writeAtomically = Effect.fn("writeAtomically")(function* <R>(
-	directory: string,
-	final: string,
-	write: (scratch: string) => Effect.Effect<void, PlatformError.PlatformError, R>
-): Effect.fn.Return<string, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path | R> {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const target = path.join(directory, final)
-	const scratch = path.join(directory, scratchName(process.pid))
-	const clear = fs.remove(scratch, { recursive: true, force: true })
-	yield* clear
-	yield* write(scratch).pipe(
-		Effect.andThen(fs.rename(scratch, target)),
-		Effect.onError(() => Effect.ignore(clear))
-	)
-	return target
-})
-
 /**
  * Stages a drafted folder (Staging), meta.json and each SQL file laid out within `bound` bytes (`laidOut`), each file
  * written as its text's chunks are encoded (writeText).

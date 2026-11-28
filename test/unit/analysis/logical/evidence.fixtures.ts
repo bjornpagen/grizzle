@@ -64,7 +64,7 @@ import {
 } from "#test/support/oracle/gen/case.ts"
 import {
 	allTypeSpecs,
-	bool,
+	boolType,
 	canonicallySpelled,
 	literalRowKey
 } from "#test/support/oracle/gen/domain.ts"
@@ -258,7 +258,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 			kind: "op",
 			op: compareOpId(id.type, "eq"),
 			args: [column(facts, id), other],
-			type: bool,
+			type: boolType,
 			nonNull: "strict",
 			volatility: "immutable"
 		})
@@ -267,7 +267,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 					kind: "op",
 					op: notOp,
 					args: [eq],
-					type: bool,
+					type: boolType,
 					nonNull: "strict",
 					volatility: "immutable"
 				})

@@ -50,7 +50,7 @@ import {
 	numericMinScale
 } from "#compiler/scalar/values/fault.ts"
 import { faulted, succeeded } from "#test/support/assert.ts"
-import { decimalGen, numericText } from "#test/support/unit/values/support.ts"
+import { decimalGen, numericTextGen } from "#test/support/unit/values/support.ts"
 import {
 	canonicalParts,
 	corrupted,
@@ -468,7 +468,7 @@ export const numericPSNormalizationKeepsNaNButAtScale0RefusesAnInfinityOrAValueR
 
 /** Numeric admission of a JavaScript caller's value parses a decimal string, refuses a value of no decimal host kind as decimalType, and admit raises only CompileError. Its budget is its suite's before it was a property (test/unit/values/decimal.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
 export const decimalAdmissionOfAJavaScriptCallersValueParsesADecimalStringRefusesAValueOfNoDecimalHostKindAsDecimalTypeAndAdmitRaisesOnlyCompileError =
-	property.explore(lsw<string>({ live: numericText, stale: Option.none(), wild: WILD_KINDS }), {
+	property.explore(lsw<string>({ live: numericTextGen, stale: Option.none(), wild: WILD_KINDS }), {
 		needs: {},
 		budget: { runs: 500, steered: 500 },
 		situations: [

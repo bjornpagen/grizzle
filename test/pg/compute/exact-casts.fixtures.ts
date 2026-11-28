@@ -15,7 +15,7 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const integerText = Text.pattern("^[+-]?[0-9]+$")
 
 /** The text's byte bound: a stored attribute's text, long enough for integers past bigint's. */
-export const textBytes = 40
+const textBytes = 40
 
 /**
  * A text and a numeric(30, 0) per id, and two exact integers PostgreSQL generates from them: the text's integer, parsed

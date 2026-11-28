@@ -10,7 +10,7 @@ import { noClosedRelations, noParams } from "#compiler/scalar/compute/typing.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import { noExtension } from "#test/support/compute.ts"
-import { numeric, typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
+import { wideNumericType, typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
 import {
 	type ArgTerm,
 	type ComputedTerm,
@@ -90,7 +90,7 @@ export const termDesc = (t: ComputedTerm, name: (v: Var) => string): ExprDesc =>
 			return {
 				kind: "compute",
 				fn: "div",
-				args: [argDesc(t.dividend, name), literalDesc(t.divisor, numeric)]
+				args: [argDesc(t.dividend, name), literalDesc(t.divisor, wideNumericType)]
 			}
 		case "sqrt": {
 			const radicand = argDesc(t.radicand, name)
@@ -103,7 +103,7 @@ export const termDesc = (t: ComputedTerm, name: (v: Var) => string): ExprDesc =>
 					fn: "sqrt",
 					args: [guardedExpr({ kind: "nonnegative" }, radicand)]
 				},
-				otherwise: literalDesc(unguarded, numeric)
+				otherwise: literalDesc(unguarded, wideNumericType)
 			}
 		}
 		case "power": {
@@ -111,8 +111,8 @@ export const termDesc = (t: ComputedTerm, name: (v: Var) => string): ExprDesc =>
 			const [low, high] = powerBounds
 			const guard: GuardDesc = {
 				kind: "within",
-				low: typedLiteralDesc(low, numeric),
-				high: typedLiteralDesc(high, numeric)
+				low: typedLiteralDesc(low, wideNumericType),
+				high: typedLiteralDesc(high, wideNumericType)
 			}
 			return {
 				kind: "when",
@@ -121,9 +121,9 @@ export const termDesc = (t: ComputedTerm, name: (v: Var) => string): ExprDesc =>
 				proved: {
 					kind: "compute",
 					fn: "power",
-					args: [guardedExpr(guard, base), literalDesc(t.exponent, numeric)]
+					args: [guardedExpr(guard, base), literalDesc(t.exponent, wideNumericType)]
 				},
-				otherwise: literalDesc(unguarded, numeric)
+				otherwise: literalDesc(unguarded, wideNumericType)
 			}
 		}
 	}

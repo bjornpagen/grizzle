@@ -299,7 +299,7 @@ interface StagedFolder {
  * custom folder, the login files of the snapshot the schema's directory commits once the draft is put in place
  * (commitDraft). It holds no text: a draft is held until every selected schema has drafted, and its texts are on disk.
  */
-export type StagedDraft = (
+type StagedDraft = (
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "rederived"; readonly manifest: ReadonlyArray<string> }
 	| { readonly kind: "custom"; readonly folder: StagedFolder }
@@ -328,7 +328,7 @@ export type StagedDraft = (
  * indexes and which the served file projects, compiling none again; and the footprint of every query program of its
  * workloads, by name, the plan's (WorkloadFootprints).
  */
-export interface PlannedLogin {
+interface PlannedLogin {
 	readonly artifacts: InstalledArtifacts
 	readonly roles: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>
 	readonly reads: ReadonlyMap<string, RoleReads>
@@ -800,7 +800,7 @@ const plannedSchema = Effect.fn("plannedSchema")(function* (
 })
 
 /** A schema's draft planned (PlannedDraft), with what its logins' served files compile over (ServedBasis). */
-export interface PlannedSchema {
+interface PlannedSchema {
 	readonly planned: PlannedDraft
 	readonly served: ServedBasis
 }
@@ -823,7 +823,7 @@ export const snapshotFilesOf = (
  * application imports whole, is past generatedFileMaxBytes (files.ts unsplitWithin), manifest.json laid out in parts
  * within it; returns the entries manifest.json is laid out in. Their texts are written, and held no longer.
  */
-export const stagedSnapshotFiles = Effect.fn("stagedSnapshotFiles")(function* (
+const stagedSnapshotFiles = Effect.fn("stagedSnapshotFiles")(function* (
 	compiled: CompiledSchema,
 	staging: Staging,
 	draft: DraftSnapshot
@@ -928,7 +928,7 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
  * the served files compile over, where the draft rendered the folder beside both (metis's installation at grizzle
  * dfc9f60e: the served files' 515 MB of level artifacts and 70 MB of ChangeSets held through its whole draft).
  */
-export const stagedOver =
+const stagedOver =
 	(
 		configured: ConfiguredSchema,
 		compiled: CompiledSchema,
@@ -1116,7 +1116,7 @@ const stageServed =
  * directories, by kind (ServedWrites): the files staged, and the file of each login the configuration no longer lists,
  * removed.
  */
-export const stagedServed = Effect.fn("stagedServed")(function* (
+const stagedServed = Effect.fn("stagedServed")(function* (
 	configured: ConfiguredSchema,
 	compiled: CompiledSchema,
 	draft: DraftSnapshot,
@@ -1273,7 +1273,7 @@ const abandonedSchemas = Effect.fn("abandonedSchemas")(
 )
 
 /** Puts a staged draft in place: its folder whole, then its snapshot, then its served files and OpenAPI documents. */
-export const commitDraft = Effect.fn("commitDraft")(function* (
+const commitDraft = Effect.fn("commitDraft")(function* (
 	draft: StagedDraft
 ): Effect.fn.Return<SchemaGenerateReport, CliError, FileSystem.FileSystem | Path.Path> {
 	const { schema } = draft

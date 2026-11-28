@@ -141,7 +141,7 @@ export const loadedModuleColumns = ["module_name", "version", "file_name"] as co
  * it PostgreSQL keeps a pg_plan_advice setting as a placeholder, so a database or role that sets one reads it back
  * whatever its sessions loaded and plans by none of it.
  */
-export const adviceLoaded = (alias: string): Expr =>
+const adviceLoaded = (alias: string): Expr =>
 	exists(
 		simpleSelect(
 			[one],

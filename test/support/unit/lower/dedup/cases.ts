@@ -8,7 +8,7 @@ import { type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
 import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
@@ -18,7 +18,7 @@ import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 /** A relation of int4 columns keyed by its first, as the oracle generator declares one. */
 const keyedOnFirst = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4 })),
+	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
 	primaryKey: Arr.take(columns, 1),
 	keys: [],
 	mutable: false
@@ -104,7 +104,7 @@ const perParentNested = (nested0: ReadonlyArray<readonly [string, string]>): Que
 		undefined
 	)
 	const fact = (row: ReadonlyArray<number>) =>
-		Arr.map(row, (value) => literalOfValue(BigInt(value), int4))
+		Arr.map(row, (value) => literalOfValue(BigInt(value), int4Type))
 	return {
 		schema: { name: schemaName, relations: [r0, r1], closed: [], containments: [] },
 		facts: canonicalFacts({ R0: [fact([0, 0])], R1: [fact([0]), fact([1])] }),

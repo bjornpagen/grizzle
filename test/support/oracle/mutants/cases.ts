@@ -23,7 +23,7 @@ import {
 	type QueryCase,
 	resolveQueryCase
 } from "#test/support/oracle/gen/case.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import {
 	canonicalFacts,
 	type FactsSketch,
@@ -300,7 +300,7 @@ const relation = (
 	primaryKey: ReadonlyArray<string>
 ): GenRelation => ({
 	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4 })),
+	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
 	primaryKey,
 	keys: [],
 	mutable: false
@@ -357,14 +357,14 @@ const baseNode = (b: DagBuilder, r: GenRelation, keys: ReadonlyArray<ReadonlyArr
 	})
 
 const columnExpr = (b: DagBuilder, node: RelNode, name: string) =>
-	b.expr(storedColumn(node.id, name, int4))
+	b.expr(storedColumn(node.id, name, int4Type))
 
 const literalExpr = (b: DagBuilder, value: bigint) =>
 	b.expr({
 		kind: "literal",
 		value: intLiteral(value),
 		args: [],
-		type: int4,
+		type: int4Type,
 		nonNull: "literal"
 	})
 
@@ -401,7 +401,7 @@ export const noninjectiveKeyCaseGen: Gen<QueryCase> = map(
 						kind: "op",
 						op: partialOpOf("int4mod"),
 						args: [k, literalExpr(b, fn === "mod 2" ? 2n : 3n)],
-						type: int4,
+						type: int4Type,
 						nonNull: "strict",
 						volatility: "immutable",
 						proof: [

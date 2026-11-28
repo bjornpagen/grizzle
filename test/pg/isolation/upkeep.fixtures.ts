@@ -60,7 +60,7 @@ const Key = relation("Key", { child: LearnerId, s: natural, n: natural }, ["chil
 export type Cast = "oneLearner" | "learnerBesideGrader"
 
 /** The role that calls `member` under `cast`. */
-export const roleOf = (cast: Cast, member: UpkeepCall["member"]): string =>
+const roleOf = (cast: Cast, member: UpkeepCall["member"]): string =>
 	cast === "learnerBesideGrader" && member === "key" ? "grader" : "learner"
 
 /**

@@ -129,7 +129,7 @@ export type First = "none" | "fresh" | "colliding"
 export type Staged = "picked" | "listed" | "guarded"
 
 /** A case: a write of two strata after its first stratum's items, or `scanned`, which has no stratum; and its code. */
-export type Case =
+type Case =
 	| { readonly write: Staged; readonly first: First; readonly code: string }
 	| { readonly write: "scanned"; readonly code: string }
 

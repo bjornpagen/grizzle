@@ -32,7 +32,7 @@ import { tappedSession } from "#test/support/wire-tap.ts"
  * What a case runs on a session of its database: `grizzle migrate`'s first apply of a schema, which installs it; or a
  * Db's read or write, one framed flight behind the prologue that calls the snapshot guard.
  */
-export const paths = ["migrate", "read", "write"] as const
+const paths = ["migrate", "read", "write"] as const
 export type AdvicePath = (typeof paths)[number]
 
 /**
@@ -43,7 +43,7 @@ export type AdvicePath = (typeof paths)[number]
  * role's own session_preload_libraries in it naming the library (`ownSetting`), so its sessions load it where no
  * login's would.
  */
-export const sessionStates = ["loaded", "unloaded", "spoofed", "ownSetting"] as const
+const sessionStates = ["loaded", "unloaded", "spoofed", "ownSetting"] as const
 export type SessionState = (typeof sessionStates)[number]
 
 /** A case: what runs, and on what sessions. */
@@ -108,7 +108,7 @@ const texts = (rows: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<strin
 	Arr.flatMap(rows, (row) => Arr.filter(row, Predicate.isString))
 
 /** What a case's run read back: its outcome, and what it left (leftOf). */
-export interface Ran {
+interface Ran {
 	readonly outcome: string
 	readonly left: ReadonlyArray<string>
 }

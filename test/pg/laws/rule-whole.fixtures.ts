@@ -613,7 +613,7 @@ export type Op =
  * Whether each write removes a row, a removal's or a replacement's, which a closed relation loses only in a data step:
  * on the whole judge a transaction that removes one runs its writes inside a data step's bracket (`bracketOf`).
  */
-export const removes: { readonly [K in Op["kind"]]: boolean } = {
+const removes: { readonly [K in Op["kind"]]: boolean } = {
 	node: false,
 	expr: false,
 	tag: false,
@@ -1414,7 +1414,7 @@ export const runEquivalence = (
 	})
 
 /** The statements the judge's parts test a whole rule by: each whole rule's statement. */
-export const wholeStatementsOf = (installation: Installation): ReadonlyArray<JudgedStatement> => {
+const wholeStatementsOf = (installation: Installation): ReadonlyArray<JudgedStatement> => {
 	const whole = new Set<string>(
 		Arr.flatMap(installation.laws.rules, (rule) =>
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []

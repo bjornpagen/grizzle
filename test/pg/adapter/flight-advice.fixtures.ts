@@ -24,7 +24,7 @@ import { tappedSession } from "#test/support/wire-tap.ts"
  * How a case's advice reads its table: whole (`seq`, SEQ_SCAN), or through its key's index (`key`, INDEX_SCAN). The
  * planner's own choice for a read by the key is one of the two, so the other shows whether the advice made the plan.
  */
-export const advisedScans = ["seq", "key"] as const
+const advisedScans = ["seq", "key"] as const
 export type AdvisedScan = (typeof advisedScans)[number]
 
 /** A case: the advised scan, and the key its statement reads. */

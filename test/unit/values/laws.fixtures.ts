@@ -28,7 +28,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { f, textDesc } from "#test/support/fixtures/ir/desc.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { Id } from "#test/support/ids.ts"
-import { decimalGen, numericText } from "#test/support/unit/values/support.ts"
+import { decimalGen, numericTextGen } from "#test/support/unit/values/support.ts"
 
 /** Groups of spellings of one Numeric value, and values alone. */
 const decimalGroups: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<string>> = [
@@ -334,7 +334,10 @@ const typedSpaces: Arr.NonEmptyReadonlyArray<readonly [Typed, Gen<Constructed>]>
 ]
 
 const constructedGen: Gen<Constructed> = oneOf<Constructed>([
-	map(numericText, (text): Constructed => ({ by: "Numeric.fromString", value: decimalOf(text) })),
+	map(numericTextGen, (text): Constructed => ({
+		by: "Numeric.fromString",
+		value: decimalOf(text)
+	})),
 	map(minorUnits, (units): Constructed => ({ by: "Money.fromCanonical", value: moneyOf(units) })),
 	(source): Constructed => {
 		const start = source.draw(bigint(-10n, 10n))

@@ -27,13 +27,13 @@ import type { ReadPlan } from "#compiler/sql/plan.ts"
  * login's; any other read binds none and reads no clock, so it compiles under the transaction's clock wherever it is
  * served.
  */
-export const rowsRequest = (desc: ReadDesc, source: ClockSource): ExecutionRequest =>
+const rowsRequest = (desc: ReadDesc, source: ClockSource): ExecutionRequest =>
 	desc.kind === "clocked"
 		? { context: "snapshot", read: "rows", clock: desc.clock, source }
 		: { context: "snapshot", read: "rows", clock: noClock, source: transactionClock }
 
 /** How a paged member's page compiles: its ordered query read as pages, which no clock reads. */
-export const pageRequest: ExecutionRequest = {
+const pageRequest: ExecutionRequest = {
 	context: "snapshot",
 	read: "page",
 	clock: noClock,
@@ -47,7 +47,7 @@ export interface ReadTemplate {
 }
 
 /** How a read's query is compiled for a request: against a role and its artifacts (program/template.ts templateFor). */
-export type ReadCompile = (
+type ReadCompile = (
 	query: unknown,
 	request: ExecutionRequest
 ) => Result.Result<ReadTemplate, CompileError>
@@ -57,7 +57,7 @@ export type ReadCompile = (
  * stated order (lower/shapes/page/compile.ts compilePageOf), or the refusal of a query read inside its attachment, which
  * no page serves; what generate's workload plan reads the plans of and a served file serves.
  */
-export const pagedTemplate = (
+const pagedTemplate = (
 	query: unknown,
 	compile: ReadCompile
 ): Result.Result<ReadTemplate & { readonly page: PageTemplate }, CompileError> => {

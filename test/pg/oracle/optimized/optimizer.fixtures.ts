@@ -6,7 +6,7 @@ import {
 	rewriteFamilies
 } from "#test/pg/oracle/optimized/suite.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { canonicallySpelled, int4 } from "#test/support/oracle/gen/domain.ts"
+import { canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { aggregateOpId, aggregateResult } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
 import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
@@ -34,7 +34,7 @@ export const optimizerSituations = [
 /** A relation of integer columns keyed by k. */
 const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4 })),
+	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
 	primaryKey: ["k"],
 	keys: [],
 	mutable: false
@@ -42,7 +42,7 @@ const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 
 /** An integer row in its canonical spelling. */
 const row = (values: ReadonlyArray<number>) =>
-	Arr.map(values, (v) => canonicallySpelled(literalOfValue(BigInt(v), int4)))
+	Arr.map(values, (v) => canonicallySpelled(literalOfValue(BigInt(v), int4Type)))
 
 /**
  * The optimizer population's counterexample at its steered phase's case 411 (seed 0x97ccc399), shrunk by hand: a

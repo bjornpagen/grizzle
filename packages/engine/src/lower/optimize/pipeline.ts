@@ -392,20 +392,6 @@ export interface LowerOptimizedOptions extends CompilationOptions {
 	readonly binding: Emitting
 }
 
-/**
- * The query the optimized lowering lowers (`rewritePipeline`) in a fresh optimized context, without its lowering: what a
- * workload's access is read off (program/workload/compile.ts), so each path it requests is one the lowering's decisions
- * over this query seek by (physical/access/extract.ts), the same decisions over the same nodes.
- */
-export const rewrittenQuery = (
-	input: OptimizedInput,
-	options: CompilationOptions & { readonly subject: OptimizedSubject }
-): Result.Result<LogicalQuery, CompileError> =>
-	rewritePipeline(input.analyses).run(
-		input.query,
-		makePassContext({ evidenceContext: options.context, catalog: options.catalog })
-	)
-
 /** The optimized lowering in a fresh optimized context: the entry the differential suites and the program package use. */
 export const lowerOptimized = (
 	input: OptimizedInput,

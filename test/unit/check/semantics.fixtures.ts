@@ -39,7 +39,7 @@ import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { decodedMember, f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { installationOf, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
-import { int4, numeric } from "#test/support/oracle/gen/domain.ts"
+import { int4Type, wideNumericType } from "#test/support/oracle/gen/domain.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
 import type { Param, ProgramRead, Rule } from "#test/support/oracle/public/program.ts"
 import {
@@ -80,7 +80,7 @@ export const taggedFacts: GenSchema = {
 	relations: [
 		{
 			name: "Item",
-			columns: [{ name: "id", type: int4 }],
+			columns: [{ name: "id", type: int4Type }],
 			primaryKey: ["id"],
 			keys: [],
 			mutable: false
@@ -88,8 +88,8 @@ export const taggedFacts: GenSchema = {
 		{
 			name: "Tag",
 			columns: [
-				{ name: "item", type: int4 },
-				{ name: "label", type: int4 }
+				{ name: "item", type: int4Type },
+				{ name: "label", type: int4Type }
 			],
 			primaryKey: ["item", "label"],
 			keys: [],
@@ -140,7 +140,7 @@ const declaredType = (p: Param): ScalarType =>
 	p.declaration.kind === "field"
 		? p.declaration.field.type
 		: p.type.carrier === "numeric"
-			? numeric
+			? wideNumericType
 			: p.type
 
 /** Whether a rule of a read imports a query whose parameter its bind map binds to one of the read's own. */

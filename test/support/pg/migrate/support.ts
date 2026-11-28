@@ -84,7 +84,7 @@ import {
 	type Renames,
 	rowsSql,
 	typedValue,
-	type Version,
+	type GenVersion,
 	versionLogins
 } from "#test/support/pg/migrate-gen/support.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -620,7 +620,7 @@ export const sameCatalog = (
 
 /** A version of a generated path with where its names came from. */
 export interface Traced {
-	readonly version: Version
+	readonly version: GenVersion
 	readonly origins: Origins
 }
 
@@ -643,7 +643,7 @@ interface Step {
  * (generate-draft.ts describedPlan), under the codes generate drafts from `previous` (draftCodes).
  */
 const installationOf = (
-	version: Version,
+	version: GenVersion,
 	schema: string,
 	previous: Previous,
 	declared: Declarations
@@ -718,7 +718,7 @@ export const directory = (steps: ReadonlyArray<Step>, i: number): TextTarget => 
 }
 
 /** A version's facts as the loader's records, with the coded pair's fixed rows when the path draws it. */
-export const factSetOf = (v: Version, facts: ValueFacts): FactSet => {
+export const factSetOf = (v: GenVersion, facts: ValueFacts): FactSet => {
 	const out: Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>> = {}
 	for (const r of v.schema.relations) {
 		out[r.name] = Arr.map(facts[r.name] ?? [], (row) =>
@@ -741,7 +741,7 @@ export const factSetOf = (v: Version, facts: ValueFacts): FactSet => {
 export const storedRowsOf = (
 	session: MigrationSession,
 	plan: RealInstallPlan,
-	v: Version,
+	v: GenVersion,
 	schema: string
 ): Effect.Effect<
 	Readonly<Record<string, ReadonlyArray<ReadonlyArray<string>>>>,

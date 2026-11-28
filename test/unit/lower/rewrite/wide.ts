@@ -8,7 +8,12 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { validateDag } from "#test/support/oracle/dag-validate.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { bool, compareParamType, int4, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
+import {
+	boolType,
+	compareParamType,
+	int4Type,
+	scalarOfSpec
+} from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { definedOpOf } from "#test/support/oracle/gen/ops.ts"
 import { type GenRelation, type GenSchema, schemaName } from "#test/support/oracle/gen/schema.ts"
@@ -51,9 +56,9 @@ const relation = (
 const Doc = relation(
 	"Doc",
 	[
-		["id", int4],
+		["id", int4Type],
 		["body", wideText],
-		["score", int4]
+		["score", int4Type]
 	],
 	["id"]
 )
@@ -61,9 +66,9 @@ const Doc = relation(
 const Ref = relation(
 	"Ref",
 	[
-		["id", int4],
-		["doc", int4],
-		["n", int4]
+		["id", int4Type],
+		["doc", int4Type],
+		["n", int4Type]
 	],
 	["id"]
 )
@@ -162,9 +167,9 @@ const resolveWide = (s: WideSketch): QueryCase => {
 		id: b.ids.occurrence(),
 		source: base(Doc),
 		bindings: [
-			{ column: "id", var: v("id", int4) },
+			{ column: "id", var: v("id", int4Type) },
 			{ column: "body", var: v("body", wideText) },
-			{ column: "score", var: v("score", int4) }
+			{ column: "score", var: v("score", int4Type) }
 		],
 		constants: []
 	}
@@ -173,8 +178,8 @@ const resolveWide = (s: WideSketch): QueryCase => {
 				id: b.ids.occurrence(),
 				source: base(Ref),
 				bindings: [
-					{ column: "id", var: v("rid", int4) },
-					{ column: "doc", var: v("id", int4) }
+					{ column: "id", var: v("rid", int4Type) },
+					{ column: "doc", var: v("id", int4Type) }
 				],
 				constants: []
 			}
@@ -200,16 +205,16 @@ const resolveWide = (s: WideSketch): QueryCase => {
 			kind: "op",
 			op: definedOpOf("int4ge"),
 			args: [
-				column(stage.id, "score", int4),
+				column(stage.id, "score", int4Type),
 				b.expr({
 					kind: "literal",
 					value: int(s.filter),
 					args: [],
-					type: int4,
+					type: int4Type,
 					nonNull: "literal"
 				})
 			],
-			type: bool,
+			type: boolType,
 			nonNull: "strict",
 			volatility: "immutable"
 		})
@@ -241,8 +246,8 @@ const resolveWide = (s: WideSketch): QueryCase => {
 	}
 	const outer = b.reserve()
 	const outerVars = {
-		ref: { id: b.ids.var(), name: "ref", type: int4 },
-		d: { id: b.ids.var(), name: "d", type: int4 },
+		ref: { id: b.ids.var(), name: "ref", type: int4Type },
+		d: { id: b.ids.var(), name: "d", type: int4Type },
 		body: { id: b.ids.var(), name: "doc_body", type: wideText }
 	}
 	const take = b.node({
@@ -257,7 +262,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 			}
 		],
 		bound: { kind: "literal", k: BigInt(s.k) },
-		correlation: s.correlated ? [{ column: rename("id"), expr: column(outer, "d", int4) }] : [],
+		correlation: s.correlated ? [{ column: rename("id"), expr: column(outer, "d", int4Type) }] : [],
 		heading,
 		meta: keyed([rename(key)]),
 		loc: undefined
@@ -290,8 +295,8 @@ const resolveWide = (s: WideSketch): QueryCase => {
 				equalities: [],
 				correlated: [],
 				heading: [
-					{ name: "ref", type: int4 },
-					{ name: "d", type: int4 },
+					{ name: "ref", type: int4Type },
+					{ name: "d", type: int4Type },
 					{ name: "doc_body", type: wideText }
 				],
 				meta: conservativeMeta,
@@ -300,11 +305,11 @@ const resolveWide = (s: WideSketch): QueryCase => {
 		: take
 	const delivered: ReadonlyArray<readonly [string, ScalarType]> = s.correlated
 		? [
-				["ref", int4],
+				["ref", int4Type],
 				["doc_body", wideText]
 			]
 		: [
-				[rename("id"), int4],
+				[rename("id"), int4Type],
 				[rename("body"), wideText]
 			]
 	const root = s.project

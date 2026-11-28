@@ -68,7 +68,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import { identityHooks, inertVisitor, Transform, visitSelect } from "#compiler/sql/transform.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /**
@@ -85,7 +85,7 @@ const deltaStem = { added: "news", removed: "olds" } as const satisfies Record<P
  * an attribute of a composite some column holds is typed by); and its row's attributes: the heading's, then, on the side
  * of news, the count of each image (`countColumn`).
  */
-export interface Delta {
+export interface RuleDelta {
 	readonly ident: Identity<"ruleDelta">
 	readonly name: string
 	/**
@@ -113,16 +113,16 @@ export const countColumn = "__count"
  */
 export interface JudgedSide {
 	readonly side: ProbeSide
-	readonly delta: Delta
+	readonly delta: RuleDelta
 	readonly read: ReadonlyArray<string>
 }
 
 /**
- * The delta of `relation`'s side `side` (`Delta`): its columns, its relation's heading's, each of its field's base type
+ * The delta of `relation`'s side `side` (`RuleDelta`): its columns, its relation's heading's, each of its field's base type
  * (ir/physical.ts sessionTypeRef: never an installation's domain, a set's bits too; a text column collated C.UTF-8 as
  * every stored text column is), its row's, and its name.
  */
-export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSide): Delta => {
+export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSide): RuleDelta => {
 	const columns = mapNonEmpty(relation.heading, (f): ColumnDefinition => {
 		const type = sessionTypeRef(b.names, f.type)
 		return {
@@ -156,13 +156,13 @@ export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSid
 }
 
 /** `delta`'s row type, in the installation's schema `schema`, named by its delta. */
-export const deltaRowType = (schema: string, delta: Delta): ObjectName => ({
+export const deltaRowType = (schema: string, delta: RuleDelta): ObjectName => ({
 	schema,
 	name: delta.name
 })
 
 /** An array of `delta`'s rows (`deltaRowType`): a variable's, an argument's and the log's column's type. */
-export const deltaArrayType = (schema: string, delta: Delta): TypeRef => ({
+export const deltaArrayType = (schema: string, delta: RuleDelta): TypeRef => ({
 	kind: "named",
 	schema: installedTypes(schema),
 	name: delta.name,
@@ -171,7 +171,7 @@ export const deltaArrayType = (schema: string, delta: Delta): TypeRef => ({
 })
 
 /** `delta`'s row type's CREATE: its row's attributes. */
-export const deltaRowTypeCreate = (schema: string, delta: Delta): CreateRowType => ({
+export const deltaRowTypeCreate = (schema: string, delta: RuleDelta): CreateRowType => ({
 	kind: "createRowType",
 	name: deltaRowType(schema, delta),
 	attributes: delta.row
@@ -182,17 +182,17 @@ export const deltaRowTypeCreate = (schema: string, delta: Delta): CreateRowType 
  * which no statement holds, each field of its relation's heading in the column of its place, c<n>: `headed` reads each
  * read of it from the array of the selection the statement reads it under, its columns those.
  */
-export const deltaRelation = (relation: TheoryTable, delta: Delta): DeltaRelation => ({
+export const deltaRelation = (relation: TheoryTable, delta: RuleDelta): DeltaRelation => ({
 	kind: "cte",
 	cte: delta.name,
 	columns: relation.heading.map((f, at) => ({ field: f.name, column: `c${at + 1}` }))
 })
 
 /** The PL/pgSQL variable, or argument, that holds `delta`'s rows: its name. */
-export const deltaVariable = (delta: Delta): Expr => ({ kind: "plVar", name: delta.name })
+export const deltaVariable = (delta: RuleDelta): Expr => ({ kind: "plVar", name: delta.name })
 
 /** A row of `delta` as its row type: each of `values` an attribute's, in its row's order. */
-const deltaRowOf = (schema: string, delta: Delta, values: NonEmptyReadonlyArray<Expr>): Expr =>
+const deltaRowOf = (schema: string, delta: RuleDelta, values: NonEmptyReadonlyArray<Expr>): Expr =>
 	cast(row(values), namedType(installedTypes(schema), delta.name, []))
 
 /**
@@ -200,7 +200,7 @@ const deltaRowOf = (schema: string, delta: Delta, values: NonEmptyReadonlyArray<
  * aggregates no row, `coalesce(array_agg(<row>), '{}')`, so no array of the judge is NULL, and one holds a row exactly
  * where its cardinality is past 0 (`holdsRows`).
  */
-const aggregated = (schema: string, delta: Delta, rows: Expr): Expr =>
+const aggregated = (schema: string, delta: RuleDelta, rows: Expr): Expr =>
 	firstNonNull([call("array_agg", [rows]), lit.text("{}", deltaArrayType(schema, delta))])
 
 /** That the array `array` holds a row: its cardinality is past 0, every array of the judge an array, never NULL. */
@@ -226,7 +226,7 @@ const unnested = (array: Expr, alias: string): FromSource => ({
  */
 const rowsArray = (
 	schema: string,
-	delta: Delta,
+	delta: RuleDelta,
 	alias: string,
 	from: ReadonlyArray<FromSource>,
 	where: Expr | undefined
@@ -261,7 +261,7 @@ const rowsArray = (
  */
 const rowsInto = (
 	schema: string,
-	delta: Delta,
+	delta: RuleDelta,
 	target: string,
 	values: NonEmptyReadonlyArray<Expr>,
 	from: ReadonlyArray<FromSource>,
@@ -292,7 +292,7 @@ const rowsInto = (
 }
 
 /** Each of `delta`'s attributes read off its rows under `alias`, by name. */
-const attributesAt = (delta: Delta, alias: string): NonEmptyReadonlyArray<Expr> =>
+const attributesAt = (delta: RuleDelta, alias: string): NonEmptyReadonlyArray<Expr> =>
 	mapNonEmpty(delta.row, (c) => col(alias, c.name))
 
 /** A row's image on a side (`JudgedSide`): its primary key's columns, then every other column the side reads. */
@@ -396,7 +396,7 @@ export const netted = (schema: string, relation: TheoryTable, side: JudgedSide):
 export interface ReadDelta {
 	readonly relation: TheoryTable
 	readonly side: ProbeSide
-	readonly delta: Delta
+	readonly delta: RuleDelta
 }
 
 /**
@@ -415,7 +415,7 @@ export interface DeltaSelection extends ReadDelta {
 	 * installation's name.
 	 */
 	readonly ident: Identity<"ruleDeltaSelection" | "ruleDelta">
-	/** Where it sorts among the selections: its delta's order (Delta `order`), then its conjuncts' texts. */
+	/** Where it sorts among the selections: its delta's order (RuleDelta `order`), then its conjuncts' texts. */
 	readonly order: string
 }
 
@@ -1034,25 +1034,6 @@ export const headed = (statement: OperandSelect, selections: DeltaSelections): O
 	}).select(moved)
 }
 
-/** Whether `statement` reads a delta that `headed` has not read from an array: a judged statement's defect. */
-export const readsDeltaUnheaded = (
-	statement: OperandSelect,
-	selections: DeltaSelections
-): boolean => {
-	let unheaded = false
-	visitSelect(statement, {
-		...inertVisitor,
-		fromItem: (item) => {
-			const sources =
-				item.kind === "joins" ? [item.first, ...item.steps.map((s) => s.source)] : [item]
-			unheaded ||= sources.some(
-				(source) => source.kind === "cte" && selections.delta(source.name) !== undefined
-			)
-		}
-	})
-	return unheaded
-}
-
 /** REVOKE EXECUTE ON FUNCTION <fn>(<args>) FROM PUBLIC. */
 export const revokeOf = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Revoke => ({
 	kind: "revoke",
@@ -1061,14 +1042,4 @@ export const revokeOf = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Revoke =
 	from: [{ kind: "PUBLIC" }]
 })
 
-/** The rows of `delta` an array of it holds, read under `alias` by its attributes' names (`unnested`). */
-export const deltaRows = (array: Expr, alias: string): FromSource => unnested(array, alias)
-
-/** The core of one row's aggregate over `from`: `provedCore("oneRow", ...)`, a statement's one row. */
-export const oneRowOf = (
-	targets: NonEmptyReadonlyArray<{ readonly expr: Expr; readonly alias: string | undefined }>,
-	from: ReadonlyArray<FromSource>,
-	where: Expr | undefined
-): SelectCore => provedCore("oneRow", targets, from, where)
-
-export { deltaStem, rowsArray }
+export { rowsArray }

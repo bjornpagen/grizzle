@@ -68,7 +68,7 @@ const installations: ReadonlyArray<AnySchema> = Arr.dedupeWith(
 )
 
 /** The README's configuration, every installation and login of its program in it. */
-export const readmeConfig = defineConfig({
+const readmeConfig = defineConfig({
 	...readme.default,
 	schemas: nonEmpty(installations, "the README's program exports a login"),
 	logins

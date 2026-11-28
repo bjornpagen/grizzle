@@ -29,9 +29,9 @@ import { exactType } from "#compiler/scalar/compute/types.ts"
 import { foldInputOf, keyedFoldInput } from "#test/support/fixtures/ir/fold.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import {
-	bool,
+	boolType,
 	compareParamType,
-	int4,
+	int4Type,
 	canonicallySpelled,
 	type Spelling,
 	type SpellingMode,
@@ -416,7 +416,7 @@ const edgeRelation = (graph: GenGraph): GenRelation =>
 	graph.keyed
 		? {
 				name: "E",
-				columns: [{ name: "id", type: int4 }, ...columns(["from", "to"], graph.vertexType)],
+				columns: [{ name: "id", type: int4Type }, ...columns(["from", "to"], graph.vertexType)],
 				primaryKey: ["id"],
 				keys: [],
 				mutable: false
@@ -884,7 +884,7 @@ class GraphQueryBuilder {
 	}
 
 	compare(op: CompareOp, left: ScalarExpr, right: ScalarExpr, operand: ScalarType): ScalarExpr {
-		return this.op(compareOpId(operand, op), [left, right], bool)
+		return this.op(compareOpId(operand, op), [left, right], boolType)
 	}
 
 	/**
@@ -1584,7 +1584,9 @@ const buildRecursion = (
 			if (walks) {
 				/** The bound is answer semantics: checked on the current state before it is advanced. */
 				const lt = definedOpOf(`${parts.hopKind}lt`)
-				region = q.filter(region, (i) => q.op(lt, [q.col(i, "hops"), q.int(parts.bound, ht)], bool))
+				region = q.filter(region, (i) =>
+					q.op(lt, [q.col(i, "hops"), q.int(parts.bound, ht)], boolType)
+				)
 			}
 			region = block(
 				q.filter(region, (i) => stepFilter(i, "node", "next")),
@@ -1709,7 +1711,7 @@ const buildConsumer = (
 			const ht = hopType(parts.hopKind)
 			const lower = parts.lower % (parts.bound + 1)
 			const filtered = q.filter(rec, (i) =>
-				q.op(definedOpOf(`${parts.hopKind}ge`), [q.col(i, "hops"), q.int(lower, ht)], bool)
+				q.op(definedOpOf(`${parts.hopKind}ge`), [q.col(i, "hops"), q.int(lower, ht)], boolType)
 			)
 			return q.rename(filtered, [
 				...(parts.origin ? [["origin", "origin"] as const] : []),
@@ -1731,7 +1733,7 @@ const buildConsumer = (
 			const key = parts.form === "pairs" ? originColumn(parts) : parts.origin ? "origin" : undefined
 			const o = q.variable("origin", t)
 			const c = q.variable("node", t)
-			const e = q.variable("edge", int4)
+			const e = q.variable("edge", int4Type)
 			const x = q.variable("next", t)
 			const recBind: Record<string, VarDecl> = { [end]: c }
 			if (key !== undefined) {
@@ -2249,7 +2251,7 @@ const resolveFixedLengthCase = (
 				step.push({ source: q.relation("V"), bind: { id: x } })
 			}
 			const region = q.filter(q.region([...(sketch.allRoots ? [o] : []), c, h, x], step), (i) =>
-				q.op(definedOpOf(`${hopKind}lt`), [q.col(i, "hops"), q.int(k, ht)], bool)
+				q.op(definedOpOf(`${hopKind}lt`), [q.col(i, "hops"), q.int(k, ht)], boolType)
 			)
 			return q.project(region, [
 				...(sketch.allRoots ? [["origin", (i: Built) => q.col(i, "origin"), t] as const] : []),
@@ -2259,7 +2261,7 @@ const resolveFixedLengthCase = (
 		}
 	)
 	const exact = q.filter(rec, (i) =>
-		q.op(definedOpOf(`${hopKind}eq`), [q.col(i, "hops"), q.int(k, ht)], bool)
+		q.op(definedOpOf(`${hopKind}eq`), [q.col(i, "hops"), q.int(k, ht)], boolType)
 	)
 	const recursive = q.rename(exact, head("origin", "node"))
 	const query = finishQuery(q, [joins.node, recursive.node])

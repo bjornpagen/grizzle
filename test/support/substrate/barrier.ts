@@ -86,7 +86,7 @@ export const lockWaitOf = (
  * Tests never sleep to let a concurrent statement "probably" reach its lock; they poll the backend's blockers until it
  * is waiting (lockWaitOf). Each poll is one round trip on the observer session, issued back to back; nothing waits
  * on a timer and nothing is judged by time. A wait that is never observed holds its case until the case's hang guard
- * (limits.ts caseHang) reports it hung.
+ * (caseHang) reports it hung.
  *
  * Polls from `observer`, a connection that is not one of the sessions under test, until backend `pid` waits on a
  * lock (and, with `blockedBy`, until that backend blocks it). The observer's statements are not counted.
@@ -150,7 +150,7 @@ export const awaitBlockedBy = (
 	})
 
 /** A call a barrier awaited ended before the barrier saw it blocked, with how it ended (`blockedBefore`). */
-export class EndedUnblocked extends Data.TaggedError("EndedUnblocked")<{ readonly exit: string }> {}
+class EndedUnblocked extends Data.TaggedError("EndedUnblocked")<{ readonly exit: string }> {}
 
 /**
  * `barrier`, a lock-wait barrier awaiting the backend of `call`, raced against the call's own end: the wait it sees,

@@ -176,7 +176,7 @@ const ValueLaws = schema.extend(
 )
 
 /** The four shapes, each by the consumer law it is modelled on. */
-export const unitFreeShapes = ["PartByBase", "AwardDemanded", "Submitted", "NodeBase"] as const
+const unitFreeShapes = ["PartByBase", "AwardDemanded", "Submitted", "NodeBase"] as const
 export type UnitFreeShape = (typeof unitFreeShapes)[number]
 
 /** A shape's template: its schema, `declared` over base `base`, installed through its first migration, with no login. */

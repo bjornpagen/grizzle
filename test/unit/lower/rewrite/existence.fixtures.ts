@@ -430,7 +430,7 @@ export const shapes: Gen<readonly [Account, Reader, PostingSource]> = (source) =
 export type Left = "account ids" | "posting accounts"
 
 /** The evidence context a case runs the pass in. */
-export type Evidence = "snapshot" | "transaction"
+export type EvidenceContext = "snapshot" | "transaction"
 
 /** The name of Account's primary key in the ledger's catalog. */
 export const accountKey = keyConstraintName(ledgerCatalog, "Account", ["id"])

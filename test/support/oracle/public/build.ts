@@ -41,7 +41,7 @@ import { Id } from "#test/support/ids.ts"
 import { argumentsOf, nonEmptyArgumentsOf } from "#test/support/list.ts"
 import {
 	fixedTypmod,
-	numeric as numericType,
+	wideNumericType,
 	vectorDimensions,
 	wideNumericTypmod
 } from "#test/support/oracle/gen/domain.ts"
@@ -441,22 +441,22 @@ const computedTerm = (r: RuleValue, t: ComputedTerm, term: (v: Var) => unknown):
 		case "padded":
 			return paddingTerm(t.padding, term)
 		case "div":
-			return computeCore.div(argTermValue(t.dividend, term), hostValue(t.divisor, numericType))
+			return computeCore.div(argTermValue(t.dividend, term), hostValue(t.divisor, wideNumericType))
 		case "sqrt":
 			return computeCore.when(
 				computeCore.nonnegative(argTermValue(t.radicand, term)),
 				(a: unknown) => computeCore.sqrt(a),
-				hostValue(unguarded, numericType)
+				hostValue(unguarded, wideNumericType)
 			)
 		case "power":
 			return computeCore.when(
 				computeCore.within(
 					argTermValue(t.base, term),
-					hostValue(powerBounds[0], numericType),
-					hostValue(powerBounds[1], numericType)
+					hostValue(powerBounds[0], wideNumericType),
+					hostValue(powerBounds[1], wideNumericType)
 				),
-				(a: unknown) => computeCore.power(a, hostValue(t.exponent, numericType)),
-				hostValue(unguarded, numericType)
+				(a: unknown) => computeCore.power(a, hostValue(t.exponent, wideNumericType)),
+				hostValue(unguarded, wideNumericType)
 			)
 	}
 }

@@ -4,15 +4,9 @@
  * path of no chain no plan prints), so no write pays a B-tree insert for an index nothing reads.
  */
 
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Option } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import type { PgConnection } from "#test/support/pg.ts"
-
-/** An index no key's unique constraint installs: its name, and its table's with its columns, `table(a, b)`. */
-export interface PlainIndex {
-	readonly name: string
-	readonly spelled: string
-}
 
 /**
  * The indexes of `tables`, each quoted, that key nothing (a key's unique index aside): what the workload's access built
@@ -32,24 +26,6 @@ export const plainIndexesOf = (connection: PgConnection, tables: ReadonlyArray<s
 		[]
 	)
 
-/** The rows `plainIndexesOf` reads, each its index. */
-export const plainIndexes = (
-	rows: ReadonlyArray<ReadonlyArray<unknown>>
-): ReadonlyArray<PlainIndex> =>
-	Arr.map(rows, (row) => ({ name: String(row[0]), spelled: String(row[1]) }))
-
 /** The indexes a plan's scans read. */
 export const indexesRead = (plan: PlanNode): ReadonlyArray<string> =>
 	Arr.flatMap([...planNodes(plan)], (n) => (Option.isSome(n.index) ? [n.index.value] : []))
-
-/** The indexes of `built` no plan of `plans` reads, each spelled `table(a, b)`, in order. */
-export const unreadIndexes = (
-	built: ReadonlyArray<PlainIndex>,
-	plans: ReadonlyArray<PlanNode>
-): ReadonlyArray<string> => {
-	const read = new Set(Arr.flatMap(plans, indexesRead))
-	return Arr.sort(
-		Arr.flatMap(built, (i) => (read.has(i.name) ? [] : [i.spelled])),
-		Order.String
-	)
-}

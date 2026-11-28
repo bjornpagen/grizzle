@@ -23,7 +23,7 @@ import {
 	Events,
 	type Feature,
 	inRange,
-	range,
+	rangeCheck,
 	textOf,
 	eventsInstall,
 	eventsTemplate
@@ -84,7 +84,7 @@ export const aDateColumnHoldsTheDaysACalendarDateSpellsAgainstPostgreSQL19ADirec
 								}
 								const fields = defined(pgErrorFields(written.failure), "a server error")
 								assert.equal(fields.code, sqlstates.checkViolation)
-								assert.equal(fields.constraint, range)
+								assert.equal(fields.constraint, rangeCheck)
 								assert.deepEqual(stored, [])
 								c.note(d.kind === "common era" ? "refused past 9999" : `refused: ${d.kind}`)
 							}).pipe(Effect.scoped, withLayer(o.served.layer))

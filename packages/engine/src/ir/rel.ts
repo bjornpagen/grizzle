@@ -430,7 +430,7 @@ export type PlaceholderInput =
 	| { readonly kind: "member"; readonly slot: ParamId; readonly relation: string }
 
 /** The placeholders an InputSet's input reads: a placeholder input's one, none for a row or a bound relation parameter. */
-export const inputPlaceholders = (input: InputSetInput): ReadonlyArray<ParamId> => {
+const inputPlaceholders = (input: InputSetInput): ReadonlyArray<ParamId> => {
 	switch (input.kind) {
 		case "declared":
 		case "member":

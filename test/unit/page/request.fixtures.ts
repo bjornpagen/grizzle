@@ -19,7 +19,7 @@ import { type CallInputFault } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
-import { bool, int4, int8, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
+import { boolType, int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
 import { paramText } from "#test/support/wire.ts"
 
 /** The carriers a comparator is drawn from: each one's admission and canonical text restated below. */
@@ -34,9 +34,9 @@ export const comparatorNames: Arr.NonEmptyReadonlyArray<Comparator> = [
 ]
 
 export const comparatorTypes: { readonly [C in Comparator]: ScalarType } = {
-	int4,
-	int8,
-	bool,
+	int4: int4Type,
+	int8: int8Type,
+	bool: boolType,
 	uuid: scalarOfSpec({ carrier: "uuid" }),
 	text: scalarOfSpec({ carrier: "text" })
 }

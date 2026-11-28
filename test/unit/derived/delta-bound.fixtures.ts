@@ -159,7 +159,7 @@ const Enrolled = relation("Enrolled", { child: Child }, ["child"])
 const Membership = relation("Membership", { child: Child, since: int4 }, ["child"])
 
 /** The learner's rows and the content, every learner's row naming content its package's founding wrote. */
-export const DeltaBase = schema(
+const DeltaBase = schema(
 	"DeltaBound",
 	[
 		Test,
@@ -225,7 +225,7 @@ export const DeltaBase = schema(
 )
 
 /** Each response snapshot of a sitting's item session, with its stage: ledger's testSnapshots, TestSnapshot's definition. */
-export const testSnapshots = query(DeltaBase).rule((r) => {
+const testSnapshots = query(DeltaBase).rule((r) => {
 	const { child, package: p, item, n, at } = v(ResponseSnapshot, "snapshot")
 	const { stage } = v(ItemSession, "session")
 	return r
@@ -236,16 +236,16 @@ export const testSnapshots = query(DeltaBase).rule((r) => {
 })
 
 /** ledger's TestSnapshot. */
-export const TestSnapshot = derived("TestSnapshot", testSnapshots)
+const TestSnapshot = derived("TestSnapshot", testSnapshots)
 
 /** The snapshots' level, where TestSnapshot stands. */
-export const DeltaSnapshots = schema.extend([DeltaBase], "DeltaBound_1", [TestSnapshot], [])
+const DeltaSnapshots = schema.extend([DeltaBase], "DeltaBound_1", [TestSnapshot], [])
 
 /**
  * Each response snapshot of a sitting inside one of its candidate sessions, with that session's k and its beginning:
  * ledger's sessionSnapshots, over `snapshots`, TestSnapshot itself or the query its definition is.
  */
-export const sessionSnapshotsOf = (snapshots: typeof TestSnapshot | typeof testSnapshots) =>
+const sessionSnapshotsOf = (snapshots: typeof TestSnapshot | typeof testSnapshots) =>
 	query(DeltaSnapshots)
 		.rule((r) => {
 			const { child, stage, package: p, item, n, at } = v(snapshots, "open")
@@ -468,7 +468,7 @@ const shapes = [
 export const shapeGen: Gen<Shape> = (s) => s.draw(element(shapes))
 
 /** The name of the box's derived relation, whose holding a case reads. */
-export const derivedName = "Held"
+const derivedName = "Held"
 
 /** The derived relation of `shape`, over the snapshots' level. */
 const derivedOf = (shape: Shape) => {

@@ -219,7 +219,7 @@ const worldDefinition = select(
 		"T's world"
 	)
 )
-export const worldBody = bindView(worldDefinition, 1, tablesOnly)
+const worldBody = bindView(worldDefinition, 1, tablesOnly)
 
 /**
  * T's world view, `app.t_world`, its columns named `wa` and `wb` where its definition delivers T's a and b, and the same
@@ -259,7 +259,7 @@ export const catalog: ReadCatalog = {
  * written as the lowering writes one: what PostgreSQL plans as the level `mm` reading `md`, the append relation of `ms`
  * and `mr`.
  */
-export const metSource: Extract<FromSource, { readonly kind: "metRows" }> = {
+const metSource: Extract<FromSource, { readonly kind: "metRows" }> = {
 	kind: "metRows",
 	insert: "i",
 	proposed: "p",
@@ -288,7 +288,7 @@ const contextSource: FromSource = {
 }
 
 /** The columns a case binds T at by a value its level fixes, each by a conjunct of T's WHERE. */
-export type Fixed = "a" | "b" | "f" | "v" | "d"
+export type FixedColumn = "a" | "b" | "f" | "v" | "d"
 
 /**
  * Where a case reads T: its level's own top, its first literal equality stated twice; after S, joined to it at b; beneath S's EXISTS at a; through a window;
@@ -330,12 +330,12 @@ export type Place =
 
 export interface BindCase {
 	readonly place: Place
-	readonly fixed: ReadonlyArray<Fixed>
+	readonly fixed: ReadonlyArray<FixedColumn>
 	/** Whether T's level also orders its column b against a literal, `t.b > 7`, at the top alone. */
 	readonly ranged: boolean
 }
 
-const fixedColumns = ["a", "b", "f", "v", "d"] as const satisfies ReadonlyArray<Fixed>
+const fixedColumns = ["a", "b", "f", "v", "d"] as const satisfies ReadonlyArray<FixedColumn>
 
 /** Every place a case reads T at (Place), each its own arm of the box. */
 const places: Arr.NonEmptyReadonlyArray<Place> = [
@@ -425,7 +425,7 @@ export const bindAims: ReadonlyArray<readonly [BindFeature, Gen<BindCase>]> = [
 ]
 
 /** The conjunct of T's WHERE fixing `column`: a literal's, a placeholder's, and v's through pgvector's `=`. */
-const fixing = (column: Fixed): Expr =>
+const fixing = (column: FixedColumn): Expr =>
 	column === "v"
 		? {
 				kind: "binary",
@@ -998,7 +998,7 @@ export const worldTAlias = (): string =>
  * Where a statement reads one probe of T in two places (printedTwiceOf): two conjuncts of S's WHERE, the existence and
  * its negation; two arms of a union of S's rows; or a target of S's read and that read's order.
  */
-export const twicePlaces = ["two conjuncts", "two arms", "a target and the order"] as const
+const twicePlaces = ["two conjuncts", "two arms", "a target and the order"] as const
 
 export type TwicePlace = (typeof twicePlaces)[number]
 

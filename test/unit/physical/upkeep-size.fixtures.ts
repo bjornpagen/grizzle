@@ -79,13 +79,8 @@ const compile = fn("compile", {
 const N = relation("N", { doc: int4, at: int4, v: int4 }, ["doc", "at"], [])
 /** T, written, which D joins to the top, and Link, written, which Linked reads the top across documents at: what
  * stand-size.fixtures.ts reads beside the stack too. */
-export const T = relation("T", { doc: int4, at: int4, w: int4 }, ["doc", "at"], [])
-export const Link = relation(
-	"Link",
-	{ doc: int4, at: int4, toDoc: int4, toAt: int4 },
-	["doc", "at"],
-	[]
-)
+const T = relation("T", { doc: int4, at: int4, w: int4 }, ["doc", "at"], [])
+const Link = relation("Link", { doc: int4, at: int4, toDoc: int4, toAt: int4 }, ["doc", "at"], [])
 const base = schema(
 	"upkeep_size",
 	[N, T, Link, compile],
@@ -106,7 +101,7 @@ type LinkedRow = { readonly v: RowTerm } & typeof rowHelpers
  * its place; D and Linked over the top P. Each derivation is named, its level holding it, or a query its readers import,
  * over the base.
  */
-export const stackSchemaOf = (stack: Stack) => {
+const stackSchemaOf = (stack: Stack) => {
 	/** The head of a derivation of a place `doc` and `at` of value `value`: the top's computes its program too, where the
 	 * case says. */
 	const headOf = (doc: unknown, at: unknown, n: ReturnType<typeof placeOf>, top: boolean) =>

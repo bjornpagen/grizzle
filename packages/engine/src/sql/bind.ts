@@ -142,9 +142,9 @@ import {
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
 
-/** What a B-tree holds of a column: many values, or few (a roster's codes, a boolean), whose share of the rows no index
- * bounds, a filter beside a binding. */
-export type Holds = "many" | "few"
+/** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
+ * of the rows no index bounds, a filter beside a binding; a span's is its own kind (BindColumn `span`). */
+type Holds = "many" | "few"
 
 /**
  * A column of a stored table an index can serve, by its installed name, `column` the field or the law column it is, a

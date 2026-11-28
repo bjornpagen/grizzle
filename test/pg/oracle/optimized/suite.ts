@@ -44,9 +44,9 @@ import { correlatedChildUnderNestedAttachment, keySetSites } from "#test/support
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import {
 	baseTypeSpecs,
-	bool,
+	boolType,
 	canonicallySpelled,
-	int4,
+	int4Type,
 	type SpelledValue,
 	scalarOfSpec,
 	spelledAt,
@@ -306,7 +306,7 @@ export const foldKeyTwiceCase = (
 	const r0: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4 },
+			{ name: "k", type: int4Type },
 			{ name: "a", type: key },
 			{ name: "b", type: key }
 		],
@@ -330,7 +330,11 @@ export const foldKeyTwiceCase = (
 	return {
 		schema: { name: schemaName, relations: [r0], closed: [], containments: [] },
 		facts: {
-			R0: Arr.map(facts, ([a, b], k) => [canonicallySpelled(literalOfValue(BigInt(k), int4)), a, b])
+			R0: Arr.map(facts, ([a, b], k) => [
+				canonicallySpelled(literalOfValue(BigInt(k), int4Type)),
+				a,
+				b
+			])
 		},
 		query: { dag: normalQuery(q.b.build(Arr.of(root))), params: {} },
 		spelling: { mode: "drawn", edge: false }
@@ -398,9 +402,9 @@ const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValu
 	const r0: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4 },
-			{ name: "a", type: int4 },
-			{ name: "b", type: int4 }
+			{ name: "k", type: int4Type },
+			{ name: "a", type: int4Type },
+			{ name: "b", type: int4Type }
 		],
 		primaryKey: ["k"],
 		keys: [],
@@ -414,12 +418,19 @@ const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValu
 		{ source: base(), bind: { k: "j", b: "v" }, constants: {} }
 	])
 	const compared = (op: "eq" | "ne") =>
-		q.filter(joined, q.op(compareOpId(int4, op), [q.col(joined, "k"), q.col(joined, "j")], bool))
+		q.filter(
+			joined,
+			q.op(compareOpId(int4Type, op), [q.col(joined, "k"), q.col(joined, "j")], boolType)
+		)
 	const root = q.union([compared("eq"), compared("ne")], [])
 	return {
 		schema: { name: schemaName, relations: [r0], closed: [], containments: [] },
 		facts: {
-			R0: Arr.map(facts, ([a, b], k) => [canonicallySpelled(literalOfValue(BigInt(k), int4)), a, b])
+			R0: Arr.map(facts, ([a, b], k) => [
+				canonicallySpelled(literalOfValue(BigInt(k), int4Type)),
+				a,
+				b
+			])
 		},
 		query: { dag: normalQuery(q.b.build(Arr.of(root))), params: {} },
 		spelling: { mode: "drawn", edge: false }
@@ -428,10 +439,10 @@ const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValu
 
 /** A case sharedJoinCase builds, drawn: up to six (a, b) pairs of R0, each value one of three, in a spelling of its own. */
 const sharedJoinGen: Gen<QueryCase> = (source) => {
-	const values = valueClasses(int4, false)
+	const values = valueClasses(int4Type, false)
 	const pick = (s: typeof source): SpelledValue =>
 		spelledAt(
-			int4,
+			int4Type,
 			elementAt(values, s.draw(int(0, Math.min(2, values.length - 1))), "an int4 value"),
 			s.draw(int(0, 3))
 		)

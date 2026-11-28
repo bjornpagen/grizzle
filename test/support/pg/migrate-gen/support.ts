@@ -64,8 +64,8 @@ import {
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import {
 	fieldDescOf,
-	int4,
-	int8,
+	int4Type,
+	int8Type,
 	keyFieldType,
 	typedLiteralDesc,
 	resolveValue,
@@ -472,7 +472,7 @@ export const codedFacts: Readonly<
 			[3n, "b"]
 		] as const,
 		([id, code]) => ({
-			id: typedLiteralDesc({ kind: "int", value: id }, int4),
+			id: typedLiteralDesc({ kind: "int", value: id }, int4Type),
 			code: typedLiteralDesc({ kind: "text", value: code }, codeType)
 		})
 	)
@@ -557,7 +557,7 @@ const pathSketchGen: Gen<PathSketch> = (source) => {
 	}
 }
 
-export interface Version {
+export interface GenVersion {
 	readonly schema: GenSchema
 	readonly extras: Extras
 	/**
@@ -568,9 +568,9 @@ export interface Version {
 }
 
 export interface MigrationPath {
-	readonly a: Version
-	readonly b: Version
-	readonly c: Version
+	readonly a: GenVersion
+	readonly b: GenVersion
+	readonly c: GenVersion
 	/** A's generated facts, before the carry model selects the ones lawful in B. */
 	readonly facts: ValueFacts
 	readonly spelling: Spelling
@@ -656,7 +656,7 @@ const checksOf = (schema: GenSchema, extras: Extras): ReadonlyArray<StatementDes
  * Whether a version names a relation or a closed relation as PostgreSQL names one of its types or functions: the name
  * the type namespace's builtins shadow-check against.
  */
-export const holdsCatalogName = (v: Version): boolean =>
+export const holdsCatalogName = (v: GenVersion): boolean =>
 	Arr.some(
 		[...Arr.map(v.schema.relations, (r) => r.name), ...Arr.map(v.schema.closed, (c) => c.name)],
 		(name) => {
@@ -769,7 +769,7 @@ const codedOf = (
 				kind: "relation",
 				name: source,
 				naming: declaredNaming,
-				fields: { id: callerWritten(fieldDescOf(int4)), code },
+				fields: { id: callerWritten(fieldDescOf(int4Type)), code },
 				primaryKey: ["id"]
 			}
 		],
@@ -777,14 +777,14 @@ const codedOf = (
 	}
 }
 
-export const versionOf = (schema: GenSchema, extras: Extras): Version => ({
+export const versionOf = (schema: GenSchema, extras: Extras): GenVersion => ({
 	schema,
 	extras,
 	desc: succeeded(admitSchemaDesc(withExtras(schema, extras)), "a version's description")
 })
 
 /** The logins a version installs (worldsOf). */
-export const versionLogins = (v: Version): ReadonlyArray<LoginDesc> =>
+export const versionLogins = (v: GenVersion): ReadonlyArray<LoginDesc> =>
 	worldsOf(v.schema, v.extras, v.desc)
 
 /** Whether the path's swarm leaves a kind on. */
@@ -804,7 +804,7 @@ const initialExtras = (drawn: Swarm<PathKind>, sketch: ExtrasSketch): Extras => 
 /** A version's schema, resolved under the full data swarm: the path's own swarm already decides which edits, extras and
  * renames a path draws, and every drawn path states the data swarm its schemas and facts resolve under. The full data
  * swarm keeps every place, so the resolution draws nothing from the case's tape. */
-const version = (sketch: SchemaSketch, spelling: Spelling, extras: Extras): Gen<Version> =>
+const version = (sketch: SchemaSketch, spelling: Spelling, extras: Extras): Gen<GenVersion> =>
 	map(resolveSchema(sketch, spelling, fullDataSwarm), (schema) => versionOf(schema, extras))
 
 /**
@@ -1495,7 +1495,7 @@ const continuedCodes = (before: ReadonlyArray<GenClosed>, after: GenSchema): Gen
  * C as the direct migration from A drafts it: C's declaration, each roster's codes continued from A's rather than B's,
  * since a code is history (continuedCodes), so a handle B added and C no longer holds leaves no hole on the direct path.
  */
-export const directVersion = (path: MigrationPath): Version =>
+export const directVersion = (path: MigrationPath): GenVersion =>
 	versionOf(continuedCodes(path.a.schema.closed, path.c.schema), path.c.extras)
 
 /**
@@ -1634,8 +1634,8 @@ const relationOf = (schema: GenSchema, name: string): Option.Option<GenRelation>
  * relation of both versions, by identifier, whose heading changes while another relation of `to`, added or itself
  * changed, has exactly the heading it held. Its identity may move there: its rows go where the reviewer chooses, and
  * its name holds a relation afresh, never the old rows. */
-const movedRelations = (from: Version, to: Version): ReadonlySet<string> => {
-	const at = (v: Version, ident: string) =>
+const movedRelations = (from: GenVersion, to: GenVersion): ReadonlySet<string> => {
+	const at = (v: GenVersion, ident: string) =>
 		Arr.findFirst(v.schema.relations, (x) => conversionOf(x.name) === ident)
 	const open = Arr.filter(to.schema.relations, (r) => {
 		const was = at(from, conversionOf(r.name))
@@ -1657,7 +1657,7 @@ const movedRelations = (from: Version, to: Version): ReadonlySet<string> => {
 
 /** A version traced: its relations' and fields' origins beside it. */
 export interface TracedVersion {
-	readonly version: Version
+	readonly version: GenVersion
 	readonly origins: Origins
 }
 
@@ -1791,8 +1791,8 @@ export const bothRenames = (a: Renames, b: Renames): Renames => ({
  * holds as no change) or its own name, dropped; and each removed handle, a code `b` holds as a hole, dropped.
  */
 const declarationsOf = (
-	a: Version,
-	b: Version,
+	a: GenVersion,
+	b: GenVersion,
 	declared: Renames,
 	aliases: Renames
 ): Declarations => {
@@ -1932,7 +1932,7 @@ const ints = (
 ): GenRelation =>
 	statedRelation(
 		name,
-		Arr.map(fields, (f) => ({ name: f, type: int4 })),
+		Arr.map(fields, (f) => ({ name: f, type: int4Type })),
 		key,
 		false
 	)
@@ -1999,7 +1999,7 @@ const referrerOf = (name: string, type: ScalarType): GenRelation =>
 		name,
 		[
 			{ name: "a", type },
-			{ name: "b", type: int4 }
+			{ name: "b", type: int4Type }
 		],
 		["b"],
 		false
@@ -2082,9 +2082,9 @@ const keyCarryTarget = statedSchema(
 	[
 		keyedOver(
 			[
-				{ name: "a", type: int4 },
-				{ name: "b", type: int8 },
-				{ name: "Select", type: int4 }
+				{ name: "a", type: int4Type },
+				{ name: "b", type: int8Type },
+				{ name: "Select", type: int4Type }
 			],
 			["b", "Select"]
 		)
@@ -2098,9 +2098,9 @@ const keyCarriedOverRetyped: StatedRenamedPath = plantedRename(
 			[
 				keyedOver(
 					[
-						{ name: "a", type: int4 },
-						{ name: "b", type: int4 },
-						{ name: "c", type: int4 }
+						{ name: "a", type: int4Type },
+						{ name: "b", type: int4Type },
+						{ name: "c", type: int4Type }
 					],
 					["b", "c"]
 				)
@@ -2135,8 +2135,8 @@ const keyOverB: GenRelation = {
 	...statedRelation(
 		"R0",
 		[
-			{ name: "a", type: int4 },
-			{ name: "b", type: int4 }
+			{ name: "a", type: int4Type },
+			{ name: "b", type: int4Type }
 		],
 		["a"],
 		false
@@ -2150,13 +2150,13 @@ const promotedTarget: GenSchema = {
 			statedRelation(
 				"R0",
 				[
-					{ name: "a", type: int4 },
-					{ name: "c", type: int4 }
+					{ name: "a", type: int4Type },
+					{ name: "c", type: int4Type }
 				],
 				["c"],
 				false
 			),
-			statedRelation("R1", [{ name: "a", type: int4 }], ["a"], false)
+			statedRelation("R1", [{ name: "a", type: int4Type }], ["a"], false)
 		],
 		[]
 	),
@@ -2178,7 +2178,7 @@ const promotedOrigins = statedOrigins(
 const keyRenamedOntoPrimary: StatedRenamedPath = plantedRename(
 	{
 		a: statedSchema(
-			[keyOverB, statedRelation("R1", [{ name: "a", type: int4 }], ["a"], false)],
+			[keyOverB, statedRelation("R1", [{ name: "a", type: int4Type }], ["a"], false)],
 			[]
 		),
 		b: promotedTarget,
@@ -2205,11 +2205,11 @@ const keyRenamedOntoPrimary: StatedRenamedPath = plantedRename(
 )
 
 /** R1 keyed by x, which R0's field b contains. */
-const referrerOfB: GenRelation = statedRelation("R1", [{ name: "x", type: int4 }], ["x"], false)
+const referrerOfB: GenRelation = statedRelation("R1", [{ name: "x", type: int4Type }], ["x"], false)
 
 const promotedSurrogateGone: GenSchema = {
 	...statedSchema(
-		[statedRelation("R0", [{ name: "b", type: int4 }], ["b"], false), referrerOfB],
+		[statedRelation("R0", [{ name: "b", type: int4Type }], ["b"], false), referrerOfB],
 		[]
 	),
 	containments: [containedIn("R1", "x", "R0", "b")]
@@ -2240,8 +2240,8 @@ const keyPromotedBesideChangedReference: StatedRenamedPath = plantedRename(
 						...statedRelation(
 							"R0",
 							[
-								{ name: "e", type: int4 },
-								{ name: "b", type: int4 }
+								{ name: "e", type: int4Type },
+								{ name: "b", type: int4Type }
 							],
 							["e"],
 							false
@@ -2289,7 +2289,7 @@ const retypedOrigins = statedOrigins(
 const retypedHolder = statedRelation(
 	"P0",
 	[
-		{ name: "a", type: int4 },
+		{ name: "a", type: int4Type },
 		{ name: "b", type: scalarOfSpec({ carrier: "text" }) }
 	],
 	["a"],
@@ -2326,7 +2326,7 @@ const typedDefault = (type: GenColumn["type"]): TypedLiteral =>
 /** The type of each physical column of a version's plan, by table and column: each oracle schema field's. */
 const physicalTypes = (
 	plan: RealInstallPlan,
-	v: Version
+	v: GenVersion
 ): ReadonlyMap<string, ReadonlyMap<string, ScalarType>> => {
 	const tables = new Map<string, ReadonlyMap<string, ScalarType>>()
 	for (const r of v.schema.relations) {
@@ -2349,7 +2349,7 @@ const physicalTypes = (
  * defect of the case, thrown. */
 export const typedValue = (to: {
 	readonly plan: RealInstallPlan
-	readonly version: Version
+	readonly version: GenVersion
 }): ((placeholder: Placeholder) => string) => {
 	/** The target's scalar type of each physical type a target column has, by its printed SQL type: a placeholder carries
 	 * the type it is written for, also when it converts a removed column under its removed names, as an enum rebuild's
@@ -2474,7 +2474,12 @@ const contains = (
  * holding the reviewer's value.
  *
  * A's containments, in declaration order: a target precedes its source. */
-export const carry = (av: Version, bv: Version, facts: ValueFacts, renames: Renames): Carry => {
+export const carry = (
+	av: GenVersion,
+	bv: GenVersion,
+	facts: ValueFacts,
+	renames: Renames
+): Carry => {
 	const a = av.schema
 	const b = bv.schema
 	const loaded: Record<string, Array<LiteralRow>> = {}
@@ -2549,7 +2554,7 @@ const rowText = (row: LiteralRow): string => literalRowKey(row, indices(row.leng
  * each migration's validation being a reviewed data step. `renames` holds each migration's chosen renames. The result is
  * the A to B carry of the rows so kept. */
 export const carryChain = (
-	versions: { readonly a: Version; readonly b: Version; readonly c: Version },
+	versions: { readonly a: GenVersion; readonly b: GenVersion; readonly c: GenVersion },
 	facts: ValueFacts,
 	renames: { readonly ab: Renames; readonly bc: Renames; readonly ac: Renames }
 ): Carry => {
@@ -2588,7 +2593,7 @@ export const carryChain = (
 }
 
 /** The codes a version's rosters hold, holes included, as its history drafted them (GenClosed.codes). */
-const versionCodes = (v: Version): Codebook => ({
+const versionCodes = (v: GenVersion): Codebook => ({
 	rosters: new Map(
 		Arr.map(
 			v.schema.closed,
@@ -2604,7 +2609,7 @@ const versionCodes = (v: Version): Codebook => ({
  * version's descriptions (generate-draft.ts describedPlan), so it installs every law and derived relation and its
  * logins' served workload certified.
  */
-export const planOf = (v: Version, schema: string): RealInstallPlan =>
+export const planOf = (v: GenVersion, schema: string): RealInstallPlan =>
 	Effect.runSync(
 		describedPlan(
 			v.desc,
@@ -2619,7 +2624,7 @@ export const planOf = (v: Version, schema: string): RealInstallPlan =>
  * relation. */
 export const rowsSql = (
 	plan: RealInstallPlan,
-	v: Version,
+	v: GenVersion,
 	schema: string
 ): ReadonlyArray<readonly [string, string]> =>
 	Arr.flatMap(v.schema.relations, (r) => {
@@ -2646,7 +2651,7 @@ const fieldsOfR0 = (fields: ReadonlyArray<string>): Origins =>
 const retypedB = statedRelation(
 	"R0",
 	[
-		{ name: "a", type: int4 },
+		{ name: "a", type: int4Type },
 		{ name: "b", type: textField }
 	],
 	["a"],
@@ -2851,9 +2856,9 @@ const hazardBase: GenSchema = {
 			statedRelation(
 				"R0",
 				[
-					{ name: "k", type: int4 },
+					{ name: "k", type: int4Type },
 					{ name: "a", type: closedIdType(baseRoster) },
-					{ name: "b", type: int4 }
+					{ name: "b", type: int4Type }
 				],
 				["k"],
 				false
@@ -2861,9 +2866,9 @@ const hazardBase: GenSchema = {
 			statedRelation(
 				"R1",
 				[
-					{ name: "id", type: int4 },
-					{ name: "r", type: int4 },
-					{ name: "c", type: int4 }
+					{ name: "id", type: int4Type },
+					{ name: "r", type: int4Type },
+					{ name: "c", type: int4Type }
 				],
 				["id"],
 				false
@@ -3008,17 +3013,17 @@ const applyIntent = (
 			const r = fieldOfOrigin(t, "R1", "r")
 			return step(
 				retypedField(
-					retypedField(t, k.relation.name, k.field, int8),
+					retypedField(t, k.relation.name, k.field, int8Type),
 					r.relation.name,
 					r.field,
-					int8
+					int8Type
 				)
 			)
 		}
 		case "renameRetyped": {
 			const c = fieldOfOrigin(t, "R1", "c")
 			const renamedC = renameField(t, c.relation, c.field, fresh.field)
-			return step(retypedField(renamedC, c.relation.name, fresh.field, int8))
+			return step(retypedField(renamedC, c.relation.name, fresh.field, int8Type))
 		}
 		case "relationAndField": {
 			const c = fieldOfOrigin(t, "R1", "c")
@@ -3031,7 +3036,7 @@ const applyIntent = (
 			return step(lastHandleRemoved(t, 0))
 		case "retypeRosterField": {
 			const a = fieldOfOrigin(t, "R0", "a")
-			return step(retypedField(t, a.relation.name, a.field, int4))
+			return step(retypedField(t, a.relation.name, a.field, int4Type))
 		}
 		case "hop": {
 			const was = defined(t.schema.closed[0], "the roster of the hazard base").name
@@ -3042,12 +3047,12 @@ const applyIntent = (
 			const shortened = lastHandleRemoved(t, 0)
 			const a = fieldOfOrigin(shortened, "R0", "a")
 			const renamedA = renameField(shortened, a.relation, a.field, fresh.field)
-			return step(retypedField(renamedA, a.relation.name, fresh.field, int4))
+			return step(retypedField(renamedA, a.relation.name, fresh.field, int4Type))
 		}
 		case "relationRetypedOffRebuilt": {
 			const shortened = lastHandleRemoved(t, 0)
 			const a = fieldOfOrigin(shortened, "R0", "a")
-			const retypedA = retypedField(shortened, a.relation.name, a.field, int4)
+			const retypedA = retypedField(shortened, a.relation.name, a.field, int4Type)
 			return step(renameRelation(retypedA, relationOfOrigin(retypedA, "R0"), fresh.relation))
 		}
 	}

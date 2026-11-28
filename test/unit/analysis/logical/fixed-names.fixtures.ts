@@ -9,7 +9,7 @@ import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type DefinedOp, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type Heading, type ValidDag, type VarDecl } from "#compiler/ir/rel.ts"
 import { validateDag } from "#test/support/oracle/dag-validate.ts"
-import { bool, int8 } from "#test/support/oracle/gen/domain.ts"
+import { boolType, int8Type } from "#test/support/oracle/gen/domain.ts"
 import { andOp, compareOpId } from "#test/support/oracle/gen/ops.ts"
 
 /** A case: how many equalities chain the columns, a to b and on, and how many parameters name the chain's columns too. */
@@ -44,7 +44,7 @@ const filteredRegion = (
 	conjuncts: (t: Terms) => NonEmptyReadonlyArray<ScalarExpr>
 ): ValidDag => {
 	const b = new DagBuilder(makeIdSupply())
-	const heading: Heading = Arr.map(columns, (name) => ({ name, type: int8 }))
+	const heading: Heading = Arr.map(columns, (name) => ({ name, type: int8Type }))
 	const base = b.node({
 		kind: "Base",
 		relation: "R",
@@ -59,7 +59,7 @@ const filteredRegion = (
 		loc: undefined,
 		meta: conservativeMeta
 	})
-	const vars = Arr.map(columns, (name): VarDecl => ({ id: b.ids.var(), name, type: int8 }))
+	const vars = Arr.map(columns, (name): VarDecl => ({ id: b.ids.var(), name, type: int8Type }))
 	const region = b.node({
 		kind: "MatchRegion",
 		scope: b.ids.scope(),
@@ -79,15 +79,15 @@ const filteredRegion = (
 		meta: conservativeMeta
 	})
 	const op = (fn: DefinedOp, args: ReadonlyArray<ScalarExpr>): ScalarExpr =>
-		b.expr({ kind: "op", op: fn, args, type: bool, nonNull: "strict", volatility: "immutable" })
+		b.expr({ kind: "op", op: fn, args, type: boolType, nonNull: "strict", volatility: "immutable" })
 	const terms: Terms = {
-		column: (name) => b.expr(storedColumn(region.id, name, int8)),
+		column: (name) => b.expr(storedColumn(region.id, name, int8Type)),
 		literal: (value) =>
 			b.expr({
 				kind: "literal",
 				value: { kind: "int", value },
 				args: [],
-				type: int8,
+				type: int8Type,
 				nonNull: "literal"
 			}),
 		param: (name) =>
@@ -96,10 +96,10 @@ const filteredRegion = (
 				param: ParamId(name),
 				role: "compare",
 				args: [],
-				type: int8,
+				type: int8Type,
 				nonNull: "codec"
 			}),
-		eq: (left, right) => op(compareOpId(int8, "eq"), [left, right])
+		eq: (left, right) => op(compareOpId(int8Type, "eq"), [left, right])
 	}
 	const [first, ...rest] = conjuncts(terms)
 	const filter = b.node({

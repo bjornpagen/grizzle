@@ -39,7 +39,7 @@ import {
 	testPg,
 	v
 } from "#test/support/unit/compute/support.ts"
-import { numericText } from "#test/support/unit/values/support.ts"
+import { numericTextGen } from "#test/support/unit/values/support.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 type Gate = "int2" | "int4" | "int8" | "numeric" | "float8" | "float4" | "money"
@@ -270,7 +270,7 @@ const paddingGen: Gen<number> = element<number>([0, ...numericPaddings])
 /** Numeric operands: a batch of drawn values, each with its padding, and the padding of each boundary class. */
 const numericOperandsGen: Gen<NumericOperands> = (source) => ({
 	carrier: "numeric",
-	drawn: source.draw(batchOf((s) => [s.draw(numericText), s.draw(paddingGen)] as const, 120)),
+	drawn: source.draw(batchOf((s) => [s.draw(numericTextGen), s.draw(paddingGen)] as const, 120)),
 	boundaryPaddings: source.draw(
 		array(paddingGen, { min: boundaries.numeric.length, max: boundaries.numeric.length })
 	)

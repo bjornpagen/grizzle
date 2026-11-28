@@ -92,13 +92,13 @@ import {
 } from "#test/support/oracle/gen/compute.ts"
 
 import {
-	bool,
+	boolType,
 	compareParamType,
-	float8,
+	float8Type,
 	floatSpecialSketches,
 	hasCap,
-	int4,
-	int8,
+	int4Type,
+	int8Type,
 	typedLiteralDesc,
 	resolveParamValue,
 	resolveValue,
@@ -1914,17 +1914,17 @@ class QueryResolver {
 	pred(p: PredSketch, input: Built): ScalarExpr {
 		switch (p.tag) {
 			case "const":
-				return this.lit({ kind: "bool", value: p.value }, bool)
+				return this.lit({ kind: "bool", value: p.value }, boolType)
 			case "term": {
 				const built = this.computes()
 					? buildCompare(this.termScope(input.heading), this.termHooks(input.node), p.compare)
 					: undefined
 				return built === undefined
-					? this.lit({ kind: "bool", value: p.compare.op % 2 === 0 }, bool)
+					? this.lit({ kind: "bool", value: p.compare.op % 2 === 0 }, boolType)
 					: built.expr
 			}
 			case "not":
-				return this.op(notOp, [this.pred(p.arg, input)], bool)
+				return this.op(notOp, [this.pred(p.arg, input)], boolType)
 			case "and":
 			case "or": {
 				const args = Arr.map(p.args, (a) => this.pred(a, input))
@@ -1932,7 +1932,7 @@ class QueryResolver {
 				if (only !== undefined && others.length === 0) {
 					return only
 				}
-				return this.op(p.tag === "and" ? andOp : orOp, args, bool)
+				return this.op(p.tag === "and" ? andOp : orOp, args, boolType)
 			}
 			case "allen":
 				return this.allen(p, input)
@@ -1940,7 +1940,7 @@ class QueryResolver {
 				return this.endpoint(p, input)
 			case "equate": {
 				if (input.heading.length === 0 || !this.kept(this.rewrite, "equate")) {
-					return this.lit({ kind: "bool", value: true }, bool)
+					return this.lit({ kind: "bool", value: true }, boolType)
 				}
 				const left = at(input.heading, p.left)
 				const others = Arr.filter(
@@ -1951,12 +1951,12 @@ class QueryResolver {
 				return this.op(
 					compareOpId(left.type, "eq"),
 					[this.col(input.node, left), this.col(input.node, right)],
-					bool
+					boolType
 				)
 			}
 			case "compare": {
 				if (input.heading.length === 0) {
-					return this.lit({ kind: "bool", value: p.op % 2 === 0 }, bool)
+					return this.lit({ kind: "bool", value: p.op % 2 === 0 }, boolType)
 				}
 				const left = at(input.heading, p.column)
 				const right =
@@ -1970,7 +1970,7 @@ class QueryResolver {
 							)
 						: this.operand(left.type, p.rhs.value, p.rhs.tag === "param")
 				const cmp = at(compareOps, p.op)
-				return this.op(compareOpId(left.type, cmp), [this.col(input.node, left), right], bool)
+				return this.op(compareOpId(left.type, cmp), [this.col(input.node, left), right], boolType)
 			}
 		}
 	}
@@ -1986,7 +1986,7 @@ class QueryResolver {
 			(c) => c.type.carrier === "range4" || c.type.carrier === "range8"
 		)
 		if (spans.length === 0) {
-			return this.lit({ kind: "bool", value: p.mask % 2 === 0 }, bool)
+			return this.lit({ kind: "bool", value: p.mask % 2 === 0 }, boolType)
 		}
 		const leftColumn = at(spans, p.column)
 		const left = this.col(input.node, leftColumn)
@@ -2002,7 +2002,7 @@ class QueryResolver {
 				: this.operand(leftColumn.type, p.rhs.value, p.rhs.tag === "param")
 		const mask = AllenMask((p.mask % fullAllenMask) + 1)
 		const carrier = defined(spanCarrierOf(leftColumn.type), "an Allen operand's span carrier")
-		return allenExpr(mask, left, right, carrier, bool, (spec) => this.b.expr(spec))
+		return allenExpr(mask, left, right, carrier, boolType, (spec) => this.b.expr(spec))
 	}
 
 	/**
@@ -2017,7 +2017,7 @@ class QueryResolver {
 			(c) => c.type.carrier === "range4" || c.type.carrier === "range8"
 		)
 		if (spans.length === 0) {
-			return this.lit({ kind: "bool", value: p.op % 2 === 0 }, bool)
+			return this.lit({ kind: "bool", value: p.op % 2 === 0 }, boolType)
 		}
 		const leftColumn = at(spans, p.column)
 		const carrier = defined(spanCarrierOf(leftColumn.type), "an endpoint's span carrier")
@@ -2038,14 +2038,14 @@ class QueryResolver {
 			return this.op(
 				compareOpId(endpointType, cmp),
 				[point, endpoint(rightColumn, p.rhsUpper)],
-				bool
+				boolType
 			)
 		}
 		const within =
 			p.rhs.tag === "column"
 				? this.col(input.node, rightColumn)
 				: this.operand(leftColumn.type, p.rhs.value, p.rhs.tag === "param")
-		return this.op(definedRangeOp("range_contains_elem", carrier), [within, point], bool)
+		return this.op(definedRangeOp("range_contains_elem", carrier), [within, point], boolType)
 	}
 
 	project(input: Built, out: ReadonlyArray<OutSketch>): Built {
@@ -2220,7 +2220,7 @@ class QueryResolver {
 		return Arr.map(arms, (arm, i) =>
 			this.conform(arm, shared, picks, [
 				...literals,
-				{ column: column("tag", int4), value: { kind: "int", value: BigInt(first + i) } }
+				{ column: column("tag", int4Type), value: { kind: "int", value: BigInt(first + i) } }
 			])
 		)
 	}
@@ -2236,7 +2236,7 @@ class QueryResolver {
 			tag.kind === "untagged"
 				? this.conform(arm, target, picks, [])
 				: this.conform(arm, target, picks, [
-						{ column: column("tag", int4), value: { kind: "int", value: tag.tag(i) } }
+						{ column: column("tag", int4Type), value: { kind: "int", value: tag.tag(i) } }
 					])
 		)
 	}
@@ -2399,7 +2399,7 @@ class QueryResolver {
 		let bound: TakeBound = { kind: "literal", k }
 		if (s.param && this.config.params && weightOf(this.swarm, "params") > 0) {
 			const param = this.#names.mint("p")
-			this.params[param] = { kind: "scalar", type: int8, value: { kind: "int", value: k } }
+			this.params[param] = { kind: "scalar", type: int8Type, value: { kind: "int", value: k } }
 			bound = { kind: "param", param }
 		}
 		/**
@@ -2646,11 +2646,11 @@ class QueryResolver {
 			fn === "count"
 				? []
 				: fn === "lag" || fn === "lead"
-					? [read, this.lit({ kind: "int", value: 1n }, int4), read]
+					? [read, this.lit({ kind: "int", value: 1n }, int4Type), read]
 					: [read]
 		const ordinal = fn === "rowNumber" || fn === "rank" || fn === "denseRank" || fn === "count"
 		const out = freshName("w", new Set(Arr.map(h, (c) => c.name)))
-		const outType = ordinal || value === undefined ? int8 : value.type
+		const outType = ordinal || value === undefined ? int8Type : value.type
 		const heading = [...h, column(out, outType)]
 		const id = this.b.node({
 			loc: undefined,
@@ -2700,13 +2700,16 @@ class QueryResolver {
 		if (Option.isSome(own)) {
 			return { input, score: own.value }
 		}
-		const score = column(freshName("score", new Set(Arr.map(input.heading, (c) => c.name))), float8)
+		const score = column(
+			freshName("score", new Set(Arr.map(input.heading, (c) => c.name))),
+			float8Type
+		)
 		const heading = [...input.heading, score]
 		const out = [
 			...Arr.map(input.heading, (c) => ({ name: c.name, expr: this.col(input.node, c) })),
 			{
 				name: score.name,
-				expr: this.lit(resolveValue(float8, value, this.spelling.edge), float8)
+				expr: this.lit(resolveValue(float8Type, value, this.spelling.edge), float8Type)
 			}
 		]
 		const id = this.b.node({
@@ -2749,7 +2752,7 @@ class QueryResolver {
 			const lt = this.op(
 				compareOpId(from.type, "lt"),
 				[this.col(edge.node, from), this.col(edge.node, to)],
-				bool
+				boolType
 			)
 			source = {
 				node: this.b.node({
@@ -2853,7 +2856,7 @@ class QueryResolver {
 		const dst = column("dst", type)
 		const value = this.operand(type, s.value, s.param && !isRefined(type))
 		if (s.form % 3 === 0) {
-			const pred = this.op(compareOpId(type, "eq"), [this.col(closure.node, src), value], bool)
+			const pred = this.op(compareOpId(type, "eq"), [this.col(closure.node, src), value], boolType)
 			return {
 				node: this.b.node({
 					loc: undefined,
@@ -2896,7 +2899,7 @@ class QueryResolver {
 		if (fixed) {
 			return { node: region, heading }
 		}
-		const pred = this.op(compareOpId(type, "eq"), [this.col(region, src), value], bool)
+		const pred = this.op(compareOpId(type, "eq"), [this.col(region, src), value], boolType)
 		return {
 			node: this.b.node({
 				loc: undefined,

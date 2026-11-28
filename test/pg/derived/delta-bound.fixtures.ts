@@ -1214,7 +1214,7 @@ export const boundGen: Gen<BoundCase> = (s) => ({
 })
 
 /** The writes a bound case measures, each learner 1's at its measured sittings, each one transaction rolled back. */
-export type Write =
+type Write =
 	| "snapshot"
 	| "suspension"
 	| "end"

@@ -95,13 +95,13 @@ export const pathDesc = (path: Path): QueryDesc =>
 	})
 
 /** The aliases a FROM item defines, leftmost first. */
-export const aliasesOf = (item: FromItem): ReadonlyArray<string> =>
+const aliasesOf = (item: FromItem): ReadonlyArray<string> =>
 	item.kind === "joins"
 		? [aliasOf(item.first), ...Arr.map(item.steps, (step) => aliasOf(step.source))]
 		: [aliasOf(item)]
 
 /** The alias a FROM source defines. */
-export const aliasOf = (item: FromSource): string => {
+const aliasOf = (item: FromSource): string => {
 	switch (item.kind) {
 		case "cte":
 			return item.alias ?? item.name

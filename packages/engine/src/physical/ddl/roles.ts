@@ -1175,7 +1175,7 @@ export const ownerHolds = (
  * the role's own grant holds UPDATE on whole. No field: the member's facts change no more than the owner's do, and a
  * closed member's immutability guard holds every field (physical/ddl/immutable.ts).
  */
-export const seamHolds = (
+const seamHolds = (
 	model: LawModel,
 	written: ReadonlyArray<WrittenEntry>
 ): ReadonlyMap<string, NonEmptyReadonlyArray<string>> => {

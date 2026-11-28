@@ -124,7 +124,7 @@ type UpkeepClass =
  * no arms a delta form reads, and why. The one decision both the storage admission (analysis/derived/storage.ts) and
  * the upkeep (`classOf`) read.
  */
-export type DeltaClass =
+type DeltaClass =
 	| {
 			readonly kind: "checked"
 			readonly arms: NonEmptyReadonlyArray<LiveArm>
@@ -324,7 +324,7 @@ const classOf = (u: UpkeepInput): UpkeepClass => {
  * and checks each fact it may withdraw at the fact, one probe of a key or one seek of each relation, and never reads the
  * rest of the unit.
  */
-export const deltaClassOf = (d: DeltaInput): DeltaClass => {
+const deltaClassOf = (d: DeltaInput): DeltaClass => {
 	const read = catchRefusal(() => liveArms(d.name, d.definition, d.env))
 	if (!read.ok) {
 		return { kind: "unread", why: { reason: "arms", detail: read.error.message } }

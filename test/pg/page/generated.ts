@@ -89,7 +89,7 @@ import {
 	type QueryCase,
 	queryCaseGen
 } from "#test/support/oracle/gen/case.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts, type GenFacts } from "#test/support/oracle/gen/facts.ts"
 import { printQueryCase } from "#test/support/oracle/gen/print.ts"
 import { type GenParam, normalQuery } from "#test/support/oracle/gen/query.ts"
@@ -451,8 +451,8 @@ const longCase = (facts: number): QueryCase => {
 	const r: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4 },
-			{ name: "a", type: int4 }
+			{ name: "k", type: int4Type },
+			{ name: "a", type: int4Type }
 		],
 		primaryKey: ["k"],
 		keys: [],

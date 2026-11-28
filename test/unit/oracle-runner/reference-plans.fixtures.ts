@@ -11,13 +11,13 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import type { ValueIdentity } from "#test/support/kernel/identity.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import {
-	bool,
-	float4,
-	float8,
-	int4,
-	int8,
-	money,
-	numeric,
+	boolType,
+	float4Type,
+	float8Type,
+	int4Type,
+	int8Type,
+	moneyType,
+	wideNumericType,
 	scalarOfSpec
 } from "#test/support/oracle/gen/domain.ts"
 import { closedIdType } from "#test/support/oracle/gen/schema.ts"
@@ -126,10 +126,10 @@ export const handles = closedIdType({ name: "Color", handles: ["red", "green"] }
 const samples: Arr.NonEmptyReadonlyArray<readonly [ScalarType, Arr.NonEmptyReadonlyArray<Value>]> =
 	[
 		[int2, [0n, 1n, -1n, 32767n]],
-		[int4, [0n, 7n, -7n]],
-		[int8, [0n, 9007199254740993n, -9007199254740993n]],
+		[int4Type, [0n, 7n, -7n]],
+		[int8Type, [0n, 9007199254740993n, -9007199254740993n]],
 		[
-			numeric,
+			wideNumericType,
 			Arr.map(
 				[
 					"1",
@@ -147,9 +147,9 @@ const samples: Arr.NonEmptyReadonlyArray<readonly [ScalarType, Arr.NonEmptyReado
 				(spelled) => Numeric.of(spelled)
 			)
 		],
-		[float4, [0, -0, 1.5, Number.NaN, Number.POSITIVE_INFINITY]],
+		[float4Type, [0, -0, 1.5, Number.NaN, Number.POSITIVE_INFINITY]],
 		[
-			float8,
+			float8Type,
 			[
 				0,
 				-0,
@@ -160,8 +160,8 @@ const samples: Arr.NonEmptyReadonlyArray<readonly [ScalarType, Arr.NonEmptyReado
 				Number.POSITIVE_INFINITY
 			]
 		],
-		[money, [Money.of(0n), Money.of(105n), Money.of(-105n)]],
-		[bool, [true, false]],
+		[moneyType, [Money.of(0n), Money.of(105n), Money.of(-105n)]],
+		[boolType, [true, false]],
 		[text, ["", "a", "A", "a\u0000", "\u{1F600}", "￿"]],
 		[uuid, ["00000000-0000-0000-0000-000000000000", "00000000-0000-0000-0000-000000000001"]],
 		[handles, ["red", "green"]]

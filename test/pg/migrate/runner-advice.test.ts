@@ -23,7 +23,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	adviceBefore,
-	keeping,
+	keepingSent,
 	type Migration,
 	matchedIn,
 	migrationOf,
@@ -99,7 +99,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						const sent: Array<ReadonlyArray<BatchStatement>> = []
 						const migrator = yield* openMigrator(s, s.owner)
 						yield* apply(
-							keeping(migrator, sent),
+							keepingSent(migrator, sent),
 							{ snapshot: g.snapshot, folders: Arr.map(chain, (d) => reviewedSource(d, writes)) },
 							noFurther
 						)

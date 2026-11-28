@@ -105,7 +105,7 @@ export const statementScope = (label: string, sql: string, set: string): LawScop
 })
 
 /** `m`, each transaction it sends kept in `sent`, in order, as the runner sends it. */
-export const keeping = (
+export const keepingSent = (
 	m: MigrationSession,
 	sent: Array<ReadonlyArray<BatchStatement>>
 ): MigrationSession => ({

@@ -48,7 +48,7 @@ import {
 	integerPositions,
 	type LiteralCase,
 	literalCases,
-	moneyDigits,
+	amountDigits,
 	type MoneyPlace,
 	moneyPlaces
 } from "#test/unit/compute/exact-literals.fixtures.ts"
@@ -98,7 +98,7 @@ const unitsOf = (c: LiteralCase): { readonly units: bigint; readonly scale: numb
 
 /**
  * The integer digits of the type a case's literal takes, as the specification states it: an integer position's, a
- * branch's its conditional's, moneyDigits, and a comparison's any exact money, at numeric's own limit.
+ * branch's its conditional's, amountDigits, and a comparison's any exact money, at numeric's own limit.
  */
 const digitsOf = (c: LiteralCase): number => {
 	if (c.door === "position") {
@@ -106,21 +106,21 @@ const digitsOf = (c: LiteralCase): number => {
 	}
 	switch (c.place) {
 		case "a branch beside exact money of 2 digits":
-			return moneyDigits
+			return amountDigits
 		case "a comparison opposite exact money of 2 digits":
 			return fieldDigits
 	}
 }
 
-/** A term of exact money of moneyDigits digits, `c`, and a boolean, `f`, as a query's columns. */
+/** A term of exact money of amountDigits digits, `c`, and a boolean, `f`, as a query's columns. */
 const moneyColumns = {
-	c: { kind: "column", type: exactType("exactMoney", moneyDigits) },
+	c: { kind: "column", type: exactType("exactMoney", amountDigits) },
 	f: { kind: "column", type: plainType("bool") }
 } as const
 
 /**
  * What a case comes to: its schema built and compiled, or its amount, in a query, the otherwise of a conditional whose
- * first branch is a term of exact money of moneyDigits digits, or compared with such a term.
+ * first branch is a term of exact money of amountDigits digits, or compared with such a term.
  */
 const caseOutcome = (c: LiteralCase): Outcome => {
 	if (c.door === "position") {
@@ -135,7 +135,7 @@ const caseOutcome = (c: LiteralCase): Outcome => {
 	const lowered =
 		c.place === "a branch beside exact money of 2 digits"
 			? lowerWith("query", branch, moneyColumns, false, baseParams)
-			: adoptedLiteral(c.value, exactType("exactMoney", moneyDigits))
+			: adoptedLiteral(c.value, exactType("exactMoney", amountDigits))
 	return lowered.ok
 		? { kind: "installed", text: "" }
 		: {

@@ -4,7 +4,7 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { RowKey } from "#compiler/live/index.ts"
 import type { ScalarCodec } from "#compiler/plan/read.ts"
 import { scalarCodec } from "#compiler/plan/runtime.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -63,8 +63,8 @@ export const anchorBoxItems: Arr.NonEmptyReadonlyArray<Cell> = [
 
 /** The codecs of the program's page's comparators, label and id, each an int4, which write a key's boundary texts. */
 const comparators: ReadonlyArray<ScalarCodec> = [
-	scalarCodec(int4, emptyCodebook),
-	scalarCodec(int4, emptyCodebook)
+	scalarCodec(int4Type, emptyCodebook),
+	scalarCodec(int4Type, emptyCodebook)
 ]
 
 /** Whether the runtime's window parse admits a cell's anchor, in a window of size 2. */

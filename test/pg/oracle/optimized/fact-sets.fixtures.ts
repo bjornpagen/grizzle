@@ -6,7 +6,7 @@ import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.t
 import { countOverload } from "#compiler/scalar/aggregate.ts"
 import { asc } from "#test/support/fixtures/ir/build.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { float4, float8, int4 } from "#test/support/oracle/gen/domain.ts"
+import { float4Type, float8Type, int4Type } from "#test/support/oracle/gen/domain.ts"
 import type { LiteralRow } from "#test/support/oracle/gen/facts.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
@@ -46,8 +46,8 @@ const facts: ReadonlyArray<LiteralRow> = [
 export const factSetCase = (c: FactSetCase): QueryCase => {
 	const q = new Q()
 	const heading: Heading = [
-		{ name: "x", type: c.carrier === "float4" ? float4 : float8 },
-		{ name: "n", type: int4 }
+		{ name: "x", type: c.carrier === "float4" ? float4Type : float8Type },
+		{ name: "n", type: int4Type }
 	]
 	const region = q.region([
 		{ source: q.input("p", heading), bind: { x: "x", n: "n" }, constants: {} }
@@ -76,7 +76,7 @@ export const factSetCase = (c: FactSetCase): QueryCase => {
 			relations: [
 				{
 					name: "R0",
-					columns: [{ name: "a", type: int4 }],
+					columns: [{ name: "a", type: int4Type }],
 					primaryKey: ["a"],
 					keys: [],
 					mutable: false

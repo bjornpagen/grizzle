@@ -13,7 +13,6 @@ import type {
 	Dml,
 	Expr,
 	Merge,
-	ObjectName,
 	OperandSelect,
 	PerformQuery,
 	Select,
@@ -61,9 +60,7 @@ const updateOf = (set: Assignments): WriteEvent => ({
 })
 
 /** The events one data-modifying statement fires on the relation it writes, its own alone (none of its CTEs'). */
-export const writeEvents = (
-	s: Exclude<Dml, { readonly kind: "select" }>
-): ReadonlyArray<WriteEvent> => {
+const writeEvents = (s: Exclude<Dml, { readonly kind: "select" }>): ReadonlyArray<WriteEvent> => {
 	switch (s.kind) {
 		case "insert":
 			return s.onConflict?.kind === "columns" && s.onConflict.action.kind === "doUpdate"
@@ -199,12 +196,6 @@ export class ReachOf {
 		return this
 	}
 
-	/** A write the statement makes outside any data-modifying statement: a TRUNCATE. */
-	write(relation: ObjectName, event: WriteEvent): this {
-		this.#writes.push({ relation: printObjectName(relation), event })
-		return this
-	}
-
 	reach(): Reach {
 		return {
 			calls: new Set(this.#calls),
@@ -216,7 +207,7 @@ export class ReachOf {
 }
 
 /** A PERFORM's query as the SELECT PL/pgSQL plans for it, its leading keyword SELECT. */
-export const performedQuery = (q: PerformQuery): OperandSelect => ({
+const performedQuery = (q: PerformQuery): OperandSelect => ({
 	kind: "select",
 	with: undefined,
 	body: q.body,

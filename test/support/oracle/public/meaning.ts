@@ -59,7 +59,7 @@ import { widening } from "#compiler/scalar/compute/types.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import { foldInputOf } from "#test/support/fixtures/ir/fold.ts"
-import { bool, compareParamType } from "#test/support/oracle/gen/domain.ts"
+import { boolType, compareParamType } from "#test/support/oracle/gen/domain.ts"
 import type { GenFacts } from "#test/support/oracle/gen/facts.ts"
 import {
 	aggregateOpId,
@@ -320,7 +320,7 @@ class Translation {
 			kind: "op",
 			op,
 			args,
-			type: bool,
+			type: boolType,
 			nonNull: "strict",
 			volatility: "immutable"
 		})
@@ -342,7 +342,7 @@ class Translation {
 	 */
 	allen(atom: AllenAtom, left: ScalarExpr, right: ScalarExpr): ScalarExpr {
 		if (atom.mask === fullAllenMask) {
-			return this.literal({ kind: "bool", value: true }, bool)
+			return this.literal({ kind: "bool", value: true }, boolType)
 		}
 		const carrier = defined(spanCarrierOf(atom.left.field.type), "an Allen operand's span carrier")
 		const disjuncts = Arr.map(allenFormula(atom.mask), (conjunction) =>
@@ -800,7 +800,7 @@ class Translation {
 								this.compare("eq", type, left(s.left), this.literal(value, type))
 							)
 						)
-					: this.literal({ kind: "bool", value: false }, bool)
+					: this.literal({ kind: "bool", value: false }, boolType)
 			}),
 			...Arr.map(rule.allens, (a) => this.allen(a, left(a.left), left(a.right))),
 			...Arr.map(rule.pointIns, (p) =>
@@ -816,7 +816,7 @@ class Translation {
 				const args = Arr.map(j.args, comparison)
 				return Arr.isReadonlyArrayNonEmpty(args)
 					? this.connective(j.kind === "and" ? andOp : orOp, args)
-					: this.literal({ kind: "bool", value: j.kind === "and" }, bool)
+					: this.literal({ kind: "bool", value: j.kind === "and" }, boolType)
 			})
 		]
 		let current: Built = region

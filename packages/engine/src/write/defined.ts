@@ -45,7 +45,3 @@ export const groupBy = <A, K>(
 	}
 	return [...groups]
 }
-
-/** The one member of a list of exactly one, undefined for any other length. */
-export const only = <T extends object>(list: ReadonlyArray<T>): T | undefined =>
-	list.length === 1 ? list[0] : undefined

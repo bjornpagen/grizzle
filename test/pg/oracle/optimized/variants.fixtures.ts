@@ -22,7 +22,12 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { cosineDistance } from "#compiler/scalar/compute/registry.ts"
 import type { OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { float8, int4, scalarOfSpec, valueClasses } from "#test/support/oracle/gen/domain.ts"
+import {
+	float8Type,
+	int4Type,
+	scalarOfSpec,
+	valueClasses
+} from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { type GenParam, normalQuery } from "#test/support/oracle/gen/query.ts"
 import { type GenRelation, type GenSchema, schemaName } from "#test/support/oracle/gen/schema.ts"
@@ -47,8 +52,8 @@ const embedding = scalarOfSpec({ carrier: "vector" })
 const P = relation(
 	"P",
 	[
-		["id", int4],
-		["a", int4],
+		["id", int4Type],
+		["a", int4Type],
 		["e", embedding]
 	],
 	["id"]
@@ -59,7 +64,7 @@ const P = relation(
 const wideColumns = Object.freeze(["w0", "w1", "w2", "w3"])
 const C = relation(
 	"C",
-	Arr.map(["k", "p", "v", ...wideColumns], (column) => [column, int4] as const),
+	Arr.map(["k", "p", "v", ...wideColumns], (column) => [column, int4Type] as const),
 	["k"]
 )
 const schema: GenSchema = { name: schemaName, relations: [P, C], closed: [], containments: [] }
@@ -185,13 +190,13 @@ const nearest = (q: Q, parents: Extract<Parents, { readonly kind: "nearest" }>):
 	const distance = q.op(
 		cosineDistance.id,
 		[q.col(region, "e"), q.param("probe", embedding, "compare")],
-		float8
+		float8Type
 	)
 	const scored = q.project(
 		region,
 		[
 			[parents.by, parents.by],
-			["distance", [distance, float8]]
+			["distance", [distance, float8Type]]
 		],
 		conservativeMeta
 	)
@@ -317,9 +322,9 @@ const queryOf = (
 		}
 		case "input": {
 			const entries = entriesOf(q, "narrow", s.dir)
-			const heading: Heading = [{ name: "id", type: int4 }]
+			const heading: Heading = [{ name: "id", type: int4Type }]
 			const outer = q.b.reserve()
-			const parent = q.b.expr(storedColumn(outer, "pid", int4))
+			const parent = q.b.expr(storedColumn(outer, "pid", int4Type))
 			const first = q.take(
 				entries.node,
 				entries.order,

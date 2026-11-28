@@ -1033,7 +1033,7 @@ const partedText = (single: SingleStatement): FormText =>
  * (lower/conservative/types.ts ReadBackAdmission): the read-back itself where it is the first statement of the flight,
  * a ChangeSet of reads alone, and else one before it.
  */
-export const readBackAdmission = (b: ArtifactBuilder): ReadBackAdmission =>
+const readBackAdmission = (b: ArtifactBuilder): ReadBackAdmission =>
 	b.statements.length === 0 ? "own" : "write"
 
 /**

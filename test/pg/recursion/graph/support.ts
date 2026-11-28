@@ -1,12 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Data, Effect, Option, Record as Rec } from "effect"
-import {
-	explainStatementWith,
-	type PlanNode,
-	parsePlan,
-	planNodes
-} from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
@@ -351,25 +346,6 @@ export const tableRowsRead = (root: PlanNode, table: string): number =>
 		(sum, n) =>
 			sum + rowsOverLoops(n) + (n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck) * n.actualLoops
 	)
-
-/**
- * The executed plan of a statement with its placeholders bound: EXPLAIN (ANALYZE) without timing, so the row counts
- * are deterministic for fixed data and a fixed plan, read by the bench's EXPLAIN decoder.
- */
-export const executedPlan = (session: PgConnection, sql: string, params: ReadonlyArray<string>) =>
-	Effect.gen(function* () {
-		const result = yield* session
-			.query(
-				explainStatementWith(sql, { serialize: { kind: "off" }, wal: false, verbose: false }),
-				params
-			)
-			.pipe(Effect.mapError((e) => new HarnessFailure({ message: `${String(e)}\n${sql}` })))
-		const explained = parsePlan(Rec.values(defined(result.rows[0], "the EXPLAIN row"))[0])
-		if (explained._tag === "Failure") {
-			return yield* new HarnessFailure({ message: `${explained.failure.message}\n${sql}` })
-		}
-		return explained.success.plan
-	})
 
 /** The checked query of a generated case, as the optimized pipeline takes it. */
 export const logicalOf = (c: QueryCase): LogicalQuery => ({

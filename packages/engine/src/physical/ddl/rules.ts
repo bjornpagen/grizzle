@@ -54,7 +54,7 @@ import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import {
 	captured,
-	type Delta,
+	type RuleDelta,
 	deltaArrayType,
 	deltaOf,
 	deltaRelation,
@@ -514,7 +514,7 @@ interface Judged {
 	readonly order: string
 	/** The deltas its writes capture into: an upkeep's, its stored relation's table's where a rule reads it, whose
 	 * captures run inside the judge; a rule's block writes nothing. */
-	readonly writes: ReadonlyArray<Delta>
+	readonly writes: ReadonlyArray<RuleDelta>
 	/**
 	 * Its functions in the order they run: a rule's side's one; a unit form's one, or a delta form's removal of the facts
 	 * a write withdraws, then its insert of those it gains (`upkeepBlock`), which must follow the removal: a fact the
@@ -531,7 +531,7 @@ interface Judged {
  */
 interface JudgedCall extends Asked {
 	readonly named: Identity<"ruleJudgeBlock" | "storedUpkeep">
-	readonly reads: NonEmptyReadonlyArray<Delta>
+	readonly reads: NonEmptyReadonlyArray<RuleDelta>
 	readonly params: NonEmptyReadonlyArray<DeltaSelection>
 }
 
@@ -546,7 +546,7 @@ interface Asked {
 }
 
 /** The deltas a block's calls read (`Judged`), each once, in their order (deltas.ts Delta `order`). */
-const readsOf = (j: Judged): NonEmptyReadonlyArray<Delta> => {
+const readsOf = (j: Judged): NonEmptyReadonlyArray<RuleDelta> => {
 	const [first, ...rest] = [
 		...new Map(j.calls.flatMap((c) => c.reads.map((d) => [d.name, d] as const))).values()
 	].toSorted((x, y) => compareStrings(x.order, y.order))
@@ -712,7 +712,7 @@ const anyHolds = (variables: NonEmptyReadonlyArray<string>): Expr => {
  */
 interface JudgePart {
 	readonly pass: { readonly kind: "upkeep"; readonly stratum: number } | { readonly kind: "rules" }
-	readonly deltas: NonEmptyReadonlyArray<Delta>
+	readonly deltas: NonEmptyReadonlyArray<RuleDelta>
 	readonly blocks: NonEmptyReadonlyArray<Judged>
 }
 
@@ -743,7 +743,10 @@ const partsOf = (
 			parent.set(root(d.name), root(headNonEmpty(read).name))
 		}
 	}
-	const byRoot = new Map<string, { readonly deltas: Set<Delta>; readonly blocks: Array<Judged> }>()
+	const byRoot = new Map<
+		string,
+		{ readonly deltas: Set<RuleDelta>; readonly blocks: Array<Judged> }
+	>()
 	for (const j of judged) {
 		const read = readsOf(j)
 		const at = root(headNonEmpty(read).name)
@@ -974,7 +977,7 @@ export const addRules = (
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
 	const tables = judgedTables(b)
 	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
-	const sideDelta = (t: JudgedTable, side: ProbeSide): Delta | undefined =>
+	const sideDelta = (t: JudgedTable, side: ProbeSide): RuleDelta | undefined =>
 		t.sides.find((s) => s.side === side)?.delta
 	const requesters = new Map<NameKey, Requester>()
 	/** What the probes prove a sibling's cover by (analysis/theory/query.ts Proofs): the theory's containments and keys. */
@@ -1006,7 +1009,7 @@ export const addRules = (
 		named: (
 			selections: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
 		) => Identity<"ruleJudgeBlock" | "storedUpkeep">,
-		reads: NonEmptyReadonlyArray<Delta>,
+		reads: NonEmptyReadonlyArray<RuleDelta>,
 		asked: Asked,
 		what: string
 	): JudgedCall => {
@@ -1783,7 +1786,7 @@ export const addRules = (
 		)
 	)
 	/** The row types of `deltas`, each once. */
-	const typesOf = (deltas: ReadonlyArray<Delta>): ReadonlyArray<Node<"setup">> =>
+	const typesOf = (deltas: ReadonlyArray<RuleDelta>): ReadonlyArray<Node<"setup">> =>
 		[...new Set(deltas.map((d) => d.name))].map((name) =>
 			defined(rowTypes.get(name), "a delta's row type")
 		)

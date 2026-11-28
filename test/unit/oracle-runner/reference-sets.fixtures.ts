@@ -5,7 +5,7 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import { canonicalSpec } from "#compiler/scalar/compute/registry.ts"
-import { float4, float8 } from "#test/support/oracle/gen/domain.ts"
+import { float4Type, float8Type } from "#test/support/oracle/gen/domain.ts"
 import { schemaName } from "#test/support/oracle/gen/schema.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
@@ -92,7 +92,7 @@ export const evaluated = (c: SetCase): ReadonlyArray<string> => {
 	const q = new Q()
 	const columns: Heading = Arr.map(c.carriers, (carrier, i) => ({
 		name: `c${i}`,
-		type: carrier === "float4" ? float4 : float8
+		type: carrier === "float4" ? float4Type : float8Type
 	}))
 	const input = q.input("r", columns)
 	const root: RelNode =

@@ -15,7 +15,7 @@ import {
 	coreScope,
 	emptyScope,
 	castDomain,
-	type Scope,
+	type RefinedScope,
 	storedColumns,
 	Tracer,
 	withScope
@@ -71,7 +71,7 @@ const attachOf = (cx: LowerContext, alias: string): NodeOf<"Attach"> | undefined
  * A fused attachment column with each unproved refined field of its element cast to its domain inside the element,
  * the array subquery's target list, which PostgreSQL evaluates for every element it delivers.
  */
-const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Scope): Target => {
+const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: RefinedScope): Target => {
 	const at = "a fused attachment column of the optimized delivery"
 	const array = fusedArray(t.expr) ?? notFused(at)
 	const inner = array.query

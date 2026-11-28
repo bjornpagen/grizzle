@@ -232,20 +232,6 @@ export const constraintOf = (f: FamilySeat, c: Catalogued): Option.Option<Constr
 	}
 }
 
-/** The installed constraint that is a model constraint, or the defect naming what the seat installed. */
-export const cataloguedOf = (f: FamilySeat, constraint: Constraint): Catalogued => {
-	const found = Arr.filter(f.seat.constraints, (c) =>
-		Option.contains(constraintOf(f, c), constraint)
-	)
-	const [one, ...more] = found
-	if (one === undefined || more.length > 0) {
-		throw new Error(
-			`${f.seat.label}: ${found.length} installed constraints are the family's ${constraint}`
-		)
-	}
-	return one
-}
-
 const list = (values: ReadonlyArray<number>): string =>
 	`(${Arr.join(Arr.map(values, String), ", ")})`
 

@@ -6,7 +6,12 @@ import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
-import { bool, canonicallySpelled, float8, int4 } from "#test/support/oracle/gen/domain.ts"
+import {
+	boolType,
+	canonicallySpelled,
+	float8Type,
+	int4Type
+} from "#test/support/oracle/gen/domain.ts"
 import type { StoredRow } from "#test/support/oracle/gen/facts.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
 import { Q, type RelationSpec } from "#test/support/unit/lower/conservative/fixtures.ts"
@@ -42,12 +47,12 @@ export const casesSpace: Aimed<ConstantColumnsCase, ConstantColumnsFeature> = ai
 )
 
 /** A session S(a) and its marks M(a, b), each keyed by a. */
-const S: RelationSpec = { name: "S", heading: [{ name: "a", type: int4 }], primaryKey: ["a"] }
+const S: RelationSpec = { name: "S", heading: [{ name: "a", type: int4Type }], primaryKey: ["a"] }
 const M: RelationSpec = {
 	name: "M",
 	heading: [
-		{ name: "a", type: int4 },
-		{ name: "b", type: int4 }
+		{ name: "a", type: int4Type },
+		{ name: "b", type: int4Type }
 	],
 	primaryKey: ["a", "b"]
 }
@@ -79,10 +84,10 @@ const unionCase = (holding: ArmsHolding): QueryCase => {
 				{
 					source: q.base(relation, conservativeMeta),
 					bind: {},
-					constants: { a: q.param("p", int4, "compare") }
+					constants: { a: q.param("p", int4Type, "compare") }
 				}
 			]),
-			[["k", [q.param("p", int4, "emit"), int4]]],
+			[["k", [q.param("p", int4Type, "emit"), int4Type]]],
 			conservativeMeta
 		)
 	const everySession = q.project(
@@ -106,7 +111,7 @@ const unionCase = (holding: ArmsHolding): QueryCase => {
 		[
 			["k", "k"],
 			["b", "b"],
-			["same", [q.op("int4eq", [q.col(marks, "k"), q.col(marks, "b")], bool), bool]]
+			["same", [q.op("int4eq", [q.col(marks, "k"), q.col(marks, "b")], boolType), boolType]]
 		],
 		conservativeMeta
 	)
@@ -123,7 +128,7 @@ const unionCase = (holding: ArmsHolding): QueryCase => {
 		facts,
 		query: {
 			dag: normalQuery(q.build(root).dag),
-			params: { p: { kind: "scalar", type: int4, value: int(2) } }
+			params: { p: { kind: "scalar", type: int4Type, value: int(2) } }
 		},
 		spelling: { mode: "drawn", edge: false }
 	}
@@ -135,13 +140,13 @@ const unionCase = (holding: ArmsHolding): QueryCase => {
  * and 0, and holds its own value, which the projection delivers: the stored -0, never q's 0.
  */
 const zeroCase = (): QueryCase => {
-	const type = float8
+	const type = float8Type
 	const eq = "float8eq"
 	const q = new Q()
 	const V: RelationSpec = {
 		name: "V",
 		heading: [
-			{ name: "k", type: int4 },
+			{ name: "k", type: int4Type },
 			{ name: "x", type }
 		],
 		primaryKey: ["k"]
@@ -149,7 +154,10 @@ const zeroCase = (): QueryCase => {
 	const stored = q.region([
 		{ source: q.base(V, conservativeMeta), bind: { k: "k", x: "x" }, constants: {} }
 	])
-	const read = q.filter(stored, q.op(eq, [q.col(stored, "x"), q.param("q", type, "compare")], bool))
+	const read = q.filter(
+		stored,
+		q.op(eq, [q.col(stored, "x"), q.param("q", type, "compare")], boolType)
+	)
 	return {
 		schema: {
 			name: "ConstantColumns",
@@ -166,7 +174,7 @@ const zeroCase = (): QueryCase => {
 						[
 							["k", "k"],
 							["x", "x"],
-							["same", [q.op(eq, [q.col(read, "x"), q.col(read, "x")], bool), bool]]
+							["same", [q.op(eq, [q.col(read, "x"), q.col(read, "x")], boolType), boolType]]
 						],
 						conservativeMeta
 					)
@@ -204,7 +212,7 @@ const fencedCase = (): QueryCase => {
 		{
 			source: q.base(M, conservativeMeta),
 			bind: { a: "a", b: "c" },
-			constants: { a: q.param("p", int4, "compare") }
+			constants: { a: q.param("p", int4Type, "compare") }
 		}
 	])
 	const projected = q.project(
@@ -221,10 +229,10 @@ const fencedCase = (): QueryCase => {
 			{
 				source: q.base(S, conservativeMeta),
 				bind: {},
-				constants: { a: q.param("p", int4, "compare") }
+				constants: { a: q.param("p", int4Type, "compare") }
 			}
 		]),
-		[["k", [q.param("p", int4, "emit"), int4]]],
+		[["k", [q.param("p", int4Type, "emit"), int4Type]]],
 		conservativeMeta
 	)
 	const joined = q.region([
@@ -238,7 +246,7 @@ const fencedCase = (): QueryCase => {
 				["a", "a"],
 				["b", "b"],
 				["c", c],
-				["tag", [q.int(tag, int4), int4]]
+				["tag", [q.int(tag, int4Type), int4Type]]
 			],
 			conservativeMeta
 		)
@@ -256,7 +264,7 @@ const fencedCase = (): QueryCase => {
 		facts,
 		query: {
 			dag: normalQuery(q.build(q.union([tagged(joined, "c", 0), tagged(every, "b", 1)], [])).dag),
-			params: { p: { kind: "scalar", type: int4, value: int(2) } }
+			params: { p: { kind: "scalar", type: int4Type, value: int(2) } }
 		},
 		spelling: { mode: "drawn", edge: false }
 	}

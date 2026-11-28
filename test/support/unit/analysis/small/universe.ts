@@ -18,7 +18,7 @@ import {
 	onWhere,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { int4 } from "#test/support/oracle/gen/domain.ts"
+import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts, type GenFacts } from "#test/support/oracle/gen/facts.ts"
 import type { GenParam } from "#test/support/oracle/gen/query.ts"
 import {
@@ -171,7 +171,7 @@ export const relationParam = "P"
 
 const relationOf = (name: RelationName, keys: Variant["r"]): GenRelation => ({
 	name,
-	columns: Arr.map(fieldNames, (field) => ({ name: field, type: int4 })),
+	columns: Arr.map(fieldNames, (field) => ({ name: field, type: int4Type })),
 	primaryKey: keys.primaryKey,
 	keys: keys.keys,
 	mutable: false
@@ -371,14 +371,14 @@ type Bound = Readonly<Record<string, GenParam>>
 const none: Bound = {}
 
 const scalarValues: ReadonlyArray<Bound> = Arr.map([0n, 1n], (v) => ({
-	p: { kind: "scalar", type: int4, value: int(v) }
+	p: { kind: "scalar", type: int4Type, value: int(v) }
 }))
 
 /** P's rows: none, one, one given twice, and both values. */
 const relationValues: ReadonlyArray<Bound> = Arr.map([[], [1n], [0n, 0n], [0n, 1n]], (values) => ({
 	[relationParam]: {
 		kind: "relation",
-		heading: [{ name: "a", type: int4 }],
+		heading: [{ name: "a", type: int4Type }],
 		rows: Arr.map(values, (v) => [int(v)])
 	}
 }))
