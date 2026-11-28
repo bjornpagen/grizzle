@@ -1230,6 +1230,94 @@ const innerHoisted = (entries: ReadonlyArray<Entry>, where: Array<Expr>): Readon
 			: { join: "on", source: entry.source, on }
 	})
 
+/**
+ * A derived table's output columns its own query fixes to a value from outside it, each by its output name: a column
+ * of its core's FROM it delivers as itself, which its WHERE equates by the builtin `=` with a value reading none of
+ * that FROM's relations, an earlier entry's column, an enclosing level's, a parameter or a literal. Within every row its
+ * reader joins it at, the output is that value. None of a query that limits or orders its rows, or holds a WITH.
+ */
+const fixedOutputs = (q: OperandSelect): ReadonlyMap<string, Expr> => {
+	const body = q.body
+	if (
+		q.with !== undefined ||
+		q.limit !== undefined ||
+		q.orderBy.length > 0 ||
+		(q.offset !== undefined && !fenceOnly(q.offset)) ||
+		body.kind !== "core"
+	) {
+		return new Map()
+	}
+	const inner = new Set(
+		entriesOf(body.from).flatMap((e) => {
+			const w = writtenOf(e.source)
+			return w === undefined ? [] : [w]
+		})
+	)
+	const values = new Map<string, Expr>()
+	for (const c of conjunctsOf(body.where)) {
+		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
+			continue
+		}
+		for (const [side, value] of [
+			[c.left, c.right],
+			[c.right, c.left]
+		] as const) {
+			if (
+				side.kind === "column" &&
+				side.table !== undefined &&
+				inner.has(side.table) &&
+				![...freeQualifiersOf(value)].some((a) => inner.has(a))
+			) {
+				values.set(`${side.table}.${side.column}`, value)
+			}
+		}
+	}
+	const names = selectColumns(q)
+	return new Map(
+		body.targets.flatMap((t, at): ReadonlyArray<readonly [string, Expr]> => {
+			const name = names[at]
+			const value =
+				t.expr.kind === "column" && t.expr.table !== undefined
+					? values.get(`${t.expr.table}.${t.expr.column}`)
+					: undefined
+			return name === undefined || value === undefined ? [] : [[name, value]]
+		})
+	)
+}
+
+/**
+ * The level's WHERE, `where`, with each column of an inner-joined derived table its query fixes (`fixedOutputs`) read
+ * as the value that fixes it, so a conjunct is placed by what it reads once each fixed column is its value: one that
+ * reads only an earlier entry then is that entry's, never pushed into the derived table, a probe's filter over a column
+ * its binding fixes (page-keys' email window: the page's bound `number <= $2 AND (number < $2 OR number = $2 AND
+ * status > $3)` over a probe of assignment at (child, number) = r86's is r86's, never a filter of the probe's index
+ * scan of the number it binds, Law 2). A LEFT JOIN's derived table, whose columns are NULL where it matches no row,
+ * keeps its columns as they are.
+ */
+const fixedThrough = (entries: ReadonlyArray<Entry>, where: Array<Expr>): void => {
+	for (const entry of entries) {
+		if (entry.join === "left" || entry.source.kind !== "derived") {
+			continue
+		}
+		const written = entry.source.alias
+		const fixed = fixedOutputs(entry.source.query)
+		if (fixed.size === 0) {
+			continue
+		}
+		for (const [at, c] of where.entries()) {
+			if (opaque(c) || !freeQualifiersOf(c).has(written)) {
+				continue
+			}
+			where[at] = new (class extends Transform {
+				override readonly expr = (x: Expr): Expr =>
+					x.kind === "column" && x.table === written
+						? (fixed.get(x.column) ?? x)
+						: this.exprChildren(x)
+			})(identityHooks).expr(c)
+		}
+	}
+}
+
 /** How a bound entry joins the entries before it, in the join chain of its level: crosswise, or on its ON. */
 type Step = { readonly join: "cross" } | { readonly join: "on" | "left"; readonly on: Expr }
 
@@ -2512,7 +2600,9 @@ class Binder {
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
 		const viewed = new Set<Alias>()
-		for (const [place, logical] of innerHoisted(entriesOf(c.from), where).entries()) {
+		const entries = innerHoisted(entriesOf(c.from), where)
+		fixedThrough(entries, where)
+		for (const [place, logical] of entries.entries()) {
 			const entry = this.#apart(logical, viewed)
 			const written = writtenOf(entry.source)
 			const alias = this.#alias(written)

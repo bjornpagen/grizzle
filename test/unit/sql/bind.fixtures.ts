@@ -87,6 +87,7 @@ export type BindFeature =
 	| "an EXISTS of a set read through a fenced item, a subplan"
 	| "a VALUES list fenced, planned apart under its alias"
 	| "a reader's conjunct moved beneath a fence, binding the read there"
+	| "a reader's conjunct over a column its derived table fixes, placed where the value is"
 	| "a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there"
 	| "byte strings bound together, one equality of their row"
 	| "one byte string bound alone, an equality lookup"
@@ -120,6 +121,7 @@ export const bindFeatures = [
 	"an EXISTS of a set read through a fenced item, a subplan",
 	"a VALUES list fenced, planned apart under its alias",
 	"a reader's conjunct moved beneath a fence, binding the read there",
+	"a reader's conjunct over a column its derived table fixes, placed where the value is",
 	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
 	"byte strings bound together, one equality of their row",
 	"one byte string bound alone, an equality lookup",
@@ -321,6 +323,7 @@ export type Place =
 			readonly pinned: boolean
 	  }
 	| { readonly kind: "fenced" }
+	| { readonly kind: "fixed through" }
 	| { readonly kind: "nested" }
 	| { readonly kind: "hashed"; readonly both: boolean }
 	| { readonly kind: "ordered"; readonly how: "group" | "last"; readonly order: "a" | "d" }
@@ -357,6 +360,7 @@ const places: Arr.NonEmptyReadonlyArray<Place> = [
 	{ kind: "exists", not: true, over: "values", pinned: false },
 	{ kind: "exists", not: true, over: "values", pinned: true },
 	{ kind: "fenced" },
+	{ kind: "fixed through" },
 	{ kind: "nested" },
 	{ kind: "hashed", both: true },
 	{ kind: "hashed", both: false },
@@ -380,7 +384,10 @@ export const bindCaseGen: Gen<BindCase> = (source) =>
 /**
  * The places only one arm of the box reaches, each aimed at by a case of that arm alone, so the floor stream and the
  * steered phase reach their situations whatever the box holds beside them: a probe's ordered seek, of its group or its
- * last row, its internal error, and the nested fenced UNION's pushed conjunct.
+ * last row, its internal error, the nested fenced UNION's pushed conjunct, a read of T binding f, a column of few
+ * values, alone, which the box's draw of every column at even odds reaches one case in thirty-two, and each place one
+ * of the box's thirty arms alone reaches: a UNION ALL in parentheses, a NOT EXISTS beside its level side's fixed value,
+ * and a bound over a column a derived table fixes.
  */
 export const bindAims: ReadonlyArray<readonly [BindFeature, Gen<BindCase>]> = [
 	[
@@ -398,6 +405,22 @@ export const bindAims: ReadonlyArray<readonly [BindFeature, Gen<BindCase>]> = [
 	[
 		"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
 		caseAt({ kind: "nested" })
+	],
+	[
+		"a whole read of few values alone",
+		(): BindCase => ({ place: { kind: "top" }, fixed: ["f"], ranged: false })
+	],
+	[
+		"a derived UNION ALL in parentheses, its members appended to its reader's item",
+		caseAt({ kind: "union", at: "parenthesized" })
+	],
+	[
+		"a NOT EXISTS whose level side its level fixes, anti-joined by a nested loop",
+		caseAt({ kind: "exists", not: true, over: "values", pinned: true })
+	],
+	[
+		"a reader's conjunct over a column its derived table fixes, placed where the value is",
+		caseAt({ kind: "fixed through" })
 	]
 ]
 
@@ -550,6 +573,26 @@ export const statementOf = (c: BindCase): Select => {
 					[sRead, derived(inner, "d", true)],
 					eq(col("d", "a"), col("s", "k")),
 					"a read of S beside T's fenced rows"
+				)
+			)
+		}
+		case "fixed through": {
+			const inner: OperandSelect = {
+				...operandSelect(
+					keyedRead(
+						[target(col("t", "a")), target(col("t", "b"))],
+						[tRead],
+						and([eq(col("t", "a"), col("s", "k")), ...fixed])
+					)
+				),
+				offset: lit.int(0, types.bigint)
+			}
+			return select(
+				keyedSet(
+					[target(col("d", "b"))],
+					[sRead, derived(inner, "d", true)],
+					binary("<", col("d", "a"), lit.int(10, types.integer)),
+					"a read of S beside T's rows at its key, bounded over T's"
 				)
 			)
 		}
@@ -834,6 +877,7 @@ export const specified = (c: BindCase): SpecifiedRead => {
 		case "window":
 			return c.place.at === "a" ? { kind: "index", probe: false, bound: ["a"] } : { kind: "whole" }
 		case "fenced":
+		case "fixed through":
 		case "nested":
 			return { kind: "index", probe: false, bound: sorted(["a", ...held]) }
 		case "top":

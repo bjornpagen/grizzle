@@ -349,6 +349,19 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 						c.note("a reader's conjunct moved beneath a fence, binding the read there")
 						break
 					}
+					case "fixed through": {
+						const printed = printStatement(bound.statement)
+						const bounds = Str.split(printed, "< 10").length - 1
+						assert.ok(
+							bounds === 1 &&
+								Str.includes("< 10")(Arr.lastNonEmpty(Str.split(printed, "OFFSET 0"))),
+							`the reader's bound over d.a, which d's query fixes to S's key, is S's, never a filter inside d's rows\n${printed}`
+						)
+						c.note(
+							"a reader's conjunct over a column its derived table fixes, placed where the value is"
+						)
+						break
+					}
 					case "union": {
 						const appends = Arr.flatMap(bound.plan.levels, (level) =>
 							level.kind === "append" ? [level] : []
@@ -419,7 +432,16 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 						break
 					case "joined": {
 						const joins = topJoins(bound.statement, bound.plan)
-						if (drawn.place.over === "stored") {
+						if (drawn.place.over === "stored" && Arr.contains(drawn.fixed, "b")) {
+							assert.deepEqual(
+								joins,
+								{ lateral: [false], where: false, hashed: false },
+								"T's groups at b = 7 fix their b, so the join's condition is S's at 7, S read at its key, the groups derived once"
+							)
+							c.note(
+								"a reader's conjunct over a column its derived table fixes, placed where the value is"
+							)
+						} else if (drawn.place.over === "stored") {
 							assert.deepEqual(
 								joins,
 								{ lateral: [true], where: false, hashed: false },
@@ -447,6 +469,12 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 		oracle: { kind: "specification", name: "the contract's binding rules (CARRY-CONTRACT §1)" },
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tfixedThrough(entries, where)\n",
+				replacement: "",
+				why: "A reader's conjunct over a column its derived table fixes is pushed into the derived table, a filter over the column its binding fixes: page-keys' email window, the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` inside the probe of assignment at (child, number) = r86's, read in the filter of assignment_pk's index scan of the number it binds (Law 2)."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
