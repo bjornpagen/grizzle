@@ -1,3 +1,4 @@
+import { deepEquals } from "@bjornpagen/testing/assert"
 import type { WildKind } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Brand } from "effect"
 import type { Identity } from "#compiler/core/identity.ts"
@@ -8,6 +9,7 @@ import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { AmbientFeature } from "#test/support/ambient.ts"
 import type { IdentifierFeature } from "#test/support/kernel/dict.ts"
 import type { HostFact, HostSchema, HostState, HostValue } from "#test/support/laws/model.ts"
+import { drawnReads } from "#test/support/worlds/generate/reads.ts"
 import type { Written } from "#test/support/worlds/model/session/writes.ts"
 
 /**
@@ -185,6 +187,29 @@ export interface RoleSpec {
 	readonly name: string
 	readonly entries: Readonly<Record<string, EntrySpec>>
 	readonly write: ReadonlyArray<string>
+	/**
+	 * The reads the role declares (DeclaredRead): drawn with the role (installSpec, generate/reads.ts drawnReads) or
+	 * declared by its installation's fixture besides (declaring), declared in its login's workload where grizzle compiles
+	 * them (execute/session.ts servedReads), so the installation holds every index and every world view instance each
+	 * reads through, and the only reads of the role a read action draws (generate/reads.ts viaArms, generate/enumerate.ts).
+	 */
+	readonly reads: ReadonlyArray<DeclaredRead>
+}
+
+/**
+ * A read a role declares of one of its entries, `entry`, besides a read of every row of each, which a read action
+ * executes or compiles and its login's workload always declares (execute/session.ts servedReads): by the key; by the key
+ * with one of its fields, `field`, left out, a read of every row agreeing at the rest; with another of the role's
+ * relations attached by two fields of one domain; as the pairs two of its fields of one domain chain; or page by page
+ * under an order, `order`.
+ */
+export interface DeclaredRead {
+	readonly entry: string
+	readonly read:
+		| { readonly kind: "get" }
+		| { readonly kind: "without"; readonly field: string }
+		| Extract<ReadVia, { readonly kind: "attach" | "reach" }>
+		| { readonly kind: "page"; readonly order: PageOrder }
 }
 
 export interface LoginSpec {
@@ -195,9 +220,12 @@ export interface LoginSpec {
 /** The worlds an installation is drawn with over its base: every role in exactly one login. */
 export interface DrawnInstall {
 	readonly base: BaseSpec
-	readonly roles: Arr.NonEmptyReadonlyArray<RoleSpec>
+	readonly roles: Arr.NonEmptyReadonlyArray<DrawnRole>
 	readonly logins: Arr.NonEmptyReadonlyArray<LoginSpec>
 }
+
+/** A role as an installation is drawn with it: its reads are drawn by installSpec (generate/reads.ts drawnReads). */
+export type DrawnRole = Omit<RoleSpec, "reads">
 
 /**
  * A base with its worlds, every role in exactly one login, the stranger's login and role last among them (stranger):
@@ -221,11 +249,12 @@ export const stranger = { role: "stranger", login: "outsider" } as const
 
 /**
  * The installation of `drawn` (InstallSpec): its base, its roles and the stranger's (stranger), whole over the base's
- * first relation, and its logins and the stranger's, in that order.
+ * first relation, each with the reads it declares (generate/reads.ts drawnReads), and its logins and the stranger's, in
+ * that order.
  */
 export const installSpec = (drawn: DrawnInstall): InstallSpec => {
 	const [first] = drawn.base.relations
-	const role: RoleSpec = {
+	const role: DrawnRole = {
 		name: stranger.role,
 		entries: { [first.name]: { kind: "whole", relation: first.name } },
 		write: []
@@ -235,9 +264,31 @@ export const installSpec = (drawn: DrawnInstall): InstallSpec => {
 	const [second, ...more] = Arr.append(drawnRest, login)
 	return InstallSpec({
 		base: drawn.base,
-		roles: Arr.append(drawn.roles, role),
+		roles: Arr.map(Arr.append(drawn.roles, role), (r): RoleSpec => ({
+			...r,
+			reads: drawnReads(drawn.base, r)
+		})),
 		logins: [drawnFirst, second, ...more]
 	})
+}
+
+/**
+ * `install` with the role `role` declaring the reads `reads` besides those it declares: a read its fixture pins, which
+ * the role's drawn reads may leave out (installSpec), each declared once.
+ */
+export const declaring = (
+	install: InstallSpec,
+	role: string,
+	reads: ReadonlyArray<DeclaredRead>
+): InstallSpec => {
+	const [first, ...rest] = Arr.map(install.roles, (r): RoleSpec => {
+		if (r.name !== role) {
+			return r
+		}
+		const added = Arr.filter(reads, (d) => !Arr.some(r.reads, (held) => deepEquals(held, d)))
+		return { ...r, reads: [...r.reads, ...added] }
+	})
+	return InstallSpec({ ...install, roles: [first, ...rest] })
 }
 
 /** The law identity the compiler gave one declared law. */
@@ -618,6 +669,9 @@ export interface OrderKey {
 	readonly direction: Direction
 }
 
+/** A page's order: its keys, first to last, which grizzle completes with a key of the relation (ReadVia `page`). */
+export type PageOrder = Arr.NonEmptyReadonlyArray<OrderKey>
+
 /** Where a paged read starts: at the first page, then each after it, or at the last, then each before it. */
 export type PageFrom = "first" | "last"
 
@@ -634,7 +688,7 @@ export type ReadVia =
 	| {
 			readonly kind: "page"
 			readonly size: number
-			readonly order: Arr.NonEmptyReadonlyArray<OrderKey>
+			readonly order: PageOrder
 			readonly from: PageFrom
 	  }
 	| { readonly kind: "compile" }

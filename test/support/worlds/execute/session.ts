@@ -44,11 +44,20 @@ import {
 	readFailed
 } from "#test/support/worlds/execute/observe.ts"
 import { attempt, type RealizeRefused } from "#test/support/worlds/execute/refused.ts"
-import { attachedField, flattened, reachFields } from "#test/support/worlds/model/reads.ts"
+import { pooled } from "#test/support/worlds/generate/domain.ts"
+import { headingOf } from "#test/support/worlds/generate/entries.ts"
+import { entryKey, keyWithout } from "#test/support/worlds/generate/reads.ts"
+import {
+	attachedField,
+	flattened,
+	reachFields,
+	readsAsUnion
+} from "#test/support/worlds/model/reads.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import { textDomain } from "#test/support/worlds/model/text.ts"
 import type {
 	BaseSpec,
+	DeclaredRead,
 	EntryOp,
 	FieldDomain,
 	HostFact,
@@ -390,6 +399,81 @@ const reachRead = (
 		return r.match(reach, vars).find(vars)
 	})
 }
+
+/**
+ * A read of every row of each of a role's entries and every read it declares (RoleSpec `reads`), as its login's
+ * workload declares them (build.ts buildInstall), each answered as the executor serves it (served-db.ts
+ * answeredPrograms), so the installation holds every index and every world view instance a read action's compile under
+ * the snapshot reads through (readVia): a read of every row; by the key
+ * (generate/reads.ts entryKey), or by the key with one of its fields left out, every row agreeing at the rest, at a pool
+ * value of each field, since a read compares a field with any literal of it alike; with another relation attached; as
+ * the pairs two fields chain, but over a relation the role reads as a union, whose recursion grizzle refuses
+ * (model/step.ts readCall), which no workload declares; or paged under its order. Named by the role and their place,
+ * `<role>Read<n>`, apart from every other role's of its login. The builder throws its refusal.
+ */
+export const servedReads = (
+	base: BaseSpec,
+	role: RoleSpec,
+	value: BuiltRole
+): Effect.Effect<Readonly<Record<string, unknown>>, RealizeRefused> =>
+	attempt(`the reads role ${role.name} serves`, () => {
+		const session: WritingRole = { role, value }
+		const programOf = ({ entry: relation, read }: DeclaredRead): ReadonlyArray<unknown> => {
+			const spec = defined(role.entries[relation], "the entry a declared read reads")
+			const fields = Option.getOrElse(entryFields(base, role, relation), () => [])
+			const heading = headingOf(base, spec)
+			const whole = relationRead(session, relation, itself, {})
+			const atKey = Rec.fromEntries(
+				Arr.map(entryKey(base, spec), (f, i) => [f.name, pooled(f.domain, i)] as const)
+			)
+			switch (read.kind) {
+				case "get":
+					return [relationRead(session, relation, itself, carriersOf(fields, atKey))]
+				case "without":
+					return [
+						relationRead(
+							session,
+							relation,
+							itself,
+							carriersOf(fields, keyWithout(atKey, read.field))
+						)
+					]
+				case "attach":
+					return [
+						attachedRead(session, relation, read, attachedField(Arr.map(fields, (f) => f.field)))
+					]
+				case "reach": {
+					const from = read.from
+					const field = Option.flatMap(
+						Arr.findFirst(heading, (f) => f.name === from),
+						(f) => rowField(f.domain)
+					)
+					return readsAsUnion(spec) || Option.isNone(field)
+						? []
+						: [reachRead(session, relation, read, field.value)]
+				}
+				case "page":
+					return [
+						pagedMember(
+							whole.orderBy(
+								...argumentsOf(Arr.map(read.order, (k) => [k.field, k.direction] as const))
+							)
+						)
+					]
+			}
+		}
+		const wholes = Arr.map(Rec.keys(role.entries), (relation) =>
+			relationRead(session, relation, itself, {})
+		)
+		return answeredPrograms(
+			Rec.fromEntries(
+				Arr.map(
+					[...wholes, ...Arr.flatMap(role.reads, programOf)],
+					(program, at) => [`${role.name}Read${at}`, program] as const
+				)
+			)
+		)
+	})
 
 /** A program the builder built, or its refusal as the read's CompileError. */
 const built = (what: string, build: () => QueryValue): Effect.Effect<QueryValue, CompileError> =>

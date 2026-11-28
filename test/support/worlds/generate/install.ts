@@ -16,6 +16,7 @@ import {
 	type BaseSpec,
 	type ComparisonOp,
 	type ContextSpec,
+	type DrawnRole,
 	type EntrySpec,
 	type FieldDomain,
 	type FieldSpec,
@@ -452,7 +453,7 @@ const queryName = (base: BaseSpec, i: number): string => {
 
 /** A role: its entries, and its write list of writable entries at most one per relation. */
 const resolveRole =
-	(base: BaseSpec, name: string, drawn: Swarm<InstallFeature>): Gen<RoleSpec> =>
+	(base: BaseSpec, name: string, drawn: Swarm<InstallFeature>): Gen<DrawnRole> =>
 	(source) => {
 		const wholes = on(drawn, "whole")
 			? byBits(wholeCandidates(base), source.draw(int(0, 0xffff)))
@@ -507,7 +508,7 @@ const resolveRole =
 /** The logins of the roles: one holding them all, or two splitting them by drawn bits, neither empty. */
 const resolveLogins =
 	(
-		roles: Arr.NonEmptyReadonlyArray<RoleSpec>,
+		roles: Arr.NonEmptyReadonlyArray<DrawnRole>,
 		drawn: Swarm<InstallFeature>
 	): Gen<Arr.NonEmptyReadonlyArray<LoginSpec>> =>
 	(source) => {
@@ -541,13 +542,13 @@ export const installGen =
 	(base: BaseSpec): Gen<InstallSpec> =>
 	(source) => {
 		const drawn = source.draw(swarm(installFeatures))
-		const roleAt = (i: number): Gen<RoleSpec> =>
+		const roleAt = (i: number): Gen<DrawnRole> =>
 			span("element", resolveRole(base, roleNames[i] ?? `role${i}`, drawn))
 		const roles = source.draw(
-			span("array", (inner): Arr.NonEmptyReadonlyArray<RoleSpec> => {
+			span("array", (inner): Arr.NonEmptyReadonlyArray<DrawnRole> => {
 				const count = inner.draw(int(1, 3))
 				const first = inner.draw(roleAt(0))
-				const rest: Array<RoleSpec> = []
+				const rest: Array<DrawnRole> = []
 				for (let i = 1; i < count; i += 1) {
 					rest.push(inner.draw(roleAt(i)))
 				}

@@ -593,7 +593,7 @@ export const draftedWorld = (install: InstallSpec, name: string) =>
 	Effect.gen(function* () {
 		const declared = yield* buildInstall(install, name)
 		return yield* generatedDraft(
-			{ schema: declared.base, logins: Rec.values(declared.logins), declarations: noDeclarations },
+			{ schema: declared.base, logins: declared.drafting, declarations: noDeclarations },
 			{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
 			noPlaceholders
 		)
@@ -1544,7 +1544,7 @@ const worldOver = (
 					return refusedWith({ kind: "compile-refused" }, built.failure.refusal)
 				}
 				const next_ = yield* Effect.result(
-					draftNext(built.success.base, Rec.values(built.success.logins), installed.declared, {
+					draftNext(built.success.base, built.success.drafting, installed.declared, {
 						snapshot: directorySnapshot(),
 						folders: foldersOf(state.directory)
 					})

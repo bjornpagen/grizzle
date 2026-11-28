@@ -61,13 +61,13 @@ import {
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { buildInstall, type Built } from "#test/support/worlds/execute/build.ts"
 import {
+	type DrawnRole,
 	type EntrySpec,
 	type FieldDomain,
 	type InstallSpec,
 	installSpec,
 	type LoginSpec,
 	type RelationSpec,
-	type RoleSpec,
 	type Rule
 } from "#test/support/worlds/model/types.ts"
 
@@ -737,7 +737,7 @@ const installOf = (m: Model): InstallSpec =>
 				}
 			]
 		},
-		roles: Arr.map(m.roles, (r): RoleSpec => ({
+		roles: Arr.map(m.roles, (r): DrawnRole => ({
 			name: r.name,
 			entries: Rec.fromEntries(
 				Arr.map(r.entries, (e) => [entryName(m, e), entrySpec(m, e)] as const)

@@ -12,6 +12,7 @@ import {
 import type {
 	BaseSpec,
 	Comparison,
+	DeclaredRead,
 	EntrySpec,
 	FieldDomain,
 	FieldSpec,
@@ -138,14 +139,19 @@ const entryOf = (n: Renaming, entry: EntrySpec): EntrySpec => {
 
 /**
  * A role under the base's renaming `n` and its entries' renaming `e`: a whole entry keeps its relation's name, a query
- * entry takes the name `e` gives it, and the write list follows its entries.
+ * entry takes the name `e` gives it, and the write list and the reads it declares follow its entries, an attachment's
+ * attached entry with them.
  */
 const roleOf = (n: Renaming, e: Renaming, role: RoleSpec): RoleSpec => ({
 	...role,
 	entries: Rec.fromEntries(
 		Arr.map(Rec.toEntries(role.entries), ([name, entry]) => [e(name), entryOf(n, entry)] as const)
 	),
-	write: Arr.map(role.write, e)
+	write: Arr.map(role.write, e),
+	reads: Arr.map(role.reads, (d): DeclaredRead => ({
+		entry: e(d.entry),
+		read: d.read.kind === "attach" ? { ...d.read, relation: e(d.read.relation) } : d.read
+	}))
 })
 
 /** The base's objects a name names: its relations, rosters and contracts, each once. */

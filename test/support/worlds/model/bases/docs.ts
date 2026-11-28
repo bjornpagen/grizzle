@@ -3,6 +3,7 @@ import { textDomain } from "#test/support/worlds/model/text.ts"
 import {
 	type BaseSpec,
 	type ContextSpec,
+	declaring,
 	type DrawnInstall,
 	type EntrySpec,
 	type FieldDomain,
@@ -10,6 +11,7 @@ import {
 	installSpec,
 	type Occurrence,
 	type Rule,
+	stranger,
 	type Term
 } from "#test/support/worlds/model/types.ts"
 
@@ -322,8 +324,14 @@ export const docsWorlds: DrawnInstall = {
 	]
 }
 
-/** The documents base's README-shaped worlds (docsWorlds) installed (installSpec). */
-export const docsInstall: InstallSpec = installSpec(docsWorlds)
+/**
+ * The documents base's README-shaped worlds (docsWorlds) installed (installSpec), the stranger declaring its orgs paged
+ * by plan, ascending, a page an access index serves, which its drawn reads may leave out (declaring): a read the fence
+ * schedule met refused while the stranger declared no read (STRANGER's recheck at main baddc6c6, UninstalledIndex).
+ */
+export const docsInstall: InstallSpec = declaring(installSpec(docsWorlds), stranger.role, [
+	{ entry: "Org", read: { kind: "page", order: [{ field: "plan", direction: "asc" }] } }
+])
 
 /**
  * The documents base's README-shaped worlds with the nightly `job` reading DocLinks beside its entries: every document's

@@ -51,13 +51,13 @@ import { buildInstall } from "#test/support/worlds/execute/build.ts"
 import {
 	type BaseSpec,
 	type ContextSpec,
+	type DrawnRole,
 	type EntrySpec,
 	type FieldDomain,
 	type InstallSpec,
 	installSpec,
 	type Occurrence,
 	type RelationSpec,
-	type RoleSpec,
 	type Term
 } from "#test/support/worlds/model/types.ts"
 
@@ -184,7 +184,7 @@ const baseOf = (
 ): BaseSpec => ({ name: "Scaled", closed: [], relations, laws: [], contexts })
 
 /** The worlds of `roles` over a base, every role in the one login `web`. */
-const worldsOf = (base: BaseSpec, roles: Arr.NonEmptyReadonlyArray<RoleSpec>): InstallSpec =>
+const worldsOf = (base: BaseSpec, roles: Arr.NonEmptyReadonlyArray<DrawnRole>): InstallSpec =>
 	installSpec({
 		base,
 		roles,
@@ -192,7 +192,7 @@ const worldsOf = (base: BaseSpec, roles: Arr.NonEmptyReadonlyArray<RoleSpec>): I
 	})
 
 /** A role holding `relations` whole, writing each. */
-const fullOn = (name: string, relations: ReadonlyArray<RelationSpec>): RoleSpec => ({
+const fullOn = (name: string, relations: ReadonlyArray<RelationSpec>): DrawnRole => ({
 	name,
 	entries: Rec.fromEntries(Arr.map(relations, (r) => [r.name, whole(r.name)] as const)),
 	write: Arr.map(relations, (r) => r.name)
@@ -221,7 +221,7 @@ type Scaled =
 
 const schemaAt = (desc: SchemaDesc): Scaled => ({ kind: "schema", desc })
 
-const worldsAt = (base: BaseSpec, roles: Arr.NonEmptyReadonlyArray<RoleSpec>): Scaled => ({
+const worldsAt = (base: BaseSpec, roles: Arr.NonEmptyReadonlyArray<DrawnRole>): Scaled => ({
 	kind: "worlds",
 	spec: worldsOf(base, roles)
 })

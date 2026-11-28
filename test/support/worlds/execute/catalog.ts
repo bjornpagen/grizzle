@@ -1015,11 +1015,11 @@ export const draftedPhases = (
 	Effect.gen(function* () {
 		const before = yield* buildInstall(from, schema)
 		const after = yield* buildInstall(to, schema)
-		const first = yield* draftNext(before.base, Rec.values(before.logins), schema, {
+		const first = yield* draftNext(before.base, before.drafting, schema, {
 			snapshot: emptySnapshot({ schemaName: schema, schema }),
 			folders: []
 		})
-		const next = yield* draftNext(after.base, Rec.values(after.logins), schema, {
+		const next = yield* draftNext(after.base, after.drafting, schema, {
 			snapshot: first.snapshot,
 			folders: [first.folder]
 		})

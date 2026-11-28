@@ -6,7 +6,7 @@
  * own to restate: it reads the statement, and states only which objects there are and what each reads.
  */
 
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Order } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
@@ -57,7 +57,7 @@ const compiledOf = (install: InstallSpec): Compiled => {
 				const built = yield* buildInstall(install, compiledSchema)
 				const { plan } = yield* plannedVersion(
 					built.base,
-					Rec.values(built.logins),
+					built.drafting,
 					compiledSchema,
 					emptySnapshot({ schemaName: compiledSchema, schema: compiledSchema }),
 					{ step: 0, declarations: noDeclarations }

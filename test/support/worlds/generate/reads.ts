@@ -1,6 +1,8 @@
+import { defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
-import type { Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { floorSeed } from "@bjornpagen/testing/random"
+import { sample, type Source } from "@bjornpagen/testing/source"
+import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import { directions } from "#compiler/core/order.ts"
 import { projection } from "#test/support/laws/model.ts"
 import { knownNonEmpty, pooled, sameDomain } from "#test/support/worlds/generate/domain.ts"
@@ -12,6 +14,7 @@ import { entryKeyed } from "#test/support/worlds/model/session/keys.ts"
 import { isPageSize } from "#test/support/worlds/model/step.ts"
 import type {
 	BaseSpec,
+	DeclaredRead,
 	EntrySpec,
 	FieldDomain,
 	FieldSpec,
@@ -19,6 +22,7 @@ import type {
 	InvalidKind,
 	ModelState,
 	OrderKey,
+	PageOrder,
 	ReadVia,
 	RoleSpec
 } from "#test/support/worlds/model/types.ts"
@@ -102,9 +106,12 @@ const attachable = (domain: FieldDomain): boolean => domain.kind !== "span"
 const reachable = (domain: FieldDomain): boolean =>
 	domain.kind === "uuid" || domain.kind === "text" || domain.kind === "integer"
 
-/** A page's order: one to every field of the heading, in a drawn order, each ascending or descending. */
-const orderGen =
-	(heading: Arr.NonEmptyReadonlyArray<FieldSpec>): Gen<Arr.NonEmptyReadonlyArray<OrderKey>> =>
+/**
+ * A page's order: one to every field of the heading, in a drawn order, each ascending or descending: what a role
+ * declares a page of an entry under (DeclaredRead `page`, drawnReads).
+ */
+export const pageOrderGen =
+	(heading: Arr.NonEmptyReadonlyArray<FieldSpec>): Gen<PageOrder> =>
 	(source) =>
 		knownNonEmpty(
 			Arr.map(source.draw(shuffled(heading, { min: 1, max: heading.length })), (f): OrderKey => ({
@@ -114,13 +121,16 @@ const orderGen =
 			"a page's order"
 		)
 
-/** The pages of a relation: pages of one to three rows under a drawn order, from the first page or from the last. */
+/**
+ * The pages of a relation: pages of one to three rows under one of the orders its role declares a page of it under
+ * (DeclaredRead `page`), which its login's workload declares, from the first page or from the last.
+ */
 const pageGen =
-	(heading: Arr.NonEmptyReadonlyArray<FieldSpec>): Gen<ReadVia> =>
+	(orders: Arr.NonEmptyReadonlyArray<PageOrder>): Gen<ReadVia> =>
 	(source) => ({
 		kind: "page",
 		size: source.draw(int(1, 3)),
-		order: source.draw(orderGen(heading)),
+		order: source.draw(element(orders)),
 		from: source.draw(element(["first", "last"] as const))
 	})
 
@@ -131,7 +141,7 @@ const pageGen =
  */
 export const attachments = (
 	base: BaseSpec,
-	role: RoleSpec,
+	role: Pick<RoleSpec, "entries">,
 	heading: ReadonlyArray<FieldSpec>
 ): ReadonlyArray<ReadVia> =>
 	Arr.flatMap(Rec.toEntries(role.entries), ([child, spec]) => {
@@ -162,6 +172,87 @@ export const keyWithout = (key: HostFact, field: string): HostFact =>
 	Rec.fromEntries(Arr.filter(Rec.toEntries(key), ([name]) => name !== field))
 
 /**
+ * The reads a role declares (RoleSpec `reads`) besides a read of every row of each entry: of every kind of read the
+ * role offers, one, of an entry it is drawn at: a get by the key, a get by
+ * the key with one of its fields left out, an attachment the role offers (attachments), a recursive read (reaches), and
+ * a page under an order pageOrderGen draws over the entry's heading. Each kind once bounds the work its login's workload
+ * gives generate by the role's entries, whatever its relations offer; which read of a kind, by a draw, keeps every read
+ * reachable across the installations drawn. From the role's own fixed stream, named by its base, its name and its
+ * entries' headings, as a text domain draws its pool (model/text.ts textDomain): every process draws the same reads for
+ * one role, a role's reads move with what its entries read, and drawing them takes no draw from a case's tape.
+ */
+export const drawnReads = (
+	base: BaseSpec,
+	role: Pick<RoleSpec, "name" | "entries">
+): ReadonlyArray<DeclaredRead> => {
+	const entries = Arr.map(Rec.toEntries(role.entries), ([entry, spec]) => ({
+		entry,
+		key: entryKey(base, spec),
+		heading: headingOf(base, spec)
+	}))
+	const offered: ReadonlyArray<ReadonlyArray<DeclaredRead>> = [
+		Arr.flatMap(entries, ({ entry, key }): ReadonlyArray<DeclaredRead> =>
+			key.length === 0 ? [] : [{ entry, read: { kind: "get" } }]
+		),
+		Arr.flatMap(entries, ({ entry, key }) =>
+			key.length < 2
+				? []
+				: Arr.map(key, (f): DeclaredRead => ({ entry, read: { kind: "without", field: f.name } }))
+		),
+		Arr.flatMap(entries, ({ entry, heading }) =>
+			Arr.flatMap(attachments(base, role, heading), (via): ReadonlyArray<DeclaredRead> =>
+				via.kind === "attach" ? [{ entry, read: via }] : []
+			)
+		),
+		Arr.flatMap(entries, ({ entry, heading }) =>
+			Arr.flatMap(reaches(heading), (via): ReadonlyArray<DeclaredRead> =>
+				via.kind === "reach" ? [{ entry, read: via }] : []
+			)
+		)
+	]
+	const pageable = Arr.flatMap(entries, ({ entry, heading }) => {
+		const [first, ...rest] = heading
+		return first === undefined ? [] : [{ entry, heading: [first, ...rest] as const }]
+	})
+	const drawn: Gen<ReadonlyArray<DeclaredRead>> = (source) => [
+		...Arr.flatMap(offered, (reads) =>
+			Arr.match(reads, {
+				onEmpty: (): ReadonlyArray<DeclaredRead> => [],
+				onNonEmpty: (all) => [source.draw(element(all))]
+			})
+		),
+		...Arr.match(pageable, {
+			onEmpty: (): ReadonlyArray<DeclaredRead> => [],
+			onNonEmpty: (all): ReadonlyArray<DeclaredRead> => {
+				const { entry, heading } = source.draw(element(all))
+				return [{ entry, read: { kind: "page", order: source.draw(pageOrderGen(heading)) } }]
+			}
+		})
+	]
+	const headings = Arr.join(
+		Arr.map(
+			entries,
+			({ entry, heading }) =>
+				`${entry}(${Arr.join(
+					Arr.map(heading, (f) => f.name),
+					","
+				)})`
+		),
+		" "
+	)
+	return defined(
+		sample(drawn, floorSeed(`worlds declared reads ${base.name} ${role.name} ${headings}`), 1)[0],
+		"the role's reads, the fixed stream's first draw"
+	)
+}
+
+/** The reads `role` declares of `relation` (RoleSpec `reads`), each by its kind. */
+export const declaredOf = (role: RoleSpec, relation: string): ReadonlyArray<DeclaredRead["read"]> =>
+	Arr.filterMap(role.reads, (d) =>
+		d.entry === relation ? Result.succeed(d.read) : Result.failVoid
+	)
+
+/**
  * How a Db reads a role relation, under validity weights: live, a program executed, compiled, paged in pages of one to
  * three rows under an order of its fields, from the first page or the last, `get` by the key of one of its rows (by a
  * pool key when it has none) or by that key with one of its fields left out, a read of every row agreeing at the rest
@@ -179,7 +270,6 @@ export const viaArms = (
 	const base = state.install.base
 	const spec = Rec.has(role.entries, relation) ? role.entries[relation] : undefined
 	const key = spec === undefined ? [] : entryKey(base, spec)
-	const heading = spec === undefined ? [] : headingOf(base, spec)
 	const rows = spec === undefined ? [] : rowsOf(state, role, relation, facts)
 	const poolKey = (n: number): HostFact =>
 		Rec.fromEntries(Arr.map(key, (f, i) => [f.name, pooled(f.domain, n + i)] as const))
@@ -188,36 +278,49 @@ export const viaArms = (
 		firstRow === undefined
 			? map(poolOffset, poolKey)
 			: map(element([firstRow, ...moreRows]), (row) => keyOfFact(row, key))
-	const chained: ReadonlyArray<Gen<ReadVia>> = Arr.flatMap(
-		[attachments(base, role, heading), reaches(heading)],
-		(offered) =>
-			Arr.match(offered, {
-				onEmpty: (): ReadonlyArray<Gen<ReadVia>> => [],
-				onNonEmpty: (all) => [element(all)]
-			})
+	const declared = declaredOf(role, relation)
+	const has = (kind: DeclaredRead["read"]["kind"]) => Arr.some(declared, (d) => d.kind === kind)
+	const chained: ReadonlyArray<Gen<ReadVia>> = Arr.match(
+		Arr.filter(
+			declared,
+			(d): d is Extract<ReadVia, { readonly kind: "attach" | "reach" }> =>
+				d.kind === "attach" || d.kind === "reach"
+		),
+		{
+			onEmpty: (): ReadonlyArray<Gen<ReadVia>> => [],
+			onNonEmpty: (all) => [element<ReadVia>(all)]
+		}
 	)
-	const [firstHeading, ...moreHeading] = heading
+	const [firstOrder, ...moreOrders] = Arr.flatMap(declared, (d) =>
+		d.kind === "page" ? [d.order] : []
+	)
 	const paged: ReadonlyArray<Gen<ReadVia>> =
-		firstHeading === undefined ? [] : [pageGen([firstHeading, ...moreHeading])]
-	const [firstField, ...moreFields] = key
+		firstOrder === undefined ? [] : [pageGen([firstOrder, ...moreOrders])]
+	const [firstLeft, ...moreLeft] = Arr.flatMap(declared, (d) =>
+		d.kind === "without" ? [d.field] : []
+	)
 	const partKeyed: ReadonlyArray<Gen<ReadVia>> =
-		firstField === undefined
+		firstLeft === undefined
 			? []
 			: [
 					(source: Source): ReadVia => {
 						const k = source.draw(keyed)
-						const left = source.draw(element([firstField, ...moreFields]))
-						return { kind: "get", key: keyWithout(k, left.name) }
+						const left = source.draw(element([firstLeft, ...moreLeft]))
+						return { kind: "get", key: keyWithout(k, left) }
 					}
 				]
+	const gets: ReadonlyArray<Gen<ReadVia>> = has("get")
+		? [map(keyed, (k): ReadVia => ({ kind: "get", key: k }))]
+		: []
 	const live: Gen<ReadVia> = oneOf([
 		constant<ReadVia>({ kind: "execute" }),
 		constant<ReadVia>({ kind: "compile" }),
-		map(keyed, (k): ReadVia => ({ kind: "get", key: k })),
+		...gets,
 		...partKeyed,
 		...paged,
 		...chained
 	])
+	const [firstField, ...moreFields] = key
 	const [firstAbsent, ...moreAbsent] =
 		key.length === 0
 			? []
@@ -226,7 +329,7 @@ export const viaArms = (
 					(k) => !keyHeld(rows, key, k)
 				)
 	const stale: ReadonlyArray<Variant<ReadVia>> =
-		firstAbsent === undefined
+		firstAbsent === undefined || !has("get")
 			? []
 			: [
 					{
@@ -238,23 +341,18 @@ export const viaArms = (
 					}
 				]
 	const wild: ReadonlyArray<Variant<ReadVia>> = [
-		...(firstHeading === undefined
+		...(firstOrder === undefined
 			? []
 			: [
 					{
 						invalid: "handle:wild-js-value" as const,
 						gen: map(
 							element([0, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 2]),
-							(size): ReadVia => ({
-								kind: "page",
-								size,
-								order: [{ field: firstHeading.name, direction: "asc" }],
-								from: "first"
-							})
+							(size): ReadVia => ({ kind: "page", size, order: firstOrder, from: "first" })
 						)
 					}
 				]),
-		...(firstField === undefined
+		...(firstField === undefined || !has("get")
 			? []
 			: [
 					{

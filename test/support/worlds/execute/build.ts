@@ -1,8 +1,10 @@
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import { login } from "#compiler/program/workload/login.ts"
+import { workload } from "#compiler/program/workload/value.ts"
 import { closedId, range, bool, int2, int4, int8 } from "#compiler/public/fields.ts"
 import {
 	type AnyClosed,
+	type AnyLogin,
 	type AnyRelation,
 	type AnySchema,
 	check,
@@ -31,6 +33,7 @@ import { opened } from "#test/support/open.ts"
 import { definitionOf, type RuleSources } from "#test/support/worlds/execute/describe.ts"
 import { carrierOf, isWide } from "#test/support/worlds/execute/host.ts"
 import { attempt, type RealizeRefused } from "#test/support/worlds/execute/refused.ts"
+import { servedReads } from "#test/support/worlds/execute/session.ts"
 import { contextsRead } from "#test/support/worlds/generate/entries.ts"
 import { fieldDomain } from "#test/support/worlds/model/host.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
@@ -79,7 +82,16 @@ export interface Built {
 	/** The statement value of each `BaseSpec.laws` entry, in order. */
 	readonly laws: ReadonlyArray<Statement>
 	readonly roles: Readonly<Record<string, BuiltRole>>
+	/** The logins a Db opens under, each serving no workload: each action serves its own program (session.ts). */
 	readonly logins: Readonly<Record<string, BuiltLogin>>
+	/**
+	 * The logins as the installation is drafted with them (install-migrate.ts generatedDraft), each serving every read
+	 * each of its roles serves (session.ts servedReads), so the installation holds every index a read action reads
+	 * through, as generate plans an application's: an action compiles its read under the snapshot, which refuses a read
+	 * through an index it does not hold (UninstalledIndex). Each of their roles is built again over the base, since a
+	 * role value is in exactly one login.
+	 */
+	readonly drafting: ReadonlyArray<AnyLogin>
 }
 
 /** The first element and the rest of a list the spec guarantees nonempty. */
@@ -573,7 +585,8 @@ export const baseBuild = (spec: InstallSpec): Effect.Effect<Built, RealizeRefuse
 
 /**
  * Every value of an installation, built through the public builders under the declared schema name `name`: its base and
- * roles (buildWorlds), and its logins, each serving no workload.
+ * roles (buildWorlds), its logins, each serving no workload, and its logins as the installation is drafted with them
+ * (Built `drafting`).
  */
 export const buildInstall = (
 	spec: InstallSpec,
@@ -581,10 +594,30 @@ export const buildInstall = (
 ): Effect.Effect<Built, RealizeRefused> =>
 	Effect.gen(function* () {
 		const { made, roles } = yield* buildWorlds(spec, name)
+		const specs = Rec.fromEntries(Arr.map(spec.roles, (r) => [r.name, r] as const))
 		const logins: Record<string, BuiltLogin> = {}
+		const drafting: Array<AnyLogin> = []
 		for (const l of spec.logins) {
 			const members = yield* Effect.forEach(l.roles, (r) => found(roles, r, "role"))
 			logins[l.name] = yield* attempt(`login ${l.name}`, () => login(made.base, l.name, members))
+			const serving = yield* Effect.forEach(l.roles, (r) =>
+				Effect.gen(function* () {
+					const role = yield* found(specs, r, "role spec")
+					const value = yield* roleOf(spec, made, role)
+					const reads = yield* servedReads(spec.base, role, value)
+					const served = yield* attempt(`the reads of role ${r}`, () => workload(value, reads))
+					return { value, served }
+				})
+			)
+			const drafted = yield* attempt(`login ${l.name} as the installation is drafted`, () =>
+				login(
+					made.base,
+					l.name,
+					Arr.map(serving, (s) => s.value),
+					{ workload: Arr.map(serving, (s) => s.served) }
+				)
+			)
+			drafting.push(drafted)
 		}
 		return {
 			base: made.base,
@@ -593,6 +626,7 @@ export const buildInstall = (
 			contexts: made.contexts,
 			laws: made.laws,
 			roles,
-			logins
+			logins,
+			drafting
 		}
 	})

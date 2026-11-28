@@ -31,7 +31,7 @@ import {
 	namesOffered,
 	type SessionKind
 } from "#test/support/worlds/generate/offered.ts"
-import { attachments, entryKey, keyWithout, reaches } from "#test/support/worlds/generate/reads.ts"
+import { declaredOf, entryKey, keyWithout } from "#test/support/worlds/generate/reads.ts"
 import { actionKinds } from "#test/support/worlds/generate/weights.ts"
 import { enumeratePerturbations, worldFunctionsOf } from "#test/support/worlds/invalid/catalog.ts"
 import { refusedClaimSettings } from "#test/support/worlds/invalid/claims.ts"
@@ -63,6 +63,7 @@ import {
 	type DirectSessionState,
 	type DirectStart,
 	type DirectStatement,
+	type DrawnRole,
 	type EntryOp,
 	type EntrySpec,
 	type FieldDomain,
@@ -524,11 +525,11 @@ const firstEntryName = (state: ModelState): string =>
 	Rec.keys(state.install.roles[0].entries)[0] ?? state.install.base.relations[0].name
 
 /**
- * The reads of the box at a session: each relation of its role executed, then on its first relation every other path
- * once (compiled, `get` by a row's key, by that key with its last field left out, by a key no row holds and by a key of
- * another shape, a page of no row), another
- * role's relation, and each relation's page of one row from the first page and from the last, first attachment and
- * first recursive read; a session that is no Db reads the installation's first relation.
+ * The reads of the box at a session, each a read its role declares (RoleSpec `reads`): each relation of its role
+ * executed, then on its first relation every other path once (compiled, `get` by a row's key, by that key with each
+ * field the role declares left out, by a key no row holds and by a key of another shape, a page of no row), another
+ * role's relation, and each relation's page of one row from the first page and from the last, and each attachment and
+ * recursive read the role declares of it; a session that is no Db reads the installation's first relation.
  */
 const readActions = (state: ModelState, session: number, scoped: Scoped): ReadonlyArray<Action> => {
 	const db = roleAt(state, session)
@@ -582,43 +583,42 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 			]
 		}
 	})
-	/** A page of `size` rows ordered by its relation's first field alone, from the first page or from the last. */
-	const pageOf = (
-		heading: ReadonlyArray<FieldSpec>,
-		size: number,
-		from: PageFrom
-	): ReadonlyArray<ReadVia> =>
-		Arr.map(Arr.take(heading, 1), (f): ReadVia => ({
-			kind: "page",
-			size,
-			order: [{ field: f.name, direction: "asc" }],
-			from
-		}))
+	/** A page of `size` rows of `relation` under each order the role declares a page of it under (DeclaredRead `page`),
+	 * from the first page or from the last; none of a relation it declares no page of. */
+	const pageOf = (relation: string, size: number, from: PageFrom): ReadonlyArray<ReadVia> =>
+		Arr.flatMap(declaredOf(role, relation), (d): ReadonlyArray<ReadVia> =>
+			d.kind === "page" ? [{ kind: "page", size, order: d.order, from }] : []
+		)
 	/**
 	 * Each relation's reads past its rows' own delivery: a page of one row from the first page and from the last, whose
-	 * ties the key it is completed by breaks, its first attachment and its first recursive read.
+	 * ties the key it is completed by breaks, and each attachment and recursive read the role declares of it.
 	 */
-	const paths = Arr.flatMap(Rec.toEntries(role.entries), ([relation, entry]) => {
-		const heading = headingOf(state.install.base, entry)
-		return Arr.map(
+	const paths = Arr.flatMap(Rec.keys(role.entries), (relation) =>
+		Arr.map(
 			[
-				...pageOf(heading, 1, "first"),
-				...pageOf(heading, 1, "last"),
-				...Arr.take(attachments(state.install.base, role, heading), 1),
-				...Arr.take(reaches(heading), 1)
+				...pageOf(relation, 1, "first"),
+				...pageOf(relation, 1, "last"),
+				...Arr.filter(
+					declaredOf(role, relation),
+					(d): d is Extract<ReadVia, { readonly kind: "attach" | "reach" }> =>
+						d.kind === "attach" || d.kind === "reach"
+				)
 			],
 			(via): Action => ({ kind: "read", session, relation, via })
 		)
-	})
-	const lastKey = Arr.last(key)
+	)
+	const declared = declaredOf(role, first)
+	const gets = Arr.some(declared, (d) => d.kind === "get")
 	const vias: ReadonlyArray<ReadVia> = [
 		{ kind: "compile" },
-		...pageOf(spec === undefined ? [] : headingOf(state.install.base, spec), 0, "first"),
-		...(row === undefined ? [] : [{ kind: "get" as const, key: keyOf(row) }]),
-		...(row === undefined || Option.isNone(lastKey)
+		...pageOf(first, 0, "first"),
+		...(row === undefined || !gets ? [] : [{ kind: "get" as const, key: keyOf(row) }]),
+		...(row === undefined
 			? []
-			: [{ kind: "get" as const, key: keyWithout(keyOf(row), lastKey.value.name) }]),
-		...offKey
+			: Arr.flatMap(declared, (d): ReadonlyArray<ReadVia> =>
+					d.kind === "without" ? [{ kind: "get", key: keyWithout(keyOf(row), d.field) }] : []
+				)),
+		...(gets ? offKey : [])
 	]
 	return [
 		...Arr.map([first, ...rest, ...otherEntry(state, role)], (relation): Action => ({
@@ -1929,7 +1929,7 @@ const roleWith = (
 	base: BaseSpec,
 	name: string,
 	entries: ReadonlyArray<readonly [string, EntrySpec]>
-): RoleSpec => {
+): DrawnRole => {
 	const targets = new Set<string>()
 	const write = Arr.flatMap(entries, ([entry, spec]) => {
 		const c = classifyEntry(base, spec)

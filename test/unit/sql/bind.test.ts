@@ -572,8 +572,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tlet query: OperandSelect = namedQuery(view.prepared, view.columns)\n",
-				replacement: "\t\tlet query: OperandSelect = view.prepared\n",
+				original: "\t\tconst query: OperandSelect = namedQuery(view.prepared, view.columns)\n",
+				replacement: "\t\tconst query: OperandSelect = view.prepared\n",
 				why: "A reader's qual is pushed into a world view's body by the body's own output names, not the view's: a qual of a view column its definition names otherwise finds no output, stays above the barrier PostgreSQL pushes it past, and the body is planned whole where PostgreSQL reads its table at the key."
 			},
 			{

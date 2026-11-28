@@ -202,15 +202,31 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 				reason:
 					"the roster worlds of one login, ops (docsHeldRosterInstall): counter and keeper opened beside ops meet the stranger's layer alone, where the executor's plan died at UninstalledRole while the stranger was a login no installation listed (REDS7's census at main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/plan.test.ts#everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesOwnLoginIsRefusedAsTheModelSays:7.2:0.4"
+				),
+				reason:
+					"the education worlds, whose guardian reads its children's grades attached to another of its relations: the read of the world view guardian.child_grade bound its body again among the reader's relations, so its Guardianship read the body's own Guardian, written r7 and bound after it, as the reader's r7, a value the level fixes, and probed at it, and the body minted 10 names where its installation minted 11 (sql/bind.ts #world, an internal compiler error at generate once each role's reads were declared in its login's workload)",
+				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/plan.test.ts#everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesOwnLoginIsRefusedAsTheModelSays:-:1.0.4.0.0.1.0.0.2.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"alpha's view_0, a query entry of two rules read as a UNION, read at a key: the key's equality pushed past the view's barrier into each arm's WHERE, a WHERE its installed text lacks, so each arm was bound as a level of its own, its wrapper and its item's pass-through layers minting 21 names where the installation minted 15 (sql/bind.ts #world, an internal compiler error at generate once each role's reads were declared in its login's workload); PostgreSQL plans the installed leaves as they stand, the equality reaching each leaf's item as its own qual (PG19 EXPLAIN: setop_1, setop_2 alike with and without it)",
+				since: "2026-11-28"
 			}
 		],
 		kills: [
 			{
 				file: "test/support/worlds/execute/index.ts",
 				original:
-					"\t\t\t{ schema: declared.base, logins: Rec.values(declared.logins), declarations: noDeclarations },\n",
+					"\t\t\t{ schema: declared.base, logins: declared.drafting, declarations: noDeclarations },\n",
 				replacement:
-					'\t\t\t{ schema: declared.base, logins: Arr.filter(Rec.values(declared.logins), (l) => l.name !== "outsider"), declarations: noDeclarations },\n',
+					'\t\t\t{ schema: declared.base, logins: Arr.filter(declared.drafting, (l) => l.name !== "outsider"), declarations: noDeclarations },\n',
 				why: "The stranger is left out of the drafted installation, as it was while the executor made it beside every installation: its served file compiled from the drafted snapshot is refused at its role (UninstalledRole, stranger), so the plan dies, as sixteen worlds suites did at REDS7's census."
 			},
 			{
@@ -219,6 +235,20 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 					"\treturn kept(first)\n\t\t? [first, ...Arr.filter([second, ...rest], kept)]\n\t\t: [second, ...Arr.filter(rest, kept)]\n",
 				replacement: "\treturn [first, second, ...rest]\n",
 				why: "An open beside a role's own login is handed that login's layer too, so Db.open opens a Db of the role where the model refuses it at role."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\tnested.query(query, apartEnv, { kind: "named", name: alias })\n',
+				replacement:
+					'\t\t\tnested.query(query, { ...outer, ctes: new Map() }, { kind: "named", name: alias })\n',
+				why: "A world view's body is bound again among its reader's relations: a reference of the body to an item of its own bound after another is read as the reader's relation of that written name, so the body mints other names than its installation's, an internal compiler error at generate (the education worlds' guardian.child_grade)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\trestrictionsPast(query, written, read, restrictions)\n",
+				replacement:
+					'\t\t\trestrictionsPast(query, written, read, restrictions)\n\t\t\tObject.assign(query, pushedInto(query, written, read, "nothing") ?? query)\n',
+				why: "A world view's body is bound again with the conjuncts its reader pushes past the barrier in its text, where its installed text holds none: a set operation's arm takes one in its WHERE and is bound as a level of its own, a level's equalities take a value it fixes and a probe goes, and the body mints other names than its installation's, an internal compiler error at generate (alpha's view_0, the education guardian's child_attendance)."
 			}
 		]
 	})

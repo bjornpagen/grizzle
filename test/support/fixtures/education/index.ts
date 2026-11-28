@@ -4,6 +4,8 @@ import {
 	type BaseSpec,
 	type ClosedSpec,
 	type ContextSpec,
+	declaring,
+	type DrawnRole,
 	type EntrySpec,
 	type FieldDomain,
 	type FieldSpec,
@@ -14,7 +16,6 @@ import {
 	type LoginSpec,
 	type Occurrence,
 	type RelationSpec,
-	type RoleSpec,
 	type Rule,
 	type SideSpec,
 	type Term
@@ -328,7 +329,7 @@ const enrollmentOf = at("Enrollment", { id: v("e"), student: v("s") })
  * A student reads their own enrollments, grades and marks, and their own profile, which they write: a preferred name
  * replaces the old one in place.
  */
-const studentRole: RoleSpec = {
+const studentRole: DrawnRole = {
 	name: "student",
 	entries: {
 		MyEnrollment: query(
@@ -379,7 +380,7 @@ const restricted: ReadonlyArray<Arr.NonEmptyReadonlyArray<Occurrence>> = [
 ]
 
 /** A guardian reads their unrestricted children's records, and nothing else. */
-const guardianRole: RoleSpec = {
+const guardianRole: DrawnRole = {
 	name: "guardian",
 	entries: {
 		Child: query(
@@ -456,7 +457,7 @@ const enrolledIn = at("Enrollment", { id: v("e"), section: v("c") })
  * only in a section the teacher's assignment names and only as recorded by them; an excused mark and its note are one
  * write, since the note's entry reads no relation the marks' entry writes.
  */
-const teacherRole: RoleSpec = {
+const teacherRole: DrawnRole = {
 	name: "teacher",
 	entries: {
 		MySection: query(
@@ -576,7 +577,7 @@ const administers = at("Administrator", { account: sub, school: ownSchool })
  * names, when their account administers it, and enrolls that school's students in that school's sections. A token
  * that names a school the account no longer administers reaches nothing.
  */
-const schoolAdminRole: RoleSpec = {
+const schoolAdminRole: DrawnRole = {
 	name: "school_admin",
 	entries: {
 		SchoolStudent: query(
@@ -637,7 +638,7 @@ const schoolAdminRole: RoleSpec = {
  * finds neither the enrollment nor the student, and reads the ids of the sections of the
  * district their token's `district` claim names: no student, enrollment, account or name.
  */
-const districtAnalystRole: RoleSpec = {
+const districtAnalystRole: DrawnRole = {
 	name: "district_analyst",
 	entries: {
 		SectionPoints: sectionPoints,
@@ -660,7 +661,7 @@ const districtAnalystRole: RoleSpec = {
  * own account, which its entries fill as a literal: it reads back only what it recorded. It reads no context, so no
  * claim it sets changes what it reaches.
  */
-const importerRole: RoleSpec = {
+const importerRole: DrawnRole = {
 	name: "importer",
 	entries: {
 		EnrollmentId: query(rule([at("Enrollment", { id: v("e") })], [], { id: v("e") })),
@@ -713,16 +714,62 @@ const logins: Arr.NonEmptyReadonlyArray<LoginSpec> = [
 	{ name: "sis", roles: [importerRole.name] }
 ]
 
-/** The school system's worlds: each role and the login that holds it. */
-export const educationInstall: InstallSpec = installSpec({
-	base: educationBase,
-	roles: [
-		studentRole,
-		guardianRole,
-		teacherRole,
-		schoolAdminRole,
-		districtAnalystRole,
-		importerRole
-	],
-	logins
-})
+/**
+ * The school system's worlds: each role and the login that holds it, the guardian declaring its children's grades read
+ * by their key and attached to their enrollments, their attendances and themselves, reads of a world view whose body a
+ * reader's binding once took for its own (sql/bind.ts #world, b929d853),
+ * the school admin declaring its students attached
+ * to themselves by id, a read of one world view twice in a statement, which its second instance serves (REDS10's world
+ * view instances), and the teacher its sections' enrollments paged by student, descending, a page an access index
+ * serves: two reads its drawn reads may leave out (declaring), each a read a world suite met refused while its role
+ * declared no read (STRANGER's rechecks at main baddc6c6: school-admin's missing instance, teacher's UninstalledIndex).
+ */
+export const educationInstall: InstallSpec = declaring(
+	declaring(
+		declaring(
+			installSpec({
+				base: educationBase,
+				roles: [
+					studentRole,
+					guardianRole,
+					teacherRole,
+					schoolAdminRole,
+					districtAnalystRole,
+					importerRole
+				],
+				logins
+			}),
+			guardianRole.name,
+			[
+				{
+					entry: "ChildEnrollment",
+					read: { kind: "attach", relation: "ChildGrade", parent: "id", child: "enrollment" }
+				},
+				{
+					entry: "ChildGrade",
+					read: {
+						kind: "attach",
+						relation: "ChildGrade",
+						parent: "enrollment",
+						child: "enrollment"
+					}
+				},
+				{ entry: "ChildGrade", read: { kind: "get" } }
+			]
+		),
+		schoolAdminRole.name,
+		[
+			{
+				entry: "SchoolStudent",
+				read: { kind: "attach", relation: "SchoolStudent", parent: "id", child: "id" }
+			}
+		]
+	),
+	teacherRole.name,
+	[
+		{
+			entry: "SectionEnrollment",
+			read: { kind: "page", order: [{ field: "student", direction: "desc" }] }
+		}
+	]
+)
