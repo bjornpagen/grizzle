@@ -29,11 +29,12 @@ import {
 	type Shape,
 	type ShapeAnswers,
 	type Slot,
-	unavailableCauses
+	unavailableCauses,
+	wireTag
 } from "#compiler/live/events.ts"
 import type { KeyFields } from "#compiler/live/key.ts"
 import { patternOf } from "#compiler/live/pattern.ts"
-import type { Anchor } from "#compiler/live/program.ts"
+import type { Anchor, WriteOutcome } from "#compiler/live/program.ts"
 import {
 	type WireFaultKind,
 	type WireScalar,
@@ -550,12 +551,12 @@ const outcomeSchema = <L>(outcome: WireOutcome<L>, leaf: (l: L) => WireSchema): 
 	return {
 		oneOf: [
 			closedObject([
-				["kind", { const: "accepted" }],
+				[wireTag, { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],
 				["counts", counts],
 				["reads", reads]
 			]),
 			closedObject([
-				["kind", { const: "unchanged" }],
+				[wireTag, { const: "unchanged" satisfies WriteOutcome<unknown>["_tag"] }],
 				["reads", reads]
 			])
 		]
@@ -677,7 +678,7 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: PayloadSchemas): WireS
 		.filter(([kind]) => kinds.has(kind))
 		.map(([kind, error]) =>
 			closedObject([
-				["kind", { const: kind }],
+				[wireTag, { const: kind }],
 				["retry", { const: error.retry }],
 				...Object.entries(error.payload).map(([member, slot]): readonly [string, WireSchema] => [
 					member,
@@ -693,13 +694,13 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: PayloadSchemas): WireS
  */
 const unavailableReasonSchema: WireSchema = {
 	oneOf: [
-		closedObject([["kind", { type: "string", enum: [...unavailableCauses] }]]),
+		closedObject([[wireTag, { type: "string", enum: [...unavailableCauses] }]]),
 		closedObject([
-			["kind", { const: "otherSqlstate" }],
+			[wireTag, { const: "otherSqlstate" }],
 			["sqlstate", { type: "string", pattern: patternOf(sqlstateSpelling) }]
 		]),
 		closedObject([
-			["kind", { const: "otherSocketCode" }],
+			[wireTag, { const: "otherSocketCode" }],
 			["code", { type: "string" }]
 		])
 	]

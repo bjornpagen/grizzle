@@ -106,10 +106,10 @@ export const readText = <A>(what: string, reader: Reader<A>, text: string) =>
 export const json: Reader<Json> = refine(anything, isJson, "a JSON value")
 
 /**
- * A CallError as an `error` event's data holds it: its kind and its retry, which the tier reads, beside every other
+ * A CallError as an `error` event's data holds it: its kind, by its `_tag`, and its retry, which the tier reads, beside every other
  * member it states, kept as the JSON it is.
  */
-export type CallError = Readonly<{ kind: string; retry: string }> & {
+export type CallError = Readonly<{ _tag: string; retry: string }> & {
 	readonly [member: string]: Json
 }
 
@@ -119,7 +119,7 @@ const callError: Reader<CallError> = (value) =>
 		Result.map(
 			struct(
 				error,
-				{ kind: member(error, "kind", string), retry: member(error, "retry", string) },
+				{ _tag: member(error, "_tag", string), retry: member(error, "retry", string) },
 				anything
 			),
 			(read): CallError => ({ ...error, ...read })

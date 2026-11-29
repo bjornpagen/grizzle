@@ -26,7 +26,8 @@ import {
 	type EventDescriptor,
 	events,
 	type FailureSource,
-	wireRefusals
+	wireRefusals,
+	wireTag
 } from "#compiler/live/events.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
@@ -576,7 +577,7 @@ const holds = (
 				Arr.sort(
 					isList(errors)
 						? Arr.map(errors, (branch) => {
-								const kind = at(branch, "properties", "kind", "const")
+								const kind = at(branch, "properties", wireTag, "const")
 								return typeof kind === "string" ? kind : Formatter.format(kind)
 							})
 						: [],

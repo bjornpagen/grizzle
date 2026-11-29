@@ -30,7 +30,8 @@ import {
 	type SlotValues,
 	type UnavailableCause,
 	type UnavailableReason,
-	unavailableCauses
+	unavailableCauses,
+	wireTag
 } from "#compiler/live/events.ts"
 import { type KeyFields, RowKey } from "#compiler/live/key.ts"
 import type { Input, NoFacts, WindowInput } from "#compiler/live/program.ts"
@@ -833,10 +834,10 @@ const encodeOutcome = (wire: MemberWire, value: unknown, options: WireOptions): 
 	if (wire.shape !== "write") {
 		defect("a read's answer holds no outcome")
 	}
-	const tag = ownMember(value, "_tag")
+	const tag = ownMember(value, wireTag)
 	const reads = encodeRecord(wire.outcome.reads, ownMember(value, "reads"), options)
 	if (tag === "unchanged") {
-		return { _tag: tag, reads }
+		return { [wireTag]: tag, reads }
 	}
 	if (tag !== "accepted") {
 		defect("a ChangeSet's outcome")
@@ -846,7 +847,7 @@ const encodeOutcome = (wire: MemberWire, value: unknown, options: WireOptions): 
 		defect("a ChangeSet's counts")
 	}
 	return {
-		_tag: tag,
+		[wireTag]: tag,
 		counts: counts.map((count) => ({
 			relation: plainJson(ownMember(count, "relation")),
 			added: countText(ownMember(count, "added")),
@@ -872,11 +873,11 @@ const decodeOutcome = (wire: MemberWire, json: WireJson, options: WireOptions): 
 	}
 	const record = trustedRecord(json)
 	const reads = decodeRecord(wire.outcome.reads, trustedMember(record, "reads"), options)
-	if (trustedMember(record, "_tag") === "unchanged") {
-		return Object.freeze({ _tag: "unchanged", reads })
+	if (trustedMember(record, wireTag) === "unchanged") {
+		return Object.freeze({ [wireTag]: "unchanged", reads })
 	}
 	return Object.freeze({
-		_tag: "accepted",
+		[wireTag]: "accepted",
 		counts: Object.freeze(
 			trustedArray(trustedMember(record, "counts")).map((item) => {
 				const count = trustedRecord(item)
@@ -965,9 +966,9 @@ const isUnavailableCause = (value: unknown): value is UnavailableCause =>
  */
 const encodeUnavailableReason = (value: unknown): WireJson => {
 	if (isPlainRecord(value)) {
-		const tag = value["_tag"]
+		const tag = value[wireTag]
 		if (isUnavailableCause(tag)) {
-			return { _tag: tag }
+			return { [wireTag]: tag }
 		}
 		const sqlstate = value["sqlstate"]
 		if (
@@ -975,11 +976,11 @@ const encodeUnavailableReason = (value: unknown): WireJson => {
 			typeof sqlstate === "string" &&
 			Sqlstate.parse(sqlstate) !== undefined
 		) {
-			return { _tag: tag, sqlstate }
+			return { [wireTag]: tag, sqlstate }
 		}
 		const code = value["code"]
 		if (tag === "otherSocketCode" && typeof code === "string") {
-			return { _tag: tag, code }
+			return { [wireTag]: tag, code }
 		}
 	}
 	defect("an unavailable CallError's reason, a named cause or another SQLSTATE or socket code")
@@ -1016,17 +1017,17 @@ const decodeParamPlace = (json: WireJson): ParamPlace => {
 /** An unavailable CallError's reason from the server's own JSON. */
 const decodeUnavailableReason = (json: WireJson): UnavailableReason => {
 	const record = trustedRecord(json)
-	const tag = trustedString(trustedMember(record, "_tag"))
+	const tag = trustedString(trustedMember(record, wireTag))
 	switch (tag) {
 		case "otherSqlstate":
 			return {
-				_tag: tag,
+				[wireTag]: tag,
 				sqlstate: trusted<Sqlstate>(trustedString(trustedMember(record, "sqlstate")))
 			}
 		case "otherSocketCode":
-			return { _tag: tag, code: trustedString(trustedMember(record, "code")) }
+			return { [wireTag]: tag, code: trustedString(trustedMember(record, "code")) }
 		default:
-			return { _tag: trusted<UnavailableCause>(tag) }
+			return { [wireTag]: trusted<UnavailableCause>(tag) }
 	}
 }
 
@@ -1036,7 +1037,7 @@ const encodeError = (
 	error: CallError,
 	options: WireOptions
 ): WireJson => {
-	const out: Record<string, WireJson> = { _tag: error._tag, retry: error.retry }
+	const out: Record<string, WireJson> = { [wireTag]: error._tag, retry: error.retry }
 	for (const [member, slot] of Object.entries(callErrors[error._tag].payload)) {
 		out[member] = encodeErrorMember(witness, slot, ownMember(error, member), options)
 	}
@@ -1129,7 +1130,7 @@ const decodeError = (
 	options: WireOptions
 ): CallError => {
 	const record = trustedRecord(json)
-	const kind = trustedString(trustedMember(record, "_tag"))
+	const kind = trustedString(trustedMember(record, wireTag))
 	if (!isCallErrorKind(kind)) {
 		defect("a CallError's _tag")
 	}

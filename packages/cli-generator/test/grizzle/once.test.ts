@@ -48,7 +48,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 import {
 	Array as Arr,
@@ -621,7 +621,7 @@ const removeKey: Reader<Json> = propertyOf("key", json)
 const outcomeData: Reader<Json> = propertyOf("outcome", json)
 
 /** An outcome's kind. */
-const outcomeKind: Reader<string> = propertyOf("kind", string)
+const outcomeKind: Reader<string> = propertyOf("_tag", string)
 
 /** A row's fields, by name. */
 const rowFields = record(string, json)
@@ -836,7 +836,7 @@ const judged = (call: Call, ran: Ran, answer: Answer) =>
 				return { difference: exact(printed, answer.outcome), reached }
 			}
 			case "error": {
-				const input = answer.error.kind === "input"
+				const input = answer.error._tag === "input"
 				if (input && ran.exitCode === 2) {
 					reached.push("an input the CLI refuses")
 					return {
@@ -865,14 +865,14 @@ const judged = (call: Call, ran: Ran, answer: Answer) =>
 				if (input) {
 					reached.push("an input the server refuses")
 				}
-				if (answer.error.kind === "refused") {
+				if (answer.error._tag === "refused") {
 					reached.push("a write a law refuses")
 				}
 				return {
 					difference: input
 						? exact(
-								{ kind: printed.kind, retry: printed.retry },
-								{ kind: answer.error.kind, retry: answer.error.retry }
+								{ _tag: printed._tag, retry: printed.retry },
+								{ _tag: answer.error._tag, retry: answer.error.retry }
 							)
 						: exact(printed, answer.error),
 					reached
@@ -1111,7 +1111,16 @@ export const grizzleOnce = property.explore(
 			kind: "second-implementation",
 			name: "grizzle's own HTTP door answering the same call in process, on a twin installation of the login"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"packages/cli-generator/test/grizzle/once.test.ts#grizzleOnce:3ffff.1:0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0"
+				),
+				reason:
+					"a clear by body: grizzle's door answered the write's outcome tagged by `_tag`, as its codec writes it, where the OpenAPI document's schema stated `kind`, so the generated CLI refused the outcome as invalidData and exited 5 (census 3, floor seed 0xf210bd4d, case 1); the codec and the schema read the one wireTag (live/events.ts)",
+				since: "2026-11-29"
+			}
+		],
 		budget: { runs: 16, steered: 32 },
 		kills: [
 			{
@@ -1119,6 +1128,14 @@ export const grizzleOnce = property.explore(
 				original: '\tFlag.map((follow): StopAt => (follow ? "terminal" : "ready"))',
 				replacement: '\tFlag.map((follow): StopAt => (follow ? "ready" : "ready"))',
 				why: "--follow stops at the first ready as an unfollowed read does, so the CLI exits before the put made once it printed ready reaches it, and a live change never reaches a followed read; the property fails."
+			},
+			{
+				file: "packages/engine/src/live/shape.ts",
+				original:
+					'\t\t\t\t[wireTag, { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],',
+				replacement:
+					'\t\t\t\t["kind", { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],',
+				why: "The OpenAPI document states an accepted outcome's arm by `kind` where the codec writes `_tag`, so the generated CLI refuses every accepted write's outcome as invalidData; the property fails."
 			}
 		]
 	}

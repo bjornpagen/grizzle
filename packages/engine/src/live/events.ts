@@ -20,6 +20,7 @@ import type { TransientTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { Sqlstate } from "#compiler/core/sqlstate.ts"
 import type { KeyFields, RowKey } from "#compiler/live/key.ts"
+import type { WriteOutcome } from "#compiler/live/program.ts"
 import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -213,6 +214,16 @@ export type CallErrorIn<K extends CallErrorKind> = { readonly [k in K]: CallErro
 
 /** Every failure a call ends with (callErrors). */
 export type CallError = CallErrorIn<CallErrorKind>
+
+/**
+ * The member a runtime value's arm is told by, Effect's `_tag`, on the wire and in the wire's JSON Schema alike: a
+ * write's outcome, a CallError and its unavailable reason each carry it, and live/codec.ts writes and reads it and
+ * live/shape.ts states it by this one name, so the document a client reads its answers by and the answers it reads
+ * cannot name an arm two ways.
+ */
+export const wireTag = "_tag" as const satisfies keyof CallError &
+	keyof UnavailableReason &
+	keyof WriteOutcome<unknown>
 
 /** The error of kind `kind` with its payload, its retry the classification's. */
 export const callError = <K extends CallErrorKind>(
