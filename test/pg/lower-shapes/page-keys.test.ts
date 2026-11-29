@@ -151,6 +151,14 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			reason:
 				"den's queue window after a row, of one row, beside 6 learners and then 66, every table never vacuumed: the page's five variant statements share one advice scope, each read the queue's whole view at its top level, its table planned under the view body's alias v9 in each, and INDEX_ONLY_SCAN(v9 …__queue_ix_kind_available_step…) and NO_GATHER(v9) matched in all five (Laws 2 and 3, REDS5's replay on d22d7b27); a top level reads a whole view one before it planned apart, under a level of the scope's own (sql/naming.ts Scope `topViews`)",
 			since: "2026-11-29"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:17.1.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"census 4's rotating case 54, the tab by an email at the user's own grade of one row after its first, beside 6 learners and then 66, every table never vacuumed: the check of each seek took every LIMIT's first scan for a seek, the guard's EXISTS an InitPlan first beside the take, so it judged the window's LATERAL probe of UserGrade at its key, LIMIT 1, which reads the user's one row and tests its grade against the test's (one row read, discarded where the grades differ), and never reached the seeks of dashboard_entry, each its index range wholly its index condition; a seek is the scan comparing a column strictly with the anchor's boundary, reached past an InitPlan, and the seeks' OR read as one take reads 5 entries past its range",
+			since: "2026-11-29"
 		}
 	],
 	kills: [

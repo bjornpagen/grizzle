@@ -5,6 +5,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
 import { windowIntake, windowStatement } from "#adapter/page/execute.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
@@ -1434,19 +1435,41 @@ const guardAccountReads = 2
 const takeOrder: ReadonlySet<string> = new Set(["Subquery Scan", "Result", "Nested Loop"])
 
 /**
- * Each seek of a window's plan, a take of it read in its order (lower/shapes/page/rows.ts pagedRows): beneath each
- * Limit, the nodes its rows reach it through, a subquery's scan and each nested loop's outer side, down to the index
- * scan reading the seek's range; and what they read past it, every entry or row a filter or a join's filter among them
- * discarded. Each seek's count is its index range's entries alone: a keyset of mixed directions read as one take of its
- * seeks' OR reads every entry before its boundary, or every entry tying its leading keys beside their non-strict bound,
- * and discards it, at the scan where the OR reads one relation, at the join where it reads two.
+ * A strict comparison with a placeholder, as EXPLAIN prints a seek's bound against the anchor's boundary values: `> $7`,
+ * `< ROW($4, $5, $6)`, never `<=`, `>=` or `<>`.
+ */
+const strictBound = regex("[<>]\\s+(?:ROW\\(|\\()?\\$\\d")
+
+/**
+ * Each seek of a window's plan, a take of it read in its order (lower/shapes/page/rows.ts pagedRows): beneath a Limit,
+ * the nodes its rows reach it through, a subquery's scan and each nested loop's outer side, never an InitPlan's or a
+ * SubPlan's plan, down to the index scan reading the seek's range, which compares a column strictly with the anchor's
+ * boundary, in its index condition or, where the range is not wholly the index condition, in its filter; and what they
+ * read past it, every entry or row a filter or a join's filter among them discarded. A take of one row at a key (a
+ * probe's LIMIT 1, its key its index condition alone) is no seek, its filter of a column its key does not hold (a
+ * user's one grade, compared with the test's) the rows' own. Each seek's count is its index range's entries alone: a
+ * keyset of mixed directions read as one take of its seeks' OR reads every entry before its boundary, or every entry
+ * tying its leading keys beside their non-strict bound, and discards it, at the scan where the OR reads one relation, at
+ * the join where it reads two.
  */
 const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
+	const fed = (n: PlanNode): Option.Option<PlanNode> =>
+		Arr.findFirst(n.children, (child) =>
+			Option.match(child.parentRelationship, {
+				onNone: () => true,
+				onSome: (r) => r !== "InitPlan" && r !== "SubPlan"
+			})
+		)
 	const path = (n: PlanNode): ReadonlyArray<PlanNode> =>
-		Option.match(Option.fromNullishOr(n.children[0]), {
+		Option.match(fed(n), {
 			onNone: () => [],
 			onSome: (child) => [child, ...(takeOrder.has(child.nodeType) ? path(child) : [])]
 		})
+	const seeks = (scan: PlanNode): boolean =>
+		(scan.nodeType === "Index Scan" || scan.nodeType === "Index Only Scan") &&
+		Arr.some([scan.indexCond, scan.filter], (cond) =>
+			Option.exists(cond, (text) => strictBound.test(text))
+		)
 	return Arr.flatMap([...planNodes(plan)], (n) => {
 		const nodes = n.nodeType === "Limit" ? path(n) : []
 		const scan = nodes.at(-1)
@@ -1455,9 +1478,7 @@ const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
 			0,
 			(sum, m) => sum + (m.rowsRemovedByFilter + m.rowsRemovedByJoinFilter) * m.actualLoops
 		)
-		return scan !== undefined &&
-			(scan.nodeType === "Index Scan" || scan.nodeType === "Index Only Scan") &&
-			discarded > 0
+		return scan !== undefined && seeks(scan) && discarded > 0
 			? [
 					`its seek's ${scan.nodeType}${Option.match(scan.alias, { onNone: () => "", onSome: (a) => ` of ${a}` })} read ${String(discarded)} entries past its range`
 				]
