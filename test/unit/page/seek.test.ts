@@ -1,19 +1,24 @@
 /**
- * The seek predicate of the window variants (packages/engine/src/lower/shapes/page/seek.ts).
+ * The seeks of the window variants (packages/engine/src/lower/shapes/page/seek.ts).
  *
- * The predicate is checked exhaustively against its definition, the declared lexicographic order: for every
- * comparator sequence of one to three keys in every direction combination, each seek (strictly after or before), and
- * every tuple and boundary over a three-value domain, a direct evaluation of the emitted SQL expression agrees with the
- * declared order, and so does the empty comparison tuple of the zero-column relation, which nothing strictly follows or
- * precedes.
+ * A window's start past an anchor is its seeks (seekRanges), each the keys before a run of one direction equal to
+ * their boundaries and the run strictly past its own, one comparison; a window's rows are each seek's in turn. Checked
+ * exhaustively against their definition, the declared lexicographic order: for every comparator sequence of one to
+ * three keys in every direction combination, each seek (strictly after or before), and every tuple and boundary over a
+ * three-value domain, a direct evaluation of the emitted SQL expressions finds the tuple in a seek exactly where the
+ * declared order puts it past the boundary, in one seek at most, every tuple of a seek before every tuple of the seeks
+ * after it in the fetch order; there is one seek for each run of keys of one direction, an equality prefix and one
+ * strict comparison, so a window whose keys share a direction is one; the seek predicate, their disjunction, agrees with
+ * the order; and the empty comparison tuple of the zero-column relation, which nothing strictly follows or precedes, is
+ * one seek of no rows.
  *
  * A backward fetch reverses every direction of an order, and reversing twice is the order: checked on every order of
  * one to four keys.
  *
- * Oracles: the declared lexicographic order, a specification, for the predicate; each key's opposite direction for the
+ * Oracles: the declared lexicographic order, a specification, for the seeks; each key's opposite direction for the
  * reversal.
  *
- * Features: zero to three keys.
+ * Features: zero to three keys; keys of mixed directions, several seeks.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -24,9 +29,11 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { directions, opposite } from "#compiler/core/order.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
 import {
+	rangePredicate,
 	reversedCompletedOrder,
 	reversedOrder,
-	seekPredicate
+	seekPredicate,
+	seekRanges
 } from "#compiler/lower/shapes/page/seek.ts"
 import { asc, col, desc } from "#compiler/sql/build.ts"
 import {
@@ -36,13 +43,19 @@ import {
 	expected,
 	keysOf,
 	names,
+	runsOf,
+	type SeekFeature,
+	seekShape,
 	seeks,
 	shownTuple,
 	tuples
 } from "#test/unit/page/seek.fixtures.ts"
 
-/** The seek predicate agrees with the declared lexicographic order on every tuple, boundary, direction and seek. */
-export const theSeekPredicateAgreesWithTheDeclaredLexicographicOrderOnEveryTupleBoundaryDirectionAndSeek =
+/**
+ * A window's seeks hold exactly the tuples the declared order puts past the boundary, each in one seek, in the fetch
+ * order, one seek a run of keys of one direction, each an equality prefix and one strict comparison.
+ */
+export const aWindowsSeeksHoldTheTuplesPastItsBoundaryEachInOneInTheFetchOrderOneARunOfOneDirection =
 	property.exhaust(
 		finite((source) => {
 			const m = source.draw(element([0, 1, 2, 3]))
@@ -54,23 +67,65 @@ export const theSeekPredicateAgreesWithTheDeclaredLexicographicOrderOnEveryTuple
 		}),
 		{
 			needs: {},
-			situations: ["0 keys", "1 keys", "2 keys", "3 keys"] satisfies ReadonlyArray<
-				Reached<`${0 | 1 | 2 | 3} keys`>
-			>,
+			situations: [
+				"0 keys",
+				"1 keys",
+				"2 keys",
+				"3 keys",
+				"keys of mixed directions, several seeks"
+			] satisfies ReadonlyArray<Reached<SeekFeature>>,
 			check:
-				(_, c: Case<`${0 | 1 | 2 | 3} keys`>) =>
+				(_, c: Case<SeekFeature>) =>
 				({ dirs, seek, m }) =>
 					Effect.sync(() => {
 						c.note(m === 0 ? "0 keys" : m === 1 ? "1 keys" : m === 2 ? "2 keys" : "3 keys")
-						const predicate = seekPredicate(keysOf(dirs), seek, names)
-						for (const t of tuples(m)) {
-							for (const bound of tuples(m)) {
-								const holds = evaluate(predicate, t, bound) === true
-								assert.equal(
-									holds,
-									expected(seek, declared(dirs)(t, bound)),
-									`${Arr.join(dirs, ",")} ${Formatter.format(seek)} ${shownTuple(t)} vs ${shownTuple(bound)}`
+						const keys = keysOf(dirs)
+						const ranges = seekRanges(keys, names)
+						const predicates = Arr.map(ranges, (r) => rangePredicate(keys, r, seek, names))
+						const shown = `${Arr.join(dirs, ",")} ${Formatter.format(seek)}`
+						assert.equal(ranges.length, runsOf(dirs), `${shown}: one seek a run of one direction`)
+						if (ranges.length > 1) {
+							c.note("keys of mixed directions, several seeks")
+						}
+						for (const p of predicates) {
+							assert.ok(
+								seekShape(p),
+								`${shown}: a seek is an equality prefix and one strict comparison`
+							)
+						}
+						const predicate = seekPredicate(keys, seek, names)
+						for (const bound of tuples(m)) {
+							const placed = Arr.map(tuples(m), (t) => ({
+								t,
+								seeks: Arr.filter(
+									Arr.map(predicates, (p, at) => ({ p, at })),
+									({ p }) => evaluate(p, t, bound) === true
 								)
+							}))
+							for (const { t, seeks: holding } of placed) {
+								const past = expected(seek, declared(dirs)(t, bound))
+								const at = `${shown} ${shownTuple(t)} vs ${shownTuple(bound)}`
+								assert.equal(
+									holding.length,
+									past ? 1 : 0,
+									`${at}: in one seek exactly where past the boundary`
+								)
+								assert.equal(
+									evaluate(predicate, t, bound) === true,
+									past,
+									`${at}: the seek predicate`
+								)
+							}
+							for (const a of placed) {
+								for (const b of placed) {
+									const [sa, sb] = [a.seeks[0]?.at, b.seeks[0]?.at]
+									if (sa !== undefined && sb !== undefined && sa < sb) {
+										assert.ok(
+											expected(seek, declared(dirs)(b.t, a.t)),
+											`${shown} past ${shownTuple(bound)}: ${shownTuple(a.t)} of seek ${String(sa)} before ${shownTuple(b.t)} of seek ${String(sb)} in the fetch order`
+										)
+									}
+								}
 							}
 						}
 					}),
@@ -83,6 +138,18 @@ export const theSeekPredicateAgreesWithTheDeclaredLexicographicOrderOnEveryTuple
 					original: '\targs.length === 1 ? args[0] : { kind: "or", args }',
 					replacement: '\targs.length === 1 ? { kind: "or", args } : args[0]',
 					why: 'Operator mutant (arm-swap) at packages/engine/src/sql/build.ts:285 in or: `args.length === 1 ? args[0] : { kind: "or", args }` becomes `args.length === 1 ? { kind: "or", args } : args[0]`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				},
+				{
+					file: "packages/engine/src/lower/shapes/page/seek.ts",
+					original: "\trun.direction === next.direction &&\n",
+					replacement: "",
+					why: "A run of keys spans both directions: a keyset of mixed directions is one row comparison, whose one operator compares the descending key as ascending, and the seek holds the tuples before the boundary."
+				},
+				{
+					file: "packages/engine/src/lower/shapes/page/seek.ts",
+					original: "keys.length })).toReversed()\n",
+					replacement: "keys.length }))\n",
+					why: "The seeks run in the FROM order of their runs, the shortest equality prefix first: the window concatenates the rows past the first key's boundary before those tying it, out of the fetch order."
 				}
 			]
 		}

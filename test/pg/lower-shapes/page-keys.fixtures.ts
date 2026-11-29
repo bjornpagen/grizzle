@@ -12,7 +12,7 @@ import { windowCall } from "#adapter/page/window.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { keptRows } from "#adapter/wire/batch.ts"
-import { planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type Anchor, RowKey } from "#compiler/live/index.ts"
@@ -1430,6 +1430,41 @@ const runWindow = (
  */
 const guardAccountReads = 2
 
+/** The nodes a take's rows reach its Limit through in its order, each reading its first child first. */
+const takeOrder: ReadonlySet<string> = new Set(["Subquery Scan", "Result", "Nested Loop"])
+
+/**
+ * Each seek of a window's plan, a take of it read in its order (lower/shapes/page/rows.ts pagedRows): beneath each
+ * Limit, the nodes its rows reach it through, a subquery's scan and each nested loop's outer side, down to the index
+ * scan reading the seek's range; and what they read past it, every entry or row a filter or a join's filter among them
+ * discarded. Each seek's count is its index range's entries alone: a keyset of mixed directions read as one take of its
+ * seeks' OR reads every entry before its boundary, or every entry tying its leading keys beside their non-strict bound,
+ * and discards it, at the scan where the OR reads one relation, at the join where it reads two.
+ */
+const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
+	const path = (n: PlanNode): ReadonlyArray<PlanNode> =>
+		Option.match(Option.fromNullishOr(n.children[0]), {
+			onNone: () => [],
+			onSome: (child) => [child, ...(takeOrder.has(child.nodeType) ? path(child) : [])]
+		})
+	return Arr.flatMap([...planNodes(plan)], (n) => {
+		const nodes = n.nodeType === "Limit" ? path(n) : []
+		const scan = nodes.at(-1)
+		const discarded = Arr.reduce(
+			nodes,
+			0,
+			(sum, m) => sum + (m.rowsRemovedByFilter + m.rowsRemovedByJoinFilter) * m.actualLoops
+		)
+		return scan !== undefined &&
+			(scan.nodeType === "Index Scan" || scan.nodeType === "Index Only Scan") &&
+			discarded > 0
+			? [
+					`its seek's ${scan.nodeType}${Option.match(scan.alias, { onNone: () => "", onSome: (a) => ` of ${a}` })} read ${String(discarded)} entries past its range`
+				]
+			: []
+	})
+}
+
 /** A part's rows as a set of texts, in a canonical order. */
 const textSet = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
 	Arr.sort(
@@ -1538,7 +1573,8 @@ export const stoodApart = (clone: RolledBack<Generated>, state: PgClassState) =>
  * other (advice.ts inState): the baseline's ANALYZEd, the unpaged read and the window at the anchor its place names;
  * the optimized window's in the case's pg_class state, where the plan laws hold over the page's five variants (lawsHold,
  * which then holds the advice its record ships in force), the window is read, its plan run under that advice keeps its
- * budget (budgetOfPlan: each scan within the pages its plan gives), a driven window's scans read at most 60 rows for
+ * budget (budgetOfPlan: each scan within the pages its plan gives), each seek past an anchor reads its index range
+ * alone (seeksPastTheirRanges), a driven window's scans read at most 60 rows for
  * each row it holds, 200 more and its offset's skipped entries (judge.ts readWork), and the operator's account is read
  * once; each part's rows the baseline's. Then `more` learners are stored beside them, each newer than the case's own
  * (advice.ts grownBeside), and both are read again, each in its state, the anchor the same row.
@@ -1684,6 +1720,13 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 						[],
 						`${Formatter.format(c)}: the window keeps its plan's budget\n${read.sql}`
 					)
+					if (anchor.kind === "after" || anchor.kind === "before") {
+						assert.deepEqual(
+							seeksPastTheirRanges(plan),
+							[],
+							`${Formatter.format(c)}: each seek of the window beside ${String(learners)} learners reads its index range alone\n${read.sql}`
+						)
+					}
 					if (driven) {
 						const scanned = readWork(plan)
 						assert.ok(

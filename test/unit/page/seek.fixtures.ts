@@ -9,6 +9,31 @@ import { col, param, types } from "#compiler/sql/build.ts"
 import { isList } from "#test/support/list.ts"
 import { testTypeSchema } from "#test/support/sql.ts"
 
+/** What a case of the seeks' property reaches. */
+export type SeekFeature = `${0 | 1 | 2 | 3} keys` | "keys of mixed directions, several seeks"
+
+/** The runs of consecutive keys of one direction in `dirs`: one for the empty tuple, the zero-column relation's. */
+export const runsOf = (dirs: ReadonlyArray<Direction>): number =>
+	Math.max(1, Arr.length(Arr.filter(dirs, (d, i) => i === 0 || dirs[i - 1] !== d)))
+
+/**
+ * Whether a seek is an equality prefix and one strict comparison: the conjuncts of `e`, each but the last an equality,
+ * the last a strict comparison of a value or a row; or the false of the zero-column relation's.
+ */
+export const seekShape = (e: Expr): boolean => {
+	const conjuncts = e.kind === "and" ? e.args : [e]
+	const last = conjuncts.at(-1)
+	return (
+		(e.kind === "literal" && e.value.kind === "bool" && !e.value.value) ||
+		(last?.kind === "binary" &&
+			(last.op === "<" || last.op === ">") &&
+			Arr.every(
+				conjuncts.slice(0, -1),
+				(c) => c.kind === "binary" && c.op === "=" && c.left.kind === "column"
+			))
+	)
+}
+
 /** The seek keys of `dirs`: integer key i reads column r.ki against placeholder $(i + 1). */
 export const keysOf = (dirs: ReadonlyArray<Direction>): ReadonlyArray<SeekKey> =>
 	Arr.map(dirs, (direction, i) => ({

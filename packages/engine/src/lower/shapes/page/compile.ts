@@ -724,13 +724,13 @@ const requestProgram = <F extends PageFill, S, P>(
 			})
 		}
 		return pagedRows(cx, {
-			rel: source.rel(),
+			rel: source.rel,
 			heading: source.heading,
 			origin,
 			start,
 			direction,
 			order: (map) => order(map, source.heading),
-			limit: limit()
+			limit
 		})
 	}
 	return kit.program(() => {
@@ -1087,8 +1087,8 @@ export const completedPageOrder = (
  *
  * Keyset windows in the optimized lowering.
  *
- * seek.ts: the window variants, the comparators, the strict seek predicate (native row comparison for one direction,
- * the lexicographic OR expansion for mixed directions) and the page placeholders. rows.ts: the paged statement shape.
+ * seek.ts: the window variants, the comparators, the strict seeks (one native row comparison for one direction, a seek
+ * for each run of one direction for mixed directions) and the page placeholders. rows.ts: the paged statement shape.
  * compile.ts: the page compiler, which turns a compiled ordered query into the statements of every window variant; it
  * reads the shape dispatch (../index.ts), so it is imported from its own path rather than re-exported here.
  *

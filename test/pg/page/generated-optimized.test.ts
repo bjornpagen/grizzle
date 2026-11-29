@@ -74,8 +74,8 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 		[
 			{
 				file: "packages/engine/src/lower/shapes/page/rows.ts",
-				original: '\t\toffset: start.kind === "offset" ? start.offset.value() : undefined',
-				replacement: "\t\toffset: undefined",
+				original: "\t\t\treturn take(source, limit, undefined, start.offset.value())",
+				replacement: "\t\t\treturn take(source, limit, undefined, undefined)",
 				why: "A positioned window's statement skips no row, so every page is the first; the pages by position fail."
 			},
 			{

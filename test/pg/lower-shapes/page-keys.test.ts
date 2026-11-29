@@ -7,8 +7,8 @@
  * interval) or reads statement values alone, the completed order reads the driver's columns and the rows hold its key,
  * the first `size` rows past an anchor are the rows of the driver's first `size` past it, merged over the parts
  * (W = D ⋉_K merge_k^O { take_k^O(σ_{prefix = s ∧ c ∈ I ∧ seek}(R)) : s ∈ S }), which an index of the prefix's columns
- * then the order reads in order (physical/access/extract.ts drivenSeek), a mixed-direction seek at its leading key's
- * bound (page/seek.ts seekPredicate). Before, metis's coach dashboard window (coachAssignments, answered(paged(...))) was a
+ * then the order reads in order (physical/access/extract.ts drivenSeek), a mixed-direction seek one seek for each run
+ * of keys of one direction, each its own index range, concatenated in the order (page/seek.ts seekRanges). Before, metis's coach dashboard window (coachAssignments, answered(paged(...))) was a
  * join of every sitting's status, assignment and test under ORDER BY number DESC LIMIT $size, which a generic plan's
  * estimate answered with a hash join and a sort of every sitting, 256k pages a window of 50 rows; a status tab had no
  * index of its status, so a rare status read every newer sitting first.
@@ -25,7 +25,9 @@
  * windows of every start at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows
  * driven and the grade's, the email's and the marked windows not; the plan laws over the page's five variants
  * (advice.ts lawsHold: Laws 1 to 3, the advice its record ships the advice its plans carry); its budget, each scan of
- * the window's plan within the pages that plan gives (advice.ts budgetOfPlan); and a bound on a driven window's plan
+ * the window's plan within the pages that plan gives (advice.ts budgetOfPlan); each seek of a window past an anchor
+ * counted, its take's entries those of its index range alone, none a filter or a join's filter discards
+ * (page-keys.fixtures.ts seeksPastTheirRanges); and a bound on a driven window's plan
  * under its advice, the generic plan every session grizzle opens runs at any values: its scans read at most 60 rows for
  * each row it holds, 200 more and an offset's skipped entries, and the operator's account once, beside a few learners
  * and beside many, in every pg_class state, which stands for the optimized window's read alone
@@ -33,7 +35,7 @@
  *
  * And a window of one tab of the coach dashboard as metis's coachDashboard (packages/ops/src/coach.ts) in the form its
  * driver reads, over a stored DashboardEntry, in AlphaTest's order: scored, graded and assigned descending, a seek of
- * mixed directions whose leading keys bound the index range together (page/seek.ts), about ten facts a row; its
+ * mixed directions, two seeks each its own index range (page/seek.ts), about ten facts a row; its
  * sitting's status read as an attachment, or joined in its body where the status's key and each assignment's
  * containment in the statuses state one status a sitting (METIS-STAFF's ruling), each driven; and one student's tab by
  * an email, as metis's coachDashboardOf restated (the entry carrying its user, the email's users read by the email),
@@ -99,7 +101,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			}),
 	oracle: {
 		kind: "second-implementation",
-		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; and the bound on a driven window's generic plan under its advice: its scans read at most 60 rows for each row it holds, 200 more and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state"
+		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; each seek past an anchor reading its index range alone; and the bound on a driven window's generic plan under its advice: its scans read at most 60 rows for each row it holds, 200 more and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state"
 	},
 	kept: [
 		{
@@ -125,6 +127,22 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			reason:
 				"floor case 1, every sitting's window of two rows past the row at 13% of them, beside 9 learners and then 69, every table skewed: the driver's backward Index Scan of the statuses by (number, status DESC) read 9 pages of the 8 its plan gives (one descent of 2, 3 rows), 7 of them heap pages, each key it read holding three versions, two of them a rolled-back load's of the same learners, the baseline's and the first read's, each in a savepoint of its own; the learners loaded once, its rows standing once, it reads 2 index pages and 1 heap page",
 			since: "2026-11-28"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:1fc000000000.29:0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"steered case 3, the email window of one row from its first, beside 6 learners and then 66, every table never vacuumed: the plan laws over its after and before variants found its seek of mixed directions, (number DESC, status ASC) past ($2, $3), read as one take of `number <= $2 AND (number < $2 OR number = $2 AND status > $3)`, whose index scan of the statuses by (number, status) bound the number and read it again in its filter (Law 2, v20@r66.number), every entry tying the anchor's number read and discarded; its seeks are two takes, `number = $2 AND status > $3` and then `number < $2`, each its index condition alone",
+			since: "2026-11-29"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:s.0.1.0.0.0.0.1e.1.0.0"
+			),
+			reason:
+				"the tab by an email of two rows before its middle row, beside 6 learners and then 66, every table never vacuumed: a driven window whose seek, AlphaTest's order reversed, is of mixed directions, each part's take its two seeks, each its index range alone; read as one take of their OR, each part's index-only scan of the entries read 4 entries before the boundary and discarded them",
+			since: "2026-11-29"
 		}
 	],
 	kills: [
@@ -141,10 +159,11 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			why: "A page seek resolves to the first occurrence holding the order's columns, the assignment, whose status is restricted beside it: no index of the status then the number is asked, and the driver's take of a rare status reads every newer sitting's status first."
 		},
 		{
-			file: "packages/engine/src/lower/shapes/page/seek.ts",
-			original: "\treturn and([\n\t\treached,\n",
-			replacement: "\treturn and([\n\t\tlit.bool(true),\n",
-			why: "A mixed-direction seek is its expansion alone: the window past an anchor reads every entry of the index before the anchor, past the bound once the newer learners stand before it."
+			file: "packages/engine/src/lower/shapes/page/rows.ts",
+			original:
+				"rangePredicate(keys, first, seek, cx.names), undefined)\n\t\t\tif (!isNonEmpty(rest)) {\n",
+			replacement: "seekPredicate(keys, seek, cx.names), undefined)\n\t\t\tif (true) {\n",
+			why: "A mixed-direction keyset is one take of its seeks' OR: each part of the tab by an email reads every entry of its user's index range before the boundary and discards it, the OR its scan's filter."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
@@ -186,8 +205,8 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/rows.ts",
-			original: '\t\tlimit: skipped === undefined ? limit : binary("+", skipped, limit)\n',
-			replacement: "\t\tlimit: lit.int(1000000000, types.bigint)\n",
+			original: '\t\t\treturn offset === undefined ? size : binary("+", offset, size)\n',
+			replacement: "\t\t\treturn lit.int(1000000000, types.bigint)\n",
 			why: "A part is read whole before the merge cuts it: the worker's queue sorts every step available now of each kind it serves, past the bound beside many learners, where one kind's queue, a part the merge's limit reads in order, reads its size alone either way."
 		},
 		{

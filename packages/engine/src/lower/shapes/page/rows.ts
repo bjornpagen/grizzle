@@ -1,8 +1,13 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Heading } from "#compiler/ir/rel.ts"
 import {
 	type ColumnMap,
 	headingTargets,
+	type InputSource,
 	type LowerContext
 } from "#compiler/lower/conservative/context.ts"
 
@@ -12,8 +17,10 @@ import {
 	edgeStart,
 	type PageComparator,
 	type PageDirection,
+	rangePredicate,
 	reversedOrder,
 	seekPredicate,
+	seekRanges,
 	type WindowStart
 } from "#compiler/lower/shapes/page/seek.ts"
 import type { Expr, FromItem, OperandSelect, OrderItem, Select } from "#compiler/sql/ast.ts"
@@ -36,8 +43,11 @@ import {
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 interface PagedRowsSpec {
-	/** The distinct rows D, already deduplicated unless their uniqueness is proved. */
-	readonly rel: OperandSelect
+	/**
+	 * The distinct rows D, already deduplicated unless their uniqueness is proved, lowered afresh at each read, so no name
+	 * is defined twice in the statement: once a seek.
+	 */
+	readonly rel: () => OperandSelect
 	readonly heading: Heading
 	readonly origin: NameOrigin
 	/** Where the window's rows begin: the order's first row, strictly past an anchor, or past an offset. */
@@ -45,7 +55,8 @@ interface PagedRowsSpec {
 	readonly direction: PageDirection
 	/** The ORDER BY of D in the declared order, over its columns as read. */
 	readonly order: (map: ColumnMap) => ReadonlyArray<OrderItem>
-	readonly limit: Expr
+	/** The window's size, allocated after D's own placeholders and before the seek's or the offset's. */
+	readonly limit: () => Expr
 }
 
 /**
@@ -62,6 +73,18 @@ interface PagedRowsSpec {
  * (R17). PostgreSQL pulls a plain derived table up into the statement, so over a retained key the seek reaches the base
  * scan as an index condition and no Unique node appears.
  *
+ * A keyset of mixed directions is several seeks (seek.ts seekRanges), each its own take, in the fetch order, under the
+ * window's LIMIT:
+ *
+ *   SELECT <heading> FROM ((SELECT <heading> FROM (D) AS r1(...) WHERE seek1 ORDER BY <order> LIMIT <size>)
+ *                          UNION ALL ... UNION ALL
+ *                          (SELECT <heading> FROM (D) AS rn(...) WHERE seekn ORDER BY <order> LIMIT <size>)) AS u(...)
+ *   ORDER BY <order> LIMIT <size>
+ *
+ * Each seek is an index range read in the order, its first `size` rows, and every row of a seek precedes every row of
+ * the next, so the window is the concatenation's first `size`: its rows read at most one descent and `size` entries a
+ * seek, whichever of the seeks' merge or their sort PostgreSQL runs.
+ *
  * A positioned window is PostgreSQL's own OFFSET over the same order: no seek, and OFFSET the window's position, the
  * count of D's rows before it, which the completed order, total over D, makes exact for the statement's snapshot. Its
  * executor reads and discards those rows, through the same index scan a keyset window's order reads, so its cost grows
@@ -74,21 +97,60 @@ interface PagedRowsSpec {
  * tuple's predecessors are all counted, and an unkept one has at least k.
  */
 export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
-	const source = cx.wrap(spec.rel, spec.heading, spec.origin)
+	const ordered = (map: ColumnMap): ReadonlyArray<OrderItem> => {
+		const declared = spec.order(map)
+		return spec.direction === "backward" ? reversedOrder(declared) : declared
+	}
+	/** D's rows `source` holds where `where` holds, in the fetch order, the window's size of them past `offset`. */
+	const take = (
+		source: InputSource,
+		limit: Expr,
+		where: Expr | undefined,
+		offset: Expr | undefined
+	): Select => {
+		const orderBy = ordered(source.map)
+		return {
+			...select(
+				keyedSet(headingTargets(spec.heading, source.map), [source.item], where, "a page's rows")
+			),
+			orderBy,
+			limit: orderedLimit("page seek", orderBy, limit),
+			offset
+		}
+	}
+	const source = cx.wrap(spec.rel(), spec.heading, spec.origin)
+	const limit = spec.limit()
 	const start = spec.start
-	const where =
-		start.kind === "seek"
-			? seekPredicate(start.anchor.boundaries.seekKeys(source.map), start.anchor.seek, cx.names)
-			: undefined
-	const declared = spec.order(source.map)
-	const orderBy = spec.direction === "backward" ? reversedOrder(declared) : declared
-	return {
-		...select(
-			keyedSet(headingTargets(spec.heading, source.map), [source.item], where, "a page's rows")
-		),
-		orderBy,
-		limit: orderedLimit("page seek", orderBy, spec.limit),
-		offset: start.kind === "offset" ? start.offset.value() : undefined
+	switch (start.kind) {
+		case "edge":
+			return take(source, limit, undefined, undefined)
+		case "offset":
+			return take(source, limit, undefined, start.offset.value())
+		case "seek": {
+			const { seek, boundaries } = start.anchor
+			const keys = boundaries.seekKeys(source.map)
+			const [first, ...rest] = seekRanges(keys, cx.names)
+			const head = take(source, limit, rangePredicate(keys, first, seek, cx.names), undefined)
+			if (!isNonEmpty(rest)) {
+				return head
+			}
+			const seeks = unionAll("disjoint", [
+				head,
+				...rest.map((range) => {
+					const own = cx.wrap(spec.rel(), spec.heading, spec.origin)
+					const ownKeys = boundaries.seekKeys(own.map)
+					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), undefined)
+				})
+			])
+			const all = cx.wrap(select(seeks), spec.heading, spec.origin)
+			return {
+				...select(
+					keyedSet(headingTargets(spec.heading, all.map), [all.item], undefined, "a page's seeks")
+				),
+				orderBy: ordered(all.map),
+				limit
+			}
+		}
 	}
 }
 
@@ -108,7 +170,10 @@ interface DrivenRowsSpec {
 	readonly direction: PageDirection
 	/** The ORDER BY in the declared order, over a map holding the order's columns: the driver rows' or D's. */
 	readonly order: (map: ColumnMap, heading: Heading) => ReadonlyArray<OrderItem>
-	/** The window's size, allocated after the rows' own placeholders and before the seek's or the offset's. */
+	/**
+	 * The window's size, allocated after the rows' own placeholders and before the seek's or the offset's, at its first
+	 * call, and read by every later one (seek.ts CountSlot).
+	 */
 	readonly limit: () => Expr
 	/** D read at each driver row's key, its key columns read through `keys`, the driver row's (semi-join readPerDrivingRow). */
 	readonly rows: (keys: ColumnMap) => { readonly item: FromItem; readonly map: ColumnMap }
@@ -131,20 +196,25 @@ interface DrivenRowsSpec {
  * state; where the call's points fix the whole prefix, S is one row and the window one part.
  */
 export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
-	const rel = spec.driver(spec.values.map)
-	const limit = spec.limit()
 	const start = spec.start
 	/** The window's offset, which each part reads past from the order's first row and the merge skips. */
-	const skipped = start.kind === "offset" ? start.offset.value() : undefined
+	const skipped = (): Expr | undefined =>
+		start.kind === "offset" ? start.offset.value() : undefined
 	const part = pagedRows(cx, {
-		rel,
+		rel: () => spec.driver(spec.values.map),
 		heading: spec.driverHeading,
 		origin: spec.origin,
 		start: start.kind === "offset" ? edgeStart : start,
 		direction: spec.direction,
 		order: (map) => spec.order(map, spec.driverHeading),
-		limit: skipped === undefined ? limit : binary("+", skipped, limit)
+		limit: () => {
+			const size = spec.limit()
+			const offset = skipped()
+			return offset === undefined ? size : binary("+", offset, size)
+		}
 	})
+	const limit = spec.limit()
+	const offset = skipped()
 	const w = cx.wrapAs(part, spec.driverHeading, spec.origin, true)
 	const parts = spec.order(w.map, spec.driverHeading)
 	const merged: Select = {
@@ -158,7 +228,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 		),
 		orderBy: spec.direction === "backward" ? reversedOrder(parts) : parts,
 		limit,
-		offset: skipped
+		offset
 	}
 	const m = cx.wrap(merged, spec.driverHeading, spec.origin)
 	const d = spec.rows(m.map)

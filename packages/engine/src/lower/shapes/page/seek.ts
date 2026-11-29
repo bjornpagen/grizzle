@@ -1,4 +1,9 @@
-import { appendNonEmpty, isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	appendNonEmpty,
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { type Direction, opposite } from "#compiler/core/order.ts"
 import { type OperatorNames, operatorSchemaOf, typedCompare } from "#compiler/ir/compare.ts"
 import type { BoundaryFill, OffsetFill, PageFill, SizeFill } from "#compiler/ir/products.ts"
@@ -81,21 +86,21 @@ export const variantDirection = (variant: PageVariant): PageDirection => {
  * inequality. Every comparison is between non-null values, so the predicate is a plain
  * Boolean with no NULL branch.
  *
- * When every key has the same direction, the predicate is the equivalent native row comparison, `(k1, ..., km) >
- * (c1, ..., cm)` for ascending keys and `<` for descending ones: PostgreSQL turns a row comparison into an index
- * condition, while it applies the OR expansion as a filter over the index prefix, discarding every entry before the
- * boundary. A single key is the plain comparison. Mixed directions keep the
- * expansion: a row comparison compares every member with one operator, so it cannot express them, and no
- * arithmetic negation fakes a reversed key. Beside it stands the non-strict bound of the leading keys that share the
- * first key's direction, `(k1, ..., kj) <= (c1, ..., cj)` descending (`>=` ascending; the first key's own comparison
- * where it leads alone), which every row past the boundary meets: an index condition on the index's leading ordered
- * columns, so a mixed-direction window reads the index from its boundary on, the rows that tie the boundary on those
- * keys and then its size, where the expansion alone read every entry before the boundary and discarded it (metis's coach
- * dashboard, AlphaTest's order: scored, graded and assigned descending, then the key ascending).
+ * The expansion is the window's seeks, one for each run of consecutive keys of one direction (`seekRanges`): the keys
+ * before the run equal to their boundaries, and the run strictly past its own, its native row comparison `(ki, ..., kj)
+ * > (ci, ..., cj)` for ascending keys and `<` for descending ones, the plain comparison of a run of one key. Each seek
+ * is an index range of the index the window's order reads, its equality prefix and its one strict range the index
+ * condition, so no seek reads an entry it discards; the seeks are disjoint, and every row of one precedes every row of
+ * the next in the fetch order, the seek of the longest equality prefix first. A window whose keys share one direction
+ * is one seek, the row comparison of all of them; a window of mixed directions takes each seek's first `size` rows in
+ * order and concatenates them under its LIMIT (rows.ts pagedRows), at most one seek a key: AlphaTest's order of
+ * (number DESC, status ASC) after (c1, c2) reads `number = c1 AND status > c2`, then `number < c1`. Its expansion read
+ * as one predicate holds a key the index condition binds in a filter (Law 2), and its OR reads every entry of the
+ * index's prefix before the boundary.
  *
  * Every comparison is at the operator its key's type resolves (ir/compare.ts typedCompare): over a vector the
  * extension's qualified operator, since a role's search_path never holds the extension schema. A row comparison
- * resolves each member's operator by name, so a tuple that holds a key of a qualified operator keeps the expansion.
+ * resolves each member's operator by name, so a key of a qualified operator is a run of its own.
  *
  * The zero-column relation orders by the empty comparison tuple: nothing is strictly after or before it.
  *
@@ -305,70 +310,82 @@ export interface SeekKey {
 export const comparatorColumn = (map: ColumnMap, comparator: PageComparator): Expr =>
 	columnIn(map, comparator.field)
 
-/** Whether a seek on these keys is one native row comparison: every key in one direction, and every key's operators
- * builtin, which a row comparison resolves by name. */
-const isRowSeek = (keys: ReadonlyArray<SeekKey>, names: OperatorNames): boolean =>
-	keys.every(
-		(k) => k.direction === keys[0]?.direction && operatorSchemaOf(names, k.type) === undefined
-	)
+/** Whether `next` extends a run of keys led by `run`: one direction, and both keys' operators builtin, which a row
+ * comparison resolves by name. */
+const sameRun = (run: SeekKey, next: SeekKey, names: OperatorNames): boolean =>
+	run.direction === next.direction &&
+	operatorSchemaOf(names, run.type) === undefined &&
+	operatorSchemaOf(names, next.type) === undefined
 
 /** The operator by which a key strictly on `side` of its boundary value compares. */
 const operator = (direction: Direction, seek: Seek): ">" | "<" =>
 	(direction === "asc") === (seek.side === "follows") ? ">" : "<"
 
 /**
- * The seek predicate of `keys` against their boundary values: false over the empty comparison tuple, which no tuple
- * strictly follows or precedes.
+ * One seek of a window (see Seek): the keys before `from` equal to their boundaries, and the keys from `from` up to
+ * `to`, one run of one direction, strictly past theirs.
+ */
+export interface SeekRange {
+	readonly from: number
+	readonly to: number
+}
+
+/**
+ * The seeks of `keys` in the fetch order (see Seek): one for each run of consecutive keys of one direction and builtin
+ * operators, the last run's first, which ties the boundary on every key before it; the one seek of no keys, which
+ * nothing strictly follows or precedes, over the zero-column relation.
+ */
+export const seekRanges = (
+	keys: ReadonlyArray<SeekKey>,
+	names: OperatorNames
+): NonEmptyReadonlyArray<SeekRange> => {
+	const starts = keys.flatMap((k, i) => {
+		const before = keys[i - 1]
+		return before !== undefined && sameRun(before, k, names) ? [] : [i]
+	})
+	const ranges = starts.map((from, r) => ({ from, to: starts[r + 1] ?? keys.length })).toReversed()
+	return isNonEmpty(ranges) ? ranges : [{ from: 0, to: 0 }]
+}
+
+/**
+ * The predicate of one seek of `keys` against their boundary values: the keys before the range at their boundaries,
+ * and the range's keys strictly past theirs, one native row comparison of several, the plain comparison of one; false
+ * over the empty range of the zero-column relation.
+ */
+export const rangePredicate = (
+	keys: ReadonlyArray<SeekKey>,
+	range: SeekRange,
+	seek: Seek,
+	names: OperatorNames
+): Expr => {
+	const run = keys.slice(range.from, range.to)
+	if (!isNonEmpty(run)) {
+		return lit.bool(false)
+	}
+	const [first] = run
+	const op = operator(first.direction, seek)
+	const past =
+		run.length === 1
+			? typedCompare(op, first.type, first.column, first.boundary, names)
+			: binary(op, row(mapNonEmpty(run, (k) => k.column)), row(mapNonEmpty(run, (k) => k.boundary)))
+	return and(
+		appendNonEmpty(
+			keys.slice(0, range.from).map((k) => typedCompare("=", k.type, k.column, k.boundary, names)),
+			past
+		)
+	)
+}
+
+/**
+ * The seek predicate of `keys` against their boundary values, one predicate: the disjunction of the window's seeks, a
+ * predicate over rows no index reads in order (rows.ts retainedGroupRows); false over the empty comparison tuple, which
+ * no tuple strictly follows or precedes.
  */
 export const seekPredicate = (
 	keys: ReadonlyArray<SeekKey>,
 	seek: Seek,
 	names: OperatorNames
-): Expr => {
-	if (!isNonEmpty(keys)) {
-		return lit.bool(false)
-	}
-	const [first] = keys
-	const compare = (op: ">" | "<" | ">=" | "<=" | "=", k: SeekKey): Expr =>
-		typedCompare(op, k.type, k.column, k.boundary, names)
-	if (keys.length === 1) {
-		return compare(operator(first.direction, seek), first)
-	}
-	if (isRowSeek(keys, names)) {
-		return binary(
-			operator(first.direction, seek),
-			row(mapNonEmpty(keys, (k) => k.column)),
-			row(mapNonEmpty(keys, (k) => k.boundary))
-		)
-	}
-	const equal = (k: SeekKey): Expr => compare("=", k)
-	/**
-	 * The leading keys of the first key's direction at or past their boundary, together, which every row past the anchor
-	 * holds: the index range's start, one native row comparison where they are several of builtin operators, else the
-	 * first key's own comparison.
-	 */
-	const reach = operator(first.direction, seek) === ">" ? ">=" : "<="
-	const leading = keys.slice(
-		0,
-		keys.findIndex((k) => k.direction !== first.direction)
-	)
-	const reached =
-		isNonEmpty(leading) && leading.length > 1 && isRowSeek(leading, names)
-			? binary(
-					reach,
-					row(mapNonEmpty(leading, (k) => k.column)),
-					row(mapNonEmpty(leading, (k) => k.boundary))
-				)
-			: compare(reach, first)
-	return and([
-		reached,
-		or(
-			mapNonEmpty(keys, (k, j) =>
-				and(appendNonEmpty(keys.slice(0, j).map(equal), compare(operator(k.direction, seek), k)))
-			)
-		)
-	])
-}
+): Expr => or(mapNonEmpty(seekRanges(keys, names), (r) => rangePredicate(keys, r, seek, names)))
 
 /** ORDER BY items with every direction reversed: last and before reverse every sort direction. */
 export const reversedOrder = (items: ReadonlyArray<OrderItem>): ReadonlyArray<OrderItem> =>
