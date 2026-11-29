@@ -101,6 +101,7 @@ import {
 	type TermDesc,
 	type VarDesc
 } from "#compiler/ir/desc.ts"
+import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { RelationInfo, TheoryRelation } from "#compiler/ir/law.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -138,6 +139,8 @@ const deciding: Restriction = { kind: "deciding" }
  */
 interface Walk {
 	readonly holders: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
+	/** The theory's relations, by name: what a rule's closed matches state of its variables (`knownConditions`). */
+	readonly relations: ReadonlyMap<string, TheoryRelation>
 	readonly restrict: Restriction
 	readonly reads: Array<RelationRead>
 	/** Every occurrence of a unit's holder the walk meets, with the conditions on its own row (`RegionRead`). */
@@ -522,6 +525,87 @@ const rowConditions = (
 	return conditions
 }
 
+/**
+ * A closed relation's typed value as a rule's literal states it (ir/desc.ts LiteralDesc): a closed id's handle, a text,
+ * an integer or a boolean, as written; none for any other kind, which no closed join's restriction reads.
+ */
+const literalOf = (value: TypedLiteral | undefined): string | bigint | boolean | undefined => {
+	switch (value?.kind) {
+		case "handle":
+			return value.handle
+		case "text":
+		case "int":
+		case "bool":
+			return value.value
+		case undefined:
+		case "numeric":
+		case "float":
+		case "floatSpecial":
+		case "money":
+		case "uuid":
+		case "sha256":
+		case "date":
+		case "inet":
+		case "cidr":
+		case "handles":
+		case "span":
+		case "vector":
+		case "pattern":
+			return undefined
+	}
+}
+
+/**
+ * A rule's literal as `literalOf` reads a closed relation's value: a text or a handle, an integer, as a bigint whatever
+ * its spelling, or a boolean; none for any other, which then agrees with every fact of a closed relation.
+ */
+const literalStated = (value: LiteralDesc): string | bigint | boolean | undefined =>
+	typeof value === "string" || typeof value === "bigint" || typeof value === "boolean"
+		? value
+		: typeof value === "number" && Number.isSafeInteger(value)
+			? BigInt(value)
+			: undefined
+
+/**
+ * What every fact `rule` derives holds of its variables, known when the schema compiles: its WHERE, and what each of its
+ * matches of a closed relation states. A closed relation's facts are constants, so a match of one, C, finds in every
+ * derivation a fact of C among those that agree with the match's constants: each variable the match binds a field of C
+ * to holds one of the values that field takes over those facts, `v IN (…)`, membership in a set the schema states. Each
+ * occurrence of a holder reads these conditions of its own row (`rowConditions`), whatever stated them, so a region
+ * narrows by a closed join as by a WHERE: ledger's DeclarationElement, the nodes of the kinds DeclarationNodeKind lists,
+ * put every node a package's publish wrote in its upkeep's region, 10,908 nodes probed for its declarations (LVC's
+ * timing probe, 77,743 pages at the COMMIT), where its region is the nodes of those kinds. A field every value of whose
+ * type its facts hold, a roster matched at its own id, states nothing its type does not.
+ */
+const knownConditions = (
+	rule: InferredRule,
+	relations: ReadonlyMap<string, TheoryRelation>
+): ReadonlyArray<InferredExpr> => [
+	...rule.where,
+	...rule.matches.flatMap((m): ReadonlyArray<InferredExpr> => {
+		const closed = m.source.kind === "relation" ? relations.get(m.source.name) : undefined
+		if (closed?.kind !== "closed") {
+			return []
+		}
+		const agreeing = closed.rows.filter((row) =>
+			closed.fields.every((f, j) => {
+				const bound = m.bindings[f.name]
+				const stated = bound?.kind === "literal" ? literalStated(bound.value) : undefined
+				const held = literalOf(row[j])
+				return stated === undefined || held === undefined || stated === held
+			})
+		)
+		return closed.fields.flatMap((f, j): ReadonlyArray<InferredExpr> => {
+			const bound = m.bindings[f.name]
+			const values = [...new Set(agreeing.map((row) => literalOf(row[j])))]
+			const every = rosterOf(f.type)?.handles.length
+			return bound?.kind !== "var" || !allDefined(values) || values.length === every
+				? []
+				: [{ kind: "in", arg: bound, values }]
+		})
+	})
+]
+
 /** What a source delivers to the rule that reads it: its unit, and its text walked. */
 interface SourceRead {
 	readonly unit: SourceUnit
@@ -745,9 +829,10 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 	const matches: Array<InferredMatch> = []
 	/** Where in `w.regions` each holder this rule matches itself stands, its own occurrences beside one another. */
 	const own: Array<number> = []
+	const known = knownConditions(r, w.relations)
 	for (const match of r.matches) {
 		const before = w.regions.length
-		const read = sourceUnit(match.source, match.bindings, r.where, at, w)
+		const read = sourceUnit(match.source, match.bindings, known, at, w)
 		if (read instanceof NotLocal) {
 			return read
 		}
@@ -2049,6 +2134,7 @@ const restrictToUnits = (
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
 	const read = walked(violation, top, {
 		holders: holdersOf(unit),
+		relations,
 		restrict: { kind: "region", region: region.source },
 		reads: [],
 		regions: [],
@@ -2095,7 +2181,8 @@ const unitAt = (
 	query: InferredQuery,
 	stored: NonEmptyReadonlyArray<HolderRelation>,
 	k: number,
-	calls: CallAdmission
+	calls: CallAdmission,
+	relations: ReadonlyMap<string, TheoryRelation>
 ): UnitFound | NotLocal => {
 	const [first] = stored
 	const key = first.primaryFields.slice(0, k).map((f) => f.type)
@@ -2133,6 +2220,7 @@ const unitAt = (
 	const bodies: Array<RuleRegion> = []
 	const read = walked(query, top, {
 		holders: holdersOf(unit),
+		relations,
 		restrict: deciding,
 		reads,
 		regions,
@@ -2198,7 +2286,7 @@ export const wholeRule = (
 	}
 	const all: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
 	for (let k = widestOf(all); k >= 1; k--) {
-		const found = unitAt(violation, all, k, "rule")
+		const found = unitAt(violation, all, k, "rule", relations)
 		if (found instanceof NotLocal) {
 			continue
 		}
@@ -2563,7 +2651,7 @@ export const storedUnit = (
 	}
 	const all: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
 	for (let k = widestOf(all); k >= 1; k--) {
-		const found = unitAt(definition, all, k, "stored")
+		const found = unitAt(definition, all, k, "stored", relations)
 		if (found instanceof NotLocal) {
 			if (k === 1) {
 				return found.lacks
@@ -2586,7 +2674,7 @@ export const storedUnit = (
 			if ("condition" in declared) {
 				return declared
 			}
-			const unreached = unreachedReference(definition, references, units)
+			const unreached = unreachedReference(definition, references, units, relations)
 			return unreached !== undefined
 				? { condition: "reference", detail: unreached }
 				: Object.freeze({
@@ -2675,7 +2763,8 @@ const allDefined = <T>(xs: ReadonlyArray<T | undefined>): xs is ReadonlyArray<T>
 const unreachedReference = (
 	definition: InferredQuery,
 	references: ReadonlySet<string>,
-	units: UnitFacts
+	units: UnitFacts,
+	relations: ReadonlyMap<string, TheoryRelation>
 ): string | undefined => {
 	if (references.size === 0) {
 		return undefined
@@ -2707,7 +2796,7 @@ const unreachedReference = (
 				if (stored !== undefined) {
 					throughHeads(stored, m)
 				}
-				const conditions = rowConditions(m.bindings, rule.where)
+				const conditions = rowConditions(m.bindings, knownConditions(rule, relations))
 				for (const c of from.get(s.name) ?? []) {
 					const target = sealedMember(c.to)
 					const vars = target?.fields.map((k) => {
@@ -2850,7 +2939,7 @@ const unitOccurrences = (
 	if (first === undefined) {
 		defect("a stored relation's definition, which reads a stored relation")
 	}
-	const found = unitAt(definition, [first, ...rest], unit.unit.key.length, "stored")
+	const found = unitAt(definition, [first, ...rest], unit.unit.key.length, "stored", relations)
 	if (found instanceof NotLocal) {
 		defect("a stored relation's definition unit-local at its admitted unit")
 	}
@@ -3644,7 +3733,7 @@ const upkeepFound = (
 	if (first === undefined) {
 		defect("a stored relation's definition, which reads a stored relation")
 	}
-	const found = unitAt(definition, [first, ...rest], stored.unit.key.length, "stored")
+	const found = unitAt(definition, [first, ...rest], stored.unit.key.length, "stored", relations)
 	if (found instanceof NotLocal) {
 		defect("a stored relation's definition unit-local at its admitted unit")
 	}

@@ -131,7 +131,8 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\tconst unreached = unreachedReference(definition, references, units)\n",
+				original:
+					"\t\t\tconst unreached = unreachedReference(definition, references, units, relations)\n",
 				replacement: "\t\t\tconst unreached = undefined\n",
 				why: "A read of content at a key no learner's row reaches stored: a note's item maximum kept in the learner's unit though the note names a package no founding wrote, so the package's later founding changes the stored rows at a unit no write touched."
 			},
