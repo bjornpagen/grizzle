@@ -292,7 +292,7 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
  * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), each of its
  * tables a bookkeeping table the judge and the captures read at the tuple ids it links: its arm, keyed by its
  * transaction's id, with the tuple id of the transaction's newest delta row; its delta log, each row's link to the one
- * before it and each delta's rows, an array. Each column is one value of a row no read binds but by tuple id.
+ * before it, its table's tag, the lock ids its rows borrow and each delta's rows, an array. Each column is one value of a row no read binds but by tuple id.
  */
 const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
 	new Map(
@@ -323,6 +323,8 @@ const judgeLogTable = (
 				relation: s.table.name,
 				columns: new Map([
 					scalar(judgeLogColumns.prev),
+					scalar(judgeLogColumns.of),
+					scalar(judgeLogColumns.locks),
 					...s.log.sides.map((side) => scalar(side.column))
 				]),
 				keys: [],

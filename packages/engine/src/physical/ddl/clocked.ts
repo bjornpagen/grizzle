@@ -307,6 +307,7 @@ export const addClockGuards = (b: InstallBuilder): void => {
 					name: clockMoveTriggerName,
 					table: tableName,
 					events: [{ kind: "update", columns: movedColumns(clocks) }],
+					when: undefined,
 					function: fn
 				}),
 				triggerNamed: identity.clockMoveTrigger()

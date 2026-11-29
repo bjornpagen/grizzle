@@ -62,13 +62,12 @@ import {
 	deltaRowTypeCreate,
 	type DeltaSelection,
 	DeltaSelections,
-	deltaVariable,
 	headed,
 	holdsRows,
 	type JudgedSide,
+	loggedRows,
 	netted,
 	revokeOf,
-	rowsArray,
 	selectionsMade
 } from "#compiler/physical/ddl/deltas.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
@@ -76,8 +75,8 @@ import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateTransitionTrigger,
-	Delete,
 	Expr,
+	FromSource,
 	ObjectName,
 	OperandSelect,
 	PlBlock,
@@ -86,8 +85,10 @@ import type {
 	PlStatement,
 	Revoke,
 	Select,
+	SetOperand,
 	TransitionEvent,
-	TransitionTable
+	TransitionTable,
+	TypeRef
 } from "#compiler/sql/ast.ts"
 import {
 	judgeLogColumns,
@@ -98,14 +99,19 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
+	binary,
 	call,
 	col,
 	core,
 	derived,
 	distinctCore,
 	eq,
+	firstNonNull,
+	ge,
 	gt,
 	lit,
+	lt,
 	notExists,
 	objectName,
 	or,
@@ -113,7 +119,9 @@ import {
 	provedSelect,
 	qualifiedCall,
 	select,
+	setOperation,
 	simpleSelect,
+	targetAs,
 	types,
 	whenExists,
 	whenFound
@@ -122,7 +130,8 @@ import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { type BorrowArm, borrowQuery } from "#compiler/write/borrow/statement.ts"
+import { lockId } from "#compiler/write/borrow/lock.ts"
+import { borrowQuery } from "#compiler/write/borrow/statement.ts"
 
 /**
  * A compiled judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their
@@ -768,9 +777,15 @@ const partsOf = (
 }
 
 /**
- * A part's body, run where the transaction wrote a row into one of its deltas, each an argument of the part, its own
- * variable, the empty array where the transaction wrote none of its rows or netted them all away (deltas.ts netted):
+ * A part's body, run where the transaction wrote a row of a table one of its deltas is a side of (`addRules`'s dispatch),
+ * which takes the tuple ids of the transaction's log rows the judge walked and their tables' tags (`judgeNames`):
  *
+ * - its claim of each delta it reads (`claims`): for each table one of them is a side of, where the transaction logged a
+ *   row of it, each such delta's rows the log holds (deltas.ts loggedRows), each side of news netted (deltas.ts netted),
+ *   so it holds delta.added; else each the empty array. A part claims only its own deltas, so a transaction's COMMIT
+ *   reads and plans what its parts read of the tables it wrote and nothing of another's: no statement of the judge
+ *   names every delta, as its one claim of every side did, the ledger's 466 KB of 932 aggregates planned in 2.2 to 6.1 s
+ *   at every new session's first COMMIT (LVC's probe at grizzle 17031b2d);
  * - each selection its blocks read of a delta that admits less than the whole delta, made once, from the delta's array,
  *   for every block that reads it (deltas.ts selectionsMade), each a variable of the part's;
  * - each block's calls in their order, each where a selection it takes holds a row, with those selections: over
@@ -788,6 +803,7 @@ const partsOf = (
 const partBody = (
 	schema: string,
 	part: JudgePart,
+	claims: PlBlock,
 	functionOf: (call: JudgedCall) => ObjectName
 ): PlBlock => {
 	const [first, ...rest] = part.blocks.flatMap((j) => j.calls)
@@ -799,6 +815,7 @@ const partBody = (
 	const making = selectionsMade(schema, own)
 	return {
 		declare: [
+			...claims.declare,
 			...own.map((selection) => ({
 				name: selection.variable,
 				type: deltaArrayType(schema, selection.delta)
@@ -806,7 +823,7 @@ const partBody = (
 			...making.declare
 		],
 		body: concatNonEmpty(
-			[...making.body],
+			[...claims.body, ...making.body],
 			mapNonEmpty(calls, (blockCall): PlStatement => ({
 				kind: "if",
 				branches: [
@@ -850,32 +867,6 @@ const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
 })
 
 /**
- * Each side of news of `sides` netted where the transaction wrote a row into it (deltas.ts netted), in its delta's name
- * order: once a claim of the log has taken the sides' rows, before any statement reads them, so every rule and every
- * upkeep reads a side of news as the transaction leaves it, each image once, and an image it inserted and deleted again,
- * or put back where it found it, not at all.
- *
- *   IF cardinality(<delta>) > 0 THEN <delta> := <the delta netted> END IF
- */
-const nettingsOf = (
-	schema: string,
-	sides: ReadonlyArray<{ readonly t: JudgedTable; readonly s: JudgedSide }>
-): ReadonlyArray<PlStatement> =>
-	sides
-		.filter(({ s: side }) => side.side === "added")
-		.toSorted((x, y) => compareStrings(x.s.delta.order, y.s.delta.order))
-		.map(({ t, s: side }): PlStatement => ({
-			kind: "if",
-			branches: [
-				{
-					condition: anyHolds([side.delta.name]),
-					body: [netted(schema, t.relation, side)]
-				}
-			],
-			else: []
-		}))
-
-/**
  * Rules over queries in the installation, held by the set judge: each table a rule over a query reads captures the rows
  * each statement writes of it, and one judge runs every rule's probes once over them, at COMMIT, on the state the
  * transaction leaves. A rule one of whose sides reads a derived relation is judged over the rows the transaction wrote:
@@ -899,36 +890,41 @@ const nettingsOf = (
  *   changed the row's image, its key or a column the side reads: into the side of olds, delta.removed, the rows as the
  *   statement found them; into the side of news, the transaction's change, each image the statement put counted 1 and
  *   each it removed -1. A statement that wrote none of them logs nothing. Otherwise it appends them to the transaction's
- *   log (`logged`): one INSERT of its own row into the delta log, linked to the transaction's newest row before it,
- *   whose tuple id the transaction's arm row holds, and the arm's head moved to it. No capture rewrites a row another
- *   wrote, so a capture costs the rows it logs, however many captures came before it in the transaction.
+ *   log (`logged`): one INSERT of its own row into the delta log, under its table's tag, with the lock ids its rows
+ *   borrow where its table holds a stored relation's unit, linked to the transaction's newest row before it, whose tuple
+ *   id the transaction's arm row holds, and the arm's head moved to it. No capture rewrites a row another wrote, so a
+ *   capture costs the rows it logs, however many captures came before it in the transaction.
  * - The log (sql/ast.ts CreateJudgeLog): two UNLOGGED tables of the installation, made by its migration once, never by
  *   a session, so no connection writes the catalog to judge a write, whatever it writes: the arm, one row of each
  *   transaction that logged a row since its judge last ran, keyed by the transaction's 64-bit id; and the delta log, one
- *   row of each capture, linked to the one before it by tuple id. Every statement reads them by tuple id or by the
+ *   row of each capture, linked to the one before it by tuple id, tagged by its table: the judged table's dense ordinal
+ *   in its relation's name order, the smallest integer type that holds their count, numbered at compile time, which no
+ *   row outlives, the judge deleting every row it walked. Every statement reads them by tuple id or by the
  *   arm's key through ON CONFLICT (`armRead`), so no read of them takes a predicate lock: PostgreSQL's SERIALIZABLE
  *   locks no tuple a transaction reads of its own writes (predicate.c PredicateLockTID) and no read under ON CONFLICT's
  *   dirty snapshot (SerializationNeededForRead), so no transaction's judge meets another's in SSI through the log, as a
  *   scan of it by the transaction's id did, its page locks meeting every later capture's insert: a writer that read a
  *   row a committed writer had changed, beside a judged writer that committed first, failed its own judged write 30
  *   times in 30 with 40001 under that scan, and never under these reads. Its rows are insert-only until the judge
- *   claims them, so a row's tuple id stands for the transaction, and only the judge deletes them. No grant reaches
+ *   deletes them, so a row's tuple id stands for the transaction, and only the judge deletes them. No grant reaches
  *   them: only the judge's definer, which runs every capture and the judge, reads or writes them, so no login empties a
  *   delta before COMMIT, as one could a table of its session's own temporary schema or a setting of its transaction.
- * - Arming: the arm's DEFERRABLE INITIALLY DEFERRED constraint trigger runs the judge, AFTER INSERT alone, so a
- *   transaction's first capture arms it, at its read of the arm's head, and no later one does: the judge runs once, at
- *   COMMIT, or at SET CONSTRAINTS ALL IMMEDIATE and after each statement from then on, at the end of the statement that
- *   armed it.
- * - The judge: it claims the transaction's log (`claimed`): the arm row's head, then each delta row from it back along
- *   their links, deleted, its sides' rows aggregated into one array of each delta, a variable of the judge's, empty where
- *   the transaction wrote none of its rows; each side of news netted (`nettingsOf`), so it holds delta.added. Its rules
- *   stand in parts (`partsOf`), each a function of its own (identity.ruleJudgePart) that takes the deltas it reads: the
- *   classes of the rules' blocks under reading a delta in common, so a part's rules read only its deltas, and the judge
- *   runs a part only where the transaction wrote one of them; each block a function of its own too
+ * - Arming: the arm's DEFERRABLE INITIALLY DEFERRED constraint trigger runs the judge, AFTER UPDATE of its head where
+ *   the row held none before (`firstMove`), so a transaction's first capture arms it once it has logged its row, and no
+ *   later one does: the judge runs once, at COMMIT, or at SET CONSTRAINTS ALL IMMEDIATE and after each statement from
+ *   then on, at the end of the statement that armed it, one run for each capture that armed it.
+ * - The judge: it walks the transaction's log (`walked`): the arm row's head, then each delta row from it back along
+ *   their links, each row's tuple id and its table's tag; each tag's parts are marked due (`dispatched`). Its rules and
+ *   upkeeps stand in parts (`partsOf`), each a function of its own (identity.ruleJudgePart) that takes the walked rows:
+ *   the classes of the blocks under reading a delta in common, so a part's blocks read only its deltas, which it claims
+ *   itself, each delta's rows of its table's walked rows, each side of news netted (`partBody`), so it holds
+ *   delta.added; the judge runs a part only where the transaction logged a row of a table one of its deltas is a side
+ *   of, by a binary search over the parts due (`dispatched`). Each block is a function of its own too
  *   (identity.ruleJudgeBlock), which takes the selections of the deltas its statements read and which its part calls
  *   where one of them holds a row, so a session compiles the statement of a block its transactions run alone. A
- *   transaction reads, judges and compiles only the parts of the relations it wrote: a learner's write never reads a
- *   content package's rules, nor compiles their PL/pgSQL, and no COMMIT reads a catalog. For each rule in trigger-name
+ *   transaction reads, judges, plans and compiles only the parts of the relations it wrote: no statement of the judge
+ *   names a delta, a learner's write never reads a content package's rules, nor compiles their PL/pgSQL, and no COMMIT
+ *   reads a catalog. For each rule in trigger-name
  *   order, each table it reads and each side it reads there, where that side's delta holds a row, it runs each probe of
  *   the side over its region (`compileProbe`), the delta's rows, and a whole rule's violation over its units where any
  *   delta its region reads holds one (`partBody`), each read whole as a PERFORM and raised where it found a row
@@ -937,11 +933,13 @@ const nettingsOf = (
  *   naming the rule's trigger name as its constraint and the rule's table, with no DETAIL, since the writer may not see
  *   the rows. Over deltas that hold no row a rule's region is empty, so a transaction runs exactly the rules over the
  *   relations it wrote. The upkeeps of phase A write their stored relations' tables, whose captures log their rows
- *   into the same transaction's log inside the judge, which claims them after each stratum, so the strata and rules
- *   above read them; it deletes the arm row once phase A is done, so a later statement arms it again. A judge that runs
- *   again after SET CONSTRAINTS ALL IMMEDIATE reads the rows the statements since its last run wrote: each statement's
- *   rows are judged once, on the state as it stood when they were, and a later statement that breaks a rule through
- *   them writes rows of its own the rule's other side reads, which that run judges.
+ *   into the same transaction's log inside the judge, which walks them after each stratum, appended to the rows it
+ *   walked, so the strata and rules above read every row the transaction logged of a stored relation, a data step's
+ *   refill's and an upkeep's alike; it deletes the arm row once phase A is done, so a later statement arms it again,
+ *   and every row it walked once phase B is done (`claimDeleted`). A judge that runs again after SET CONSTRAINTS ALL
+ *   IMMEDIATE reads the rows the statements since its last run wrote: each statement's rows are judged once, on the
+ *   state as it stood when they were, and a later statement that breaks a rule through them writes rows of its own the
+ *   rule's other side reads, which that run judges.
  *
  * The side of news is the transaction's net write so that a probe of the facts a row adds never reads that row from its
  * table, where without statistics PostgreSQL prices a read at the key's index the same as one at an index of a strict
@@ -977,7 +975,6 @@ export const addRules = (
 } => {
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
 	const tables = judgedTables(b)
-	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
 	const sideDelta = (t: JudgedTable, side: ProbeSide): RuleDelta | undefined =>
 		t.sides.find((s) => s.side === side)?.delta
 	const requesters = new Map<NameKey, Requester>()
@@ -1678,88 +1675,13 @@ export const addRules = (
 			fields: member.fields
 		}))
 	/**
-	 * The judge's borrow statement, the first of phase A, after the sides of news are netted, where any stored relation
-	 * has a captured holder: every lock of its borrows (`judgeBorrows`), each at the key of each row of each side of the
-	 * holder its site names, that side's array the judge claimed, taken by the borrow function in the order of the locks'
-	 * ids (write/borrow/statement.ts borrowQuery), its value read whole:
-	 *
-	 *   PERFORM r<n>.c<m> FROM (SELECT <schema>.__borrow(pg_catalog.array_agg(…), …)::text AS c<m>, … FROM (…
-	 *     SELECT <the lock id of the unit at the row's key> AS c1, true AS c2 FROM unnest(<a holder's side>) AS r<k>
-	 *     UNION ALL …) GROUP BY …) AS r<n>
-	 *
-	 * So no upkeep reads a stored relation's definition at a unit, or writes its rows there, while another transaction
-	 * that wrote the unit's holders is open: every writer's judge takes its units here before its upkeeps read anything,
-	 * at any level and from any session (a served write, direct SQL, a migration's data step), and at READ COMMITTED
-	 * each statement after this one reads at a snapshot taken once the transaction holds its units, after every earlier
-	 * holder's commit. Two READ COMMITTED writers of one unit's holders, each keeping it at a snapshot that missed the
-	 * other's rows, left the stored relation there the union of two partial definitions, a join's row lost, a negation's
-	 * row kept and a count short (test/pg/isolation/upkeep).
-	 *
-	 * One statement, never one for each upkeep part: a transaction takes every lock of its judge at once, in id order, so
-	 * no two judges wait on each other in a cycle, which parts of two units run in turn would close where another
-	 * transaction's parts take the same units in the other order. A side the transaction wrote no row of is the empty
-	 * array, which reads nothing. A lock kind's rank is its place among the
-	 * judge's kinds by name (analysis/isolation/borrows.ts lockName), the installation's lock order (core/certificate.ts
-	 * LockOrder): no change member borrows in flight, so no edge constrains it, and the least by name is lockOrder's.
+	 * A lock kind's rank, the judge's borrows' and their captures' (`logged`): its place among the judge's kinds by name
+	 * (analysis/isolation/borrows.ts lockName), the installation's lock order (core/certificate.ts LockOrder): no change
+	 * member borrows in flight, so no edge constrains it, and the least by name is lockOrder's.
 	 */
-	const judgeBorrow = ((): ReadonlyArray<PlStatement> => {
-		const names = new NameSupply(freshNames)
-		const kinds = [...new Set(judgeBorrows.map((j) => lockName(j.lock)))].toSorted(compareStrings)
-		const rankOf = (lock: BorrowLock): Expr => lit.int(kinds.indexOf(lockName(lock)), types.integer)
-		const arms = judgeBorrows.flatMap((j) => {
-			const { lock } = j
-			return j.keys.flatMap((site): ReadonlyArray<BorrowArm> => {
-				const t = defined(tableOf(site.relation), `the judged table of holder ${site.relation}`)
-				/** A field of the holder in its delta: the column of its place in the heading (deltas.ts deltaRelation). */
-				const placed = (field: string) => {
-					const at = t.relation.heading.findIndex((f) => f.name === field)
-					return {
-						column: `c${at + 1}`,
-						type: defined(t.relation.heading[at], `the unit field ${field} of ${site.relation}`)
-							.type
-					}
-				}
-				return t.sides.map((s): BorrowArm => {
-					const alias = names.relation({ kind: "internal", purpose: "a holder's written rows" })
-					return {
-						kind: "unit",
-						unit: lock.unit,
-						exclusive: true,
-						keys: {
-							from: [{ kind: "cte", name: s.delta.name, alias }],
-							where: undefined,
-							fields: mapNonEmpty(j.fields, (field) => {
-								const { column, type } = placed(field)
-								return { expr: col(alias, column), type }
-							})
-						}
-					}
-				})
-			})
-		})
-		if (!isNonEmpty(arms)) {
-			return []
-		}
-		const taken = headed(borrowQuery(b.schema, arms, rankOf, names), selections)
-		const columns = selectColumns(taken)
-		const [borrowed] = columns
-		const alias = names.relation({ kind: "internal", purpose: "the judge's borrow" })
-		return [
-			{
-				kind: "perform",
-				query: {
-					body: core(
-						[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
-						[derived(namedQuery(taken, columns), alias, false)],
-						undefined
-					),
-					orderBy: [],
-					limit: undefined,
-					offset: undefined
-				}
-			}
-		]
-	})()
+	const lockKinds = [...new Set(judgeBorrows.map((j) => lockName(j.lock)))].toSorted(compareStrings)
+	const rankOf = (lock: BorrowLock): Expr =>
+		lit.int(lockKinds.indexOf(lockName(lock)), types.integer)
 	/** Phase A's blocks stratum by stratum, and phase B's, every rule's blocks in trigger-name order, each stratum and
 	 * the rules in parts of their own (`partsOf`), so every upkeep reads each stored relation below it, and every rule each
 	 * stored relation, as the transaction leaves it: a stored relation read by reference among them, whose upkeep at a
@@ -1866,11 +1788,119 @@ export const addRules = (
 	const upkeepParts = upkeptStrata.map(({ stratum, blocks }) =>
 		partsOf(blocks, { kind: "upkeep", stratum })
 	)
-	const parts = [...upkeepParts.flat(), ...partsOf(ruled, { kind: "rules" })].map((part) => {
-		const relation = defined(
-			sideOf.get(headNonEmpty(part.deltas).name),
-			"a part's first delta, a judged table's side"
-		).t.relation.name
+	/**
+	 * The judge's parts in the order it runs them (`partsOf`): phase A's stratum by stratum, then phase B's. A part's
+	 * place in it is its ordinal, by which the judge's dispatch calls it (`dispatched`), and each pass's parts are one
+	 * run of ordinals (`passes`).
+	 */
+	const ordered = [...upkeepParts.flat(), ...partsOf(ruled, { kind: "rules" })]
+	const installation = headNonEmpty(b.names.levels)
+	/** Every side the judge holds, each with its table, in its delta's order (deltas.ts Delta `order`). */
+	const sides = tables
+		.flatMap((t) => t.sides.map((s) => ({ t, s })))
+		.toSorted((x, y) => compareStrings(x.s.delta.order, y.s.delta.order))
+	const [s0, ...ss] = sides
+	if (s0 === undefined) {
+		if (isNonEmpty(ordered)) {
+			defect("a part of the judge over a delta, where no table is judged")
+		}
+		addJudge(b, [], [], [...tablesOf(b.model.rules)])
+		return { requesters, checks }
+	}
+	/**
+	 * Each judged table's tag (`JudgeLog`): its dense ordinal among the judged tables in its relation's name order, the
+	 * one every capture of it logs its rows under and every part's claim and the judge's dispatch read it by.
+	 */
+	const tagOf = new Map(
+		tables
+			.map((t) => t.relation.name)
+			.toSorted(compareStrings)
+			.map((name, at) => [name, at] as const)
+	)
+	const deltasIdent = identity.ruleDeltas(installation, [
+		s0.s.delta.ident,
+		...ss.map(({ s: side }) => side.delta.ident)
+	])
+	const log: JudgeLog = {
+		arm: objectName(b.schema, b.name(identity.ruleArm(installation))),
+		armKey: b.name(identity.ruleArmKey(installation)),
+		deltasIdent,
+		deltas: objectName(b.schema, b.name(deltasIdent)),
+		tag: ordinalType(tables.length),
+		sides: [s0.s, ...ss.map(({ s: side }) => side)]
+	}
+	/** The table `delta` is a side of, a judged table's. */
+	const tableOfDelta = (delta: RuleDelta): JudgedTable =>
+		defined(sideOf.get(delta.name), "a part's delta, a judged table's side").t
+	/** The tag of the judged table `t` (`tagOf`), a literal of the log's tag type. */
+	const tagLiteral = (t: JudgedTable): Expr =>
+		lit.int(defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`), types[log.tag])
+	/**
+	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and for each table one of them is a side of,
+	 * in tag order, where the transaction logged a row of it (its tag among the walked rows' tags), each of its deltas the
+	 * part reads, its rows the log holds (deltas.ts loggedRows), each side of news then netted (deltas.ts netted) where it
+	 * holds a row; else each the empty array:
+	 *
+	 *   IF <tag> = ANY (__tags) THEN <delta> := <its logged rows>; ...; IF cardinality(<news>) > 0 THEN <news> := <netted>
+	 *     END IF; ELSE <delta> := '{}'; ... END IF;
+	 */
+	const claimsOf = (part: JudgePart): PlBlock => {
+		const walkedRows = {
+			tids: variable(judgeNames.tids),
+			tags: variable(judgeNames.tags),
+			tidType: types.tid,
+			tagType: types[log.tag]
+		}
+		const byTable = [...Map.groupBy(part.deltas, (d) => tableOfDelta(d).relation.name).values()]
+			.map((deltas) => ({ t: tableOfDelta(defined(deltas[0], "a table's delta")), deltas }))
+			.toSorted((x, y) => compareStrings(x.t.relation.name, y.t.relation.name))
+		const sideOfDelta = (delta: RuleDelta): JudgedSide =>
+			defined(sideOf.get(delta.name), "a part's delta, a judged table's side").s
+		const [c0, ...cs] = byTable.map(({ t, deltas }): PlStatement => {
+			const claimed = deltas.map(sideOfDelta)
+			const [first, ...rest] = [
+				...claimed.map((side) => loggedRows(b.schema, log.deltas, side, walkedRows, tagLiteral(t))),
+				...claimed
+					.filter((side) => side.side === "added")
+					.map((side): PlStatement => ({
+						kind: "if",
+						branches: [
+							{ condition: anyHolds([side.delta.name]), body: [netted(b.schema, t.relation, side)] }
+						],
+						else: []
+					}))
+			]
+			return {
+				kind: "if",
+				branches: [
+					{
+						condition: {
+							kind: "equalsAny",
+							expr: tagLiteral(t),
+							array: variable(judgeNames.tags),
+							schema: undefined
+						},
+						body: [defined(first, "a table's claim"), ...rest]
+					}
+				],
+				else: claimed.map((side): PlStatement => ({
+					kind: "assign",
+					target: side.delta.name,
+					value: lit.text("{}", deltaArrayType(b.schema, side.delta))
+				}))
+			}
+		})
+		return {
+			declare: part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) })),
+			body: [defined(c0, "a part's first claim"), ...cs]
+		}
+	}
+	const walkedParams = [
+		{ name: judgeNames.tids, type: tidArray },
+		{ name: judgeNames.tags, type: arrayOf(log.tag) }
+	]
+	const parts = ordered.map((part) => {
+		const relation = tableOfDelta(headNonEmpty(part.deltas)).relation.name
 		const calls = new Map(
 			part.blocks.flatMap((j) => j.calls.map((c) => [c, callNode(j, c)] as const))
 		)
@@ -1880,14 +1910,13 @@ export const addRules = (
 			part.pass
 		)
 		const fn = objectName(b.schema, b.name(named))
-		const params = part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) }))
 		const ddl: readonly [PlFunction, Revoke] = [
 			{
 				kind: "createFunction",
 				advice: noAdvice,
 				language: "plpgsql",
 				name: fn,
-				params,
+				params: walkedParams,
 				returns: "void",
 				volatility: "VOLATILE",
 				parallel: "UNSAFE",
@@ -1895,12 +1924,13 @@ export const addRules = (
 				body: partBody(
 					b.schema,
 					part,
+					claimsOf(part),
 					(c) => defined(calls.get(c), "a call of a block of the part").fn
 				)
 			},
 			revokeOf(
 				fn,
-				params.map((p) => p.type)
+				walkedParams.map((p) => p.type)
 			)
 		]
 		const node = b.add(
@@ -1919,146 +1949,227 @@ export const addRules = (
 		)
 		return { part, fn, node }
 	})
-	const functionOf = new Map(parts.map(({ part, fn }) => [part, fn] as const))
-	/** Each of `run` run where the transaction wrote one of its deltas, with its deltas. */
-	const partsRun = (run: ReadonlyArray<JudgePart>): ReadonlyArray<PlStatement> =>
-		run.map((part): PlStatement => ({
-			kind: "if",
-			branches: [
-				{
-					condition: anyHolds(mapNonEmpty(part.deltas, (d) => d.name)),
-					body: [
-						performed(
-							defined(functionOf.get(part), "a part's function"),
-							part.deltas.map(deltaVariable)
-						)
-					]
-				}
-			],
-			else: []
-		}))
-	const installation = headNonEmpty(b.names.levels)
-	/** Every side the judge holds, each with its table, in its delta's order (deltas.ts Delta `order`). */
-	const sides = tables
-		.flatMap((t) => t.sides.map((s) => ({ t, s })))
-		.toSorted((x, y) => compareStrings(x.s.delta.order, y.s.delta.order))
-	const [s0, ...ss] = sides
-	/** The installation's log (`JudgeLog`), none where no table is judged. */
-	const log: JudgeLog | undefined = ((): JudgeLog | undefined => {
-		if (s0 === undefined) {
-			return undefined
-		}
-		const deltasIdent = identity.ruleDeltas(installation, [
-			s0.s.delta.ident,
-			...ss.map(({ s: side }) => side.delta.ident)
-		])
-		return {
-			arm: objectName(b.schema, b.name(identity.ruleArm(installation))),
-			armKey: b.name(identity.ruleArmKey(installation)),
-			deltasIdent,
-			deltas: objectName(b.schema, b.name(deltasIdent)),
-			sides: [s0.s, ...ss.map(({ s: side }) => side)]
-		}
-	})()
-	/** The selections the judge's own statements read, each of less than its delta, which it makes itself. */
-	const judgeMade = selections.readBy(judgeBorrow).filter((x) => isNonEmpty(x.conditions))
-	const judgeMaking = selectionsMade(b.schema, judgeMade)
-	/** The stored relations each stratum's upkeeps write, each with its sides the judge holds. */
-	const keptIn = (stratum: number): ReadonlyArray<JudgedSide> =>
-		sides.flatMap(({ t, s: side }) =>
-			upkept.some((x) => x.stratum === stratum && x.block.order === t.relation.name) ? [side] : []
-		)
-	const sideOfSides = (kept: ReadonlyArray<JudgedSide>) =>
-		kept.map((side) => defined(sideOf.get(side.delta.name), "a kept side's table"))
+	/** The type of a part's ordinal (`ordered`), which the judge's dispatch holds the parts due by. */
+	const partType = ordinalType(parts.length)
 	/**
-	 * The judge's run: none where no table is judged, so no capture arms it, the judge an empty container every
-	 * installation holds that reads nothing and plans no query; else its claim of the transaction's log (`claimed`), each
-	 * side's rows into its delta's variable and each side of news netted (`nettingsOf`); the judge's borrow
-	 * (`judgeBorrow`), over the selections it makes itself; phase A, stratum by stratum (`stratumOf`), each upkeep part of
-	 * the stratum run where the transaction wrote one of its deltas, whose writes of a stored relation's table log that
-	 * table's rows where a rule or an upkeep a stratum up reads it, claimed after the stratum and appended to the side's
-	 * rows the claims before held, each stored relation's side of news netted, so the next stratum's parts run where the
-	 * stored relations below them changed, whichever statement wrote them; the arm's row deleted
-	 * once phase A is done, so a later statement arms the judge again; and phase B, each rule part run likewise. It reads
-	 * no catalog and no row of another transaction's.
+	 * Each judged table's parts, by its tag: the ordinals of the parts that read a delta of it, ascending, which the
+	 * judge marks due where the transaction logged a row of it.
 	 */
-	const judging: ReadonlyArray<PlStatement> =
-		log === undefined
+	const partsByTag = new Map<number, ReadonlyArray<number>>()
+	for (const [ordinal, { part }] of parts.entries()) {
+		for (const d of part.deltas) {
+			const tag = defined(tagOf.get(tableOfDelta(d).relation.name), "a delta's table's tag")
+			const held = partsByTag.get(tag) ?? []
+			if (!held.includes(ordinal)) {
+				partsByTag.set(tag, [...held, ordinal])
+			}
+		}
+	}
+	/**
+	 * Each walked tag's parts marked due (`dispatched` over the tags): the ordinals of its table's parts appended to
+	 * __due, as an array literal of the part type, at the leaf its tag reaches.
+	 */
+	const markedDue = dispatched(judgeNames.tag, log.tag, 0, tables.length, (tag) => {
+		const due = partsByTag.get(tag) ?? []
+		return isNonEmpty(due)
+			? [
+					{
+						kind: "assign",
+						target: judgeNames.due,
+						value: binary(
+							"||",
+							variable(judgeNames.due),
+							lit.text(`{${due.join(",")}}`, arrayOf(partType))
+						)
+					}
+				]
+			: []
+	})
+	/** Each pass's run of ordinals among `ordered`: each stratum's upkeep parts, then the rules'. */
+	const passes = ((): {
+		readonly strata: ReadonlyArray<{
+			readonly stratum: number
+			readonly lo: number
+			readonly hi: number
+		}>
+		readonly rules: { readonly lo: number; readonly hi: number }
+	} => {
+		let at = 0
+		const strata = upkeptStrata.map(({ stratum }, k) => {
+			const lo = at
+			at += defined(upkeepParts[k], "a stratum's upkeep parts").length
+			return { stratum, lo, hi: at }
+		})
+		return { strata, rules: { lo: at, hi: parts.length } }
+	})()
+	/**
+	 * The parts of `pass` the transaction's walked tags made due, each once, in ordinal order, each called with the
+	 * walked rows (`judgeNames`), by a binary search over the pass's ordinals (`dispatched`):
+	 *
+	 *   FOR __part IN SELECT DISTINCT r1.c1 FROM unnest(__due) AS r1 (c1) WHERE r1.c1 >= <lo> AND r1.c1 < <hi>
+	 *       ORDER BY r1.c1 LOOP
+	 *     IF __part < <mid> THEN ... ELSE ... END IF;
+	 *   END LOOP;
+	 */
+	const passRun = (pass: {
+		readonly lo: number
+		readonly hi: number
+	}): ReadonlyArray<PlStatement> =>
+		pass.lo === pass.hi
 			? []
 			: [
-					...claimed(b.schema, log, log.sides, "first"),
-					...nettingsOf(b.schema, sides),
-					...judgeMaking.body,
-					...judgeBorrow,
-					...upkeptStrata.flatMap(({ stratum }, at): ReadonlyArray<PlStatement> => {
-						const [k0, ...ks] = keptIn(stratum)
-						return [
-							...partsRun(defined(upkeepParts[at], "a stratum's upkeep parts")),
-							...(k0 === undefined
-								? []
-								: [
-										...claimed(b.schema, log, [k0, ...ks], "again"),
-										...nettingsOf(b.schema, sideOfSides([k0, ...ks]))
+					{
+						kind: "forQuery",
+						variables: [judgeNames.part],
+						query: {
+							...select(
+								distinctCore(
+									[targetAs(col("r1", "c1"), "c1")],
+									[
+										{
+											kind: "function",
+											call: call("unnest", [variable(judgeNames.due)]),
+											alias: "r1",
+											columns: { kind: "named", names: ["c1"], ordinality: false },
+											lateral: false
+										}
+									],
+									and([
+										ge(col("r1", "c1"), lit.int(pass.lo, types[partType])),
+										lt(col("r1", "c1"), lit.int(pass.hi, types[partType]))
 									])
-						]
-					}),
-					armDeleted(log),
-					...partsRun(parts.flatMap(({ part }) => (part.pass.kind === "rules" ? [part] : [])))
+								)
+							),
+							orderBy: [asc(col("r1", "c1"))]
+						},
+						body: dispatched(judgeNames.part, partType, pass.lo, pass.hi, (ordinal) => [
+							performed(defined(parts[ordinal], "a due part").fn, [
+								variable(judgeNames.tids),
+								variable(judgeNames.tags)
+							])
+						])
+					}
 				]
-	const judgeDdl: readonly [PlFunction, Revoke] = [
-		{
-			kind: "createFunction",
-			advice: noAdvice,
-			language: "plpgsql",
-			name: judge,
-			params: [],
-			returns: "trigger",
-			volatility: "VOLATILE",
-			parallel: "UNSAFE",
-			security: "DEFINER",
-			body: {
-				declare:
-					log === undefined
-						? []
-						: [
-								...log.sides.map((side) => ({
-									name: side.delta.name,
-									type: deltaArrayType(b.schema, side.delta)
-								})),
-								...judgeMade.map((x) => ({
-									name: x.variable,
-									type: deltaArrayType(b.schema, x.delta)
-								})),
-								...claimDeclarations,
-								...judgeMaking.declare
-							],
-				body: appendNonEmpty(judging, { kind: "return", value: { kind: "plSpecial", name: "NEW" } })
-			}
-		},
-		revokeOf(judge, [])
-	]
 	/**
-	 * The judge, created before its log, whose arm's trigger names it: its body names the log's tables in PL/pgSQL text
-	 * alone, which PostgreSQL resolves where it runs it, never where it creates it.
+	 * The judge's borrow statement, the first of phase A, after its first walk, where any stored relation has a captured
+	 * holder: every lock its captures logged (`logged`, JudgeBorrow), each the lock id of a unit a stored relation is
+	 * kept under at the key of a row the transaction wrote to a holder of it, taken by the borrow function in the order of
+	 * the locks' ids (write/borrow/statement.ts borrowQuery), its value read whole:
+	 *
+	 *   PERFORM r<n>.c<m> FROM (SELECT <schema>.__borrow(pg_catalog.array_agg(…), …)::text AS c<m>, … FROM (…
+	 *     SELECT r<k+2>.c1 AS c1, true AS c2 FROM unnest(__tids) AS r<k> (c1), <deltas> AS r<k+1>,
+	 *       unnest(r<k+1>.__locks) AS r<k+2> (c1) WHERE r<k+1>.ctid = r<k>.c1) GROUP BY …) AS r<n>
+	 *
+	 * So no upkeep reads a stored relation's definition at a unit, or writes its rows there, while another transaction
+	 * that wrote the unit's holders is open: every writer's judge takes its units here before its upkeeps read anything,
+	 * at any level and from any session (a served write, direct SQL, a migration's data step), and at READ COMMITTED
+	 * each statement after this one reads at a snapshot taken once the transaction holds its units, after every earlier
+	 * holder's commit. Two READ COMMITTED writers of one unit's holders, each keeping it at a snapshot that missed the
+	 * other's rows, left the stored relation there the union of two partial definitions, a join's row lost, a negation's
+	 * row kept and a count short (test/pg/isolation/upkeep).
+	 *
+	 * One statement, never one for each upkeep part: a transaction takes every lock of its judge at once, in id order, so
+	 * no two judges wait on each other in a cycle, which parts of two units run in turn would close where another
+	 * transaction's parts take the same units in the other order. Its text names no holder, so it is one statement however
+	 * many tables the installation judges: a capture computed each id, where it held its rows (`logged`). A row the
+	 * transaction wrote and removed again holds its unit too, a lock its upkeep does not need, which serializes and
+	 * changes no outcome.
 	 */
-	const judgeNode = b.add(
-		{
-			kind: "ruleJudge",
-			ident: b.qualified("function", identity.ruleJudge()),
-			ddl: judgeDdl,
-			reasons,
-			phase: "validate"
-		},
+	const judgeBorrow = ((): ReadonlyArray<PlStatement> => {
+		if (!isNonEmpty(judgeBorrows)) {
+			return []
+		}
+		const names = new NameSupply(freshNames)
+		const walkedAlias = names.relation({ kind: "internal", purpose: "the walked rows" })
+		const rowAlias = names.relation({ kind: "internal", purpose: "a logged row" })
+		const idAlias = names.relation({ kind: "internal", purpose: "a logged lock id" })
+		const taken = borrowQuery(
+			b.schema,
+			[
+				{
+					kind: "logged",
+					exclusive: true,
+					ids: {
+						from: [
+							{
+								kind: "function",
+								call: call("unnest", [variable(judgeNames.tids)]),
+								alias: walkedAlias,
+								columns: { kind: "named", names: ["c1"], ordinality: false },
+								lateral: false
+							},
+							{ kind: "table", table: log.deltas, alias: rowAlias },
+							{
+								kind: "function",
+								call: call("unnest", [col(rowAlias, judgeLogColumns.locks)]),
+								alias: idAlias,
+								columns: { kind: "named", names: ["c1"], ordinality: false },
+								lateral: true
+							}
+						],
+						where: eq(col(rowAlias, "ctid"), col(walkedAlias, "c1")),
+						id: col(idAlias, "c1")
+					}
+				}
+			],
+			rankOf,
+			names
+		)
+		const columns = selectColumns(taken)
+		const [borrowed] = columns
+		const alias = names.relation({ kind: "internal", purpose: "the judge's borrow" })
+		return [
+			{
+				kind: "perform",
+				query: {
+					body: core(
+						[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
+						[derived(namedQuery(taken, columns), alias, false)],
+						undefined
+					),
+					orderBy: [],
+					limit: undefined,
+					offset: undefined
+				}
+			}
+		]
+	})()
+	/** Whether the upkeeps of `stratum` write a table the judge holds a side of, whose captures log rows inside it. */
+	const writesJudged = (stratum: number): boolean =>
+		upkept.some((x) => x.stratum === stratum && x.block.writes.length > 0)
+	/**
+	 * The judge's run (`addJudge`): its walk of the transaction's log (`walked`), each walked row's table's parts marked
+	 * due; the judge's borrow (`judgeBorrow`); phase A, stratum by stratum (`stratumOf`), each upkeep part the walked tags
+	 * made due run (`passRun`), whose writes of a stored relation's table log that table's rows where a rule or an upkeep
+	 * a stratum up reads it, walked after the stratum, so the next stratum's parts run where the stored relations below
+	 * them changed; the arm's row deleted once phase A is done, so a later statement arms the judge again; phase B, each
+	 * rule part due run likewise; and every walked row deleted, each delta row judged once. Its statements name no
+	 * delta: what a COMMIT plans is the walk, the borrow and the parts the tables it wrote reach, each claiming its own
+	 * deltas (`partBody`), however many tables the installation judges. It reads no catalog and no row of another
+	 * transaction's.
+	 */
+	const judging: ReadonlyArray<PlStatement> = [
+		{ kind: "assign", target: judgeNames.due, value: lit.text("{}", arrayOf(partType)) },
+		...walked(log, "first", markedDue),
+		...judgeBorrow,
+		...passes.strata.flatMap((pass) => [
+			...passRun(pass),
+			...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])
+		]),
+		armDeleted(log),
+		...passRun(passes.rules),
+		claimDeleted(log)
+	]
+	const judgeNode = addJudge(
+		b,
+		judging,
+		[...judgeDeclarations(log.tag, partType)],
 		[
 			...tablesOf(b.model.rules),
 			...parts.map((p) => p.node),
-			...(isNonEmpty(judgeBorrow) ? [b.borrow] : []),
-			...typesOf(sides.map(({ s: side }) => side.delta))
+			...(isNonEmpty(judgeBorrow) ? [b.borrow] : [])
 		]
 	)
-	if (log === undefined) {
-		return { requesters, checks }
-	}
 	const logNodes = [
 		b.add(
 			{
@@ -2071,8 +2182,9 @@ export const addRules = (
 						kind: "createConstraintTrigger",
 						name: identifierOf(identity.ruleJudge()),
 						table: log.arm,
-						events: [{ kind: "insert" }],
-						function: judge
+						events: [{ kind: "update", columns: [judgeLogColumns.last] }],
+						when: firstMove,
+						function: objectName(b.schema, b.name(identity.ruleJudge()))
 					}
 				],
 				reasons,
@@ -2090,6 +2202,7 @@ export const addRules = (
 						table: log.deltas,
 						log: {
 							kind: "deltas",
+							tag: types[log.tag],
 							sides: mapNonEmpty(log.sides, (side) => ({
 								column: side.delta.name,
 								type: deltaRowType(b.schema, side.delta)
@@ -2104,9 +2217,35 @@ export const addRules = (
 			typesOf(log.sides.map((side) => side.delta))
 		)
 	] as const
+	const holderOf = new Map(judgeBorrows.map((j) => [j.keys[0].relation, j] as const))
 	const events = new Set<TransitionEvent>()
 	for (const t of tables) {
-		addCapture(b, t, log, [...logNodes, ...typesOf(t.sides.map((side) => side.delta))], events)
+		const j = holderOf.get(t.relation.name)
+		addCapture(
+			b,
+			t,
+			log,
+			{
+				tag: tagLiteral(t),
+				locks:
+					j === undefined
+						? undefined
+						: (alias) =>
+								lockId(
+									rankOf(j.lock),
+									j.lock.unit,
+									mapNonEmpty(j.fields, (field) => {
+										const f = defined(
+											t.relation.heading.find((h) => h.name === field),
+											`the unit field ${field} of ${t.relation.name}`
+										)
+										return { expr: col(alias, f.column), type: f.type }
+									})
+								)
+			},
+			[...logNodes, ...typesOf(t.sides.map((side) => side.delta))],
+			events
+		)
 	}
 	for (const event of events) {
 		b.name(identity.captureTrigger(event))
@@ -2116,14 +2255,16 @@ export const addRules = (
 
 /**
  * The installation's log of the rule judge (sql/ast.ts CreateJudgeLog, `addRules`): its arm and the arm's key, its delta
- * log by its identity and its name, and every side it holds, each a column of the delta log, in its delta's order
- * (deltas.ts Delta `order`).
+ * log by its identity and its name, the type of its tags, the smallest integer type that holds every judged table's
+ * ordinal (`ordinalType`), and every side it holds, each a column of the delta log, in its delta's order (deltas.ts Delta
+ * `order`).
  */
 interface JudgeLog {
 	readonly arm: ObjectName
 	readonly armKey: string
 	readonly deltasIdent: Identity<"ruleDeltas">
 	readonly deltas: ObjectName
+	readonly tag: OrdinalType
 	readonly sides: NonEmptyReadonlyArray<JudgedSide>
 }
 
@@ -2136,21 +2277,59 @@ const tableRevoke = (table: ObjectName): Revoke => ({
 })
 
 /**
- * The judge's variables of its claim (`claimed`), none a column of the log's (sql/ast.ts judgeLogColumns) nor a delta's:
- * the tuple id of the transaction's arm row; the head the arm holds, its newest delta row's; the head the judge claimed
- * last, from which a later claim reads back no further; and the tuple ids a claim reads.
+ * The smallest integer type that holds every ordinal below `count`, from 0: a judged table's tag (`JudgeLog`), a part's
+ * ordinal in the judge's dispatch (`addRules`).
  */
-const claimNames = { arm: "__arm", head: "__head", seen: "__seen", tids: "__tids" } as const
+const ordinalType = (count: number): OrdinalType =>
+	count <= 2 ** 15 ? "smallint" : count <= 2 ** 31 ? "integer" : "bigint"
 
-/** The declarations of the judge's claim's variables (`claimNames`). */
-const claimDeclarations: ReadonlyArray<PlDeclaration> = [
-	{ name: claimNames.arm, type: types.tid },
-	{ name: claimNames.head, type: types.tid },
-	{ name: claimNames.seen, type: types.tid },
-	{
-		name: claimNames.tids,
-		type: { kind: "builtin", name: "tid", precision: undefined, scale: undefined, array: true }
-	}
+/** An integer type an ordinal is held in (`ordinalType`). */
+type OrdinalType = "smallint" | "integer" | "bigint"
+
+/** An array of the builtin type `name`'s values: of ordinals, tuple ids or lock ids. */
+const arrayOf = (name: OrdinalType | "tid"): TypeRef => ({
+	kind: "builtin",
+	name,
+	precision: undefined,
+	scale: undefined,
+	array: true
+})
+
+/** An array of tuple ids. */
+const tidArray = arrayOf("tid")
+
+/**
+ * The judge's variables (`judgeDeclarations`), none a column of the log's (sql/ast.ts judgeLogColumns) nor a delta's: the
+ * tuple id of the transaction's arm row; the head the arm holds, its newest delta row's; the head the judge walked last,
+ * from which a later walk reads back no further; the tuple ids of every delta row it walked and their tables' tags, at
+ * the same places, which each part it calls takes (`partBody`); those of its latest walk after the first; the tag a
+ * dispatch reads; the ordinals of the parts the walked tags made due; and the part a pass's dispatch calls.
+ */
+const judgeNames = {
+	arm: "__arm",
+	head: "__head",
+	seen: "__seen",
+	tids: "__tids",
+	tags: "__tags",
+	walkedTids: "__walked_tids",
+	walkedTags: "__walked_tags",
+	tag: "__tag",
+	due: "__due",
+	part: "__part"
+} as const
+
+/** The declarations of the judge's variables (`judgeNames`), its log's tags of `tag` and its parts' ordinals of `part`. */
+const judgeDeclarations = (tag: OrdinalType, part: OrdinalType): ReadonlyArray<PlDeclaration> => [
+	{ name: judgeNames.arm, type: types.tid },
+	{ name: judgeNames.head, type: types.tid },
+	{ name: judgeNames.seen, type: types.tid },
+	{ name: judgeNames.tids, type: tidArray },
+	{ name: judgeNames.tags, type: arrayOf(tag) },
+	{ name: judgeNames.walkedTids, type: tidArray },
+	{ name: judgeNames.walkedTags, type: arrayOf(tag) },
+	{ name: judgeNames.tag, type: types[tag] },
+	{ name: judgeNames.due, type: arrayOf(part) },
+	{ name: judgeNames.part, type: types[part] }
 ]
 
 /** This transaction's 64-bit id, its top-level transaction's: the arm's key of its row. */
@@ -2158,6 +2337,41 @@ const thisTransaction: Expr = call("pg_current_xact_id", [])
 
 /** A PL/pgSQL variable's value. */
 const variable = (name: string): Expr => ({ kind: "plVar", name })
+
+/**
+ * The statements of `leaf` at the value `of` holds, an integer of `type` in [lo, hi): a binary search over the range,
+ * each IF halving it, so a value reaches its leaf by ⌈log2(hi − lo)⌉ comparisons however many values the range holds,
+ * and PL/pgSQL plans only the comparisons on its path, each once in a session. The judge's dispatch of what its walked
+ * rows reach (`addRules`): every IF of a chain over each table or part, each its own expression PL/pgSQL plans at its
+ * first run, cost a fresh session 20 to 96 ms at 932 of them where a tree of them cost 2 to 15 ms (PostgreSQL 19, at a
+ * machine load of 500), its warm call 0.2 to 1 ms against 16 µs.
+ *
+ *   IF <of> < <mid> THEN <the tree of [lo, mid)> ELSE <the tree of [mid, hi)> END IF
+ */
+const dispatched = (
+	of: string,
+	type: OrdinalType,
+	lo: number,
+	hi: number,
+	leaf: (at: number) => ReadonlyArray<PlStatement>
+): ReadonlyArray<PlStatement> => {
+	if (hi - lo <= 1) {
+		return leaf(lo)
+	}
+	const mid = lo + Math.floor((hi - lo) / 2)
+	return [
+		{
+			kind: "if",
+			branches: [
+				{
+					condition: lt(variable(of), lit.int(mid, types[type])),
+					body: dispatched(of, type, lo, mid, leaf)
+				}
+			],
+			else: dispatched(of, type, mid, hi, leaf)
+		}
+	]
+}
 
 /**
  * The transaction's arm row read through ON CONFLICT DO SELECT, made where none stands:
@@ -2168,7 +2382,8 @@ const variable = (name: string): Expr => ({ kind: "plVar", name })
  * PostgreSQL reads the conflicting row under a dirty snapshot (execIndexing.c check_exclusion_or_unique_constraint)
  * and fetches it whatever snapshot (nodeModifyTable.c ExecOnConflictSelect, SnapshotAny), so the read takes no predicate
  * lock under SERIALIZABLE (predicate.c SerializationNeededForRead): no other transaction's write of the arm conflicts
- * with it. A transaction's first read of it is its INSERT, which arms the judge (`addRules`).
+ * with it. The row it makes holds no head, and making it arms nothing: the judge's trigger fires on the head's first
+ * move (`firstMove`), once the capture that made it has logged its row.
  */
 const armRead = (
 	log: JudgeLog,
@@ -2194,42 +2409,65 @@ const armRead = (
 })
 
 /**
- * The judge's claim of the rows the transaction logged (`addRules`), of the sides `claiming`: the arm row's head read
- * (`armRead`), with its tuple id; the tuple ids of the delta rows logged since the head the judge claimed last, all of
- * them at its `first` claim, each read from the one after it by its link, by tuple id, back to that head; then those
- * rows deleted, each side's rows of them aggregated into its delta's variable, the empty array where none holds one of
- * its rows, and at an `again` claim appended to the rows the side's earlier claims put there, never in their place: a
- * stored relation's side holds rows from the first claim where a statement before the judge wrote its table, a data
- * step's re-check refilling it, and the parts a stratum up read them with the rows its upkeep wrote:
+ * When the arm's trigger queues the judge (sql/ast.ts CreateConstraintTrigger `when`): at an UPDATE of the arm's head
+ * that the row held none of before, `num_nonnulls(OLD.__last) = 0`, the first move of the head a capture makes after
+ * logging its row (`logged`), so the judge it fires, at COMMIT or at the end of that statement once SET CONSTRAINTS ALL
+ * IMMEDIATE holds, finds the row logged. Every later move of the head finds one there and queues nothing, nor does the
+ * arm row's making (`armRead`), so one arming runs the judge once: an arm that fired on its INSERT ran the IMMEDIATE
+ * judge inside the capture's read of the head, before its row was logged, which claimed nothing and deleted the arm,
+ * and the capture's move of the head made the arm again and ran it a second time (REDS7's trace of the delta-bound
+ * case 33).
+ */
+const firstMove: Expr = eq(
+	call("num_nonnulls", [
+		{ kind: "field", record: { kind: "plSpecial", name: "OLD" }, field: judgeLogColumns.last }
+	]),
+	lit.int(0, types.integer)
+)
+
+/**
+ * The judge's walk of the rows its transaction logged since it walked last (`addRules`), dispatched to the parts their
+ * tables reach: the arm row's head read (`armRead`), with its tuple id; the tuple ids of the delta rows logged since the
+ * head walked last, all of them at its `first` walk, each read from the one after it by its link, by tuple id, back to
+ * that head, each with its table's tag; at the first walk into the walked rows, at a later one appended to them; each
+ * distinct tag of the walk's own rows marked due (`markedDue`, the parts of its table); the head kept as the one walked
+ * last:
  *
  *   INSERT INTO <arm> AS r1 (__xact) VALUES (pg_current_xact_id()) ON CONFLICT (__xact) DO SELECT
  *     RETURNING r1.ctid, r1.__last INTO __arm, __head;
- *   __tids := ARRAY(WITH RECURSIVE r1 (c1) AS (SELECT __head WHERE <__head past __seen> UNION ALL
- *     SELECT r3.__prev FROM r1 AS r2, <deltas> AS r3 WHERE r3.ctid = r2.c1 AND <r3.__prev past __seen>)
- *     SELECT r4.c1 FROM r1 AS r4);
- *   WITH r1 AS (DELETE FROM <deltas> AS r2 USING unnest(__tids) AS r3 (c1) WHERE r2.ctid = r3.c1
- *     RETURNING r2.<side> AS c1, ...)
- *   SELECT [<side> ||] (SELECT coalesce(array_agg(ROW(r5.<attribute>, ...)::<row type>), '{}') FROM r1 AS r4,
- *     unnest(r4.c<n>) AS r5), ...
- *     INTO <side>, ...;
+ *   WITH RECURSIVE r1 (c1, c2, c3) AS (SELECT r2.ctid, r2.__of, r2.__prev FROM <deltas> AS r2
+ *       WHERE r2.ctid = __head AND <__head past __seen>
+ *     UNION ALL SELECT r4.ctid, r4.__of, r4.__prev FROM r1 AS r3, <deltas> AS r4
+ *       WHERE r4.ctid = r3.c3 AND <r3.c3 past __seen>)
+ *   SELECT coalesce(array_agg(r5.c1), '{}'), coalesce(array_agg(r5.c2), '{}') FROM r1 AS r5 INTO __tids, __tags;
+ *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__tags) AS r1 (c1) LOOP <markedDue> END LOOP;
  *   __seen := __head;
  *
- * Past the head claimed last means past none at the first claim, a tuple id where one stands, and another than that
- * head at a later one, which the rows the transaction logged since then lead back to. Every read of the log is by tuple
- * id, of the transaction's own rows, so none takes a predicate lock (predicate.c PredicateLockTID), and each costs a
- * heap fetch: a claim reads the rows it claims, however many other transactions' rows the log holds. A row's tuple id
- * stands for its transaction: its rows are insert-only until the judge claims them, and only the judge deletes them.
+ * a later walk's rows into __walked_tids and __walked_tags, appended to __tids and __tags, its dispatch over its own tags.
+ * Past the head walked last means past none at the first walk, a tuple id where one stands, and another than that head at
+ * a later one, which the rows the transaction logged since then lead back to. Every read of the log is by tuple id, of
+ * the transaction's own rows, so none takes a predicate lock (predicate.c PredicateLockTID), and each costs a heap
+ * fetch: a walk reads the rows it walks, however many other transactions' rows the log holds. A row's tuple id stands
+ * for its row: rows are insert-only until the judge deletes them (`claimDeleted`), and only the judge deletes them.
  */
-const claimed = (
-	schema: string,
+const walked = (
 	log: JudgeLog,
-	claiming: NonEmptyReadonlyArray<JudgedSide>,
-	pass: "first" | "again"
+	pass: "first" | "again",
+	markedDue: ReadonlyArray<PlStatement>
 ): ReadonlyArray<PlStatement> => {
 	const past = (tid: Expr): Expr =>
 		pass === "first"
-			? linked(tid)
-			: { kind: "binary", op: "<>", left: tid, right: variable(claimNames.seen), schema: undefined }
+			? gt(call("num_nonnulls", [tid]), lit.int(0, types.integer))
+			: { kind: "binary", op: "<>", left: tid, right: variable(judgeNames.seen), schema: undefined }
+	const row = (alias: string) => [
+		{ expr: col(alias, "ctid"), alias: "c1" },
+		{ expr: col(alias, judgeLogColumns.of), alias: "c2" },
+		{ expr: col(alias, judgeLogColumns.prev), alias: "c3" }
+	]
+	const into =
+		pass === "first"
+			? { tids: judgeNames.tids, tags: judgeNames.tags }
+			: { tids: judgeNames.walkedTids, tags: judgeNames.walkedTags }
 	const walk: Select = {
 		kind: "select",
 		with: {
@@ -2248,21 +2486,21 @@ const claimed = (
 							arms: [
 								provedCore(
 									"oneRow",
-									[{ expr: variable(claimNames.head), alias: "c1" }],
-									[],
-									past(variable(claimNames.head))
+									row("r2"),
+									[{ kind: "table", table: log.deltas, alias: "r2" }],
+									and([
+										eq(col("r2", "ctid"), variable(judgeNames.head)),
+										past(variable(judgeNames.head))
+									])
 								),
 								provedCore(
 									"keyed",
-									[{ expr: col("r3", judgeLogColumns.prev), alias: "c1" }],
+									row("r4"),
 									[
-										{ kind: "cte", name: "r1", alias: "r2" },
-										{ kind: "table", table: log.deltas, alias: "r3" }
+										{ kind: "cte", name: "r1", alias: "r3" },
+										{ kind: "table", table: log.deltas, alias: "r4" }
 									],
-									and([
-										eq(col("r3", "ctid"), col("r2", "c1")),
-										past(col("r3", judgeLogColumns.prev))
-									])
+									and([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])
 								)
 							]
 						},
@@ -2274,94 +2512,71 @@ const claimed = (
 			]
 		},
 		body: provedCore(
-			"keyed",
-			[{ expr: col("r4", "c1"), alias: undefined }],
-			[{ kind: "cte", name: "r1", alias: "r4" }],
+			"oneRow",
+			[
+				{
+					expr: firstNonNull([call("array_agg", [col("r5", "c1")]), lit.text("{}", tidArray)]),
+					alias: undefined
+				},
+				{
+					expr: firstNonNull([
+						call("array_agg", [col("r5", "c2")]),
+						lit.text("{}", arrayOf(log.tag))
+					]),
+					alias: undefined
+				}
+			],
+			[{ kind: "cte", name: "r1", alias: "r5" }],
 			undefined
 		),
 		orderBy: [],
 		limit: undefined,
 		offset: undefined
 	}
-	const deleted: Delete = {
-		kind: "delete",
-		with: undefined,
-		table: log.deltas,
-		alias: "r2",
-		using: [
-			{
-				kind: "function",
-				call: call("unnest", [variable(claimNames.tids)]),
-				alias: "r3",
-				columns: { kind: "named", names: ["c1"], ordinality: false },
-				lateral: false
-			}
-		],
-		where: eq(col("r2", "ctid"), col("r3", "c1")),
-		returning: claiming.map((side, at) => ({
-			expr: col("r2", side.delta.name),
-			alias: `c${at + 1}`
-		}))
-	}
-	const rowsOf = (side: JudgedSide, at: number): Expr =>
-		rowsArray(
-			schema,
-			side.delta,
-			"r5",
-			[
-				{ kind: "cte", name: "r1", alias: "r4" },
-				{
-					kind: "function",
-					call: call("unnest", [col("r4", `c${at + 1}`)]),
-					alias: "r5",
-					columns: { kind: "named", names: [], ordinality: false },
-					lateral: true
-				}
-			],
-			undefined
-		)
-	/** A side's delta after the claim: its claimed rows at the first claim; at a later one, those appended to the rows
-	 * its earlier claims put there, which an earlier claim may hold where a statement outside the judge wrote the stored
-	 * relation, a data step's re-check refilling it. */
-	const claimedInto = (side: JudgedSide, at: number): Expr =>
-		pass === "first"
-			? rowsOf(side, at)
-			: {
-					kind: "binary",
-					op: "||",
-					left: variable(side.delta.name),
-					right: rowsOf(side, at),
-					schema: undefined
-				}
+	const appended = (onto: string, walkedOnes: string): PlStatement => ({
+		kind: "assign",
+		target: onto,
+		value: binary("||", variable(onto), variable(walkedOnes))
+	})
 	return [
 		armRead(
 			log,
 			[col("r1", "ctid"), col("r1", judgeLogColumns.last)],
-			[claimNames.arm, claimNames.head]
+			[judgeNames.arm, judgeNames.head]
 		),
-		{ kind: "assign", target: claimNames.tids, value: { kind: "array", query: walk } },
-		{
-			kind: "into",
-			statement: {
-				kind: "select",
-				with: { recursive: false, ctes: [{ name: "r1", materialized: undefined, query: deleted }] },
-				body: provedCore(
-					"oneRow",
-					claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),
-					[],
-					undefined
-				),
-				orderBy: [],
-				limit: undefined,
-				offset: undefined
-			},
-			into: mapNonEmpty(claiming, (side) => side.delta.name)
-		},
-		{ kind: "assign", target: claimNames.seen, value: variable(claimNames.head) }
+		{ kind: "into", statement: walk, into: [into.tids, into.tags] },
+		...(pass === "first"
+			? []
+			: [appended(judgeNames.tids, into.tids), appended(judgeNames.tags, into.tags)]),
+		...(isNonEmpty(markedDue)
+			? [
+					{
+						kind: "forQuery" as const,
+						variables: [judgeNames.tag] as const,
+						query: select(
+							distinctCore(
+								[targetAs(col("r1", "c1"), "c1")],
+								[
+									{
+										kind: "function",
+										call: call("unnest", [variable(into.tags)]),
+										alias: "r1",
+										columns: { kind: "named", names: ["c1"], ordinality: false },
+										lateral: false
+									}
+								],
+								undefined
+							)
+						),
+						body: markedDue
+					}
+				]
+			: []),
+		{ kind: "assign", target: judgeNames.seen, value: variable(judgeNames.head) }
 	]
 }
 
-/** The transaction's arm row deleted at the tuple id its claim read it at (`claimed`), so a later write arms the judge
+/** The transaction's arm row deleted at the tuple id its walk read it at (`walked`), so a later write arms the judge
  * again: `DELETE FROM <arm> AS r1 WHERE r1.ctid = __arm`. */
 const armDeleted = (log: JudgeLog): PlStatement => ({
 	kind: "modify",
@@ -2371,97 +2586,238 @@ const armDeleted = (log: JudgeLog): PlStatement => ({
 		table: log.arm,
 		alias: "r1",
 		using: [],
-		where: eq(col("r1", "ctid"), variable(claimNames.arm)),
+		where: eq(col("r1", "ctid"), variable(judgeNames.arm)),
 		returning: []
 	}
 })
 
 /**
- * That the tuple id `tid` names a delta row: a head or a link, NULL past the transaction's first row, which links to
- * none, and in the head of an arm row whose first capture has not linked its row yet: `num_nonnulls(<tid>) > 0`.
+ * Every delta row the judge walked deleted, by its tuple id, once every part that reads it ran, so no row is judged
+ * twice and the log holds none past its transaction's judge: `DELETE FROM <deltas> AS r1 USING unnest(__tids) AS r2 (c1)
+ * WHERE r1.ctid = r2.c1`.
  */
-const linked = (tid: Expr): Expr => gt(call("num_nonnulls", [tid]), lit.int(0, types.integer))
+const claimDeleted = (log: JudgeLog): PlStatement => ({
+	kind: "modify",
+	statement: {
+		kind: "delete",
+		with: undefined,
+		table: log.deltas,
+		alias: "r1",
+		using: [
+			{
+				kind: "function",
+				call: call("unnest", [variable(judgeNames.tids)]),
+				alias: "r2",
+				columns: { kind: "named", names: ["c1"], ordinality: false },
+				lateral: false
+			}
+		],
+		where: eq(col("r1", "ctid"), col("r2", "c1")),
+		returning: []
+	}
+})
 
 /**
- * A capture's variables (`addCapture`): each side's array, by its delta's name, the head it links its row to, and its
- * row's tuple id, neither a column of the log's (sql/ast.ts judgeLogColumns).
+ * The judge (`addRules`, identity.ruleJudge), created before its log, whose arm's trigger names it: its body names the
+ * log's tables in PL/pgSQL text alone, which PostgreSQL resolves where it runs it, never where it creates it. `judging`
+ * its run, none where no table is judged, so no capture arms it, the judge an empty container every installation holds
+ * that reads nothing and plans no query; its variables `declare`; created after `after`.
  */
-const captureNames = { head: "__head", row: "__row" } as const
+const addJudge = (
+	b: InstallBuilder,
+	judging: ReadonlyArray<PlStatement>,
+	declare: ReadonlyArray<PlDeclaration>,
+	after: ReadonlyArray<Node<"setup" | "structure" | "validate">>
+): Node<"validate"> => {
+	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
+	const ddl: readonly [PlFunction, Revoke] = [
+		{
+			kind: "createFunction",
+			advice: noAdvice,
+			language: "plpgsql",
+			name: judge,
+			params: [],
+			returns: "trigger",
+			volatility: "VOLATILE",
+			parallel: "UNSAFE",
+			security: "DEFINER",
+			body: {
+				declare,
+				body: appendNonEmpty(judging, { kind: "return", value: { kind: "plSpecial", name: "NEW" } })
+			}
+		},
+		revokeOf(judge, [])
+	]
+	return b.add(
+		{
+			kind: "ruleJudge",
+			ident: b.qualified("function", identity.ruleJudge()),
+			ddl,
+			reasons: [
+				enforcement(`the rules over queries of schema ${b.owned.name}`),
+				...b.model.rules.map((rule) => ({ kind: "law" as const, law: rule.law.id }))
+			],
+			phase: "validate"
+		},
+		after
+	)
+}
+
+/**
+ * A capture's variables (`addCapture`): each side's array, by its delta's name, the head it links its row to, its row's
+ * tuple id and the lock ids its rows borrow, none a column of the log's (sql/ast.ts judgeLogColumns).
+ */
+const captureNames = { head: "__head", row: "__row", locks: "__locks" } as const
+
+/**
+ * What a capture of one table logs beside its sides' rows (`logged`): its table's tag, and, where it holds a stored
+ * relation's unit (JudgeBorrow), the lock id of a row of it read under an alias, the unit at the row's key under its kind's
+ * rank, which the judge's borrow takes (`addRules`).
+ */
+interface CaptureOwn {
+	readonly tag: Expr
+	readonly locks: ((alias: string) => Expr) | undefined
+}
 
 /**
  * The rows a capture logs, `logging`, each side's array a variable of the capture's named by its delta, appended to the
- * transaction's log (`addRules`), where one of them holds a row: the arm row's head read, made where none stands, which
- * arms the judge at the transaction's first capture (`armRead`); the capture's own row inserted into the delta log,
- * linked to that head; the arm's head moved to it:
+ * transaction's log (`addRules`), where one of them holds a row: the lock ids its rows borrow, where its table holds a
+ * stored relation's unit, each once, of each side's rows; the arm row's head read, made where none stands (`armRead`);
+ * the capture's own row inserted into the delta log, linked to that head, under its table's tag; the arm's head moved to
+ * it, which arms the judge where the head held none before (`firstMove`):
  *
  *   IF cardinality(<side>) > 0 OR ... THEN
+ *     SELECT coalesce(array_agg(r2.c1), '{}') FROM (SELECT <lock id over r1> FROM unnest(<side>) AS r1 UNION ...) AS r2 (c1)
+ *       INTO __locks;
  *     INSERT INTO <arm> AS r1 (__xact) VALUES (pg_current_xact_id()) ON CONFLICT (__xact) DO SELECT
  *       RETURNING r1.__last INTO __head;
- *     INSERT INTO <deltas> AS r1 (__prev, <side>, ...) VALUES (__head, <side>, ...) RETURNING r1.ctid INTO __row;
+ *     INSERT INTO <deltas> AS r1 (__prev, __of, [__locks,] <side>, ...) VALUES (__head, <tag>, [__locks,] <side>, ...)
+ *       RETURNING r1.ctid INTO __row;
  *     INSERT INTO <arm> AS r1 (__xact, __last) VALUES (pg_current_xact_id(), __row)
  *       ON CONFLICT (__xact) DO UPDATE SET __last = excluded.__last;
  *   END IF
  *
  * One plain INSERT of the capture's rows, never a rewrite of a row another capture wrote, so a transaction's captures
- * cost its rows, however many statements wrote them.
+ * cost its rows, however many statements wrote them. The lock ids are a capture's to compute, where it holds its rows,
+ * so the judge's borrow names no holder (`addRules`).
  */
-const logged = (log: JudgeLog, logging: NonEmptyReadonlyArray<JudgedSide>): PlStatement => ({
-	kind: "if",
-	branches: [
-		{
-			condition: anyHolds(mapNonEmpty(logging, (side) => side.delta.name)),
-			body: [
-				armRead(log, [col("r1", judgeLogColumns.last)], [captureNames.head]),
-				{
-					kind: "into",
-					statement: {
-						kind: "insert",
-						with: undefined,
-						table: log.deltas,
-						alias: "r1",
-						onConflict: undefined,
-						returning: [{ expr: col("r1", "ctid"), alias: undefined }],
-						columns: [judgeLogColumns.prev, ...logging.map((side) => side.delta.name)],
-						source: {
-							kind: "values",
-							rows: [
-								[variable(captureNames.head), ...logging.map((side) => variable(side.delta.name))]
-							]
-						}
-					},
-					into: [captureNames.row]
-				},
-				{
-					kind: "modify",
-					statement: {
-						kind: "insert",
-						with: undefined,
-						table: log.arm,
-						alias: "r1",
-						onConflict: {
-							kind: "columns",
-							columns: [judgeLogColumns.xact],
-							action: {
-								kind: "doUpdate",
-								set: assignments(ungenerated, "r1", [
-									{
-										column: judgeLogColumns.last,
-										value: { kind: "excluded", column: judgeLogColumns.last }
-									}
-								]),
-								where: undefined
-							}
-						},
-						returning: [],
-						columns: [judgeLogColumns.xact, judgeLogColumns.last],
-						source: { kind: "values", rows: [[thisTransaction, variable(captureNames.row)]] }
+const logged = (
+	log: JudgeLog,
+	own: CaptureOwn,
+	logging: NonEmptyReadonlyArray<JudgedSide>
+): PlStatement => {
+	const lockedBy = own.locks
+	/** The lock ids of the rows of `logging`'s sides, each once: a side's rows read DISTINCT, two sides' by UNION. */
+	const lockIdsOf = (lockOf: (alias: string) => Expr): Select => {
+		const from = (side: JudgedSide): FromSource => ({
+			kind: "function",
+			call: call("unnest", [variable(side.delta.name)]),
+			alias: "r1",
+			columns: { kind: "named", names: [], ordinality: false },
+			lateral: false
+		})
+		const arm = (side: JudgedSide): SetOperand =>
+			core([targetAs(lockOf("r1"), "c1")], [from(side)], undefined)
+		const [l0, l1, ...ls] = logging
+		return l1 === undefined
+			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], undefined))
+			: select(setOperation("UNION", [arm(l0), arm(l1), ...ls.map(arm)]))
+	}
+	const locks: ReadonlyArray<PlStatement> =
+		lockedBy === undefined
+			? []
+			: [
+					{
+						kind: "into",
+						statement: provedSelect(
+							"oneRow",
+							[
+								{
+									expr: firstNonNull([
+										call("array_agg", [col("r2", "c1")]),
+										lit.text("{}", lockIds)
+									]),
+									alias: undefined
+								}
+							],
+							[derived(namedQuery(lockIdsOf(lockedBy), ["c1"]), "r2", false)],
+							undefined
+						),
+						into: [captureNames.locks]
 					}
+				]
+	const appended: NonEmptyReadonlyArray<PlStatement> = [
+		armRead(log, [col("r1", judgeLogColumns.last)], [captureNames.head]),
+		{
+			kind: "into",
+			statement: {
+				kind: "insert",
+				with: undefined,
+				table: log.deltas,
+				alias: "r1",
+				onConflict: undefined,
+				returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+				columns: [
+					judgeLogColumns.prev,
+					judgeLogColumns.of,
+					...(lockedBy === undefined ? [] : [judgeLogColumns.locks]),
+					...logging.map((side) => side.delta.name)
+				],
+				source: {
+					kind: "values",
+					rows: [
+						[
+							variable(captureNames.head),
+							own.tag,
+							...(lockedBy === undefined ? [] : [variable(captureNames.locks)]),
+							...logging.map((side) => variable(side.delta.name))
+						]
+					]
 				}
-			]
+			},
+			into: [captureNames.row]
+		},
+		{
+			kind: "modify",
+			statement: {
+				kind: "insert",
+				with: undefined,
+				table: log.arm,
+				alias: "r1",
+				onConflict: {
+					kind: "columns",
+					columns: [judgeLogColumns.xact],
+					action: {
+						kind: "doUpdate",
+						set: assignments(ungenerated, "r1", [
+							{
+								column: judgeLogColumns.last,
+								value: { kind: "excluded", column: judgeLogColumns.last }
+							}
+						]),
+						where: undefined
+					}
+				},
+				returning: [],
+				columns: [judgeLogColumns.xact, judgeLogColumns.last],
+				source: { kind: "values", rows: [[thisTransaction, variable(captureNames.row)]] }
+			}
 		}
-	],
-	else: []
-})
+	]
+	return {
+		kind: "if",
+		branches: [
+			{
+				condition: anyHolds(mapNonEmpty(logging, (side) => side.delta.name)),
+				body: concatNonEmpty(locks, appended)
+			}
+		],
+		else: []
+	}
+}
+
+/** An array of lock ids (write/borrow/lock.ts lockId), each an int8. */
+const lockIds = arrayOf("bigint")
 
 /**
  * A table's capture (`addRules`): its function, which builds the array of each side's rows the statement wrote that its
@@ -2480,6 +2836,7 @@ const addCapture = (
 	b: InstallBuilder,
 	t: JudgedTable,
 	log: JudgeLog,
+	own: CaptureOwn,
 	after: ReadonlyArray<Node<"setup" | "validate">>,
 	events: Set<TransitionEvent>
 ): void => {
@@ -2500,7 +2857,7 @@ const addCapture = (
 		reads: readonly [Read] | readonly [Read, Read]
 	): ReadonlyArray<PlStatement> =>
 		reads.map(([rows, other], at) =>
-			captured(b.schema, relation, s, rows, other, at === 0 ? undefined : deltaVariable(s.delta))
+			captured(b.schema, relation, s, rows, other, at === 0 ? undefined : variable(s.delta.name))
 		)
 	/** The statements of an event: each of `writes` into its side's array, then the logging of those sides. */
 	const branch = (
@@ -2513,6 +2870,7 @@ const addCapture = (
 			writes.flatMap((w) => into(w.side, w.values)),
 			logged(
 				log,
+				own,
 				mapNonEmpty(writes, (w) => w.side)
 			)
 		)
@@ -2588,7 +2946,8 @@ const addCapture = (
 				declare: [
 					...t.sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
 					{ name: captureNames.head, type: types.tid },
-					{ name: captureNames.row, type: types.tid }
+					{ name: captureNames.row, type: types.tid },
+					...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
 				],
 				body: [
 					{

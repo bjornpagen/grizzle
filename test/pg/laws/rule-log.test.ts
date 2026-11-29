@@ -62,10 +62,9 @@ export const aCaptureCostsTheLogItsOwnRowsAndTheLogIsInsertOnlyUntilTheJudgeClai
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					"[variable(captureNames.head), ...logging.map((side) => variable(side.delta.name))]",
+				original: "\t\t\t\t\t\t\t...logging.map((side) => variable(side.delta.name))\n",
 				replacement:
-					'[variable(captureNames.head), ...logging.map((side) => ({ kind: "binary" as const, op: "||" as const, left: variable(side.delta.name), right: variable(side.delta.name), schema: undefined }))]',
+					'\t\t\t\t\t\t\t...logging.map((side) => ({ kind: "binary" as const, op: "||" as const, left: variable(side.delta.name), right: variable(side.delta.name), schema: undefined }))\n',
 				why: "Each capture appends its rows to themselves before it logs them, an append's rewrite of rows already held: the log holds each written row twice; the property fails."
 			},
 			{
@@ -109,8 +108,10 @@ export const twoSerializableWritersOfDocumentsOfTheirOwnBothCommitTheirJudgesRea
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t\t\t\t\teq(col("r3", "ctid"), col("r2", "c1")),\n',
-				replacement: '\t\t\t\t\t\t\t\t\t\teq(col("r3", judgeLogColumns.prev), col("r2", "c1")),\n',
+				original:
+					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])\n',
+				replacement:
+					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))])\n',
 				why: "The claim reads the log by each row's link column, which no index holds, so PostgreSQL scans the delta log under a predicate lock on the whole relation, which the other writer's capture writes into: one of the two fails 40001; the property fails."
 			}
 		]

@@ -115,10 +115,9 @@ export const aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit = 
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					"claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),",
-				replacement: "claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),",
-				why: "Each claim after a stratum puts the rows it claims in place of a side's earlier ones: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
+				original: '\t\tvalue: binary("||", variable(onto), variable(walkedOnes))\n',
+				replacement: "\t\tvalue: variable(walkedOnes)\n",
+				why: "Each walk after a stratum puts the rows it walks in place of the rows the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first walk took, and the walk after their stratum, which finds none, leaves no part a stratum up reading them, so UnsettledSitting never gains the sitting a removed processing unsettles."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
@@ -226,16 +225,15 @@ export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJ
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					"claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),",
-				replacement: "claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),",
-				why: "Each claim after a stratum puts the rows it claims in place of a side's earlier ones: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
+				original: '\t\tvalue: binary("||", variable(onto), variable(walkedOnes))\n',
+				replacement: "\t\tvalue: variable(walkedOnes)\n",
+				why: "Each walk after a stratum puts the rows it walks in place of the rows the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\tarmDeleted(log),\n",
+				original: "\t\tarmDeleted(log),\n",
 				replacement: "",
-				why: "The judge leaves its transaction's arm row, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds it standing and inserts none: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
+				why: "The judge leaves its transaction's arm row, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds its head standing and arms nothing: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
 			}
 		]
 	})

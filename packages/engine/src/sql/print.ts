@@ -2764,7 +2764,12 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				`AFTER ${statement.events.map(triggerEventText).join(" OR ")} ON ${printObjectName(statement.table)}`
 			)
 			clauses.line("DEFERRABLE INITIALLY DEFERRED")
-			return clauses.line(`FOR EACH ROW EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
+			clauses.line(
+				statement.when === undefined
+					? "FOR EACH ROW"
+					: `FOR EACH ROW WHEN (${printExpr(statement.when)})`
+			)
+			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
 		case "createJudgeLog": {
 			out.line(`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (`)
@@ -2778,6 +2783,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				case "deltas":
 					listed(out.nested(), [
 						`${quoteIdent(judgeLogColumns.prev)} pg_catalog.tid`,
+						`${quoteIdent(judgeLogColumns.of)} ${printType(statement.log.tag)}`,
+						`${quoteIdent(judgeLogColumns.locks)} pg_catalog.int8[]`,
 						...statement.log.sides.map(
 							(side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`
 						)

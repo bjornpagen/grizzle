@@ -1,6 +1,5 @@
 /** The rule judge's PL/pgSQL, as an installation creates it (physical/ddl/rules.ts addRules). */
 
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
@@ -21,11 +20,12 @@ import {
 	judgeLogColumns,
 	type ObjectName,
 	type OperandSelect,
+	type PlDeclaration,
 	type PlFunction,
 	type PlStatement,
 	type TypeRef
 } from "#compiler/sql/ast.ts"
-import { cast, eq, lit, param, simpleSelect, types } from "#compiler/sql/build.ts"
+import { cast, lit, param, types } from "#compiler/sql/build.ts"
 import {
 	functionSource,
 	printExpr,
@@ -120,7 +120,13 @@ const loggedDeltas = (body: ReadonlyArray<PlStatement>): ReadonlyArray<string> =
 			case "into":
 				return s.statement.kind === "insert" &&
 					Arr.contains(s.statement.columns, judgeLogColumns.prev)
-					? Arr.filter(s.statement.columns, (c) => c !== judgeLogColumns.prev)
+					? Arr.filter(
+							s.statement.columns,
+							(c) =>
+								c !== judgeLogColumns.prev &&
+								c !== judgeLogColumns.of &&
+								c !== judgeLogColumns.locks
+						)
 					: []
 			case "wholeReads":
 				return loggedDeltas(s.body)
@@ -567,120 +573,6 @@ const readVariables = (
 	}))
 }
 
-/** The variables of a routine as an interpretation of its body holds them (`interpreted`): each one's value, as text. */
-type Variables = Map<string, unknown>
-
-/**
- * The text of the query `select` with each variable it reads a placeholder, each column of its rows as text, and the
- * values of those variables in their places: what a session sends to read the query's rows as PL/pgSQL reads them.
- */
-const sentQuery = (
-	routine: JudgeFunction,
-	env: Variables,
-	select: OperandSelect,
-	width: number
-): { readonly sql: string; readonly params: ReadonlyArray<unknown> } => {
-	const bound = readVariables((t) => t.select(select), routine)
-	const transform = new Transform({
-		...identityHooks,
-		expr: (x) => (x.kind === "plVar" ? boundOver(x, bound) : x)
-	})
-	const columns = Array.from({ length: width }, (_, i) => `c${i + 1}`)
-	return {
-		sql: `SELECT ${Arr.join(
-			Arr.map(columns, (c) => `x.${c}::text`),
-			", "
-		)} FROM (${printPlannedQuery({ kind: "query", query: transform.select(select) })}) AS x (${Arr.join(columns, ", ")})`,
-		params: Arr.map(bound, (b) => env.get(b.name) ?? null)
-	}
-}
-
-/** `e` as a query of one row of one column (`sentQuery`). */
-const valueQuery = (e: Expr): OperandSelect =>
-	simpleSelect([{ expr: e, alias: undefined }], [], undefined)
-
-/**
- * Interprets `body`, statements of `routine`, over `env` as PL/pgSQL runs them, each query and expression read by the
- * session (`values`): an assignment, a statement INTO variables, a FOR over a query's rows, a CASE and an IF; a PERFORM,
- * a block's call, runs nothing. What the judge's netting and a part's making of its selections compute (physical/ddl/
- * deltas.ts netted, selectionsMade), each variable's value as text in `env`.
- */
-const interpreted = <E>(
-	values: Values<E>,
-	routine: JudgeFunction,
-	env: Variables,
-	body: ReadonlyArray<PlStatement>
-): Effect.Effect<void, E> =>
-	Effect.forEach(
-		body,
-		(s): Effect.Effect<void, E> => {
-			const rows = (select: OperandSelect, width: number) => {
-				const q = sentQuery(routine, env, select, width)
-				return values(q.sql, q.params)
-			}
-			const value = (e: Expr) => Effect.map(rows(valueQuery(e), 1), (r) => r[0]?.[0] ?? null)
-			switch (s.kind) {
-				case "assign":
-					return Effect.map(value(s.value), (v) => {
-						env.set(s.target, v)
-					})
-				case "into":
-					return s.statement.kind !== "select"
-						? Effect.void
-						: Effect.map(rows(s.statement, s.into.length), (r) => {
-								for (const [at, name] of s.into.entries()) {
-									env.set(name, r[0]?.[at] ?? null)
-								}
-							})
-				case "forQuery":
-					return Effect.flatMap(rows(s.query, s.variables.length), (found) =>
-						Effect.forEach(
-							found,
-							(row) => {
-								for (const [at, name] of s.variables.entries()) {
-									env.set(name, row[at] ?? null)
-								}
-								return interpreted(values, routine, env, s.body)
-							},
-							{ discard: true }
-						)
-					)
-				case "case":
-					return Effect.flatMap(
-						Effect.forEach(s.whens, (w) =>
-							Effect.map(
-								value({ kind: "or", args: mapNonEmpty(w.values, (v) => eq(s.operand, v)) }),
-								(hit) => ({ w, hit: hit === "true" })
-							)
-						),
-						(hits) => {
-							const hit = Arr.findFirst(hits, (h) => h.hit).pipe(Option.getOrUndefined)
-							return hit === undefined ? Effect.void : interpreted(values, routine, env, hit.w.body)
-						}
-					)
-				case "if":
-					return Effect.flatMap(
-						Effect.forEach(s.branches, (b) =>
-							Effect.map(value(b.condition), (hit) => ({ b, hit: hit === "true" }))
-						),
-						(hits) => {
-							const hit = Arr.findFirst(hits, (h) => h.hit).pipe(Option.getOrUndefined)
-							return interpreted(values, routine, env, hit === undefined ? s.else : hit.b.body)
-						}
-					)
-				case "perform":
-				case "whenFound":
-				case "wholeReads":
-				case "raise":
-				case "return":
-				case "modify":
-				case "returnQuery":
-					return Effect.void
-			}
-		},
-		{ discard: true }
-	)
-
 /** Whether `body` sets `variable`, at any depth: an assignment's or an INTO's target, or a FOR's variable. */
 const sets = (body: ReadonlyArray<PlStatement>, variable: string): boolean =>
 	Arr.some(body, (s) => {
@@ -706,99 +598,95 @@ const sets = (body: ReadonlyArray<PlStatement>, variable: string): boolean =>
 		}
 	})
 
-/**
- * The judge's first netting of the delta `delta` (physical/ddl/deltas.ts netted, rules.ts nettingsOf): the statement of
- * the judge's body, the IF over whether the delta holds a row, that sets the delta's variable from its rows alone, never
- * the claim, which sets it from the log's rows it deletes; none where the judge nets no such delta, a side of olds.
- */
-const nettingOf = (judge: JudgeFunction, delta: string): ReadonlyArray<PlStatement> =>
-	Arr.filter(judge.body, (s) => s.kind === "if" && sets([s], delta)).slice(0, 1)
+/** The SQLSTATE an undone read of the judge's statements raises its values under (`undoneRead`): of a class PostgreSQL
+ * raises none of. */
+const undoneReadState = "ZJ001"
 
-/**
- * The judge's first claim of the transaction's log (physical/ddl/rules.ts claimed): its body's statements up to the
- * first that sets the delta `delta`'s variable, the claim's capture, which sets each side's: the arm row's read, the
- * walk of the transaction's rows by tuple id, and the capture that deletes the rows walked, each side's rows into its
- * variable.
- */
-const firstClaimOf = (judge: JudgeFunction, delta: string): ReadonlyArray<PlStatement> =>
-	judge.body.slice(
-		0,
-		defined(
-			Arr.findFirstIndex(judge.body, (s) => sets([s], delta)).pipe(Option.getOrUndefined),
-			`the judge's claim of ${delta}`
-		) + 1
-	)
+/** The settings an undone read leaves its two values in for the rest of the transaction (`undoneRead`). */
+const undoneReadSettings = {
+	detail: "grizzle.judge_read_detail",
+	hint: "grizzle.judge_read_hint"
+} as const
 
-/** The SQLSTATE the read of the judge's claim raises its rows under (`claimRead`): of a class PostgreSQL raises none of. */
-const claimReadState = "ZJ001"
-
-/** The setting the read of the judge's claim leaves its rows in for the rest of the transaction (`claimRead`). */
-const claimReadSetting = "grizzle.judge_claim_read"
-
-/**
- * The DO statement that runs the judge's first claim (`firstClaimOf`) and undoes it: the claim's statements as the
- * judge's body holds them, in a block of the judge's own declarations, which ends by raising the delta `delta`'s rows,
- * as text, under claimReadState; the block around it catches that alone, so PostgreSQL rolls back the subtransaction
- * the claim ran in, the arm row it made where none stood, the trigger event that row armed and the log's rows it
- * deleted, and then sets the rows (claimReadSetting) for the transaction. One statement, so it undoes what it did on any
- * session, a case's whose every statement is a savepoint of its own among them (test/support/substrate/substrate.ts
- * undoneAlone), whose release would end a savepoint of the harness's.
- */
-const claimRead = (installation: Installation, judge: JudgeFunction, delta: string): string => {
-	const created = defined(
+/** The CREATE FUNCTION of `routine`, a function of the judge's, as `installation` holds it. */
+const createdOf = (installation: Installation, routine: JudgeFunction): PlFunction =>
+	defined(
 		Arr.findFirst(installation.statements, (s): Option.Option<PlFunction> =>
 			s.kind === "createFunction" &&
 			s.language === "plpgsql" &&
-			s.name.schema === judge.fn.schema &&
-			s.name.name === judge.fn.name
+			s.name.schema === routine.fn.schema &&
+			s.name.name === routine.fn.name
 				? Option.some(s)
 				: Option.none()
 		).pipe(Option.getOrUndefined),
-		"the judge's CREATE FUNCTION"
+		`the CREATE FUNCTION of ${routine.fn.name}`
 	)
+
+/**
+ * The DO statement that runs `body`, statements of the function `created` of the judge's, in a block of `declare`, and
+ * undoes them: the block ends by raising `detail` and `hint`, as text, under undoneReadState; the block around it
+ * catches that alone, so PostgreSQL rolls back the subtransaction the statements ran in, the arm row a walk made where
+ * none stood and the trigger event it armed among them, and then sets the two values (undoneReadSettings) for the
+ * transaction. One statement, so it undoes what it did on any session, a case's whose every statement is a savepoint of
+ * its own among them (test/support/substrate/substrate.ts undoneAlone), whose release would end a savepoint of the
+ * harness's.
+ */
+const undoneRead = (
+	created: PlFunction,
+	declare: ReadonlyArray<PlDeclaration>,
+	body: ReadonlyArray<PlStatement>,
+	detail: Expr,
+	hint: Expr
+): string => {
 	const raised: PlStatement = {
 		kind: "raise",
-		message: "the judge's claim, read",
+		message: "the judge's statements, read",
 		using: [
-			{ option: "ERRCODE", value: lit.text(claimReadState, types.text) },
-			{ option: "DETAIL", value: cast({ kind: "plVar", name: delta }, types.text) }
+			{ option: "ERRCODE", value: lit.text(undoneReadState, types.text) },
+			{ option: "DETAIL", value: cast(detail, types.text) },
+			{ option: "HINT", value: cast(hint, types.text) }
 		]
 	}
 	const block = Str.trim(
-		functionSource({
-			...created,
-			body: { declare: created.body.declare, body: Arr.append(firstClaimOf(judge, delta), raised) }
-		})
+		functionSource({ ...created, body: { declare, body: Arr.append(body, raised) } })
 	)
 	return Arr.join(
 		[
-			"DO $gz_claim_read$",
-			"DECLARE claimed text;",
+			"DO $gz_judge_read$",
+			"DECLARE detail text; hint text;",
 			"BEGIN",
 			`${block};`,
-			`EXCEPTION WHEN SQLSTATE '${claimReadState}' THEN`,
-			"GET STACKED DIAGNOSTICS claimed = PG_EXCEPTION_DETAIL;",
-			`PERFORM pg_catalog.set_config('${claimReadSetting}', claimed, true);`,
+			`EXCEPTION WHEN SQLSTATE '${undoneReadState}' THEN`,
+			"GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, hint = PG_EXCEPTION_HINT;",
+			`PERFORM pg_catalog.set_config('${undoneReadSettings.detail}', detail, true);`,
+			`PERFORM pg_catalog.set_config('${undoneReadSettings.hint}', hint, true);`,
 			"END",
-			"$gz_claim_read$"
+			"$gz_judge_read$"
 		],
 		"\n"
 	)
 }
 
+/** The two values the last undone read left (`undoneRead`), as text. */
+const undoneValues = <E>(values: Values<E>) =>
+	Effect.map(
+		values(
+			`SELECT pg_catalog.current_setting('${undoneReadSettings.detail}'), pg_catalog.current_setting('${undoneReadSettings.hint}')`,
+			[]
+		),
+		(rows) => ({ detail: rows[0]?.[0] ?? null, hint: rows[0]?.[1] ?? null })
+	)
+
+/** The judge's variables that hold the walked rows' tuple ids and their tags, which every part takes (rules.ts judgeNames). */
+const walkedNames = { tids: "__tids", tags: "__tags" } as const
+
 /**
- * The rows of the delta `delta` the judge's claim would take from the transaction's log as it holds them now, as text,
- * netted where the judge nets the delta (deltas.ts netted, `nettingOf`): what the judge passes each part that reads the
- * delta. Read by the judge's own first claim under the judge's advice, undone as it is read (`claimRead`), so the log
- * stands as it stood: the harness reads the log only as the judge reads it, each row at its tuple id, which takes no
- * predicate lock (predicate.c PredicateLockTID, a row its own transaction wrote), and its rows are exactly the claim's,
- * aggregated as the claim aggregates them.
+ * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
+ * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the arm row's read among them,
+ * run under the judge's advice and undone (`undoneRead`), so the harness reads the log only as the judge reads it, each
+ * row at its tuple id, which takes no predicate lock (predicate.c PredicateLockTID, a row its own transaction wrote).
  */
-export const nettedValue = <E>(
-	values: Values<E>,
-	installation: Installation,
-	delta: string
-): Effect.Effect<unknown, E> =>
+const walkedOf = <E>(values: Values<E>, installation: Installation) =>
 	Effect.gen(function* () {
 		const judge = defined(
 			Arr.findFirst(
@@ -807,46 +695,107 @@ export const nettedValue = <E>(
 			).pipe(Option.getOrUndefined),
 			"the judge"
 		)
+		const walk = judge.body.slice(
+			0,
+			defined(
+				Arr.findFirstIndex(judge.body, (s) => sets([s], walkedNames.tags)).pipe(
+					Option.getOrUndefined
+				),
+				"the judge's first walk"
+			) + 1
+		)
+		const created = createdOf(installation, judge)
 		yield* values(routineAdviceHeld(judge.fn), [])
-		yield* values(claimRead(installation, judge, delta), [])
-		const claimed = yield* values(`SELECT pg_catalog.current_setting('${claimReadSetting}')`, [])
-		const env: Variables = new Map([[delta, claimed[0]?.[0] ?? null]])
-		yield* interpreted(values, judge, env, nettingOf(judge, delta))
-		return env.get(delta) ?? null
+		yield* values(
+			undoneRead(
+				created,
+				created.body.declare,
+				walk,
+				{ kind: "plVar", name: walkedNames.tids },
+				{ kind: "plVar", name: walkedNames.tags }
+			),
+			[]
+		)
+		const read = yield* undoneValues(values)
+		return { tids: read.detail, tags: read.hint }
 	})
 
 /**
- * The value of the argument `variable` of `routine` as the judge passes it where the transaction's log holds what it
- * holds now, as text: each delta's rows the log holds, each capture's, aggregated as the judge's claim aggregates them
- * (physical/ddl/rules.ts claimed), netted where the judge nets the delta (deltas.ts netted); then, where `variable` is a
- * selection, the part that makes it interpreted over its deltas so (`interpreted`), the rows it admits (deltas.ts
- * selectionsMade), the empty array where none stands.
+ * The part of the judge that sets `variable`, a delta it claims or a selection it makes (physical/ddl/rules.ts
+ * partBody): the first among the judge's functions whose body sets it, every part that claims a delta claiming it alike.
+ */
+const partSetting = (installation: Installation, variable: string): JudgeFunction =>
+	defined(
+		Arr.findFirst(judgeFunctionsOf(installation), (f) => sets(f.body, variable)).pipe(
+			Option.getOrUndefined
+		),
+		`the part that sets ${variable}`
+	)
+
+/**
+ * The value of `variable` of a part of the judge's as the part sets it where the transaction's log holds what it holds
+ * now, as text: the walked rows the judge would pass it (`walkedOf`), then the part's body up to the statement that sets
+ * `variable` last, its claims of its deltas, each netted where it is a side of news (physical/ddl/deltas.ts loggedRows,
+ * netted), and its making of its selections (deltas.ts selectionsMade), never a call of a block, run under the part's
+ * advice and undone (`undoneRead`): the rows `variable` holds, the empty array where none stands.
+ */
+const partValue = <E>(values: Values<E>, installation: Installation, variable: string) =>
+	Effect.gen(function* () {
+		const part = partSetting(installation, variable)
+		const walked = yield* walkedOf(values, installation)
+		const created = createdOf(installation, part)
+		const last = Arr.findLastIndex(part.body, (s) => sets([s], variable)).pipe(
+			Option.getOrUndefined
+		)
+		const given = (name: string, text: unknown): PlStatement => ({
+			kind: "assign",
+			target: name,
+			value: cast(
+				lit.text(typeof text === "string" ? text : "{}", types.text),
+				defined(part.params.get(name), `the argument ${name} of ${part.fn.name}`)
+			)
+		})
+		yield* values(routineAdviceHeld(part.fn), [])
+		yield* values(
+			undoneRead(
+				created,
+				[
+					...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
+					...created.body.declare
+				],
+				[
+					given(walkedNames.tids, walked.tids),
+					given(walkedNames.tags, walked.tags),
+					...part.body.slice(0, defined(last, `the statement that sets ${variable}`) + 1)
+				],
+				{ kind: "plVar", name: variable },
+				lit.text("", types.text)
+			),
+			[]
+		)
+		const read = yield* undoneValues(values)
+		return read.detail
+	})
+
+/**
+ * The rows of the delta `delta` a part of the judge claims from the transaction's log as it holds them now, as text,
+ * netted where it is a side of news (`partValue`): what the part passes each block that reads the delta whole.
+ */
+export const nettedValue = <E>(
+	values: Values<E>,
+	installation: Installation,
+	delta: string
+): Effect.Effect<unknown, E> => partValue(values, installation, delta)
+
+/**
+ * The value of the argument `variable` of a block of the judge's as its part passes it where the transaction's log holds
+ * what it holds now, as text (`partValue`): a delta the part claims, or a selection it makes of one.
  */
 const argumentValue = <E>(
 	values: Values<E>,
 	installation: Installation,
-	routine: JudgeFunction,
 	variable: string
-): Effect.Effect<unknown, E> =>
-	Effect.gen(function* () {
-		const functions = judgeFunctionsOf(installation)
-		const nettedOf = (delta: string) => nettedValue(values, installation, delta)
-		const delta = defined(deltaOfVariable(routine, variable), `the delta of argument ${variable}`)
-		if (variable === delta) {
-			return yield* nettedOf(delta)
-		}
-		const part = defined(
-			Arr.findFirst(functions, (f) => sets(f.body, variable)).pipe(Option.getOrUndefined),
-			`the part that makes the selection ${variable}`
-		)
-		const env: Variables = new Map()
-		for (const name of part.params.keys()) {
-			const netted = yield* nettedOf(name)
-			env.set(name, netted)
-		}
-		yield* interpreted(values, part, env, part.body)
-		return env.get(variable) ?? null
-	})
+): Effect.Effect<unknown, E> => partValue(values, installation, variable)
 
 /**
  * `query`, a query of the judge's routine `routine`, as a session sends it where the transaction's log holds what it
@@ -862,9 +811,7 @@ export const boundQuery = <E>(
 ): Effect.Effect<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }, E> =>
 	Effect.gen(function* () {
 		const bound = readVariables((t) => t.select(query), routine)
-		const params = yield* Effect.forEach(bound, (b) =>
-			argumentValue(values, installation, routine, b.name)
-		)
+		const params = yield* Effect.forEach(bound, (b) => argumentValue(values, installation, b.name))
 		const transform = new Transform({
 			...identityHooks,
 			expr: (x) => (x.kind === "plVar" ? boundOver(x, bound) : x)
@@ -884,7 +831,7 @@ export const runsNow = <E>(
 ): Effect.Effect<boolean, E> =>
 	Effect.map(
 		Effect.forEach([...statement.routine.params.keys()], (name) =>
-			argumentValue(values, installation, statement.routine, name)
+			argumentValue(values, installation, name)
 		),
 		(held) => Arr.some(held, (a) => a !== "{}")
 	)
@@ -913,7 +860,7 @@ export const judgeRun = <S extends JudgeStatement, E>(
 		for (const statement of statements) {
 			const routine = statement.routine
 			const held = yield* Effect.forEach([...routine.params.keys()], (name) =>
-				argumentValue(values, installation, routine, name)
+				argumentValue(values, installation, name)
 			)
 			if (!Arr.some(held, (a) => a !== "{}")) {
 				continue

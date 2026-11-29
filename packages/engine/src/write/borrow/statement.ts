@@ -50,12 +50,25 @@ const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 /**
  * One borrow as its arm of the borrow statement takes it: whether exclusive, and what it locks, a lock kind
  * (core/certificate.ts BorrowLock) whose rank its statement reads (`rankOf`): a unit, at its keys, the rows of a source,
- * one key per row, each key field's value over it in the unit's key order; or a series' lock, which takes no key.
+ * one key per row, each key field's value over it in the unit's key order; a series' lock, which takes no key; or the
+ * locks whose ids a source holds already, each computed where its row was (`LoggedIds`).
  */
 export type BorrowArm = { readonly exclusive: boolean } & (
 	| { readonly kind: "unit"; readonly unit: string; readonly keys: BorrowKeys }
 	| { readonly kind: "series"; readonly relation: string }
+	| { readonly kind: "logged"; readonly ids: LoggedIds }
 )
+
+/**
+ * Lock ids a source holds, each one `lockId` computed where its row was made, under its kind's rank: the rule judge's
+ * borrow of the units its transaction's captures logged (physical/ddl/rules.ts addRules), its source's rows, filtered by
+ * `where`, each the id `id` reads over it.
+ */
+export interface LoggedIds {
+	readonly from: ReadonlyArray<FromItem>
+	readonly where: Expr | undefined
+	readonly id: Expr
+}
 
 /** The keys of a borrow arm: its source's rows, filtered by `where`, each the key `fields` read over it. */
 export interface BorrowKeys {
@@ -90,6 +103,8 @@ export const borrowQuery = (
 				)
 			case "series":
 				return core([targetAs(lockId(rankOf(a), a.relation, []), id), mode], [], undefined)
+			case "logged":
+				return core([targetAs(a.ids.id, id), mode], a.ids.from, a.ids.where)
 		}
 	}
 	const each = names.relation(internal("borrowed locks"))

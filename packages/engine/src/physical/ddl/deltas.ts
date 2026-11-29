@@ -5,8 +5,8 @@
  * and its blocks.
  *
  * A delta is a value, never a relation: the rows of one side, an array of its row type, which a capture builds from its
- * statement's transition table and appends to the transaction's log, which the judge claims at COMMIT into a PL/pgSQL
- * variable of its own, and which each part and block of it takes as an argument. A judged statement reads it as
+ * statement's transition table and appends to the transaction's log, which each part of the judge that reads it claims
+ * at COMMIT into a PL/pgSQL variable of its own (`loggedRows`), and which each block of it takes as an argument. A judged statement reads it as
  * `unnest(<variable>)`: one function scan of the array PostgreSQL holds in memory, no relation's pages, no catalog row
  * and no WAL. A selection a statement reads it under, conjuncts over its own columns and constants, is its own array,
  * each part's pass over the delta's rows making it once for every statement that reads it (`DeltaSelections`,
@@ -189,7 +189,7 @@ export const deltaRelation = (relation: TheoryTable, delta: RuleDelta): DeltaRel
 })
 
 /** The PL/pgSQL variable, or argument, that holds `delta`'s rows: its name. */
-export const deltaVariable = (delta: RuleDelta): Expr => ({ kind: "plVar", name: delta.name })
+const deltaVariable = (delta: RuleDelta): Expr => ({ kind: "plVar", name: delta.name })
 
 /** A row of `delta` as its row type: each of `values` an attribute's, in its row's order. */
 const deltaRowOf = (schema: string, delta: RuleDelta, values: NonEmptyReadonlyArray<Expr>): Expr =>
@@ -217,39 +217,6 @@ const unnested = (array: Expr, alias: string): FromSource => ({
 	alias,
 	columns: { kind: "named", names: [], ordinality: false },
 	lateral: false
-})
-
-/**
- * The array of the rows `from` delivers under `alias`, each of `delta`'s row built from its attributes there, the empty
- * array where it delivers none (`aggregated`): `(SELECT coalesce(array_agg(ROW(<alias>.<attribute>, ...)::<row type>),
- * '{}') FROM ... WHERE ...)`.
- */
-const rowsArray = (
-	schema: string,
-	delta: RuleDelta,
-	alias: string,
-	from: ReadonlyArray<FromSource>,
-	where: Expr | undefined
-): Expr => ({
-	kind: "subquery",
-	query: simpleSelect(
-		[
-			{
-				expr: aggregated(
-					schema,
-					delta,
-					deltaRowOf(
-						schema,
-						delta,
-						mapNonEmpty(delta.row, (c) => col(alias, c.name))
-					)
-				),
-				alias: undefined
-			}
-		],
-		from,
-		where
-	)
 })
 
 /**
@@ -346,6 +313,67 @@ export const captured = (
 		before
 	)
 }
+
+/**
+ * The rows of `side`'s delta its table's captures logged into the transaction's log `log`, those of the rows at the
+ * tuple ids `tids` holds whose tags, `tags` at the same places, are its table's `tag`, into the delta's variable, the
+ * empty array where none holds a row of it (`aggregated`): a part's claim of a delta it reads (physical/ddl/rules.ts
+ * partBody). The tags are read off the array, so only the rows of its own table are fetched, each by its tuple id, one
+ * heap fetch a row; every row is the transaction's own, so the read takes no predicate lock. The two arrays are read in
+ * lockstep, as a row's carried arrays are (sql/ast.ts ArraysSource `carried`): PostgreSQL reads the multi-argument
+ * unnest(a, b) only unqualified (parse_clause.c), and every call grizzle prints is qualified.
+ *
+ *   SELECT coalesce(array_agg(ROW(r3.<attribute>, ...)::<row type>), '{}') FROM (SELECT unnest(<tids>) AS c1,
+ *     unnest(<tags>) AS c2) AS r1, <log> AS r2, unnest(r2.<delta>) AS r3 WHERE r1.c2 = <tag> AND r2.ctid = r1.c1
+ *     INTO <delta>
+ */
+export const loggedRows = (
+	schema: string,
+	log: ObjectName,
+	side: JudgedSide,
+	walked: {
+		readonly tids: Expr
+		readonly tags: Expr
+		readonly tidType: TypeRef
+		readonly tagType: TypeRef
+	},
+	tag: Expr
+): PlStatement =>
+	rowsInto(
+		schema,
+		side.delta,
+		side.delta.name,
+		attributesAt(side.delta, "r3"),
+		[
+			{
+				kind: "arrays",
+				source: {
+					kind: "carried",
+					columns: [
+						{
+							definition: { name: "c1", type: walked.tidType, collation: undefined },
+							array: walked.tids
+						},
+						{
+							definition: { name: "c2", type: walked.tagType, collation: undefined },
+							array: walked.tags
+						}
+					]
+				},
+				alias: "r1"
+			},
+			{ kind: "table", table: log, alias: "r2" },
+			{
+				kind: "function",
+				call: call("unnest", [col("r2", side.delta.name)]),
+				alias: "r3",
+				columns: { kind: "named", names: [], ordinality: false },
+				lateral: true
+			}
+		],
+		and([eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))]),
+		undefined
+	)
 
 /**
  * The side of news a delta holds netted (`addRules`'s judge): of each image, the rows whose counts sum to 0 or less go,
@@ -1041,5 +1069,3 @@ export const revokeOf = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Revoke =
 	on: { kind: "FUNCTION", names: [{ ...fn, args }] },
 	from: [{ kind: "PUBLIC" }]
 })
-
-export { rowsArray }

@@ -17,8 +17,8 @@
  * into U, and maybe one breaking row, in one transaction, and runs the judge.
  *
  * Oracle: PostgreSQL's statement statistics (pg_stat_statements, track all, in the case's database alone), each
- * statement that reads T's delta's own variable counted with its calls: three passes over it at most, the judge's
- * netting, its borrow of the units the write wrote and its part's one pass grouped by kind; and each stored relation's
+ * statement that reads T's delta's rows counted with its calls: three passes over it past its captures' at most, each
+ * capture's lock ids of its own rows, its part's claim and netting, and its part's one pass grouped by kind; and each stored relation's
  * rows: Kind1, Kind2 and Kind3 each a row of each of T's rows of its
  * kind, Kept one of each of U's rows of the kept kind; a breaking row is refused exactly where a rule reads its kind.
  *
@@ -63,7 +63,7 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 				}),
 		oracle: {
 			kind: "postgresql",
-			name: "the case database's statement statistics, each statement reading T's delta's own variable with its calls and rows: three passes at most, the netting, the borrow and one grouped by kind; and each stored relation's rows, Kind1 to Kind3 each T's rows of its kind, Kept U's rows of the kept kind; a breaking row refused exactly where a rule reads its kind"
+			name: "the case database's statement statistics, each statement reading T's delta's rows with its calls: three passes past the captures' lock ids at most, the claim, the netting and one grouped by kind; and each stored relation's rows, Kind1 to Kind3 each T's rows of its kind, Kept U's rows of the kept kind; a breaking row refused exactly where a rule reads its kind"
 		},
 		kept: [],
 		kills: [
@@ -73,7 +73,7 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 					"\tconst grouped = [...families.values()].filter((members) => valuesOf(members).size >= 2)",
 				replacement:
 					"\tconst grouped = [...families.values()].filter((members) => valuesOf(members).size >= 99)",
-				why: "Each selection is a pass of its own over T's delta, each of the three rules' reading every row the write put, as each of the giant package's 92 statements over Node did: five passes over the delta; the property fails."
+				why: "Each selection is a pass of its own over T's delta, each of the three rules' reading every row the write put, as each of the giant package's 92 statements over Node did: five passes over the delta past its captures'; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",

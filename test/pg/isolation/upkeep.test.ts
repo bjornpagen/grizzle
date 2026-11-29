@@ -89,28 +89,28 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t...judgeBorrow,\n\t\t\t\t\t...upkeptStrata.flatMap(",
-				replacement: "\t\t\t\t\t...upkeptStrata.flatMap(",
+				original: "\t\t...judgeBorrow,\n",
+				replacement: "",
 				why: "The judge takes no borrow, as before this property: each upkeep reads its definition at a snapshot that misses another open writer of its unit, so an answer and its key judged at once leave Matched without their row and Unkeyed with it."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t...judgeBorrow,\n\t\t\t\t\t...upkeptStrata.flatMap(({ stratum }, at): ReadonlyArray<PlStatement> => {\n\t\t\t\t\t\tconst [k0, ...ks] = keptIn(stratum)\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...partsRun(defined(upkeepParts[at], "a stratum\'s upkeep parts")),\n\t\t\t\t\t\t\t...(k0 === undefined\n\t\t\t\t\t\t\t\t? []\n\t\t\t\t\t\t\t\t: [\n\t\t\t\t\t\t\t\t\t\t...claimed(b.schema, log, [k0, ...ks], "again"),\n\t\t\t\t\t\t\t\t\t\t...nettingsOf(b.schema, sideOfSides([k0, ...ks]))\n\t\t\t\t\t\t\t\t\t])\n\t\t\t\t\t\t]\n\t\t\t\t\t}),\n\t\t\t\t\tarmDeleted(log),\n',
+					'\t\t...judgeBorrow,\n\t\t...passes.strata.flatMap((pass) => [\n\t\t\t...passRun(pass),\n\t\t\t...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])\n\t\t]),\n',
 				replacement:
-					'\t\t\t\t\t...upkeptStrata.flatMap(({ stratum }, at): ReadonlyArray<PlStatement> => {\n\t\t\t\t\t\tconst [k0, ...ks] = keptIn(stratum)\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...partsRun(defined(upkeepParts[at], "a stratum\'s upkeep parts")),\n\t\t\t\t\t\t\t...(k0 === undefined\n\t\t\t\t\t\t\t\t? []\n\t\t\t\t\t\t\t\t: [\n\t\t\t\t\t\t\t\t\t\t...claimed(b.schema, log, [k0, ...ks], "again"),\n\t\t\t\t\t\t\t\t\t\t...nettingsOf(b.schema, sideOfSides([k0, ...ks]))\n\t\t\t\t\t\t\t\t\t])\n\t\t\t\t\t\t]\n\t\t\t\t\t}),\n\t\t\t\t\t...judgeBorrow,\n\t\t\t\t\tarmDeleted(log),\n',
+					'\t\t...passes.strata.flatMap((pass) => [\n\t\t\t...passRun(pass),\n\t\t\t...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])\n\t\t]),\n\t\t...judgeBorrow,\n',
 				why: "The borrow is taken after phase A, once every upkeep has read its definition: the lock orders the commits but not the reads, so an upkeep still keeps its unit at a snapshot that missed the other writer's rows."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "return { expr: col(alias, column), type }",
-				replacement: "return { expr: lit.int(0, types.integer), type }",
+				original: "return { expr: col(alias, f.column), type: f.type }",
+				replacement: "return { expr: lit.int(0, types.integer), type: f.type }",
 				why: "The borrow drops its key, one lock for every key of the unit, a coarser one: a writer of one child waits on an open writer of another."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t\tunit: lock.unit,\n",
-				replacement: "\t\t\t\t\t\tunit: site.relation,\n",
+				original: "\t\t\t\t\t\t\t\t\tj.lock.unit,\n",
+				replacement: "\t\t\t\t\t\t\t\t\tt.relation.name,\n",
 				why: "The lock is named by the holder, not by the unit: an answer and a key of one child take two locks, so their upkeeps of Matched and Unkeyed still read past each other."
 			}
 		],

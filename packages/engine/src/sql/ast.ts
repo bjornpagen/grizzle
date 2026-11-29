@@ -2189,17 +2189,26 @@ export interface GuardBracket {
  * ended unfinished. Every column but a key is NULL where the row holds nothing of it. Its kinds:
  *
  * - `arm`: `(__xact pg_catalog.xid8 CONSTRAINT <key> PRIMARY KEY, __last pg_catalog.tid)`, a transaction's one row,
- *   keyed by its 64-bit id, whose INSERT arms the judge's deferred trigger, holding the tuple id of the transaction's
- *   newest delta row;
- * - `deltas`: `(__prev pg_catalog.tid, "<delta>" <delta's row type>[], ...)`, one row of each capture, each side's rows
- *   its statement wrote, linked to the row of the capture before it in the transaction, with no index: no statement
+ *   keyed by its 64-bit id, holding the tuple id of the transaction's newest delta row, whose first move arms the
+ *   judge's deferred trigger;
+ * - `deltas`: `(__prev pg_catalog.tid, __of <tag>, __locks pg_catalog.int8[], "<delta>" <delta's row type>[],
+ *   ...)`, one row of each capture: the row of the capture before it in the transaction, its table's tag (the judged
+ *   table's dense ordinal, `tag` the smallest integer type that holds their count), the lock ids its rows borrow where
+ *   its table holds a stored relation's unit, and each side's rows its statement wrote; with no index: no statement
  *   reads it but by tuple id.
  */
 /**
- * The rule judge's log's own columns (CreateJudgeLog): the arm row's transaction and its newest delta row, and a delta
- * row's link to the one before it. No delta's column is so named: a delta's name leads with `__delta_`.
+ * The rule judge's log's own columns (CreateJudgeLog): the arm row's transaction and its newest delta row; a delta row's
+ * link to the one before it, its table's tag and the lock ids its rows borrow. No delta's column is so named: a delta's
+ * name leads with `__delta_`.
  */
-export const judgeLogColumns = { xact: "__xact", last: "__last", prev: "__prev" } as const
+export const judgeLogColumns = {
+	xact: "__xact",
+	last: "__last",
+	prev: "__prev",
+	of: "__of",
+	locks: "__locks"
+} as const
 
 export interface CreateJudgeLog {
 	readonly kind: "createJudgeLog"
@@ -2208,6 +2217,7 @@ export interface CreateJudgeLog {
 		| { readonly kind: "arm"; readonly key: string }
 		| {
 				readonly kind: "deltas"
+				readonly tag: TypeRef
 				readonly sides: NonEmptyReadonlyArray<{
 					readonly column: string
 					readonly type: ObjectName
@@ -2216,15 +2226,18 @@ export interface CreateJudgeLog {
 }
 
 /**
- * CREATE CONSTRAINT TRIGGER <name> AFTER <events> ON <table> DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE
- * FUNCTION <function>(): a rule over a query's trigger on one table it reads (physical/ddl/rules.ts), which PostgreSQL
- * fires at COMMIT for every row an event of it touched.
+ * CREATE CONSTRAINT TRIGGER <name> AFTER <events> ON <table> DEFERRABLE INITIALLY DEFERRED FOR EACH ROW [WHEN (<when>)]
+ * EXECUTE FUNCTION <function>(): the rule judge's arm's trigger (physical/ddl/rules.ts addRules) or a clock's move
+ * guard (physical/ddl/clocked.ts), which PostgreSQL queues for every row an event of it touched, where `when` holds of
+ * it if it states one, evaluated as the event happens, never deferred, and fires at COMMIT, or at the end of the
+ * statement that queued it once SET CONSTRAINTS ALL IMMEDIATE holds.
  */
 export interface CreateConstraintTrigger {
 	readonly kind: "createConstraintTrigger"
 	readonly name: string
 	readonly table: ObjectName
 	readonly events: NonEmptyReadonlyArray<TriggerEvent>
+	readonly when: Expr | undefined
 	readonly function: ObjectName
 }
 

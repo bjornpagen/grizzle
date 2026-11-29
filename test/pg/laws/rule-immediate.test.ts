@@ -60,14 +60,14 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\tarmDeleted(log),\n",
+				original: "\t\tarmDeleted(log),\n",
 				replacement: "",
 				why: "The judge leaves the transaction's arm row: it stands in the judge's log past the COMMIT of the transaction that wrote it, where the next statement of that transaction would find it standing and fire no judge."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t{\n\t\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\t\ttable: log.arm,\n\t\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\t\tfunction: judge\n\t\t\t\t\t}\n',
+					'\t\t\t\t\t{\n\t\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\t\ttable: log.arm,\n\t\t\t\t\t\tevents: [{ kind: "update", columns: [judgeLogColumns.last] }],\n\t\t\t\t\t\twhen: firstMove,\n\t\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t\t}\n',
 				replacement: "",
 				why: "The arm stands without its trigger: no judge fires, so a breaking insert commits, deferred and immediate alike."
 			}

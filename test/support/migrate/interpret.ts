@@ -4,6 +4,7 @@ import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { libraryIdentity } from "#compiler/physical/ddl/library.ts"
 import {
 	type ColumnDef,
+	type CreateJudgeLog,
 	type Expr,
 	type FrameBound,
 	type FromItem,
@@ -20,6 +21,7 @@ import {
 	type SelectCore,
 	type SetOperand,
 	type SqlStatement,
+	judgeLogColumns,
 	type TableConstraint,
 	tableConstraints,
 	type TypeRef,
@@ -33,6 +35,7 @@ import {
 	transformQuery,
 	transformSelect
 } from "#compiler/sql/transform.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { textOfHex } from "#test/support/closed/bit-text.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { tableOfSource, transformOperand, testTypeSchema } from "#test/support/sql.ts"
@@ -145,6 +148,43 @@ export interface Column {
 export interface Table {
 	readonly columns: ReadonlyArray<Column>
 	readonly rows: ReadonlyArray<ReadonlyMap<string, Cell>>
+}
+
+/**
+ * The columns of a table of the rule judge's log (sql/ast.ts CreateJudgeLog): the arm's transaction and its head; the
+ * delta log's link, its table's tag, its lock ids and each side's array, of its delta's row type.
+ */
+const judgeLogColumnsOf = (s: CreateJudgeLog): ReadonlyArray<Column> => {
+	const column = (name: string, type: TypeRef): Column => ({
+		name,
+		type,
+		generation: { kind: "none" }
+	})
+	switch (s.log.kind) {
+		case "arm":
+			return [column(judgeLogColumns.xact, types.xid8), column(judgeLogColumns.last, types.tid)]
+		case "deltas":
+			return [
+				column(judgeLogColumns.prev, types.tid),
+				column(judgeLogColumns.of, s.log.tag),
+				column(judgeLogColumns.locks, {
+					kind: "builtin",
+					name: "bigint",
+					precision: undefined,
+					scale: undefined,
+					array: true
+				}),
+				...Arr.map(s.log.sides, (side) =>
+					column(side.column, {
+						kind: "named",
+						schema: installedTypes(side.type.schema),
+						name: side.type.name,
+						typmod: [],
+						array: true
+					})
+				)
+			]
+	}
 }
 
 /** The tables of the schema by name. */
@@ -3862,7 +3902,7 @@ class Model {
 					return
 				}
 				this.#claimRelation(s.table.name, `the judge's log ${printObjectName(s.table)}`)
-				this.#tables.set(s.table.name, { columns: [], rows: [] })
+				this.#tables.set(s.table.name, { columns: [...judgeLogColumnsOf(s)], rows: [] })
 				return
 			case "createStoredTable":
 				if (!this.#ours(s.name)) {

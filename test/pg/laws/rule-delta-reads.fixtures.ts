@@ -129,12 +129,12 @@ const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] 
 
 /**
  * The passes over the rows of the delta `delta` the cluster's statement statistics count in the case's database: the
- * calls of every statement of the judge that unnests an array of the delta's rows and names the delta, by its variable
- * or its row type (a FOR's query, which PL/pgSQL hands the planner with its variables as placeholders, names it by the
- * type of the rows it aggregates), each one pass over every row it holds: the judge's netting of it, its borrow of the
- * units the transaction wrote, and its part's making of its selections, never its claim, the one DELETE among them,
- * which reads the log; and the calls of the grouped pass among them, the one that groups and calls no borrow
- * (physical/ddl/deltas.ts selectionsMade).
+ * calls of every statement of the judge or a capture that unnests an array of the delta's rows and names the delta, by
+ * its variable or its row type (a FOR's query, which PL/pgSQL hands the planner with its variables as placeholders,
+ * names it by the type of the rows it aggregates), each one pass over every row it holds: its capture's lock ids of the
+ * units the transaction wrote (physical/ddl/rules.ts logged), its part's claim of it from the log (deltas.ts
+ * loggedRows), its netting, and its part's making of its selections, never an upkeep's DELETE; and the calls of the
+ * grouped pass among them, the one that groups and calls no borrow (deltas.ts selectionsMade).
  */
 const passes = (statistics: RawSession, database: string, delta: string) =>
 	Effect.map(
@@ -152,9 +152,11 @@ const rowsIn = (session: RawSession, table: string) =>
 /**
  * One case on a fresh clone: its database counting every statement's calls and rows, functions' included; one session
  * writes the case's rows of T in one transaction, its lawful rows into U too, and runs the judge by SET CONSTRAINTS ALL
- * IMMEDIATE. A breaking row of a judged kind is refused, one of a kind no rule reads committed. Over a lawful write the
- * judge passes over T's delta three times at most, its netting, its borrow of the units the write wrote, and one pass
- * grouped by kind that makes the three rules' selections, however many rules select its rows; and each selection holds exactly its kind's rows: each of Kind1,
+ * IMMEDIATE. A breaking row of a judged kind is refused, one of a kind no rule reads committed. Over a lawful write T's
+ * delta is passed over three times past its captures at most: each capture's lock ids of the units its own rows hold,
+ * one pass over the delta across them, then its part's claim of it, its netting, and one pass grouped by kind that makes
+ * the three rules' selections, however many rules select its rows;
+ * and each selection holds exactly its kind's rows: each of Kind1,
  * Kind2 and Kind3 holds a row of each row of its kind the write put, and Kept, whose upkeep reads U's news under the
  * selection of the kept kind, a row of each of U's rows of that kind, none of another's.
  */
@@ -246,9 +248,12 @@ export const runWrites = (
 		if (Arr.some(judgedRows, (n) => n === 0)) {
 			c.note("a judged kind holding no row")
 		}
+		/** The statements that wrote T, each one capture of it, each computing the lock ids of its own rows. */
+		const captures =
+			(Arr.isReadonlyArrayNonEmpty(values) ? 1 : 0) + (drawn.breaking === undefined ? 0 : 1)
 		assert.ok(
-			calls <= 3,
-			`${where}: the judge passes over T's delta ${calls} times, where its netting, its borrow of the units it wrote and one grouped pass are 3 at most`
+			calls <= captures + 3,
+			`${where}: T's delta is passed over ${calls} times, where each of its ${captures} captures' lock ids of its own rows, its part's claim, its netting and one grouped pass are ${captures + 3} at most`
 		)
 		assert.equal(
 			grouped,
