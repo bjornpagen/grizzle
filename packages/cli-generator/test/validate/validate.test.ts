@@ -118,7 +118,7 @@ export const lineVerdicts = property.exhaust(lineSpace, {
  * to report: validation reads the vendored schemas alone and reaches for no network.
  */
 export const offlineValidation = property.exhaust(offlineSpace, {
-	box: "every line's valid document, through the generator's command line under Node's permission model with file reads alone allowed",
+	box: "every line's valid document, through the generator's command line under Node's permission model with file reads allowed and writes to the runner's record directories alone",
 	needs: { checkout: Checkout.dir, dir: Scratch.dir },
 	situations: ["line 3.0", "line 3.1", "line 3.2"] satisfies ReadonlyArray<Reached<LineFeature>>,
 	check:
@@ -142,6 +142,12 @@ export const offlineValidation = property.exhaust(offlineSpace, {
 			original: "\tyield* registered\n",
 			replacement: "",
 			why: "Validation compiles a line's schema before the vendored schemas are registered, so the validator fetches it from the network; the property fails."
+		},
+		{
+			file: "packages/cli-generator/test/validate/validate.fixtures.ts",
+			original: '"--allow-fs-read=*", recordWrites(), bin,',
+			replacement: '"--allow-fs-read=*", bin,',
+			why: "The command runs granted no write, so the runner's recorder in it cannot append its reads to its record directory: the child exits 1 with ERR_ACCESS_DENIED (FileSystemWrite), census 3's red; the property fails."
 		}
 	]
 })
