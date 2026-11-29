@@ -184,8 +184,22 @@ export const intentPaths = property.explore(steered(intentsCaseSteered), {
 		kind: "postgresql",
 		name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back; A to C as A to B to C"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken("test/pg/migrate/paths.test.ts#intentPaths:-:1.7.0.1.5.0.0.0.0.0.0.0.0"),
+			reason:
+				"B renames and retypes a field; C retypes R0's key by the reviewer's value and replaces R1's reference r by a new q0 into the same key, every removal a drop: the draft carried q0 from R0's key at r, read after structure.settle renamed the set-aside key's reviewer values into its name, so no row met and q0's NOT NULL was refused 23502 (census 3's rotating case)",
+			since: "2026-11-29"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/diff/diff.ts",
+			original:
+				'\t\t\t\t\t\t\t\tthis.conversion(f.was, { ...f.column, generated: undefined }).kind ===\n\t\t\t\t\t\t\t\t\t"placeholderRetype"\n',
+			replacement: "\t\t\t\t\t\t\t\tfalse\n",
+			why: "A carry meets a key the reviewer's values replace: C's q0 is carried from R0's retyped key at r after the set-aside key is settled into its name, no row meets, and its NOT NULL is refused 23502."
+		},
 		{
 			file: "packages/engine/src/deploy/diff/declared.ts",
 			original:

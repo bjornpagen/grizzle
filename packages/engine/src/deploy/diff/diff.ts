@@ -2804,7 +2804,15 @@ class Differ {
 			fk.columns.map(
 				(k, i) => [k.column, defined(fk.referencedColumns[i], "a paired column").column] as const
 			)
-		/** Whether `columns` of `table` stand through the backfill, each a field of its stored rows, none generated. */
+		/**
+		 * Whether `columns` of `table` stand through the backfill, each a field of its stored rows, none generated, holding
+		 * the previous installation's values: none dropped before Structure's alteration, and none set aside, whose old
+		 * column structure.settle drops before the backfill runs, its set-aside column holding the reviewer's values
+		 * renamed into its name (SetAside), so a carry met there would meet the reviewer's values at the previous key's
+		 * place and draw nothing: a key retyped by the reviewer's value under a reference whose column the target
+		 * replaces left that column NULL and refused its NOT NULL (paths' intentPaths, a retyped key under a field
+		 * renamed and retyped).
+		 */
 		const standing = (table: ObjectName, columns: ReadonlyArray<string>): boolean => {
 			const plan = this.keptPlans.get(tableIdent(table))
 			return (
@@ -2812,7 +2820,15 @@ class Differ {
 				columns.every(
 					(name) =>
 						plan.table.old.columns.some((o) => o.name === name && o.generated === undefined) &&
-						!plan.drops.first.some((d) => d.name === name)
+						!plan.drops.first.some((d) => d.name === name) &&
+						!plan.fields.some(
+							(f) =>
+								f.kind === "held" &&
+								f.column.name === name &&
+								plan.table.changes.get(name)?.kind === "converted" &&
+								this.conversion(f.was, { ...f.column, generated: undefined }).kind ===
+									"placeholderRetype"
+						)
 				)
 			)
 		}
