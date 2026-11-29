@@ -24,12 +24,27 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { finite } from "@bjornpagen/testing/gen"
+import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
+import type { FromSource, Select, SelectCore } from "#compiler/sql/ast.ts"
+import {
+	col,
+	core,
+	cteRef,
+	cteRefAs,
+	derived,
+	distinctCore,
+	operandSelect,
+	select,
+	table,
+	targetAs
+} from "#compiler/sql/build.ts"
 import { printedOnce } from "#compiler/sql/print-once.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { assertPulledUp, pulledUpStatement } from "#compiler/sql/pull-up.ts"
+import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import {
 	flattenedByHand,
 	holdsFlattenable,
@@ -191,6 +206,124 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 					"\tconst printed = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)\n",
 				replacement: "\tconst printed = isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested\n",
 				why: "No sub-query printed flattened: every simple level left to PostgreSQL's pull-up, which the invariant refuses."
+			}
+		]
+	})
+
+/**
+ * How two references of one NOT MATERIALIZED CTE stand in a reader's FROM list, each in a simple sub-query of its own:
+ * each under an alias of its own (a snapshot's recorded statement, pantry's replay at 17031b2d's generate), or both
+ * under the CTE's own name (a stored relation's CREATE TABLE … AS, the ledger's result composition at 3b3a6778).
+ */
+type CopiesShape = "aliased references" | "references by the CTE's name"
+
+/**
+ * The statement of `shape`: `WITH "c" AS NOT MATERIALIZED (SELECT "x"."a" FROM "s"."t" AS "x")` read by two simple
+ * sub-queries of the reader's FROM list, `"p"` and `"q"`, each reading `"c"` alone, the reader joining their columns.
+ */
+const copiesStatementOf = (shape: CopiesShape): Select => {
+	const reference = (as: string): FromSource =>
+		shape === "aliased references" ? cteRefAs("c", as) : cteRef("c")
+	const readerOf = (as: string, alias: string): FromSource => {
+		const via = shape === "aliased references" ? as : "c"
+		return derived(
+			operandSelect(core([targetAs(col(via, "a"), "a")], [reference(as)], undefined)),
+			alias,
+			false
+		)
+	}
+	return {
+		...select(
+			distinctCore(
+				[targetAs(col("p", "a"), "pa"), targetAs(col("q", "a"), "qa")],
+				[readerOf("c1", "p"), readerOf("c2", "q")],
+				undefined
+			)
+		),
+		with: {
+			recursive: false,
+			ctes: [
+				{
+					name: "c",
+					materialized: "NOT MATERIALIZED",
+					query: operandSelect(
+						core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], undefined)
+					)
+				}
+			]
+		}
+	}
+}
+
+/** The two ways the copies stand. */
+const copiesGen: Gen<CopiesShape> = element<CopiesShape>([
+	"aliased references",
+	"references by the CTE's name"
+])
+
+/** Each FROM list of `statement`'s queries, at any depth, by the names its items declare, as often as each declares it. */
+const fromNames = (statement: Select): ReadonlyArray<ReadonlyArray<string>> => {
+	const lists: Array<ReadonlyArray<string>> = []
+	transformStatement(statement, {
+		...identityHooks,
+		core: (c: SelectCore) => {
+			lists.push(
+				Arr.flatMap(c.from, (item) =>
+					item.kind === "joins"
+						? Arr.flatMap([item.first, ...Arr.map(item.steps, (step) => step.source)], (s) =>
+								s.alias !== undefined ? [s.alias] : s.kind === "cte" ? [s.name] : []
+							)
+						: item.alias !== undefined
+							? [item.alias]
+							: item.kind === "cte"
+								? [item.name]
+								: []
+				)
+			)
+			return c
+		}
+	})
+	return lists
+}
+
+/** No flatten prints one name twice in one FROM list, two copies of a CTE's query printed in place among them. */
+export const noFlattenPrintsOneNameTwiceInOneFromListTwoCopiesOfACtesQueryAmongThem =
+	property.exhaust(finite(copiesGen), {
+		needs: {},
+		situations: ["aliased references", "references by the CTE's name"] satisfies ReadonlyArray<
+			Reached<CopiesShape>
+		>,
+		check: (_, k: Case<CopiesShape>) => (shape: CopiesShape) =>
+			Effect.sync(() => {
+				k.note(shape)
+				const printed = printedOnce(copiesStatementOf(shape))
+				const at = printStatement(printed)
+				assert.ok(printed.kind === "select", `${shape}: a query printed once is a query`)
+				if (printed.kind !== "select") {
+					return
+				}
+				for (const names of fromNames(printed)) {
+					assert.deepEqual(
+						Arr.filter(names, (n, i) => names.indexOf(n) !== i),
+						[],
+						`${shape}: a FROM list declares each name once (42712), ${at}`
+					)
+				}
+				assertPulledUp(printed)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's rule that a FROM list declares each name once (parse_relation.c checkNameSpaceConflicts, 42712), over the statement print once prints"
+		},
+		box: "a NOT MATERIALIZED CTE read by two simple sub-queries of one FROM list, its references aliased apart or by its name",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/pull-up.ts",
+				original:
+					"\tif ([...own].some((name) => (declared.get(name) ?? 0) - (name === item.alias ? 1 : 0) > 0)) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A flatten brings a sub-query's names into a FROM list another item already declares them in: the second copy of the CTE's query flattened beside the first prints its alias twice in the reader's FROM list, the 42712 that refused pantry's migrate and the ledger's stored relation."
 			}
 		]
 	})

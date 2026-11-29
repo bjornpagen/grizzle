@@ -48,7 +48,10 @@ import {
  * every one the flatten rewrites, the reader's own and its query's ORDER BY, LIMIT and OFFSET (`Clauses`). Two further
  * conditions are the text's own, where a flatten could not keep the statement's meaning: an alias a met source names as
  * the rows beside it, which it reads by name, and an alias two FROM items of the statement declare, which a
- * substitution by name could not tell apart, stay sub-queries (`Pinned`). No reference reads a column unqualified in a
+ * substitution by name could not tell apart, stay sub-queries (`Pinned`); and a sub-query whose FROM items declare a
+ * name another item of its reader's FROM list declares stays one (`declaredCounts`), so no flatten prints one name
+ * twice in one FROM list (42712), as two copies of a CTE's query print in place would (sql/print-once.ts), each
+ * declaring the query's own aliases in a sub-query of its own. No reference reads a column unqualified in a
  * query the printer is given: the statement as the lowering built it is held to its scope first (sql/scope.ts
  * assertScoped, 962f3a9fd4), and a set operation's ORDER BY, which names its outputs unqualified, reads names every
  * flatten keeps (`namesKept`).
@@ -193,7 +196,8 @@ interface Flattenable {
 const flattenable = (
 	item: Derived,
 	pinned: Pinned,
-	references: References
+	references: References,
+	declared: ReadonlyMap<string, number>
 ): Flattenable | undefined => {
 	const q = item.query
 	const names = selectColumns(q)
@@ -204,6 +208,9 @@ const flattenable = (
 	const read = references.counts.get(item.alias)
 	const aggregated = references.aggregated.get(item.alias)
 	const own = declaredAliases(core.from)
+	if ([...own].some((name) => (declared.get(name) ?? 0) - (name === item.alias ? 1 : 0) > 0)) {
+		return undefined
+	}
 	const columns = new Map<string, Expr>()
 	for (const [at, t] of core.targets.entries()) {
 		const column = names[at]
@@ -219,15 +226,30 @@ const flattenable = (
 	return columns.size === names.length ? { core, columns } : undefined
 }
 
+/** Each name a FROM list declares, a join chain's sources' among them, as often as it declares it. */
+const declaredNames = (from: ReadonlyArray<FromItem>): ReadonlyArray<string> =>
+	from.flatMap((item) =>
+		item.kind === "joins"
+			? [item.first, ...item.steps.map((step) => step.source)].flatMap(sourceAlias)
+			: sourceAlias(item)
+	)
+
 /** The aliases a FROM list declares, a join chain's sources' among them: what its columns are read under. */
 const declaredAliases = (from: ReadonlyArray<FromItem>): ReadonlySet<string> =>
-	new Set(
-		from.flatMap((item) =>
-			item.kind === "joins"
-				? [item.first, ...item.steps.map((step) => step.source)].flatMap(sourceAlias)
-				: sourceAlias(item)
-		)
-	)
+	new Set(declaredNames(from))
+
+/**
+ * How many of a FROM list's items declare each name: what a flatten keeps apart (`flattenable`), since a sub-query's
+ * FROM items flattened into a list where another item declares one of their names would print one name twice in one
+ * FROM list (42712), as two copies of one CTE's query printed in place do, each declaring the query's own aliases.
+ */
+const declaredCounts = (from: ReadonlyArray<FromItem>): Map<string, number> => {
+	const counts = new Map<string, number>()
+	for (const name of declaredNames(from)) {
+		counts.set(name, (counts.get(name) ?? 0) + 1)
+	}
+	return counts
+}
 
 /** The name a FROM source's columns are read under: its alias, or a CTE's own name where it has none. */
 const sourceAlias = (source: FromSource): ReadonlyArray<string> =>
@@ -385,16 +407,22 @@ const flattened = (
 	pinned: Pinned
 ): { readonly reader: Reader; readonly by: Substitution } | undefined => {
 	const references = referencesIn(core, clauses)
+	const declared = declaredCounts(core.from)
 	const by = new Map<string, ReadonlyMap<string, Expr>>()
 	const from: Array<FromItem> = []
 	const wheres: Array<Expr> = []
 	for (const item of core.from) {
-		const flat = item.kind === "derived" ? flattenable(item, pinned, references) : undefined
+		const flat =
+			item.kind === "derived" ? flattenable(item, pinned, references, declared) : undefined
 		if (item.kind !== "derived" || flat === undefined) {
 			from.push(item)
 			continue
 		}
 		by.set(item.alias, flat.columns)
+		declared.set(item.alias, (declared.get(item.alias) ?? 0) - 1)
+		for (const name of declaredNames(flat.core.from)) {
+			declared.set(name, (declared.get(name) ?? 0) + 1)
+		}
 		for (const inner of flat.core.from) {
 			from.push(inner)
 		}
@@ -492,8 +520,12 @@ const refusingHooks = (pinned: Pinned, clauses: Clauses): AstHooks => ({
 	...identityHooks,
 	core: (core, original) => {
 		const references = referencesIn(core, clauses.get(original) ?? [])
+		const declared = declaredCounts(core.from)
 		for (const item of core.from) {
-			if (item.kind === "derived" && flattenable(item, pinned, references) !== undefined) {
+			if (
+				item.kind === "derived" &&
+				flattenable(item, pinned, references, declared) !== undefined
+			) {
 				defect(
 					`print pulled up: the sub-query ${item.alias} is simple and stands in its reader's FROM list, so PostgreSQL pulls it up into its reader before it plans; the printer prints it flattened (sql/pull-up.ts)`
 				)
