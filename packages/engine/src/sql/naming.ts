@@ -174,9 +174,16 @@ const mintAlias = nominal<`r${number}` | `v${number}` | `v${number}n${number}`, 
  */
 export const wholeViewAlias = (ordinal: number): Alias => mintAlias(`v${ordinal}`)
 
-/** What a binding mints its aliases from (sql/bind.ts): an advice scope, or a world view's scope. */
+/**
+ * What a binding mints its aliases from (sql/bind.ts): an advice scope, or a world view's scope; and the aliases of the
+ * whole views whose tables a top level of the scope plans already (`topViews`, sql/bind.ts Binder `#apart`). Every
+ * statement's top level is the one level the advice names no level of, so a whole view's table planned at two of them
+ * under its body's alias is one target twice; a top level that reads a whole view one before it planned reads it apart,
+ * under a level of the scope's own.
+ */
 export interface Scope {
 	alias(origin: NameOrigin): Alias
+	readonly topViews: Set<Alias>
 }
 
 /**
@@ -189,6 +196,7 @@ export interface Scope {
 export class ViewScope implements Scope {
 	readonly #ordinal: number
 	#minted = 0
+	readonly topViews = new Set<Alias>()
 
 	constructor(ordinal: number) {
 		this.#ordinal = ordinal
@@ -207,8 +215,8 @@ export class ViewScope implements Scope {
 
 /**
  * One advice scope (sql/advice.ts): every alias of every statement bound in it, a relation's, a sub-query's, a probe's
- * and a CTE's, comes from it, so no two relations of the scope share one and every advice item names one relation of
- * one statement (Law 3). A scope is one transaction's, all it may send under the advice its first flight sets: a served
+ * and a CTE's, comes from it, and a whole view's body's alias stands at one top level of it at most (Scope `topViews`),
+ * so no two relations of the scope share one and every advice item names one relation of one statement (Law 3). A scope is one transaction's, all it may send under the advice its first flight sets: a served
  * write's statements, every unit of each parted one, its read-backs, its refused-COMMIT witness and the EXPLAIN of any
  * of them; a served read's statements; an installed routine's, every statement of its body; or a statement deploy sends
  * by itself. Its numbering is its own, from r1: local mutable state owned by the one binding of the scope
@@ -216,6 +224,7 @@ export class ViewScope implements Scope {
  */
 export class AdviceScope implements Scope {
 	#next = 1
+	readonly topViews = new Set<Alias>()
 
 	/** A fresh alias of the scope, `r<n>`, n from 1 in minting order. */
 	alias(_origin: NameOrigin): Alias {

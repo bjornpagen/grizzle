@@ -143,9 +143,24 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			reason:
 				"the tab by an email of two rows before its middle row, beside 6 learners and then 66, every table never vacuumed: a driven window whose seek, AlphaTest's order reversed, is of mixed directions, each part's take its two seeks, each its index range alone; read as one take of their OR, each part's index-only scan of the entries read 4 entries before the boundary and discarded them",
 			since: "2026-11-29"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:1fc000000000.2c:0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"den's queue window after a row, of one row, beside 6 learners and then 66, every table never vacuumed: the page's five variant statements share one advice scope, each read the queue's whole view at its top level, its table planned under the view body's alias v9 in each, and INDEX_ONLY_SCAN(v9 …__queue_ix_kind_available_step…) and NO_GATHER(v9) matched in all five (Laws 2 and 3, REDS5's replay on d22d7b27); a top level reads a whole view one before it planned apart, under a level of the scope's own (sql/naming.ts Scope `topViews`)",
+			since: "2026-11-29"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original:
+				'\t\tconst viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()\n',
+			replacement: "\t\tconst viewed = new Set<Alias>()\n",
+			why: "Whole views' aliases claimed per statement: each of the queue window's five statements plans the queue's table at its top level under v9, the one target its scope's advice names five times (Law 3)."
+		},
 		{
 			file: "packages/engine/src/lower/optimize/pipeline.ts",
 			original: '\tif (subject.kind !== "page" || root.kind !== "OrderedResult") {\n',

@@ -2488,9 +2488,10 @@ class Binder {
 
 	/**
 	 * `entry` as its level reads it, a whole view's read a level of its own where the level reads that view already,
-	 * by its body's alias among `viewed`: a fenced derived table under the read's written alias delivering every column
-	 * the statement reads of it, its read of the view under the same written alias, so the view's table is planned once
-	 * at each level, never as an occurrence PostgreSQL numbers.
+	 * by its body's alias among `viewed`, a top level's every top level of the scope (Scope `topViews`): a fenced derived
+	 * table under the read's written alias delivering every column the statement reads of it, its read of the view under
+	 * the same written alias, so the view's table is planned once at each level, never as an occurrence PostgreSQL
+	 * numbers, and once at the top levels of the scope's statements, which the advice names no level of.
 	 */
 	#apart(entry: Entry, viewed: ReadonlySet<Alias>): Entry {
 		const source = entry.source
@@ -2790,7 +2791,7 @@ class Binder {
 		const where: Array<Expr> = [...conjunctsOf(c.where)]
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
-		const viewed = new Set<Alias>()
+		const viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()
 		const entries = innerHoisted(entriesOf(c.from), where)
 		fixedThrough(entries, where)
 		for (const [place, logical] of entries.entries()) {
