@@ -23,7 +23,7 @@ import { assert } from "@bjornpagen/testing/assert"
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, constant } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -659,8 +659,31 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 			name: "a host model of documents, lines, notes and trees over node:crypto's SHA-256 of the paths: deletions first, then puts and inserts, an owner's key and each member's axis judged"
 		},
 		show: Formatter.format,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:1.0.0.0.0.0.0.1.0.1.0.0.1.0.0.1.0.1.0.0.1.0.0.0.0.1.0.0.1.1.0.1.0.0"
+				),
+				reason:
+					"a tree inserted under root a/x whose grandchild states A/x, a member off its root's path, at start 2, beside a stored tree rooted at A/x with a node at start 2: the grandchild is keyed by the path it states, so it breaks TreeNode's primary key and the node axis at once, and grizzle states the key, which the model never counted, naming the axis alone (census 4's rotating case 141)",
+				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:1.0.1.0.0.1.0.0.0.0.1.0.0.0.0.1.1.0.1.1.0.0.0.0"
+				),
+				reason:
+					"a document a/x inserted with a line off its path, A/x, beside a stored document A/x holding a line at index 0: the line's group is a key generation over its own path, so it meets the stored document's line at its key, Line's conflict, which the sequence-member rule (655f1573) named as Doc's primary key with A/x's key, a document the write never stated",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: '\t\t\tf.group.every((g) => g.member.writing.kind !== "keyGenerated")\n',
+				replacement: "\t\t\ttrue\n",
+				why: "A member keyed by a key generation over its own path refused as its owner's key: a line off its document's path meeting a stored document's line is named Doc's primary key, at a document the write never stated."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/fill.ts",
 				original:

@@ -544,7 +544,8 @@ const preorder = (
 
 /**
  * Why a family stratum is refused, each the law the model names: a document inserted at a stored key it differs from,
- * a tree inserted at a stored key, or either at another inserted one's (the owner's primary key); a line, or a tree's member, whose path's digest is not its
+ * a tree inserted at a stored key, or either at another inserted one's, or a tree's member off its root's path at a node
+ * of the tree its path names (the owner's primary key, TreeNode's keyed by the path each node states and its start); a line, or a tree's member, whose path's digest is not its
  * owner's (the family's owner axis: the member's own key generation over its own path meets no owner); two lines at one
  * key, their package, the digest of the path each states and their place in their documents, of two documents, one of
  * which states a line off its own path (Line's primary key).
@@ -569,7 +570,8 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
 /**
  * What a family stratum does (familyCaseGen): its deletions first, then its inserts. An insert at a stored or another
  * inserted owner's key that differs from it is refused on the owner's primary key, and a member whose path's digest is
- * not its owner's on its family's law, and two lines at one key on Line's (FamilyBreach). An insert that repeats a stored document exactly, its title and
+ * not its owner's on its family's law, two lines at one key on Line's, and two tree nodes at one key on TreeNode's, a
+ * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
  * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"). The stratum
  * changes a row where it inserts a fresh document or a tree, or deletes a stored document or tree.
  */
@@ -613,15 +615,25 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	for (const x of w.treeDelete) {
 		trees.delete(groupKey(x.package, x.path))
 	}
+	/** The trees kept past the deletions and those inserted, whose nodes the stratum's tree statement meets. */
+	const placedTrees: Array<TreeRow> = [...trees.values()]
 	for (const t of w.treeInserts) {
-		const k = groupKey(t.package, t.root.path)
-		if (trees.has(k)) {
-			breaches.push("tree key")
-		}
 		if (Arr.some(preorder(t), (n) => digestHex(n.node.path) !== digestHex(t.root.path))) {
 			breaches.push("node axis")
 		}
-		trees.set(k, t)
+		trees.set(groupKey(t.package, t.root.path), t)
+		placedTrees.push(t)
+	}
+	/** Each node's key, its package, the digest of the path it states and its start: a tree's root at another's root, or
+	 * a member off its root's path at a node of the tree its path names, breaks TreeNode's primary key. */
+	const nodeKeys = Arr.flatMap(placedTrees, (t) =>
+		Arr.map(
+			preorder(t),
+			(n) => `${t.package}\u0000${digestHex(n.node.path)}\u0000${String(n.start)}`
+		)
+	)
+	if (new Set(nodeKeys).size !== nodeKeys.length) {
+		breaches.push("tree key")
 	}
 	if (Arr.isReadonlyArrayNonEmpty(breaches)) {
 		return { kind: "refused", breaches }

@@ -70,7 +70,11 @@ A field the call computes (`ChangeSet.insertAllComputed`) is in the key at the v
 parameters wherever grizzle evaluates the term, once a call, as the statement fills it. Every insert, a family's members and a tree's nodes included, checks each key and unique of its
 table in the statement that writes the rows: a declared key, a key over a side, a family's (owner, index) and a tree's
 (root, start), against the stored rows and between the rows the statement writes. That is one index lookup per row and
-key beside PostgreSQL's own check, the same cost on every insert. So a key (over a table or a side of one) that a row you
+key beside PostgreSQL's own check, the same cost on every insert. So a row that breaks a key and another law at once is
+refused on the key: the statement judges its keys before PostgreSQL writes its rows, so no check, foreign key or rule
+over that row is reached, a family's axis among them. A family member or a tree node keyed by a field it states, such
+as a node off its root's path, is refused on its key where a stored or written row holds that key, and on its family's
+axis where none does. Of two statements a write sends, each breaking a law, the first refused is the one named. So a key (over a table or a side of one) that a row you
 stated breaks, by two rows you submitted or by a stored row inside or outside your role's view, is grizzle's own
 finding, witnessed by that row's values at the key's fields, an index or a start at the value grizzle drew and a
 generated field at the value PostgreSQL computes. A row check, domain, pattern or generated field is refused by
