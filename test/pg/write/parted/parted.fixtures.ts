@@ -2,9 +2,8 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import type { LoadedChange } from "#adapter/served/load.ts"
-import { conversionOf } from "#compiler/core/identity.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -12,7 +11,6 @@ import { contained, on, relation, schema, select } from "#compiler/public/schema
 import { str } from "#compiler/public/text.ts"
 import type { FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
 import { Id } from "#test/support/ids.ts"
-import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
 /** A sidecar's fields: a header's variable and its value, keyed by the header and the variable. */
@@ -32,8 +30,8 @@ export const G = relation("G", sidecarFields, ["id", "variable"])
 
 /**
  * The box's schema: each sidecar's and G's nonnegative values lie in a header, a whole rule the judge reads at COMMIT
- * over the sidecar's delta (README, Rules over queries), so each insert of one fires its capture, which stands up the
- * delta, and arms the judge.
+ * over the sidecar's delta (README, Rules over queries), so each insert of one fires its capture, which logs its rows
+ * in the installation's log of the judge and arms the judge.
  */
 export const Lab = schema(
 	"PartedLab",
@@ -193,25 +191,3 @@ export const wholeChange = (change: LoadedChange): LoadedChange => {
 	}
 	return { ...change, entry: { ...change.entry, program } }
 }
-
-/**
- * The relations whose deltas the database's sessions hold, of the box's judged ones, by their delta's table name, which
- * the installation names `__delta_news_` and the relation's name segments (core/identity.ts ruleDelta, conversionOf:
- * S3's s_3), then its digest.
- */
-export const heldDeltas = (admin: PgConnection): Effect.Effect<ReadonlyArray<string>, SqlError> =>
-	Effect.map(
-		admin.query(
-			"SELECT c.relname FROM pg_catalog.pg_class c WHERE c.relpersistence = 't' AND c.relname LIKE '\\_\\_delta\\_news\\_%'",
-			[]
-		),
-		(result) =>
-			Arr.sort(
-				Arr.filter(["S1", "S2", "S3", "G"], (name) =>
-					Arr.some(result.rows, (row) =>
-						Str.startsWith(`__delta_news_${conversionOf(name)}_`)(String(row["relname"]))
-					)
-				),
-				Order.String
-			)
-	)

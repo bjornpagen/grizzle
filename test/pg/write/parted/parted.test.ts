@@ -1,9 +1,8 @@
 /**
  * A single statement's shapes write, judge and capture as its whole statement does, and an empty part fires nothing
  * (runtime/write/parted.ts), on PostgreSQL 19: a call sends the parts its inputs may give rows, and the rows it
- * stores, its outcome, the judge's verdict at COMMIT and the rows its captures hold are the whole statement's; and its
- * session stands up the judge's deltas of every relation the write writes before its first call, whatever parts that
- * call sends (adapter/apply/stand-up.ts), so no call makes a delta.
+ * stores, its outcome and the judge's verdict at COMMIT, which reads the rows its captures logged, are the whole
+ * statement's.
  *
  * The box: H, a header from a scalar parameter; three sidecars S1, S2, S3 from the relation parameters p1, p2, p3; G
  * from a union of one rule over p1 and one over p2; each sidecar's and G's nonnegative values lie in a header, a whole
@@ -16,10 +15,8 @@
  * The oracle is the whole statement (a second implementation): the stored rows of each header, the outcome and its
  * verdict, the read-back's rows and the counts are the whole statement's under its own header; by the box, each
  * sidecar stores its parameter's facts where the call commits and none where the judge refuses it, which no second
- * implementation decides, since the whole statement's units are the parts' own; and by the rule, the
- * deltas each call's session holds are those of every relation the write writes, S1, S2, S3 and G, its stand-up's,
- * whatever parts it sent and whether the judge refused or not, the stand-up having committed before the call
- * (physical/ddl/rules.ts addStandUps). A part the rider keeps over an empty parameter is sent and writes no row.
+ * implementation decides, since the whole statement's units are the parts' own. A part the rider keeps over an empty
+ * parameter is sent and writes no row.
  *
  * Features: a part left out, every part sent, no sidecar sent, a rider keeping S1 whose parameter is empty, a refusal
  * at COMMIT.
@@ -34,7 +31,6 @@ import {
 	boxGen,
 	changesOf,
 	G,
-	heldDeltas,
 	Lab,
 	labInstall,
 	labTemplate,
@@ -105,7 +101,6 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 											facts: {}
 										})
 									)
-									const deltas = yield* heldDeltas(admin)
 									const rows = yield* Effect.forEach([S1, S2, S3, G], (S) =>
 										Effect.map(
 											admin.query(
@@ -119,7 +114,7 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 										`SELECT count(*)::text AS n FROM ${names.table(Lab.relations.H)} WHERE id = $1`,
 										[header]
 									)
-									return { outcome, deltas, rows, headers: headers.rows }
+									return { outcome, rows, headers: headers.rows }
 								})
 							)
 						const parts = yield* run(shaped, false)
@@ -145,16 +140,6 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 							committed ? [box.facts.p1, box.facts.p2, box.facts.p3] : [0, 0, 0],
 							"each sidecar stores its parameter's facts where the call commits, and none where the judge refuses it"
 						)
-						assert.deepEqual(
-							parts.deltas,
-							["G", "S1", "S2", "S3"],
-							"its session stands up the deltas of every relation the write writes, whatever parts its call sent"
-						)
-						assert.deepEqual(
-							oracle.deltas,
-							parts.deltas,
-							`the whole statement's session stands up the deltas the call's does, ${Formatter.format(parts.deltas)}`
-						)
 						c.note(holds.p1 && holds.p2 && holds.p3 ? "every part sent" : "a part left out")
 						if (!holds.p1 && !holds.p2 && !holds.p3) {
 							c.note("no sidecar sent")
@@ -169,7 +154,7 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the whole statement, every unit sent: its stored rows, outcome, verdict and read-back rows; by the box, each sidecar's rows its parameter's facts; and by the rule, the deltas a call's session holds are its stand-up's, every relation the write writes"
+			name: "the whole statement, every unit sent: its stored rows, outcome, verdict and read-back rows; and by the box, each sidecar's rows its parameter's facts"
 		},
 		kept: [],
 		kills: [
