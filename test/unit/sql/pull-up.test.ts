@@ -25,7 +25,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { FromSource, Select, SelectCore } from "#compiler/sql/ast.ts"
@@ -255,11 +255,9 @@ const copiesStatementOf = (shape: CopiesShape): Select => {
 	}
 }
 
-/** The two ways the copies stand. */
-const copiesGen: Gen<CopiesShape> = element<CopiesShape>([
-	"aliased references",
-	"references by the CTE's name"
-])
+/** How the copies stand: whether each reference is aliased apart, else read by the CTE's own name. */
+const copiesGen: Gen<CopiesShape> = (source) =>
+	source.draw(boolean) ? "aliased references" : "references by the CTE's name"
 
 /** Each FROM list of `statement`'s queries, at any depth, by the names its items declare, as often as each declares it. */
 const fromNames = (statement: Select): ReadonlyArray<ReadonlyArray<string>> => {
@@ -299,9 +297,6 @@ export const noFlattenPrintsOneNameTwiceInOneFromListTwoCopiesOfACtesQueryAmongT
 				const printed = printedOnce(copiesStatementOf(shape))
 				const at = printStatement(printed)
 				assert.ok(printed.kind === "select", `${shape}: a query printed once is a query`)
-				if (printed.kind !== "select") {
-					return
-				}
 				for (const names of fromNames(printed)) {
 					assert.deepEqual(
 						Arr.filter(names, (n, i) => names.indexOf(n) !== i),
