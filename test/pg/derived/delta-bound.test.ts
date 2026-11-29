@@ -89,9 +89,24 @@ export const aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit = 
 				reason:
 					"A data step's removal of learner 2's suspension of candidate session 1, after a snapshot that session took past its suspension: the bracket's re-check refills SessionSnapshot, whose open rule now derives the snapshot, by a MERGE the binding read its table through at the tuple id a probe found, `USING <its definition> CROSS JOIN LATERAL (<S at the key> LIMIT 1) ON ctid`, an inner join that dropped every row of the definition S did not yet hold before its WHEN NOT MATCHED could insert it, so SessionSnapshot lacked (2,1,1,1,0,1,3,2) (main f9cb21bb, since the binding's cutover 2d024bca)",
 				since: "2026-11-27"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/derived/delta-bound.test.ts#aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit:2204.2:4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.a.0.0.0.0.0.3"
+				),
+				reason:
+					"Learner 1's processed attempt of item 0 removed by a data step: its bracket's re-check refills the unprocessed attempts' stored table, which UnsettledSitting reads, a stratum up, so the refill's capture logs a row of it before the judge, which the judge's first claim takes; the claim after the unprocessed attempts' stratum, whose upkeep wrote nothing, put the empty array in their sides' place, so UnsettledSitting's upkeep never ran and its table lacked (1,1) (GATE's census at 92b3a500, the judge's deltas in the installation's log)",
+				since: "2026-11-29"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),",
+				replacement: "claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),",
+				why: "Each claim after a stratum puts the rows it claims in place of a side's earlier ones: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:

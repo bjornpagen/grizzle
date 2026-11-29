@@ -1975,8 +1975,9 @@ export const addRules = (
 	 * side's rows into its delta's variable and each side of news netted (`nettingsOf`); the judge's borrow
 	 * (`judgeBorrow`), over the selections it makes itself; phase A, stratum by stratum (`stratumOf`), each upkeep part of
 	 * the stratum run where the transaction wrote one of its deltas, whose writes of a stored relation's table log that
-	 * table's rows where a rule or an upkeep a stratum up reads it, claimed after the stratum, each stored relation's side
-	 * of news netted, so the next stratum's parts run where the stored relations below them changed; the arm's row deleted
+	 * table's rows where a rule or an upkeep a stratum up reads it, claimed after the stratum and appended to the side's
+	 * rows the claims before held, each stored relation's side of news netted, so the next stratum's parts run where the
+	 * stored relations below them changed, whichever statement wrote them; the arm's row deleted
 	 * once phase A is done, so a later statement arms the judge again; and phase B, each rule part run likewise. It reads
 	 * no catalog and no row of another transaction's.
 	 */
@@ -2196,7 +2197,9 @@ const armRead = (
  * (`armRead`), with its tuple id; the tuple ids of the delta rows logged since the head the judge claimed last, all of
  * them at its `first` claim, each read from the one after it by its link, by tuple id, back to that head; then those
  * rows deleted, each side's rows of them aggregated into its delta's variable, the empty array where none holds one of
- * its rows:
+ * its rows, and at an `again` claim appended to the rows the side's earlier claims put there, never in their place: a
+ * stored relation's side holds rows from the first claim where a statement before the judge wrote its table, a data
+ * step's re-check refilling it, and the parts a stratum up read them with the rows its upkeep wrote:
  *
  *   INSERT INTO <arm> AS r1 (__xact) VALUES (pg_current_xact_id()) ON CONFLICT (__xact) DO SELECT
  *     RETURNING r1.ctid, r1.__last INTO __arm, __head;
@@ -2205,7 +2208,7 @@ const armRead = (
  *     SELECT r4.c1 FROM r1 AS r4);
  *   WITH r1 AS (DELETE FROM <deltas> AS r2 USING unnest(__tids) AS r3 (c1) WHERE r2.ctid = r3.c1
  *     RETURNING r2.<side> AS c1, ...)
- *   SELECT (SELECT coalesce(array_agg(ROW(r5.<attribute>, ...)::<row type>), '{}') FROM r1 AS r4,
+ *   SELECT [<side> ||] (SELECT coalesce(array_agg(ROW(r5.<attribute>, ...)::<row type>), '{}') FROM r1 AS r4,
  *     unnest(r4.c<n>) AS r5), ...
  *     INTO <side>, ...;
  *   __seen := __head;
@@ -2316,6 +2319,19 @@ const claimed = (
 			],
 			undefined
 		)
+	/** A side's delta after the claim: its claimed rows at the first claim; at a later one, those appended to the rows
+	 * its earlier claims put there, which an earlier claim may hold where a statement outside the judge wrote the stored
+	 * relation, a data step's re-check refilling it. */
+	const claimedInto = (side: JudgedSide, at: number): Expr =>
+		pass === "first"
+			? rowsOf(side, at)
+			: {
+					kind: "binary",
+					op: "||",
+					left: variable(side.delta.name),
+					right: rowsOf(side, at),
+					schema: undefined
+				}
 	return [
 		armRead(
 			log,
@@ -2330,7 +2346,7 @@ const claimed = (
 				with: { recursive: false, ctes: [{ name: "r1", materialized: undefined, query: deleted }] },
 				body: provedCore(
 					"oneRow",
-					claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),
+					claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),
 					[],
 					undefined
 				),
