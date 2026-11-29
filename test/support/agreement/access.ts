@@ -75,8 +75,9 @@ import {
  * - Db.open of each of its roles without a token typechecks exactly when the role declares no context, and with one
  *   always, delivering exactly a Db of the role it opened, over the base or an extension, its services exactly the
  *   role's DbLayer and its error OpenError;
- * - DbLayer.make without verify typechecks exactly when no role of the login declares a context, and with verify its
- *   layer provides exactly the DbLayer of each of the login's roles, failing with OpenError;
+ * - DbLayer.make, over a drawn transport (TLS and a password, or the server's Unix socket alone), without verify
+ *   typechecks exactly when no role of the login declares a context, and with verify its layer provides exactly the
+ *   DbLayer of each of the login's roles, failing with OpenError;
  * - a program over a role matching a drawn context, a member of a workload over the role as a query or as a ChangeSet's
  *   read-back, typechecks exactly when the engine compiles it for the role;
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
@@ -283,6 +284,13 @@ const baseKinds = ["schema", "role"] as const
 type BaseKind = (typeof baseKinds)[number]
 
 /**
+ * The transports a login's layer connects over (adapter/types/layer.ts DbConnection): the network's verify-full TLS,
+ * signing in with a password, or the server's Unix socket, with none, as the kernel names the account.
+ */
+const transports = ["sslRequest", "unixSocket"] as const
+type TransportKind = (typeof transports)[number]
+
+/**
  * One role of a case's login: its Task entry's place, and the contexts it declares beyond those its Task entry reads.
  */
 interface RoleSpec {
@@ -314,6 +322,8 @@ interface AccessSpec {
 	readonly stray: StraySpec
 	/** Each builder that takes a schema, given the level or the first role's value. */
 	readonly over: { readonly [B in SchemaTaker]: BaseKind }
+	/** The transport the login's layer connects over. */
+	readonly transport: TransportKind
 }
 
 /** What a case reached: each role's place and every verdict. */
@@ -337,6 +347,7 @@ export type AccessNote =
 	| `law ${"kept" | "dropped"}`
 	| "two roles"
 	| "over an extension"
+	| `layer over ${TransportKind}`
 
 const coin = (source: Source, odds: number): boolean => source.draw(int(1, odds)) === 1
 
@@ -426,7 +437,8 @@ const specOf =
 				wholeWritesOf: source.draw(element(baseKinds)),
 				writableNamesOf: source.draw(element(baseKinds)),
 				lawsOf: source.draw(element(baseKinds))
-			}
+			},
+			transport: source.draw(element(transports))
 		}
 	}
 
@@ -810,6 +822,7 @@ const casesOf =
 		if (spec.level === "Reports") {
 			notes.add("over an extension")
 		}
+		notes.add(`layer over ${spec.transport}`)
 		return { spec, verdict, notes }
 	}
 
@@ -962,6 +975,15 @@ const openerSource = (spec: AccessSpec, i: number): string => {
 	}
 }
 
+/**
+ * A layer's connection over each transport, in the program: a destination over TLS and its password, or a destination
+ * over the server's Unix socket alone, beside which a password does not compile.
+ */
+const connectionSource: { readonly [T in TransportKind]: string } = {
+	sslRequest: "...overTls, password",
+	unixSocket: "...overSocket"
+}
+
 /** One case's statements: its roles and login, and each probe under its verdict's directive. */
 const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 	const { spec, verdict } = c
@@ -1004,8 +1026,8 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 					"// @ts-expect-error -- refused: a role of the login declares a context, so its layer needs verify"
 				]
 			: []),
-		`export const m${i} = DbLayer.make({ ...destination, login: S${i}, password })`,
-		`export const n${i} = DbLayer.make({ ...destination, login: S${i}, password, verify })`,
+		`export const m${i} = DbLayer.make({ ${connectionSource[spec.transport]}, login: S${i} })`,
+		`export const n${i} = DbLayer.make({ ${connectionSource[spec.transport]}, login: S${i}, verify })`,
 		`export type y${i} = Expect<Equals<typeof n${i}, Layer.Layer<${services}, OpenError>>>`,
 		...(verdict.opener ? [] : [openerDirective(spec.opener)]),
 		`export const w${i} = Db.open(${openerSource(spec, i)}, { token: "token" })`,
@@ -1065,17 +1087,22 @@ export const accessRequired: Situations<AccessNote> = [
 	"law kept",
 	"law dropped",
 	"two roles",
-	"over an extension"
+	"over an extension",
+	...Arr.map(transports, (t): AccessNote => `layer over ${t}`)
 ]
 
 /** The access program's prelude (test/support/programs/access.ts), every name it reads. */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/access.ts"))
 
-/** The logins of a batch, its first login's config standing for every login's destination. */
+/**
+ * The logins of a batch, its first login's config over each transport standing for every login's destination over
+ * it.
+ */
 const accessHeader: ReadonlyArray<string> = [
 	"type Equals<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false",
 	"type Expect<T extends true> = T",
-	'declare const destination: Omit<DbConfigShape<typeof L0>, "login" | "password" | "verify">',
+	'declare const overTls: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "sslRequest" } }>, "login" | "password" | "verify">',
+	'declare const overSocket: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "unixSocket" } }>, "login" | "password" | "verify">',
 	"declare const password: Redacted.Redacted",
 	"declare const verify: Verify",
 	"declare const file: unknown",

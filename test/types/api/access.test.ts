@@ -2,8 +2,8 @@
  * The access agreement (test/support/agreement/access.ts): over drawn logins, Db.open needs a token, DbLayer.make a
  * verify, a workload over a role its declared contexts, and a role's query entries its declared contexts, exactly
  * where the engine's reading of the role needs them. Each login is a block of one program a batch checks disarmed. Oracle: the engine's
- * reading of each drawn role. The witnesses reach every place a role reads a context and every probe under both
- * verdicts.
+ * reading of each drawn role. The witnesses reach every place a role reads a context, every probe under both verdicts
+ * and each transport a login's layer connects over.
  */
 import { accessCases, accessProgram, accessRequired } from "#test/support/agreement/access.ts"
 import { agreement } from "#test/support/types/batch/agreement.ts"
@@ -60,6 +60,12 @@ export const access = agreement(accessCases, {
 			replacement:
 				"\tfor (const c of [...desc.contexts].slice(1).toSorted((a, b) => compareStrings(a.name, b.name))) {\n",
 			why: "the owned role drops its first declared context from what its Db holds: a program over the base matching it, which the full role's type admits, is OutsideRole."
+		},
+		{
+			file: "packages/grizzle/src/adapter/types/layer.ts",
+			original: "\treadonly password?: never\n",
+			replacement: "\treadonly password: ConnectionPassword\n",
+			why: "a connection over the server's Unix socket needs a password (adapter/types/layer.ts UnixSocketConnection): a layer over the socket, which signs in with none, does not compile."
 		}
 	]
 })
