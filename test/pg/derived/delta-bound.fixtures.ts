@@ -15,6 +15,7 @@ import { Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { logOf, touched } from "#test/pg/laws/rule-log.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -820,12 +821,223 @@ const storedRows = (installed: Installed, session: RawSession) =>
 		}
 	})
 
+/** The model before a case's first step: the package founded, no learner's row. */
+const emptyModel = (): Model => ({
+	sittings: [],
+	controls: [],
+	visits: [],
+	suspensions: [],
+	ends: [],
+	sessions: [],
+	snapshots: [],
+	attempts: [],
+	processed: [],
+	assertions: [],
+	enrolled: new Set(),
+	booleans: []
+})
+
+/**
+ * A step's statements at the instant `at`, the model moved past them (`Step`): its served inserts, each writing first
+ * what it names and no row stands for, or a removal's data step inside its bracket (`removal`), with the feature the
+ * removal reached; none where the step names nothing.
+ */
+const stepped = (
+	installed: Installed,
+	m: Model,
+	step: Step,
+	at: number
+): { readonly sql: ReadonlyArray<string>; readonly removed: ExactFeature | undefined } => {
+	const names = namesOf(installed)
+	const sql: Array<string> = []
+	const { child, stage, k, item } = step
+	/** The sitting at the stage, written where none stands. */
+	const sit = (): void => {
+		if (!Arr.some(m.sittings, (s) => s.child === child && s.stage === stage)) {
+			sql.push(
+				`INSERT INTO ${names.table(TestSession)} (child, stage, package, test) VALUES (${child}, ${stage}, 1, 1)`
+			)
+			m.sittings.push({ child, stage })
+		}
+	}
+	/** The sitting's candidate session `of`, begun where it was not. */
+	const visit = (of: number): void => {
+		sit()
+		if (!Arr.some(m.visits, (s) => s.child === child && s.stage === stage && s.k === of)) {
+			sql.push(
+				`INSERT INTO ${names.table(TestVisit)} (child, stage, k, at) VALUES (${child}, ${stage}, ${of}, ${at})`
+			)
+			m.visits.push({ child, stage, k: of, at })
+		}
+	}
+	/** Another item session of the item in the sitting. */
+	const open = (): number => {
+		sit()
+		const n =
+			Option.getOrElse(
+				Option.map(
+					Arr.findLast(m.sessions, (s) => s.child === child && s.item === item),
+					(s) => s.n
+				),
+				() => 0
+			) + 1
+		sql.push(
+			`INSERT INTO ${names.table(ItemSession)} (child, package, item, n, stage) VALUES (${child}, 1, ${item}, ${n}, ${stage})`
+		)
+		m.sessions.push({ child, item, n, stage })
+		return n
+	}
+	/** The learner's last item session of the item in the sitting, opened where none stands. */
+	const itemSession = (): number =>
+		Option.getOrElse(
+			Option.map(
+				Arr.findLast(m.sessions, (s) => s.child === child && s.item === item && s.stage === stage),
+				(s) => s.n
+			),
+			open
+		)
+	/** An attempt of that item session, at the instant. */
+	const attempt = (): { readonly n: number } => {
+		const n = itemSession()
+		sql.push(
+			`INSERT INTO ${names.table(Attempt)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`
+		)
+		m.attempts.push({ child, item, n, at })
+		if (uncountingItems.has(item)) {
+			sql.push(
+				`INSERT INTO ${names.table(ResponseSnapshot)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`,
+				`INSERT INTO ${names.table(SnapshotBoolean)} (child, package, item, n, at, variable, value) VALUES (${child}, 1, ${item}, ${n}, ${at}, 0, ${step.completed})`
+			)
+			m.snapshots.push({ child, item, n, at })
+			m.booleans.push({ child, item, n, at, value: step.completed })
+		}
+		return { n }
+	}
+	/** Whether the model's processings hold the attempt `a`'s. */
+	const processedAt = (a: { readonly n: number; readonly at: number }) =>
+		Arr.some(
+			m.processed,
+			(p) => p.child === child && p.item === item && p.n === a.n && p.at === a.at
+		)
+	/** The last unprocessed attempt of the item in the sitting processed, one attempted where none stands. */
+	const process = (completed: boolean): { readonly n: number; readonly at: number } => {
+		const a = Option.getOrElse(
+			Arr.findLast(
+				m.attempts,
+				(x) =>
+					x.child === child &&
+					x.item === item &&
+					Arr.some(
+						m.sessions,
+						(s) => s.child === child && s.item === item && s.n === x.n && s.stage === stage
+					) &&
+					!processedAt(x)
+			),
+			() => ({ ...attempt(), at })
+		)
+		sql.push(
+			`INSERT INTO ${names.table(Processed)} (child, package, item, n, at, completed) VALUES (${child}, 1, ${item}, ${a.n}, ${a.at}, ${completed})`
+		)
+		m.processed.push({ child, item, n: a.n, at: a.at, completed })
+		return a
+	}
+	switch (step.kind) {
+		case "visit":
+			visit(k)
+			break
+		case "control":
+			sit()
+			if (!Arr.some(m.controls, (s) => s.child === child && s.stage === stage)) {
+				sql.push(
+					`INSERT INTO ${names.table(StageControl)} (child, stage, tries) VALUES (${child}, ${stage}, 3)`
+				)
+				m.controls.push({ child, stage })
+			}
+			break
+		case "open":
+			open()
+			break
+		case "snapshot": {
+			visit(1)
+			const n = itemSession()
+			sql.push(
+				`INSERT INTO ${names.table(ResponseSnapshot)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`
+			)
+			m.snapshots.push({ child, item, n, at })
+			break
+		}
+		case "suspend":
+			visit(k)
+			if (!Arr.some(m.suspensions, (s) => s.child === child && s.stage === stage && s.k === k)) {
+				sql.push(
+					`INSERT INTO ${names.table(TestSuspension)} (child, stage, k, at) VALUES (${child}, ${stage}, ${k}, ${at})`
+				)
+				m.suspensions.push({ child, stage, k, at })
+			}
+			break
+		case "end": {
+			const last = Arr.reduce(m.visits, 0, (most, x) =>
+				x.child === child && x.stage === stage ? Math.max(most, x.k) : most
+			)
+			const of = last === 0 ? k : last
+			visit(of)
+			if (!Arr.some(m.ends, (s) => s.child === child && s.stage === stage)) {
+				sql.push(
+					`INSERT INTO ${names.table(TestEnd)} (child, stage, k, at) VALUES (${child}, ${stage}, ${of}, ${at})`
+				)
+				m.ends.push({ child, stage, k: of, at })
+			}
+			break
+		}
+		case "attempt":
+			attempt()
+			break
+		case "process":
+			process(step.completed)
+			break
+		case "score": {
+			/** Whether no assertion scores the attempt `a` of item 1. */
+			const unasserted = (a: { readonly n: number; readonly at: number }) =>
+				!Arr.some(
+					m.assertions,
+					(x) => x.child === child && x.item === 1 && x.n === a.n && x.at === a.at
+				)
+			const scored = Option.getOrElse(
+				Arr.findLast(m.processed, (p) => p.child === child && p.item === 1 && unasserted(p)),
+				() => (item === 1 ? process(false) : undefined)
+			)
+			if (scored !== undefined && unasserted(scored)) {
+				sql.push(
+					`INSERT INTO ${names.table(OutcomeAssertion)} (child, package, item, n, at, variable) VALUES (${child}, 1, 1, ${scored.n}, ${scored.at}, 0)`
+				)
+				m.assertions.push({ child, item: 1, n: scored.n, at: scored.at })
+			}
+			break
+		}
+		case "enrol":
+			if (!m.enrolled.has(child)) {
+				sql.push(`INSERT INTO ${names.table(Enrolled)} (child) VALUES (${child})`)
+				m.enrolled.add(child)
+			}
+			break
+		case "remove": {
+			const removed = removal(installed, m, step)
+			if (removed === undefined) {
+				return { sql: [], removed: undefined }
+			}
+			removed.apply()
+			return { sql: asDataStep(installed.installation, [removed.sql]), removed: removed.feature }
+		}
+	}
+	return { sql, removed: undefined }
+}
+
 /**
  * One case on a fresh clone, as the owner's direct SQL: the package founded, then each step committed as one
- * transaction with what it names (`Step`), the rule judge running at its COMMIT, and after each, every stored relation's
- * table holding exactly the rows the model's definitions give. A served write inserts alone, every relation closed; a
- * removal is a migration's data step, which lifts the guards and deletes, the upkeep's lost forms and the monotone
- * form's re-derivation of the units it touched judged at its COMMIT.
+ * transaction with what it names (`stepped`), the rule judge running at its COMMIT, and after each, every stored
+ * relation's table holding exactly the rows the model's definitions give. A served write inserts alone, every relation
+ * closed; a removal is a migration's data step, which lifts the guards and deletes, the upkeep's lost forms and the
+ * monotone form's re-derivation of the units it touched judged at its COMMIT.
  */
 export const runExact = (
 	installed: Installed,
@@ -834,217 +1046,17 @@ export const runExact = (
 	reached: Case<ExactFeature>
 ) =>
 	Effect.gen(function* () {
-		const names = namesOf(installed)
 		yield* committedJudged(session, contentSql(installed))
-		const m: Model = {
-			sittings: [],
-			controls: [],
-			visits: [],
-			suspensions: [],
-			ends: [],
-			sessions: [],
-			snapshots: [],
-			attempts: [],
-			processed: [],
-			assertions: [],
-			enrolled: new Set(),
-			booleans: []
-		}
+		const m = emptyModel()
 		for (const [i, step] of c.steps.entries()) {
-			const at = i + 1
 			const before = modelRows(m)
-			const sql: Array<string> = []
-			const { child, stage, k, item } = step
-			/** The sitting at the stage, written where none stands. */
-			const sit = (): void => {
-				if (!Arr.some(m.sittings, (s) => s.child === child && s.stage === stage)) {
-					sql.push(
-						`INSERT INTO ${names.table(TestSession)} (child, stage, package, test) VALUES (${child}, ${stage}, 1, 1)`
-					)
-					m.sittings.push({ child, stage })
-				}
+			const { sql, removed } = stepped(installed, m, step, i + 1)
+			if (sql.length === 0) {
+				continue
 			}
-			/** The sitting's candidate session `of`, begun where it was not. */
-			const visit = (of: number): void => {
-				sit()
-				if (!Arr.some(m.visits, (s) => s.child === child && s.stage === stage && s.k === of)) {
-					sql.push(
-						`INSERT INTO ${names.table(TestVisit)} (child, stage, k, at) VALUES (${child}, ${stage}, ${of}, ${at})`
-					)
-					m.visits.push({ child, stage, k: of, at })
-				}
-			}
-			/** Another item session of the item in the sitting. */
-			const open = (): number => {
-				sit()
-				const n =
-					Option.getOrElse(
-						Option.map(
-							Arr.findLast(m.sessions, (s) => s.child === child && s.item === item),
-							(s) => s.n
-						),
-						() => 0
-					) + 1
-				sql.push(
-					`INSERT INTO ${names.table(ItemSession)} (child, package, item, n, stage) VALUES (${child}, 1, ${item}, ${n}, ${stage})`
-				)
-				m.sessions.push({ child, item, n, stage })
-				return n
-			}
-			/** The learner's last item session of the item in the sitting, opened where none stands. */
-			const itemSession = (): number =>
-				Option.getOrElse(
-					Option.map(
-						Arr.findLast(
-							m.sessions,
-							(s) => s.child === child && s.item === item && s.stage === stage
-						),
-						(s) => s.n
-					),
-					open
-				)
-			/** An attempt of that item session, at the instant. */
-			const attempt = (): { readonly n: number } => {
-				const n = itemSession()
-				sql.push(
-					`INSERT INTO ${names.table(Attempt)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`
-				)
-				m.attempts.push({ child, item, n, at })
-				if (uncountingItems.has(item)) {
-					sql.push(
-						`INSERT INTO ${names.table(ResponseSnapshot)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`,
-						`INSERT INTO ${names.table(SnapshotBoolean)} (child, package, item, n, at, variable, value) VALUES (${child}, 1, ${item}, ${n}, ${at}, 0, ${step.completed})`
-					)
-					m.snapshots.push({ child, item, n, at })
-					m.booleans.push({ child, item, n, at, value: step.completed })
-				}
-				return { n }
-			}
-			/** Whether the model's processings hold the attempt `a`'s. */
-			const processedAt = (a: { readonly n: number; readonly at: number }) =>
-				Arr.some(
-					m.processed,
-					(p) => p.child === child && p.item === item && p.n === a.n && p.at === a.at
-				)
-			/** The last unprocessed attempt of the item in the sitting processed, one attempted where none stands. */
-			const process = (completed: boolean): { readonly n: number; readonly at: number } => {
-				const a = Option.getOrElse(
-					Arr.findLast(
-						m.attempts,
-						(x) =>
-							x.child === child &&
-							x.item === item &&
-							Arr.some(
-								m.sessions,
-								(s) => s.child === child && s.item === item && s.n === x.n && s.stage === stage
-							) &&
-							!processedAt(x)
-					),
-					() => ({ ...attempt(), at })
-				)
-				sql.push(
-					`INSERT INTO ${names.table(Processed)} (child, package, item, n, at, completed) VALUES (${child}, 1, ${item}, ${a.n}, ${a.at}, ${completed})`
-				)
-				m.processed.push({ child, item, n: a.n, at: a.at, completed })
-				return a
-			}
-			switch (step.kind) {
-				case "visit":
-					visit(k)
-					break
-				case "control":
-					sit()
-					if (!Arr.some(m.controls, (s) => s.child === child && s.stage === stage)) {
-						sql.push(
-							`INSERT INTO ${names.table(StageControl)} (child, stage, tries) VALUES (${child}, ${stage}, 3)`
-						)
-						m.controls.push({ child, stage })
-					}
-					break
-				case "open":
-					open()
-					break
-				case "snapshot": {
-					visit(1)
-					const n = itemSession()
-					sql.push(
-						`INSERT INTO ${names.table(ResponseSnapshot)} (child, package, item, n, at) VALUES (${child}, 1, ${item}, ${n}, ${at})`
-					)
-					m.snapshots.push({ child, item, n, at })
-					break
-				}
-				case "suspend":
-					visit(k)
-					if (
-						!Arr.some(m.suspensions, (s) => s.child === child && s.stage === stage && s.k === k)
-					) {
-						sql.push(
-							`INSERT INTO ${names.table(TestSuspension)} (child, stage, k, at) VALUES (${child}, ${stage}, ${k}, ${at})`
-						)
-						m.suspensions.push({ child, stage, k, at })
-					}
-					break
-				case "end": {
-					const last = Arr.reduce(m.visits, 0, (most, x) =>
-						x.child === child && x.stage === stage ? Math.max(most, x.k) : most
-					)
-					const of = last === 0 ? k : last
-					visit(of)
-					if (!Arr.some(m.ends, (s) => s.child === child && s.stage === stage)) {
-						sql.push(
-							`INSERT INTO ${names.table(TestEnd)} (child, stage, k, at) VALUES (${child}, ${stage}, ${of}, ${at})`
-						)
-						m.ends.push({ child, stage, k: of, at })
-					}
-					break
-				}
-				case "attempt":
-					attempt()
-					break
-				case "process":
-					process(step.completed)
-					break
-				case "score": {
-					/** Whether no assertion scores the attempt `a` of item 1. */
-					const unasserted = (a: { readonly n: number; readonly at: number }) =>
-						!Arr.some(
-							m.assertions,
-							(x) => x.child === child && x.item === 1 && x.n === a.n && x.at === a.at
-						)
-					const scored = Option.getOrElse(
-						Arr.findLast(m.processed, (p) => p.child === child && p.item === 1 && unasserted(p)),
-						() => (item === 1 ? process(false) : undefined)
-					)
-					if (scored !== undefined && unasserted(scored)) {
-						sql.push(
-							`INSERT INTO ${names.table(OutcomeAssertion)} (child, package, item, n, at, variable) VALUES (${child}, 1, 1, ${scored.n}, ${scored.at}, 0)`
-						)
-						m.assertions.push({ child, item: 1, n: scored.n, at: scored.at })
-					}
-					break
-				}
-				case "enrol":
-					if (!m.enrolled.has(child)) {
-						sql.push(`INSERT INTO ${names.table(Enrolled)} (child) VALUES (${child})`)
-						m.enrolled.add(child)
-					}
-					break
-				case "remove": {
-					const removed = removal(installed, m, step)
-					if (removed === undefined) {
-						continue
-					}
-					yield* committedJudged(session, asDataStep(installed.installation, [removed.sql]))
-					removed.apply()
-					reached.note(removed.feature)
-					break
-				}
-			}
-			if (step.kind !== "remove") {
-				if (sql.length === 0) {
-					continue
-				}
-				yield* committedJudged(session, sql)
+			yield* committedJudged(session, sql)
+			if (removed !== undefined) {
+				reached.note(removed)
 			}
 			const after = modelRows(m)
 			noteChanges(before, after, step, reached)
@@ -1053,6 +1065,133 @@ export const runExact = (
 				stored,
 				after,
 				`after step ${i} of ${Formatter.format(c.steps)}, each stored relation holds its definition's rows over the model`
+			)
+		}
+	})
+
+/** Where a move's write runs its judge: as its transaction stands, or after SET CONSTRAINTS ALL IMMEDIATE or DEFERRED. */
+const constraintModes = ["kept", "immediate", "deferred"] as const
+
+/** A move of a transaction: SET CONSTRAINTS as it draws, then its step's statements (`stepped`). */
+export interface Move {
+	readonly constraints: (typeof constraintModes)[number]
+	readonly step: Step
+}
+
+/** An interleaved case: its transactions, each its moves in one transaction, committed before the next. */
+export interface InterleavedCase {
+	readonly transactions: ReadonlyArray<ReadonlyArray<Move>>
+}
+
+const moveGen: Gen<Move> = (s) => ({
+	constraints: s.draw(element(constraintModes)),
+	step: s.draw(stepGen)
+})
+
+export const interleavedCase: Gen<InterleavedCase> = (s) => ({
+	transactions: s.draw(array(array(moveGen, { min: 1, max: 6 }), { min: 2, max: 8 }))
+})
+
+/** What an interleaved case reached: a write the judge read at its statement, and one it read at COMMIT after that in
+ * the same transaction; a write after a data step, and two data steps, in one transaction; and a removed processing
+ * that unsettles its sitting beside other writes, the re-check refilling a stored relation another reads a stratum up. */
+export type InterleavedFeature =
+	| "a write judged at its statement"
+	| "a write deferred again after one judged at its statement"
+	| "a write after a data step in its transaction"
+	| "two data steps in one transaction"
+	| "a removed processing unsettling its sitting beside other writes"
+
+/**
+ * One interleaved case on a fresh clone, as the owner's direct SQL: the package founded, then each transaction's moves,
+ * each SET CONSTRAINTS ALL IMMEDIATE or DEFERRED where it draws one and then its step's statements (`stepped`), a data
+ * step's bracket leaving its judge immediate; then the judge run by SET CONSTRAINTS ALL IMMEDIATE and the transaction's
+ * log read before its COMMIT: each delta row its captures inserted deleted once by a claim, none rewritten and none
+ * left. After each COMMIT every stored relation's table holds exactly the rows the model's definitions give: every row
+ * a capture logged reached each part that reads its side, whichever claim took it.
+ */
+export const runInterleaved = (
+	installed: Installed,
+	session: RawSession,
+	c: InterleavedCase,
+	reached: Case<InterleavedFeature>
+) =>
+	Effect.gen(function* () {
+		const log = logOf(installed)
+		yield* committedJudged(session, contentSql(installed))
+		const m = emptyModel()
+		let at = 0
+		for (const [t, moves] of c.transactions.entries()) {
+			const where = `transaction ${t} of ${Formatter.format(c.transactions)}`
+			const before = modelRows(m)
+			const statements: Array<string> = []
+			let mode: "deferred" | "immediate" = "deferred"
+			let judgedAtStatement = false
+			let dataSteps = 0
+			let writes = 0
+			let processingRemoved = false
+			for (const move of moves) {
+				at += 1
+				const { sql, removed } = stepped(installed, m, move.step, at)
+				if (sql.length === 0) {
+					continue
+				}
+				if (move.constraints !== "kept") {
+					statements.push(
+						`SET CONSTRAINTS ALL ${move.constraints === "immediate" ? "IMMEDIATE" : "DEFERRED"}`
+					)
+					mode = move.constraints
+				}
+				for (const statement of sql) {
+					statements.push(statement)
+				}
+				writes += 1
+				if (removed === undefined) {
+					if (mode === "immediate") {
+						reached.note("a write judged at its statement")
+					} else if (judgedAtStatement) {
+						reached.note("a write deferred again after one judged at its statement")
+					}
+					if (dataSteps > 0) {
+						reached.note("a write after a data step in its transaction")
+					}
+				} else {
+					dataSteps += 1
+					mode = "immediate"
+					processingRemoved ||= removed === "a processing removed"
+					if (dataSteps === 2) {
+						reached.note("two data steps in one transaction")
+					}
+				}
+				judgedAtStatement ||= mode === "immediate"
+			}
+			if (statements.length === 0) {
+				continue
+			}
+			yield* session.begin
+			for (const sql of [...statements, "SET CONSTRAINTS ALL IMMEDIATE"]) {
+				yield* Effect.onError(session.query(sql, []), () => Effect.ignore(session.rollback))
+			}
+			const claimed = yield* touched(session, log.deltas)
+			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${log.deltas}`, [])
+			yield* session.commit
+			assert.ok(
+				claimed.updated === 0 && claimed.deleted === claimed.inserted && Number(left) === 0,
+				`after ${where}, its judge's claims delete each delta row its captures inserted once, rewrite none and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
+			)
+			const after = modelRows(m)
+			if (
+				processingRemoved &&
+				writes > 1 &&
+				Arr.some(after.UnsettledSitting, (r) => !before.UnsettledSitting.includes(r))
+			) {
+				reached.note("a removed processing unsettling its sitting beside other writes")
+			}
+			const stored = yield* storedRows(installed, session)
+			assert.deepEqual(
+				stored,
+				after,
+				`after ${where}, each stored relation holds its definition's rows over the model`
 			)
 		}
 	})

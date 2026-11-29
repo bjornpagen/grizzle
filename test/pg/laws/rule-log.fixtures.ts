@@ -29,7 +29,7 @@ export const loggingGen: Gen<Logging> = (s) => ({
 export type LoggingFeature = "one statement" | "a few statements" | "many statements"
 
 /** The installation's log of the rule judge, its arm and its delta log, each printed (sql/ast.ts CreateJudgeLog). */
-const logOf = (
+export const logOf = (
 	installed: Installed
 ): { readonly arm: string; readonly deltas: string; readonly sides: ReadonlyArray<string> } => {
 	const created = Arr.flatMap(
@@ -52,7 +52,7 @@ const logOf = (
 }
 
 /** The rows the transaction inserted, updated and deleted of `table` so far (pg_stat_xact_user_tables). */
-const touched = (session: RawSession, table: string) =>
+export const touched = (session: RawSession, table: string) =>
 	Effect.map(
 		session.values(
 			`SELECT n_tup_ins::int8, n_tup_upd::int8, n_tup_del::int8 FROM pg_catalog.pg_stat_xact_user_tables WHERE relid = pg_catalog.to_regclass(${quoteString(table)})`,

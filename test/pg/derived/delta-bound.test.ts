@@ -31,6 +31,16 @@
  * sittings of learners 1 and 0, each with its snapshots, and measures again; each statement under its routine's advice
  * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (judge.ts
  * scannedWork), rows counted over every loop, never a clock.
+ *
+ * Each row a transaction logs is judged once, wherever SET CONSTRAINTS moves its judge (physical/ddl/rules.ts claimed):
+ * a drawn sequence of transactions, each of one to six moves, each SET CONSTRAINTS ALL IMMEDIATE, DEFERRED or neither
+ * and then a step as exactness draws it, a data step's bracket among them, which runs its judge immediate and refills
+ * each stored relation over a closed relation, so a stored relation's rows reach the log from outside the judge before
+ * its first claim, beside those its upkeep writes inside it. The judge claims the rows logged since its last claim at
+ * its start and again after each stratum, each side's rows the union of its claims; read before each COMMIT, after SET
+ * CONSTRAINTS ALL IMMEDIATE, the transaction's claims deleted each delta row its captures inserted once, rewrote none and
+ * left none (pg_stat_xact_user_tables), and after each COMMIT every stored relation's table holds exactly its
+ * definition's rows over the host's model, so each row reached each part that reads it.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -42,8 +52,11 @@ import {
 	deltaBoundTemplate,
 	type ExactFeature,
 	exactCase,
+	type InterleavedFeature,
+	interleavedCase,
 	runBound,
-	runExact
+	runExact,
+	runInterleaved
 } from "#test/pg/derived/delta-bound.fixtures.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -106,14 +119,6 @@ export const aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit = 
 					"claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),",
 				replacement: "claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),",
 				why: "Each claim after a stratum puts the rows it claims in place of a side's earlier ones: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\tconst depth = inner.depth + 1\n\t\tconst level: Env = { ...inner, depth }\n\t\tconst [entry, ...others] = entriesOf([s.using])\n\t\tif (entry === undefined || others.length > 0) {\n\t\t\treturn defect("a MERGE\'s one source, one item")\n\t\t}\n\t\tconst sourceWritten = writtenOf(entry.source)\n\t\tconst sourceAlias = this.#alias(sourceWritten)\n\t\tconst source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined)\n\t\tconst alias = this.#alias(s.alias)\n\t\tconst withTarget = withRelation(level, s.alias, alias, depth, 0)\n\t\tconst here =\n\t\t\tsourceWritten === undefined\n\t\t\t\t? withTarget\n\t\t\t\t: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1)\n\t\tthis.#level(\n\t\t\tname,\n\t\t\t[\n\t\t\t\t{\n\t\t\t\t\tsource: { kind: "read", table: s.table, alias, access: { kind: "whole" } },\n\t\t\t\t\tstep: { join: "cross" },\n\t\t\t\t\titem: {\n\t\t\t\t\t\talias,\n\t\t\t\t\t\tscan: catalogTable === undefined ? { kind: "rows" } : { kind: "seq" }\n\t\t\t\t\t},\n\t\t\t\t\tmethod: "nestedLoop",\n\t\t\t\t\tappended: []\n\t\t\t\t},\n\t\t\t\t{ ...source, method: "hash" }\n\t\t\t],\n\t\t\tundefined,\n\t\t\t[]\n\t\t)\n\t\tconst [using] = fromOf([source])\n\t\tif (using === undefined) {\n\t\t\treturn defect("a MERGE\'s one source, bound as one item")\n\t\t}\n\t\tconst rename = this.renamer(here)\n\t\treturn {\n\t\t\t...s,\n\t\t\twith: w,\n\t\t\talias,\n\t\t\tusing,\n\t\t\ton: rename.expr(s.on),\n',
-				replacement:
-					'\t\tconst t = this.written(s.table, s.alias, [s.using], s.on, inner, name)\n\t\tconst [using] = t.items\n\t\tif (using === undefined || t.items.length !== 1) {\n\t\t\treturn defect("a MERGE\'s one source, bound as one item")\n\t\t}\n\t\tconst rename = this.renamer(t.env)\n\t\treturn {\n\t\t\t...s,\n\t\t\twith: w,\n\t\t\talias: t.alias,\n\t\t\tusing,\n\t\t\ton: t.where ?? lit.bool(true),\n',
-				why: "A MERGE's target read at the tuple id an inner probe of it at its ON's key finds, as an UPDATE's or a DELETE's target is: a data step's re-check refills SessionSnapshot by a MERGE whose definition's rows S does not hold never reach its WHEN NOT MATCHED, so a suspension's removal leaves the open rule's fact underived (the binding's cutover, 2d024bca)."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
@@ -184,6 +189,53 @@ export const aLearnersWriteKeepsRelationsStoredByTheirDeltaFormsAtTheSittingItWr
 				replacement:
 					'\t\tif (!isNonEmpty(keys) || ![target.primaryKey, ...target.keys].some((key) => key.every((f) => keys.some((k) => k.column.kind === "field" && k.column.field.name === f)))) {\n',
 				why: "An existence step admitted without its index: no seek binding a prefix of a key asks for one (physical/ddl/rules.ts programRequests), so UnsettledSitting's check at a sitting a processing touched, a seek of the unprocessed attempts at the learner and the stage, finds no index, a missed index at the installation, where it read every pending attempt of the learner."
+			}
+		]
+	})
+
+/** Each row a transaction logs is judged once, however its statements interleave SET CONSTRAINTS ALL IMMEDIATE and
+ * DEFERRED with served writes and data steps: claimed once, and read by each part that reads its side.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from. */
+export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJudge =
+	property.explore(interleavedCase, {
+		needs: { installed: Substrate.fresh(deltaBoundTemplate) },
+		situations: [
+			"a write judged at its statement",
+			"a write deferred again after one judged at its statement",
+			"a write after a data step in its transaction",
+			"two data steps in one transaction",
+			"a removed processing unsettling its sitting beside other writes"
+		] satisfies ReadonlyArray<Reached<InterleavedFeature>>,
+		check:
+			({ installed }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { substrate, value } = yield* installed
+					const session = yield* substrate.session({
+						...ownerSession(),
+						label: "delta interleaved"
+					})
+					yield* runInterleaved(value, session, drawn, c)
+				}).pipe(Effect.scoped),
+		oracle: {
+			kind: "second-implementation",
+			name: "the host's model and the transaction's table statistics of the judge's log: before each COMMIT each delta row the captures inserted deleted once by a claim, none rewritten or left; after it each stored relation holds exactly its definition's rows over the rows the host wrote"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"claiming.map((side, at) => ({ expr: claimedInto(side, at), alias: undefined })),",
+				replacement: "claiming.map((side, at) => ({ expr: rowsOf(side, at), alias: undefined })),",
+				why: "Each claim after a stratum puts the rows it claims in place of a side's earlier ones: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "\t\t\t\t\tarmDeleted(log),\n",
+				replacement: "",
+				why: "The judge leaves its transaction's arm row, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds it standing and inserts none: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
 			}
 		]
 	})

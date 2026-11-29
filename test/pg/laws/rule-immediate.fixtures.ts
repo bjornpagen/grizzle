@@ -5,6 +5,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { logOf } from "#test/pg/laws/rule-log.fixtures.ts"
 import {
 	bracketOf,
 	lawNamed,
@@ -69,28 +70,23 @@ const oneStatement = (statements: ReadonlyArray<string>): string => {
 			)} ${last}`
 }
 
-/** The rows the session's temporary tables hold, each by its name: its deltas' and its sentinel's. */
-const sessionRows = (session: RawSession) =>
-	Effect.gen(function* () {
-		const names = yield* session.values(
-			"SELECT c.relname FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.pg_my_temp_schema() AND c.relkind = 'r' ORDER BY c.relname",
-			[]
-		)
-		return yield* Effect.forEach(names, ([name]) =>
-			Effect.map(
-				session.values(`SELECT count(*) FROM pg_temp.${quoteIdent(String(name))}`, []),
-				(rows) => ({ name: String(name), rows: Number(rows[0]?.[0]) })
-			)
-		)
-	})
+/** The rows the judge's log holds (rule-log.fixtures.ts logOf): its arm's and its delta log's, each by its table. */
+const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
+	Effect.forEach([log.arm, log.deltas], (table) =>
+		Effect.map(session.values(`SELECT count(*)::int8 FROM ${table}`, []), (rows) => ({
+			table,
+			rows: Number(rows[0]?.[0])
+		}))
+	)
 
 /**
  * Stores document 1 whole and lawful, then runs the case's transaction: in immediate mode, SET CONSTRAINTS ALL
  * IMMEDIATE first, its one write refused at that statement where it breaks a rule, by that rule's SQLSTATE, and run
  * where it breaks none, then COMMIT; in deferred mode, its write, then COMMIT, refused where the write breaks a rule.
  * The delete is a data step's, inside its bracket in either mode, refused by the bracket's re-check under Expressed's
- * law, never at its statement or at COMMIT. After each, every session table holds no row: the judge reads each delta's
- * rows once, in the transaction that wrote them, and deletes them, a refused transaction's going with its rollback.
+ * law, never at its statement or at COMMIT. After each, the judge's log holds no row: the judge claims each delta row
+ * once, in the transaction that wrote it, and deletes it and the transaction's arm row, a refused transaction's going
+ * with its rollback; the case's clone is its own, so every row the log holds is the case's.
  */
 export const runImmediate = (
 	installed: Installed,
@@ -100,14 +96,15 @@ export const runImmediate = (
 ) =>
 	Effect.gen(function* () {
 		const tables = tablesOf(installed, k.shape)
+		const log = logOf(installed)
 		const where = Formatter.format(k)
 		const empty = (after: string) =>
 			Effect.gen(function* () {
-				const rows = yield* sessionRows(session)
+				const rows = yield* logRows(session, log)
 				const held = Arr.filter(rows, (t) => t.rows > 0)
 				if (held.length > 0) {
 					return yield* new Unjudged({
-						message: `after ${after}, the session's tables hold ${Formatter.format(held)}, ${where}`
+						message: `after ${after}, the judge's log holds ${Formatter.format(held)}, ${where}`
 					})
 				}
 			})

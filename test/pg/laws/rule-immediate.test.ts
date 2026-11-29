@@ -1,10 +1,11 @@
 /**
  * A rule's judge reads every row a transaction writes, after SET CONSTRAINTS ALL IMMEDIATE as at COMMIT
- * (physical/ddl/rules.ts addCapture): a capture writes its rows, marks the deltas it wrote in the sentinel's row where
- * it stands, and inserts the row last where none stands, naming them, so the judge its INSERT fires reads them. After
- * SET CONSTRAINTS ALL IMMEDIATE that trigger fires at the end of the INSERT, inside the capture: written first, the row
- * fired the judge over a written set no row of the statement was in yet, so a write that broke a rule ran unjudged and
- * committed, and its rows stood in the deltas past its COMMIT, ON COMMIT PRESERVE ROWS, for a later judge to read.
+ * (physical/ddl/rules.ts logged, claimed): a capture inserts one row of the installation's delta log, linked to its
+ * transaction's newest, and moves the transaction's arm row to it, inserting the arm where none stands, whose INSERT
+ * fires the judge; the judge claims the rows the arm leads back to, deleting them, and deletes the arm, so a later
+ * statement's capture inserts it again. After SET CONSTRAINTS ALL IMMEDIATE that trigger fires at the end of the arm's
+ * INSERT, inside the capture, and the capture's last INSERT of the arm, its delta row standing, fires the judge that
+ * claims it: each statement's rows are judged at the statement, and at COMMIT deferred.
  *
  * Over each unit shape's whole judge of rule-whole.fixtures.ts, a document stored whole, then one statement in a
  * transaction of its own, deferred or after SET CONSTRAINTS ALL IMMEDIATE: a lawful document, one that breaks One type
@@ -12,7 +13,7 @@
  * COMMIT deferred and at its statement immediate. The delete removes a closed relation's row, a data step's, inside the
  * bracket a migration's runner sends (data-step.ts dataStepOf): the judge reads none of a closed relation's removed
  * rows, so it passes its statement in either mode and the bracket's re-check refuses it under Expressed's law (23000).
- * The lawful one commits; after each transaction every session table holds no row.
+ * The lawful one commits; after each transaction the judge's log holds no row, its arm's or its delta log's.
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -22,8 +23,8 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * Every served write is judged in its transaction, at its statement after SET CONSTRAINTS ALL IMMEDIATE and at COMMIT
- * before it, a data step's breaking delete by its bracket's re-check in either mode, and no delta row outlives the
- * transaction that wrote it.
+ * before it, a data step's breaking delete by its bracket's re-check in either mode, and no row of the judge's log
+ * outlives the transaction that wrote it.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -45,7 +46,7 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 			}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "each transaction's refusal and its SQLSTATE, against the rule its write breaks, and each session table's rows after it: a breaking insert refused at its statement immediate and at COMMIT deferred, a breaking delete by its bracket's re-check under Expressed's law, a lawful one committed, and no row held"
+			name: "each transaction's refusal and its SQLSTATE, against the rule its write breaks, and the judge's log after it: a breaking insert refused at its statement immediate and at COMMIT deferred, a breaking delete by its bracket's re-check under Expressed's law, a lawful one committed, and no row of the arm or the delta log left"
 		},
 		kept: [],
 		kills: [
@@ -61,7 +62,7 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: "\t\t\t\t\tarmDeleted(log),\n",
 				replacement: "",
-				why: "The judge leaves the transaction's arm row, so a later statement's capture finds it standing and inserts none: no judge fires for that statement, and a breaking insert after a lawful one commits."
+				why: "The judge leaves the transaction's arm row: it stands in the judge's log past the COMMIT of the transaction that wrote it, where the next statement of that transaction would find it standing and fire no judge."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
