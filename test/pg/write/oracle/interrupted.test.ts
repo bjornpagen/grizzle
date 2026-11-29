@@ -31,7 +31,7 @@ import { roleBackendsQuery } from "#test/support/kernel/sanitize.ts"
 import { CurrentRestorage } from "#test/support/oracle/gen/restorage.ts"
 import { CurrentPerturbation } from "#test/support/oracle/perturb.ts"
 import type { WriteOracleFeature } from "#test/support/oracle/write/harness.ts"
-import { installRun, resolveRun, runCases } from "#test/support/oracle/write/index.ts"
+import { installRun, resolveRun, runCases, settledRun } from "#test/support/oracle/write/index.ts"
 import { withTarget } from "#test/support/oracle/write/run.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -52,8 +52,8 @@ export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfIt
 				Effect.provideServiceEffect(
 					Effect.gen(function* () {
 						const s = yield* Substrate
-						const resolved = c.draw(resolveRun(run))
-						const installation = yield* installRun(run, resolved)
+						const settled = settledRun(run, c.draw(resolveRun(run)))
+						const installation = yield* installRun(run, settled)
 						const before = s.cluster.budget.held()
 						const committed = yield* Deferred.make<void>()
 						/** Hears the run's first flight answered, COMMIT included. */
@@ -63,7 +63,7 @@ export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfIt
 							}
 						}
 						const cases = yield* Effect.forkChild(
-							withTarget(installation, (t) => runCases(run, resolved, t, note)).pipe(
+							withTarget(installation, (t) => runCases(settled, t, note)).pipe(
 								Effect.provideService(CurrentPerturbation, perturbation),
 								Effect.provideService(CurrentRestorage, restorage)
 							)

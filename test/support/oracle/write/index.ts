@@ -37,7 +37,6 @@ import {
 	printSchema,
 	relationIn,
 	resolveSchema,
-	type WBuiltSchema,
 	type SchemaSketch,
 	schemaSketchGen,
 	type WGroup,
@@ -90,6 +89,30 @@ export const resolveRun =
 		const schema = source.draw(resolveSchema(run.schema))
 		return { schema, drawn: Arr.map(run.cases, (wc) => source.draw(drawnCase(schema, wc))) }
 	}
+
+/**
+ * A resolved run with its cases in order, each settled once over the run's declared schema, the schema run.ts
+ * installTarget declares (harness.ts settledCase): its drawn cases, then, where its schema holds the planted group, the
+ * planted arms. Its installation and its cases both read these (installRun, runCases).
+ */
+export interface SettledRun {
+	readonly schema: WSchema
+	readonly cases: ReadonlyArray<SettledCase>
+}
+
+export const settledRun = (run: WriteRun, resolved: ResolvedRun): SettledRun => {
+	const planted = Arr.findFirst(resolved.schema.groups, (g) => g.role === "planted")
+	const cases: ReadonlyArray<ResolvedCase> = [
+		...resolved.drawn,
+		...Option.match(planted, {
+			onNone: () => [],
+			onSome: (group) => Arr.map(plantedArms, (arm) => plantedCase(group, arm, run.planted.facts))
+		})
+	]
+	const built = buildWSchema(resolved.schema, "Wo")
+	const compile = offlineCompile(built)
+	return { schema: resolved.schema, cases: Arr.map(cases, (rc) => settledCase(built, compile, rc)) }
+}
 
 /**
  * The features every write suite's population must reach: each member kind under every op, one to three strata, each
@@ -228,35 +251,14 @@ export const runWrite = (
 	})
 
 /**
- * A resolved run's cases in order, each settled over the run's declared schema `built` (harness.ts settledCase): its
- * drawn cases, then, where its schema holds the planted group, the planted arms.
- */
-const casesOf = (
-	run: WriteRun,
-	resolved: ResolvedRun,
-	built: WBuiltSchema
-): ReadonlyArray<SettledCase> => {
-	const planted = Arr.findFirst(resolved.schema.groups, (g) => g.role === "planted")
-	const cases: ReadonlyArray<ResolvedCase> = [
-		...resolved.drawn,
-		...Option.match(planted, {
-			onNone: () => [],
-			onSome: (group) => Arr.map(plantedArms, (arm) => plantedCase(group, arm, run.planted.facts))
-		})
-	]
-	const compile = offlineCompile(built)
-	return Arr.map(cases, (rc) => settledCase(built, compile, rc))
-}
-
-/**
- * A resolved run's schema installed, in the scope, its privileges checked. The installation installs the parameter
+ * A settled run's schema installed, in the scope, its privileges checked. The installation installs the parameter
  * types of every ChangeSet the run applies (run.ts installTarget), each settled (harness.ts settledCase), so it holds no
  * read-back its compile refuses as crossing statements: a ChangeSet whose stratum the keys order in a cycle is refused
  * as it compiles (expect.ts unorderableStrata), so its case applies nothing and the installation leaves it out.
  */
 export const installRun = (
 	run: WriteRun,
-	resolved: ResolvedRun
+	settled: SettledRun
 ): Effect.Effect<
 	WriteInstallation,
 	CaseFailed | CompileError | SqlError | TransactionRolledBack,
@@ -264,32 +266,28 @@ export const installRun = (
 > =>
 	Effect.gen(function* () {
 		const installation = yield* installTarget(
-			resolved.schema,
+			settled.schema,
 			run.statistics,
 			run.ambient,
-			Arr.filter(
-				casesOf(run, resolved, buildWSchema(resolved.schema, "Wo")),
-				(rc) => unorderableStrata(rc.group, rc.changes).length === 0
-			)
+			Arr.filter(settled.cases, (rc) => unorderableStrata(rc.group, rc.changes).length === 0)
 		)
 		const privileges = yield* privilegeProblems(installation)
 		if (privileges.length > 0) {
 			return yield* new CaseFailed({
-				report: `${printSchema(resolved.schema)}\n${Arr.join(privileges, "\n")}`
+				report: `${printSchema(settled.schema)}\n${Arr.join(privileges, "\n")}`
 			})
 		}
 		return installation
 	})
 
-/** A resolved run's cases in order on its writer's Db (`t`, run.ts withTarget). */
+/** A settled run's cases in order on its writer's Db (`t`, run.ts withTarget). */
 export const runCases = (
-	run: WriteRun,
-	resolved: ResolvedRun,
+	settled: SettledRun,
 	t: WriteTarget,
 	note: Case<WriteOracleFeature>["note"]
 ): Effect.Effect<void, CaseFailed | CompileError | SqlError | TransactionRolledBack, Substrate> =>
 	Effect.gen(function* () {
-		const cases = casesOf(run, resolved, t.built)
+		const cases = settled.cases
 		const reads: Array<{ readonly group: WGroup; readonly relation: string }> = []
 		for (const [i, rc] of cases.entries()) {
 			const ran = yield* runCase(t, rc, note).pipe(
@@ -307,8 +305,9 @@ export const runCases = (
 	})
 
 /**
- * A resolved run: its schema installed (installRun), then its cases on the writer's Db, which withTarget opens in a
- * scope nested inside the installation's, so the Db's sessions end before any of its roles is released.
+ * A resolved run: its cases settled once (settledRun), its schema installed (installRun), then its cases on the
+ * writer's Db, which withTarget opens in a scope nested inside the installation's, so the Db's sessions end before any
+ * of its roles is released.
  */
 const runResolved = (
 	run: WriteRun,
@@ -320,6 +319,7 @@ const runResolved = (
 		for (const feature of ambientFeatures(run.ambient)) {
 			note(feature)
 		}
-		const installation = yield* installRun(run, resolved)
-		yield* withTarget(installation, (t) => runCases(run, resolved, t, note))
+		const settled = settledRun(run, resolved)
+		const installation = yield* installRun(run, settled)
+		yield* withTarget(installation, (t) => runCases(settled, t, note))
 	})

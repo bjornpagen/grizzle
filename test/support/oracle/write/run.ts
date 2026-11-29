@@ -291,14 +291,13 @@ export const privilegeProblems = (
 	})
 
 /**
- * Resets the installation to `facts`, the group's (step 1 of the header): every stored relation's rows deleted in a
- * READ COMMITTED transaction of their own, then one transaction that loads the facts, which reads no version a
- * serializable transaction wrote: never an SSI pivot, whatever the cluster's load (test/support/substrate/replace.ts
- * tablesGroup). A deletion swaps no relation file, so a reset costs the rows the cases before it wrote, not every table
- * and index of the schema. The deleted versions it leaves until a vacuum change what a plan reads and never what a
- * statement answers, and the oracle's verdicts are plan-independent by construction: the run draws its statistics and
- * perturbs its plans (perturb.ts). Every other group is left empty until its own reset: a group's laws reach only its
- * own relations, and a case reads its group alone.
+ * Resets the installation to `facts`, the group's (step 1 of the header), by the one reset of a test's tables
+ * (test/support/substrate/replace.ts replaceRows): every stored relation's table emptied by one TRUNCATE at
+ * SERIALIZABLE, which leaves no version, live or dead, for a later transaction to read, then one transaction that loads
+ * the facts and, where the run keeps planner statistics, analyzes the group's relations in one ANALYZE, which reads no
+ * version a serializable transaction wrote: never an SSI pivot, whatever the cluster's load. The oracle's verdicts are
+ * plan-independent by construction: the run draws its statistics and perturbs its plans (perturb.ts). Every other group
+ * holds no row until its own reset: a group's laws reach only its own relations, and a case reads its group alone.
  */
 export const resetGroup = (
 	t: WriteInstallation,
@@ -311,12 +310,19 @@ export const resetGroup = (
 		if (!loads.ok) {
 			return yield* Effect.fail(loads.error)
 		}
-		const statements: Array<string> = [...loads.value]
-		if (t.statistics === "analyzed") {
-			for (const r of group.relations) {
-				statements.push(`ANALYZE ${t.laws.table(r.name)}`)
-			}
-		}
+		const analyzed = Arr.match(group.relations, {
+			onEmpty: () => [],
+			onNonEmpty: (relations) =>
+				t.statistics === "analyzed"
+					? [
+							`ANALYZE ${Arr.join(
+								Arr.map(relations, (r) => t.laws.table(r.name)),
+								", "
+							)}`
+						]
+					: []
+		})
+		const statements = [...loads.value, ...analyzed]
 		yield* replaceRows(
 			s.admin,
 			tablesGroup(namesOf(t.installed).storedTables),
@@ -349,23 +355,35 @@ const storedFacts = (r: WRelation, rows: ReadonlyArray<ReadonlyArray<unknown>>):
 	return facts
 }
 
-/** The committed state of a group, read as the owner (step 3 of the header). */
+/**
+ * The committed state of a group, read as the owner (step 3 of the header): every relation's rows, each its own
+ * statement, sent in one exchange (one round trip).
+ */
 export const readGroup = (
 	t: WriteInstallation,
 	group: WGroup
 ): Effect.Effect<GroupState, SqlError, Substrate> =>
-	Effect.gen(function* () {
-		const s = yield* Substrate
-		const relations = new Map<string, FactsByTexts>()
-		for (const r of group.relations) {
-			const columns = Arr.join(
-				Arr.map(r.columns, (c) => `${t.laws.column(r.name, c.name)}::text`),
-				", "
-			)
-			const rows = yield* s.admin.queryValues(`SELECT ${columns} FROM ${t.laws.table(r.name)}`, [])
-			relations.set(r.name, storedFacts(r, rows))
-		}
-		return { relations }
+	Arr.match(group.relations, {
+		onEmpty: () => Effect.succeed({ relations: new Map<string, FactsByTexts>() }),
+		onNonEmpty: (relations) =>
+			Effect.gen(function* () {
+				const s = yield* Substrate
+				const answers = yield* s.admin.exchange(
+					Arr.map(relations, (r) => ({
+						sql: `SELECT ${Arr.join(
+							Arr.map(r.columns, (c) => `${t.laws.column(r.name, c.name)}::text`),
+							", "
+						)} FROM ${t.laws.table(r.name)}`,
+						params: []
+					}))
+				)
+				const answered = yield* Effect.forEach(answers, Effect.fromResult)
+				return {
+					relations: new Map(
+						Arr.zipWith(relations, answered, (r, a) => [r.name, storedFacts(r, a.rows)] as const)
+					)
+				}
+			})
 	})
 
 /** The compiled program of a ChangeSet value, as the target's Db compiles it for the contexts its claims hold: its
