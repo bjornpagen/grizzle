@@ -16,7 +16,7 @@
 
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	chainGen,
@@ -99,8 +99,24 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 			name: "the union: its rules read Node once each, and no read of the union reads it again"
 		},
 		box: "one to three reads of a union of two or three rules over Node, each the nodes of one kind, or a chain one to four deep of unions of two rules each reading the level below once or twice, under a whole rule's check",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/judge-size.test.ts#aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHoweverManyReadsItJoins:-:1.1.0"
+				),
+				reason:
+					"A chain of unions one deep, each rule reading the level below twice, its second rule's read of Node at `kind <> 0` under the check's violation `kind > 100`: the read whose range its level excludes at points, split into its disjoint seeks (86b7e39b), read `kind > 100 AND kind < 0` beside `kind > 100 AND kind > 0`, Node five times where four, the point 0 outside the range, its `<>` implied (REDS4's census at dc1f439e)",
+				since: "2026-11-29"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\t\t\t\t!outsideRange(value, access.conjuncts, written, access.key.column)\n",
+				replacement: "\t\t\t\t\t\t\ttrue\n",
+				why: "A point the range's literal bounds already hold out splits the read as one inside it does, as 86b7e39b did: the second rule's read of Node at `kind <> 0` under `kind > 100` is two seeks, one of them below 0, and the chain one deep reads Node five times, past its four; the property fails."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\t\t\t\t\tunions.add(key)",

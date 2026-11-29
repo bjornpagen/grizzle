@@ -393,6 +393,17 @@ const negators: Partial<Readonly<Record<BinaryOperator, BinaryOperator>>> = {
 }
 
 /**
+ * The commutator of each builtin ordering comparison of two scalars (pg_operator `oprcom`), the comparison read with its
+ * sides swapped: `a < b` is `b > a`.
+ */
+const commutators: Partial<Readonly<Record<BinaryOperator, BinaryOperator>>> = {
+	"<": ">",
+	"<=": ">=",
+	">": "<",
+	">=": "<="
+}
+
+/**
  * A conjunct as PostgreSQL reads it: a NOT of a builtin comparison of two scalars, the negated comparison (`negators`),
  * which an index serves as any comparison; any other itself.
  */
@@ -1043,6 +1054,65 @@ const excludedPoint = (c: Expr, alias: string, column: string): Expr | undefined
 		}
 	}
 	return undefined
+}
+
+/** The integer a literal states, read through casts to an integer type, none for any other expression. */
+const integerLiteral = (e: Expr): bigint | undefined => {
+	if (e.kind === "literal") {
+		return e.value.kind === "int" ? e.value.value : undefined
+	}
+	return e.kind === "cast" &&
+		e.type.kind === "builtin" &&
+		!e.type.array &&
+		(e.type.name === "smallint" || e.type.name === "integer" || e.type.name === "bigint")
+		? integerLiteral(e.expr)
+		: undefined
+}
+
+/** Each builtin ordering comparison of two scalars as it compares two integers. */
+const orderings: Partial<Readonly<Record<BinaryOperator, (x: bigint, y: bigint) => boolean>>> = {
+	"<": (x, y) => x < y,
+	"<=": (x, y) => x <= y,
+	">": (x, y) => x > y,
+	">=": (x, y) => x >= y
+}
+
+/**
+ * Whether the range `bounds`, conjuncts over `alias`'s column `column`, holds the point `point` out: an integer literal
+ * a bound of the range that compares the column with an integer literal already excludes. Such a point is no point of the
+ * range, its `<>` implied by the range, so the read is the range alone, one seek, as a check the schema already proves
+ * emits nothing; split around it, the read was a seek of the range's values below the point beside one above it, the
+ * first holding no value the range reaches (judge-size's chain of unions: `kind > 100 AND kind < 0` read beside
+ * `kind > 100 AND kind > 0`, Node read five times where four).
+ */
+const outsideRange = (
+	point: Expr,
+	bounds: ReadonlyArray<Expr>,
+	alias: string,
+	column: string
+): boolean => {
+	const p = integerLiteral(point)
+	if (p === undefined) {
+		return false
+	}
+	return bounds.some((c) => {
+		if (c.kind !== "binary" || c.schema !== undefined) {
+			return false
+		}
+		const left = columnOf(c.left)
+		const right = columnOf(c.right)
+		const [op, bound] =
+			left?.table === alias && left.column === column
+				? [c.op, integerLiteral(c.right)]
+				: right?.table === alias && right.column === column
+					? [commutators[c.op], integerLiteral(c.left)]
+					: [undefined, undefined]
+		if (bound === undefined) {
+			return false
+		}
+		const holds = op === undefined ? undefined : orderings[op]
+		return holds !== undefined && !holds(p, bound)
+	})
 }
 
 /**
@@ -3557,7 +3627,11 @@ class Binder {
 			access.kind === "range" && access.key.term === "column"
 				? pools.flat().flatMap((c) => {
 						const value = excludedPoint(c, written, access.key.column)
-						return value !== undefined && fixed(value) ? [{ conjunct: c, value }] : []
+						return value !== undefined &&
+							fixed(value) &&
+							!outsideRange(value, access.conjuncts, written, access.key.column)
+							? [{ conjunct: c, value }]
+							: []
 					})
 				: []
 		if (access.kind === "range" && isNonEmpty(excluded)) {
