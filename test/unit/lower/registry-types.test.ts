@@ -13,7 +13,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { queryEvidence } from "#compiler/logical/annotate.ts"
@@ -114,7 +114,16 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 				kind: "specification",
 				name: "the registry's one type of each plain carrier and of wildcard text"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/lower/registry-types.test.ts#theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcardTextResultColumnOfBothArtifactsIsItsCarriersOneType@small-stack:-:1.0.0.1.3.0.0.0.0.0.0.1.0.0.0.0.0.0.1.8.2.9.1.0.0.0.0.0.0.0.0.0.0.9.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.5.2.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.3.0.1.0.0.0.0.0.0.1.3.0.0.3.0.0.0.0.0.0.0.0.0.1.1"
+					),
+					reason:
+						"a fold read at its aggregate's values: share/keys.ts computedAt computes no fold at keys on its aggregate, which keyedGroup refuses, and reads it whole (the fold-at-keys kill's witness, REDS10's attribution of key-sets' surviving kills)",
+					since: "2026-11-29"
+				}
+			],
 			kills: [
 				{
 					file: "packages/engine/src/runtime/lower/tree.ts",
@@ -122,6 +131,12 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 					replacement:
 						"\theading.length === 0\n\t\t? unitHeading\n\t\t: heading.map((c) => ({ ...c, type: { ...c.type, caps: c.type.caps.toReversed() } }))",
 					why: "A delivered heading (runtime/lower/tree.ts deliveredHeading) rebuilds each column's type with its capabilities reordered; the search fails."
+				},
+				{
+					file: "packages/engine/src/lower/shapes/share/keys.ts",
+					original: '\t\t: node.kind !== "Group" || keys.kind === "whole"\n',
+					replacement: '\t\t: keys.kind === "whole" || keys.kind === "keys"\n',
+					why: "A fold is computed at keys on its aggregate (share/keys.ts computedAt): a fold read at its aggregate's values is lowered at keys keyedGroup refuses, an internal compiler error of the lowering the search runs; the search fails. Moved from test/pg/write/key-sets, whose readers read no fold at its aggregate."
 				}
 			]
 		}

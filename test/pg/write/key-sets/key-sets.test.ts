@@ -228,12 +228,6 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: '\t\t\tcase "Step":\n\t\t\tcase "Union":\n',
-				replacement: '\t\t\tcase "Union":\n',
-				why: "A step keeps none of its reader's keys: the chain's steps, a write member's arms among them, read their inputs whole, and the content rows read grow with the content."
-			},
-			{
-				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original: "\t\t\t\t\t\t? this.#atLeftRows(reader, reader.left, reader.on, wanted)\n",
 				replacement: "\t\t\t\t\t\t? this.keysOf(reader)\n",
 				why: "An existence test's right side is keyed as its left, by the test's own readers, not by its left rows through its pairs: the labels on the anti-join's right are whole, and the content rows read grow with the content."
@@ -271,12 +265,6 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 				original: '\t\t\treturn node === share.node && restriction.kind === "keys"\n',
 				replacement: '\t\t\treturn false && node === share.node && restriction.kind === "keys"\n',
 				why: "A share carried at its keys is filled whole: the labels' part reads every item's tags, and the content rows read grow with the content."
-			},
-			{
-				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: '\t\t: node.kind !== "Group" || keys.kind === "whole"\n',
-				replacement: '\t\t: keys.kind === "whole" || keys.kind === "keys"\n',
-				why: "A fold is computed at keys on its aggregate: the labels read by the folds' aggregate restrict each fold below it, which keyedGroup refuses."
 			}
 		]
 	})

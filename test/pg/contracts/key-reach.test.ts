@@ -77,6 +77,14 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 				reason:
 					"an Owner read by its id, one row, beside a stored derived relation D2 read at its k0, a column no key of D2 leads with, and at the Owner's document: the semi-join's right side drove, D2 scanned by k0 alone through __d_2_ix_k_0 and the Owner read per DISTINCT document, where the Owner's key leads and D2 is tested at (doc, k0), its key (census 3, cte-policy leftLeads)",
 				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/contracts/key-reach.test.ts#aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation:-:1.1.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a derivation read by its key through a step: share/keys.ts #readAt keeps the step's reader's keys, so the derivation beneath it is computed at the key the read carries; where a step kept none, its scan bound none of it (the Step kill's witness, REDS10's attribution of key-sets' surviving kills)",
+				since: "2026-11-29"
 			}
 		],
 		kills: [
@@ -85,6 +93,12 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 				original: "\treturn right === undefined || rankOrder[own] < rankOrder[right]\n",
 				replacement: "\treturn right !== undefined && rankOrder[own] < rankOrder[right]\n",
 				why: "A semi-join's right side no value bounds on a declared-key prefix is taken as no looser than a left side read at its key, so it drives: the kept Owner-and-D2 case scans D2 by k0 alone and reads the Owner per DISTINCT document, binding (k_0) where the read binds doc too; the property fails."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: '\t\t\tcase "Step":\n\t\t\tcase "Union":\n',
+				replacement: '\t\t\tcase "Union":\n',
+				why: "A step keeps none of its reader's keys (share/keys.ts #readAt): a derivation read through a step is computed whole beneath it, a scan of it binding none of the key the read carries; the property fails. Moved from test/pg/write/key-sets, whose content counts read the same rows either way."
 			}
 		]
 	}
