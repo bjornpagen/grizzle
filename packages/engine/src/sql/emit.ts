@@ -8,7 +8,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { RoleGrants } from "#compiler/physical/ddl/roles.ts"
+import type { RoleGrants } from "#compiler/core/privilege.ts"
 import type {
 	EmittedSql,
 	EmittedText,
@@ -37,7 +37,7 @@ const emitted = nominal<string, EmittedText>()
  * What a statement is emitted under: `advised`, bound (sql/bind.ts) under the advice scope of the transaction that
  * sends it, which mints every alias of every statement the transaction may send, over the catalog of the installation
  * it reads, run by the tables' owner; `served`, bound so too and run under a role, its grants each table privilege the
- * role holds (physical/ddl/roles.ts RoleGrants), every column the bound statement reads or writes held by them, a
+ * role holds (core/privilege.ts RoleGrants), every column the bound statement reads or writes held by them, a
  * statement outside them an internal compiler error (sql/grants.ts ungrantedColumns); or `costChosen`, held by no advice, PostgreSQL choosing its plan by cost, bound by nothing: every name its
  * builder wrote kept and none minted, so it names nothing an advice scope mints, whichever transaction sends it, and its
  * plan empty (sql/bind.ts costChosenStatement). A transaction's control, a lock, a call, a guard's bracket, a row of the

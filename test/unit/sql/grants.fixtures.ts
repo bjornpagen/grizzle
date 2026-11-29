@@ -1,7 +1,6 @@
 /** What grants.test.ts reads: its box of a role's grants and a served statement's shapes, and the model of the law. */
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import type { RoleGrants, TableHeld } from "#compiler/physical/ddl/roles.ts"
+import type { RoleGrants, TableHeld, TablePrivilege } from "#compiler/core/privilege.ts"
 import type {
 	Delete,
 	FromSource,

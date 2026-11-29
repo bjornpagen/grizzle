@@ -1,5 +1,6 @@
+import { updatesOf } from "#compiler/core/privilege.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import { privilegesOf, roleGrants, updatesOf } from "#compiler/physical/ddl/roles.ts"
+import { privilegesOf, roleGrants } from "#compiler/physical/ddl/roles.ts"
 import type { ArtifactsWorld } from "#compiler/program/schema.ts"
 import type { WriteWorld } from "#compiler/write/entry/precheck.ts"
 

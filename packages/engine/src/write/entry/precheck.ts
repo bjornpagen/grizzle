@@ -3,12 +3,12 @@ import type { CheckedEntry, CheckedSchema, ClaimsMembership } from "#compiler/an
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { EntryName, LawId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { RoleGrants } from "#compiler/core/privilege.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { fieldNames, generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import { witnessFields } from "#compiler/laws/model/uniques.ts"
-import type { RoleGrants } from "#compiler/physical/ddl/roles.ts"
 import type { Cte, EmittedSql, Expr, FunctionName, TypeRef } from "#compiler/sql/ast.ts"
 import type { WorldBinding } from "#compiler/sql/bind.ts"
 import {
@@ -72,7 +72,7 @@ export type WriteWorld =
 	| {
 			readonly kind: "role"
 			readonly names: CheckNames
-			/** Its grants on each relation's table (physical/ddl/roles.ts RoleGrants), every statement it is served bound
+			/** Its grants on each relation's table (core/privilege.ts RoleGrants), every statement it is served bound
 			 * under them (sql/emit.ts Emitting `served`). */
 			readonly grants: RoleGrants
 			readonly updates: (relation: string, column: string) => boolean

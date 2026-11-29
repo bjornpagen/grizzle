@@ -1,6 +1,6 @@
 /**
  * The grants law: every column of a stored table that a statement served under a role reads or writes lies within the
- * role's grants (physical/ddl/roles.ts RoleGrants), column grants included, so PostgreSQL never refuses the statement
+ * role's grants (core/privilege.ts RoleGrants), column grants included, so PostgreSQL never refuses the statement
  * with 42501. A read of a column needs SELECT of it, a tuple id or any other system column the table's SELECT itself,
  * which no column grant extends to (PostgreSQL checks a system column against the table's privilege alone); an INSERT
  * needs INSERT of each column it names, an UPDATE or ON CONFLICT DO UPDATE and a MERGE's UPDATE needs UPDATE of each
@@ -13,8 +13,7 @@
  * could not run is an internal compiler error at generate, never a refusal in production: grizzle's own statements
  * choose only what the role's grants unlock (sql/bind.ts `written`, write/delete/unit.ts, write/family/keyset.ts).
  */
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import { holdsColumn, type RoleGrants } from "#compiler/physical/ddl/roles.ts"
+import { holdsColumn, type RoleGrants, type TablePrivilege } from "#compiler/core/privilege.ts"
 import {
 	type Delete,
 	type Expr,

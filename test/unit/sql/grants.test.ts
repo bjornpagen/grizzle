@@ -1,6 +1,6 @@
 /**
  * The grants law (sql/grants.ts ungrantedColumns): a statement served under a role reads and writes only what the
- * role's grants cover (physical/ddl/roles.ts RoleGrants), column grants included, so a statement PostgreSQL would refuse
+ * role's grants cover (core/privilege.ts RoleGrants), column grants included, so a statement PostgreSQL would refuse
  * with 42501 is an internal compiler error where it is emitted (sql/emit.ts Emitting `served`), never a refusal in
  * production: test/pg/live/errors' edit of a held note was refused "permission denied for table note" when the binding
  * read a column-granted writer's target at its tuple id, a system column PostgreSQL checks against the table's SELECT
@@ -62,7 +62,7 @@ export const aServedStatementReadsAndWritesOnlyWhatItsRolesGrantsCover = propert
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
+				file: "packages/engine/src/core/privilege.ts",
 				original: '\theld !== undefined && (held.kind === "table" || held.columns.has(column))\n',
 				replacement: "\theld !== undefined\n",
 				why: "A column grant read as covering every column, its tuple id among them: the binding's tid read of a column-granted writer's target, which PostgreSQL refuses 42501, passes the law."
