@@ -56,6 +56,7 @@ export const publicSituations = [
 	"get some",
 	"get none",
 	"get refused: not proved at most one row",
+	"a page seek refused for its keyed prefix",
 	"key get some",
 	"key get none",
 	"page",
@@ -107,9 +108,10 @@ export type PublicFeature =
 
 /**
  * The reads a case runs: its sketch's, or in their place one get bound to the key of a fact the case then leaves out
- * (missingKeyCaseGen), which answers none.
+ * (missingKeyCaseGen), which answers none, or one paged read ordered first by a text of no byte bound
+ * (unboundedOrderCaseGen), whose page seek grizzle refuses.
  */
-type ReadsRun = "sketched" | "a key left out"
+type ReadsRun = "sketched" | "a key left out" | "an order led by unbounded text"
 
 /** A case of the suite as it is drawn: its sketch, resolved on the case's own decisions, and the reads it runs. */
 interface PublicSketch extends CaseSketch {
@@ -241,6 +243,46 @@ const missingKeyCaseGen =
 		})
 	}
 
+/**
+ * The case's schema and facts read by one read constructed to reach a page seek grizzle refuses: over a relation with a
+ * field of a text of no byte bound (prose), drawn, a read of its every field paged in the order of its heading from that
+ * field on, so the shortest prefix of the order holding the relation's key holds the text too (seek.ts keyedPrefix),
+ * which no B-tree entry holds: run.ts judges the refusal as specified. None where no relation has such a field.
+ */
+const unboundedOrderCaseGen =
+	(c: ProgramCase): Gen<Option.Option<ProgramCase>> =>
+	(source) => {
+		const [first, ...rest] = Arr.flatMap(c.schema.relations, (stored) =>
+			Arr.flatMap(stored.fields, (field, at) => (field.kind === "prose" ? [{ stored, at }] : []))
+		)
+		if (first === undefined) {
+			return Option.none()
+		}
+		const { stored, at } = source.draw(element([first, ...rest]))
+		const read = boundRead(stored, new Map())
+		const heading = read.query.heading
+		const order = Arr.map(indices(heading.length), (i) => ({
+			column: defined(heading[(at + i) % heading.length], "a heading column"),
+			dir: "asc" as const
+		}))
+		const [lead, ...after] = order
+		if (lead === undefined) {
+			return Option.none()
+		}
+		return Option.some({
+			...c,
+			reads: [
+				{
+					...read,
+					query: {
+						...read.query,
+						delivery: { kind: "ordered", order: [lead, ...after], pageSize: 1 }
+					}
+				}
+			]
+		})
+	}
+
 /** The suite's sketches, each running the reads `readsRun` names. */
 const publicSketchGen =
 	(readsRun: ReadsRun): Gen<PublicSketch> =>
@@ -248,13 +290,15 @@ const publicSketchGen =
 
 /**
  * The situations a drawn case seldom reaches, each with the case aimed at it, which a witness whose turn aims at it
- * draws (aimed), runs, prints and keeps: a get of no row, a case reading a key its facts leave out; and a negated
+ * draws (aimed), runs, prints and keeps: a get of no row, a case reading a key its facts leave out; a page seek grizzle
+ * refuses, a case paging a read in an order led by a text of no byte bound (unboundedOrderCaseGen); and a negated
  * import bound to an outer variable beside a filter, a form-directed case whose swarm holds a negation too and whose
  * reads take every gate that form is drawn through (negatedImportCaseSketchGen), where a drawn case reaches it about
  * once in a hundred and fifty, so the suite's fixed witnesses met none.
  */
 const aims: ReadonlyArray<readonly [PublicFeature, Gen<PublicSketch>]> = [
 	["get none", publicSketchGen("a key left out")],
+	["a page seek refused for its keyed prefix", publicSketchGen("an order led by unbounded text")],
 	[
 		"a negated import bound to an outer variable beside a filter",
 		(source) => ({ ...source.draw(negatedImportCaseSketchGen), readsRun: "sketched" })
@@ -263,7 +307,8 @@ const aims: ReadonlyArray<readonly [PublicFeature, Gen<PublicSketch>]> = [
 
 /**
  * The case a sketch runs, resolved on the case's own decisions: the sketch's, or, where it runs a key left out,
- * missingKeyCaseGen's of it, the sketch's own where no relation holding facts has such a key.
+ * missingKeyCaseGen's of it, the sketch's own where no relation holding facts has such a key, and where it runs an order
+ * led by unbounded text, unboundedOrderCaseGen's of it, the sketch's own where no relation has such a field.
  */
 const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
 	const sketched = c.draw(resolveCase(sketch))
@@ -272,6 +317,8 @@ const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
 			return sketched
 		case "a key left out":
 			return Option.getOrElse(c.draw(missingKeyCaseGen(sketched)), () => sketched)
+		case "an order led by unbounded text":
+			return Option.getOrElse(c.draw(unboundedOrderCaseGen(sketched)), () => sketched)
 	}
 }
 

@@ -110,6 +110,7 @@ import {
 	type StoredFact,
 	type Var
 } from "#test/support/oracle/public/program.ts"
+import { seekUnrepresentable } from "#test/support/oracle/public/seek.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
@@ -1671,6 +1672,24 @@ interface Members {
 }
 
 /**
+ * Whether grizzle's refusal `e` of a case's installation is the one the case states: an UnrepresentableKey whose every
+ * key no B-tree entry holds, a text of no byte bound or an entry past BTMaxItemSize, where one of the case's paged reads
+ * asks a page seek no B-tree entry holds (seek.ts seekUnrepresentable, over this oracle's own keyed prefix of its order,
+ * never the compiler's cut).
+ */
+const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
+	isCompileError(e) &&
+	e.reason._tag === "UnrepresentableKey" &&
+	Arr.every(
+		e.reason.keys,
+		(k) =>
+			k.fault.kind === "unboundedText" ||
+			k.fault.kind === "orderedColumns" ||
+			k.fault.kind === "btreeEntry"
+	) &&
+	seekUnrepresentable(c)
+
+/**
  * One case through grizzle's public runtime, judged against the reference.
  *
  * Rule: grizzle runs the case exactly as an application deploys and reads it.
@@ -1728,7 +1747,7 @@ export const runCase = (
 		const built = buildSchema(c.schema)
 		const unready = (what: string) => (e: unknown) =>
 			new Disagreement({ check: "setup", report: `${what}: ${describe(e)}\n${printCase(c)}` })
-		const { installed: done } = yield* Effect.mapError(
+		const installation = yield* Effect.result(
 			installGenerated(
 				(name) => {
 					const value = built.installedAs(name)
@@ -1738,9 +1757,16 @@ export const runCase = (
 					}
 				},
 				{ ambient: c.ambient, label: "real" }
-			),
-			unready("the schema did not install")
+			)
 		)
+		if (Result.isFailure(installation)) {
+			if (refusedAsSpecified(c, installation.failure)) {
+				note("a page seek refused for its keyed prefix")
+				return
+			}
+			return yield* unready("the schema did not install")(installation.failure)
+		}
+		const done = installation.success.installed
 		const value = built.installedAs(done.schema)
 		/** The world the Db opens as, its programs loaded by the Db itself (ServedDb `load`). */
 		const world = fullWorld(value, {}, [])
