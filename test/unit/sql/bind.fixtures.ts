@@ -842,7 +842,9 @@ export type SpecifiedRead =
 /**
  * The read of T the specification states (CARRY-CONTRACT §1, sql/bind.ts): its bindings each an equality of a column a
  * B-tree holds with a value its level fixes, a literal, a placeholder, an enclosing level's column, or a column of an
- * item before it; a probe where one binding reads an item before it, every binding its index's; else a key lookup where
+ * item before it, read as the value its level fixes that column at where it does (sql/bind.ts fixedThrough, as
+ * PostgreSQL reads a class holding a fixed value); a probe where one binding reads an item before it, every binding its
+ * index's; else a key lookup where
  * its bindings hold T's key and one holds many values; else the one range past its bindings, of a column of many values
  * it does not bind, after every binding; else a seek where one bound column holds many values, every binding its
  * index's; else whole. Beneath a window, the reader's equality binds T only at a column every window partitions by.
@@ -855,7 +857,7 @@ export const specified = (c: BindCase): SpecifiedRead => {
 	const sorted = (columns: ReadonlyArray<string>) => Arr.sort(Arr.dedupe(columns), Order.String)
 	switch (c.place.kind) {
 		case "driven":
-			return { kind: "index", probe: true, bound: sorted(["b", ...held]) }
+			return { kind: "index", probe: !held.includes("b"), bound: sorted(["b", ...held]) }
 		case "context":
 		case "met":
 		case "hashed":

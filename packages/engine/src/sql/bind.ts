@@ -1440,35 +1440,106 @@ const fixedOutputs = (q: OperandSelect): ReadonlyMap<string, Expr> => {
 }
 
 /**
- * The level's WHERE, `where`, with each column of an inner-joined derived table its query fixes (`fixedOutputs`) read
- * as the value that fixes it, so a conjunct is placed by what it reads once each fixed column is its value: one that
- * reads only an earlier entry then is that entry's, never pushed into the derived table, a probe's filter over a column
- * its binding fixes (page-keys' email window: the page's bound `number <= $2 AND (number < $2 OR number = $2 AND
- * status > $3)` over a probe of assignment at (child, number) = r86's is r86's, never a filter of the probe's index
- * scan of the number it binds, Law 2). A LEFT JOIN's derived table, whose columns are NULL where it matches no row,
- * keeps its columns as they are.
+ * The level's WHERE, `where`, with each fixed column of an inner-joined entry read as the value that fixes it, as
+ * PostgreSQL reads a class holding a fixed value (equivclass.c generate_base_implied_equalities_const), where a fenced
+ * derived table or a probe hides the class from it, so a conjunct is placed by what it reads once each fixed column is
+ * its value: one that reads only an earlier
+ * entry then is that entry's, never pushed into the derived table, a probe's filter over a column its binding fixes
+ * (page-keys' email window: the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` over a
+ * probe of assignment at (child, number) = r86's is r86's, never a filter of the probe's index scan of the number it
+ * binds, Law 2); and one equating the fixed column with another derived table's then fixes that one's column, pushed
+ * into its query, never a join's filter of the two (serving's SpgTextLeafConsistent: `r25.bool = r27.bool` beside
+ * r25's bool fixed to the enclosing level's r21.c103 was the Join Filter of r25's and r27's probes, Law 2). A column is
+ * fixed by its derived table's query (`fixedOutputs`) or by a conjunct of the WHERE, a builtin `=` of it and a value
+ * reading no entry of the level, which keeps that conjunct as it is. A LEFT JOIN's entry, whose columns are NULL where
+ * it matches no row, keeps its columns as they are.
  */
 const fixedThrough = (entries: ReadonlyArray<Entry>, where: Array<Expr>): void => {
+	const level = new Set(
+		entries.flatMap((e) => {
+			const written = writtenOf(e.source)
+			return written === undefined ? [] : [written]
+		})
+	)
+	const inner = new Set(
+		entries.flatMap((e) => {
+			const written = writtenOf(e.source)
+			return e.join === "left" || written === undefined ? [] : [written]
+		})
+	)
+	const outputs = new Map<string, ReadonlyMap<string, Expr>>()
 	for (const entry of entries) {
-		if (entry.join === "left" || entry.source.kind !== "derived") {
-			continue
-		}
-		const written = entry.source.alias
-		const fixed = fixedOutputs(entry.source.query)
-		if (fixed.size === 0) {
-			continue
-		}
-		for (const [at, c] of where.entries()) {
-			if (opaque(c) || !freeQualifiersOf(c).has(written)) {
-				continue
+		if (entry.join !== "left" && entry.source.kind === "derived") {
+			const fixed = fixedOutputs(entry.source.query)
+			if (fixed.size > 0) {
+				outputs.set(entry.source.alias, fixed)
 			}
-			where[at] = new (class extends Transform {
-				override readonly expr = (x: Expr): Expr =>
-					x.kind === "column" && x.table === written
-						? (fixed.get(x.column) ?? x)
-						: this.exprChildren(x)
-			})(identityHooks).expr(c)
 		}
+	}
+	const stated = new Map<string, Map<string, Expr>>()
+	const defining = new Set<Expr>()
+	for (const c of where) {
+		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
+			continue
+		}
+		for (const [side, value] of [
+			[c.left, c.right],
+			[c.right, c.left]
+		] as const) {
+			const ref = columnOf(side)
+			const columns =
+				ref === undefined
+					? undefined
+					: stated.getOrInsertComputed(ref.table, () => new Map<string, Expr>())
+			if (
+				ref !== undefined &&
+				columns !== undefined &&
+				inner.has(ref.table) &&
+				![...freeQualifiersOf(value)].some((a) => level.has(a)) &&
+				outputs.get(ref.table)?.has(ref.column) !== true &&
+				!columns.has(ref.column)
+			) {
+				columns.set(ref.column, value)
+				defining.add(c)
+			}
+		}
+	}
+	const statedValue = (e: Expr): Expr | undefined => {
+		const ref = columnOf(e)
+		return ref === undefined ? undefined : stated.get(ref.table)?.get(ref.column)
+	}
+	/** An equality of two columns, one of them stated fixed: the other column equal to that value. */
+	const statedEquality = (c: Expr): Expr => {
+		if (
+			c.kind !== "binary" ||
+			c.op !== "=" ||
+			c.schema !== undefined ||
+			columnOf(c.left) === undefined ||
+			columnOf(c.right) === undefined
+		) {
+			return c
+		}
+		const left = statedValue(c.left)
+		const right = statedValue(c.right)
+		return left !== undefined && right === undefined
+			? { ...c, left }
+			: right !== undefined && left === undefined
+				? { ...c, right }
+				: c
+	}
+	for (const [at, c] of where.entries()) {
+		if (defining.has(c) || opaque(c)) {
+			continue
+		}
+		const through = [...freeQualifiersOf(c)].some((a) => outputs.has(a))
+			? new (class extends Transform {
+					override readonly expr = (x: Expr): Expr =>
+						x.kind === "column" && x.table !== undefined
+							? (outputs.get(x.table)?.get(x.column) ?? x)
+							: this.exprChildren(x)
+				})(identityHooks).expr(c)
+			: c
+		where[at] = statedEquality(through)
 	}
 }
 

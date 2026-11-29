@@ -208,14 +208,27 @@ export interface LevelFacts {
 
 export const levelFacts = (c: TreeCase): LevelFacts => {
 	const n = c.entries.length
-	const kept = Arr.filter(c.clauses, (cl) => c.entries[cl.to] === "scan")
+	const fixedMembers = new Set(Arr.map(c.fixed, (f) => `${f.at}.${f.column}`))
+	/**
+	 * Whether a clause is a LATERAL derived table's own: an equality of its column with a scan's column the level fixes,
+	 * which the binding reads as the fixing value, a conjunct of the derived table alone, pushed into its query
+	 * (sql/bind.ts fixedThrough), so it reads nothing laterally and links nothing at the level.
+	 */
+	const fixedInto = (cl: Clause): boolean =>
+		cl.equal &&
+		((c.entries[cl.from] === "lateral" &&
+			c.entries[cl.to] === "scan" &&
+			fixedMembers.has(`${cl.to}.${cl.toColumn}`)) ||
+			(c.entries[cl.to] === "lateral" &&
+				c.entries[cl.from] === "scan" &&
+				fixedMembers.has(`${cl.from}.${cl.fromColumn}`)))
+	const clauses = Arr.filter(c.clauses, (cl) => !fixedInto(cl))
+	const kept = Arr.filter(clauses, (cl) => c.entries[cl.to] === "scan")
 	const reads = Arr.map(
 		c.entries,
 		(_, at) =>
 			new Set(
-				Arr.flatMap(c.clauses, (cl) =>
-					cl.to === at && c.entries[at] === "lateral" ? [cl.from] : []
-				)
+				Arr.flatMap(clauses, (cl) => (cl.to === at && c.entries[at] === "lateral" ? [cl.from] : []))
 			)
 	)
 	const parent = new Map<string, string>()

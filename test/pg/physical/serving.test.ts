@@ -123,7 +123,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:5.0.0.1.0.0.1.0.0.0.0.1.1.0.1.1.0.0.0.1.1.0.1.0.0.0.0.1.0.0.2.1.1.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.1.0.0.1.1.0.0.0.1.1.0.0.0.1.1.0.1.0.0.1.0.1.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.1.0.1.0.0.1.0.0.0.0.0.0.2.2.0.0.1.1.0.0.1.1.1.0.0.0.1.1.2.1.1.1.0.1.1"
 				),
 				reason:
-					"an equality lookup on SpgTextLeafConsistent's Name, planned on its primary key, beside a range predicate on (Name, tick0, Bool) whose GiST index leads with tick0 for a range predicate on (tick0, Bool) that another GiST index serves, one its order answers to (PlannedIndex answers): PostgreSQL sweeps it for the lookup, which no order of it serves beside them",
+					"an equality lookup on SpgTextLeafConsistent's Name, planned on its primary key, beside a range predicate on (Name, tick0, Bool) whose GiST index leads with tick0 for a range predicate on (tick0, Bool) that another GiST index serves, one its order answers to (PlannedIndex answers): PostgreSQL sweeps it for the lookup, which no order of it serves beside them. And an attachment reads three of its occurrences, two at the parent's Bool: the second's bool, equated with the first's, which the enclosing level's value fixes, was the Join Filter of the two probes, the first's bound bool read again (Law 2, v2@r25.bool, every pg_class state); a column its level fixes is that value in the level's other equalities (sql/bind.ts fixedThrough), so the second probe reads its bool at the value",
 				since: "2026-11-14"
 			},
 			{
@@ -152,6 +152,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tcolumns.set(ref.column, value)\n\t\t\t\tdefining.add(c)\n",
+				replacement: "",
+				why: "A column its level fixes stays itself in the level's other equalities: SpgTextLeafConsistent's second probe's bool, equal to the first probe's, which the enclosing level's value fixes, is the Join Filter of the two probes, the first's bound bool read again in a join's condition (Law 2)."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\tif (access.kind === "range" && isNonEmpty(excluded)) {\n',
