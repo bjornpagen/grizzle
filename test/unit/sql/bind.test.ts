@@ -529,7 +529,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\tif (one === undefined || two === undefined || !isDefinedEach(rest)) {\n",
+				original: "\t\t\tif (!isDefinedEach(arms)) {\n",
 				replacement: "\t\t\tif (true) {\n",
 				why: "A reader's conjunct over a set operation is pushed into none of its arms: a fenced UNION nested in another's arm reads its stored rows whole, as rule-whole's reach of a region's roots read every node of every document for each write's judgement (10,017 rows at 2,500 documents, 20,017 at 5,000; INDEX_SCAN(node_ix_kind) and SEQ_SCAN where the region's document binds the read)."
 			},

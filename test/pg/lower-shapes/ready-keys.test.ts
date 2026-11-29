@@ -245,6 +245,12 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 				"\t\t\t\t\tif (restrictedByValues(q.source) || (held && unitAtValues(region, q))) {\n",
 			replacement: "\t\t\t\t\tif (restrictedByValues(q.source) || held) {\n",
 			why: "A constant on a column no key leads with seeds a key set as the claims do: the open sittings' status is derived at every learner's assignments of the test, the key set of the test's assignments alone, where the claims' Clerk user's own reach one."
+		},
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: "\tif (value !== open) {\n",
+			replacement: "\tif (value === true) {\n",
+			why: "A pushed conjunct that excludes an arm stays in it as a constant false: the status union's ABANDONED arm, learner 1's listed statuses its tag is not, is kept with its index-only read advised, which PostgreSQL prunes and never plans."
 		}
 	]
 })

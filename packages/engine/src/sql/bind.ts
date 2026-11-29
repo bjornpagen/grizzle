@@ -135,6 +135,7 @@ import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
 import {
 	foldedCore,
 	passesThrough,
+	printExpr,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
@@ -2369,14 +2370,23 @@ const pushedInto = (
 	q: OperandSelect,
 	alias: string,
 	c: Expr,
-	past: "fences" | "nothing"
+	past: "fences" | "nothing",
+	folds: boolean
 ): OperandSelect | undefined => {
 	if (opaque(c) || !qualifiersOf(c).has(alias)) {
 		return undefined
 	}
 	const names = selectColumns(q)
-	return pushedThrough(q, alias, c, (column) => names.indexOf(column), past)
+	const pushed = pushedThrough(q, alias, c, (column) => names.indexOf(column), past, folds)
+	return pushed === noRow
+		? defect(
+				`the conjunct ${printExpr(c)} of a reader of ${alias} excludes every row of the query it reads: PostgreSQL plans no read of it, nor of what joins it`
+			)
+		: pushed
 }
+
+/** What a query pushed a conjunct takes no row of (`pushedBody`): one PostgreSQL plans no read of. */
+const noRow = "no row"
 
 /**
  * A world view's body with a conjunct of its reader pushed past its barrier (Binder `#world`) placed where PostgreSQL's
@@ -2465,7 +2475,7 @@ const placedPastBarrier = (
 				return { ...q, body: throughItem(body) }
 			}
 			const translated =
-				pushedCore(body, alias, c, at) === undefined
+				pushedCore(body, alias, c, at, false) === undefined
 					? undefined
 					: throughTargets(body, alias, c, at)
 			if (translated === undefined) {
@@ -2522,8 +2532,9 @@ const pushedThrough = (
 	alias: string,
 	c: Expr,
 	at: (column: string) => number,
-	past: "fences" | "nothing"
-): OperandSelect | undefined => {
+	past: "fences" | "nothing",
+	folds: boolean
+): OperandSelect | typeof noRow | undefined => {
 	if (
 		q.with !== undefined ||
 		(q.offset !== undefined && (past === "nothing" || !fenceOnly(q.offset))) ||
@@ -2531,8 +2542,8 @@ const pushedThrough = (
 	) {
 		return undefined
 	}
-	const body = pushedBody(q.body, alias, c, at, past)
-	return body === undefined ? undefined : { ...q, body }
+	const body = pushedBody(q.body, alias, c, at, past, folds)
+	return body === undefined || body === noRow ? body : { ...q, body }
 }
 
 /**
@@ -2541,42 +2552,100 @@ const pushedThrough = (
  * qual into each leaf of a set operation (allpaths.c recurse_push_qual), the arm's output at that place standing for the
  * column, through every set operation an arm's query holds, however deep, and through each arm's fence, so the stored
  * read of every arm is bound where it stands; a nested query's body does. A conjunct one arm cannot take stays its
- * reader's, pushed into no arm, since its reader's filter must hold the rows of every arm alike.
+ * reader's, pushed into no arm, since its reader's filter must hold the rows of every arm alike. An arm the conjunct
+ * excludes (`pushedCore`), as one arm of a union of tagged rules is excluded by a reader's filter of tags its constant
+ * is not, takes no row, and PostgreSQL plans no read of it (allpaths.c set_append_rel_size,
+ * relation_excluded_by_constraints), so the binding folds it away and plans and advises none: a UNION or a UNION ALL
+ * keeps its other arms, an INTERSECT takes no row, an EXCEPT takes none where its first arm is excluded and keeps its
+ * other arms; one arm kept is the body, deduplicated where its operator deduplicated it (`distinctOf`), and none kept
+ * takes no row.
  */
 const pushedBody = (
 	b: OperandBody,
 	alias: string,
 	c: Expr,
 	at: (column: string) => number,
-	past: "fences" | "nothing"
-): OperandBody | undefined => {
+	past: "fences" | "nothing",
+	folds: boolean
+): OperandBody | typeof noRow | undefined => {
 	switch (b.kind) {
 		case "core":
-			return pushedCore(b, alias, c, at)
+			return pushedCore(b, alias, c, at, folds)
 		case "select":
-			return pushedThrough(b, alias, c, at, past)
+			return pushedThrough(b, alias, c, at, past, folds)
 		case "setOp": {
-			const operand = (o: SetOperand): SetOperand | undefined =>
-				o.kind === "core" ? pushedCore(o, alias, c, at) : pushedThrough(o, alias, c, at, past)
-			const [a0, a1, ...as] = b.arms
-			const one = operand(a0)
-			const two = operand(a1)
-			const rest = as.map(operand)
-			if (one === undefined || two === undefined || !isDefinedEach(rest)) {
+			const operand = (o: SetOperand): SetOperand | typeof noRow | undefined =>
+				o.kind === "core"
+					? pushedCore(o, alias, c, at, folds)
+					: pushedThrough(o, alias, c, at, past, folds)
+			const arms = b.arms.map(operand)
+			if (!isDefinedEach(arms)) {
 				return undefined
 			}
-			if (b.op !== "UNION ALL" || b.rows === "oneRow" || b.rows === "operand") {
-				return { ...b, arms: [one, two, ...rest] }
+			const kept = arms.filter((arm): arm is SetOperand => arm !== noRow)
+			const [k0, k1, ...ks] = kept
+			switch (b.op) {
+				case "INTERSECT":
+					return kept.length < arms.length || k0 === undefined || k1 === undefined
+						? noRow
+						: { ...b, arms: [k0, k1, ...ks] }
+				case "EXCEPT":
+					return arms[0] === noRow || k0 === undefined
+						? noRow
+						: k1 === undefined
+							? distinctOf(k0)
+							: { ...b, arms: [k0, k1, ...ks] }
+				case "UNION":
+					return k0 === undefined
+						? noRow
+						: k1 === undefined
+							? distinctOf(k0)
+							: { ...b, arms: [k0, k1, ...ks] }
+				case "UNION ALL": {
+					if (k0 === undefined) {
+						return noRow
+					}
+					if (b.rows === "oneRow" || b.rows === "operand") {
+						return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
+					}
+					const set = (arm: SetOperand) =>
+						arm.kind === "core"
+							? isSetBodyCore(arm)
+							: isSetQuery(arm)
+								? arm
+								: defect("a UNION ALL arm a pushed conjunct keeps a set, as its proof requires")
+					return k1 === undefined ? set(k0) : { ...b, arms: [set(k0), set(k1), ...ks.map(set)] }
+				}
 			}
-			const set = (arm: SetOperand) =>
-				arm.kind === "core"
-					? isSetBodyCore(arm)
-					: isSetQuery(arm)
-						? arm
-						: defect("a UNION ALL arm a pushed conjunct keeps a set, as its proof requires")
-			return { ...b, arms: [set(one), set(two), ...rest.map(set)] }
 		}
 	}
+}
+
+/**
+ * The one arm a UNION or an EXCEPT keeps of its arms (`pushedBody`), deduplicated as the operator deduplicated it: an arm
+ * whose rows are a set already as it stands, an operand core under DISTINCT.
+ */
+const distinctOf = (arm: SetOperand): SetOperand => {
+	if (arm.kind !== "core") {
+		return isSetQuery(arm)
+			? arm
+			: defect("an operand query left the one arm of a set operation that deduplicates it")
+	}
+	if (arm.distinct !== false || arm.rows !== "operand") {
+		return arm
+	}
+	const [t0, ...ts] = arm.targets
+	return t0 === undefined
+		? defect("a set operation's arm of no target")
+		: {
+				kind: "core",
+				from: arm.from,
+				where: arm.where,
+				groupBy: arm.groupBy,
+				having: arm.having,
+				distinct: true,
+				targets: [t0, ...ts]
+			}
 }
 
 /** Whether every element of `xs` is defined, read back as the array of them. */
@@ -2590,14 +2659,19 @@ const isDefinedEach = <A>(xs: ReadonlyArray<A | undefined>): xs is ReadonlyArray
  * partitions by, a conjunct of which keeps each partition whole (check_output_expressions,
  * targetIsInAllPartitionLists): an attachment's take ranked per partition of its input, read at the partition its
  * parent row binds, reads that partition's rows alone. The pushed conjunct reads each column's target in its place, a
- * WHERE conjunct of the core.
+ * WHERE conjunct of the core. In a query the binding prints (`folds`), one that reads only constants there is folded
+ * (`foldedConstant`), as PostgreSQL folds it: true, it holds of every row and stands nowhere; false or NULL, it holds of
+ * none and the core is `noRow`, an arm PostgreSQL plans no read of, which the printed query drops. A world view's
+ * body, which the binding binds under the view's own names, its installation's and a reader's (sql/naming.ts
+ * ViewScope), keeps every arm and the conjunct as it stands, each arm minting the names the installed body's did.
  */
 const pushedCore = (
 	body: SelectCore,
 	alias: string,
 	c: Expr,
-	at: (column: string) => number
-): SelectCore | undefined => {
+	at: (column: string) => number,
+	folds: boolean
+): SelectCore | typeof noRow | undefined => {
 	const grouped =
 		body.groupBy.length > 0 ||
 		body.having !== undefined ||
@@ -2641,11 +2715,295 @@ const pushedCore = (
 		override readonly expr = (x: Expr): Expr =>
 			x.kind === "column" && x.table === alias ? (columns.get(x.column) ?? x) : this.exprChildren(x)
 	})(identityHooks).expr(c)
+	const value = folds ? foldedConstant(substituted) : open
+	if (value !== open) {
+		return value === true ? body : noRow
+	}
 	return {
 		...body,
 		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted]))
 	}
 }
+
+/**
+ * A constant the binding folds (`foldedConstant`): an integer, a boolean, a value of a type whose literal's text is the
+ * value (`Spelled`), or SQL's NULL.
+ */
+type Folded = bigint | boolean | Spelled | null
+
+/**
+ * A text or a UUID by its literal's text, a UUID's in the one spelling PostgreSQL's uuid_in reads every one of its
+ * spellings as (lower case, no hyphen or brace), so two of one type are equal exactly where their texts are.
+ */
+interface Spelled {
+	readonly type: "text" | "uuid"
+	readonly text: string
+}
+
+/** The constant a literal of a text's form spells, by the type it is a literal of; none for another type. */
+const spelled = (text: string, type: TypeRef): Spelled | undefined =>
+	type.kind !== "builtin" || type.array
+		? undefined
+		: type.name === "text"
+			? { type: "text", text }
+			: type.name === "uuid"
+				? {
+						type: "uuid",
+						text: text.toLowerCase().replaceAll("-", "").replaceAll("{", "").replaceAll("}", "")
+					}
+				: undefined
+
+/** What `foldedConstant` gives an expression whose value a run alone knows: no constant, of any kind. */
+const open: unique symbol = Symbol("open")
+
+/**
+ * The kinds of expression whose value a run alone knows: a column, a parameter, a PL/pgSQL name, the clock, a sublink,
+ * the session's user; and a call, which PostgreSQL folds only where its function is IMMUTABLE, as no call the binding
+ * reads states.
+ */
+const runKinds: ReadonlySet<Expr["kind"]> = new Set([
+	"column",
+	"excluded",
+	"returning",
+	"param",
+	"clock",
+	"exists",
+	"subquery",
+	"array",
+	"domainValue",
+	"user",
+	"plVar",
+	"plSpecial",
+	"field",
+	"regclass",
+	"call"
+])
+
+/** Whether `e` reads a value a run alone knows (`runKinds`), at any depth of its level. */
+const readsRun = (e: Expr): boolean => {
+	let reads = false
+	visitLevelExpr(e, (x) => {
+		reads ||= runKinds.has(x.kind)
+	})
+	return reads
+}
+
+/**
+ * The value of `e` as PostgreSQL folds an expression of constants (clauses.c eval_const_expressions), or `open` where it
+ * reads a value a run alone knows (`readsRun`) and holds no constant that decides it: a conjunction with a false
+ * conjunct is false, a disjunction with a true one true, whatever else they read. A cast to a domain is open too:
+ * PostgreSQL keeps its CoerceToDomain, which no fold sees through, where the domain has a constraint, which no
+ * TypeRef the binding reads states. A constant of a form the binding does
+ * not fold is an internal compiler error: PostgreSQL folds it, and plans no read of an arm it makes false, which the
+ * binding must know to plan and advise none (`pushedBody`).
+ */
+const foldedConstant = (e: Expr): Folded | typeof open => {
+	/** `e` read as a constant of a form the binding does not fold: open where it reads a run's value, else refused. */
+	const unfolded = (): typeof open =>
+		readsRun(e)
+			? open
+			: defect(
+					`the constant ${printExpr(e)}, which PostgreSQL folds, is of a form the binding does not fold`
+				)
+	switch (e.kind) {
+		case "literal":
+			switch (e.value.kind) {
+				case "int":
+				case "bool":
+					return e.value.value
+				case "text":
+					return spelled(e.value.value, e.type) ?? unfolded()
+				case "null":
+					return null
+				case "decimal":
+				case "float":
+				case "floatSpecial":
+				case "bits":
+					return unfolded()
+			}
+		case "cast": {
+			if (e.type.kind !== "builtin") {
+				return open
+			}
+			const v = foldedConstant(e.expr)
+			return v === open || v === null || castHolds(v, e.type) ? v : unfolded()
+		}
+		case "collate":
+			return foldedConstant(e.expr)
+		case "negate": {
+			const v = foldedConstant(e.expr)
+			return v === open || v === null ? v : typeof v === "bigint" ? -v : unfolded()
+		}
+		case "not": {
+			const v = foldedConstant(e.expr)
+			return v === open || v === null ? v : typeof v === "boolean" ? !v : unfolded()
+		}
+		case "isTrue": {
+			const v = foldedConstant(e.expr)
+			return v === open ? v : v === true
+		}
+		case "and":
+			return connective(e.args.map(foldedConstant), false)
+		case "or":
+			return connective(e.args.map(foldedConstant), true)
+		case "binary": {
+			const compared = comparisons[e.op]
+			if (compared === undefined) {
+				return unfolded()
+			}
+			const l = foldedConstant(e.left)
+			const r = foldedConstant(e.right)
+			return l === open || r === open
+				? open
+				: l === null || r === null
+					? null
+					: (constantsCompare(l, r, compared) ?? unfolded())
+		}
+		case "between": {
+			const x = foldedConstant(e.expr)
+			const low = foldedConstant(e.low)
+			const high = foldedConstant(e.high)
+			const within = connective(
+				[
+					x === open || low === open
+						? open
+						: x === null || low === null
+							? null
+							: (constantsCompare(x, low, ">=") ?? unfolded()),
+					x === open || high === open
+						? open
+						: x === null || high === null
+							? null
+							: (constantsCompare(x, high, "<=") ?? unfolded())
+				],
+				false
+			)
+			return e.not && typeof within === "boolean" ? !within : within
+		}
+		case "inList": {
+			const x = foldedConstant(e.expr)
+			if (x === open) {
+				return open
+			}
+			const member = connective(
+				e.list.map((item) => {
+					const v = foldedConstant(item)
+					return v === open
+						? open
+						: x === null || v === null
+							? null
+							: (constantsCompare(x, v, "=") ?? unfolded())
+				}),
+				true
+			)
+			return e.not && typeof member === "boolean" ? !member : member
+		}
+		case "access":
+		case "array":
+		case "attribute":
+		case "call":
+		case "case":
+		case "clock":
+		case "coalesce":
+		case "column":
+		case "complement":
+		case "domainValue":
+		case "equalsAny":
+		case "excluded":
+		case "exists":
+		case "field":
+		case "greatest":
+		case "least":
+		case "lowerAscii":
+		case "nullif":
+		case "param":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "returning":
+		case "row":
+		case "subquery":
+		case "subscript":
+		case "user":
+			return unfolded()
+	}
+}
+
+/** The comparisons the binding folds, each by the order it holds between its operands. */
+const comparisons: Partial<Record<BinaryOperator, "=" | "<>" | "<" | "<=" | ">" | ">=">> = {
+	"=": "=",
+	"<>": "<>",
+	"<": "<",
+	"<=": "<=",
+	">": ">",
+	">=": ">="
+}
+
+/**
+ * Whether `l` and `r`, two constants of one kind, stand in the comparison `op`: integers and booleans by their order,
+ * texts and UUIDs of one type by their equality alone (a text's order is its collation's); undefined for any other pair.
+ */
+const constantsCompare = (
+	l: bigint | boolean | Spelled,
+	r: bigint | boolean | Spelled,
+	op: "=" | "<>" | "<" | "<=" | ">" | ">="
+): boolean | undefined => {
+	if (typeof l === "object" || typeof r === "object") {
+		return typeof l !== "object" || typeof r !== "object" || l.type !== r.type
+			? undefined
+			: op === "="
+				? l.text === r.text
+				: op === "<>"
+					? l.text !== r.text
+					: undefined
+	}
+	if (typeof l !== typeof r) {
+		return undefined
+	}
+	switch (op) {
+		case "=":
+			return l === r
+		case "<>":
+			return l !== r
+		case "<":
+			return l < r
+		case "<=":
+			return l <= r
+		case ">":
+			return l > r
+		case ">=":
+			return l >= r
+	}
+}
+
+/**
+ * Whether the cast of the constant `v` to `type` keeps its value: an integer to an integer type, a boolean to boolean,
+ * a text or a UUID to its own type.
+ */
+const castHolds = (v: bigint | boolean | Spelled, type: TypeRef): boolean =>
+	type.kind === "builtin" &&
+	!type.array &&
+	(typeof v === "bigint"
+		? type.name === "smallint" || type.name === "integer" || type.name === "bigint"
+		: typeof v === "boolean"
+			? type.name === "boolean"
+			: type.name === v.type)
+
+/**
+ * A conjunction's (`decider` false) or a disjunction's (`decider` true) value over its operands' (`foldedConstant`):
+ * the decider where one operand is it; else open where one is; else NULL where one is; else the other value.
+ */
+const connective = (
+	values: ReadonlyArray<Folded | typeof open>,
+	decider: boolean
+): Folded | typeof open =>
+	values.includes(decider)
+		? decider
+		: values.includes(open)
+			? open
+			: values.includes(null)
+				? null
+				: !decider
 
 /**
  * The binding of the statements of one scope (see the header). Local mutable state owned by one binding: the plan's
@@ -4244,7 +4602,7 @@ class Binder {
 			if (joins && !lateral && !this.#keyedBy(query, written, c)) {
 				continue
 			}
-			const pushed = pushedInto(query, written, c, "fences")
+			const pushed = pushedInto(query, written, c, "fences", !(this.#scope instanceof ViewScope))
 			if (pushed === undefined) {
 				continue
 			}
