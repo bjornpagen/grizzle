@@ -2891,7 +2891,8 @@ type ContestedNote = typeof contestedNote
  * proves, a literal's value against its contract or pattern, a bare literal compared with a term that does not hold it
  * as written (scalar/compute/literal.ts oppositeLiteralProblem: its digits where it has more than the term's type
  * holds, its value otherwise), and, by the engine's words, a decimal's digits, a pattern
- * term's values, a translate's map, a text function's place and a match guard's patterns that no text of its subject
+ * term's values, a constant as a match's pattern (Type.literal, any text, which the types read as any text term), a
+ * translate's map, a text function's place and a match guard's patterns that no text of its subject
  * passes, whose branch would read the subject as text of an empty language. A JavaScript number's integrality is the
  * whole case's (verdictOf).
  */
@@ -2934,7 +2935,8 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 		? engineDecides.literal
 		: Str.startsWith("an exact decimal literal")(text)
 			? engineDecides.digits
-			: Str.startsWith("a pattern whose every value is seen")(text)
+			: Str.startsWith("a pattern whose every value is seen")(text) ||
+				  Str.startsWith("a pattern literal as matches's pattern")(text)
 				? engineDecides.pattern
 				: Str.startsWith("from and to of")(text) ||
 					  Str.startsWith("from holding each character once")(text)
@@ -4118,7 +4120,6 @@ const computeRequired: ReadonlyArray<Reached<ComputeNote>> = [
 	...computeDecided,
 	[headingNote, "admitted"],
 	[headingNote, "refused"],
-	...Arr.map(familyNotes, (n) => [n, "refused"] as const),
 	...exactLiteralNotes,
 	...contractNotes,
 	contestedNote,
@@ -4454,6 +4455,67 @@ const arithmeticKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>
 ]
 
 /**
+ * The when the steered phase at 0x60b58fe0 drew as its case 499 (STARCUT's run), a constant as a match's pattern:
+ * Logic.when(Text.matches(cell.text, Type.literal(Cell.fields.text, "2.50")), (g) => Type.cast(g, Cell.fields.small),
+ * cell.small). A constant is any text, no pattern: the types read it as a text term and admit it, and the engine, which
+ * reads its value, refuses it, its decision of a pattern's values. Every run holds it.
+ */
+const literalPatternKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
+	[
+		{
+			kind: "term",
+			term: {
+				kind: "when",
+				guard: {
+					kind: "matches",
+					x: { kind: "field", field: "text" },
+					pattern: { kind: "typed", field: "text", lit: { text: '"2.50"', value: "2.50" } }
+				},
+				body: { kind: "cast", x: { kind: "guarded" }, to: "small" },
+				otherwise: { kind: "field", field: "small" }
+			}
+		}
+	]
+
+/**
+ * The CASE and the LEAST or GREATEST of an exact value beside a plain value of its family, each order: a sum's exact
+ * money, Num.add(cell.money, cell.money), beside cell.money, which share no type, so both sides refuse each by
+ * the family's Refusal and nothing else. The drawn search met them only where another fault stood beside them, a
+ * match's constant pattern the engine once admitted, which a case of one fault no longer is; the box reaches each by
+ * construction. Every run holds them.
+ */
+const exactMoneySum: Operand = {
+	kind: "term",
+	term: {
+		kind: "apply",
+		fn: "add",
+		args: [
+			{ kind: "field", field: "money" },
+			{ kind: "field", field: "money" }
+		]
+	}
+}
+const plainMoney: Operand = { kind: "field", field: "money" }
+const positive: PredSpec = {
+	kind: "compare",
+	op: "gt",
+	a: { kind: "field", field: "int" },
+	b: { kind: "literal", lit: { text: "0", value: 0 } }
+}
+const familyKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [
+	{
+		kind: "term",
+		term: { kind: "cond", p: positive, whenTrue: exactMoneySum, otherwise: plainMoney }
+	},
+	{
+		kind: "term",
+		term: { kind: "cond", p: positive, whenTrue: plainMoney, otherwise: exactMoneySum }
+	},
+	{ kind: "term", term: { kind: "apply", fn: "least", args: [exactMoneySum, plainMoney] } },
+	{ kind: "term", term: { kind: "apply", fn: "greatest", args: [plainMoney, exactMoneySum] } }
+]
+
+/**
  * The program the oracle once misread by standing a match's pattern constant in as "x" whatever its type, as it stood
  * in one of a text: a conditional on whether Rate matches a constant of Rate that spells no decimal, drawn at
  * TEST_SEED=1502858097. The engine refuses the constant's digits, and "x"'s too, so the oracle held the types to
@@ -4492,12 +4554,13 @@ const patternKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
  * subject outside its parameter, refused by both (capturedNotes), and a match whose overlap the engine decides.
  */
-export const computeKeptRequired: Arr.NonEmptyReadonlyArray<ComputeNote> = [
+export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>> = [
 	...byteNotes,
 	...digestNotes,
 	...mapNotes,
 	...capturedNotes,
-	"decided: a match's overlap"
+	"decided: a match's overlap",
+	...Arr.map(familyNotes, (n) => [n, "refused"] as const)
 ]
 
 /** The cells of computeKept, minted as a dictionary in its door (test/types/compute/compute.dictionary.ts). */
@@ -4522,7 +4585,17 @@ export const computeKeptItems = Arr.map(
 				spec,
 				reached: new Set(["when", "nonnegative", "power"])
 			})),
-			...Arr.map(comparedKept, (spec): Drawn => ({ spec, reached: new Set(["when", "within"]) }))
+			...Arr.map(comparedKept, (spec): Drawn => ({ spec, reached: new Set(["when", "within"]) })),
+			...Arr.map(literalPatternKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(["when", "matches"])
+			})),
+			...Arr.map(familyKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(
+					spec.term.kind === "cond" ? ["cond", "add"] : ["least", "greatest", "add"]
+				)
+			}))
 		]
 	),
 	caseOf
