@@ -224,9 +224,23 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						"a key on Note's doc added under alpha's view of the documents no note names (step.fixtures.ts recordOnlyChange): the view prints alike while its record's proof of the negation's probe changes, so the draft keeps it and builds the index alone; the one witness of diff.ts sameRead's printed comparison, whose kill survived every other (REDS8's census of world-model/step, lane STRANGER)",
 					since: "2026-11-28"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.0.0.1.1.1.1.1.0.1.0.0.0.0.1.1.0.3.0.0.0.0.1.0.1.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.2.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						'alpha\'s view of Org reads `plan < 0 AND plan <> 0`, a range its point splits into two seeks (sql/bind.ts excludedPoint): their derived table delivered Org\'s own column names, `(… AS "id", … AS "plan" UNION ALL …) AS "v1n7"("id", "plan")`, which the installation audit refuses (a derived table\'s column is a generated c<n>, REDS10 at 017e5fbc); the seeks deliver c1..ck now, the level reading them through the names its relation delivers (Declared `columns`)',
+					since: "2026-11-29"
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: `\t\t\tconst targets = delivered.map((c, at) => targetAs(col(written, c), \`c\${String(at + 1)}\`))\n\t\t\tthis.#delivered.set(alias, new Map(delivered.map((c, at) => [c, \`c\${String(at + 1)}\`])))\n`,
+					replacement: "\t\t\tconst targets = delivered.map((c) => targetAs(col(written, c), c))\n",
+					why: 'A range\'s seeks deliver the table\'s own column names, the level reading them as it read the table: the installation audit refuses the derived table\'s column list, `"id"`, `"plan"`, no generated c<n>.'
+				},
 				{
 					file: "packages/engine/src/deploy/diff/diff.ts",
 					original: "\t\t\t\t\tthis.regrantWorld(v)\n",

@@ -348,11 +348,16 @@ export interface BoundStatement<S extends SqlStatement = SqlStatement> {
 const writtenOf = (source: FromSource): string | undefined =>
 	source.kind === "cte" ? (source.alias ?? source.name) : source.alias
 
-/** A relation a place sees by its written name: its new alias, its level's depth, and its place among the level's. */
+/**
+ * A relation a place sees by its written name: its new alias, its level's depth, its place among the level's, and the
+ * names it delivers its columns under where they are not the written ones (`columns`): a stored read the binding made
+ * the derived table of its seeks delivers each column as a generated c<n>, as every derived table does.
+ */
 interface Declared {
 	readonly alias: Alias
 	readonly depth: number
 	readonly place: number
+	readonly columns: ReadonlyMap<string, string>
 }
 
 /** A row's tuple id, the system column a write's target is read at where its condition states it (Binder `written`). */
@@ -376,8 +381,17 @@ const withRelation = (
 	place: number
 ): Env => ({
 	...env,
-	relations: new Map([...env.relations, [written, { alias, depth, place }]])
+	relations: new Map([...env.relations, [written, { alias, depth, place, columns: writtenNames }]])
 })
+
+/** The columns of a relation that delivers each under its written name. */
+const writtenNames: ReadonlyMap<string, string> = new Map()
+
+/** `env` with the relation written `written` delivering its columns under the names `columns` gives. */
+const delivering = (env: Env, written: string, columns: ReadonlyMap<string, string>): Env => {
+	const declared = defined(env.relations.get(written), `the relation ${written} a level declared`)
+	return { ...env, relations: new Map([...env.relations, [written, { ...declared, columns }]]) }
+}
 
 /**
  * The negator of each builtin comparison of two scalars (pg_operator `oprnegate`), by which PostgreSQL reads a NOT of
@@ -2664,6 +2678,11 @@ class Binder {
 	 * recursion, never an append relation (prepjointree.c flatten_simple_union_all).
 	 */
 	readonly #recursions = new Set<OperandBody>()
+	/**
+	 * The names each bound alias delivers its columns under where they are not the written ones (Declared `columns`):
+	 * a stored read the binding made the derived table of its seeks (`tableEntry`).
+	 */
+	readonly #delivered = new Map<Alias, ReadonlyMap<string, string>>()
 
 	constructor(scope: Scope, catalog: ReadCatalog, reads: BoundReads) {
 		this.#scope = scope
@@ -2745,6 +2764,13 @@ class Binder {
 
 	#alias(written: string | undefined): Alias {
 		return this.#scope.alias({ kind: "internal", purpose: `bound ${written ?? "source"}` })
+	}
+
+	/** `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them. */
+	#declared(env: Env, written: string, alias: Alias, depth: number, place: number): Env {
+		const declared = withRelation(env, written, alias, depth, place)
+		const columns = this.#delivered.get(alias)
+		return columns === undefined ? declared : delivering(declared, written, columns)
 	}
 
 	/** Every column the statement names of the written alias `alias` (Needs `named`), in name order. */
@@ -2831,7 +2857,13 @@ class Binder {
 			override readonly expr = (x: Expr): Expr => {
 				if (x.kind === "column") {
 					const declared = x.table === undefined ? undefined : env.relations.get(x.table)
-					return declared === undefined ? x : { ...x, table: declared.alias }
+					return declared === undefined
+						? x
+						: {
+								...x,
+								table: declared.alias,
+								column: declared.columns.get(x.column) ?? x.column
+							}
 				}
 				if (x.kind === "access") {
 					return defect(
@@ -3097,7 +3129,7 @@ class Binder {
 				viewed.add(read.item.alias)
 			}
 			if (written !== undefined) {
-				here = withRelation(here, written, alias, depth, place)
+				here = this.#declared(here, written, alias, depth, place)
 			}
 		}
 		const rename = this.renamer(here)
@@ -3640,8 +3672,9 @@ class Binder {
 			for (const c of [...kept, ...excluded.map((p) => p.conjunct)]) {
 				take(c)
 			}
-			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
-			const targets = t0 === undefined ? [targetAs(col(written, column), column)] : [t0, ...ts]
+			const delivered = isNonEmpty(delivers) ? delivers : [column]
+			const targets = delivered.map((c, at) => targetAs(col(written, c), `c${String(at + 1)}`))
+			this.#delivered.set(alias, new Map(delivered.map((c, at) => [c, `c${String(at + 1)}`])))
 			const [g0, ...gs] = pointGaps(
 				col(written, column),
 				ascendingPoints(
@@ -4219,7 +4252,7 @@ class Binder {
 			query = pushed
 			lateral ||= joins
 		}
-		const self = withRelation(here, written, alias, here.depth, place)
+		const self = this.#declared(here, written, alias, here.depth, place)
 		const step: Step =
 			entry.join === "on" || entry.join === "left"
 				? {
