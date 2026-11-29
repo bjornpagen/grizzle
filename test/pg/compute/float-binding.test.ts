@@ -136,6 +136,14 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 				reason:
 					"a float8 summed over moderate values (all 0), grouped and delivered in its group's order: the optimized lowering holds the grouped rows in a MATERIALIZED CTE it then sorts (lower/shapes/index.ts #formed), whose plan EXPLAIN reports as an InitPlan named for its CTE, which the plan-shape half read as a subquery expression's that ran (floor seed 0xd3c59360, case 1, at grizzle 26760a21)",
 				since: "2026-11-25"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/compute/float-binding.test.ts#guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferencesValues:-:0.1.2.1.0.1.0.0.0.0.0.0.0.0.1.2.1.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a float8 product summed over moderate values whose difference x - y is 0, so the sum's argument is a zero: the sum's zero, CASE WHEN the argument is 0 THEN the argument (group/index.ts zerosSum), named its bound argument in its first condition, read laterally, and computed it again in its result, a SubPlan that ran for the zero row, where the result reads the row's column (lateral.ts CoreBinder, census 3's red at 0d27b6311)",
+				since: "2026-11-29"
 			}
 		],
 		kills: [
@@ -151,6 +159,12 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 				replacement:
 					"\t\tcore: ((cores: Map<SelectCore, SelectCore>) => (c: SelectCore, original: SelectCore): SelectCore => { const bound = cores.get(original) ?? bindCore(c, supply, originals); cores.set(original, bound); return bound })(new Map()),",
 				why: "A core the term shares between two operations is bound once and that one binding embedded at both, its LATERAL alias defined twice in one statement, which the conservative statement's structural audit refuses."
+			},
+			{
+				file: "packages/engine/src/lower/conservative/expr/lateral.ts",
+				original: "\t\t\t\t\t\treturn this.#boundRead(e.query) ?? e\n",
+				replacement: "\t\t\t\t\t\treturn e\n",
+				why: "A binding a core evaluates for every row stays a scalar subquery where a CASE names it again for some rows: a float sum's zero computes its argument again in a SubPlan for every zero row; the kept case fails."
 			}
 		]
 	})

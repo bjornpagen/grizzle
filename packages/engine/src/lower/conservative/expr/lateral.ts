@@ -35,10 +35,11 @@ const aggregates: ReadonlySet<OverRows> = new Set(["aggregate"])
 const overRows: ReadonlySet<OverRows> = new Set(["aggregate", "window"])
 
 /**
- * Whether a core evaluates an expression for every row of its FROM (`row`), or only for some of them or once per group
- * (`branch`).
+ * Where a core evaluates an expression: for every row of its FROM (`row`); for some of those rows, as a CASE evaluates
+ * its later conditions and its results (`some`), the row in scope; or once per group, a grouped core's targets and
+ * HAVING and an ordered-set aggregate's direct arguments (`group`), where no row of the FROM is.
  */
-type Place = "row" | "branch"
+type Place = "row" | "some" | "group"
 
 const bindingOrigin: NameOrigin = { kind: "internal", purpose: "an operand binding read laterally" }
 
@@ -93,13 +94,31 @@ class CoreBinder {
 		return perRow ? "row" : place
 	}
 
+	/**
+	 * A binding a core evaluates for some of its rows, read from its LATERAL item where the core binds it for every row
+	 * (`#bound`), as the zero test of a float sum's argument and the zero it sums, which name one binding: the value is
+	 * the row's already, and a scalar subquery would compute it again in a SubPlan. Undefined where the core binds it
+	 * for no row, a guarded form's exact path above all, which stays the subquery its branch alone runs.
+	 */
+	#boundRead(query: OperandSelect): Expr | undefined {
+		return this.#bound.get(this.#originals.get(query) ?? query)
+	}
+
 	readonly expr = (e: Expr, place: Place): Expr => {
 		const at = (x: Expr): Expr => this.expr(x, place)
 		switch (e.kind) {
 			case "subquery":
-				return place === "row" && isOperandBinding(e.query) && !holds(e, overRows)
-					? this.#column(e.query)
-					: e
+				if (!isOperandBinding(e.query) || holds(e, overRows)) {
+					return e
+				}
+				switch (place) {
+					case "row":
+						return this.#column(e.query)
+					case "some":
+						return this.#boundRead(e.query) ?? e
+					case "group":
+						return e
+				}
 			case "cast":
 			case "access":
 			case "collate":
@@ -160,7 +179,7 @@ class CoreBinder {
 				return record === e.record ? e : { ...e, record }
 			}
 			case "case": {
-				const branch = (x: Expr): Expr => this.expr(x, "branch")
+				const branch = (x: Expr): Expr => this.expr(x, place === "row" ? "some" : place)
 				const operand = e.operand === undefined ? undefined : at(e.operand)
 				const whens = mapNonEmpty(e.whens, (w, i) => {
 					const when = i === 0 ? at(w.when) : branch(w.when)
@@ -215,7 +234,10 @@ const projected = (c: SelectCore, target: (t: Target) => Target): CoreProjection
 /**
  * A core whose own expressions' operand bindings that it evaluates for every row of its FROM are LATERAL items of that
  * FROM: its WHERE's; its targets' where it does not group; and the arguments of each call over rows, an aggregate's
- * where it groups and a window call's where it does not.
+ * where it groups and a window call's where it does not; and each of those bindings is read from its item wherever
+ * else the core evaluates it for some rows. Its expressions are walked twice: the first walk binds what the core
+ * evaluates for every row (CoreBinder `#bound`), so the second reads each such binding's column at every place it is
+ * named for some rows, one named in a target before the WHERE binds it among them.
  */
 const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): SelectCore => {
 	const grouped =
@@ -223,16 +245,20 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
 		c.having !== undefined ||
 		c.targets.some((t) => holds(t.expr, aggregates))
 	const binder = new CoreBinder(supply, grouped, originals)
-	const place: Place = grouped ? "branch" : "row"
-	const projection = projected(c, (t) => {
-		const expr = binder.expr(t.expr, place)
-		return expr === t.expr ? t : { ...t, expr }
-	})
-	const where = c.where === undefined ? undefined : binder.expr(c.where, "row")
-	const having = c.having === undefined ? undefined : binder.expr(c.having, "branch")
+	const place: Place = grouped ? "group" : "row"
+	const bound = (): readonly [CoreProjection, Expr | undefined, Expr | undefined] => [
+		projected(c, (t) => {
+			const expr = binder.expr(t.expr, place)
+			return expr === t.expr ? t : { ...t, expr }
+		}),
+		c.where === undefined ? undefined : binder.expr(c.where, "row"),
+		c.having === undefined ? undefined : binder.expr(c.having, "group")
+	]
+	bound()
 	if (binder.laterals.length === 0) {
 		return c
 	}
+	const [projection, where, having] = bound()
 	return {
 		kind: "core",
 		...projection,
@@ -255,7 +281,10 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
  * the arguments of a call over those rows (bindCore). A CASE evaluates its operand and its first condition for every
  * row, and its later conditions and its results only for the rows that reach them, so a binding there stays a scalar
  * subquery, run only where its branch is taken: the exact path of a guarded form above all, which its fast test spares
- * nearly every row, and whose evaluation a branch it does not reach may never ask for. A binding that holds a call over
+ * nearly every row, and whose evaluation a branch it does not reach may never ask for. A binding the core evaluates for
+ * every row too is its row's value already, so a branch reads its column, never a SubPlan computing it again: a float
+ * sum's zero, CASE WHEN x = 0 THEN x ELSE 0 END over its rows (group/index.ts zerosSum), names its argument in its
+ * first condition and in its result. A binding that holds a call over
  * rows stays too, since a FROM item computes none of its core's. Every core is bound so, inner cores first, the
  * binding's own core and its operand row among them, so an operand that is itself a binding is read laterally in the
  * operand row.
