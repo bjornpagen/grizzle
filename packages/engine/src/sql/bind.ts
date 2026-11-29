@@ -93,6 +93,7 @@ import {
 	selectNames,
 	type Target,
 	targetColumnName,
+	type LiteralValue,
 	type TypeRef,
 	type Update,
 	type With
@@ -2637,29 +2638,12 @@ const keptArms = (
 }
 
 /**
- * The constant a literal states, as PostgreSQL's equivalence classes compare constants (`constantsCompare`): an
- * integer, a boolean, or a text or a UUID by its spelling (`spelled`); none for any other expression.
+ * The constant an expression folds to (`foldedConstant`), as PostgreSQL's equivalence classes compare constants
+ * (`constantsCompare`); none for one a run knows, one the binding does not fold, or NULL.
  */
-const literalConstant = (e: Expr): bigint | boolean | Spelled | undefined => {
-	if (e.kind === "collate") {
-		return literalConstant(e.expr)
-	}
-	if (e.kind !== "literal") {
-		return undefined
-	}
-	switch (e.value.kind) {
-		case "int":
-		case "bool":
-			return e.value.value
-		case "text":
-			return spelled(e.value.value, e.type)
-		case "null":
-		case "decimal":
-		case "float":
-		case "floatSpecial":
-		case "bits":
-			return undefined
-	}
+const constantOf = (e: Expr): Exclude<Folded, null> | undefined => {
+	const v = foldedConstant(e)
+	return v === open || v === unfoldable || v === null ? undefined : v
 }
 
 /**
@@ -2674,7 +2658,7 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 		const p = parent.get(k)
 		return p === undefined || p === k ? k : root(p)
 	}
-	const valuesOf = new Map<string, Array<bigint | boolean | Spelled>>()
+	const valuesOf = new Map<string, Array<Exclude<Folded, null>>>()
 	const keyOf = (e: Expr): string | undefined => {
 		const ref = columnOf(e)
 		return ref === undefined ? undefined : `${ref.table}.${ref.column}`
@@ -2695,13 +2679,13 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 			[l, c.right],
 			[r, c.left]
 		] as const) {
-			const constant = literalConstant(value)
+			const constant = constantOf(value)
 			if (key !== undefined && constant !== undefined) {
 				valuesOf.getOrInsertComputed(key, () => []).push(constant)
 			}
 		}
 	}
-	const byClass = new Map<string, Array<bigint | boolean | Spelled>>()
+	const byClass = new Map<string, Array<Exclude<Folded, null>>>()
 	for (const [key, values] of valuesOf) {
 		appendAll(
 			byClass.getOrInsertComputed(root(key), () => []),
@@ -2785,7 +2769,9 @@ const isDefinedEach = <A>(xs: ReadonlyArray<A | undefined>): xs is ReadonlyArray
  * parent row binds, reads that partition's rows alone. The pushed conjunct reads each column's target in its place, a
  * WHERE conjunct of the core. In a query the binding prints (`folds`), one that reads only constants there is folded
  * (`foldedConstant`), as PostgreSQL folds it: true, it holds of every row and stands nowhere; false or NULL, it holds of
- * none and the core is `noRow`, an arm PostgreSQL plans no read of, which the printed query drops. A world view's
+ * none and the core is `noRow`, an arm PostgreSQL plans no read of, which the printed query drops; a constant the binding
+ * does not fold (`unfoldable`) is pushed into no arm, the conjunct standing above the fence PostgreSQL pushes no qual
+ * past, so no arm's fate turns on a value the binding does not hold. A world view's
  * body, which the binding binds under the view's own names, its installation's and a reader's (sql/naming.ts
  * ViewScope), keeps every arm and the conjunct as it stands, each arm minting the names the installed body's did.
  */
@@ -2840,6 +2826,9 @@ const pushedCore = (
 			x.kind === "column" && x.table === alias ? (columns.get(x.column) ?? x) : this.exprChildren(x)
 	})(identityHooks).expr(c)
 	const value = folds ? foldedConstant(substituted) : open
+	if (value === unfoldable) {
+		return undefined
+	}
 	if (value !== open) {
 		return value === true ? body : noRow
 	}
@@ -2851,40 +2840,50 @@ const pushedCore = (
 }
 
 /**
- * A constant the binding folds (`foldedConstant`): an integer, a boolean, a value of a type whose literal's text is the
- * value (`Spelled`), or SQL's NULL.
+ * A constant the binding folds (`foldedConstant`), by its value as PostgreSQL holds it: an integer of an integer type;
+ * a numeric's exact decimal (`Decimal`); a float4's or a float8's finite value (`Float`); a boolean; a text or a UUID by
+ * its spelling (`Spelled`); or SQL's NULL.
  */
-type Folded = bigint | boolean | Spelled | null
+type Folded = bigint | Decimal | Float | boolean | Spelled | null
+
+/** A numeric's exact value, `digits` × 10^−`scale`. */
+interface Decimal {
+	readonly kind: "numeric"
+	readonly digits: bigint
+	readonly scale: number
+}
+
+/** A float4's or a float8's value, finite: a float4's is a float8 that rounds to itself as a float4. */
+interface Float {
+	readonly kind: "float"
+	readonly value: number
+}
 
 /**
  * A text or a UUID by its literal's text, a UUID's in the one spelling PostgreSQL's uuid_in reads every one of its
- * spellings as (lower case, no hyphen or brace), so two of one type are equal exactly where their texts are.
+ * spellings as (lower case, no hyphen or brace), so two of one kind are equal exactly where their texts are.
  */
 interface Spelled {
-	readonly type: "text" | "uuid"
+	readonly kind: "text" | "uuid"
 	readonly text: string
 }
 
-/** The constant a literal of a text's form spells, by the type it is a literal of; none for another type. */
-const spelled = (text: string, type: TypeRef): Spelled | undefined =>
-	type.kind !== "builtin" || type.array
-		? undefined
-		: type.name === "text"
-			? { type: "text", text }
-			: type.name === "uuid"
-				? {
-						type: "uuid",
-						text: text.toLowerCase().replaceAll("-", "").replaceAll("{", "").replaceAll("}", "")
-					}
-				: undefined
-
-/** What `foldedConstant` gives an expression whose value a run alone knows: no constant, of any kind. */
+/** What `foldedConstant` gives an expression whose value a run alone knows, which PostgreSQL folds to no constant. */
 const open: unique symbol = Symbol("open")
 
 /**
- * The kinds of expression whose value a run alone knows: a column, a parameter, a PL/pgSQL name, the clock, a sublink,
- * the session's user; and a call, which PostgreSQL folds only where its function is IMMUTABLE, as no call the binding
- * reads states.
+ * What `foldedConstant` gives a constant PostgreSQL folds and the binding does not: one of a function's, of a domain's,
+ * of a form the binding reads no value of. A conjunct that folds so in an arm is pushed into no arm (`pushedCore`), so
+ * it stands above the derived table's fence, which PostgreSQL pushes no qual past, and no arm's fate turns on it.
+ */
+const unfoldable: unique symbol = Symbol("unfoldable")
+
+/** A constant folded, or what is no constant the binding holds (`open`, `unfoldable`). */
+type Fold = Folded | typeof open | typeof unfoldable
+
+/**
+ * The kinds of expression whose value a run alone knows, which PostgreSQL folds to no constant: a column, a parameter,
+ * a PL/pgSQL name, the clock, a sublink, the session's user.
  */
 const runKinds: ReadonlySet<Expr["kind"]> = new Set([
 	"column",
@@ -2899,9 +2898,7 @@ const runKinds: ReadonlySet<Expr["kind"]> = new Set([
 	"user",
 	"plVar",
 	"plSpecial",
-	"field",
-	"regclass",
-	"call"
+	"field"
 ])
 
 /** Whether `e` reads a value a run alone knows (`runKinds`), at any depth of its level. */
@@ -2914,92 +2911,70 @@ const readsRun = (e: Expr): boolean => {
 }
 
 /**
- * The value of `e` as PostgreSQL folds an expression of constants (clauses.c eval_const_expressions), or `open` where it
- * reads a value a run alone knows (`readsRun`) and holds no constant that decides it: a conjunction with a false
- * conjunct is false, a disjunction with a true one true, whatever else they read. A cast to a domain is open too:
- * PostgreSQL keeps its CoerceToDomain, which no fold sees through, where the domain has a constraint, which no
- * TypeRef the binding reads states. A constant of a form the binding does
- * not fold is an internal compiler error: PostgreSQL folds it, and plans no read of an arm it makes false, which the
- * binding must know to plan and advise none (`pushedBody`).
+ * The value of `e` as PostgreSQL folds an expression of constants (clauses.c eval_const_expressions): `open` where it
+ * reads a value a run alone knows (`readsRun`) and holds no constant that decides it, as a conjunction with a false
+ * conjunct is false and a disjunction with a true one true whatever else they read; `unfoldable` where PostgreSQL folds
+ * it to a constant the binding reads no value of (a call, a cast to a domain, which PostgreSQL sees through only where
+ * the domain has no constraint, a form below no case here).
  */
-const foldedConstant = (e: Expr): Folded | typeof open => {
-	/** `e` read as a constant of a form the binding does not fold: open where it reads a run's value, else refused. */
-	const unfolded = (): typeof open =>
-		readsRun(e)
-			? open
-			: defect(
-					`the constant ${printExpr(e)}, which PostgreSQL folds, is of a form the binding does not fold`
-				)
+const foldedConstant = (e: Expr): Fold => {
+	/** `e` read as a form the binding folds no value of: open where it reads a run's value, else unfoldable. */
+	const unread = (): Fold => (readsRun(e) ? open : unfoldable)
 	switch (e.kind) {
 		case "literal":
-			switch (e.value.kind) {
-				case "int":
-				case "bool":
-					return e.value.value
-				case "text":
-					return spelled(e.value.value, e.type) ?? unfolded()
-				case "null":
-					return null
-				case "decimal":
-				case "float":
-				case "floatSpecial":
-				case "bits":
-					return unfolded()
-			}
+			return literalFolded(e.value, e.type)
 		case "cast": {
-			if (e.type.kind !== "builtin") {
-				return open
-			}
 			const v = foldedConstant(e.expr)
-			return v === open || v === null || castHolds(v, e.type) ? v : unfolded()
+			if (v === open || v === unfoldable || v === null) {
+				return v
+			}
+			return e.type.kind === "builtin" && !e.type.array
+				? (castFolded(v, e.type) ?? unfoldable)
+				: unfoldable
 		}
 		case "collate":
 			return foldedConstant(e.expr)
 		case "negate": {
 			const v = foldedConstant(e.expr)
-			return v === open || v === null ? v : typeof v === "bigint" ? -v : unfolded()
+			if (v === open || v === unfoldable || v === null) {
+				return v
+			}
+			return typeof v === "bigint"
+				? -v
+				: typeof v === "object" && v.kind === "numeric"
+					? { ...v, digits: -v.digits }
+					: typeof v === "object" && v.kind === "float"
+						? { kind: "float", value: -v.value }
+						: unfoldable
 		}
 		case "not": {
 			const v = foldedConstant(e.expr)
-			return v === open || v === null ? v : typeof v === "boolean" ? !v : unfolded()
+			return v === open || v === unfoldable || v === null
+				? v
+				: typeof v === "boolean"
+					? !v
+					: unfoldable
 		}
 		case "isTrue": {
 			const v = foldedConstant(e.expr)
-			return v === open ? v : v === true
+			return v === open || v === unfoldable ? v : v === true
 		}
 		case "and":
 			return connective(e.args.map(foldedConstant), false)
 		case "or":
 			return connective(e.args.map(foldedConstant), true)
 		case "binary": {
-			const compared = comparisons[e.op]
-			if (compared === undefined) {
-				return unfolded()
-			}
-			const l = foldedConstant(e.left)
-			const r = foldedConstant(e.right)
-			return l === open || r === open
-				? open
-				: l === null || r === null
-					? null
-					: (constantsCompare(l, r, compared) ?? unfolded())
+			const op = comparisons[e.op]
+			return op === undefined
+				? unread()
+				: comparedFold(foldedConstant(e.left), foldedConstant(e.right), op)
 		}
 		case "between": {
 			const x = foldedConstant(e.expr)
-			const low = foldedConstant(e.low)
-			const high = foldedConstant(e.high)
 			const within = connective(
 				[
-					x === open || low === open
-						? open
-						: x === null || low === null
-							? null
-							: (constantsCompare(x, low, ">=") ?? unfolded()),
-					x === open || high === open
-						? open
-						: x === null || high === null
-							? null
-							: (constantsCompare(x, high, "<=") ?? unfolded())
+					comparedFold(x, foldedConstant(e.low), ">="),
+					comparedFold(x, foldedConstant(e.high), "<=")
 				],
 				false
 			)
@@ -3007,18 +2982,8 @@ const foldedConstant = (e: Expr): Folded | typeof open => {
 		}
 		case "inList": {
 			const x = foldedConstant(e.expr)
-			if (x === open) {
-				return open
-			}
 			const member = connective(
-				e.list.map((item) => {
-					const v = foldedConstant(item)
-					return v === open
-						? open
-						: x === null || v === null
-							? null
-							: (constantsCompare(x, v, "=") ?? unfolded())
-				}),
+				e.list.map((item) => comparedFold(x, foldedConstant(item), "=")),
 				true
 			)
 			return e.not && typeof member === "boolean" ? !member : member
@@ -3050,8 +3015,192 @@ const foldedConstant = (e: Expr): Folded | typeof open => {
 		case "subquery":
 		case "subscript":
 		case "user":
-			return unfolded()
+			return unread()
 	}
+}
+
+/** A literal's value by the type it is a literal of (`Folded`), unfoldable where the binding reads none of it. */
+const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
+	if (type.kind !== "builtin" || type.array) {
+		return unfoldable
+	}
+	switch (value.kind) {
+		case "null":
+			return null
+		case "bool":
+			return type.name === "boolean" ? value.value : unfoldable
+		case "int":
+			return isIntegerType(type.name)
+				? value.value
+				: type.name === "numeric"
+					? { kind: "numeric", digits: value.value, scale: 0 }
+					: (castFolded(value.value, type) ?? unfoldable)
+		case "decimal": {
+			const d = decimalOf(value.value)
+			return d === undefined ? unfoldable : (castFolded(d, type) ?? unfoldable)
+		}
+		case "float":
+			return type.name === "double precision" || type.name === "real"
+				? (castFolded({ kind: "float", value: value.value }, type) ?? unfoldable)
+				: unfoldable
+		case "text":
+			return type.name === "text"
+				? { kind: "text", text: value.value }
+				: type.name === "uuid"
+					? (uuidOf(value.value) ?? unfoldable)
+					: unfoldable
+		case "floatSpecial":
+		case "bits":
+			return unfoldable
+	}
+}
+
+/** Whether a builtin type is an integer type. */
+const isIntegerType = (name: string): boolean =>
+	name === "smallint" || name === "integer" || name === "bigint"
+
+/** Each integer type's range, as its input and its casts check it. */
+const integerRange = (name: string): readonly [bigint, bigint] =>
+	name === "smallint"
+		? [-(2n ** 15n), 2n ** 15n - 1n]
+		: name === "integer"
+			? [-(2n ** 31n), 2n ** 31n - 1n]
+			: [-(2n ** 63n), 2n ** 63n - 1n]
+
+/** Whether every character of `text` passes `ok`. */
+const everyChar = (text: string, ok: (ch: string) => boolean): boolean => {
+	for (const ch of text) {
+		if (!ok(ch)) {
+			return false
+		}
+	}
+	return true
+}
+
+/** A decimal literal's exact value: an optional sign, digits, and a point with digits after it; none for another form. */
+const decimalOf = (text: string): Decimal | undefined => {
+	const negative = text.startsWith("-")
+	const body = negative || text.startsWith("+") ? text.slice(1) : text
+	const point = body.indexOf(".")
+	const whole = point < 0 ? body : body.slice(0, point)
+	const fraction = point < 0 ? "" : body.slice(point + 1)
+	const digits = `${whole}${fraction}`
+	if (digits.length === 0 || !everyChar(digits, (ch) => ch >= "0" && ch <= "9")) {
+		return undefined
+	}
+	const magnitude = BigInt(digits)
+	return { kind: "numeric", digits: negative ? -magnitude : magnitude, scale: fraction.length }
+}
+
+/** A UUID's text in uuid_in's one spelling (`Spelled`): 32 hexadecimal digits once hyphens and braces go; none else. */
+const uuidOf = (text: string): Spelled | undefined => {
+	const hex = text.toLowerCase().replaceAll("-", "").replaceAll("{", "").replaceAll("}", "")
+	return hex.length === 32 &&
+		everyChar(hex, (ch) => (ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f"))
+		? { kind: "uuid", text: hex }
+		: undefined
+}
+
+/** A decimal's text, as numeric_out spells it: its digits with a point `scale` digits from their end. */
+const decimalText = (d: Decimal): string => {
+	const magnitude = (d.digits < 0n ? -d.digits : d.digits).toString().padStart(d.scale + 1, "0")
+	const whole = magnitude.slice(0, magnitude.length - d.scale)
+	const fraction = magnitude.slice(magnitude.length - d.scale)
+	return `${d.digits < 0n ? "-" : ""}${whole}${d.scale > 0 ? `.${fraction}` : ""}`
+}
+
+/** `d` rounded to `scale` digits after the point, half away from zero, as numeric's rounding and its casts round. */
+const roundedTo = (d: Decimal, scale: number): Decimal => {
+	if (scale >= d.scale) {
+		return { kind: "numeric", digits: d.digits * 10n ** BigInt(scale - d.scale), scale }
+	}
+	const unit = 10n ** BigInt(d.scale - scale)
+	const quotient = d.digits / unit
+	const remainder = d.digits % unit
+	const away = (remainder < 0n ? -remainder : remainder) * 2n >= unit
+	return {
+		kind: "numeric",
+		digits: away ? quotient + (d.digits < 0n ? -1n : 1n) : quotient,
+		scale
+	}
+}
+
+/** A float8 rounded to the nearest integer, half to even, as PostgreSQL's float-to-integer casts round (rint). */
+const rint = (x: number): number => {
+	const floor = Math.floor(x)
+	const diff = x - floor
+	return diff > 0.5 || (diff === 0.5 && floor % 2 !== 0) ? floor + 1 : floor
+}
+
+/**
+ * The constant `v` cast to the builtin `type` as PostgreSQL's cast computes it at planning: integers checked against
+ * their range, a numeric rounded half away from zero to an integer or to its type's scale and checked against its
+ * precision, a float rounded half to even to an integer, an integer or a numeric to a float8 by its nearest double and
+ * to a float4 where that rounds once, a text to a UUID by uuid_in; none where the cast fails, as PostgreSQL's fails at
+ * planning, or is one the binding does not compute.
+ */
+const castFolded = (
+	v: bigint | Decimal | Float | boolean | Spelled,
+	type: TypeRef
+): Exclude<Folded, null> | undefined => {
+	if (type.kind !== "builtin" || type.array) {
+		return undefined
+	}
+	const name = type.name
+	if (isIntegerType(name)) {
+		const [low, high] = integerRange(name)
+		const integer =
+			typeof v === "bigint"
+				? v
+				: typeof v === "object" && v.kind === "numeric"
+					? roundedTo(v, 0).digits
+					: typeof v === "object" && v.kind === "float" && Number.isFinite(v.value)
+						? BigInt(rint(v.value))
+						: undefined
+		return integer !== undefined && integer >= low && integer <= high ? integer : undefined
+	}
+	if (name === "numeric") {
+		const exact: Decimal | undefined =
+			typeof v === "bigint"
+				? { kind: "numeric", digits: v, scale: 0 }
+				: typeof v === "object" && v.kind === "numeric"
+					? v
+					: undefined
+		if (exact === undefined || type.precision === undefined) {
+			return exact
+		}
+		const scaled = roundedTo(exact, type.scale ?? 0)
+		const magnitude = scaled.digits < 0n ? -scaled.digits : scaled.digits
+		return magnitude < 10n ** BigInt(type.precision) ? scaled : undefined
+	}
+	if (name === "double precision" || name === "real") {
+		const double =
+			typeof v === "bigint"
+				? v >= -(2n ** 53n) && v <= 2n ** 53n
+					? Number(v)
+					: undefined
+				: typeof v === "object" && v.kind === "numeric"
+					? name === "double precision"
+						? Number(decimalText(v))
+						: undefined
+					: typeof v === "object" && v.kind === "float"
+						? v.value
+						: undefined
+		const value = double === undefined ? undefined : name === "real" ? Math.fround(double) : double
+		return value === undefined || !Number.isFinite(value) ? undefined : { kind: "float", value }
+	}
+	if (name === "boolean") {
+		return typeof v === "boolean" ? v : undefined
+	}
+	if (name === "text") {
+		return typeof v === "object" && v.kind === "text" ? v : undefined
+	}
+	if (name === "uuid") {
+		return typeof v === "object" && (v.kind === "uuid" || v.kind === "text")
+			? uuidOf(v.text)
+			: undefined
+	}
+	return undefined
 }
 
 /** The comparisons the binding folds, each by the order it holds between its operands. */
@@ -3065,70 +3214,117 @@ const comparisons: Partial<Record<BinaryOperator, "=" | "<>" | "<" | "<=" | ">" 
 }
 
 /**
- * Whether `l` and `r`, two constants of one kind, stand in the comparison `op`: integers and booleans by their order,
- * texts and UUIDs of one type by their equality alone (a text's order is its collation's); undefined for any other pair.
+ * The comparison `op` of two folds: open where either reads a run's value, which no constant then decides; unfoldable
+ * where either is a constant the binding does not fold; NULL where either is; else the comparison's truth
+ * (`constantsCompare`), unfoldable where the binding compares no such pair.
+ */
+const comparedFold = (l: Fold, r: Fold, op: "=" | "<>" | "<" | "<=" | ">" | ">="): Fold =>
+	l === open || r === open
+		? open
+		: l === unfoldable || r === unfoldable
+			? unfoldable
+			: l === null || r === null
+				? null
+				: (constantsCompare(l, r, op) ?? unfoldable)
+
+/** A number's or a decimal's sign against another's: −1, 0 or 1. */
+const sign = (x: bigint): number => (x < 0n ? -1 : x > 0n ? 1 : 0)
+
+/**
+ * Whether two constants stand in the comparison `op`, as PostgreSQL's operator for their types compares them: integers
+ * and numerics exactly, an integer read as a numeric beside one; a float beside a float, and beside an integer or a
+ * numeric that one cast to float8, as PostgreSQL resolves the mixed comparison; booleans by false before true; texts
+ * and UUIDs of one kind by their equality alone (a text's order is its collation's); undefined for any other pair.
  */
 const constantsCompare = (
-	l: bigint | boolean | Spelled,
-	r: bigint | boolean | Spelled,
+	l: bigint | Decimal | Float | boolean | Spelled,
+	r: bigint | Decimal | Float | boolean | Spelled,
 	op: "=" | "<>" | "<" | "<=" | ">" | ">="
 ): boolean | undefined => {
-	if (typeof l === "object" || typeof r === "object") {
-		return typeof l !== "object" || typeof r !== "object" || l.type !== r.type
-			? undefined
-			: op === "="
-				? l.text === r.text
-				: op === "<>"
-					? l.text !== r.text
-					: undefined
-	}
-	if (typeof l !== typeof r) {
+	const order = constantsOrder(l, r)
+	if (order === undefined) {
 		return undefined
+	}
+	if (order === "unordered") {
+		return op === "=" ? false : op === "<>" ? true : undefined
 	}
 	switch (op) {
 		case "=":
-			return l === r
+			return order === 0
 		case "<>":
-			return l !== r
+			return order !== 0
 		case "<":
-			return l < r
+			return order < 0
 		case "<=":
-			return l <= r
+			return order <= 0
 		case ">":
-			return l > r
+			return order > 0
 		case ">=":
-			return l >= r
+			return order >= 0
 	}
 }
 
 /**
- * Whether the cast of the constant `v` to `type` keeps its value: an integer to an integer type, a boolean to boolean,
- * a text or a UUID to its own type.
+ * How `l` stands against `r` (`constantsCompare`): −1, 0 or 1 where their type orders them, `unordered` for two texts
+ * or UUIDs that differ, whose order the binding does not read; undefined for a pair of no common type.
  */
-const castHolds = (v: bigint | boolean | Spelled, type: TypeRef): boolean =>
-	type.kind === "builtin" &&
-	!type.array &&
-	(typeof v === "bigint"
-		? type.name === "smallint" || type.name === "integer" || type.name === "bigint"
-		: typeof v === "boolean"
-			? type.name === "boolean"
-			: type.name === v.type)
+const constantsOrder = (
+	l: bigint | Decimal | Float | boolean | Spelled,
+	r: bigint | Decimal | Float | boolean | Spelled
+): number | "unordered" | undefined => {
+	if (typeof l === "boolean" || typeof r === "boolean") {
+		return typeof l === "boolean" && typeof r === "boolean" ? Number(l) - Number(r) : undefined
+	}
+	const exact = (x: bigint | Decimal | Float | Spelled): Decimal | undefined =>
+		typeof x === "bigint"
+			? { kind: "numeric", digits: x, scale: 0 }
+			: x.kind === "numeric"
+				? x
+				: undefined
+	const le = exact(l)
+	const re = exact(r)
+	if (le !== undefined && re !== undefined) {
+		const scale = Math.max(le.scale, re.scale)
+		return sign(roundedTo(le, scale).digits - roundedTo(re, scale).digits)
+	}
+	const float = (x: bigint | Decimal | Float | Spelled): number | undefined => {
+		const cast = typeof x === "object" && x.kind === "float" ? x : castFolded(x, types.double)
+		return typeof cast === "object" && cast.kind === "float" ? cast.value : undefined
+	}
+	if (
+		(typeof l === "object" && l.kind === "float") ||
+		(typeof r === "object" && r.kind === "float")
+	) {
+		const lf = float(l)
+		const rf = float(r)
+		return lf === undefined || rf === undefined ? undefined : Math.sign(lf - rf)
+	}
+	return typeof l === "object" &&
+		typeof r === "object" &&
+		(l.kind === "text" || l.kind === "uuid") &&
+		(r.kind === "text" || r.kind === "uuid") &&
+		l.kind === r.kind
+		? l.text === r.text
+			? 0
+			: "unordered"
+		: undefined
+}
 
 /**
  * A conjunction's (`decider` false) or a disjunction's (`decider` true) value over its operands' (`foldedConstant`):
- * the decider where one operand is it; else open where one is; else NULL where one is; else the other value.
+ * the decider where one operand is it; else unfoldable where one is, which may fold to the decider; else open where
+ * one is; else NULL where one is; else the other value.
  */
-const connective = (
-	values: ReadonlyArray<Folded | typeof open>,
-	decider: boolean
-): Folded | typeof open =>
+const connective = (values: ReadonlyArray<Fold>, decider: boolean): Fold =>
 	values.includes(decider)
 		? decider
-		: values.includes(open)
-			? open
-			: values.includes(null)
-				? null
-				: !decider
+		: values.includes(unfoldable)
+			? unfoldable
+			: values.includes(open)
+				? open
+				: values.includes(null)
+					? null
+					: !decider
 
 /**
  * The binding of the statements of one scope (see the header). Local mutable state owned by one binding: the plan's
