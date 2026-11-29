@@ -120,7 +120,7 @@ export type CompiledRead =
  * `member` compiled for `role` over its artifacts `artifacts`, its clocked readings counting from `source` (rowsRequest),
  * as its served form reads it (CompiledRead): a read that does not compile is its CompileError.
  */
-export const compiledRead = (
+const compiledRead = (
 	member: ReadMember,
 	role: ParsedRole,
 	artifacts: SchemaArtifacts,

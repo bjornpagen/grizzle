@@ -1,6 +1,6 @@
 /**
  * Coverage, the one rule of which index serves a request (`serves`, `landingIn`): where a request's columns may sit in
- * an index (Placement), each request as it states itself on its relation's table (`statedOf`, `coveredOf`), and the
+ * an index (IndexPlacement), each request as it states itself on its relation's table (`statedOf`, `coveredOf`), and the
  * index of an installation's set it lands on. The index engine plans an installation's indexes by it
  * (physical/indexes/engine.ts planIndexes), and a served compile under a snapshot lands each read of its program on an
  * index the snapshot records by it (deploy/snapshot/served.ts snapshotResolver), at the runtime, which loads no
@@ -310,10 +310,10 @@ interface KeyedPlacement {
 /** Where a request's columns sit in a serving index (see engine.ts `planIndexes`), each by the access method that holds them so:
  * blocks leading an index, a GiST index placed by one of them and holding the rest, which serves a GiST request alone, or,
  * for a unique index, its every key among some of them. */
-export type Placement = BlocksPlacement | PlacedPlacement | KeyedPlacement
+export type IndexPlacement = BlocksPlacement | PlacedPlacement | KeyedPlacement
 
 /** The access method of the indexes that hold a placement. */
-export const methodOf = (placement: Placement): IndexMethod => {
+export const methodOf = (placement: IndexPlacement): IndexMethod => {
 	switch (placement.kind) {
 		case "blocks":
 		case "keyed":
@@ -326,7 +326,7 @@ export const methodOf = (placement: Placement): IndexMethod => {
 /** A request's placements: the one an index created for it takes, and every other one an index may hold to serve it. */
 interface Placements {
 	readonly own: BlocksPlacement | PlacedPlacement
-	readonly others: ReadonlyArray<Placement>
+	readonly others: ReadonlyArray<IndexPlacement>
 }
 
 /** The columns of `fixed` that place an entry, of many values or a span: any may be a GiST index's first column of many
@@ -342,7 +342,7 @@ const placingOf = (fixed: ReadonlyArray<IndexKey>, columns: Columns): ReadonlyAr
 const gistLed = (
 	blocks: NonEmptyReadonlyArray<Block>,
 	columns: Columns
-): ReadonlyArray<Placement> =>
+): ReadonlyArray<IndexPlacement> =>
 	isNonEmpty(placingOf(blocks[0], columns)) &&
 	blocks.every((block) =>
 		block.every((k) => columns.holds(k.column) !== "span" && k.opclass.kind === "default")
@@ -614,7 +614,7 @@ export const together = (a: ReadonlyArray<IndexKey>, b: ReadonlyArray<IndexKey>)
 export const orderKeyOf = (k: IndexKey): OrderKey => ({ key: keyIdentity(k), dir: k.dir })
 
 /** Whether an index's keys hold a placement (see engine.ts `planIndexes`), over `columns`, what its relation's columns hold. */
-export const placed = (index: KeyedIndex, placement: Placement, columns: Columns): boolean => {
+const placed = (index: KeyedIndex, placement: IndexPlacement, columns: Columns): boolean => {
 	const keys = index.keys
 	switch (placement.kind) {
 		case "placed": {
@@ -747,7 +747,7 @@ export const ownMethod = (planned: Covered): IndexMethod => methodOf(planned.pla
 export const serves = (index: KeyedIndex, planned: Covered): boolean =>
 	index.relation === planned.request.relation &&
 	[planned.placements.own, ...planned.placements.others].some((p) => {
-		const holds = (at: Placement): boolean =>
+		const holds = (at: IndexPlacement): boolean =>
 			methodOf(at) === index.method && placed(index, at, planned.columns)
 		const fitting = isNonEmpty(planned.filtered) ? leavingOut(p, planned.filtered) : undefined
 		return holds(p) || (fitting !== undefined && holds(fitting))
@@ -765,7 +765,10 @@ export const without = (
  * it. A GiST and a unique index's placements leave nothing out, since only a B-tree's entry leaves an equality out, and
  * an order's keys stay directed, since none is an equality (BlocksPlacement `directed`).
  */
-export const leavingOut = (p: Placement, left: ReadonlyArray<IndexKey>): Placement | undefined => {
+export const leavingOut = (
+	p: IndexPlacement,
+	left: ReadonlyArray<IndexKey>
+): IndexPlacement | undefined => {
 	switch (p.kind) {
 		case "blocks": {
 			const blocks = p.blocks.flatMap((block): ReadonlyArray<Block> => {

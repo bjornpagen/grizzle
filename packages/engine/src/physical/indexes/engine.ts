@@ -56,7 +56,7 @@ import {
 	type KeyTerm,
 	type KeyedIndex,
 	type Keys,
-	type Placement,
+	type IndexPlacement,
 	type Standing,
 	type Stated,
 	coveredOf,
@@ -380,7 +380,7 @@ const draftOf = (planned: Planned): Draft => {
 
 /** A draft refined by one placement of another request, or none when no one index holds both: the placement is another
  * method's, or no one order satisfies both. A created index is never unique, so no keyed placement refines it. */
-const refinedBy = (draft: Draft, placement: Placement): Draft | undefined => {
+const refinedBy = (draft: Draft, placement: IndexPlacement): Draft | undefined => {
 	if (methodOf(placement) !== draft.method) {
 		return undefined
 	}
