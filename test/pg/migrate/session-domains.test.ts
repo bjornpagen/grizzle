@@ -1,19 +1,18 @@
 /**
- * A migration that drops, retypes or tightens a domain commits on PostgreSQL 19 while a session that wrote through it
- * rests in its pool, holding the rule judge's deltas of what it wrote: a session's own objects hold their values by
- * their session types, never an installation's domain (ir/physical.ts sessionTypeRef, physical/ddl/deltas.ts
- * sessionDeltaOf), so no statement of the migration depends on another session's temporary table.
+ * A migration that drops, retypes or tightens a domain another client's temporary table is typed by is refused on
+ * PostgreSQL 19 at its drop of the domain, and the refusal names that client's temporary object, never drift: no
+ * grizzle session holds an object of its own (the rule judge's deltas live in the installation's log, whose row types
+ * hold each field by its session type, never a domain: ir/physical.ts sessionTypeRef, physical/ddl/deltas.ts), so only
+ * another client's session can.
  *
  * A case installs the notes, `Note(k, n)`, `n` of the contract Words over integer at least 0, and the marks, each
  * mutable inside the unit of their key, with Marked, each note of a negative key at a mark of its key, which the rule
- * judge holds; and the login `desk` of a writer serving a put of the notes from a relation parameter; opens a Db of the
- * writer and puts a note, which stands the judge's deltas of the notes up in its pooled session, `n` a column of them;
- * then migrates to a version that changes Words, with Marked gone: its least value raised to 1, its base widened to
- * bigint (converted by the reviewer's cast), or the field `n` dropped with it (declared).
+ * judge holds; the owner's direct session stands a temporary table of the notes' `n`, typed by Words; then the case
+ * migrates to a version that changes Words, with Marked gone: its least value raised to 1, its base widened to bigint
+ * (converted by the reviewer's cast), or the field `n` dropped with it (declared).
  *
- * Oracle: PostgreSQL itself. The migration commits. Typed by Words, a delta's column would fail each: a drop of the
- * domain refused 2BP01 ("column n of table pg_temp_N.__delta_... depends on type"), a constraint added to it refused
- * for "cannot access temporary tables of other sessions".
+ * Oracle: PostgreSQL itself. The migration is refused 2BP01 at its drop of Words, the temporary table depending on it,
+ * and the refusal names another session's temporary object (adapter/migrate/errors.ts).
  *
  * The box, exhausted: each change.
  */
@@ -29,15 +28,14 @@ import {
 } from "#test/pg/migrate/session-domains.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** A migration that drops, retypes or tightens a domain commits while a session holding judge deltas written through it lives. */
-export const aMigrationThatDropsRetypesOrTightensADomainCommitsWhileASessionHoldingJudgeDeltasWrittenThroughItLives =
+/** A migration that drops, retypes or tightens a domain another client's temporary table holds is refused naming it. */
+export const aMigrationThatChangesADomainAnotherClientsTemporaryTableHoldsIsRefusedNamingIt =
 	property.exhaust(finite(domainCases), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
-			"a migration that tightened a domain a live judge delta holds",
-			"a migration that retyped a domain a live judge delta holds",
-			"a migration that dropped a domain a live judge delta holds",
-			"a migration refused for another client's temporary table, naming it"
+			"a migration that tightened a domain another client's temporary table holds, refused naming it",
+			"a migration that retyped a domain another client's temporary table holds, refused naming it",
+			"a migration that dropped a domain another client's temporary table holds, refused naming it"
 		] satisfies ReadonlyArray<Reached<SessionDomainFeature>>,
 		check:
 			({ substrate }, c: Case<SessionDomainFeature>) =>
@@ -49,17 +47,11 @@ export const aMigrationThatDropsRetypesOrTightensADomainCommitsWhileASessionHold
 				),
 		oracle: {
 			kind: "postgresql",
-			name: "PostgreSQL's acceptance of every statement of the migration while the deltas' session lives"
+			name: "PostgreSQL's refusal of the migration's drop of the domain, another client's temporary table depending on it, and the refusal's naming of that object"
 		},
-		box: "each change of Words (its least value raised, its base widened, the field dropped with it), with and without another client's temporary table of Words",
+		box: "each change of Words (its least value raised, its base widened, the field dropped with it), another client's temporary table of Words standing",
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/ir/physical.ts",
-				original: "\t\t: baseTypeRef(names, t)\n",
-				replacement: "\t\t: fieldColumnType(names, t).type\n",
-				why: "A session object's column is typed by its field's domain again, a judge delta's among them: the migration that drops Words, or replaces it to tighten or widen it, is refused 2BP01 at its drop of the domain the live session's delta depends on."
-			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
 				original: '\tArr.some(Str.split("\\n")(failure.detail), namesTemporary)\n',

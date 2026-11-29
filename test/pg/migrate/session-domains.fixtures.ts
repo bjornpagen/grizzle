@@ -1,7 +1,7 @@
 /** What session-domains.test.ts reads: its versions, its box, and each case's write, migration and checks. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -23,7 +23,6 @@ import {
 	select,
 	unit
 } from "#compiler/public/schema.ts"
-import { writeOnce } from "#test/support/calls.ts"
 import {
 	generatedHistory,
 	noPlaceholders,
@@ -34,7 +33,6 @@ import { migrated, noObservation } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { apply, noFurther, openMigrator, refusal } from "#test/support/pg/migrate/support.ts"
-import { member, openServedDb } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -43,23 +41,18 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  */
 export type Change = "tightened" | "retyped" | "dropped"
 
-/**
- * A case: the change, and whether another client's session, the owner's direct one, holds a temporary table of its own
- * typed by Words, as no grizzle session does.
- */
+/** A case: the change, while another client's session, the owner's direct one, holds a temporary table of its own typed
+ * by Words, as no grizzle session does. */
 export interface DomainCase {
 	readonly change: Change
-	readonly foreign: boolean
 }
 
 export const domainCases: Gen<DomainCase> = (s) => ({
-	change: s.draw(element<Change>(["tightened", "retyped", "dropped"])),
-	foreign: s.draw(boolean)
+	change: s.draw(element<Change>(["tightened", "retyped", "dropped"]))
 })
 
 export type SessionDomainFeature =
-	| `a migration that ${Change} a domain a live judge delta holds`
-	| "a migration refused for another client's temporary table, naming it"
+	`a migration that ${Change} a domain another client's temporary table holds, refused naming it`
 
 /** The writer of the notes and its put of them from a relation parameter. */
 const writerOf = (base: ReturnType<typeof firstBase>) => {
@@ -83,9 +76,9 @@ const wordsKey = Symbol("Words")
 /**
  * The first version's base: the notes, keyed by `k`, mutable inside the unit of their key, `n` of Words, at least 0; the
  * marks; and Marked, each note of a negative key at a mark of its key, a containment of a selected side, which the rule
- * judge holds whole at every COMMIT (laws/model/plan.ts containmentDischarge), so a session's first write of the notes
- * stands up its deltas of them, temporary tables of the session whose columns are the notes' heading, `n` among them
- * (physical/ddl/deltas.ts sessionDeltaOf).
+ * judge holds whole at every COMMIT (laws/model/plan.ts containmentDischarge), so the installation's log of the judge
+ * types the notes' deltas by a row type whose attributes are the notes' heading, `n` among them (physical/ddl/deltas.ts,
+ * ir/physical.ts sessionTypeRef), and a write of the notes logs its rows through it.
  */
 const firstBase = (name: string) => {
 	const Words = domain<typeof wordsKey>()("Words", int4, (x) => Logic.ge(x, 0))
@@ -189,17 +182,15 @@ const reviewOf = (change: Change): Review =>
 		: noPlaceholders
 
 /**
- * A case: installs the first version through its migration; opens a Db of the writer and puts a note through it, which
- * stands up the rule judge's deltas of the notes in the Db's pooled session, temporary tables of the session that stand
- * until the session ends, `n` a column of them; then, with that session resting in the pool, migrates to the second
- * version by the real runner, which changes Words as the case says. The oracle: the migration commits, PostgreSQL
- * refusing none of its statements: no column of a delta is typed by Words, so no drop of Words (2BP01, "column n of
- * table pg_temp_N.__delta_... depends on type") meets the session, nor a constraint added to it ("cannot access
- * temporary tables of other sessions"). Where another client's session holds a temporary table typed by Words, the migration is refused
- * at that drop, 2BP01, and the refusal names the session's temporary object as its cause, never drift
- * (adapter/migrate/errors.ts StatementFailed `drifted`).
+ * A case: installs the first version through its migration; another client's session, the owner's direct one, stands a
+ * temporary table of its own typed by Words; then migrates to the second version by the real runner, which changes
+ * Words as the case says. The oracle: the migration is refused at its drop of Words, 2BP01, the client's temporary
+ * object depending on it, and the refusal names that object as its cause, never drift (adapter/migrate/errors.ts
+ * StatementFailed `drifted`). No grizzle session holds an object of its own: the rule judge's deltas live in the
+ * installation's log, whose row types hold each field by its session type, never a domain (ir/physical.ts
+ * sessionTypeRef), and which the migration replaces with the judge's other objects.
  */
-export const sessionDomainCase = ({ change, foreign }: DomainCase, c: Case<SessionDomainFeature>) =>
+export const sessionDomainCase = ({ change }: DomainCase, c: Case<SessionDomainFeature>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const built: Array<ReturnType<typeof firstOf>> = []
@@ -219,17 +210,6 @@ export const sessionDomainCase = ({ change, foreign }: DomainCase, c: Case<Sessi
 		})
 		const at = built[0]
 		assert.ok(at !== undefined, "the first version was built")
-		const db = yield* openServedDb(m, at.desk.roles.writer, {})
-		const served = yield* db.serve({ put: at.put })
-		yield* writeOnce(member(served, "put"))({ params: { rows: [{ k: 1, n: 5 }] }, facts: {} })
-		const [held] = yield* substrate.admin.queryValues(
-			"SELECT count(*)::int4 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid WHERE n.nspname ~ '^pg_temp_[0-9]+$' AND c.relname LIKE '\\_\\_delta\\_%' AND c.relkind = 'r' AND a.attname = $1 AND NOT a.attisdropped",
-			[m.installation.names.column("Note", "n")]
-		)
-		assert.ok(
-			Number(held?.[0]) > 0,
-			"the put stood the judge's deltas of the notes up in its session, n among their columns"
-		)
 		const versions = [at.version, secondOf(change)(m.declared)] as const
 		const steps = yield* Effect.orDie(
 			generatedHistory(
@@ -250,11 +230,6 @@ export const sessionDomainCase = ({ change, foreign }: DomainCase, c: Case<Sessi
 			{ snapshot: second.snapshot, folders: Arr.map(steps, (s) => s.folder) },
 			noFurther
 		)
-		if (!foreign) {
-			yield* migration
-			c.note(`a migration that ${change} a domain a live judge delta holds`)
-			return
-		}
 		const table = m.installation.names.relation("Note")
 		const owner = yield* substrate.session({ ...ownerSession(), label: "a client of its own" })
 		yield* owner.query(
@@ -270,5 +245,7 @@ export const sessionDomainCase = ({ change, foreign }: DomainCase, c: Case<Sessi
 			Str.includes("another session's temporary object")(refused.message),
 			`the refusal names another session's temporary object: ${refused.message}`
 		)
-		c.note("a migration refused for another client's temporary table, naming it")
+		c.note(
+			`a migration that ${change} a domain another client's temporary table holds, refused naming it`
+		)
 	})
