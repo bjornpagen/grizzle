@@ -255,8 +255,8 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original:
-					'\t\tsharing.kind === "perStatement" && (interned.overSteps(read) || read.where.some(testsGroups))',
-				replacement: '\t\tsharing.kind === "perStatement" && interned.overSteps(read)',
+					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))",
+				replacement: "\t\t(interned.overSteps(read) || read.where.some(gatedInside))",
 				why: "A negation of an aggregate's groups at their keys stays the fold as written: the containment of Expect into a count by n of Attempt joined to Topic hashes both tables whole beside the touched n, every group's rows read."
 			},
 			{

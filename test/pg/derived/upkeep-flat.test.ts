@@ -24,11 +24,15 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	type EndFeature,
+	endFlatTemplate,
+	endGen,
 	type FlatFeature,
 	flatGen,
 	type LostFeature,
 	lostFlatTemplate,
 	lostGen,
+	runEnd,
 	runFlat,
 	runLost,
 	upkeepFlatTemplate
@@ -139,6 +143,67 @@ export const aCheckedUpkeepReadsTheRowsItsWriteReachesAndChecksEachFactLostByPro
 				replacement:
 					"\tconst fact = Object.fromEntries(\n\t\theading.map((f) => [f, free.includes(f) || !stored.unit.includes(f) ? varRef(id(f)) : defined(derived[f], f)] as const)\n\t)\n\treturn {\n\t\tfact,\n\t\tvars: heading.filter((f) => free.includes(f) || !stored.unit.includes(f)).map((f) => ({ id: id(f), origin: { relation: stored.relation, field: f }, loc })),\n",
 				why: "A lost candidate read from the stored table at the learner alone: a visit's or a suspension's delete reads every Suspended fact of the learner, each checked at the fact, where it reads the one at the session, ten times as many beside the second measure."
+			}
+		]
+	})
+
+/**
+ * A sitting's end withdraws the one fact a stored relation holds at the sitting by index probes alone, however many
+ * sessions the sitting holds: the candidate is the end's sitting, read once, where it was the sitting at each of its
+ * sessions, each judged again (analysis/theory/query.ts relaxedOf, `reaching`); and the definition read at the fact
+ * judges the end's row at the sitting's key once, before any session (analysis/theory/navigate.ts, a gate), where it
+ * probed End at each session of the sitting, each blocked. On PostgreSQL 19, over EndFlat (upkeep-flat.fixtures.ts): a
+ * learner's sitting, its sessions and its end, open, in the learner's unit; and Unended, the sittings that hold a session
+ * and no end, qti-pie's ItemStageSession, kept by its checked form. Its takeSitting on qti-pie's drill sitting, a test
+ * session's insert beside its 210 item sessions, read 46,068 pages in ItemStageSession's removal and withdrew no row
+ * (LVC at grizzle 5a06b8b7).
+ *
+ * Each case stores a sitting of a few sessions beside the learner's other sittings, committed, and measures the judge's
+ * work at the COMMIT of the sitting's end, explained with ANALYZE before the judge runs, in a transaction rolled back;
+ * then grows the sitting and the other sittings tenfold, committed, and measures the end again. No planner setting.
+ *
+ * Oracle: invariance and the plan's shape: each statement of Unended's upkeep reads the same rows beside the few sessions
+ * and beside ten times as many, counted over every loop, never a clock; and its removal reads at most one row a loop of
+ * every table, kept or filtered.
+ *
+ * The box, exhausted: one, two or four sessions, then ten times as many.
+ */
+export const aSittingsEndWithdrawsItsFactByProbesAloneHoweverManySessionsTheSittingHolds =
+	property.exhaust(finite(endGen), {
+		needs: { end: Substrate.fresh(endFlatTemplate) },
+		situations: [
+			"the checked upkeep of Unended ran at a sitting's end",
+			"a sitting of one session at first",
+			"a sitting of several sessions at first"
+		] satisfies ReadonlyArray<Reached<EndFeature>>,
+		check:
+			({ end }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { substrate, value } = yield* end
+					const session = yield* substrate.session({ ...ownerSession(), label: "end flat" })
+					yield* runEnd(value, session, drawn, c)
+				}).pipe(Effect.scoped),
+		oracle: {
+			kind: "universal",
+			name: "invariance and the plan's shape: each statement of Unended's upkeep reads the same rows beside a few sessions and beside ten times as many, and its removal reads at most one row a loop of every table"
+		},
+		box: "one, two or four sessions, then ten times as many",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original:
+					"\t\t\treaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))\n",
+				replacement: "\t\t\t({ kept: arm.matches, dropped: [] })\n",
+				why: "A candidate reads every match of its arm on its path, one its region binds every term of the head beside: the end's candidate reads the sitting at each of its sessions, ten times as many beside the second measure, each judged again."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original:
+					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n",
+				replacement: "\t\t(interned.overSteps(read) || read.where.some(testsGroups))\n",
+				why: "A rule's filter is navigated only over steps or a query's groups: Unended's definition read at the fact, as written, probes End at each session of the sitting, each blocked, ten times as many beside the second measure."
 			}
 		]
 	})

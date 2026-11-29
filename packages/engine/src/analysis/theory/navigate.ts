@@ -2227,7 +2227,8 @@ const navigatedRule = (
 	})
 	const read = matches.every((m, i) => m === rule.matches[i]) ? rule : { ...rule, matches }
 	return [
-		sharing.kind === "perStatement" && (interned.overSteps(read) || read.where.some(testsGroups))
+		sharing.kind === "perStatement" &&
+		(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))
 			? new Navigator(loc, columns, sharing, interned).filteredOverSteps(read, 0)
 			: read
 	]
@@ -2265,6 +2266,41 @@ const testsGroups = (e: InferredExpr): boolean =>
 			filteredArm(arm, e.bindings) !== arm ||
 			arm.matches.some((m) => foldsIn(m.source) !== undefined)
 	)
+
+/**
+ * Whether `e` is a relational filter over an import of rules one of whose arms holds a relational filter of its own that
+ * reads only the arm's head variables at the fields `e` binds, and some of them: navigated after the rule's matches
+ * (Navigator.filteredOverSteps), `e` passes its terms into the arm (Navigator #filtered), which reads each of those head
+ * variables as the term passed for it (Navigator #defined), so that filter reads no variable and is a gate of the arm's
+ * reads (Navigator #filteredAfter), judged once before any of them. As written it
+ * was correlated to the arm's rows, judged again at each: a lost fact of ItemStageSession checked at the fact, `match
+ * ItemSession(child, stage) where not TestSession(child, stage)`, probed test_session at each of the stage's 210 item
+ * sessions of qti-pie's drill sitting, each blocked (LVC's takeSitting at grizzle 5a06b8b7), where it probes test_session
+ * once and reads no item session.
+ */
+const gatedInside = (e: InferredExpr): boolean =>
+	isFiltered(e) &&
+	e.source.kind === "query" &&
+	e.source.query.stage.kind === "rules" &&
+	e.source.query.stage.arms.some((arm) => {
+		const passed = new Set(
+			Object.keys(e.bindings).flatMap((field) => {
+				const head = arm.head[field]
+				return head?.kind === "var" ? [head.var] : []
+			})
+		)
+		return arm.where.some((w) => {
+			if (!isFiltered(w)) {
+				return false
+			}
+			const leaves = leavesOf(w)
+			return (
+				leaves.vars.size > 0 &&
+				leaves.parents.size === 0 &&
+				[...leaves.vars].every((id) => passed.has(id))
+			)
+		})
+	})
 
 /** An import a rule matches (ir/desc.ts SourceDesc `query`). */
 type Imported = Extract<InferredSource, { readonly kind: "query" }>

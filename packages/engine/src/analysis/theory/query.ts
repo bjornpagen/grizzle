@@ -2595,6 +2595,57 @@ const relaxation = (
 }
 
 /**
+ * The matches of `relaxed` a candidate of a superset reads (`relaxedOf`), the others dropped: each kept match that binds
+ * a variable of `seeds`, what the candidate is judged at, that its region leaves unbound (`bound`, the variables the
+ * touched occurrence binds at a field its region holds, `regionBound`), then in rounds each that shares such a variable
+ * with one placed. A match none reaches binds nothing the candidate is judged at that its region does not bind: it only
+ * tests that a row of it stands beside the region's, which every reader of the superset judges again as it stands, and
+ * read, it is the one candidate again at each of its rows, each judged again. A fresh test session withdrew
+ * ItemStageSession's fact at its child and stage, `match ItemSession(child, stage) where not TestSession(child, stage)`:
+ * its candidate read every item session of the stage, the check of each read them all again, each beside a probe of
+ * test_session, the 210 item sessions of qti-pie's drill sitting 46,068 pages for no row withdrawn (LVC's takeSitting
+ * at grizzle 5a06b8b7), where its candidate is the session's child and stage, judged once.
+ */
+const reaching = (
+	relaxed: Relaxed,
+	seeds: ReadonlySet<string>,
+	bound: ReadonlySet<string>
+): Relaxed => {
+	const reads = relaxed.kept.map((m) =>
+		Object.values(m.bindings).reduce((into, e) => varsOf(e, into), new Set<string>())
+	)
+	const reached = new Set([...seeds].filter((v) => !bound.has(v)))
+	const placed = new Set<number>()
+	for (let grew = true; grew;) {
+		grew = false
+		for (const [i, vars] of reads.entries()) {
+			if (placed.has(i) || ![...vars].some((v) => reached.has(v))) {
+				continue
+			}
+			placed.add(i)
+			grew = true
+			for (const v of vars) {
+				if (!bound.has(v)) {
+					reached.add(v)
+				}
+			}
+		}
+	}
+	return {
+		kept: relaxed.kept.filter((_, i) => placed.has(i)),
+		dropped: [...relaxed.dropped, ...relaxed.kept.filter((_, i) => !placed.has(i))]
+	}
+}
+
+/** The variables `touched` binds bare at a field `region` holds (`held`), each read from the region (`reaching`). */
+const regionBound = (touched: InferredBindings, region: Region): ReadonlySet<string> => {
+	const holds = new Set(heldFields(region))
+	return new Set(
+		Object.entries(touched).flatMap(([f, e]) => (holds.has(f) && e.kind === "var" ? [e.var] : []))
+	)
+}
+
+/**
  * A candidate of an arm's facts a write touches, read over its region (`held`): its variables, the matches it reads as
  * they stand, its conditions and the negations it reads as they stand at COMMIT, and the replacement and the free
  * variables its region left, which the arm's head and terms are read through (`leaves`, `unbound`).
@@ -2790,28 +2841,30 @@ const movedRegion = (moved: Moved, depth: number): Region => ({
 /**
  * The candidate of the facts of `arm` a write moves through its negation `n`, by moving `moved` of the negated
  * definition: the arm over the moved facts as its region (`movedRegion`), each variable a field of `n` binds held to it
- * (`held`), its matches read as they stand and its negations as they stand at COMMIT. A field bound to a bare literal is
- * read at every value: the moved facts are those whose standing the write may change, so reading more of them only
- * judges more candidates, each judged as it stands, and no literal stands at a column of a query that reads a delta,
- * whose heading no check of a definition types.
+ * (`held`), its matches read as `relax` keeps them and its negations as they stand at COMMIT. A field bound to a bare
+ * literal is read at every value: the moved facts are those whose standing the write may change, so reading more of
+ * them only judges more candidates, each judged as it stands, and no literal stands at a column of a query that reads a
+ * delta, whose heading no check of a definition types.
  */
-const movedBy = (arm: LiveArm, n: Negation, moved: Moved, depth: number): Candidate => {
-	const h = held(
-		Object.fromEntries(
-			moved.fields.flatMap((f) => {
-				const term = n.bindings[f]
-				return term === undefined || isBare(term) ? [] : [[f, term] as const]
-			})
-		),
-		movedRegion(moved, depth),
-		new Set(),
-		arm.matches,
-		[],
-		arm.where
+const movedBy = (
+	arm: LiveArm,
+	n: Negation,
+	moved: Moved,
+	depth: number,
+	relax: (touched: InferredBindings, region: Region) => Relaxed
+): Candidate => {
+	const touched = Object.fromEntries(
+		moved.fields.flatMap((f) => {
+			const term = n.bindings[f]
+			return term === undefined || isBare(term) ? [] : [[f, term] as const]
+		})
 	)
+	const region = movedRegion(moved, depth)
+	const r = relax(touched, region)
+	const h = held(touched, region, new Set(), r.kept, r.dropped, arm.where)
 	return {
 		region: h.region,
-		vars: arm.vars.filter((v) => !h.replaced.has(v.id)),
+		vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
 		matches: h.kept,
 		where: h.where,
 		negated: arm.negated.map((m) => ({ ...m, bindings: mapBindings(m.bindings, h.leaves) })),
@@ -2823,7 +2876,7 @@ const movedBy = (arm: LiveArm, n: Negation, moved: Moved, depth: number): Candid
 /**
  * The candidates of the facts of `arms` a transaction's write of `relation` on `side` moves in `direction` through
  * their negations, each beside its arm: what the write moves of each negated definition the other way (`movedOf`,
- * `turned`), nested a level deeper, as the arm's region (`movedBy`).
+ * `turned`), nested a level deeper, as the arm's region (`movedBy`), the arm's matches read as `relax` keeps them.
  */
 const movedCandidates = <A extends LiveArm>(
 	arms: ReadonlyArray<A>,
@@ -2832,7 +2885,8 @@ const movedCandidates = <A extends LiveArm>(
 	side: ProbeSide,
 	depth: number,
 	memo: MovedMemo,
-	loc: SourceLoc
+	loc: SourceLoc,
+	relax: (arm: A, touched: InferredBindings, region: Region) => Relaxed
 ): ReadonlyArray<{ readonly arm: A; readonly candidate: Candidate }> =>
 	arms.flatMap((arm) =>
 		arm.negated.flatMap((n) =>
@@ -2847,7 +2901,7 @@ const movedCandidates = <A extends LiveArm>(
 				loc
 			).map((moved) => ({
 				arm,
-				candidate: movedBy(arm, n, moved, depth)
+				candidate: movedBy(arm, n, moved, depth, (touched, region) => relax(arm, touched, region))
 			}))
 		)
 	)
@@ -3503,7 +3557,10 @@ const gainedOf = <A extends LiveArm>(
 			)
 		)
 	),
-	...movedCandidates(arms, "added", relation, side, depth, memo, loc)
+	...movedCandidates(arms, "added", relation, side, depth, memo, loc, (arm) => ({
+		kept: arm.matches,
+		dropped: []
+	}))
 ]
 
 /**
@@ -3559,7 +3616,8 @@ const definitionsKeyed = (
  * - by a match whose facts move that way (Touch `direction`): a stored relation's rows written on that side, an
  *   aggregating rule's groups it touched, or what it moves of a definition (DefinedMatch). The occurrence is held to
  *   its region at its keys (`keyed`), the matches before it in the arm's relaxation order (`relaxation`, seeded at the
- *   terms) are read as they stand, and those after it are dropped, every term only they bind unbound. Where the facts
+ *   terms) that reach a term its region leaves unbound (`reaching`) are read as they stand, and the others are
+ *   dropped, every term only they bind unbound. Where the facts
  *   are withdrawn, a fact whose rows the transaction removes from several matches is still withdrawn by the first of
  *   them in that order, whose probe reads none of the later ones; where they are added, the facts each candidate holds
  *   are a superset of those its match adds, each of which stands at COMMIT on every match. The arm's negations are
@@ -3567,7 +3625,8 @@ const definitionsKeyed = (
  *   inserted, is withdrawn by the delete, whose probe reads no insert, where the insert's probe reads the row as it
  *   stands, deleted;
  * - by a negation that moves them that way: what the write moves of the negated definition the other way
- *   (`movedCandidates`), the arm read as it stands.
+ *   (`movedCandidates`), the arm's matches that reach a term its region leaves unbound (`reaching`) read as they
+ *   stand, its other matches and its negations dropped.
  *
  * What a containment's target loses is read so (`lostRows`), its rows judged against the target as it stands, as is
  * what a write moves of a definition (`movedOf`) either way, a superset its every reader reads again as it stands.
@@ -3581,45 +3640,46 @@ const relaxedOf = <A extends LiveArm>(
 	depth: number,
 	memo: MovedMemo,
 	loc: SourceLoc
-): ReadonlyArray<{ readonly arm: A; readonly candidate: Candidate }> => [
-	...arms.flatMap((arm) =>
-		arm.matches.flatMap((m, at) =>
-			occurrenceTouches(arm, m, relation, side, depth, memo, loc).flatMap((t) => {
-				if (t.direction !== direction) {
-					return []
-				}
-				const r = relaxation(
-					arm.matches,
-					seeds(arm).reduce((into, s) => varsOf(s, into), new Set<string>()),
-					at
-				)
-				const h = held(
-					m.bindings,
-					keyed(definitionsKeyed(arm, t.region, depth, loc)),
-					new Set(),
-					r.kept,
-					r.dropped,
-					arm.where
-				)
-				return [
-					{
-						arm,
-						candidate: {
-							region: h.region,
-							vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
-							matches: h.kept,
-							where: h.where,
-							negated: [],
-							leaves: h.leaves,
-							unbound: h.unbound
-						}
+): ReadonlyArray<{ readonly arm: A; readonly candidate: Candidate }> => {
+	const seedsOf = (arm: A): ReadonlySet<string> =>
+		seeds(arm).reduce((into, s) => varsOf(s, into), new Set<string>())
+	return [
+		...arms.flatMap((arm) =>
+			arm.matches.flatMap((m, at) =>
+				occurrenceTouches(arm, m, relation, side, depth, memo, loc).flatMap((t) => {
+					if (t.direction !== direction) {
+						return []
 					}
-				]
-			})
-		)
-	),
-	...movedCandidates(arms, direction, relation, side, depth, memo, loc)
-]
+					const region = keyed(definitionsKeyed(arm, t.region, depth, loc))
+					const armSeeds = seedsOf(arm)
+					const r = reaching(
+						relaxation(arm.matches, armSeeds, at),
+						armSeeds,
+						regionBound(m.bindings, region)
+					)
+					const h = held(m.bindings, region, new Set(), r.kept, r.dropped, arm.where)
+					return [
+						{
+							arm,
+							candidate: {
+								region: h.region,
+								vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
+								matches: h.kept,
+								where: h.where,
+								negated: [],
+								leaves: h.leaves,
+								unbound: h.unbound
+							}
+						}
+					]
+				})
+			)
+		),
+		...movedCandidates(arms, direction, relation, side, depth, memo, loc, (arm, touched, region) =>
+			reaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))
+		).map(({ arm, candidate }) => ({ arm, candidate: { ...candidate, negated: [] } }))
+	]
+}
 
 /**
  * The rows of the facts of the rule's breaking side a transaction's write of `relation` on `side` may add (`gainedOf`):

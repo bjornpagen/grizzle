@@ -315,16 +315,17 @@ export const aRuleOverStepsKeepsItsFiltersAsWrittenInAWriteMemberAndNavigatesThe
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original:
-					'\t\tsharing.kind === "perStatement" && (interned.overSteps(read) || read.where.some(testsGroups))\n',
-				replacement: "\t\tinterned.overSteps(read) || read.where.some(testsGroups)\n",
+					'\t\tsharing.kind === "perStatement" &&\n\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n',
+				replacement:
+					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n",
 				why: "A write member's rule over steps has its filters navigated too, as the navigation fix first had it: its filters are no longer as written, as edullm's ledger's recordEvaluations refused; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original:
-					'\t\tsharing.kind === "perStatement" && (interned.overSteps(read) || read.where.some(testsGroups))\n',
+					'\t\tsharing.kind === "perStatement" &&\n\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n',
 				replacement:
-					'\t\tsharing.kind === "perStatement" && (interned.overSteps(read) || read.where.some(testsGroups)) && read.where.length < 0\n',
+					'\t\tsharing.kind === "perStatement" &&\n\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside)) && read.where.length < 0\n',
 				why: "A rule statement's rule over steps keeps its filters as written, as before the navigation fix: no wrapper navigates a correlated negation; the property fails."
 			}
 		]

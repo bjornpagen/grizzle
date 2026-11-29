@@ -364,8 +364,8 @@ export const aProbedRuleOverAFoldOfAUnionReadsTheUnionOnceForTheFoldAtTheGroupsA
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\tkeyed(definitionsKeyed(arm, t.region, depth, loc)),\n",
-				replacement: "\t\t\t\t\tdefinitionsKeyed(arm, t.region, depth, loc),\n",
+				original: "\t\t\t\t\tconst region = keyed(definitionsKeyed(arm, t.region, depth, loc))\n",
+				replacement: "\t\t\t\t\tconst region = definitionsKeyed(arm, t.region, depth, loc)\n",
 				why: "A relaxed candidate of a definition's facts reads the definition again as it stands at the keys it moved, so the fold's touched groups read the union over Mark once more before the fold reads it, twice each rule over Mark in the statement over Mark's news, as metis's beacon did; the property fails."
 			}
 		]

@@ -110,7 +110,8 @@ const equivalenceKills: { readonly [S in JudgedShape]: ReadonlyArray<Kill> } = {
 	budget: [
 		{
 			file: "packages/engine/src/analysis/theory/query.ts",
-			original: "\t...movedCandidates(arms, direction, relation, side, depth, memo, loc)\n",
+			original:
+				"\t\t...movedCandidates(arms, direction, relation, side, depth, memo, loc, (arm, touched, region) =>\n\t\t\treaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))\n\t\t).map(({ arm, candidate }) => ({ arm, candidate: { ...candidate, negated: [] } }))\n",
 			replacement: "",
 			why: "A definition's negations moved by no write inside a moved definition: an L2 a served chain adds under an L1 that stood, two negations deep, moves Paceless and through it RatePaced by no candidate, so its L1 of value 0, no longer rate-paced, breaks the check, and it commits."
 		}

@@ -533,6 +533,63 @@ const otherSittingsSql = (installed: Installed, from: number, to: number) => {
 	]
 }
 
+/** The relations of `installed` its checked forms keep (analysis/theory/upkeep.ts `checked`). */
+const checkedOf = (installed: Installed): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(installed.installation.laws.theory.upkeeps, (u) =>
+			u.form.kind === "delta" && u.form.lost.kind === "checked" ? [u.relation] : []
+		)
+	)
+
+/**
+ * The judge's work at the COMMIT of the write `sql`, rolled back: each statement of the upkeep of a relation of
+ * `checked`, explained with ANALYZE before the judge runs, the laws of each of their routines held first.
+ */
+const checkedWork = (
+	installed: Installed,
+	session: RawSession,
+	checked: ReadonlySet<string>,
+	sql: string
+) =>
+	heldTransaction(session, (held) =>
+		Effect.gen(function* () {
+			yield* held.values(sql, [])
+			const run = yield* judgeRun(
+				(statement, params) => held.values(statement, params),
+				installed.installation,
+				judgeStatementsOf(installed.installation)
+			)
+			/** The routines of the checked upkeeps measured, whose plans the laws hold over. */
+			const routines = new Set(
+				Arr.flatMap(run, (p) =>
+					p.statement.kind === "upkeep" && checked.has(p.statement.relation)
+						? [`${p.statement.routine.fn.schema}.${p.statement.routine.fn.name}`]
+						: []
+				)
+			)
+			for (const scope of routineScopes(installed.installation)) {
+				if (
+					scope.vehicle.kind === "routine" &&
+					routines.has(`${scope.vehicle.routine.schema}.${scope.vehicle.routine.name}`)
+				) {
+					yield* lawsHold(held, scope)
+				}
+			}
+			return Arr.filter(
+				run,
+				(p) => p.statement.kind === "upkeep" && checked.has(p.statement.relation)
+			)
+		})
+	)
+
+/** Each removal of a checked upkeep in `plans` that reads a table by more than a probe of one row (`overProbes`). */
+const removalsOverProbes = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
+	Arr.flatMap(plans, (p) =>
+		p.statement.kind === "upkeep" && p.statement.statement.kind === "delete"
+			? Arr.map(overProbes(p.plan), (over) => `${named(p.statement)}: ${over}`)
+			: []
+	)
+
 /**
  * One case on a fresh clone: the sitting of `few` sessions, the last open, committed; the judge's work at the write's
  * COMMIT measured, rolled back; then the sitting grown to ten times as many, the last open again, committed, and the
@@ -547,44 +604,11 @@ export const runLost = (
 	c: Case<LostFeature>
 ) =>
 	Effect.gen(function* () {
-		const checked = new Set(
-			Arr.flatMap(installed.installation.laws.theory.upkeeps, (u) =>
-				u.form.kind === "delta" && u.form.lost.kind === "checked" ? [u.relation] : []
-			)
-		)
+		const checked = checkedOf(installed)
 		assert.ok(checked.has("Open"), "Open kept by its checked form")
 		assert.ok(checked.has("Suspended"), "Suspended kept by its checked form")
 		const work = (open: number) =>
-			heldTransaction(session, (held) =>
-				Effect.gen(function* () {
-					yield* held.values(lostSql(installed, d.write, open), [])
-					const run = yield* judgeRun(
-						(sql, params) => held.values(sql, params),
-						installed.installation,
-						judgeStatementsOf(installed.installation)
-					)
-					/** The routines of the checked upkeeps measured, whose plans the laws hold over. */
-					const routines = new Set(
-						Arr.flatMap(run, (p) =>
-							p.statement.kind === "upkeep" && checked.has(p.statement.relation)
-								? [`${p.statement.routine.fn.schema}.${p.statement.routine.fn.name}`]
-								: []
-						)
-					)
-					for (const scope of routineScopes(installed.installation)) {
-						if (
-							scope.vehicle.kind === "routine" &&
-							routines.has(`${scope.vehicle.routine.schema}.${scope.vehicle.routine.name}`)
-						) {
-							yield* lawsHold(held, scope)
-						}
-					}
-					return Arr.filter(
-						run,
-						(p) => p.statement.kind === "upkeep" && checked.has(p.statement.relation)
-					)
-				})
-			)
+			checkedWork(installed, session, checked, lostSql(installed, d.write, open))
 		yield* committedJudged(session, [
 			`INSERT INTO ${namesOf(installed).table(Cohort)} (child, cohort) VALUES (${child}, 1)`,
 			...openSessionsSql(installed, 0, d.few - 1, d.per),
@@ -598,15 +622,11 @@ export const runLost = (
 			...otherSittingsSql(installed, stage + othersPer * d.few + 1, stage + othersPer * many)
 		])
 		const more = yield* work(many - 1)
-		for (const p of [...few, ...more]) {
-			if (p.statement.kind === "upkeep" && p.statement.statement.kind === "delete") {
-				assert.deepEqual(
-					overProbes(p.plan),
-					[],
-					`${Formatter.format(d)}: ${named(p.statement)} reads a table by more than a probe of one row`
-				)
-			}
-		}
+		assert.deepEqual(
+			removalsOverProbes([...few, ...more]),
+			[],
+			`${Formatter.format(d)}: a checked upkeep's removal reads a table by more than a probe of one row`
+		)
 		assert.deepEqual(
 			measured(more),
 			measured(few),
@@ -617,4 +637,139 @@ export const runLost = (
 			"Open's upkeep among the statements the write's COMMIT runs"
 		)
 		c.note(lostFeatureOf[d.write])
+	})
+
+/** A sitting's candidate sessions, open (EndFlat). */
+const EndVisit = relation("Visit", { ...sitting, k: natural, at: int8 }, ["child", "stage", "k"])
+/** A sitting's end, open (EndFlat). */
+const EndEnd = relation("End", { ...sitting, k: natural, at: int8 }, ["child", "stage"])
+
+/** A sitting's sessions and its end, open, in the learner's unit. */
+const EndSittings = schema(
+	"EndFlat",
+	[EndVisit, EndEnd],
+	[unit("Learner", { child: int4 }), mutable(EndVisit), mutable(EndEnd)]
+)
+
+/**
+ * The sittings that hold a session and no end, qti-pie's ItemStageSession (`match ItemSession(child, stage) where not
+ * TestSession(child, stage)`): its head reaches Visit by a seek at the sitting and End by its key, so it is kept by its
+ * checked form (analysis/theory/upkeep.ts unreachedRule), and an end withdraws the sitting's one fact.
+ */
+const Unended = derived(
+	"Unended",
+	query(EndSittings).rule((r) => {
+		const { child, stage } = v(EndVisit, "visit")
+		return r
+			.match(EndVisit, { child, stage })
+			.where(r.not(EndEnd, { child, stage }))
+			.find({ child, stage })
+	})
+)
+
+/** The sittings and Unended, stored at the sitting. */
+const EndFlat = schema.extend([EndSittings], "EndFlat_1", [Unended], [])
+
+/** EndFlat installed through its first migration, with no login. */
+export const endFlatTemplate = migratedTemplate({
+	declaredIn: import.meta,
+	name: "end flat",
+	content: { schema: "EndFlat", logins: [] },
+	versions: [{ schema: EndFlat, declarations: noDeclarations }],
+	options: {
+		label: "end_flat",
+		extensions: [],
+		compile: compileInstallation,
+		ambient: ordinarySession,
+		review: noPlaceholders
+	}
+})
+
+/** A case: the sessions the sitting holds at the first measure, `few`, and at the second, ten times as many. */
+export interface EndCase {
+	readonly few: 1 | 2 | 4
+}
+
+export const endGen: Gen<EndCase> = (s) => ({ few: s.draw(element([1, 2, 4] as const)) })
+
+export type EndFeature =
+	| "the checked upkeep of Unended ran at a sitting's end"
+	| `a sitting of ${"one session" | "several sessions"} at first`
+
+/**
+ * The statements that store sessions `from` to `to` of the measured sitting, and at each of the learner's other
+ * sittings `others` to `last`, stages past it, two sessions: Unended's facts at every other sitting, a thousand for each
+ * session of the measured one, which grow with the box as the sitting does.
+ */
+const endSessionsSql = (
+	installed: Installed,
+	from: number,
+	to: number,
+	others: number,
+	last: number
+) => {
+	const names = namesOf(installed)
+	return [
+		`INSERT INTO ${names.table(EndVisit)} (child, stage, k, at) SELECT ${child}, ${stage}, k, 1000 * k FROM generate_series(${from}, ${to}) AS g(k)`,
+		`INSERT INTO ${names.table(EndVisit)} (child, stage, k, at) SELECT ${child}, g.s, k, 1000 * k FROM generate_series(${others}, ${last}) AS g(s), generate_series(0, 1) AS h(k)`
+	]
+}
+
+/**
+ * One case on a fresh clone: a sitting of `few` sessions beside the learner's other sittings, committed; the judge's
+ * work at the COMMIT of the sitting's end measured, rolled back; then the sitting grown to ten times as many sessions,
+ * and the other sittings with it, committed, and the end measured again. The end withdraws Unended's one fact at the
+ * sitting: its removal reads the end's sitting once, Unended's definition at it, End's row at the sitting's key judged
+ * before any session (a gate, analysis/theory/navigate.ts), and the stored fact at its key, at most one row a loop of
+ * every table (`overProbes`), the same rows both times, never one of the sitting's sessions.
+ */
+export const runEnd = (
+	installed: Installed,
+	session: RawSession,
+	d: EndCase,
+	c: Case<EndFeature>
+) =>
+	Effect.gen(function* () {
+		const checked = checkedOf(installed)
+		assert.ok(checked.has("Unended"), "Unended kept by its checked form")
+		const end = `INSERT INTO ${namesOf(installed).table(EndEnd)} (child, stage, k, at) VALUES (${child}, ${stage}, 0, 1)`
+		yield* committedJudged(
+			session,
+			endSessionsSql(installed, 0, d.few - 1, stage + 1, stage + othersPer * d.few)
+		)
+		const few = yield* checkedWork(installed, session, checked, end)
+		const many = 10 * d.few
+		yield* committedJudged(
+			session,
+			endSessionsSql(
+				installed,
+				d.few,
+				many - 1,
+				stage + othersPer * d.few + 1,
+				stage + othersPer * many
+			)
+		)
+		const more = yield* checkedWork(installed, session, checked, end)
+		assert.ok(
+			Arr.some(
+				few,
+				(p) =>
+					p.statement.kind === "upkeep" &&
+					p.statement.relation === "Unended" &&
+					p.statement.statement.kind === "delete"
+			),
+			"Unended's removal among the statements the end's COMMIT runs"
+		)
+		assert.deepEqual(
+			removalsOverProbes([...few, ...more]),
+			[],
+			`${Formatter.format(d)}: Unended's removal reads a table by more than a probe of one row`
+		)
+		assert.deepEqual(
+			measured(more),
+			measured(few),
+			`${Formatter.format(d)}: each statement of Unended's upkeep reads the same rows beside ${d.few} sessions of the sitting and beside ${many}`
+		)
+		c.note("the checked upkeep of Unended ran at a sitting's end")
+		c.note(`a sitting of ${d.few === 1 ? "one session" : "several sessions"} at first`)
 	})
