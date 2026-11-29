@@ -15,7 +15,9 @@
  * from the README-shaped worlds to the same over the base with Doc listed first, whose stranger (model/types.ts
  * installSpec) holds Doc whole where it held Org, the files the model drafts (model/session/migrate.ts folderFiles) are
  * the phases, in order and number, of the folder grizzle's generate drafts (execute/catalog.ts draftedPhases), the
- * access indexes a world view asks for among them (compiled.ts createdIndexes).
+ * access indexes a world view asks for among them (compiled.ts createdIndexes); and a key on Note's doc added under a
+ * view of the documents no note names, which keeps its statement while its record's proof changes, so the draft keeps
+ * it (compiled.ts keepsRecordOnlyChange).
  *
  * Oracles: the specification for the step (invariantsOf, and the model's outcome as the real system shows it, read
  * back by observedNext); a second implementation for the folders, grizzle's generate. Features: every action kind,
@@ -33,6 +35,7 @@ import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
 import { invariantsOf } from "#test/support/worlds/model/invariants.ts"
 import { changesWorlds } from "#test/support/worlds/model/session/catalog.ts"
+import { keepsRecordOnlyChange } from "#test/support/worlds/model/session/compiled.ts"
 import { folderFiles } from "#test/support/worlds/model/session/migrate.ts"
 import { roleOf, samePlain } from "#test/support/worlds/model/session/state.ts"
 import { initialState, observedNext, settle, step } from "#test/support/worlds/model/step.ts"
@@ -47,6 +50,7 @@ import {
 	phaseOf,
 	type StepFeature,
 	stepFeatures,
+	recordOnlyChange,
 	strangerMoved,
 	viewCreatedAgain,
 	walkGen
@@ -122,7 +126,8 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 	property.explore(
 		aimed(migrationGen, [
 			["a world object created again and no Publish file", constant(viewCreatedAgain)],
-			["the stranger holds another relation", constant(strangerMoved)]
+			["the stranger holds another relation", constant(strangerMoved)],
+			["a world object kept whose record alone changed", constant(recordOnlyChange)]
 		]),
 		{
 			needs: {},
@@ -131,7 +136,8 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 				"no worlds change",
 				"a new law",
 				"a world object created again and no Publish file",
-				"the stranger holds another relation"
+				"the stranger holds another relation",
+				"a world object kept whose record alone changed"
 			] satisfies ReadonlyArray<Reached<FolderFeature>>,
 			check:
 				(_, c: Case<FolderFeature>) =>
@@ -152,6 +158,9 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 						}
 						if (!samePlain(roleOf(from, stranger.role), roleOf(to, stranger.role))) {
 							c.note("the stranger holds another relation")
+						}
+						if (keepsRecordOnlyChange(from, to)) {
+							c.note("a world object kept whose record alone changed")
 						}
 					}),
 			oracle: {
@@ -199,6 +208,22 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						"alpha reads Org whole where it read a query view of it: Structure drops the query's view and creates Org's, and Publish revokes the new view from PUBLIC, which no previous revoke took",
 					since: "2026-11-19"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:10.4:"
+					),
+					reason:
+						"the stranger holds Doc whole where it held Org (step.fixtures.ts strangerMoved): both whole views stand, so generate drafts the stranger's grant and revoke in Publish alone, where the model drafted no file while it read a standing whole view's grants as created with it (lane STRANGER)",
+					since: "2026-11-28"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:20.5:"
+					),
+					reason:
+						"a key on Note's doc added under alpha's view of the documents no note names (step.fixtures.ts recordOnlyChange): the view prints alike while its record's proof of the negation's probe changes, so the draft keeps it and builds the index alone; the one witness of diff.ts sameRead's printed comparison, whose kill survived every other (REDS8's census of world-model/step, lane STRANGER)",
+					since: "2026-11-28"
 				}
 			],
 			kills: [
@@ -220,7 +245,7 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 						'\tif (samePrinted(was, now) || (was.kind === "storedTable" && now.kind === "storedTable")) {\n\t\treturn true\n\t}\n\tconst [before] = was.ddl',
 					replacement:
 						"\tif (sameRecord(was, now)) {\n\t\treturn true\n\t}\n\tconst [before] = was.ddl",
-					why: "A world object whose compile states a proof of its rows that prints nothing reads as changed (diff.ts sameRead by the record): the kept case's view, printing the same statement, is dropped and created again in Structure; this property fails."
+					why: "A world object whose compile states a proof of its rows that prints nothing reads as changed (diff.ts sameRead by the record): alpha's view of the documents no note names, printing the same statement once a key on Note's doc is added (step.fixtures.ts recordOnlyChange), is dropped and created again in a Structure file the folder lacks; this property fails."
 				},
 				{
 					file: "packages/text/src/text.ts",

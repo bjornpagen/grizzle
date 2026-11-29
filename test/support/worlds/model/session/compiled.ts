@@ -10,6 +10,7 @@ import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { recordedObject, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
 import { namedRole, type WorldNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { ownRole } from "#compiler/schema/own.ts"
@@ -203,3 +204,27 @@ export const createdIndexes = (
 	Arr.flatMap(compiledOf(install).installation.indexes, (i) =>
 		i.index.kind === "created" ? [{ relation: i.relation, name: i.index.name }] : []
 	)
+
+/** The kinds of a role's world objects: what holds no data and is created again whenever it changes. */
+const worldKinds: ReadonlySet<string> = new Set(["view", "worldFunction", "policy"])
+
+/**
+ * Whether a migration from `from` to `to` keeps a world object whose record alone changes: a view, a world function or
+ * a policy both installations create under one name, whose statements print alike while their records differ, a select
+ * core's proof of its rows (sql/ast.ts RowsProof), which prints nothing, the one difference. PostgreSQL holds the same
+ * object, so the draft keeps it (deploy/diff/diff.ts sameRead, deploy/snapshot/recorded.ts samePrinted).
+ */
+export const keepsRecordOnlyChange = (from: InstallSpec, to: InstallSpec): boolean => {
+	const before = compiledOf(from).installation.manifest.objects
+	return Arr.some(compiledOf(to).installation.manifest.objects, (now) => {
+		const was = Arr.findFirst(
+			before,
+			(o) => worldKinds.has(o.kind) && o.kind === now.kind && o.ident === now.ident
+		)
+		if (Option.isNone(was)) {
+			return false
+		}
+		const recorded = recordedObject(was.value)
+		return samePrinted(recorded, now) && !sameRecord(recorded, now)
+	})
+}

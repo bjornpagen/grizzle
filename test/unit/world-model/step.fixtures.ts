@@ -194,6 +194,7 @@ export type FolderFeature =
 	| "a new law"
 	| "a world object created again and no Publish file"
 	| "the stranger holds another relation"
+	| "a world object kept whose record alone changed"
 
 /** alpha's query view of Doc's org, its document matched by `id`, under a session or not. */
 const alphaOver = (id: Term, session: boolean): InstallSpec =>
@@ -261,6 +262,61 @@ export const strangerMoved: { readonly from: InstallSpec; readonly to: InstallSp
 			]
 		}
 	})
+}
+
+/** alpha's query view of the documents no note names: Doc by its id, beside a negation of Note matched by its doc. */
+const unnoted: InstallSpec = installSpec({
+	base: docsBase,
+	roles: [
+		{
+			name: "alpha",
+			entries: {
+				View0: {
+					kind: "query",
+					rules: [
+						{
+							matches: [
+								{
+									source: { kind: "ordinary", name: "Doc" },
+									fields: { id: { kind: "var", name: "v_id" } }
+								}
+							],
+							negations: [
+								[
+									{
+										source: { kind: "ordinary", name: "Note" },
+										fields: { doc: { kind: "var", name: "v_id" } }
+									}
+								]
+							],
+							comparisons: [],
+							head: { id: { kind: "var", name: "v_id" } }
+						}
+					]
+				}
+			},
+			write: []
+		}
+	],
+	logins: [{ name: "web", roles: ["alpha"] }]
+})
+
+/**
+ * A migration that keeps a world object whose record alone changes (compiled.ts keepsRecordOnlyChange): alpha's view of
+ * the documents no note names (unnoted), once a key on Note's doc is added, which proves its negation's probe one row
+ * by a proof that prints nothing. Its statement prints alike, so the draft keeps the view (deploy/diff/diff.ts sameRead)
+ * and builds the key's index alone, no Structure, as folderFiles reads the printed statements (found among drawn
+ * installations of the documents bases by its scan, lane STRANGER).
+ */
+export const recordOnlyChange: { readonly from: InstallSpec; readonly to: InstallSpec } = {
+	from: unnoted,
+	to: {
+		...unnoted,
+		base: {
+			...docsBase,
+			laws: [...docsBase.laws, { kind: "key", relation: "Note", fields: ["doc"] }]
+		}
+	}
 }
 
 /**
