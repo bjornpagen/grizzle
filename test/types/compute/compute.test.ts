@@ -53,9 +53,35 @@ export const compute = agreement(computeAimed, {
 			reason:
 				"rotating seed 0xc529d80d, case 126, shrunk: a read of Time.wall, a member the catalogue gained after the agreement listed its namespaces by hand",
 			since: "2026-11-24"
+		},
+		{
+			token: ReplayToken(
+				"test/types/compute/compute.test.ts#compute:485fedf7daffdfbff973f07fff7db7bff6ea812205d1f203bfdbedb5ffb754000036c50.4c:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand',
+			since: "2026-11-30"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/scalar/compute/builders.ts",
+			original: "\tif (fault !== undefined) {\n\t\tthrow fault\n\t}\n",
+			replacement: "",
+			why: "A constant pattern refused only where the match is typed, after every call around it is built: a body's own fault met first, the engine names it where the types name the pattern; the kept when of case 808 fails."
+		},
+		{
+			file: "test/support/agreement/compute.ts",
+			original: '\t\t\treturn { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }\n',
+			replacement: '\t\t\treturn { kind: "compare", op: kind, a, b: otherOperand(d, a, 1) }\n',
+			why: "A comparison whose first operand is a literal draws its other operand as any other, a typed literal its field refuses among them: two faults in one case, the engine stopping at the typed literal it builds first where the types name the literal first; the kept comparison over Cell's id fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/scalar.ts",
+			original: "export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]\n",
+			replacement: "export type NoLiteralPattern<B> = [B] extends [B]\n",
+			why: "A constant admitted as Text.matches's pattern again, Type.literal(Cell.fields.text, \"2.50\"), which the engine refuses, any text being no pattern; the agreement's program fails."
+		},
 		{
 			file: "test/support/agreement/compute.ts",
 			original: '\t...Rec.filter(computeApi, (exported) => typeof exported === "object"),\n',
@@ -88,8 +114,8 @@ export const compute = agreement(computeAimed, {
 /**
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
- * engine decides, a branch reading its subject outside its parameter, and the closed reads, the translate, the
- * arithmetic and the pattern the types and the engine once disagreed on.
+ * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, and
+ * the closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -103,6 +129,12 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "test/support/agreement/compute.ts",
+			original: "\t\t\t\t\t\tfieldAt(branchOperand(t.body, t.guard.x), subject),\n",
+			replacement: "\t\t\t\t\t\tundefined,\n",
+			why: "A when's otherwise is read opposite no field, so a fractional number beside an int4 branch, which the engine refuses as no integer host value and the types read as any number, is held a disagreement: the kept Logic.when(Num.isFinite(cell.dec), (g) => Num.minScale(g), 0.5) fails."
+		},
 		{
 			file: "test/support/agreement/compute.ts",
 			original:

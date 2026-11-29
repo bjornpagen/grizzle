@@ -86,6 +86,7 @@ import {
 	constantGuardTests,
 	noClosedRelations,
 	noParams,
+	patternFault,
 	withinGuards,
 	typeOf,
 	type TypingEnv,
@@ -868,7 +869,9 @@ const refuseNonString = (source: unknown): void => {
  * The pattern is a Pattern, admitted where it was made (scalar/regex/pattern.ts), whose source the description holds as
  * a literal, so inside Logic.when's branch its subject is text of the pattern's language; or a text term, whose every
  * value is admitted where the term is compiled (compute/lower.ts readAdmissions), and whose values hold no one
- * language, so its branch knows nothing more of the subject. A string is no pattern: Text.pattern(source) makes one.
+ * language, so its branch knows nothing more of the subject. A string is no pattern: Text.pattern(source) makes one;
+ * nor is a constant (Type.literal), any text, refused here, where the match is built (typing.ts patternFault), so its
+ * refusal comes in the order a caller's faults are met.
  */
 const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	const call = new Call(spelling.matches)
@@ -891,6 +894,12 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 				guardTest: { kind: "refines", guard: { kind: "matches", pattern: pattern.value } }
 			}
 		: { operand: call.operand(pattern, s.type, "term"), guardTest: { kind: "tests" } }
+	/** The pattern's fault where the subject has none of its own: a subject of no text is the first fault, typing's. */
+	const fault =
+		baseOf(s.type).carrier === "text" ? patternFault(read.operand.real, call.loc) : undefined
+	if (fault !== undefined) {
+		throw fault
+	}
 	const real: OpenExpr = { kind: "compute", fn: "matches", args: [s.real, read.operand.real] }
 	call.finishPredicate(real, { kind: "compute", fn: "matches", args: [s.ph, read.operand.ph] })
 	return {

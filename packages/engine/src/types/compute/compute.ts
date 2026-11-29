@@ -37,6 +37,7 @@ import type {
 	HasOrder,
 	Holds,
 	Literal,
+	NoLiteralPattern,
 	Operand,
 	Precondition,
 	Proves,
@@ -1426,7 +1427,8 @@ export interface TextApi {
 	 * Text.pattern(source), admitted where it was made, or a text term that meets the subject's type, a contract's
 	 * text only its own, whose every value the schema holds: a closed relation's text payload, `C.at(field, …)`, or a
 	 * Logic.cond of such terms; every value is admitted inside PostgreSQL's regex compile space when the term is
-	 * compiled, and any other term, which can be any text, is refused. A string is no pattern. A match is also a guard:
+	 * compiled, and any other term, which can be any text, is refused, a constant (Type.literal) among them
+	 * (NoLiteralPattern). A string is no pattern. A match is also a guard:
 	 * Logic.when's branch receives its subject, which compilation reads as text of the pattern's language where the
 	 * pattern is a Pattern, and as it is where it is a term, whose values hold no one language, so the when is then a
 	 * conditional over the match. In a query the subject's bytes are proved within the 268,435,454 PostgreSQL's regex
@@ -1436,7 +1438,7 @@ export interface TextApi {
 	 */
 	matches<A extends TermBase | FirstValue, X, PA, OA, V, FA extends Facts, L, const B>(
 		subject: A & First<A, [B]> & Term<X, PA, OA, "text", V, FA, L>,
-		pattern: Fit<B, NoInfer<Meets<X, "text"> | Pattern>>
+		pattern: Fit<B, NoInfer<Meets<X, "text"> | Pattern>> & NoLiteralPattern<B>
 	): Admitted<
 		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | Pattern>]>,
 		Guard<Term<X, PA, OA, "text", V, FA, L>, PA & P<B>, ComputedOrigin<OA | O<B>>>

@@ -1820,7 +1820,7 @@ export const closedHeadingOf = (
 
 /**
  * What each part of the Text.matches pattern `desc` reads (patternParts), each where it stands, the branches of the
- * Logic.cond it stands in below `at`.
+ * Logic.cond it stands in below `at`: a literal no pattern value refused there (patternFault).
  */
 const patternReads = <R extends Refs>(
 	desc: ExprDesc<Located, R>,
@@ -1833,18 +1833,38 @@ const patternReads = <R extends Refs>(
 		)
 	)
 
+/**
+ * The refusal of the Text.matches pattern `desc`, standing at `at`, where a part of it is a literal no pattern value: a
+ * constant is any text, no pattern; none where every literal part is a pattern value (Text.pattern). The one check of a
+ * match's pattern, read where the match is built (scalar/compute/builders.ts matches), so its refusal comes in the order
+ * a caller's faults are met, as the types report them, and where it is typed (patternRead).
+ */
+export const patternFault = <R extends Refs>(
+	desc: ExprDesc<Located, R>,
+	at: SourceLoc
+): CompileError | undefined =>
+	patternParts(desc).flatMap((part) =>
+		part.kind === "literal" && literalPattern(part.desc.value) === undefined
+			? [literalPatternRefused(part.branches.reduce((loc, branch) => childLoc(loc, branch), at))]
+			: []
+	)[0]
+
+/** A literal no pattern value as Text.matches' pattern, refused at `at`. */
+const literalPatternRefused = (at: SourceLoc): CompileError =>
+	ruleRefused(
+		at,
+		"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern"
+	)
+
 /** What one part of a Text.matches pattern reads, standing at `at`. */
 const patternRead = <R extends Refs>(part: PatternPart<R>, at: SourceLoc): PatternRead => {
 	switch (part.kind) {
 		case "literal": {
 			const value = literalPattern(part.desc.value)
-			return value === undefined
-				? stop(
-						"MalformedDescription",
-						at,
-						"a pattern literal as matches's pattern, its pattern value (Text.pattern): a text literal is no pattern"
-					)
-				: { kind: "admitted", value }
+			if (value === undefined) {
+				throw new Refusal(literalPatternRefused(at))
+			}
+			return { kind: "admitted", value }
 		}
 		case "closedAt":
 			return { kind: "closedAt", relation: part.desc.relation, field: part.desc.field, at }

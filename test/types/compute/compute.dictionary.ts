@@ -6,9 +6,9 @@ import { computeKeptItems } from "#test/support/agreement/compute.ts"
  * The kept cases, each a construct and what it reaches by construction, which a drawn case may miss: a closed relation
  * read, a translate whose image names no domain and one over a map typed string, an arithmetic and a pattern the engine
  * once disagreed on, a digest, a byte guard, a match's overlap, a branch reading its subject outside its parameter, a
- * guard's bounds of more digits than the term they are compared with holds, a constant as a match's pattern, and a
- * CASE and a LEAST or GREATEST of an
- * exact value beside a plain value of its family, each order.
+ * guard's bounds of more digits than the term they are compared with holds, a constant as a match's pattern, refused by
+ * both, a fractional otherwise beside a least scale, whose integrality the engine decides, and a CASE and a LEAST or
+ * GREATEST of an exact value beside a plain value of its family, each order.
  * A box of the source's own cases, each checked on every run.
  */
 export const computeKept = finite(word(dictionary(computeKeptItems)))

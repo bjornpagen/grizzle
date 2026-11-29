@@ -68,6 +68,7 @@ export const refusals = [
 	"a new field name for the attachment",
 	"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union's first k",
 	"a parameter map names only its program's parameters",
+	"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern",
 	"a power's base proved nonnegative, and nonzero or its exponent nonnegative: guard it with Logic.when(Num.positive(x), (x) => …, otherwise)",
 	"a program on a Db of a role matches only the contexts the role declares, whose facts its claims hold",
 	"a program over no level of the database's schema",

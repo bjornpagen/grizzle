@@ -231,6 +231,14 @@ export interface Literal<out V> {
 /** The JavaScript value type a constant states (Literal), and never for any other term. */
 type LiteralValueOf<B> = B extends Literal<infer V> ? (unknown extends V ? never : V) : never
 
+/**
+ * A pattern operand of Text.matches that is no constant: a constant (Type.literal, Literal), which can be any text, is
+ * refused as the engine refuses it (scalar/compute/typing.ts patternRead); a Pattern and every other term pass.
+ */
+export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]
+	? unknown
+	: Refusal<"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern">
+
 /** Whether a contract's values have the fact K (F) and a JavaScript value TypeScript sees, of facts G, lacks it. */
 type Lacks<F, G, K extends keyof Facts> = F extends { readonly [P in K]-?: true }
 	? G extends { readonly [P in K]-?: true }

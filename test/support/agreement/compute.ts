@@ -275,7 +275,9 @@ const refusalNotes = {
 	"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type":
 		"refused: an exact value beside a plain one",
 	"a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles":
-		"refused: no order"
+		"refused: no order",
+	"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern":
+		"refused: a literal pattern"
 } as const
 type ComputeRefusal = keyof typeof refusalNotes
 type RefusalNote = (typeof refusalNotes)[ComputeRefusal]
@@ -287,7 +289,8 @@ const computeRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
 	"refused: a cast",
 	"refused: a literal first",
 	"refused: an endpoint",
-	"refused: no order"
+	"refused: no order",
+	"refused: a literal pattern"
 ]
 
 /** The inferences the program asserts of an admitted case, by what the engine typed it. */
@@ -855,6 +858,22 @@ class Drawing {
 		this.note("param operand")
 		return { kind: "param", name, field }
 	}
+
+	/**
+	 * `draw`'s value, drawn as ever, so every draw after it is the one it would be and no tape moves, the case keeping
+	 * none of it: the features it reached and the parameters it named are the case's as they were before it.
+	 */
+	unkept<A>(draw: () => A): A {
+		const reached = new Set(this.reached)
+		const params = this.#params
+		const value = draw()
+		this.reached.clear()
+		for (const feature of reached) {
+			this.reached.add(feature)
+		}
+		this.#params = params
+		return value
+	}
 }
 
 /**
@@ -1013,8 +1032,37 @@ const kinOf = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
  * field, of its family half the time (kinOf), so both verdicts are common, a computed term over it, or the base of a
  * contract over its type, which keeps the facts the contract declares.
  */
-const otherOperand = (d: Drawing, first: Operand, depth: number): Operand => {
+const otherOperand = (d: Drawing, first: Operand, depth: number): Operand =>
+	otherOperandOf(d, first, depth).operand
+
+/**
+ * An operand beside `first`: drawn opposite it (otherOperand), or, where `first` is a literal, a fault of its own that
+ * both sides refuse by one reason (refused: a literal first), the field the operand was drawn over, the operand drawn as
+ * ever and kept by no case (Drawing unkept), so the case carries one fault, its other operands valid, and its draws
+ * are every other case's, no tape moved. Under two faults which reason comes first is evaluation order, not meaning: the
+ * engine stops at the first operand built, a typed literal its field refuses built before the comparison that reads it,
+ * where the types name the literal first.
+ */
+const besideOperand = (d: Drawing, first: Operand, depth: number): Operand => {
+	if (first.kind !== "literal") {
+		return otherOperand(d, first, depth)
+	}
+	const { field } = d.unkept(() => otherOperandOf(d, first, depth))
+	return { kind: "field", field }
+}
+
+/** An operand opposite `first` (otherOperand), with the field it is drawn over. */
+const otherOperandOf = (
+	d: Drawing,
+	first: Operand,
+	depth: number
+): { readonly operand: Operand; readonly field: FieldName } => {
 	const field = fieldOf(first) ?? d.from(allFields)
+	return { operand: drawnOpposite(d, field, depth), field }
+}
+
+/** An operand of one of the kinds drawn opposite a first operand, over `field`. */
+const drawnOpposite = (d: Drawing, field: FieldName, depth: number): Operand => {
 	switch (d.choose(depth > 0 ? otherKinds : leafKinds)) {
 		case "same operand":
 			return { kind: "field", field }
@@ -1295,7 +1343,7 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
 			args:
 				d.from([0, 1]) === 0
 					? [finiteOperand(d), finiteOperand(d), finiteOperand(d), d.param("int")]
-					: [first, otherOperand(d, first, 0), otherOperand(d, first, 0), d.param("int")]
+					: [first, besideOperand(d, first, 0), besideOperand(d, first, 0), d.param("int")]
 		}
 	}
 	return {
@@ -1567,7 +1615,7 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 	switch (kind) {
 		case "between": {
 			const a = firstOperand(d, homes.least, 1)
-			return { kind: "between", a, low: otherOperand(d, a, 0), high: otherOperand(d, a, 0) }
+			return { kind: "between", a, low: besideOperand(d, a, 0), high: besideOperand(d, a, 0) }
 		}
 		case "in": {
 			const a = firstOperand(d, homes.least, 1)
@@ -1591,7 +1639,7 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 		case "gt":
 		case "ge": {
 			const a = firstOperand(d, homes.least, 1)
-			return { kind: "compare", op: kind, a, b: otherOperand(d, a, 1) }
+			return { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }
 		}
 	}
 }
@@ -2606,6 +2654,15 @@ const claimOf = (reason: CompileReason): Claim => {
 					}
 				: { kind: "prose", why: `the engine: ${oneLine(reason.capability)}` }
 	}
+	if (reason._tag === "Refused") {
+		return Option.match(
+			Arr.findFirst(Rec.keys(refusalNotes), (named) => named === reason.refusal),
+			{
+				onNone: (): Claim => ({ kind: "prose", why: `the engine: ${reason.refusal}` }),
+				onSome: (refusal): Claim => ({ kind: "refusal", refusal })
+			}
+		)
+	}
 	return { kind: "prose", why: `the engine: ${reason._tag}` }
 }
 
@@ -2891,8 +2948,7 @@ type ContestedNote = typeof contestedNote
  * proves, a literal's value against its contract or pattern, a bare literal compared with a term that does not hold it
  * as written (scalar/compute/literal.ts oppositeLiteralProblem: its digits where it has more than the term's type
  * holds, its value otherwise), and, by the engine's words, a decimal's digits, a pattern
- * term's values, a constant as a match's pattern (Type.literal, any text, which the types read as any text term), a
- * translate's map, a text function's place and a match guard's patterns that no text of its subject
+ * term's values, a translate's map, a text function's place and a match guard's patterns that no text of its subject
  * passes, whose branch would read the subject as text of an empty language. A JavaScript number's integrality is the
  * whole case's (verdictOf).
  */
@@ -2935,8 +2991,7 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 		? engineDecides.literal
 		: Str.startsWith("an exact decimal literal")(text)
 			? engineDecides.digits
-			: Str.startsWith("a pattern whose every value is seen")(text) ||
-				  Str.startsWith("a pattern literal as matches's pattern")(text)
+			: Str.startsWith("a pattern whose every value is seen")(text)
 				? engineDecides.pattern
 				: Str.startsWith("from and to of")(text) ||
 					  Str.startsWith("from holding each character once")(text)
@@ -3700,7 +3755,8 @@ const sourceAnchor = (at: FieldName | undefined): FieldName | undefined =>
 /**
  * A case with every value the engine may refuse where the types admit its type read as its stand-in (standInAt), each
  * at the field it stands opposite: an operation's first operand's, a comparison's, a range's subject's, a match's
- * Pattern's (sourceAnchor), a typed constant's own and a conditional's first branch's; and every range bound the types
+ * Pattern's (sourceAnchor), a typed constant's own, a conditional's first branch's and a when's branch's, the field of
+ * the type the branch returns (branchOperand), as its otherwise is drawn; and every range bound the types
  * cannot see (unseenBound), which makes the reading strict. A when's guarded parameter stands at its guard subject's
  * field, the `subject` its branch is read under, as a branch's operands are drawn opposite it (guardedBody), so a
  * value opposite the parameter is stood in as one opposite the subject is. None where nothing is replaced. A value a
@@ -3843,7 +3899,11 @@ const standInsOf = (
 					kind: "when",
 					guard: guard(t.guard, subject),
 					body: term(t.body, fieldAt(t.guard.x, subject)),
-					otherwise: operand(t.otherwise, undefined, subject)
+					otherwise: operand(
+						t.otherwise,
+						fieldAt(branchOperand(t.body, t.guard.x), subject),
+						subject
+					)
 				}
 		}
 	}
@@ -4192,6 +4252,7 @@ const constructsOf: { readonly [N in ComputeNote]?: ReadonlyArray<ComputeFeature
 	"refused: a cast": ["cast"],
 	"refused: an endpoint": ["width", "lower", "upper"],
 	"refused: no order": ["lt", "le", "gt", "ge", "between", "least", "greatest", "min", "max"],
+	"refused: a literal pattern": ["matches"],
 	"exact money": ["add", "sub"],
 	"a guarded partial operation": ["when"],
 	"a guarded parameter": ["when"],
@@ -4369,6 +4430,30 @@ const overlapKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: 
 ]
 
 /**
+ * The when the steered phase at 0x60b58fe0 drew as its case 499 (STARCUT's run), a constant as a match's pattern:
+ * Logic.when(Text.matches(cell.text, Type.literal(Cell.fields.text, "2.50")), (g) => Type.cast(g, Cell.fields.small),
+ * cell.small). A constant is any text, no pattern: the engine refused it and the types admitted it, where both now
+ * refuse it by one named Refusal (types/compute/scalar.ts NoLiteralPattern, scalar/compute/typing.ts patternRead).
+ * Every run holds it.
+ */
+const literalPatternKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
+	[
+		{
+			kind: "term",
+			term: {
+				kind: "when",
+				guard: {
+					kind: "matches",
+					x: { kind: "field", field: "text" },
+					pattern: { kind: "typed", field: "text", lit: { text: '"2.50"', value: "2.50" } }
+				},
+				body: { kind: "cast", x: { kind: "guarded" }, to: "small" },
+				otherwise: { kind: "field", field: "small" }
+			}
+		}
+	]
+
+/**
  * The when whose guard compares a numeric(10, 2) term with bounds of more digits than it holds, as the rotating stream at
  * 0x937353ea drew it as its case 101 in a generated column over a closed read:
  * Logic.when(Num.within(cell.dec, -1000000000000000n, 1000000000000000n), (g) => Type.cast(g, Cell.fields.small),
@@ -4455,33 +4540,30 @@ const arithmeticKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>
 ]
 
 /**
- * The when the steered phase at 0x60b58fe0 drew as its case 499 (STARCUT's run), a constant as a match's pattern:
- * Logic.when(Text.matches(cell.text, Type.literal(Cell.fields.text, "2.50")), (g) => Type.cast(g, Cell.fields.small),
- * cell.small). A constant is any text, no pattern: the types read it as a text term and admit it, and the engine, which
- * reads its value, refuses it, its decision of a pattern's values. Every run holds it.
+ * The when the steered phase drew as its case 2515 at its limit of 3000 (lane REDS11's run, 2026-11-29):
+ * Logic.when(Num.isFinite(cell.dec), (g) => Num.minScale(g), 0.5). Its otherwise, a fractional number, stands beside
+ * a least scale, an int4, where the engine reads an integer host value and refuses it, and the types read a number as
+ * finite, nonzero and nonnegative, as beside an int4 field: the engine's decision of a number's integrality, read with
+ * the stand-in at the field of the branch's type (standInsOf), where the agreement read the otherwise opposite no field
+ * and held the engine's refusal a disagreement. Every run holds it.
  */
-const literalPatternKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
-	[
-		{
-			kind: "term",
-			term: {
-				kind: "when",
-				guard: {
-					kind: "matches",
-					x: { kind: "field", field: "text" },
-					pattern: { kind: "typed", field: "text", lit: { text: '"2.50"', value: "2.50" } }
-				},
-				body: { kind: "cast", x: { kind: "guarded" }, to: "small" },
-				otherwise: { kind: "field", field: "small" }
-			}
+const integralKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [
+	{
+		kind: "term",
+		term: {
+			kind: "when",
+			guard: { kind: "test", test: "isFinite", x: { kind: "field", field: "dec" } },
+			body: { kind: "apply", fn: "minScale", args: [{ kind: "guarded" }] },
+			otherwise: { kind: "literal", lit: { text: "0.5", value: 0.5 } }
 		}
-	]
+	}
+]
 
 /**
  * The CASE and the LEAST or GREATEST of an exact value beside a plain value of its family, each order: a sum's exact
  * money, Num.add(cell.money, cell.money), beside cell.money, which share no type, so both sides refuse each by
  * the family's Refusal and nothing else. The drawn search met them only where another fault stood beside them, a
- * match's constant pattern the engine once admitted, which a case of one fault no longer is; the box reaches each by
+ * match's constant pattern the types once admitted, which a case of one fault no longer is; the box reaches each by
  * construction. Every run holds them.
  */
 const exactMoneySum: Operand = {
@@ -4552,7 +4634,9 @@ const patternKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
 /**
  * The situations only the kept cases reach, each by construction: every byte guard situation (byteNotes) and digest
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
- * subject outside its parameter, refused by both (capturedNotes), and a match whose overlap the engine decides.
+ * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a constant
+ * as a match's pattern, refused by both, a fractional otherwise beside an int4 branch, whose integrality the engine
+ * decides, and a CASE and a LEAST or GREATEST of an exact value beside a plain one of its family, refused by both.
  */
 export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>> = [
 	...byteNotes,
@@ -4560,6 +4644,8 @@ export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>
 	...mapNotes,
 	...capturedNotes,
 	"decided: a match's overlap",
+	"refused: a literal pattern",
+	engineDecides.integral,
 	...Arr.map(familyNotes, (n) => [n, "refused"] as const)
 ]
 
@@ -4580,15 +4666,19 @@ export const computeKeptItems = Arr.map(
 				spec,
 				reached: new Set(["when", "matches"])
 			})),
+			...Arr.map(literalPatternKept, (spec): Drawn => ({
+				spec,
+				reached: new Set(["when", "matches"])
+			})),
 			...Arr.map(mapKept, (spec): Drawn => ({ spec, reached: new Set(["translate"]) })),
 			...Arr.map(capturedKept, (spec): Drawn => ({
 				spec,
 				reached: new Set(["when", "nonnegative", "power"])
 			})),
 			...Arr.map(comparedKept, (spec): Drawn => ({ spec, reached: new Set(["when", "within"]) })),
-			...Arr.map(literalPatternKept, (spec): Drawn => ({
+			...Arr.map(integralKept, (spec): Drawn => ({
 				spec,
-				reached: new Set<ComputeFeature>(["when", "matches"])
+				reached: new Set<ComputeFeature>(["when", "isFinite", "minScale"])
 			})),
 			...Arr.map(familyKept, (spec): Drawn => ({
 				spec,
