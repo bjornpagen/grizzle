@@ -13,7 +13,10 @@
  *   IMMEDIATE has run the judge, by lock type and relation, are the same beside every key as beside the first, and no
  *   SIRead lock is on a whole relation, each statement run under its routine's advice, and the plan laws hold over
  *   those routines (test/support/advice.ts), the range the index condition of Ref's read. A probe that read every
- *   reference would read more rows beside more keys and lock Ref whole.
+ *   reference would read more rows beside more keys and lock Ref whole. The judge reads its log only at the tuple ids
+ *   of its transaction's own rows, each read a TID scan its advice fixes, which takes no predicate lock (predicate.c
+ *   PredicateLockTID), and the measurement reads the log only by the judge's own claim (test/support/judge.ts
+ *   nettedValue), so the log holds no SIRead lock of the transaction's.
  * - **Seek:** each case draws up to twelve targets and up to six suffixes, each a target's tail or drawn apart, over the
  *   code points the range turns on (the sentinel, the edges of UTF-8's sequences, U+D7FF and U+E000, the first astral
  *   code point, U+10FFFE and U+10FFFF): the range, as a judged read states it with the suffix a parameter, and the
@@ -22,7 +25,7 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { property, type Case } from "@bjornpagen/testing/property"
+import { property, type Case, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import {
 	footprintBeside,
@@ -85,8 +88,23 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 		},
 		show: Formatter.format,
 		budget: { runs: 6, steered: 0 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-suffix.test.ts#aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthersAndLocksNoWholeRelation:-:0.0.0"
+				),
+				reason:
+					"the floor case that caught the harness reading the judge's log whole (test/support/judge.ts nettedValue's unadvised read of every row, a Seq Scan under a predicate lock on the whole relation), which held an SIRead lock on __judge_deltas the judge never takes, until the harness read the log by the judge's own claim under its advice",
+				since: "2026-11-28"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original: "return [`TID_SCAN(",
+				replacement: "return [`SEQ_SCAN(",
+				why: "A read at tuple ids is advised whole: the judge's walk of its log, its claim's DELETE and its arm row's DELETE each scan the delta log or the arm whole, under a predicate lock on the whole relation, which every other writer's capture writes into, so SIRead locks stand on __judge_deltas and __judge_arm."
+			},
 			{
 				file: "packages/engine/src/sql/suffix.ts",
 				original:

@@ -13,7 +13,6 @@ import {
 } from "#bench/harness/explain.ts"
 import { type Identity, identifierOf, identity, upkeepParts } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
-import { quoteIdent } from "#compiler/core/text.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
 	type Expr,
@@ -22,11 +21,13 @@ import {
 	judgeLogColumns,
 	type ObjectName,
 	type OperandSelect,
+	type PlFunction,
 	type PlStatement,
 	type TypeRef
 } from "#compiler/sql/ast.ts"
-import { eq, param, simpleSelect } from "#compiler/sql/build.ts"
+import { cast, eq, lit, param, simpleSelect, types } from "#compiler/sql/build.ts"
 import {
+	functionSource,
 	printExpr,
 	printObjectName,
 	printPlannedQuery,
@@ -519,17 +520,6 @@ const explained = <E>(
 		(rows) => succeeded(parsePlan(rows[0]?.[0]), "one EXPLAIN plan").plan
 	)
 
-/** The delta log of `installation` (sql/ast.ts CreateJudgeLog `deltas`), printed. */
-const deltaLogOf = (installation: Installation): string =>
-	defined(
-		Arr.findFirst(installation.statements, (s) =>
-			s.kind === "createJudgeLog" && s.log.kind === "deltas"
-				? Option.some(printObjectName(s.table))
-				: Option.none()
-		).pipe(Option.getOrUndefined),
-		"the installation's delta log"
-	)
-
 /**
  * `e` with each variable of `bound` read from the placeholder of its place: the text the session sends it at, its
  * value bound as a parameter of that type, and the values in that order.
@@ -725,9 +715,84 @@ const nettingOf = (judge: JudgeFunction, delta: string): ReadonlyArray<PlStateme
 	Arr.filter(judge.body, (s) => s.kind === "if" && sets([s], delta)).slice(0, 1)
 
 /**
+ * The judge's first claim of the transaction's log (physical/ddl/rules.ts claimed): its body's statements up to the
+ * first that sets the delta `delta`'s variable, the claim's capture, which sets each side's: the arm row's read, the
+ * walk of the transaction's rows by tuple id, and the capture that deletes the rows walked, each side's rows into its
+ * variable.
+ */
+const firstClaimOf = (judge: JudgeFunction, delta: string): ReadonlyArray<PlStatement> =>
+	judge.body.slice(
+		0,
+		defined(
+			Arr.findFirstIndex(judge.body, (s) => sets([s], delta)).pipe(Option.getOrUndefined),
+			`the judge's claim of ${delta}`
+		) + 1
+	)
+
+/** The SQLSTATE the read of the judge's claim raises its rows under (`claimRead`): of a class PostgreSQL raises none of. */
+const claimReadState = "ZJ001"
+
+/** The setting the read of the judge's claim leaves its rows in for the rest of the transaction (`claimRead`). */
+const claimReadSetting = "grizzle.judge_claim_read"
+
+/**
+ * The DO statement that runs the judge's first claim (`firstClaimOf`) and undoes it: the claim's statements as the
+ * judge's body holds them, in a block of the judge's own declarations, which ends by raising the delta `delta`'s rows,
+ * as text, under claimReadState; the block around it catches that alone, so PostgreSQL rolls back the subtransaction
+ * the claim ran in, the arm row it made where none stood, the trigger event that row armed and the log's rows it
+ * deleted, and then sets the rows (claimReadSetting) for the transaction. One statement, so it undoes what it did on any
+ * session, a case's whose every statement is a savepoint of its own among them (test/support/substrate/substrate.ts
+ * undoneAlone), whose release would end a savepoint of the harness's.
+ */
+const claimRead = (installation: Installation, judge: JudgeFunction, delta: string): string => {
+	const created = defined(
+		Arr.findFirst(installation.statements, (s): Option.Option<PlFunction> =>
+			s.kind === "createFunction" &&
+			s.language === "plpgsql" &&
+			s.name.schema === judge.fn.schema &&
+			s.name.name === judge.fn.name
+				? Option.some(s)
+				: Option.none()
+		).pipe(Option.getOrUndefined),
+		"the judge's CREATE FUNCTION"
+	)
+	const raised: PlStatement = {
+		kind: "raise",
+		message: "the judge's claim, read",
+		using: [
+			{ option: "ERRCODE", value: lit.text(claimReadState, types.text) },
+			{ option: "DETAIL", value: cast({ kind: "plVar", name: delta }, types.text) }
+		]
+	}
+	const block = Str.trim(
+		functionSource({
+			...created,
+			body: { declare: created.body.declare, body: Arr.append(firstClaimOf(judge, delta), raised) }
+		})
+	)
+	return Arr.join(
+		[
+			"DO $gz_claim_read$",
+			"DECLARE claimed text;",
+			"BEGIN",
+			`${block};`,
+			`EXCEPTION WHEN SQLSTATE '${claimReadState}' THEN`,
+			"GET STACKED DIAGNOSTICS claimed = PG_EXCEPTION_DETAIL;",
+			`PERFORM pg_catalog.set_config('${claimReadSetting}', claimed, true);`,
+			"END",
+			"$gz_claim_read$"
+		],
+		"\n"
+	)
+}
+
+/**
  * The rows of the delta `delta` the judge's claim would take from the transaction's log as it holds them now, as text,
- * each capture's aggregated as the claim aggregates them (physical/ddl/rules.ts claimed), netted where the judge nets the
- * delta (deltas.ts netted, `nettingOf`): what the judge passes each part that reads the delta.
+ * netted where the judge nets the delta (deltas.ts netted, `nettingOf`): what the judge passes each part that reads the
+ * delta. Read by the judge's own first claim under the judge's advice, undone as it is read (`claimRead`), so the log
+ * stands as it stood: the harness reads the log only as the judge reads it, each row at its tuple id, which takes no
+ * predicate lock (predicate.c PredicateLockTID, a row its own transaction wrote), and its rows are exactly the claim's,
+ * aggregated as the claim aggregates them.
  */
 export const nettedValue = <E>(
 	values: Values<E>,
@@ -742,11 +807,10 @@ export const nettedValue = <E>(
 			).pipe(Option.getOrUndefined),
 			"the judge"
 		)
-		const raw = yield* values(
-			`SELECT COALESCE(pg_catalog.array_agg(r2), '{}')::text FROM ${deltaLogOf(installation)} AS r1, LATERAL pg_catalog.unnest(r1.${quoteIdent(delta)}) AS r2`,
-			[]
-		)
-		const env: Variables = new Map([[delta, raw[0]?.[0] ?? null]])
+		yield* values(routineAdviceHeld(judge.fn), [])
+		yield* values(claimRead(installation, judge, delta), [])
+		const claimed = yield* values(`SELECT pg_catalog.current_setting('${claimReadSetting}')`, [])
+		const env: Variables = new Map([[delta, claimed[0]?.[0] ?? null]])
 		yield* interpreted(values, judge, env, nettingOf(judge, delta))
 		return env.get(delta) ?? null
 	})
