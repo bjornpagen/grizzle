@@ -72,7 +72,8 @@ export const maxIdentifierBytes = namedatalen - 1
  *   canonical encoding, the first `5 * digestChars` bits of its SHA-256 as `digestChars` characters of lowercase RFC
  *   4648 base32: keys, foreign keys, span, norm and law checks, indexes, declared dependencies, contract and
  *   text-pattern domains, named by their definitions, constants, sets' domains, law and arm tag columns, laws and their functions and triggers, filter functions, key and unique probes,
- *   a migration's temporaries, and the table and whole view of a relation, and the domain and whole view of a roster,
+ *   a migration's temporaries, a query view's instances past its first, and the table and whole view of a relation, and
+ *   the domain and whole view of a roster,
  *   whose name a library derives, each named by that name, which its schema's namespace keeps unique (derivedTable,
  *   derivedWholeView, derivedRosterDomain).
  *   Every name grizzle derives starts with `__`, so no declared name meets
@@ -2003,17 +2004,19 @@ export const identity = Object.freeze({
 		)
 	},
 	/**
-	 * The `k`-th instance of a role's query entry's view `view`, from the second, `<view>__<k>`: a statement reads the view
-	 * with levels of its own as often as it reads it, each read through an instance of its own, whose levels PostgreSQL
-	 * names apart from every other's (sql/bind.ts Binder #world), the view itself the first.
+	 * The `k`-th instance of a role's query entry's view `view`, from the second: a statement reads the view with levels of
+	 * its own as often as it reads it, each read through an instance of its own, whose levels PostgreSQL names apart from
+	 * every other's (sql/bind.ts Binder #world), the view itself the first. Hashed, its stem the view's segments and `k`,
+	 * its digest the view's identity and `k`'s: a view's name may take every byte PostgreSQL allows, so no readable
+	 * spelling past it fits them all, and the digest keeps each instance of each view its own.
 	 */
-	roleViewInstance: (view: Identity<"roleView">, k: number): Identity<"roleView"> =>
+	roleViewInstance: (view: Identity<"roleView">, k: number): Identity<"roleViewInstance"> =>
 		mint(
-			"roleView",
+			"roleViewInstance",
 			[view, `${k}`],
 			[...view.segments, `${k}`],
 			`instance ${k} of ${view.display}`,
-			readable(`${view.identifier}__${k}`)
+			hashed
 		),
 	/** A level's schema of the whole views of its relations, `__<schema>`, minted from the level's schema: what every
 	 * role holding one of them whole reads it through. */

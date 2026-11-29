@@ -1627,7 +1627,7 @@ const addRole = (
 			)
 			/** The `k`-th instance of the view, `ident`, the view itself the first, created as its role's world reads it: the
 			 * view, then each instance past it the workload reads, from the second, as far as the next is read. */
-			const created = (k: number, ident: Identity<"roleView">): ObjectName => {
+			const created = (k: number, ident: Identity<"roleView" | "roleViewInstance">): ObjectName => {
 				const plan = worldViewPlan(b, objectName(schema, b.name(ident)), world, k)
 				const columns = emptyUse()
 				columnDomains(b, plan.heading, columns)

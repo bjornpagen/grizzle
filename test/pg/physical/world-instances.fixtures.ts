@@ -27,6 +27,12 @@ const Note = relation("Note", { doc: int4, k: int4 }, ["doc", "k"])
 
 const Pin = relation("Pin", { doc: int4, k: int4 }, ["doc", "k"])
 
+/**
+ * A second query entry of Seen's definition, named so its view's name takes every byte PostgreSQL allows, 63: an
+ * instance of it past the view is named within them by construction (core/identity.ts roleViewInstance).
+ */
+export const longEntry = "SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie"
+
 /** The schema under `name`, its reader whose one entry is Seen, the programs reading Seen and the login serving them. */
 export const builtOf = (name: string) => {
 	const base = schema(name, [Note, Pin], [])
@@ -40,8 +46,9 @@ export const builtOf = (name: string) => {
 			const { doc, k } = v(Pin, "pin")
 			return r.match(Pin, { doc, k }).find({ doc, k })
 		})
-	const reader = role(base, "reader", { Note, Seen: seen }, { insert: ["Note"] })
+	const reader = role(base, "reader", { Note, Seen: seen, [longEntry]: seen }, { insert: ["Note"] })
 	const Seen = reader.relations.Seen
+	const Long = reader.relations[longEntry]
 	/** Each two places of Seen at document `doc`: Seen read twice in one statement. */
 	const pairs = query(reader).rule((r) => {
 		const doc = r.param("doc", int4)
@@ -93,7 +100,14 @@ export const builtOf = (name: string) => {
 				.find({ doc: r.param("to", int4), k: b })
 		})
 	)
-	const programs = { pairs, triples, attached, copy }
+	/** Each two places of the long-named entry at document `doc`: a view of PostgreSQL's longest name read twice. */
+	const longPairs = query(reader).rule((r) => {
+		const doc = r.param("doc", int4)
+		const { k: a } = v(Long, "first")
+		const { k: b } = v(Long, "second")
+		return r.match(Long, { doc, k: a }).match(Long, { doc, k: b }).find({ a, b })
+	})
+	const programs = { pairs, triples, attached, copy, longPairs }
 	return {
 		schema: base,
 		reader,
@@ -106,7 +120,7 @@ export const builtOf = (name: string) => {
 export const instancesTemplate: SubstrateTemplate<Generated> = generatedTemplate({
 	declaredIn: import.meta,
 	name: "world_instances",
-	content: { programs: ["attached", "copy", "pairs", "triples"] },
+	content: { programs: ["attached", "copy", "longPairs", "pairs", "triples"] },
 	build: (name) => {
 		const built = builtOf(name)
 		return { schema: built.schema, logins: [built.login] }

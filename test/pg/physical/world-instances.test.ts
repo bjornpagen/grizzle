@@ -6,17 +6,19 @@
  * (sql/bind.ts Binder `#world`, Law 3), and the installation creates, for each world view, as many instances as the
  * workload's statements read it at most (program/workload/compile.ts servedWorldViews, physical/ddl/roles.ts
  * InstalledRole `instances`), each behind the barrier its view stands behind, which the installed-catalog checker the
- * template's install runs judges (test/support/catalog/installed.ts). Where every read went through the view, a
- * statement reading it twice planned two levels under one name, and the second read's relations went unadvised.
+ * template's install runs judges (test/support/catalog/installed.ts), each named within PostgreSQL's 63 bytes by
+ * construction, hashed (core/identity.ts roleViewInstance). Where every read went through the view, a statement reading
+ * it twice planned two levels under one name, and the second read's relations went unadvised.
  *
- * Box: world-instances.fixtures.ts, a reader whose one entry, Seen, is a union of two rules over Note and Pin, and its
- * login's four programs, reading Seen at a document twice, three times, and attached to itself, and writing a note at a
- * second document of each place of Seen at the first, reading Seen twice, over no place at the document, places of one
- * source, and places both sources hold.
+ * Box: world-instances.fixtures.ts, a reader whose entries, Seen and one of PostgreSQL's longest name, are a union of
+ * two rules over Note and Pin, and its login's five programs, reading Seen at a document twice, three times, and
+ * attached to itself, writing a note at a second document of each place of Seen at the first, reading Seen twice, and
+ * reading the long-named entry twice, over no place at the document, places of one source, and places both hold.
  *
  * Oracle: specification, Seen's places at the document restated (`seenAt`): each program's rows are their pairs,
  * triples, and each place with every place attached, and the second document's pairs once copy wrote it; and the
- * reader's installed instances, two, the most any one statement reads Seen past its first.
+ * reader's installed instances, three, the most any one statement reads each entry past its first, each named within
+ * 63 bytes.
  *
  * Features: no place at the document; places of one source; places both sources hold.
  */
@@ -27,6 +29,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
+import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import {
 	builtOf,
@@ -42,6 +45,8 @@ import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+
+const utf8 = new TextEncoder()
 
 /** A decoded row's integer field `field`, or a failure naming the row. */
 const field = (row: unknown, name: string): number => {
@@ -85,8 +90,16 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 							)
 							assert.equal(
 								Arr.dedupe(Arr.map(reader.instances, (i) => `${i.schema}.${i.name}`)).length,
-								2,
-								`${at}: the reader's installation holds two instances of Seen past the view, the most one statement reads it past its first, each its own (${Formatter.format(reader.instances)})`
+								3,
+								`${at}: the reader's installation holds two instances of Seen past the view and one of the long-named entry's, the most one statement reads each past its first, each its own (${Formatter.format(reader.instances)})`
+							)
+							assert.deepEqual(
+								Arr.filter(
+									reader.instances,
+									(i) => utf8.encode(i.name).length > maxIdentifierBytes
+								),
+								[],
+								`${at}: every instance is named within PostgreSQL's ${maxIdentifierBytes} bytes, the long-named entry's whose view takes all of them among them`
 							)
 							const built = builtOf(installed.declared)
 							yield* loadMigrated(installed, factsOf(c))
@@ -98,7 +111,10 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(built.programs)
 										/** The rows the read `name` answers at the document `of`. */
-										const read = (name: "pairs" | "triples" | "attached", of: number) =>
+										const read = (
+											name: "pairs" | "triples" | "attached" | "longPairs",
+											of: number
+										) =>
 											Effect.flatMap(
 												Effect.result(
 													readOnce(memberCalls(db, member(loaded.members, name)))({
@@ -169,6 +185,15 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 												`${at}: copy writes from Seen: ${Formatter.format(copied.failure)}`
 											)
 										}
+										const longPairs = yield* read("longPairs", doc)
+										assert.deepEqual(
+											Arr.sort(
+												Arr.map(longPairs, (row) => `${field(row, "a")},${field(row, "b")}`),
+												Order.String
+											),
+											Arr.sort(tuples(places, 2), Order.String),
+											`${at}: longPairs reads each two places of the long-named entry at the document through its instance`
+										)
 										const copiedPairs = yield* read("pairs", copiedTo)
 										assert.deepEqual(
 											Arr.sort(
@@ -194,6 +219,13 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 		box: "a reader whose query entry Seen is a union of two rules, read twice, three times and attached to itself in one statement, and written from twice, over no place at the document, places of one source and places both hold",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: "\t\t\thashed\n\t\t),\n\t/** A level's schema of the whole views",
+				replacement:
+					"\t\t\treadable(view.identifier + String.fromCharCode(95, 95) + String(k))\n\t\t),\n\t/** A level's schema of the whole views",
+				why: "An instance named readable past its view's name, `<view>__<k>`: the long-named entry's view takes PostgreSQL's 63 bytes, its instance 66, which PostgreSQL cuts short and the structural audit refuses (REDS9's isolation-claims, segment_…_charlie__2)."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\tif (k === 1) {\n",

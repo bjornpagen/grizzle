@@ -92,6 +92,7 @@ export type IdentityKind =
 	| "role"
 	| "roleSchema"
 	| "roleView"
+	| "roleViewInstance"
 	| "wholeSchema"
 	| "wholeView"
 	| "filter"
@@ -170,7 +171,9 @@ export type GeneratedLawId = Identifier<"generatedLaw">
  * The table of a stored relation, the domain of a roster, the table of a stored derived relation, a relation's
  * whole view, which every role holding it whole reads it through, or a role's query entry's view.
  */
-export type RelationIdent = Identifier<"table" | "rosterDomain" | "view" | "wholeView" | "roleView">
+export type RelationIdent = Identifier<
+	"table" | "rosterDomain" | "view" | "wholeView" | "roleView" | "roleViewInstance"
+>
 /** The column of a field, a derived view's head name, or a law column. */
 export type ColumnIdent = Identifier<"column" | "lawColumn">
 /**
