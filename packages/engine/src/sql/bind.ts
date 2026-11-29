@@ -2675,8 +2675,19 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 }
 
 /**
+ * Whether a WHERE holds a conjunct PostgreSQL folds to false or NULL (`foldedConstant`), which no row holds: a rule's
+ * `true = false` the lowering folded already to `false` (Rel0x0's second rule, `Bool = true AND Bool = false`).
+ */
+const constantFalse = (where: Expr | undefined): boolean =>
+	conjunctsOf(where).some((c) => {
+		const value = foldedConstant(c)
+		return value === false || value === null
+	})
+
+/**
  * Whether an arm of a set operation is proven empty by its own conditions, as PostgreSQL proves it and plans no read of
- * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`), or which inner-joins a derived
+ * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`) or a conjunct folding to false
+ * (`constantFalse`), or which inner-joins a derived
  * table proven empty, and which aggregates nothing outside a GROUP BY (an aggregate of no rows is one row); a query
  * whose body is; a set operation all of whose arms are kept by none (`keptArms`).
  */
@@ -2698,6 +2709,7 @@ const emptyArm = (b: OperandBody): boolean => {
 			return (
 				!ungroupedAggregate &&
 				(contradictoryClass(b.where) ||
+					constantFalse(b.where) ||
 					entriesOf(b.from).some(
 						(e) => e.join !== "left" && e.source.kind === "derived" && emptyArm(e.source.query.body)
 					))
