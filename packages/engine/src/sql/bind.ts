@@ -2582,41 +2582,165 @@ const pushedBody = (
 			if (!isDefinedEach(arms)) {
 				return undefined
 			}
-			const kept = arms.filter((arm): arm is SetOperand => arm !== noRow)
-			const [k0, k1, ...ks] = kept
-			switch (b.op) {
-				case "INTERSECT":
-					return kept.length < arms.length || k0 === undefined || k1 === undefined
-						? noRow
-						: { ...b, arms: [k0, k1, ...ks] }
-				case "EXCEPT":
-					return arms[0] === noRow || k0 === undefined
-						? noRow
-						: k1 === undefined
-							? distinctOf(k0)
-							: { ...b, arms: [k0, k1, ...ks] }
-				case "UNION":
-					return k0 === undefined
-						? noRow
-						: k1 === undefined
-							? distinctOf(k0)
-							: { ...b, arms: [k0, k1, ...ks] }
-				case "UNION ALL": {
-					if (k0 === undefined) {
-						return noRow
-					}
-					if (b.rows === "oneRow" || b.rows === "operand") {
-						return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
-					}
-					const set = (arm: SetOperand) =>
-						arm.kind === "core"
-							? isSetBodyCore(arm)
-							: isSetQuery(arm)
-								? arm
-								: defect("a UNION ALL arm a pushed conjunct keeps a set, as its proof requires")
-					return k1 === undefined ? set(k0) : { ...b, arms: [set(k0), set(k1), ...ks.map(set)] }
-				}
+			return keptArms(b, arms)
+		}
+	}
+}
+
+/**
+ * A set operation over its arms, each kept or taking `noRow`, an arm PostgreSQL plans no read of (allpaths.c
+ * set_append_rel_size, relation_excluded_by_constraints): a UNION or a UNION ALL keeps its other arms, an INTERSECT
+ * takes no row, an EXCEPT takes none where its first arm takes none and keeps its other arms; one arm kept is the body,
+ * deduplicated where its operator deduplicated it (`distinctOf`), and none kept takes no row. The one judgement of an
+ * arm proven empty, whether a reader's conjunct pushed into it leaves it no row (`pushedCore`) or its own conditions
+ * do (`emptyArm`).
+ */
+const keptArms = (
+	b: Extract<OperandBody, { readonly kind: "setOp" }>,
+	arms: ReadonlyArray<SetOperand | typeof noRow>
+): OperandBody | typeof noRow => {
+	const kept = arms.filter((arm): arm is SetOperand => arm !== noRow)
+	const [k0, k1, ...ks] = kept
+	switch (b.op) {
+		case "INTERSECT":
+			return kept.length < arms.length || k0 === undefined || k1 === undefined
+				? noRow
+				: { ...b, arms: [k0, k1, ...ks] }
+		case "EXCEPT":
+			return arms[0] === noRow || k0 === undefined
+				? noRow
+				: k1 === undefined
+					? distinctOf(k0)
+					: { ...b, arms: [k0, k1, ...ks] }
+		case "UNION":
+			return k0 === undefined
+				? noRow
+				: k1 === undefined
+					? distinctOf(k0)
+					: { ...b, arms: [k0, k1, ...ks] }
+		case "UNION ALL": {
+			if (k0 === undefined) {
+				return noRow
 			}
+			if (b.rows === "oneRow" || b.rows === "operand") {
+				return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
+			}
+			const set = (arm: SetOperand) =>
+				arm.kind === "core"
+					? isSetBodyCore(arm)
+					: isSetQuery(arm)
+						? arm
+						: defect("a UNION ALL arm kept a set, as its proof requires")
+			return k1 === undefined ? set(k0) : { ...b, arms: [set(k0), set(k1), ...ks.map(set)] }
+		}
+	}
+}
+
+/**
+ * The constant a literal states, as PostgreSQL's equivalence classes compare constants (`constantsCompare`): an
+ * integer, a boolean, or a text or a UUID by its spelling (`spelled`); none for any other expression.
+ */
+const literalConstant = (e: Expr): bigint | boolean | Spelled | undefined => {
+	if (e.kind === "collate") {
+		return literalConstant(e.expr)
+	}
+	if (e.kind !== "literal") {
+		return undefined
+	}
+	switch (e.value.kind) {
+		case "int":
+		case "bool":
+			return e.value.value
+		case "text":
+			return spelled(e.value.value, e.type)
+		case "null":
+		case "decimal":
+		case "float":
+		case "floatSpecial":
+		case "bits":
+			return undefined
+	}
+}
+
+/**
+ * Whether a core's WHERE holds a class of two unequal constants, as PostgreSQL's equivalence classes conclude no row
+ * (equivclass.c generate_base_implied_equalities_const, a false `const = const` it folds): the classes of its builtin
+ * `=` conjuncts of columns and literals, one holding two literals `constantsCompare` finds unequal (`Bool = 1 AND
+ * Bool = 0`).
+ */
+const contradictoryClass = (where: Expr | undefined): boolean => {
+	const parent = new Map<string, string>()
+	const root = (k: string): string => {
+		const p = parent.get(k)
+		return p === undefined || p === k ? k : root(p)
+	}
+	const valuesOf = new Map<string, Array<bigint | boolean | Spelled>>()
+	const keyOf = (e: Expr): string | undefined => {
+		const ref = columnOf(e)
+		return ref === undefined ? undefined : `${ref.table}.${ref.column}`
+	}
+	for (const c of conjunctsOf(where)) {
+		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
+			continue
+		}
+		const [l, r] = [keyOf(c.left), keyOf(c.right)]
+		if (l !== undefined && r !== undefined) {
+			const [a, b] = [root(l), root(r)]
+			if (a !== b) {
+				parent.set(a, b)
+			}
+			continue
+		}
+		for (const [key, value] of [
+			[l, c.right],
+			[r, c.left]
+		] as const) {
+			const constant = literalConstant(value)
+			if (key !== undefined && constant !== undefined) {
+				valuesOf.getOrInsertComputed(key, () => []).push(constant)
+			}
+		}
+	}
+	const byClass = new Map<string, Array<bigint | boolean | Spelled>>()
+	for (const [key, values] of valuesOf) {
+		appendAll(
+			byClass.getOrInsertComputed(root(key), () => []),
+			values
+		)
+	}
+	return [...byClass.values()].some((values) =>
+		values.some((v, at) => values.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false))
+	)
+}
+
+/**
+ * Whether an arm of a set operation is proven empty by its own conditions, as PostgreSQL proves it and plans no read of
+ * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`), or which inner-joins a derived
+ * table proven empty, and which aggregates nothing outside a GROUP BY (an aggregate of no rows is one row); a query
+ * whose body is; a set operation all of whose arms are kept by none (`keptArms`).
+ */
+const emptyArm = (b: OperandBody): boolean => {
+	switch (b.kind) {
+		case "select":
+			return emptyArm(b.body)
+		case "setOp":
+			return (
+				keptArms(
+					b,
+					b.arms.map((a) => (emptyArm(a) ? noRow : a))
+				) === noRow
+			)
+		case "core": {
+			const ungroupedAggregate =
+				b.groupBy.length === 0 &&
+				(b.having !== undefined || b.targets.some((t) => overRowsOf(t.expr) === "aggregate"))
+			return (
+				!ungroupedAggregate &&
+				(contradictoryClass(b.where) ||
+					entriesOf(b.from).some(
+						(e) => e.join !== "left" && e.source.kind === "derived" && emptyArm(e.source.query.body)
+					))
+			)
 		}
 	}
 }
@@ -2719,10 +2843,11 @@ const pushedCore = (
 	if (value !== open) {
 		return value === true ? body : noRow
 	}
-	return {
+	const pushed: SelectCore = {
 		...body,
 		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted]))
 	}
+	return folds && emptyArm(pushed) ? noRow : pushed
 }
 
 /**
@@ -3348,6 +3473,23 @@ class Binder {
 		readonly tail: Tail
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 	} {
+		/**
+		 * A set operation's arms its own conditions prove empty (`emptyArm`) are gone, as PostgreSQL plans no read of
+		 * them (`keptArms`), the one judgement a reader's conjunct pushed into an arm reaches too (`pushedCore`); a world
+		 * view's body (ViewScope) keeps every arm, each minting the names its installation's did.
+		 */
+		const judged =
+			b.kind === "setOp" && !this.#recursions.has(b) && !(this.#scope instanceof ViewScope)
+				? b.arms.map((a) => (emptyArm(a) ? noRow : a))
+				: []
+		if (b.kind === "setOp" && judged.includes(noRow)) {
+			const kept = keptArms(b, judged)
+			return kept === noRow
+				? defect(
+						"a set operation every arm of which its own conditions prove empty: PostgreSQL plans no read of it, nor of what reads it"
+					)
+				: this.body(kept, env, name, stated)
+		}
 		const limit = stated.limit
 		/**
 		 * A take's core with its fences folded away under its ORDER BY (`takenThrough`): an ordered take's, or that of a

@@ -1114,7 +1114,7 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
 
 /** Every condition a query states of its rows, its WHERE's and its reads' (sql/ast.ts levelConditions), and those of the
  * derived tables it reads, each of its arms' where it is a set operation. */
-export const conditionsOf = (q: OperandSelect): ReadonlyArray<Expr> => bodyConditions(q.body)
+const conditionsOf = (q: OperandSelect): ReadonlyArray<Expr> => bodyConditions(q.body)
 
 const bodyConditions = (body: OperandBody): ReadonlyArray<Expr> => {
 	if (body.kind === "select") {

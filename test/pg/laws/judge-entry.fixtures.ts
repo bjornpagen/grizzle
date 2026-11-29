@@ -39,7 +39,7 @@ const Answer = relation("Answer", { child: int4, at: int4, n: int4 }, ["child", 
  * holds, so each size's judge holds 2 + 2 × pairs tables, from 4 to 66, while the write the case makes stays Visit's and
  * Answer's.
  */
-export const sizes = [1, 8, 32] as const
+const sizes = [1, 8, 32] as const
 type Size = (typeof sizes)[number]
 
 /**
