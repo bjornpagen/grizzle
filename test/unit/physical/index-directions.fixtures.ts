@@ -2,12 +2,14 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { type Direction, directions, opposite } from "#compiler/core/order.ts"
+import { type KeyTerm, keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { Id } from "#test/support/ids.ts"
 
 /** A direction vector over the order's three columns, a, b and id, in that order. */
@@ -35,6 +37,40 @@ export const vectorOf = (dirs: ReadonlyArray<Direction>): Vector => [
 ]
 
 export const text = (vector: ReadonlyArray<Direction>): string => Arr.join(vector, " ")
+
+/** A key of a seek request (sql/requests.ts AccessIndexRequest): its field, and its direction. */
+type SeekKey = AccessIndexRequest["keys"][number]
+
+/** The field a seek key names: every key of T's requests a field. */
+const fieldOf = (key: SeekKey): string =>
+	defined(typeof key.expr === "string" ? key.expr : undefined, "a seek key of T on a field")
+
+/**
+ * A seek request as a B-tree serves it (physical/indexes/coverage.ts orderedPlacements): its first `fixed` keys bound by
+ * equality, one value each within the seek, so their directions are no order at all, then its order, each key in its
+ * direction. A mixed keyset's seeks bind the keys before their run besides the program's own equalities
+ * (lower/shapes/page/seek.ts seekRanges), so a seek's request names every order column but reads its order past them.
+ */
+export const orderOf = (request: AccessIndexRequest): ReadonlyArray<SeekKey> =>
+	request.keys.slice(request.fixed)
+
+/**
+ * Whether an index's keys hold a seek's order as a B-tree serves one: each order key in the index in its direction, or
+ * each opposite, read backward. The keys the seek binds by equality are left out: their directions read nothing.
+ */
+export const holdsOrder = (
+	index: ReadonlyArray<{ readonly column: KeyTerm; readonly dir: Direction }>,
+	request: AccessIndexRequest
+): boolean => {
+	const along = Arr.map(orderOf(request), (key) => {
+		const held = defined(
+			Option.getOrUndefined(Arr.findFirst(index, (k) => keyTermText(k.column) === fieldOf(key))),
+			`an index of T holding the seek's order key ${fieldOf(key)}`
+		)
+		return held.dir === key.dir
+	})
+	return Arr.every(along, (same) => same) || Arr.every(along, (same) => !same)
+}
 
 /** The paged program ordering T by `vector`, behind an equality on g when `prefixed`: its pages read the order from an
  * index, forward and backward (program/workload/value.ts pagedMember). */

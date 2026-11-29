@@ -11,7 +11,13 @@
  * - creates one access index on the relation per class of the drawn vectors under reversal, its order keys a, b and
  *   id, after g where every program is prefixed, in a vector of that class, whichever of the two;
  * - names distinct classes distinctly;
- * - serves each program's ordered request from the index of its class, as its vector or its exact reverse.
+ * - serves each program's seek over its whole order, past the program's own equalities, from the index of its class,
+ *   as its vector or its exact reverse;
+ * - serves every seek from an index holding the seek's order, or its exact reverse, past the keys the seek binds by
+ *   equality, whose directions no scan reads: a mixed vector's keyset is a seek per run of one direction, each binding
+ *   the keys before its run (lower/shapes/page/seek.ts seekRanges), so a seek's request names every order column and
+ *   reads its order past the ones it binds (physical/indexes/coverage.ts orderedPlacements), which an index of another
+ *   class may hold as well as its own class's.
  *
  * Oracle: the classes, computed from the drawn vectors by reversal alone.
  *
@@ -20,7 +26,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
 import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { servedInstallation } from "#test/support/compiled-served.ts"
@@ -29,6 +35,8 @@ import {
 	caseGen,
 	type DirectionFeature,
 	Dirs,
+	holdsOrder,
+	orderOf,
 	program,
 	reversed,
 	text,
@@ -89,6 +97,8 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 							["a", "b", "id"]
 						)
 					}
+					/** The equalities of every program: g's, where it is prefixed. */
+					const programFixed = prefixed ? 1 : 0
 					for (const vector of vectors) {
 						const served = Arr.filter(created, (index) =>
 							Arr.some(
@@ -96,8 +106,9 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 								(r) =>
 									isSeek(r) &&
 									r.role === "access" &&
+									r.fixed === programFixed &&
 									[text(vector), text(reversed(vector))].includes(
-										text(Arr.map(r.keys.slice(prefixed ? 1 : 0), (k) => k.dir))
+										text(Arr.map(orderOf(r), (k) => k.dir))
 									)
 							)
 						)
@@ -106,6 +117,16 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 							[text(canonical(vector))],
 							`${text(vector)} is served by its class's index`
 						)
+					}
+					for (const index of created) {
+						for (const r of index.requests) {
+							if (r.role === "access" && isSeek(r)) {
+								assert.ok(
+									holdsOrder(index.keys, r),
+									`the seek past ${String(r.fixed)} equal keys ordered ${text(Arr.map(orderOf(r), (k) => k.dir))} is served by an index holding its order, or its exact reverse, past them: ${text(Arr.map(orderKeys(index), (k) => k.dir))}`
+								)
+							}
+						}
 					}
 					if (
 						Arr.some(vectors, (vector) =>
@@ -131,13 +152,29 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 			kind: "specification",
 			name: "the drawn vectors' classes under reversal"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/index-directions.test.ts#accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPerClassUnderReversalDistinctlyNamedServingEachOrderForwardOrBackward:1f.0:2.0.0.0.0.1.0.0.0.0"
+				),
+				reason:
+					"asc asc asc beside desc asc asc: desc asc asc's keyset is two seeks, a = $a with (b, id) past theirs and a past its own, and the first, its order (b, id) past the a it binds, lands on asc asc asc's index, which holds that order backward; the law read the bound a's direction as the seek's and counted that index as serving desc asc asc's whole order (REDS4's red at dc1f439e)",
+				since: "2026-11-29"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\treturn along.every((same) => same) || along.every((same) => !same)",
 				replacement: "\treturn along.every((same) => same)",
 				why: "An index serves its order forward alone, so a vector and its exact reverse install two indexes."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\t\t\tdirected: isNonEmpty(order) ? order : undefined\n",
+				replacement:
+					"\t\t\tdirected: isNonEmpty(order) && !isNonEmpty(bound) ? order : undefined\n",
+				why: "A seek past keys it binds by equality reads its order in any direction: a mixed vector's seek past its leading key lands on an index whose keys after it hold another order."
 			}
 		]
 	})
