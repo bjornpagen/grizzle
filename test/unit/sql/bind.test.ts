@@ -59,12 +59,18 @@ import {
 	boundMet,
 	catalog,
 	contextLevel,
+	evaluated,
+	type ExcludedCase,
+	type ExcludedFeature,
+	excludedStatement,
 	existsFenced,
 	firstItemOf,
 	itemOf,
 	joinedMembers,
 	printedTwiceOf,
+	rangeAlone,
 	seekConditionsOf,
+	seeksOf,
 	specified,
 	statementOf,
 	topJoins,
@@ -850,3 +856,113 @@ export const aReadOfTheSystemCatalogIsPlannedAsOneAloneAtItsLevel = property.exh
 		]
 	}
 )
+
+/** Every assignment of `n` values over `domain`, each a list of n. */
+const assignments = (
+	n: number,
+	domain: ReadonlyArray<number>
+): ReadonlyArray<ReadonlyArray<number>> =>
+	n === 0
+		? [[]]
+		: Arr.flatMap(assignments(n - 1, domain), (rest) => Arr.map(domain, (v) => [v, ...rest]))
+
+/**
+ * A read whose range its level also excludes at points reads the range minus the points, each value in one seek: a
+ * level of T at `f = $1 AND b >= $2 [AND b <= $3]` and k of `b <> $n` (sql/bind.ts tableEntry, excludedPoint,
+ * pointGaps) is read as the UNION ALL of k + 1 seeks, each an index range alone, no `<>` among its conditions, and for
+ * every b, every f and every bound and point over four values, equal points among them, a row of T is in exactly one
+ * seek where its f is $1, its b in the range and at none of the points, and in none otherwise; a range of no excluded
+ * point is one read.
+ */
+export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexRangeAlone =
+	property.exhaust(
+		finite((source): ExcludedCase => ({
+			points: source.draw(element([0, 1, 2, 3] as const)),
+			upper: source.draw(element([false, true])),
+			valueFirst: source.draw(element([false, true]))
+		})),
+		{
+			needs: {},
+			situations: [
+				"a range alone",
+				"one excluded point",
+				"two excluded points",
+				"three excluded points",
+				"a range of both sides",
+				"a point stated value first"
+			],
+			check: (_, c: Case<ExcludedFeature>) => (drawn) =>
+				Effect.sync(() => {
+					const bound = bindSelect(excludedStatement(drawn), new AdviceScope(), catalog)
+					const seeks = seeksOf(bound.statement)
+					const shown = printStatement(bound.statement)
+					c.note(
+						drawn.points === 0
+							? "a range alone"
+							: drawn.points === 1
+								? "one excluded point"
+								: drawn.points === 2
+									? "two excluded points"
+									: "three excluded points"
+					)
+					if (drawn.upper) {
+						c.note("a range of both sides")
+					}
+					if (drawn.valueFirst && drawn.points > 0) {
+						c.note("a point stated value first")
+					}
+					assert.equal(
+						seeks.length,
+						drawn.points + 1,
+						`one seek a gap between the points\n${shown}`
+					)
+					for (const seek of seeks) {
+						assert.ok(rangeAlone(seek), `each seek its index range alone\n${shown}`)
+					}
+					const domain = [0, 1, 2, 3]
+					for (const params of assignments(3 + drawn.points, domain)) {
+						const [f = 0, lo = 0, hi = 0] = params
+						const points = params.slice(3)
+						for (const b of [...domain, 4]) {
+							const held = Arr.filter(seeks, (seek) =>
+								Arr.every(seek, (condition) => evaluated(condition, b, params) === true)
+							).length
+							const expected =
+								f === params[0] &&
+								b >= lo &&
+								(!drawn.upper || b <= hi) &&
+								Arr.every(points, (p) => p !== b)
+									? 1
+									: 0
+							assert.equal(
+								held,
+								expected,
+								`b = ${String(b)} under ${Arr.join(Arr.map(params, String), ", ")}: in ${String(held)} seeks\n${shown}`
+							)
+						}
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the range's values but the points, each row of T at its f in one seek"
+			},
+			box: "zero to three excluded points, a range of one side or both, each point stated either way, every b, bound and point over four values",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\tif (access.kind === "range" && isNonEmpty(excluded)) {\n',
+					replacement: "\t\tif (false) {\n",
+					why: "One scan reads the range with the excluded points in its filter: its index condition binds b and its filter reads b again, each entry at a point read and discarded (Law 2), one seek where k + 1 stand."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\tconst above = (p: Expr) => binary(">", column, p)\n\tconst below = (p: Expr) => binary("<", column, p)\n',
+					replacement:
+						'\tconst above = (p: Expr) => binary(">=", column, p)\n\tconst below = (p: Expr) => binary("<=", column, p)\n',
+					why: "The seeks are not disjoint: a row at a point is read by the seek below it and the seek above it, counted twice, where the point excludes it."
+				}
+			]
+		}
+	)

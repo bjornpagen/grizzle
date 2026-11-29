@@ -107,7 +107,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:3.1.0.1.0.1.0.0.0.3.3.1.0.1.3.1.1.2.0.0.1.2.1.1.1.3.3.0.3.2.1.3.3.3.1.2.1.1"
 				),
 				reason:
-					"a range on DateSubtract's (fixed0, tick0, B1), planned on a B-tree led by fixed0, beside range predicates whose GiST index leads with Bool for one on (LineVertical, Bool) and holds fixed0 and tick0 but not B1: PostgreSQL sweeps that GiST index for the range, which no order of it serves beside the requests its order answers to, though it lacks one of the range's fields (serving.ts keyOrdersConflict)",
+					"a range on DateSubtract's (fixed0, tick0, B1), planned on a B-tree led by fixed0, beside range predicates whose GiST index leads with Bool for one on (LineVertical, Bool) and holds fixed0 and tick0 but not B1: PostgreSQL sweeps that GiST index for the range, which no order of it serves beside the requests its order answers to, though it lacks one of the range's fields (serving.ts keyOrdersConflict). And its read excludes a point of the range, `B1 <> $7` beside `B1 >= $8`: one scan read B1 in its index condition and again in its filter (Law 2, v1@r4.b_1, every pg_class state), each entry at the point read and discarded; the read is its two seeks, `B1 >= $8 AND B1 < $7` and `B1 >= $8 AND B1 > $7`, each its index range alone (sql/bind.ts excludedPoint)",
 				since: "2026-11-14"
 			},
 			{
@@ -152,6 +152,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tif (access.kind === "range" && isNonEmpty(excluded)) {\n',
+				replacement: "\t\tif (false) {\n",
+				why: "A read excluding a point of its range is one scan, the `<>` in its filter: DateSubtract's B1, bound by its range in the index condition, is read again in the filter (Law 2), each entry at the point read and discarded."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',

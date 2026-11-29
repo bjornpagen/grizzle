@@ -98,6 +98,8 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import {
+	asc,
+	binary,
 	builtinType,
 	col,
 	conjunction,
@@ -107,6 +109,7 @@ import {
 	keyedRead,
 	lit,
 	operandSelect,
+	operandUnionAll,
 	qualifiedCall,
 	target,
 	targetAs,
@@ -1017,6 +1020,92 @@ interface OrderIntent {
  * How a stored read reaches its rows, classified (Binder `#classified`): the equalities it binds (`eq`), each a
  * Binding, then what its LevelAccess states past them, every conjunct it takes the read's own.
  */
+/**
+ * The value a conjunct excludes `alias`'s column `column` at: a builtin `<>` of the column and a value reading no column
+ * of `alias`, the one point of the column's values the conjunct removes; none for any other conjunct.
+ */
+const excludedPoint = (c: Expr, alias: string, column: string): Expr | undefined => {
+	if (c.kind !== "binary" || c.op !== "<>" || c.schema !== undefined || opaque(c)) {
+		return undefined
+	}
+	for (const [side, value] of [
+		[c.left, c.right],
+		[c.right, c.left]
+	] as const) {
+		const ref = columnOf(side)
+		if (ref?.table === alias && ref.column === column && !qualifiersOf(value).has(alias)) {
+			return value
+		}
+	}
+	return undefined
+}
+
+/**
+ * The points `values`, k of them, in ascending order, each an expression of its own: the least and the greatest, and
+ * between them the i-th of their VALUES ordered, written `points` (OFFSET i LIMIT 1), an InitPlan PostgreSQL runs once.
+ * Equal points stand side by side, so the range between two of them holds no value.
+ */
+const ascendingPoints = (
+	values: NonEmptyReadonlyArray<Expr>,
+	points: string
+): NonEmptyReadonlyArray<Expr> => {
+	const [only, ...rest] = values
+	if (!isNonEmpty(rest)) {
+		return [only]
+	}
+	return mapNonEmpty(values, (_, at): Expr => {
+		if (at === 0) {
+			return { kind: "least", args: values }
+		}
+		if (at === values.length - 1) {
+			return { kind: "greatest", args: values }
+		}
+		return {
+			kind: "subquery",
+			query: {
+				...operandSelect(
+					core(
+						[target(col(points, "point"))],
+						[
+							{
+								kind: "values",
+								rows: mapNonEmpty(values, (v) => [v]),
+								alias: points,
+								columns: ["point"]
+							}
+						],
+						undefined
+					)
+				),
+				orderBy: [asc(col(points, "point"))],
+				limit: lit.int(1, types.bigint),
+				offset: lit.int(at, types.bigint)
+			}
+		}
+	})
+}
+
+/**
+ * The ranges a column's values fall in once the ascending points `points` are excluded from them: below the first,
+ * between each two in order, and above the last, each strictly, k points k + 1 ranges, pairwise disjoint, whose union
+ * is every value but the points.
+ */
+const pointGaps = (
+	column: Expr,
+	points: NonEmptyReadonlyArray<Expr>
+): NonEmptyReadonlyArray<ReadonlyArray<Expr>> => {
+	const above = (p: Expr) => binary(">", column, p)
+	const below = (p: Expr) => binary("<", column, p)
+	const [first] = points
+	return [
+		[below(first)],
+		...points.map((p, at) => {
+			const next = points[at + 1]
+			return next === undefined ? [above(p)] : [above(p), below(next)]
+		})
+	]
+}
+
 type Classified =
 	| { readonly kind: "whole" }
 	| {
@@ -2896,7 +2985,7 @@ class Binder {
 						return rows({ ...source, alias }, "set")
 					case "whole":
 					case undefined:
-						return this.tableEntry(entry, source, place, where, here, alias, order)
+						return this.tableEntry(entry, source, place, where, here, outer, alias, order)
 				}
 			}
 			case "derived":
@@ -3132,6 +3221,7 @@ class Binder {
 		place: number,
 		where: Array<Expr>,
 		here: Env,
+		outer: Env,
 		alias: Alias,
 		order: OrderIntent | undefined
 	): BoundEntry {
@@ -3238,6 +3328,57 @@ class Binder {
 			table === undefined
 				? { kind: "whole" }
 				: this.#reached(table, this.#classified(table, written, pools, bindings, fixed, order))
+		/**
+		 * The points a range's column its level's conjuncts also exclude, `<>` a value the level fixes: the column's values
+		 * the read reaches are the range minus the points, k points k + 1 disjoint ranges, each one seek of the index the
+		 * range asks, its equalities, the range and its own bounds its index condition alone. The read is the UNION ALL of
+		 * the seeks, a derived table under the read's alias, every column the statement names of it its own, PostgreSQL's
+		 * append relation of them at the read's level; the excluded points no filter of any scan reads, where one scan read
+		 * the column in its index condition and again in its filter, each entry at a point read and discarded (Law 2).
+		 */
+		const excluded =
+			access.kind === "range" && access.key.term === "column"
+				? pools.flat().flatMap((c) => {
+						const value = excludedPoint(c, written, access.key.column)
+						return value !== undefined && fixed(value) ? [{ conjunct: c, value }] : []
+					})
+				: []
+		if (access.kind === "range" && isNonEmpty(excluded)) {
+			const column = access.key.column
+			const kept = [...access.eq.map((b) => b.conjunct), ...access.conjuncts]
+			for (const c of [...kept, ...excluded.map((p) => p.conjunct)]) {
+				take(c)
+			}
+			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const targets = t0 === undefined ? [targetAs(col(written, column), column)] : [t0, ...ts]
+			const [g0, ...gs] = pointGaps(
+				col(written, column),
+				ascendingPoints(
+					mapNonEmpty(excluded, (p) => p.value),
+					`${written}_points`
+				)
+			)
+			const seek = (bounds: ReadonlyArray<Expr>) =>
+				core(targets, [source], conjunction([...kept, ...bounds]))
+			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
+				kind: "derived",
+				query: operandSelect(operandUnionAll([seek(g0), ...gs.map(seek)])),
+				alias: written,
+				lateral: false
+			}
+			const on = conjunction(ons) ?? lit.bool(true)
+			return this.derivedEntry(
+				entry.join === "on" || entry.join === "left"
+					? { join: entry.join, source: seeks, on }
+					: { join: entry.join, source: seeks },
+				seeks,
+				place,
+				where,
+				here,
+				outer,
+				alias
+			)
+		}
 		/** A conjunct the read binds or matches, moved out of its level into the read, read under the read's alias. */
 		const moved = (conjunct: Expr): Expr => {
 			take(conjunct)

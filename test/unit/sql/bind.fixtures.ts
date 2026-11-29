@@ -11,11 +11,12 @@ import type {
 	Expr,
 	FromSource,
 	LevelAccess,
+	OperandBody,
 	OperandSelect,
 	Select,
 	SelectCore
 } from "#compiler/sql/ast.ts"
-import { nameKey } from "#compiler/sql/ast.ts"
+import { levelConditions, nameKey } from "#compiler/sql/ast.ts"
 import { type BindTable, type BindView, bindView, type ReadCatalog } from "#compiler/sql/bind.ts"
 import {
 	and,
@@ -1061,3 +1062,172 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 			}
 	}
 }
+
+/** What a case of the excluded points' property reaches. */
+export type ExcludedFeature =
+	| "a range alone"
+	| "one excluded point"
+	| "two excluded points"
+	| "three excluded points"
+	| "a range of both sides"
+	| "a point stated value first"
+
+/**
+ * A level of T at `t.f = $1 AND t.b >= $2`, `AND t.b <= $3` where the range has both sides (`upper`), and `points`
+ * excluded points of b, `t.b <> $4`, `t.b <> $5`, ..., each stated value first, `$4 <> t.b`, where `valueFirst`.
+ */
+export interface ExcludedCase {
+	readonly points: 0 | 1 | 2 | 3
+	readonly upper: boolean
+	readonly valueFirst: boolean
+}
+
+/** The first placeholder of the excluded points; $1 fixes f, $2 and $3 bound b's range. */
+const firstPoint = 4
+
+export const excludedStatement = (c: ExcludedCase): Select => {
+	const b = col("t", "b")
+	const point = (i: number): Expr => {
+		const value = param(firstPoint + i, types.integer)
+		return c.valueFirst ? binary("<>", value, b) : binary("<>", b, value)
+	}
+	return select(
+		keyedSet(
+			[target(col("t", "a")), target(b)],
+			[table("app", "t", "t")],
+			and([
+				eq(col("t", "f"), param(1, types.integer)),
+				binary(">=", b, param(2, types.integer)),
+				...(c.upper ? [binary("<=", b, param(3, types.integer))] : []),
+				...Array.from({ length: c.points }, (_, i) => point(i))
+			]),
+			"a level of T's ranged b, some of its points excluded"
+		)
+	)
+}
+
+/** The conjuncts of `e`, an AND's every argument, nested ANDs flattened. */
+const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
+	e === undefined ? [] : e.kind === "and" ? Arr.flatMap(e.args, conjunctsIn) : [e]
+
+/** Every condition a query states of its rows, its WHERE's and its reads' (sql/ast.ts levelConditions), and those of the
+ * derived tables it reads, each of its arms' where it is a set operation. */
+export const conditionsOf = (q: OperandSelect): ReadonlyArray<Expr> => bodyConditions(q.body)
+
+const bodyConditions = (body: OperandBody): ReadonlyArray<Expr> => {
+	if (body.kind === "select") {
+		return conditionsOf(body)
+	}
+	if (body.kind === "setOp") {
+		return Arr.flatMap(body.arms, bodyConditions)
+	}
+	return [
+		...conjunctsIn(body.where),
+		...levelConditions(body.from),
+		...Arr.flatMap(body.from, (item) => (item.kind === "derived" ? conditionsOf(item.query) : []))
+	]
+}
+
+/**
+ * The seeks a bound level of T reads (`excludedStatement` bound): the arms of the UNION ALL its FROM's derived table
+ * reads, each its conditions; one seek, the level's own, where its FROM reads T itself.
+ */
+export const seeksOf = (bound: Select): ReadonlyArray<ReadonlyArray<Expr>> => {
+	const body = bound.body
+	if (body.kind !== "core") {
+		return []
+	}
+	const [item] = body.from
+	return item?.kind === "derived" && item.query.body.kind === "setOp"
+		? Arr.map(item.query.body.arms, bodyConditions)
+		: [[...conjunctsIn(body.where), ...levelConditions(body.from)]]
+}
+
+/** A value the excluded points' evaluation reads: an integer, a Boolean, or SQL's NULL (`undefined`). */
+type Valued = number | boolean | undefined
+
+/**
+ * A direct evaluation of what a seek's conditions state of one row of T (its b `b`, its f the value $1 fixes) under the
+ * placeholders `params` ($n the n-th, from $1): columns, placeholders, integer literals and casts of them, the
+ * comparison operators, AND, LEAST and GREATEST, and the scalar subquery of the k-th least of a VALUES list.
+ */
+export const evaluated = (e: Expr, b: number, params: ReadonlyArray<number>): Valued => {
+	const value = (x: Expr): Valued => evaluated(x, b, params)
+	if (e.kind === "column") {
+		return e.column === "b" ? b : e.column === "f" ? params[0] : undefined
+	}
+	if (e.kind === "param") {
+		return params[e.slot.number - 1]
+	}
+	if (e.kind === "cast") {
+		return value(e.expr)
+	}
+	if (e.kind === "literal") {
+		return e.value.kind === "int"
+			? Number(e.value.value)
+			: e.value.kind === "bool"
+				? e.value.value
+				: undefined
+	}
+	if (e.kind === "and") {
+		return Arr.every(e.args, (a) => value(a) === true)
+	}
+	if (e.kind === "least" || e.kind === "greatest") {
+		const least = e.kind === "least"
+		return Arr.reduce(Arr.map(e.args, value), undefined, (acc: Valued, v): Valued =>
+			typeof v !== "number"
+				? acc
+				: typeof acc !== "number"
+					? v
+					: least
+						? Math.min(acc, v)
+						: Math.max(acc, v)
+		)
+	}
+	if (e.kind === "subquery") {
+		const q = e.query
+		const from = q.body.kind === "core" ? q.body.from[0] : undefined
+		const offset = q.offset === undefined ? 0 : value(q.offset)
+		if (from?.kind !== "values" || typeof offset !== "number") {
+			throw new Error("a subquery of the k-th least of a VALUES list")
+		}
+		const sorted = Arr.sort(
+			Arr.filter(
+				Arr.map(from.rows, (row) => (row[0] === undefined ? undefined : value(row[0]))),
+				(v): v is number => typeof v === "number"
+			),
+			Order.Number
+		)
+		return sorted[offset]
+	}
+	if (e.kind !== "binary") {
+		throw new Error(`no ${e.kind} in a seek`)
+	}
+	const l = value(e.left)
+	const r = value(e.right)
+	const compare = comparisons[e.op]
+	if (compare === undefined) {
+		throw new Error(`no operator ${e.op} in a seek`)
+	}
+	return typeof l === "number" && typeof r === "number" ? compare(l, r) : undefined
+}
+
+/** The comparison operators a seek states, by their operator. */
+const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boolean>>> = {
+	"=": (l, r) => l === r,
+	"<>": (l, r) => l !== r,
+	"<": (l, r) => l < r,
+	"<=": (l, r) => l <= r,
+	">": (l, r) => l > r,
+	">=": (l, r) => l >= r
+}
+
+/** Whether a seek's conditions are an index range alone: comparisons of T's columns with values, none a `<>`. */
+export const rangeAlone = (conditions: ReadonlyArray<Expr>): boolean =>
+	Arr.every(
+		conditions,
+		(c) =>
+			c.kind === "binary" &&
+			c.op !== "<>" &&
+			(c.left.kind === "column" || c.right.kind === "column")
+	)
