@@ -11,23 +11,20 @@
  *
  * Property, for each situation and tree: the rows the write's statements read and pair (rowsScannedAndPaired,
  * bench/harness/explain.ts: every scan's rows over all of its loops, and every pair a join examined past its keys, the
- * same whichever sort, hash or merge the planner chooses for a step) at most double with each doubling of the unit,
- * from n to 2n and from 2n to 4n, and so do the unit delete's alone, the write's one statement that deletes. A cost of a
- * fixed part and a part per row, a·n + b, at most doubles, since its fixed part does not double, whatever constant a plan
- * switch between sizes adds below that part; a cost with any term above linear more than doubles once that term
- * outgrows the fixed part, which the sizes reach: no slack, no threshold, no clock. A kept-row judgement that reads a
- * row's group, its earlier siblings or its path once per row grows by more, and so does a read of the groups the
- * members are in that hops to each stored member for a group its keyset already holds (write/delete/unit.ts groupArm),
- * which PostgreSQL, with no statistics, reaches through the family's predecessor key binding the group alone, half the
- * group for each member; and so does a kept judgement that reads each judged row again at its key, not at the tid it
- * was read with (write/family/keyset.ts flaggedRowsAt), which PostgreSQL, estimating the judged rows at two, may read
- * through that same key, a sequence's lines and a tree's nodes alike; and so does a family additions statement
- * that finds each node it inserts again among its siblings by reading them: the tree's sibling key is a UNIQUE over
- * the node's law column of its parent, which a probe reaches by binding that column (laws/model/uniques.ts
- * GuardedReach), and a probe that binds a stored row's other columns beside its key lets PostgreSQL, holding no
- * statistics, read the row through the parent's index instead (write/probe.ts Equal). The guarded reach is no case
- * of this law: a node re-inserted after its siblings were removed meets them only as dead index entries, which the
- * rows read do not count. The pages the statements read and
+ * same whichever sort, hash or merge the planner chooses for a step) grow no faster than linearly with the unit, and so
+ * do the unit delete's alone, the write's one statement that deletes: over n, 2n and 4n, the increment over the second
+ * step, twice as wide as the first, is at most twice the increment over the first. A cost of a fixed part and a part per
+ * row, a·n + b, increments by a·n and then by 2a·n, exactly twice, whatever the sign of its fixed part: a unit of n
+ * nodes holds n − 1 children, so a read of each node's parent finds n − 1 rows, 99, 199 and 399, which no ratio of
+ * sizes admits, since a negative fixed part more than doubles; a cost with any term above linear increments by more than
+ * twice, at every size. The figures are read back from EXPLAIN's averages over a node's loops, which PostgreSQL rounds
+ * (199 rows over 200 loops print as 0.99 a loop, read back as 198), so each figure is known within its slack
+ * (rowsScannedAndPairedSlack, derived from the digits EXPLAIN prints), and the law holds the second increment to twice
+ * the first within the slack the three figures add: no threshold chosen, no clock. A kept-row judgement that reads a
+ * row's group, its earlier siblings or its path once per row would grow by more; each read the write makes is planned
+ * under its advice, which fixes the scan and join a statistics-free planner chose apart from it before, so no case of
+ * the box reaches such a read today, and the property states no kill.
+ * The pages the statements read and
  * the temp they wrote are reported beside the rows, unjudged. Every size is measured on a fresh installation that no
  * ANALYZE has run on when the write begins: autovacuum is off on each of its tables before the unit a case stores first
  * is committed, so no analyze races the write however long the case waits, and the case checks that the installation
@@ -44,7 +41,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	costOf,
@@ -56,10 +53,21 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * The cost of replacing a stored unit the rows it reads at most double with each doubling of the unit.
+ * Whether figures `f` at n, 2n and 4n, each within its slack `e` of the true count, grow no faster than linearly: the
+ * true counts' second increment is at most twice their first, so the figures' is at most twice theirs plus the slack
+ * the three add, e(4n) + 3·e(2n) + 2·e(n).
  */
-export const theCostOfReplacingAStoredUnitTheRowsItReadsAtMostDoubleWithEachDoublingOfTheUnit =
-	property.exhaust(finite(sketchGen), {
+const linear = (
+	[f1, f2, f4]: readonly [number, number, number],
+	[e1, e2, e4]: readonly [number, number, number]
+): boolean => f4 - f2 - 2 * (f2 - f1) <= e4 + 3 * e2 + 2 * e1
+
+/**
+ * The rows replacing a stored unit reads grow no faster than linearly with the unit.
+ */
+export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit = property.exhaust(
+	finite(sketchGen),
+	{
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -82,12 +90,17 @@ export const theCostOfReplacingAStoredUnitTheRowsItReadsAtMostDoubleWithEachDoub
 						}
 						const sizes = Arr.join(Arr.map([n.cost, twice.cost, four.cost], costText), "; ")
 						assert.ok(
-							twice.cost.read <= 2 * n.cost.read && four.cost.read <= 2 * twice.cost.read,
+							linear(
+								[n.cost.read, twice.cost.read, four.cost.read],
+								[n.cost.readSlack, twice.cost.readSlack, four.cost.readSlack]
+							),
 							`${sketch.situation} in ${sketch.tree}: its unit delete reads rows faster than linearly: ${sizes}`
 						)
 						assert.ok(
-							twice.cost.written <= 2 * n.cost.written &&
-								four.cost.written <= 2 * twice.cost.written,
+							linear(
+								[n.cost.written, twice.cost.written, four.cost.written],
+								[n.cost.writtenSlack, twice.cost.writtenSlack, four.cost.writtenSlack]
+							),
 							`${sketch.situation} in ${sketch.tree}: its replace reads rows faster than linearly: ${sizes}`
 						)
 					}),
@@ -96,23 +109,19 @@ export const theCostOfReplacingAStoredUnitTheRowsItReadsAtMostDoubleWithEachDoub
 				),
 		oracle: {
 			kind: "specification",
-			name: "linear growth: a cost of a fixed part and a part per row at most doubles when its rows double, the fixed part not doubling, and a cost above linear more than doubles"
+			name: "linear growth: over n, 2n and 4n rows, a cost of a fixed part and a part per row increments over the second step exactly twice what it increments over the first, whatever the sign of its fixed part, and a cost above linear by more, within the slack EXPLAIN's rounded averages leave each figure"
 		},
 		box: "each situation of the box at units of n, 2n and 4n nodes, lines and tags, each size on a fresh installation, at n of 100 and of 200",
-		kept: [],
-		kills: [
+		kept: [
 			{
-				file: "packages/engine/src/write/delete/unit.ts",
-				original: "\t\tif (family.group.every((g) => keysetHolds(keys, g.member))) {\n",
-				replacement: "\t\tif (family.group.every((g) => keysetHolds(keys, g.member)) && false) {\n",
-				why: "The groups a family's members are in are read by hopping from the keyset to each stored member at its key, for a group its key already holds: with no statistics PostgreSQL reaches each member through the family's predecessor key, which binds the group alone, and reads half the group for every member, so the unit delete reads n² / 2 rows a family."
-			},
-			{
-				file: "packages/engine/src/write/family/keyset.ts",
-				original: "\t\t\ton: and([rowAt(f, flagged, s), rowsAmong(supply, flagged, s)])\n",
-				replacement:
-					"\t\t\ton: and([keyedAt(w, f, flagged, s), ...keysetAmong(w, supply, flagged, s)])\n",
-				why: "A kept judgement reads each judged row at its key, not its tid: with no statistics PostgreSQL estimates the flagged rows at two, prices the key's index for the array over its second field, and reads each line through the ordered family's (doc, pred, at) key, which binds the document alone, filtering `at` over every line of the document for every line, so the unit delete reads n² / 2 rows once the hash join's cost passes the nested loop's."
+				token: ReplayToken(
+					"test/pg/write/replace-cost/replace-cost.test.ts#theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit:-:1.0.0"
+				),
+				reason:
+					"census 3 RED 18: the unit delete read 5,696, 11,394 and 22,798 rows at 100, 200 and 400 rows a family, which a ratio of sizes refused (2 rows past double): each node's parent read finds n − 1 rows, a negative fixed part, and EXPLAIN's two-decimal averages read 199 rows over 200 loops back as 198 and 399 over 400 as 400",
+				since: "2026-11-29"
 			}
-		]
-	})
+		],
+		kills: []
+	}
+)

@@ -4,7 +4,12 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
-import { type PlanNode, planNodes, rowsScannedAndPaired } from "#bench/harness/explain.ts"
+import {
+	type PlanNode,
+	planNodes,
+	rowsScannedAndPaired,
+	rowsScannedAndPairedSlack
+} from "#bench/harness/explain.ts"
 import {
 	attemptLabel,
 	explainedChange,
@@ -201,13 +206,17 @@ const insertOf = (
 interface Cost {
 	readonly rows: number
 	readonly read: number
+	/** How far `read` may stand from the rows the unit delete truly read and paired (rowsScannedAndPairedSlack). */
+	readonly readSlack: number
 	readonly written: number
+	/** How far `written` may stand from the rows the write's statements truly read and paired. */
+	readonly writtenSlack: number
 	readonly pages: number
 	readonly temp: number
 }
 
 export const costText = (c: Cost): string =>
-	`${c.read} rows read and paired by the unit delete at ${c.rows} rows a family (the write's statements ${c.written}, ${c.pages} pages read, ${c.temp} temp pages written)`
+	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family (the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
 
 /** Whether a plan deletes: a ModifyTable node of a DELETE. */
 const deletes = (plan: PlanNode): boolean =>
@@ -272,7 +281,9 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				cost: {
 					rows,
 					read: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
+					readSlack: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
 					written: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
+					writtenSlack: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
 					pages: Arr.reduce(
 						plans,
 						0,

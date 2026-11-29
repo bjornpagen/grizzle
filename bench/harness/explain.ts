@@ -707,16 +707,37 @@ export const rowsScannedAndPaired = (plan: PlanNode): number =>
 	Math.round(
 		Iterator.from(planNodes(plan)).reduce(
 			(sum, n) =>
-				sum +
-				(Str.endsWith(" Scan")(n.nodeType) &&
-				n.nodeType !== "Bitmap Index Scan" &&
-				n.nodeType !== "Subquery Scan"
-					? readByScan(n)
-					: 0) +
-				n.rowsRemovedByJoinFilter * n.actualLoops,
+				sum + (countedScan(n) ? readByScan(n) : 0) + n.rowsRemovedByJoinFilter * n.actualLoops,
 			0
 		)
 	)
+
+/** Whether `rowsScannedAndPaired` counts a node's reads: a scan, but a bitmap's index half and a Subquery Scan. */
+const countedScan = (n: PlanNode): boolean =>
+	Str.endsWith(" Scan")(n.nodeType) &&
+	n.nodeType !== "Bitmap Index Scan" &&
+	n.nodeType !== "Subquery Scan"
+
+/**
+ * How far `rowsScannedAndPaired` may stand from the rows the plan truly read and paired. PostgreSQL prints a node run
+ * more than once by its averages over its loops: its rows to two decimals, its filter's, its recheck's and its join
+ * filter's counts to none (REL_19_0 explain.c, ExplainNode's "Actual Rows", show_instrumentation_count), so a total read
+ * back from an average is off by up to half its last digit times the loops: 0.005 a loop for rows, 0.5 a loop for each
+ * count a condition makes. A node run once prints its totals, exact. The sum, with the half the figure's own rounding
+ * adds, bounds the figure's error: a law over the figure holds the true count to it within this much.
+ */
+export const rowsScannedAndPairedSlack = (plan: PlanNode): number =>
+	0.5 +
+	Iterator.from(planNodes(plan)).reduce((sum, n) => {
+		if (n.actualLoops <= 1) {
+			return sum
+		}
+		const counts =
+			(countedScan(n)
+				? 0.005 + (Option.isSome(n.filter) ? 0.5 : 0) + (Option.isSome(n.recheckCond) ? 0.5 : 0)
+				: 0) + (n.joinFilter.kind === "filter" ? 0.5 : 0)
+		return sum + counts * n.actualLoops
+	}, 0)
 
 export const findNodes = (
 	plan: PlanNode,
