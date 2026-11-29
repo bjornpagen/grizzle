@@ -44,12 +44,17 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
-import { installDerived, OracleFixtureFailed, snapshotOf } from "#test/pg/derived/oracle/harness.ts"
+import {
+	derivedTemplate,
+	OracleFixtureFailed,
+	openedOver,
+	snapshotOf
+} from "#test/pg/derived/oracle/harness.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { installGenerated } from "#test/support/install-migrate.ts"
-import { installFullWorld } from "#test/support/installed.ts"
+import { type Generated, generatedTemplate, type Installed } from "#test/support/install-migrate.ts"
+import { fullWorldTemplate } from "#test/support/installed.ts"
 import { boundQuery, type JudgeFunction, upkeepFunctionsOf } from "#test/support/judge.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
@@ -58,7 +63,11 @@ import { bytesOfHex } from "#test/support/pg/live/source.fixtures.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
-import { roleSession, Substrate } from "#test/support/substrate/substrate.ts"
+import {
+	roleSession,
+	Substrate,
+	type SubstrateTemplate
+} from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /**
@@ -442,13 +451,37 @@ const sqlOf = (names: PhysicalNames, w: Write): string => {
 	}
 }
 
+/** Each openness's upkeep schema installed once per member: a case takes its openness's, its clone holding it. */
+export const upkeepTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
+	closed: derivedTemplate(
+		import.meta,
+		"upkeep_closed",
+		topOf("closed", "stored_upkeep").top,
+		"upkeep"
+	),
+	open: derivedTemplate(import.meta, "upkeep_open", topOf("open", "stored_upkeep").top, "upkeep")
+}
+
+/** Each openness's schema of the calls installed once per member: a case takes its openness's. */
+export const callsTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
+	closed: derivedTemplate(
+		import.meta,
+		"calls_closed",
+		topOf("closed", "stored_calls").top,
+		"calls"
+	),
+	open: derivedTemplate(import.meta, "calls_open", topOf("open", "stored_calls").top, "calls")
+}
+
 /**
- * The case on a fresh installation: each transaction committed in turn by the owner's direct SQL, and after each
- * COMMIT, in one read-only snapshot, every stored relation's rows equal to its definition's rows there, the definition
- * evaluated by the conservative lowering, which relies on no evidence (oracle/harness.ts snapshotOf).
+ * The case on its clone of its openness's installation (upkeepTemplates), `installed`: each transaction committed in
+ * turn by the owner's direct SQL, and after each COMMIT, in one read-only snapshot, every stored relation's rows equal
+ * to its definition's rows there, the definition evaluated by the conservative lowering, which relies on no evidence
+ * (oracle/harness.ts snapshotOf).
  */
 export const upkeepRun = (
 	c: UpkeepCase,
+	installed: Installed,
 	reached: Case<UpkeepFeature>
 ): Effect.Effect<
 	void,
@@ -458,7 +491,7 @@ export const upkeepRun = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const built = topOf(c.openness, "stored_upkeep")
-		const opened = yield* installDerived(built.top, {}, "upkeep")
+		const opened = yield* openedOver(installed)
 		/** Each stored relation's heading as a reader reads it, its definition's: its table's columns but those it holds
 		 * beside them, Unshelved's shelf, which its head hides (analysis/derived/storage.ts). */
 		const headingOf = (name: string) => {
@@ -669,8 +702,30 @@ const keysOfChange = (
 }
 
 /**
- * The live leg: the case's schema generated with a login watching the stored relations, installed with its live
- * source, and a temporary pgoutput slot opened as the decoder login before the first transaction. After each COMMIT,
+ * Each openness's schema generated with a login watching the stored relations and installed with its live source, as
+ * `grizzle generate` drafts it, once per member: a case takes its openness's.
+ */
+const watchTemplateOf = (openness: Openness): SubstrateTemplate<Generated> =>
+	generatedTemplate({
+		declaredIn: import.meta,
+		name: `watch_${openness}`,
+		content: { label: "upkeep_live" },
+		build: (name) => {
+			const watched = watchedOf(openness, name)
+			return { schema: watched.top, logins: [watched.world.server] }
+		},
+		ambient: ordinarySession
+	})
+
+export const watchTemplates: { readonly [O in Openness]: SubstrateTemplate<Generated> } = {
+	closed: watchTemplateOf("closed"),
+	open: watchTemplateOf("open")
+}
+
+/**
+ * The live leg: on the case's clone of its openness's schema generated with a login watching the stored relations and
+ * installed with its live source (watchTemplates), `generated`, a temporary pgoutput slot opened as the decoder login
+ * before the first transaction. After each COMMIT,
  * the slot's changes read through the leader's own reader (adapter/live/pgoutput.ts decodeMessage,
  * adapter/live/changes.ts transactionReader) are exactly one transaction holding the route keys of the stored rows the
  * commit's upkeep changed, computed on the host from the stored rows before and after it, or nothing where it changed
@@ -678,6 +733,7 @@ const keysOfChange = (
  */
 export const watchRun = (
 	c: UpkeepCase,
+	generated: Generated,
 	reached: Case<WatchFeature>
 ): Effect.Effect<
 	void,
@@ -686,13 +742,6 @@ export const watchRun = (
 > =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const generated = yield* installGenerated(
-			(name) => {
-				const watched = watchedOf(c.openness, name)
-				return { schema: watched.top, logins: [watched.world.server] }
-			},
-			{ label: "upkeep_live", ambient: ordinarySession }
-		)
 		const { installed } = generated
 		if (c.openness === "open") {
 			reached.note("Doc open")
@@ -719,7 +768,8 @@ export const watchRun = (
 			reached.note("a stored table published whole")
 		}
 		const publication = identifierOf(identity.liveSource(installed.schema))
-		const slot = `${installed.schema}_decoded`
+		/** Named by the case's clone, which no other case's holds, where every clone holds the template's schema name. */
+		const slot = `${s.database}_decoded`
 		const decoder = yield* s.session(roleSession(installed.decoder()))
 		yield* decoder.query(
 			"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', true)",
@@ -885,6 +935,31 @@ export type LawfulFeature =
 	| `refused for ${NonNullable<ReturnType<typeof broken>>}`
 	| "Doc open"
 
+/** Each openness's lawful schema installed once per member: a case takes its openness's. */
+export const lawfulTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
+	closed: derivedTemplate(
+		import.meta,
+		"lawful_closed",
+		lawfulOf("closed", "stored_lawful"),
+		"lawful"
+	),
+	open: derivedTemplate(import.meta, "lawful_open", lawfulOf("open", "stored_lawful"), "lawful")
+}
+
+/**
+ * The closed lawful schema installed through its first migration with its full world's login, once per member: every
+ * case of the served law takes a clone of it.
+ */
+export const servedLawTemplate: SubstrateTemplate<Generated> = fullWorldTemplate({
+	declaredIn: import.meta,
+	name: "served_law",
+	fixture: lawfulOf("closed", "stored_served_law"),
+	programs: {},
+	contexts: [],
+	label: "stored_served_law",
+	ambient: ordinarySession
+})
+
 /**
  * The lawful leg: each transaction of the case attempted on the lawful schema, which commits exactly where the state it
  * leaves keeps every law over the stored relations, computed on the host from the base relations alone (`broken`), and
@@ -893,6 +968,7 @@ export type LawfulFeature =
  */
 export const lawfulRun = (
 	c: UpkeepCase,
+	installed: Installed,
 	reached: Case<LawfulFeature>
 ): Effect.Effect<
 	void,
@@ -901,7 +977,7 @@ export const lawfulRun = (
 > =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const opened = yield* installDerived(lawfulOf(c.openness, "stored_lawful"), {}, "lawful")
+		const opened = yield* openedOver(installed)
 		if (c.openness === "open") {
 			reached.note("Doc open")
 		}
@@ -1042,6 +1118,7 @@ const upkeepOf = (
  */
 export const callsRun = (
 	c: UpkeepCase,
+	installed: Installed,
 	reached: Case<CallsFeature>
 ): Effect.Effect<
 	void,
@@ -1050,7 +1127,7 @@ export const callsRun = (
 > =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const opened = yield* installDerived(topOf(c.openness, "stored_calls").top, {}, "calls")
+		const opened = yield* openedOver(installed)
 		const installation = opened.installed.installation
 		if (c.openness === "open") {
 			reached.note("Doc open")
@@ -1164,22 +1241,23 @@ export const servedPlacesGen: Gen<ServedPlaces> = element([
 ] as const)
 
 /**
- * One case on a fresh clone: the lawful schema installed through its first migration with the full world's login over
- * it, whose served insert of Doc places `places`' values at places 0, 1, ... of document 1, on a brand-new backend. The
- * judge's phase A keeps Placed and Counted at its COMMIT, so a call that breaks Placed's key or Counted's check is refused
- * there by its native object, the UNIQUE or the CHECK of the stored table, and the refusal names the law as the schema
- * states it (adapter/outcomes/index.ts, witness/index.ts), as a write of an ordinary relation's key names its key: the
- * stored relations a write changes at COMMIT are among those its role's refusals keep (program/schema.ts raisableOf
- * over laws/model/model.ts changedBy), where they kept the relations its statements write alone, so the UNIQUE's 23505
- * reached the shell unclaimed, an ExecutionFailure naming the index (edullm's pantry: trimmed_mark and id_binding).
+ * One case on its clone of the lawful schema installed through its first migration with the full world's login over it
+ * (servedLawTemplate), `generated`, whose served insert of Doc places `places`' values at places 0, 1, ... of document
+ * 1, on a brand-new backend. The judge's phase A keeps Placed and Counted at its COMMIT, so a call that breaks Placed's
+ * key or Counted's check is refused there by its native object, the UNIQUE or the CHECK of the stored table, and the
+ * refusal names the law as the schema states it (adapter/outcomes/index.ts, witness/index.ts), as a write of an
+ * ordinary relation's key names its key: the stored relations a write changes at COMMIT are among those its role's
+ * refusals keep (program/schema.ts raisableOf over laws/model/model.ts changedBy), where they kept the relations its
+ * statements write alone, so the UNIQUE's 23505 reached the shell unclaimed, an ExecutionFailure naming the index
+ * (edullm's pantry: trimmed_mark and id_binding).
  */
-export const servedLawRun = (places: ServedPlaces, reached: Case<ServedLawFeature>) =>
+export const servedLawRun = (
+	places: ServedPlaces,
+	generated: Generated,
+	reached: Case<ServedLawFeature>
+) =>
 	Effect.gen(function* () {
-		const label = "stored_served_law"
-		const done = yield* installFullWorld(lawfulOf("closed", label), {}, [], {
-			ambient: ordinarySession,
-			label
-		})
+		const done = generated.installed
 		const top = lawfulOf("closed", done.schema)
 		const values = servedPlaces[places]
 		const facts = Arr.map(values, (value, at) => ({ shelf, doc: 1, at, v: value }))

@@ -53,23 +53,28 @@ import { Effect } from "effect"
 import {
 	type CallsFeature,
 	callsRun,
+	callsTemplates,
 	type LawfulFeature,
 	lawfulRun,
+	lawfulTemplates,
 	type ServedLawFeature,
 	servedLawRun,
+	servedLawTemplate,
 	servedPlacesGen,
-	type UpkeepFeature,
 	upkeepCase,
+	type UpkeepFeature,
 	upkeepRun,
+	upkeepTemplates,
 	type WatchFeature,
-	watchRun
+	watchRun,
+	watchTemplates
 } from "#test/pg/derived/stored.fixtures.ts"
-import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A stored relation's rows are its definition's after every COMMIT, whatever its holders gained or lost. */
 export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfItsUnits =
 	property.explore(upkeepCase, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: Substrate.oneOf(upkeepTemplates, Substrate.fresh),
 		situations: [
 			"wrote place",
 			"wrote unplace",
@@ -81,14 +86,10 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			"two documents in one transaction",
 			"Doc open"
 		] satisfies ReadonlyArray<Reached<UpkeepFeature>>,
-		check:
-			({ substrate }, c) =>
-			(value) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(upkeepRun(value, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
+		check: (installations, c) => (value) =>
+			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
+				Effect.provideService(Effect.scoped(upkeepRun(value, installed, c)), Substrate, s)
+			),
 		oracle: {
 			kind: "postgresql",
 			name: "each stored relation's rows against its definition evaluated by the conservative lowering, in one snapshot after each COMMIT"
@@ -170,20 +171,16 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
  */
 export const aStoredRelationsUpkeepCallsAFunctionOncePerDistinctArgumentTupleOfTheUnitsAWriteWrote =
 	property.explore(upkeepCase, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: Substrate.oneOf(callsTemplates, Substrate.fresh),
 		situations: [
 			"a value at two places of a written document",
 			"a value at no linked place of a written document",
 			"Doc open"
 		] satisfies ReadonlyArray<Reached<CallsFeature>>,
-		check:
-			({ substrate }, c) =>
-			(value) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(callsRun(value, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
+		check: (installations, c) => (value) =>
+			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
+				Effect.provideService(Effect.scoped(callsRun(value, installed, c)), Substrate, s)
+			),
 		oracle: {
 			kind: "specification",
 			name: "the distinct values of each document a transaction wrote, counted on the host's model of the places, against the calls PostgreSQL counts of the upkeep's insert before COMMIT: exactly those where it re-derives the documents, at most those where Doc is closed and it derives the facts the added rows gain"
@@ -255,21 +252,17 @@ export const aStoredRelationsUpkeepCallsAFunctionOncePerDistinctArgumentTupleOfT
 /** A watch of a stored relation is woken by the transaction whose upkeep changes its rows, at exactly their route keys. */
 export const aWatchOfAStoredRelationHearsExactlyTheRouteKeysOfTheRowsEachCommitsUpkeepChanges =
 	property.explore(upkeepCase, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: Substrate.oneOf(watchTemplates, Substrate.fresh),
 		situations: [
 			"a stored row's change decoded",
 			"a commit that changed no stored row",
 			"a stored table published whole",
 			"Doc open"
 		] satisfies ReadonlyArray<Reached<WatchFeature>>,
-		check:
-			({ substrate }, c) =>
-			(value) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(watchRun(value, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
+		check: (installations, c) => (value) =>
+			Effect.flatMap(installations[value.openness], ({ substrate: s, value: generated }) =>
+				Effect.provideService(Effect.scoped(watchRun(value, generated, c)), Substrate, s)
+			),
 		oracle: {
 			kind: "postgresql",
 			name: "each stored table's rows before and after each COMMIT, their changed rows' route keys computed on the host"
@@ -309,7 +302,7 @@ export const aWatchOfAStoredRelationHearsExactlyTheRouteKeysOfTheRowsEachCommits
  */
 export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThem =
 	property.explore(upkeepCase, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: Substrate.oneOf(lawfulTemplates, Substrate.fresh),
 		situations: [
 			"a lawful transaction committed",
 			"refused for a link at no place",
@@ -317,14 +310,10 @@ export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThe
 			"refused for three places",
 			"Doc open"
 		] satisfies ReadonlyArray<Reached<LawfulFeature>>,
-		check:
-			({ substrate }, c) =>
-			(value) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(lawfulRun(value, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
+		check: (installations, c) => (value) =>
+			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
+				Effect.provideService(Effect.scoped(lawfulRun(value, installed, c)), Substrate, s)
+			),
 		oracle: {
 			kind: "specification",
 			name: "the three laws restated over the host's model of the base relations, the stored rows against their definitions"
@@ -363,19 +352,17 @@ export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThe
 export const aServedWriteThatBreaksALawOverAStoredRelationIsRefusedNamingTheLaw = property.exhaust(
 	finite(servedPlacesGen),
 	{
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: { installation: Substrate.fresh(servedLawTemplate) },
 		situations: [
 			"refused for a value twice in a document",
 			"refused for three places",
 			"a lawful write accepted"
 		] satisfies ReadonlyArray<Reached<ServedLawFeature>>,
 		check:
-			({ substrate }, c) =>
+			({ installation }, c) =>
 			(places) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(servedLawRun(places, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.flatMap(installation, ({ substrate: s, value: generated }) =>
+					Effect.provideService(Effect.scoped(servedLawRun(places, generated, c)), Substrate, s)
 				),
 		oracle: {
 			kind: "specification",

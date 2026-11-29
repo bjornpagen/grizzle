@@ -10,13 +10,17 @@ import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
-import { type Installed, installMigrated as install } from "#test/support/install-migrate.ts"
+import {
+	type Installed,
+	installedTemplate,
+	installMigrated as install
+} from "#test/support/install-migrate.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { checkedIn } from "#test/support/policy.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { Substrate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 /** The stored relations' oracle harness.
  *
@@ -98,7 +102,9 @@ const compileFailed = (e: CompileError): OracleFixtureFailed =>
 		message: `the generated schema does not compile: ${e.message}`
 	})
 
-/** Installs `declared` (the schema built under any name) with `facts` and no login. */
+/**
+ * Installs `declared` (the schema built under any name) with `facts` and no login, and opens it (openedOver).
+ */
 export const installDerived = (
 	declared: FixtureSchema,
 	facts: Facts,
@@ -114,20 +120,50 @@ export const installDerived = (
 			install(declared, { ambient: ordinarySession, extensions: [], label }),
 			(e) => (e._tag === "CompileError" ? compileFailed(e) : e)
 		)
+		const statements = factStatements(installed.plan, facts)
+		if (!statements.ok) {
+			return yield* Effect.fail(statements.error)
+		}
+		yield* transaction(s.admin, statements.value)
+		return yield* openedOver(installed)
+	})
+
+/**
+ * installDerived's installation of `declared` with no fact and no login as a template (install-migrate.ts
+ * installedTemplate): installed once per member under `label`, each case's clone holding it, opened there by openedOver.
+ * `name` tells it from the other templates its declaring module states.
+ */
+export const derivedTemplate = (
+	declaredIn: ImportMeta,
+	name: string,
+	declared: FixtureSchema,
+	label: string
+): SubstrateTemplate<Installed> =>
+	installedTemplate({
+		declaredIn,
+		name,
+		schema: declared,
+		options: { ambient: ordinarySession, extensions: [], label }
+	})
+
+/**
+ * An installation of derived relations opened for the oracle: its derived analysis, each relation's view, table and
+ * columns, and every definition lowered conservatively here, so a lowering failure is the opening's typed failure rather
+ * than a defect in the middle of a snapshot.
+ */
+export const openedOver = (
+	installed: Installed
+): Effect.Effect<Opened, OracleFixtureFailed | CompileError> =>
+	Effect.gen(function* () {
 		const analyzed = Result.map(checkedIn(installed.installation.owned), derivedAnalysis)
 		if (!analyzed.ok) {
 			return yield* compileFailed(analyzed.error)
 		}
 		const analysis = analyzed.value
-		const statements = factStatements(installed.plan, facts)
-		if (!statements.ok) {
-			return yield* Effect.fail(statements.error)
-		}
 		const qualified = (relation: string) => {
 			const name = installed.names.relation(relation)
 			return `${quoteIdent(name.schema)}.${quoteIdent(name.name)}`
 		}
-		yield* transaction(s.admin, statements.value)
 		/** A relation name the fixture does not declare is a defect of the test that names it. */
 		const heading = (relation: string) => {
 			const r = analysis.relations[relation]
