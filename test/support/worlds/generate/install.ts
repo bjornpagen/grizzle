@@ -644,11 +644,21 @@ const planted = (base: BaseSpec, role: RoleSpec, kind: InstallKind): RoleSpec =>
 	}
 }
 
+/**
+ * Each installation's installations with a defect planted, by kind, built once: every enumeration of a state's
+ * migrations offers the same planted installation of the state's, the same object, which a reader keeping what it
+ * learned of an installation by its object (model/session/compiled.ts compiledOf) learns once (enumerate.ts `boxes`).
+ */
+const plantings = new WeakMap<InstallSpec, Map<InstallKind, InstallSpec>>()
+
 /** An installation grizzle refuses at build for the write-list kind `kind`: its first role with the defect planted. */
-export const plantedInstall = (install: InstallSpec, kind: InstallKind): InstallSpec => {
-	const [first, ...rest] = install.roles
-	return { ...install, roles: [planted(install.base, first, kind), ...rest] }
-}
+export const plantedInstall = (install: InstallSpec, kind: InstallKind): InstallSpec =>
+	plantings
+		.getOrInsertComputed(install, () => new Map())
+		.getOrInsertComputed(kind, () => {
+			const [first, ...rest] = install.roles
+			return { ...install, roles: [planted(install.base, first, kind), ...rest] }
+		})
 
 /**
  * The installations of a base grizzle refuses at build, by the write-list kind each carries: a lawful installation

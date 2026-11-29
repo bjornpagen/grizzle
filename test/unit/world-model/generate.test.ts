@@ -11,19 +11,29 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { serial } from "#test/support/worlds/drive/index.ts"
-import { installedNames } from "#test/support/worlds/execute/names.ts"
-import { knownNonEmpty } from "#test/support/worlds/generate/domain.ts"
-import { defaultScope, enumerateActions } from "#test/support/worlds/generate/enumerate.ts"
+import {
+	defaultScope,
+	enumerateActions,
+	enumerateInstalls,
+	enumerateKind
+} from "#test/support/worlds/generate/enumerate.ts"
 import { applicable } from "#test/support/worlds/generate/offered.ts"
 import { actionKinds } from "#test/support/worlds/generate/weights.ts"
-import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
-import { initialState, settle, step } from "#test/support/worlds/model/step.ts"
+import { createdIndexes } from "#test/support/worlds/model/session/compiled.ts"
 import type { ActionKind } from "#test/support/worlds/model/types.ts"
-import { box, canonicalAction, stepsGen } from "#test/unit/world-model/generate.fixtures.ts"
+import {
+	box,
+	canonicalAction,
+	draftsReading,
+	type MigrationFeature,
+	migrationFeature,
+	migrationsOf,
+	stepsGen,
+	walkedState
+} from "#test/unit/world-model/generate.fixtures.ts"
 
 /**
  * The worlds generators enumerate a finite box, duplicate-free up to renaming, covering every action kind the state
@@ -45,21 +55,8 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 			"kind wild"
 		] satisfies ReadonlyArray<Reached<`kind ${ActionKind}`>>,
 		check: (resources, c: Case<`kind ${ActionKind}`>) => (steps) =>
-			Effect.map(resources.box, ({ names, realities }) => {
-				let state = initialState(docsInstall, names, c.draw(element(realities)))
-				for (let taken = 0; taken < steps; taken += 1) {
-					const offered = enumerateActions(state, defaultScope)
-					const [firstKind, ...moreKinds] = [...new Set(Arr.map(offered, (x) => x.kind))]
-					if (firstKind === undefined) {
-						break
-					}
-					const kind = c.draw(element([firstKind, ...moreKinds]))
-					const ofKind = knownNonEmpty(
-						Arr.filter(offered, (x) => x.kind === kind),
-						"the box's actions of a kind"
-					)
-					state = settle(c.draw(element(step(state, c.draw(element(ofKind))))), installedNames).next
-				}
+			Effect.map(resources.box, (at) => {
+				const state = walkedState(c.draw, at, steps)
 				const actions = enumerateActions(state, defaultScope)
 				const keys = Arr.map(actions, (x) => canonicalAction(state, x))
 				assert.equal(
@@ -101,6 +98,88 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 				original: "\t\t\tif (arm.attachments.length > 0) {",
 				replacement: "\t\t\tif (arm.attachments.length <= 0) {",
 				why: "Operator mutant (comparison) at packages/engine/src/lower/conservative/deliver.ts:495 in <module>: `>` becomes `<=`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})
+
+/**
+ * Every enumeration of a state's migrations offers the same installations, object for object, so the worlds model drafts
+ * each once: the installations of the box are built once per base and scope (generate/enumerate.ts enumerateInstalls),
+ * a planted one once per installation and kind (generate/install.ts plantedInstall), a roster's migration once per
+ * installation (invalid/migrations.ts rosterTargetsOf) and a new law's once per installation and law (withLawOf), and
+ * the model drafts an installation once an object (model/session/compiled.ts compiledOf), where each enumeration built
+ * them again and each was drafted again: privileges' floor case 1 enumerated its migrations 77 times and drafted 18
+ * installations 138 times, past its case's CPU.
+ *
+ * Property: from every reality of the box, after drawn steps (walkedState), two enumerations of the state's migrations
+ * offer one installation at each place, and once what grizzle compiles of the box's installations is read (the indexes
+ * each creates, model/session/compiled.ts createdIndexes), reading it again, as a second enumeration offers them,
+ * drafts none (draftsReading, V8's call counts of the model's draft). Oracle: the
+ * specification, one object and one draft an installation.
+ */
+export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIsDraftedOnce =
+	property.explore(stepsGen, {
+		needs: { box },
+		situations: [
+			"an installation of the box",
+			"a roster migration",
+			"a law migration"
+		] satisfies ReadonlyArray<Reached<MigrationFeature>>,
+		check: (resources, c: Case<MigrationFeature>) => (steps) =>
+			Effect.gen(function* () {
+				const at = yield* resources.box
+				const state = walkedState(c.draw, at, steps)
+				const first = migrationsOf(enumerateKind(state, "migrate", defaultScope))
+				const second = migrationsOf(enumerateKind(state, "migrate", defaultScope))
+				assert.equal(second.length, first.length, "two enumerations offer as many migrations")
+				Arr.forEach(Arr.zip(first, second), ([was, now]) => {
+					assert.ok(
+						was.to === now.to,
+						`two enumerations offer one ${now.how} migration as two installations`
+					)
+					c.note(migrationFeature(state, now))
+				})
+				Arr.forEach(enumerateInstalls(state.install.base, defaultScope), createdIndexes)
+				const drafts = yield* draftsReading(enumerateInstalls(state.install.base, defaultScope))
+				assert.equal(drafts, 0, "a second read of the box's installations drafts them again")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "one object an installation the box offers, and one draft an installation object"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "test/support/worlds/generate/enumerate.ts",
+				original:
+					"\tboxes\n\t\t.getOrInsertComputed(base, () => new WeakMap())\n\t\t.getOrInsertComputed(scope, () => installsOfBox(base, scope))\n",
+				replacement: "\tinstallsOfBox(base, scope)\n",
+				why: "Each enumeration builds the box's installations again: a second enumeration offers each as another object, and reading what grizzle compiles of it drafts it again."
+			},
+			{
+				file: "test/support/worlds/generate/install.ts",
+				original: "\tplantings\n\t\t.getOrInsertComputed(install, () => new Map())\n",
+				replacement: "\tnew Map<InstallKind, InstallSpec>()\n",
+				why: "Each enumeration plants the state's installation again: a second enumeration offers each planted installation as another object."
+			},
+			{
+				file: "test/support/worlds/invalid/migrations.ts",
+				original: "\trosterTargets.getOrInsertComputed(install, () => {\n",
+				replacement:
+					"\tnew WeakMap<InstallSpec, RosterTargets>().getOrInsertComputed(install, () => {\n",
+				why: "Each enumeration builds the state's roster migrations again: a second enumeration offers each as another installation."
+			},
+			{
+				file: "test/support/worlds/invalid/migrations.ts",
+				original: "\tlawTargets\n\t\t.getOrInsertComputed(install, () => new Map())\n",
+				replacement: "\tnew Map<string, InstallSpec>()\n",
+				why: "Each enumeration builds the migrations to a new law the state's data breaks again: a second enumeration offers each as another installation."
+			},
+			{
+				file: "test/support/worlds/model/session/compiled.ts",
+				original: "\tcompiles.set(install, compiled)\n",
+				replacement: "",
+				why: "The worlds model keeps no compile: every read of what grizzle compiles of an installation drafts it again, so a second read of the box's installations drafts each again."
 			}
 		]
 	})

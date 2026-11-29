@@ -3,6 +3,7 @@ import { enumerated, firstBranch, type Branch } from "@bjornpagen/testing/enumer
 import { element, type Gen, map } from "@bjornpagen/testing/gen"
 import { recorder } from "@bjornpagen/testing/source"
 import { Array as Arr, Option, Predicate, Record } from "effect"
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { conversionOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { violations } from "#test/support/laws/model.ts"
@@ -357,57 +358,86 @@ const withMembers = (
 	closed: Arr.map(base.closed, (c) => (c.name === roster ? { ...c, members } : c))
 })
 
-/** One migration of a roster, by what it changes: its handles in the order the migrated base declares them. */
-interface RosterChange {
-	readonly roster: string
-	readonly members: Arr.NonEmptyReadonlyArray<string>
+/**
+ * The roster migrations of an installation, each to the installation on its base with one roster's handles changed: a
+ * growth appends a handle no roster holds; a removal, by the roster and handle it leaves out, a handle the base names
+ * nowhere else (mentioned); a reorder swaps two adjacent handles, which D1 refuses.
+ */
+interface RosterTargets {
+	readonly grown: ReadonlyArray<InstallSpec>
+	readonly removals: ReadonlyArray<{
+		readonly roster: string
+		readonly handle: string
+		readonly to: InstallSpec
+	}>
+	readonly reordered: ReadonlyArray<InstallSpec>
 }
 
 /**
- * The roster changes from a state, each by construction: a growth appends a handle no roster holds; a removal leaves
- * out a handle the base names nowhere else (mentioned), held by some stored fact or by none; a reorder swaps two
- * adjacent handles, which D1 refuses.
+ * Each installation's roster migrations (rosterTargetsOf), built once: every enumeration of a state's migrations offers
+ * the same installation for each roster change of the state's, the same object, which a reader keeping what it learned
+ * of an installation by its object (model/session/compiled.ts compiledOf) learns once (generate/enumerate.ts `boxes`),
+ * where each enumeration built each again and it was compiled again (privileges' floor case 1: three roster migrations
+ * drafted five times each).
+ */
+const rosterTargets = new WeakMap<InstallSpec, RosterTargets>()
+
+/** The roster migrations of `install` (RosterTargets), each built once (`rosterTargets`). */
+const rosterTargetsOf = (install: InstallSpec): RosterTargets =>
+	rosterTargets.getOrInsertComputed(install, () => {
+		const closed = install.base.closed
+		const onRoster = (roster: string, members: Arr.NonEmptyReadonlyArray<string>): InstallSpec =>
+			onBase(install, withMembers(install.base, roster, members))
+		return {
+			grown: Arr.map(closed, (c) =>
+				onRoster(c.name, Arr.append(c.members, grownHandle(c.members)))
+			),
+			removals: Arr.flatMap(closed, (c) =>
+				Arr.flatMap(
+					Arr.filter(c.members, (m) => !mentioned(install, c.name, m)),
+					(handle: string) => {
+						const kept = Arr.filter(c.members, (x) => x !== handle)
+						return Arr.isReadonlyArrayNonEmpty(kept)
+							? [{ roster: c.name, handle, to: onRoster(c.name, kept) }]
+							: []
+					}
+				)
+			),
+			reordered: Arr.flatMap(closed, (c) =>
+				Arr.flatMap(c.members, (m, i) => {
+					const next = c.members[i + 1]
+					return next === undefined
+						? []
+						: [
+								onRoster(
+									c.name,
+									Arr.map(c.members, (x, j) => (j === i ? next : j === i + 1 ? m : x))
+								)
+							]
+				})
+			)
+		}
+	})
+
+/**
+ * The roster migrations from a state (rosterTargetsOf), each removal by whether some stored fact holds the handle it
+ * leaves out.
  */
 const rosterChanges = (
 	state: ModelState
 ): {
-	readonly grown: ReadonlyArray<RosterChange>
-	readonly unheld: ReadonlyArray<RosterChange>
-	readonly held: ReadonlyArray<RosterChange>
-	readonly reordered: ReadonlyArray<RosterChange>
+	readonly grown: ReadonlyArray<InstallSpec>
+	readonly unheld: ReadonlyArray<InstallSpec>
+	readonly held: ReadonlyArray<InstallSpec>
+	readonly reordered: ReadonlyArray<InstallSpec>
 } => {
-	const closed = state.install.base.closed
-	const removals = Arr.flatMap(closed, (c) =>
-		Arr.flatMap(
-			Arr.filter(c.members, (m) => !mentioned(state.install, c.name, m)),
-			(m: string): ReadonlyArray<{ readonly change: RosterChange; readonly held: boolean }> => {
-				const kept = Arr.filter(c.members, (x) => x !== m)
-				return Arr.isReadonlyArrayNonEmpty(kept)
-					? [{ change: { roster: c.name, members: kept }, held: holds(state, c.name, m) }]
-					: []
-			}
-		)
-	)
+	const targets = rosterTargetsOf(state.install)
+	const held = (r: RosterTargets["removals"][number]): boolean => holds(state, r.roster, r.handle)
 	return {
-		grown: Arr.map(closed, (c) => ({
-			roster: c.name,
-			members: Arr.append(c.members, grownHandle(c.members))
-		})),
-		unheld: Arr.flatMap(removals, (r) => (r.held ? [] : [r.change])),
-		held: Arr.flatMap(removals, (r) => (r.held ? [r.change] : [])),
-		reordered: Arr.flatMap(closed, (c) =>
-			Arr.flatMap(c.members, (m, i) => {
-				const next = c.members[i + 1]
-				return next === undefined
-					? []
-					: [
-							{
-								roster: c.name,
-								members: Arr.map(c.members, (x, j) => (j === i ? next : j === i + 1 ? m : x))
-							}
-						]
-			})
-		)
+		grown: targets.grown,
+		unheld: Arr.flatMap(targets.removals, (r) => (held(r) ? [] : [r.to])),
+		held: Arr.flatMap(targets.removals, (r) => (held(r) ? [r.to] : [])),
+		reordered: targets.reordered
 	}
 }
 
@@ -419,15 +449,26 @@ export const rosterMigrations = (state: ModelState): ReadonlyArray<Migration> =>
 	const rosters = rosterChanges(state)
 	return Arr.map(
 		[...rosters.grown, ...rosters.unheld, ...rosters.held, ...rosters.reordered],
-		(change): Migration => ({
-			to: onBase(state.install, withMembers(state.install.base, change.roster, change.members)),
-			how: "complete"
-		})
+		(to): Migration => ({ to, how: "complete" })
 	)
 }
 
 /** A base with one more law. */
 const withLaw = (base: BaseSpec, law: LawSpec): BaseSpec => ({ ...base, laws: [...base.laws, law] })
+
+/**
+ * Each installation's migrations to its base with one more law, by the law's canonical text, built once: a state's new
+ * laws are read off its data (newLaws), a value of their own at every enumeration, so the one object of a law's
+ * migration is kept by the law's content, which a reader keeping what it learned of an installation by its object
+ * (model/session/compiled.ts compiledOf) learns once (rosterTargets).
+ */
+const lawTargets = new WeakMap<InstallSpec, Map<string, InstallSpec>>()
+
+/** `install` on its base with `law` added (withLaw), the one object of that migration (`lawTargets`). */
+export const withLawOf = (install: InstallSpec, law: LawSpec): InstallSpec =>
+	lawTargets
+		.getOrInsertComputed(install, () => new Map())
+		.getOrInsertComputed(canonicalTextOf(law), () => onBase(install, withLaw(install.base, law)))
 
 /** An installation moved onto another base: its roles and logins over it. */
 const onBase = (install: InstallSpec, base: BaseSpec): InstallSpec => ({ ...install, base })
@@ -486,12 +527,8 @@ export const migrationStrata = (state: ModelState): Strata<Migration> => {
 	const [law, ...moreLaws] = violatingLaws(state)
 	const [kept, ...moreKept] = keptLaws(state)
 	const rosters = rosterChanges(state)
-	const onRoster = (change: RosterChange): Migration => ({
-		to: onBase(state.install, withMembers(base, change.roster, change.members)),
-		how: "complete"
-	})
-	const among = (changes: ReadonlyArray<RosterChange>) =>
-		Arr.isReadonlyArrayNonEmpty(changes) ? [map(element(changes), onRoster)] : []
+	const among = (targets: ReadonlyArray<InstallSpec>) =>
+		Arr.isReadonlyArrayNonEmpty(targets) ? [map(element(targets), landed("complete"))] : []
 	return {
 		live: [
 			map(lawful, landed("complete")),
@@ -501,7 +538,7 @@ export const migrationStrata = (state: ModelState): Strata<Migration> => {
 				? []
 				: [
 						map(element([kept, ...moreKept]), (added): Migration => ({
-							to: onBase(state.install, withLaw(base, added)),
+							to: withLawOf(state.install, added),
 							how: "complete"
 						}))
 					])
@@ -513,7 +550,7 @@ export const migrationStrata = (state: ModelState): Strata<Migration> => {
 						{
 							invalid: "migration:law-over-violating-data" as const,
 							gen: map(element([law, ...moreLaws]), (broken): Migration => ({
-								to: onBase(state.install, withLaw(base, broken)),
+								to: withLawOf(state.install, broken),
 								how: "complete"
 							}))
 						}

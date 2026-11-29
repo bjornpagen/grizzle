@@ -1,24 +1,29 @@
 /** What the properties of generate.test.ts read: its spaces, models and helpers. */
 
-import { type Gen, int } from "@bjornpagen/testing/gen"
-import type { Need } from "@bjornpagen/testing/property"
+import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import type { Case, Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record } from "effect"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
+import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { valueText } from "#test/support/laws/model.ts"
 import { installedNames } from "#test/support/worlds/execute/names.ts"
 import { knownNonEmpty, pool } from "#test/support/worlds/generate/domain.ts"
 import {
 	defaultScope,
+	enumerateActions,
 	enumerateRealities,
 	stateValues
 } from "#test/support/worlds/generate/enumerate.ts"
 import { docsBase, docsInstall } from "#test/support/worlds/model/bases/docs.ts"
-import { initialState } from "#test/support/worlds/model/step.ts"
+import { createdIndexes } from "#test/support/worlds/model/session/compiled.ts"
+import { initialState, settle, step } from "#test/support/worlds/model/step.ts"
 import {
 	type Action,
 	type BaseSpec,
 	type HostState,
 	type InstalledNames,
+	type InstallSpec,
 	installSpec,
 	type ModelState
 } from "#test/support/worlds/model/types.ts"
@@ -113,7 +118,7 @@ export const canonicalAction = (state: ModelState, action: Action): string => {
  * The box the generators are tried over: the docs installation's names, as its base's compilation gives them, and every
  * reality of the box over its host schema.
  */
-type Box = Readonly<{
+export type Box = Readonly<{
 	names: InstalledNames
 	realities: Arr.NonEmptyReadonlyArray<HostState>
 }>
@@ -142,3 +147,78 @@ export const box: Need<Box> = {
 
 /** How many steps a case takes from the reality it draws. */
 export const stepsGen: Gen<number> = int(0, 3)
+
+/**
+ * The state a case reaches: the docs installation over a reality of the box it draws, then `steps` steps, each of a
+ * kind the box offers in the state, an action of that kind and an outcome of it, each drawn, ending early in a state
+ * the box offers nothing in.
+ */
+export const walkedState = (draw: Case<string>["draw"], at: Box, steps: number): ModelState => {
+	let state = initialState(docsInstall, at.names, draw(element(at.realities)))
+	for (let taken = 0; taken < steps; taken += 1) {
+		const offered = enumerateActions(state, defaultScope)
+		const [firstKind, ...moreKinds] = [...new Set(Arr.map(offered, (x) => x.kind))]
+		if (firstKind === undefined) {
+			break
+		}
+		const kind = draw(element([firstKind, ...moreKinds]))
+		const ofKind = knownNonEmpty(
+			Arr.filter(offered, (x) => x.kind === kind),
+			"the box's actions of a kind"
+		)
+		state = settle(draw(element(step(state, draw(element(ofKind))))), installedNames).next
+	}
+	return state
+}
+
+/** What a state's migrations reach: an installation of the box, a roster's migration and a new law's. */
+export type MigrationFeature =
+	| "an installation of the box"
+	| "a roster migration"
+	| "a law migration"
+
+/** A migrate action. */
+type Migrate = Extract<Action, { readonly kind: "migrate" }>
+
+/** The migrations among `actions`. */
+export const migrationsOf = (actions: ReadonlyArray<Action>): ReadonlyArray<Migrate> =>
+	Arr.filter(actions, (a): a is Migrate => a.kind === "migrate")
+
+/**
+ * What a migration from `state` reaches: a roster's migration, onto the base with one roster's handles changed; a new
+ * law's, onto the base with one more law; or an installation of the base, of the box or planted.
+ */
+export const migrationFeature = (state: ModelState, migration: Migrate): MigrationFeature => {
+	const was = state.install.base
+	const now = migration.to.base
+	if (now.closed !== was.closed) {
+		return "a roster migration"
+	}
+	if (now.laws.length > was.laws.length) {
+		return "a law migration"
+	}
+	return "an installation of the box"
+}
+
+/**
+ * The function an installation's compile is counted by: its first version drafted as `grizzle generate` drafts one
+ * (execute/catalog.ts plannedVersion), which the worlds model drafts once an installation object, at the first read of
+ * what grizzle compiles of it (model/session/compiled.ts compiledOf).
+ */
+const drafts = {
+	file: "test/support/worlds/execute/catalog.ts",
+	name: "plannedVersion"
+} as const satisfies CountedFunction
+
+/**
+ * How many installations the worlds model drafts reading what grizzle compiles of each of `installs`, the indexes it
+ * creates (model/session/compiled.ts createdIndexes), counted by `drafts` (V8's call counts, test/support/kernel/calls.ts).
+ */
+export const draftsReading = (installs: ReadonlyArray<InstallSpec>): Effect.Effect<number> =>
+	Effect.map(
+		callCounts(
+			Effect.sync(() => Arr.map(installs, createdIndexes)),
+			{ drafts }
+		),
+		([, counts]) => counts.drafts
+	)

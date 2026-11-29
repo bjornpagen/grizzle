@@ -37,7 +37,11 @@ import { enumeratePerturbations, worldFunctionsOf } from "#test/support/worlds/i
 import { refusedClaimSettings } from "#test/support/worlds/invalid/claims.ts"
 import { entryKinds, opKinds, type FactWriter } from "#test/support/worlds/invalid/facts.ts"
 import { jsonObject, treeText } from "#test/support/worlds/invalid/json.ts"
-import { rosterMigrations, violatingLaws } from "#test/support/worlds/invalid/migrations.ts"
+import {
+	rosterMigrations,
+	violatingLaws,
+	withLawOf
+} from "#test/support/worlds/invalid/migrations.ts"
 import { patternEdges } from "#test/support/worlds/invalid/patterns.ts"
 import { droppedNames, nonexistentNames } from "#test/support/worlds/invalid/roles.ts"
 import { classifyEntry, uniqueFacts, entryRows, factKey } from "#test/support/worlds/model/host.ts"
@@ -1572,10 +1576,7 @@ const migrateActions = (state: ModelState, scope: SmallScope): ReadonlyArray<Act
 		})),
 		...Arr.map(violatingLaws(state).slice(0, 2), (law): Action => ({
 			kind: "migrate",
-			to: {
-				...state.install,
-				base: { ...state.install.base, laws: [...state.install.base.laws, law] }
-			},
+			to: withLawOf(state.install, law),
 			how: "complete"
 		})),
 		...Arr.map(rosterMigrations(state), (m): Action => ({ kind: "migrate", to: m.to, how: m.how }))
@@ -1942,15 +1943,27 @@ const roleWith = (
 }
 
 /**
+ * Each base's box of installations by its scope (installsOfBox), built once: every enumeration of a state's migrations
+ * offers the same installations, the same objects, so what a reader keeps of an installation by its object (the worlds
+ * model's compile, model/session/compiled.ts compiledOf) it learns once a box, where each enumeration built the box
+ * again and each of its installations was compiled again (privileges' floor case 1: 77 enumerations, 18 installations
+ * drafted 138 times).
+ */
+const boxes = new WeakMap<BaseSpec, WeakMap<SmallScope, ReadonlyArray<InstallSpec>>>()
+
+/** The installations of the box of `base` under `scope` (installsOfBox), each the one object of its choice (`boxes`). */
+export const enumerateInstalls = (base: BaseSpec, scope: SmallScope): ReadonlyArray<InstallSpec> =>
+	boxes
+		.getOrInsertComputed(base, () => new WeakMap())
+		.getOrInsertComputed(scope, () => installsOfBox(base, scope))
+
+/**
  * The installations of the box, each choice once: the first `scope.relations` relations held whole by one role that
  * writes them all; then each relation in turn absent or as each query shape the box knows (a claimed field, a field
  * fixed to a literal, a match of a linked relation, a union of two rules, a negation), the rest whole; and the whole
  * role joined by a second, full role in the same login or in a second one.
  */
-export const enumerateInstalls = (
-	base: BaseSpec,
-	scope: SmallScope
-): ReadonlyArray<InstallSpec> => {
+const installsOfBox = (base: BaseSpec, scope: SmallScope): ReadonlyArray<InstallSpec> => {
 	const relations = Arr.map(base.relations.slice(0, Math.max(1, scope.relations)), (r) => r.name)
 	const shapes: ReadonlyArray<Exclude<Shape, "whole">> = [
 		"claimed",
