@@ -156,41 +156,20 @@ export interface Fixture<S> {
 }
 
 /**
- * Installs `schema` complete under a fresh schema name of the gate's database as `grizzle generate` drafts and serves
- * it (install-migrate.ts installGenerated), rebuilt under that name (installed.ts renamed), with its full world's
- * login, whose workload holds `programs` and `outside`, so the installation holds the access paths they request (R13:
- * every index beyond a key's own has a recorded justification) and the types they cast their parameters to, and the
- * further logins `logins` builds under that name, which a gate's own roles are in. `outside` are the programs a gate
- * compiles outside the workload it measures, served by the login as generate serves every program of its workload.
+ * The fixture of `schema` as `installed` installed it: its full world over the declared schema, and the names a gate
+ * addresses its tables, columns, rosters and handles by. `installed` is installFixture's installation, or a clone's of a
+ * template that drafts the same version (test/support/installed.ts fullWorldTemplate, which a gate of no further login
+ * and no outside program installs once per member).
  */
-export const installFixture = Effect.fn("installFixture")(function* <
-	S extends Parameters<typeof fullWorld>[0]
->(
+export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 	schema: S,
-	programs: Readonly<Record<string, unknown>>,
-	outside: Readonly<Record<string, unknown>>,
-	label: string,
-	logins: (name: string) => ReadonlyArray<AnyLogin>
-): Effect.fn.Return<
-	Fixture<S>,
-	CompileError | SqlError | TransactionRolledBack,
-	Substrate | Scope.Scope
-> {
+	installed: Installed
+): Fixture<S> => {
 	const world: FullWorld = fullWorld<
 		Parameters<typeof fullWorld>[0],
 		Readonly<Record<string, unknown>>,
 		readonly []
 	>(schema, {}, [])
-	const { installed } = yield* installGenerated(
-		(name) => {
-			const named = renamed(schema, name)
-			return {
-				schema: named,
-				logins: [fullWorld(named, { ...programs, ...outside }, []).server, ...logins(name)]
-			}
-		},
-		{ ambient: ordinarySession, label }
-	)
 	const names = installed.names
 	const table = (relation: string): string => {
 		const n = names.relation(relation)
@@ -223,6 +202,41 @@ export const installFixture = Effect.fn("installFixture")(function* <
 		},
 		tables: Arr.flatMap(Rec.values(tables), (r) => (r.kind === "relation" ? [table(r.name)] : []))
 	}
+}
+
+/**
+ * Installs `schema` complete under a fresh schema name of the gate's database as `grizzle generate` drafts and serves
+ * it (install-migrate.ts installGenerated), rebuilt under that name (installed.ts renamed), with its full world's
+ * login, whose workload holds `programs` and `outside`, so the installation holds the access paths they request (R13:
+ * every index beyond a key's own has a recorded justification) and the types they cast their parameters to, and the
+ * further logins `logins` builds under that name, which a gate's own roles are in, as its fixture (fixtureOf).
+ * `outside` are the programs a gate compiles outside the workload it measures, served by the login as generate serves
+ * every program of its workload.
+ */
+export const installFixture = Effect.fn("installFixture")(function* <
+	S extends Parameters<typeof fullWorld>[0]
+>(
+	schema: S,
+	programs: Readonly<Record<string, unknown>>,
+	outside: Readonly<Record<string, unknown>>,
+	label: string,
+	logins: (name: string) => ReadonlyArray<AnyLogin>
+): Effect.fn.Return<
+	Fixture<S>,
+	CompileError | SqlError | TransactionRolledBack,
+	Substrate | Scope.Scope
+> {
+	const { installed } = yield* installGenerated(
+		(name) => {
+			const named = renamed(schema, name)
+			return {
+				schema: named,
+				logins: [fullWorld(named, { ...programs, ...outside }, []).server, ...logins(name)]
+			}
+		},
+		{ ambient: ordinarySession, label }
+	)
+	return fixtureOf(schema, installed)
 })
 
 /** Stores `rows` generated facts of `relation`: each column's SQL expression over the row number `g`, 1 to `rows`. */

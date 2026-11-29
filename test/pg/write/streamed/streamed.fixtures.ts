@@ -4,7 +4,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { installWrites, openFull } from "#bench/write/support/writes.ts"
+import { fixtureOf } from "#bench/query/support/kit.ts"
+import { openFull } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
@@ -22,8 +23,11 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
+import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { pgCluster } from "#test/support/env.ts"
+import type { Generated } from "#test/support/install-migrate.ts"
+import { fullWorldTemplate } from "#test/support/installed.ts"
 import { member } from "#test/support/served-db.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -169,6 +173,17 @@ export type StreamedFeature =
  */
 const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] as const
 
+/** The schema installed once per member with its full world: every case's clone holds it, and its call writes there. */
+export const streamedTemplate = fullWorldTemplate({
+	declaredIn: import.meta,
+	name: "streamed",
+	fixture: build("Streamed"),
+	programs: {},
+	contexts: [],
+	label: "streamed",
+	ambient: ordinarySession
+})
+
 /** Wide fact `i`: document i mod 7, a long path, at i, seq i. */
 const wideOf = (c: Streamed, i: number) => ({
 	doc: BigInt(i % 7),
@@ -232,13 +247,14 @@ const widesOf = (c: Streamed) => {
 }
 
 /**
- * One case on a fresh installation: the call's facts inserted through the Db's served change member (adapter/db/
+ * One case on its clone of the installation (streamedTemplate), `generated`: the call's facts inserted through the Db's
+ * served change member (adapter/db/
  * handles.ts applyChange), which draws them in shares of whole groups and sends each as a flight of the call's one
  * transaction (adapter/apply/run.ts runWriteShares). It answers what one execution of every fact answers: accepted with
  * every distinct fact added once, each area its members counted, a repeat added once; or, for a pair across shares,
  * refused, storing nothing.
  */
-export const runStreamed = (c: Streamed, k: Case<StreamedFeature>) =>
+export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
@@ -268,10 +284,7 @@ export const runStreamed = (c: Streamed, k: Case<StreamedFeature>) =>
 				),
 				(rows) => Number(rows[0]?.[0] ?? 0)
 			)
-			const fx = yield* installWrites(build("Streamed"), "streamed", {
-				programs: {},
-				logins: () => []
-			})
+			const fx = fixtureOf(build("Streamed"), generated.installed)
 			const S = build(fx.installed.declared)
 			const db = yield* openFull(fx, S)
 			const served = yield* db.serve({

@@ -6,10 +6,10 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { type Explained, type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { fixtureOf } from "#bench/query/support/kit.ts"
 import {
 	attemptLabel,
 	explainedChange,
-	installWrites,
 	observedChange,
 	openFull
 } from "#bench/write/support/writes.ts"
@@ -18,6 +18,9 @@ import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { fin, mutable, on, relation, schema, tree, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { ordinarySession } from "#test/support/ambient.ts"
+import type { Generated } from "#test/support/install-migrate.ts"
+import { fullWorldTemplate } from "#test/support/installed.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -69,6 +72,20 @@ const byKindOf = (s: Schema) =>
 			.where(r.ge(kind, r.param("kind", int8)))
 			.find({ start })
 	})
+
+/**
+ * The schema installed once per member with its full world, whose workload holds the read by kind, so the installation
+ * holds the index over (pkg, path, kind) the read asks for: every case's clone holds it, and writes its packages there.
+ */
+export const unitDeleteTemplate = fullWorldTemplate({
+	declaredIn: import.meta,
+	name: "unitdeletecost",
+	fixture: build("UnitDeleteCost"),
+	programs: { byKind: byKindOf(build("UnitDeleteCost")) },
+	contexts: [],
+	label: "unitdeletecost",
+	ambient: ordinarySession
+})
 
 /** The kinds a document's nodes hold, a column of few values. */
 const kinds = 3
@@ -122,20 +139,17 @@ const deletesOf = (explained: Explained): ReadonlyArray<PlanNode> =>
 	)
 
 /**
- * One case on a fresh installation: `packages` packages of `documents` documents of `nodes` nodes stored through the
- * Db, ANALYZE where the case draws it, then package 1 deleted whole (deleteWhere by pkg) under EXPLAIN (ANALYZE) and
- * rolled back. The unit delete, the write's one statement that deletes, meets each node it deletes once: its DELETE of
+ * One case on its clone of the installation (unitDeleteTemplate), `generated`: `packages` packages of `documents`
+ * documents of `nodes` nodes stored through the Db, ANALYZE where the case draws it, then package 1 deleted whole
+ * (deleteWhere by pkg) under EXPLAIN (ANALYZE) and rolled back. The unit delete, the write's one statement that deletes, meets each node it deletes once: its DELETE of
  * Node reads one row of Node for each it deletes, whatever the stored packages beside it and the index the workload's
  * range asks of Node. A DELETE at the doomed keys read them through (pkg, path, kind), every node of its document a
  * loop.
  */
-export const runDelete = (stored: Stored, c: Case<DeleteFeature>) =>
+export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("UnitDeleteCost"), "unitdeletecost", {
-				programs: { byKind: byKindOf(build("UnitDeleteCost")) },
-				logins: () => []
-			})
+			const fx = fixtureOf(build("UnitDeleteCost"), generated.installed)
 			const S: Schema = build(fx.installed.declared)
 			const substrate = yield* Substrate
 			const db = yield* openFull(fx, S)

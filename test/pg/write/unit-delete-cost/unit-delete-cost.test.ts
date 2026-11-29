@@ -7,8 +7,12 @@
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { runDelete, storedGen } from "#test/pg/write/unit-delete-cost/unit-delete-cost.fixtures.ts"
-import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import {
+	runDelete,
+	storedGen,
+	unitDeleteTemplate
+} from "#test/pg/write/unit-delete-cost/unit-delete-cost.fixtures.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * The unit delete of a package reads one node for each node it deletes, however many packages stand beside it, with
@@ -18,15 +22,13 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  */
 export const aUnitDeleteMeetsEachRowItDeletesOnceThroughWhateverIndexPostgreSQLTakes =
 	property.explore(storedGen, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: { unitDelete: Substrate.fresh(unitDeleteTemplate) },
 		situations: ["deleted with no statistics", "deleted analyzed"],
 		check:
-			({ substrate }, c) =>
+			({ unitDelete }, c) =>
 			(stored) =>
-				Effect.provideServiceEffect(
-					runDelete(stored, c),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.flatMap(unitDelete, ({ substrate: s, value: generated }) =>
+					Effect.provideService(runDelete(stored, generated, c), Substrate, s)
 				),
 		oracle: {
 			kind: "universal",

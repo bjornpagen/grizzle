@@ -19,9 +19,10 @@ import { Effect } from "effect"
 import {
 	runStreamed,
 	type StreamedFeature,
-	streamedGen
+	streamedGen,
+	streamedTemplate
 } from "#test/pg/write/streamed/streamed.fixtures.ts"
-import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A call drawn in shares answers what one execution of every fact answers.
@@ -31,7 +32,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = property.explore(
 	streamedGen,
 	{
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: { streamed: Substrate.fresh(streamedTemplate) },
 		situations: [
 			"every fact once",
 			"a fact repeated across shares",
@@ -42,12 +43,10 @@ export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = prope
 			"a node its marks fall short of"
 		] satisfies ReadonlyArray<StreamedFeature>,
 		check:
-			({ substrate }, c) =>
+			({ streamed }, c) =>
 			(drawn) =>
-				Effect.provideServiceEffect(
-					runStreamed(drawn, c),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.flatMap(streamed, ({ substrate: s, value: generated }) =>
+					Effect.provideService(runStreamed(drawn, generated, c), Substrate, s)
 				),
 		oracle: {
 			kind: "universal",
