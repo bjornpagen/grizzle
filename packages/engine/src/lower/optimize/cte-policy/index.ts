@@ -1717,15 +1717,22 @@ export const semiJoinDriven = (
  * however few its rows, meets a left side so bound only in a join's condition over the columns the left side's scan
  * binds (test/support/advice.ts binding, Law 2), where the student's assignments no event of the claims' children names
  * read the events' world held once and met each assignment in a hash anti-join on (child, number), the child its index
- * condition bound read again in the join's.
+ * condition bound read again in the join's. A semi-join's right side no value bounds on a declared-key prefix (no lead)
+ * is the loosest of all, its rows however many the store holds at the values it is read at, so a left side bound at any
+ * rank leads it: an Owner read by its id, one row, before a stored relation read at a column no key of it leads with,
+ * which the Owner's document then binds to a whole key (C3, test/pg/contracts/key-reach, keyed-reach and where-reach),
+ * where the right side drove and the Owner was read per DISTINCT document of every row at that column.
  */
 const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
 	const own = leadOf(node.left)
+	if (own === undefined) {
+		return false
+	}
+	if (node.kind === "AntiJoin") {
+		return true
+	}
 	const right = leadOf(node.right)
-	return (
-		own !== undefined &&
-		(node.kind === "AntiJoin" || (right !== undefined && rankOrder[own] < rankOrder[right]))
-	)
+	return right === undefined || rankOrder[own] < rankOrder[right]
 }
 
 /**

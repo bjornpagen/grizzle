@@ -69,8 +69,23 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 				reason:
 					"a live derivation with a negation, read at the document a row of Owner names: rule 5b made it the statement's MATERIALIZED CTE, read once per row of Owner, and the key set its read found was dropped (no lookup reads an anti-join), so M0 was scanned with its document unbound, every document's rows (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/contracts/key-reach.test.ts#aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation:-:0.1.0.0.2.0.0.0.1.0.1.0.0.0.0.0.0.0.0.1.1.0"
+				),
+				reason:
+					"an Owner read by its id, one row, beside a stored derived relation D2 read at its k0, a column no key of D2 leads with, and at the Owner's document: the semi-join's right side drove, D2 scanned by k0 alone through __d_2_ix_k_0 and the Owner read per DISTINCT document, where the Owner's key leads and D2 is tested at (doc, k0), its key (census 3, cte-policy leftLeads)",
+				since: "2026-11-29"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\treturn right === undefined || rankOrder[own] < rankOrder[right]\n",
+				replacement: "\treturn right !== undefined && rankOrder[own] < rankOrder[right]\n",
+				why: "A semi-join's right side no value bounds on a declared-key prefix is taken as no looser than a left side read at its key, so it drives: the kept Owner-and-D2 case scans D2 by k0 alone and reads the Owner per DISTINCT document, binding (k_0) where the read binds doc too; the property fails."
+			}
+		]
 	}
 )

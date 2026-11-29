@@ -63,6 +63,14 @@ export const everyScanOfAKeyedRelationBindsEveryKeyColumnTheCallBindsThroughEver
 				reason:
 					"the stored union of the first member with itself read at k0 and at the document a row of Owner names: its chain led by its read at k0, a key, which determines doc, where the law knew members' keys alone (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/contracts/keyed-reach.test.ts#everyScanOfAKeyedRelationBindsEveryKeyColumnTheCallBindsThroughEveryDerivation:-:1.1.0.0.0.0.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.1.0"
+				),
+				reason:
+					"an Owner read by its id, one row, beside a stored derived relation D2 read at its k0, a column no key of D2 leads with, and at the Owner's document: the semi-join's right side drove, D2 scanned by k0 alone through __d_2_ix_k_0 and the Owner read per DISTINCT document, where the Owner's key leads and D2 is tested at (doc, k0), its key (census 3, cte-policy leftLeads)",
+				since: "2026-11-29"
 			}
 		],
 		kills: []
