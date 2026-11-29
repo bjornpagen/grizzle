@@ -20,7 +20,9 @@
  *   its lists differ from its control's, and the edges that name it.
  * - **A program beyond its grants is refused when it compiles:** the ChangeSet compiled for the role is the control's
  *   compilation wherever the control is refused, and wherever no statement of the control's program updates or
- *   deletes from a table the rule grants the role no UPDATE or DELETE on; otherwise it is `OutsideRole` at the role,
+ *   deletes from a table the rule grants the role no UPDATE or DELETE on, and updates no column the installation grants
+ *   the role no UPDATE of (a put of an owner under the insert list, whose recount holds UPDATE of its drawn columns
+ *   alone); otherwise it is `OutsideRole` at the role,
  *   naming such a table's relation and operation. An admitted program is the control's, statement for statement, save
  *   each UPDATE's anchor (sql/generation.ts), a column it assigns its own value, chosen among the columns its updater
  *   may assign, which the role's grants decide and grizzle widens none for.
@@ -56,10 +58,12 @@ import {
 	features,
 	guarded,
 	holds,
+	holdsColumnOf,
 	type InsertFeature,
 	isOwner,
 	type MemberCase,
 	memberOf,
+	type Modification,
 	modificationsOf,
 	mutableIn,
 	privilegesIdent,
@@ -73,7 +77,6 @@ import {
 	setsSuccessors,
 	sortedPrivileges,
 	anchorlessStatementsOf,
-	statementsOf,
 	tablePrivileges,
 	type InsertWorld,
 	worldSpace,
@@ -281,14 +284,23 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 				}
 				const relationOf = (table: string): Option.Option<(typeof written)[number]> =>
 					Arr.findFirst(written, (t) => i.names.relation(t).name === table)
-				const beyond = Arr.flatMap(modificationsOf(statementsOf(controlProgram.value)), (m) =>
-					Option.match(relationOf(m.table), {
-						onNone: () => [],
-						onSome: (t) =>
-							Arr.some(rulePrivileges(d, w.mutability, t), (p) => p === m.operation)
-								? []
-								: [{ relation: t, operation: m.operation }]
-					})
+				/** Whether `m` of `t` lies within the role's grants: its operation the rule's on the table, and an UPDATE's
+				 * every column one the installation grants the role UPDATE of, at the table or by a column grant. */
+				const within = (t: (typeof written)[number], m: Modification): boolean =>
+					Arr.some(rulePrivileges(d, w.mutability, t), (p) => p === m.operation) &&
+					(m.operation === "DELETE" ||
+						Arr.every(m.columns, (column) =>
+							holdsColumnOf(i.statements, roleIn(i, d.name), i.names.relation(t), "UPDATE", column)
+						))
+				/** The control's statements, each UPDATE's anchor taken out: the role's compilation chooses its own among the
+				 * columns its updater may assign (sql/generation.ts), so the control's anchor is no column the role sets. */
+				const beyond = Arr.flatMap(
+					modificationsOf(anchorlessStatementsOf(controlProgram.value)),
+					(m) =>
+						Option.match(relationOf(m.table), {
+							onNone: () => [],
+							onSome: (t) => (within(t, m) ? [] : [{ relation: t, operation: m.operation }])
+						})
 				)
 				if (!isNonEmpty(beyond)) {
 					c.note("an admitted program")
@@ -351,9 +363,38 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 				reason:
 					"TOOLTRUST's sync at faa39c3c1: a put of a mutable owner whose counted member the role inserts, whose UPDATE carries the control's anchor on the count and none of the role's",
 				since: "2026-11-25"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:1fff.3:0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.4"
+				),
+				reason:
+					"a clerk writing Ticket whole under its insert list, its program a delete of Ticket: the grants law held the DELETE to the role's grants as the statement was emitted, an internal compiler error, before the program's refusal beyond its role ran over the artifact, where the program is OutsideRole (REDS4's run of main dc1f439e)",
+				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:-:0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.1.0.0.1.1.2.0"
+				),
+				reason:
+					"a keeper writing a mutable Store and its Items whole under its insert list, its program a put of Store: its recount holds UPDATE of Store's drawn columns alone, the role's admission judged its UPDATE by the table and passed it, and the grants law refused the put's UPDATE of Store's label and region as an internal compiler error, where the program is OutsideRole",
+				since: "2026-11-29"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/write/program/insert-only.ts",
+				original:
+					'\t\t\t\treturn modified.columns.every((column) => holdsColumn(privileges?.get("UPDATE"), column))\n',
+				replacement: '\t\t\t\treturn privileges?.has("UPDATE") === true\n',
+				why: "An UPDATE is admitted by its table: a keeper's put of Store, under its insert list, holding UPDATE of Store's drawn columns alone, passes its role and is the grants law's internal compiler error, never the program's OutsideRole."
+			},
+			{
+				file: "packages/engine/src/sql/emit.ts",
+				original: "\t\tunwrap(binding.admits(bound.statement))\n",
+				replacement: "",
+				why: "A served statement is held to its role's grants before its role admits it: a clerk's delete of Ticket, under its insert list, is the grants law's internal compiler error, never the program's OutsideRole."
+			},
 			{
 				file: "packages/engine/src/sql/generation.ts",
 				original:

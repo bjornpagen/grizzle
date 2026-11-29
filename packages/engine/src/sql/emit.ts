@@ -6,7 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal } from "#compiler/core/canonical.ts"
+import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import type {
@@ -36,9 +36,11 @@ const emitted = nominal<string, EmittedText>()
 /**
  * What a statement is emitted under: `advised`, bound (sql/bind.ts) under the advice scope of the transaction that
  * sends it, which mints every alias of every statement the transaction may send, over the catalog of the installation
- * it reads, run by the tables' owner; `served`, bound so too and run under a role, its grants each table privilege the
- * role holds (core/privilege.ts RoleGrants), every column the bound statement reads or writes held by them, a
- * statement outside them an internal compiler error (sql/grants.ts ungrantedColumns); or `costChosen`, held by no advice, PostgreSQL choosing its plan by cost, bound by nothing: every name its
+ * it reads, run by the tables' owner; `served`, bound so too and run under a role, each statement admitted first by
+ * `admits`, which refuses one whose operation its role holds on no column of the table it modifies, a program beyond
+ * its role (write/program/insert-only.ts), and then held to its grants, each table privilege the role holds
+ * (core/privilege.ts RoleGrants), every column the bound statement reads or writes held by them, a statement outside
+ * them an internal compiler error (sql/grants.ts ungrantedColumns), since grizzle chose its columns; or `costChosen`, held by no advice, PostgreSQL choosing its plan by cost, bound by nothing: every name its
  * builder wrote kept and none minted, so it names nothing an advice scope mints, whichever transaction sends it, and its
  * plan empty (sql/bind.ts costChosenStatement). A transaction's control, a lock, a call, a guard's bracket, a row of the
  * deploy ledger or of the drift check's proofs, each named by its table's own name, a read of PostgreSQL's system
@@ -52,8 +54,13 @@ export type Emitting =
 			readonly scope: AdviceScope
 			readonly catalog: ReadCatalog
 			readonly grants: RoleGrants
+			readonly admits: (statement: SqlStatement) => Result.Result<undefined, CompileError>
 	  }
 	| { readonly kind: "costChosen" }
+
+/** The admission of a served read's statement (Emitting `served` `admits`): a read modifies no table, so no operation
+ * of it lies beyond its role. */
+export const readAdmitted = (): Result.Result<undefined, CompileError> => Result.ok(undefined)
 
 /** The emitting of a statement no advice holds (Emitting `costChosen`). */
 export const costChosen: Emitting = { kind: "costChosen" }
@@ -87,15 +94,19 @@ export const emitText = (
 	)
 
 /**
- * `bound`, a statement bound under `binding`, held to its role's grants where it is served (sql/grants.ts): a column
- * outside them, which PostgreSQL would refuse with 42501, is an internal compiler error, since grizzle's statements
- * choose only what the role's grants unlock (sql/bind.ts `written`, write/delete/unit.ts, write/family/keyset.ts).
+ * `bound`, a statement bound under `binding`, where it is served admitted by its role first (Emitting `served`
+ * `admits`), its refusal thrown as its Refusal, which the compile that emits it returns: a program beyond its role, an
+ * UPDATE or DELETE of a table its role holds that privilege on no column of, is the program's refusal, never a defect;
+ * then held to its role's grants (sql/grants.ts): a column outside them, which PostgreSQL would refuse with 42501, is
+ * an internal compiler error, since grizzle's statements choose only what the role's grants unlock (sql/bind.ts
+ * `written`, write/delete/unit.ts, write/family/keyset.ts).
  */
 const granted = <S extends BoundStatement>(
 	binding: Exclude<Emitting, { readonly kind: "costChosen" }>,
 	bound: S
 ): S => {
 	if (binding.kind === "served") {
+		unwrap(binding.admits(bound.statement))
 		const outside = ungrantedColumns(bound.statement, binding.catalog, binding.grants)
 		if (isNonEmpty(outside)) {
 			defect(

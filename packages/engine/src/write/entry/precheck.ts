@@ -2,7 +2,6 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type { CheckedEntry, CheckedSchema, ClaimsMembership } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { EntryName, LawId } from "#compiler/core/ids.ts"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
@@ -64,9 +63,8 @@ export interface CheckNames {
 
 /** What a write compiles as: reality, whose writes check nothing, or a role, whose names name the filter functions its
  * query entries' checks call, whose grants the columns it may update (physical/ddl/roles.ts roleUpdates), which an
- * UPDATE's anchor is among (laws/model/generation.ts Updater), and whose `privileges` the table privileges it holds
- * on each relation, by the relation's name (physical/ddl/roles.ts grantedPrivileges), which every UPDATE and DELETE
- * its program runs is held to (write/program/insert-only.ts). */
+ * UPDATE's anchor is among (laws/model/generation.ts Updater), and which every UPDATE and DELETE its program runs is
+ * held to, column by column (write/program/insert-only.ts). */
 export type WriteWorld =
 	| { readonly kind: "reality" }
 	| {
@@ -76,7 +74,6 @@ export type WriteWorld =
 			 * under them (sql/emit.ts Emitting `served`). */
 			readonly grants: RoleGrants
 			readonly updates: (relation: string, column: string) => boolean
-			readonly privileges: ReadonlyMap<string, ReadonlySet<TablePrivilege>>
 			/** Its world views as the binding reads them (sql/bind.ts WorldBinding), which its statements' reads of them
 			 * are bound by. */
 			readonly views: ReadonlyArray<WorldBinding>

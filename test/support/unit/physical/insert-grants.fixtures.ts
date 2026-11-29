@@ -529,6 +529,31 @@ export const holds = (
 				s.privilege === privilege)
 	)
 
+/** Whether the installation's statements grant `role` `privilege` of `column` of `table`: at the table, or by a column
+ * grant naming the column, which PostgreSQL holds an UPDATE of the column to. */
+export const holdsColumnOf = (
+	statements: ReadonlyArray<SqlStatement>,
+	role: string,
+	table: { readonly schema: string; readonly name: string },
+	privilege: TablePrivilege,
+	column: string
+): boolean =>
+	Arr.some(
+		statements,
+		(s) =>
+			(s.kind === "grant" &&
+				s.on.kind === "TABLE" &&
+				Arr.some(s.on.names, (n) => n.schema === table.schema && n.name === table.name) &&
+				Arr.some(s.to, (g) => g.kind === "role" && g.name === role) &&
+				Arr.some(s.privileges, (p) => p === privilege || p === "ALL")) ||
+			(s.kind === "grantColumns" &&
+				s.table.schema === table.schema &&
+				s.table.name === table.name &&
+				s.to === role &&
+				s.privilege === privilege &&
+				Arr.some(s.columns, (c) => c === column))
+	)
+
 /** The table privileges, in the order a GRANT names them. */
 export const tablePrivileges: ReadonlyArray<TablePrivilege> = [
 	"SELECT",
@@ -580,32 +605,51 @@ export const rulePrivileges = (
 	return sortedPrivileges(out)
 }
 
-/** An UPDATE or a DELETE a statement makes of a stored table, by the table's name. */
-export interface Modification {
-	readonly table: string
-	readonly operation: "UPDATE" | "DELETE"
-}
+/** An UPDATE a statement makes of a stored table, by the table's name, with the columns it sets, or a DELETE. */
+export type Modification =
+	| {
+			readonly table: string
+			readonly operation: "UPDATE"
+			readonly columns: ReadonlyArray<string>
+	  }
+	| { readonly table: string; readonly operation: "DELETE" }
 
-/** What one data-modifying statement updates or deletes of a stored table: an UPDATE's and a DELETE's target, an
- * INSERT's under ON CONFLICT DO UPDATE, and a MERGE's target by each WHEN that updates or deletes. */
+/** What one data-modifying statement updates, by the columns it sets, or deletes of a stored table: an UPDATE's and a
+ * DELETE's target, an INSERT's under ON CONFLICT DO UPDATE, and a MERGE's target by each WHEN that updates or deletes. */
 const modifiedBy = (body: CteBody): ReadonlyArray<Modification> => {
-	const stored = (table: ObjectName, operation: Modification["operation"]) =>
-		typeof table === "string" ? [] : [{ table: table.name, operation }]
+	const updated = (
+		table: ObjectName,
+		columns: ReadonlyArray<string>
+	): ReadonlyArray<Modification> =>
+		typeof table === "string" ? [] : [{ table: table.name, operation: "UPDATE", columns }]
+	const deleted = (table: ObjectName): ReadonlyArray<Modification> =>
+		typeof table === "string" ? [] : [{ table: table.name, operation: "DELETE" }]
 	switch (body.kind) {
 		case "select":
 			return []
 		case "insert":
-			return body.onConflict?.action.kind === "doUpdate" ? stored(body.table, "UPDATE") : []
+			return body.onConflict?.action.kind === "doUpdate"
+				? updated(
+						body.table,
+						Arr.map(body.onConflict.action.set, (a) => a.column)
+					)
+				: []
 		case "update":
-			return stored(body.table, "UPDATE")
+			return updated(
+				body.table,
+				Arr.map(body.set, (a) => a.column)
+			)
 		case "delete":
-			return stored(body.table, "DELETE")
+			return deleted(body.table)
 		case "merge":
 			return Arr.flatMap(body.whens, (w) =>
 				w.action.kind === "update"
-					? stored(body.table, "UPDATE")
+					? updated(
+							body.table,
+							Arr.map(w.action.set, (a) => a.column)
+						)
 					: w.action.kind === "delete"
-						? stored(body.table, "DELETE")
+						? deleted(body.table)
 						: []
 			)
 	}

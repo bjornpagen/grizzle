@@ -2000,7 +2000,8 @@ const compileAt = (
 	/**
 	 * What every statement the write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for
 	 * all of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes;
-	 * a role's served under its grants, every statement held to them (sql/grants.ts).
+	 * a role's served under its grants, every statement admitted by its role first (insert-only.ts), then held to them
+	 * (sql/grants.ts).
 	 */
 	const binding: Emitting =
 		options.world.kind === "role"
@@ -2008,7 +2009,8 @@ const compileAt = (
 					kind: "served",
 					scope: new AdviceScope(),
 					catalog: options.catalog,
-					grants: options.world.grants
+					grants: options.world.grants,
+					admits: insertOnly(schema, options.world, options.names, options.laws)
 				}
 			: { kind: "advised", scope: new AdviceScope(), catalog: options.catalog }
 	/** The statements every lowering below builds, shared where their requests are equal. */
@@ -2076,7 +2078,6 @@ const compileAt = (
 		bound.set(param, carrierRows(carrier))
 	}
 	const optimized = optimizedArtifact(restated, plan, lowering, options)
-	unwrap(insertOnly(schema, options.world, optimized.statements, options.names, options.laws))
 	const program: CompiledWrite = {
 		level: options.level,
 		exclusion: noExclusion,

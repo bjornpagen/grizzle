@@ -1297,9 +1297,7 @@ export const grantedPrivileges = (
 	privilegesOf(roleGrants(model, checked.world))
 
 /** The table privileges `grants` hold on each relation, a column privilege counting as its table's (`grantedPrivileges`). */
-export const privilegesOf = (
-	grants: RoleGrants
-): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
+const privilegesOf = (grants: RoleGrants): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
 	new Map([...grants].map(([r, held]) => [r, new Set(held.keys())] as const))
 
 /**

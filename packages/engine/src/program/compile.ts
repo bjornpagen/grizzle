@@ -36,7 +36,7 @@ import { roleGrants } from "#compiler/physical/ddl/roles.ts"
 import type { QueryInput, SchemaInput } from "#compiler/program/input.ts"
 import { artifactsCatalog, programSchema, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Owned } from "#compiler/schema/own.ts"
-import type { Emitting } from "#compiler/sql/emit.ts"
+import { type Emitting, readAdmitted } from "#compiler/sql/emit.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 
 export interface QueryTemplate extends ProgramArtifacts {
@@ -200,7 +200,8 @@ export const readBinding = (
 				kind: "served",
 				scope: new AdviceScope(),
 				catalog: artifactsCatalog(artifacts),
-				grants: roleGrants(artifacts.laws, artifacts.world.checked.world)
+				grants: roleGrants(artifacts.laws, artifacts.world.checked.world),
+				admits: readAdmitted
 			}
 		: { kind: "advised", scope: new AdviceScope(), catalog: artifactsCatalog(artifacts) }
 
