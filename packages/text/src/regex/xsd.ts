@@ -154,25 +154,36 @@ export const xsdCategoryNames: ReadonlySet<string> = new Set([
 	"Cn"
 ])
 
+/**
+ * Each category's code points within XML's characters, built once with the module: a category is a constant of the
+ * grammar, so no escape that names one builds its set again.
+ */
+const categoriesWithinXml: ReadonlyMap<string, CharSet> = new Map(
+	[...categories].map(([name, set]) => [name, withinXml(set)])
+)
+
 /** A category's code points within XML's characters. */
 const category = (name: string): CharSet =>
-	withinXml(defined(categories.get(name), `the code points of the category ${name}`))
+	defined(categoriesWithinXml.get(name), `the code points of the category ${name}`)
 
 /** The characters `\w` excludes: the punctuation, separators and others. */
-const nonWord = (): CharSet => union([category("P"), category("Z"), category("C")])
+const nonWord: CharSet = union([category("P"), category("Z"), category("C")])
 
-/** The multi-character escapes, by the letter after the backslash (F.1.1, production [37a]). */
-const multiCharacterEscapes: ReadonlyMap<number, () => CharSet> = new Map([
-	[cp("s"), () => spaces],
-	[cp("S"), () => xmlComplement(spaces)],
-	[cp("i"), () => nameStart],
-	[cp("I"), () => xmlComplement(nameStart)],
-	[cp("c"), () => nameChar],
-	[cp("C"), () => xmlComplement(nameChar)],
-	[cp("d"), () => category("Nd")],
-	[cp("D"), () => xmlComplement(category("Nd"))],
-	[cp("w"), () => xmlComplement(nonWord())],
-	[cp("W"), () => nonWord()]
+/**
+ * The multi-character escapes, by the letter after the backslash (F.1.1, production [37a]), each set built once with
+ * the module, as the constant of the grammar it is, so a pattern pays nothing for each escape it writes.
+ */
+const multiCharacterEscapes: ReadonlyMap<number, CharSet> = new Map([
+	[cp("s"), spaces],
+	[cp("S"), xmlComplement(spaces)],
+	[cp("i"), nameStart],
+	[cp("I"), xmlComplement(nameStart)],
+	[cp("c"), nameChar],
+	[cp("C"), xmlComplement(nameChar)],
+	[cp("d"), category("Nd")],
+	[cp("D"), xmlComplement(category("Nd"))],
+	[cp("w"), xmlComplement(nonWord)],
+	[cp("W"), nonWord]
 ])
 
 /** The single-character escapes, by the character after the backslash, and the code point each names (F.1.1, [24]). */
@@ -188,6 +199,11 @@ type Escape =
 	| { readonly kind: "character"; readonly point: number }
 	| { readonly kind: "class"; readonly set: CharSet }
 
+/** A member of a class as read: a character or range, as its interval, or a class escape, as its set. */
+type ClassMember =
+	| { readonly kind: "range"; readonly interval: Interval }
+	| { readonly kind: "class"; readonly set: CharSet }
+
 /** A disjunction being read: the pattern's, or an open group's, its arms read whole and the terms of the one being read. */
 interface Group {
 	/** The group's `(` offset, or the pattern's start. */
@@ -196,11 +212,16 @@ interface Group {
 	terms: Array<Ir.RegexNode>
 }
 
-/** A character group being read: its `[` offset, whether it is negative, and its members' sets so far. */
+/**
+ * A character group being read: its `[` offset, whether it is negative, and its members' intervals so far, kept raw
+ * until the group closes, where one normalization makes them its set (#groupSet).
+ */
 interface CharGroup {
 	readonly at: number
 	readonly negated: boolean
-	readonly members: Array<CharSet>
+	readonly members: Array<Interval>
+	/** The sets its class escapes name, canonical as they are, joined to its members by merging (#groupSet). */
+	readonly escapes: Array<CharSet>
 	/** The group it is the subtrahend of, `-[…]` at that group's end; none for a class an atom opens. */
 	readonly of: CharGroup | undefined
 }
@@ -341,7 +362,7 @@ class Reader {
 		const multi = multiCharacterEscapes.get(letter)
 		if (multi !== undefined) {
 			this.#pos += 2
-			return { kind: "class", set: multi() }
+			return { kind: "class", set: multi }
 		}
 		if (letter === cp("p") || letter === cp("P")) {
 			return { kind: "class", set: this.#property(letter === cp("P")) }
@@ -412,7 +433,7 @@ class Reader {
 				)
 			}
 			if (c === cp("]")) {
-				if (group.members.length === 0) {
+				if (group.members.length === 0 && group.escapes.length === 0) {
 					throw this.#malformed(
 						at,
 						"]",
@@ -443,7 +464,7 @@ class Reader {
 				)
 			}
 			if (c === cp("-") && this.#is("[", 1)) {
-				if (group.members.length === 0) {
+				if (group.members.length === 0 && group.escapes.length === 0) {
 					throw this.#malformed(
 						at,
 						"-[",
@@ -455,7 +476,7 @@ class Reader {
 				continue
 			}
 			if (c === cp("-")) {
-				if (group.members.length > 0 && !this.#is("]", 1)) {
+				if ((group.members.length > 0 || group.escapes.length > 0) && !this.#is("]", 1)) {
 					throw this.#malformed(
 						at,
 						"-",
@@ -463,10 +484,15 @@ class Reader {
 					)
 				}
 				this.#pos += 1
-				group.members.push(single(c))
+				group.members.push([c, c])
 				continue
 			}
-			group.members.push(this.#classMember())
+			const member = this.#classMember()
+			if (member.kind === "range") {
+				group.members.push(member.interval)
+			} else {
+				group.escapes.push(member.set)
+			}
 		}
 	}
 
@@ -478,25 +504,25 @@ class Reader {
 		if (negated) {
 			this.#pos += 1
 		}
-		return { at, negated, members: [], of }
+		return { at, negated, members: [], escapes: [], of }
 	}
 
 	/** A group's set within XML's characters: its members', or their complement for a negative group. */
 	#groupSet(group: CharGroup): CharSet {
-		const members = union(group.members)
+		const members = union([charSet(group.members), ...group.escapes])
 		return group.negated ? xmlComplement(members) : withinXml(members)
 	}
 
-	/** One member of a class: a character, a range `s-e`, or a class escape. */
-	#classMember(): CharSet {
+	/** One member of a class: a character or a range `s-e`, as its interval, or a class escape, as its set. */
+	#classMember(): ClassMember {
 		const at = this.#pos
 		const first = this.#classCharacter()
 		if (first.kind === "class") {
-			return first.set
+			return first
 		}
 		const end = this.#peek(1)
 		if (!this.#is("-", 0) || end === undefined || end === cp("]") || end === cp("[")) {
-			return single(first.point)
+			return { kind: "range", interval: [first.point, first.point] }
 		}
 		if (end === cp("-")) {
 			throw this.#malformed(
@@ -521,7 +547,7 @@ class Reader {
 				"this range runs from a higher code point to a lower one; write its lower end first"
 			)
 		}
-		return charSet([[first.point, last.point]])
+		return { kind: "range", interval: [first.point, last.point] }
 	}
 
 	/** One character or escape of a class: the start or end of a range, or a class escape. */

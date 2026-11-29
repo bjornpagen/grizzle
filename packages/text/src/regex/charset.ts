@@ -11,6 +11,9 @@ export type Interval = readonly [lo: number, hi: number]
  * The surrogate block U+D800..U+DFFF is a gap in the domain, so a set that covers both U+D7FF and U+E000 holds two
  * intervals; printers may join them, because no admitted text contains a surrogate.
  *
+ * A set's list is frozen, its intervals readonly by type: no operation writes into a set it was given, and each
+ * builds and freezes a list of its own.
+ *
  * Every class of the admitted grammar compiles to an explicit CharSet: `\d`, `\w`, dot and negated
  * classes never borrow a native shorthand, locale class or collation element.
  */
@@ -45,8 +48,10 @@ export const isAdmittedCodePoint = (cp: number): boolean =>
 	cp <= maxScalar &&
 	(cp < surrogateLo || cp > surrogateHi)
 
-const freezeSet = (intervals: ReadonlyArray<Interval>): CharSet =>
-	Object.freeze(intervals.map((i) => Object.freeze(i)))
+const freezeSet = (intervals: ReadonlyArray<Interval>): CharSet => Object.freeze(intervals)
+
+/** The empty set. */
+const empty: CharSet = freezeSet([])
 
 /** Normalizes any list of intervals: clipped to the domain, sorted, merged when overlapping or adjacent. */
 export const charSet = (intervals: Iterable<Interval>): CharSet => {
@@ -73,28 +78,125 @@ export const charSet = (intervals: Iterable<Interval>): CharSet => {
 	return freezeSet(out)
 }
 
-export const single = (cp: number): CharSet => charSet([[cp, cp]])
-export const union = (sets: ReadonlyArray<CharSet>): CharSet => charSet(sets.flat())
+/** The set of one code point, which needs neither clipping nor sorting: empty where the code point is not admitted. */
+export const single = (cp: number): CharSet => freezeSet(isAdmittedCodePoint(cp) ? [[cp, cp]] : [])
 
-/** The admitted code points not in the set. */
+/**
+ * The union of canonical sets, merged in halves: each level of the merge walks every interval once (unionOfTwo), and
+ * there are log k levels for k sets, so n intervals in all cost n log k steps and no sort.
+ */
+export const union = (sets: ReadonlyArray<CharSet>): CharSet =>
+	sets.length === 0 ? empty : unionOf(sets, 0, sets.length)
+
+/** The union of `sets` from `from` up to `to`, which hold at least one, merged in halves without copying the list. */
+const unionOf = (sets: ReadonlyArray<CharSet>, from: number, to: number): CharSet => {
+	if (to - from === 1) {
+		return entry(sets, from)
+	}
+	const half = (from + to) >> 1
+	return unionOfTwo(unionOf(sets, from, half), unionOf(sets, half, to))
+}
+
+/**
+ * Two sets' union by one merge of their sorted intervals: each set is canonical, so the merge takes the interval that
+ * starts first from either and joins it to the last one kept where they overlap or touch, n + m steps and no sort.
+ */
+const unionOfTwo = (a: CharSet, b: CharSet): CharSet => {
+	const out: Array<[number, number]> = []
+	let i = 0
+	let j = 0
+	while (i < a.length || j < b.length) {
+		const fromA = j >= b.length || (i < a.length && entry(a, i)[0] <= entry(b, j)[0])
+		const [lo, hi] = fromA ? entry(a, i++) : entry(b, j++)
+		const last = out[out.length - 1]
+		if (last !== undefined && lo <= last[1] + 1) {
+			last[1] = Math.max(last[1], hi)
+		} else {
+			out.push([lo, hi])
+		}
+	}
+	return freezeSet(out)
+}
+
+/**
+ * The admitted code points not in the set: the gaps between its intervals, each split around the surrogate block, one
+ * pass and no sort, since a canonical set's gaps are in order and lie apart.
+ */
 export const complement = (set: CharSet): CharSet => {
-	const out: Array<Interval> = []
+	const out: Array<[number, number]> = []
+	const gap = (lo: number, hi: number): void => {
+		if (lo <= surrogateLo - 1) {
+			out.push([lo, Math.min(hi, surrogateLo - 1)])
+		}
+		if (hi >= surrogateHi + 1) {
+			out.push([Math.max(lo, surrogateHi + 1), hi])
+		}
+	}
 	let next = minScalar
 	for (const [lo, hi] of set) {
 		if (lo > next) {
-			out.push([next, lo - 1])
+			gap(next, lo - 1)
 		}
 		next = hi + 1
 	}
 	if (next <= maxScalar) {
-		out.push([next, maxScalar])
+		gap(next, maxScalar)
 	}
-	return charSet(out)
+	return freezeSet(out)
 }
 
-/** The admitted code points both sets hold. */
-export const intersection = (a: CharSet, b: CharSet): CharSet =>
-	complement(union([complement(a), complement(b)]))
+/**
+ * Whether every code point of `a` is in `b`, by one walk of the two sorted lists that allocates nothing: each interval
+ * of `a` must lie inside one of `b`'s, since `b`'s intervals are apart.
+ */
+export const within = (a: CharSet, b: CharSet): boolean => {
+	let j = 0
+	for (const [lo, hi] of a) {
+		while (j < b.length && entry(b, j)[1] < lo) {
+			j += 1
+		}
+		if (j >= b.length) {
+			return false
+		}
+		const [blo, bhi] = entry(b, j)
+		if (lo < blo || hi > bhi) {
+			return false
+		}
+	}
+	return true
+}
+
+/**
+ * The admitted code points both sets hold, by one walk of the two sorted lists: each step keeps the overlap of the two
+ * intervals it stands on and leaves the one that ends first, n + m steps. Two kept overlaps are apart, since a gap of
+ * one set or the other lies between them, so the result is canonical as it is built.
+ */
+export const intersection = (a: CharSet, b: CharSet): CharSet => {
+	if (within(a, b)) {
+		return a
+	}
+	if (within(b, a)) {
+		return b
+	}
+	const out: Array<[number, number]> = []
+	let i = 0
+	let j = 0
+	while (i < a.length && j < b.length) {
+		const [alo, ahi] = entry(a, i)
+		const [blo, bhi] = entry(b, j)
+		const lo = Math.max(alo, blo)
+		const hi = Math.min(ahi, bhi)
+		if (lo <= hi) {
+			out.push([lo, hi])
+		}
+		if (ahi < bhi) {
+			i += 1
+		} else {
+			j += 1
+		}
+	}
+	return freezeSet(out)
+}
 
 export const isEmpty = (set: CharSet): boolean => set.length === 0
 

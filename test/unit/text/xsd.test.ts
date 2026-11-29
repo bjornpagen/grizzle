@@ -298,9 +298,8 @@ export const everyClassEscapeHoldsExactlyTheCharactersAppendixFsDefinitionDoes =
 		kills: [
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original:
-					'const nonWord = (): CharSet => union([category("P"), category("Z"), category("C")])',
-				replacement: 'const nonWord = (): CharSet => union([category("P"), category("Z")])',
+				original: 'const nonWord: CharSet = union([category("P"), category("Z"), category("C")])',
+				replacement: 'const nonWord: CharSet = union([category("P"), category("Z")])',
 				why: "`\\w` keeps the others (category C), a soft hyphen among them; a word of one is admitted."
 			},
 			{
