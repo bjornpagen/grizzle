@@ -1712,27 +1712,37 @@ export const semiJoinDriven = (
  * Whether the values fixed where an existence test is evaluated bind its left side at a better rank than its right
  * side (`leadOf`, Rank): the left side is then read at them, one unit's rows or one row, and the test per row of it
  * (semiJoinDriven, rightPerLeftRow), never the right side's rows first, which grow with the store
- * where its rank is a prefix's: a child's seats at the child's user beside a grade's seats.
+ * where its rank is a prefix's: a child's seats at the child's user beside a grade's seats. An anti-join's left side
+ * leads wherever they bind it at all: an anti-join is never driven (semiJoinDriven), and a right side read as a set,
+ * however few its rows, meets a left side so bound only in a join's condition over the columns the left side's scan
+ * binds (test/support/advice.ts binding, Law 2), where the student's assignments no event of the claims' children names
+ * read the events' world held once and met each assignment in a hash anti-join on (child, number), the child its index
+ * condition bound read again in the join's.
  */
 const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
 	const own = leadOf(node.left)
 	const right = leadOf(node.right)
-	return own !== undefined && right !== undefined && rankOrder[own] < rankOrder[right]
+	return (
+		own !== undefined &&
+		(node.kind === "AntiJoin" || (right !== undefined && rankOrder[own] < rankOrder[right]))
+	)
 }
 
 /**
  * The pairs an existence test reads its right side at once per left row, none where it reads it as a set: a right side
  * that reads a stored relation (`readsStored`), whose join columns each restrict every relation it reads
  * (restrictedByKeys), the right side one no value fixed where the test is evaluated restricts (restrictedWithin), the
- * statement's or an outer row's, its own left row's aside, or one the left side's own values bind at a better rank
- * (leftLeads). The right side is then lowered at the left row's values, each pushed into the nodes under it the
+ * statement's or an outer row's, its own left row's aside, or one the left side's own values bind at a better rank, an
+ * anti-join's at any (leftLeads). The right side is then lowered at the left row's values, each pushed into the nodes
+ * under it the
  * restriction reaches (keys.ts restrictionWalk), never read from a set the statement derives once, and its stored
  * relations are read at those values alone, through the index the test's join columns request (physical/access
  * extract.ts), whatever PostgreSQL estimates of either side, never the set a statement carries or derives once, which
  * the read of it then derives whole. metis's assign carried the standing invalidations, every invalidation the store
  * holds, for the two tests of its user's active sittings against them, and tested each sitting in a bare EXISTS over
  * that set, 1,118 pages a call where the user's few sittings read a few. A right side so restricted is small, derived
- * once where the test stands and read as a set; a right side that reads no stored relation, only the statement's own
+ * once where the test stands and read as a set, beside a left side read no tighter; a right side that reads no stored
+ * relation, only the statement's own
  * sets, is one too. Every lowering reads a unit's rows but a law's full violation query, whose tests a hash join of
  * both sides reads once (semi-join/exists.ts readsWhole).
  */

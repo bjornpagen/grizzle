@@ -709,8 +709,24 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 		kind: "postgresql",
 		name: "PostgreSQL 19's plans of each read under the advice it carries, on the role's session: its generated advice, its feedback on the supplied, and each member scan's index condition against the unit's key"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/claims/claims.test.ts#everyScanOfAMemberUnderAScopeProbesByTheUnitsKey:0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"The student's eventless, each assignment no event names: the anti-join's right side, the events' world at the claims' children, was held as a MATERIALIZED CTE and read as a set, so PostgreSQL met each assignment in a hash anti-join on (child, number), the child the assignment's index condition bound read again in the join's (Law 2); census 2's floor case, REDS5's reading",
+			since: "2026-11-29"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original:
+				'\t\t(node.kind === "AntiJoin" || (right !== undefined && rankOrder[own] < rankOrder[right]))\n',
+			replacement: "\t\t(right !== undefined && rankOrder[own] < rankOrder[right])\n",
+			why: "An anti-join's right side read as a set wherever it is restricted where the test is evaluated, however the left side is bound: the student's eventless holds the events' world as a CTE and meets each assignment in a hash anti-join on (child, number), its child, bound in the assignment's index condition, read again in the join's."
+		},
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
