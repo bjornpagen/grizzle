@@ -111,7 +111,7 @@ const noContainedEquality = {
 
 /** The kill that leaves a containment no dependency, a stored relation's or a view's. */
 const noDependencies = {
-	file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+	file: "packages/engine/src/ir/unit-bound.ts",
 	original: "\tconst determined = base.determined\n",
 	replacement: "\tconst determined: typeof base.determined = []\n",
 	why: "No dependency closes a seek's fields: the status read at a sitting's number is on no declared-key prefix, the claims drive nothing, and every learner's sittings are read."

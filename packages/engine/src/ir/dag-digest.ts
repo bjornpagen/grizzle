@@ -302,11 +302,11 @@ export const digestedFields = (node: TableNode): object => {
 	return node
 }
 
-/** A Base's own fields as a digest reads them (digestedFields): a view Base's without its stamped keys and dependencies,
- * a stored Base's without its generated fields' reads, its unit's key and its dependencies. */
+/** A Base's own fields as a digest reads them (digestedFields): a view Base's without its stamped keys, dependencies and
+ * unit's key, a stored Base's without its generated fields' reads, its unit's key and its dependencies. */
 export const digestedBase = (node: Extract<TableNode, { readonly kind: "Base" }>) => {
 	if (node.relationKind !== "relation") {
-		const { view: _views, determined: _determined, ...digested } = node
+		const { view: _views, determined: _determined, unit: _unit, ...digested } = node
 		return digested
 	}
 	const { generated: _generated, unit: _unit, determined: _determined, ...digested } = node

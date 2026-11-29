@@ -352,6 +352,8 @@ export interface ViewRead {
 	 * key determines them (analysis/derived/drawn.ts viewDependencies).
 	 */
 	readonly determined: ReadonlyArray<ContainedDependency>
+	/** The unit key its definition proves of its heading, none where its rows are no one unit's (ir/unit.ts unitColumns). */
+	readonly unit: ReadonlyArray<string>
 }
 
 /** Each column a member stands for, with the members standing for it, in their order. */

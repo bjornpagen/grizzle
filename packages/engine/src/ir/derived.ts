@@ -252,6 +252,7 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 			relationKind: "derived",
 			view: form.read.keys,
 			determined: form.read.determined,
+			unit: form.read.unit,
 			heading: node.heading,
 			loc: node.loc,
 			meta: conservativeMeta

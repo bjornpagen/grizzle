@@ -44,6 +44,7 @@ import {
 	type RelNode,
 	type Rooted
 } from "#compiler/ir/rel.ts"
+import { unitColumns } from "#compiler/ir/unit-bound.ts"
 import {
 	analyzeLogical,
 	keptNodes,
@@ -393,7 +394,15 @@ export const derivedDefinition = (
 					root,
 					analyzed,
 					heading,
-					read: { heading, keys, determined: viewDependencies(owned, root) }
+					read: {
+						heading,
+						keys,
+						determined: viewDependencies(owned, root),
+						unit: unitColumns(
+							root,
+							heading.map((c) => c.name)
+						)
+					}
 				}
 			})
 	)
@@ -546,7 +555,8 @@ export const analyzeDerivedRelation = (
 		read: {
 			heading,
 			keys: viewKeysOf(name, subject.ident, keys),
-			determined: definition.read.determined
+			determined: definition.read.determined,
+			unit: definition.read.unit
 		}
 	})
 }

@@ -2526,12 +2526,24 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			{}
 		),
 		derived: S.structStated(
-			{ ...common, ...baseFields, view: S.array(viewKeyShape), determined: determinedShape },
+			{
+				...common,
+				...baseFields,
+				view: S.array(viewKeyShape),
+				determined: determinedShape,
+				unit: S.array(S.nonEmptyString)
+			},
 			commonStated,
 			{}
 		),
 		world: S.structStated(
-			{ ...common, ...baseFields, view: S.array(viewKeyShape), determined: determinedShape },
+			{
+				...common,
+				...baseFields,
+				view: S.array(viewKeyShape),
+				determined: determinedShape,
+				unit: S.array(S.nonEmptyString)
+			},
 			commonStated,
 			{}
 		)

@@ -473,17 +473,22 @@ interface BaseOf<R extends RefKinds, Kind extends BaseRelationKind> extends Node
 	 * ViewRead determined).
 	 */
 	readonly determined: ReadonlyArray<ContainedDependency>
+	/**
+	 * The fields that hold its unit's key, its rows at them one unit's (ir/unit.ts coversUnit): an ordinary relation's,
+	 * the fields of its primary key the checker stamps from the checked schema's reading of the relation (ir/law.ts
+	 * RelationInfo unit); a view's, the unit key its definition proves of its heading (ir/keys.ts ViewRead unit), so a
+	 * stored derivation is read at its unit as its definition would be; none where its rows are no one unit's.
+	 */
+	readonly unit: ReadonlyArray<string>
 }
 
 /**
  * A Base over an ordinary relation's table, keyed by its declared keys. `generated` holds its relation's generated
- * fields each with the fields its generation reads, those that determine it (ir/keys.ts GeneratedRead), and `unit` the
- * fields of its primary key that hold its unit's key, which the checker stamps from the checked schema's reading of the
- * relation (ir/law.ts RelationInfo generated, unit).
+ * fields each with the fields its generation reads, those that determine it (ir/keys.ts GeneratedRead), which the
+ * checker stamps from the checked schema's reading of the relation (ir/law.ts RelationInfo generated).
  */
 export interface StoredBase<R extends RefKinds> extends BaseOf<R, "relation"> {
 	readonly generated: ReadonlyArray<GeneratedRead>
-	readonly unit: ReadonlyArray<string>
 }
 
 /**

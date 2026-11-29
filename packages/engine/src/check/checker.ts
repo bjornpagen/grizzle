@@ -2310,6 +2310,7 @@ export class Checker {
 							relationKind: info.kind,
 							view: keys,
 							determined: info.analysis.read.determined,
+							unit: info.analysis.read.unit,
 							heading
 						},
 						loc

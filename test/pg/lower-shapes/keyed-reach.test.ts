@@ -21,7 +21,7 @@
  * Features: an answer's instant and a submission's save's, the values at the instant, and each pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type KeyedReachFeature,
@@ -62,8 +62,23 @@ export const aDerivedRelationReadByItsWholeKeySeeksEachRuleAndEachRelationJoined
 			kind: "universal",
 			name: "the plan laws under the read's carried advice, Law 2's every key column the read binds an index condition, inside a CTE as anywhere; and the bound, the read's scans read at most twice the rows its key reaches, beside a few children and a few hundred more, in any pg_class state"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/keyed-reach.test.ts#aDerivedRelationReadByItsWholeKeySeeksEachRuleAndEachRelationJoinedToItAtThatKey:ff.1:1.0.0.1.1.0.0"
+				),
+				reason:
+					"census 3's floor case 1: valuesOf beside 202 children, AttemptValueAt stored, read 7.98 rows past its bound 6: its stored table's Base stated no unit, so its read at (attempt, child) ranked a prefix's and the values, at the learner's unit, led, read per learner and joined to the attempt's instant; the Base states its definition's unit key, child (ir/unit-bound.ts unitColumns), and the attempt's instant leads at unit/2",
+				since: "2026-11-29"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\t\t\t\t\t\tunit: info.analysis.read.unit,\n",
+				replacement: "\t\t\t\t\t\t\tunit: [],\n",
+				why: "A stored derived relation's Base states no unit: AttemptValueAt read at (attempt, child) ranks a prefix's, below the learner's values at its unit, so the values lead, every value of the learner read and joined to the attempt's instant: valuesOf reads past its bound."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: '\t\tif (heldSet(source) && leadOf(source) === "key") {\n',

@@ -387,7 +387,7 @@ export class ViolationBuilder {
 	 */
 	source(r: TheoryRelation): RelNode {
 		if (r.kind === "stored") {
-			const { heading, keys, determined } = r.read
+			const { heading, keys, determined, unit } = r.read
 			return this.node({
 				kind: "Base",
 				relation: r.name,
@@ -397,6 +397,7 @@ export class ViolationBuilder {
 				relationKind: "derived",
 				view: keys,
 				determined,
+				unit,
 				heading,
 				loc: undefined,
 				meta: conservativeMeta

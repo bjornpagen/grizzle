@@ -37,6 +37,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, fewValued, type ScalarType } from "#compiler/ir/scalar.ts"
+import { closedUnder, coversUnit, unitBound } from "#compiler/ir/unit-bound.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
 import { roots as regionRoots } from "#compiler/lower/optimize/demand/restriction.ts"
@@ -434,38 +435,6 @@ export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<str
 ]
 
 /**
- * The fields of a stored relation `bound` and `constant` hold, each closed under the dependencies its fields hold
- * (ir/keys.ts ContainedDependency, rel.ts Base determined): an ordinary relation's, its declared containments give it,
- * and a view's, its definition draws its columns from a relation whose key determines them. A dependency whose `by` they
- * hold holds every field it determines, bound where `by` holds a bound field, a constant where it holds constants alone.
- */
-const closedUnder = (
-	base: NodeOf<"Base">,
-	bound: ReadonlySet<string>,
-	constant: ReadonlySet<string>
-): { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> } => {
-	const determined = base.determined
-	const b = new Set(bound)
-	const c = new Set(constant)
-	for (let grew = true; grew;) {
-		grew = false
-		for (const d of determined) {
-			if (!d.by.every((f) => b.has(f) || c.has(f))) {
-				continue
-			}
-			const into = d.by.some((f) => b.has(f)) ? b : c
-			for (const f of d.fields) {
-				if (!b.has(f) && !c.has(f)) {
-					into.add(f)
-					grew = true
-				}
-			}
-		}
-	}
-	return { bound: b, constant: c }
-}
-
-/**
  * The length of the longest prefix of one of a stored relation's declared keys (its primary key, then each other in
  * declared order) whose every column is bound, by `bound` or by a constant, holding at least one `bound` column, each
  * set closed under the dependencies its containments give it (`closedUnder`): the rows a seek at such a prefix reads
@@ -497,87 +466,6 @@ const boundPrefix = (
 		}
 	}
 	return longest
-}
-
-/**
- * Whether a stored relation's unit key (rel.ts StoredBase unit) is among `bound`: its rows there are one unit's.
- */
-const coversUnit = (base: NodeOf<"Base">, bound: ReadonlySet<string>): boolean =>
-	base.relationKind === "relation" && base.unit.length > 0 && base.unit.every((f) => bound.has(f))
-
-/**
- * Whether fixing each of `columns` of `node` holds every stored relation its rows read at one unit's rows, as
- * keyPrefixBound holds them at a key's: a stored relation whose unit key the columns determine, through the dependencies
- * its containments give it (closedUnder); a union's every arm; a projection's, a filter's, a step's input at the columns
- * it keeps; a fold's input at its grouping keys among them; an existence test's left side; an attachment's parent; a
- * region with an occurrence of a stored relation so held at the classes the columns bind. A fold of a learner's
- * attempts narrowed to their stage is one learner's rows, as the learner's attempts are.
- */
-const unitBound = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
-	if (columns.length === 0) {
-		return false
-	}
-	switch (node.kind) {
-		case "Base":
-			return coversUnit(node, closedUnder(node, new Set(columns), new Set()).bound)
-		case "Union":
-			return unionArms(node.groups).every((arm) => unitBound(arm, columns))
-		case "ProjectSet": {
-			const read = columns.flatMap((c) => {
-				const e = node.out.find((o) => o.name === c)?.expr
-				return e?.kind === "column" && e.column.node === node.input.id ? [e.column.name] : []
-			})
-			return unitBound(node.input, read)
-		}
-		case "Group":
-			return unitBound(
-				node.input,
-				columns.filter((c) => node.keys.includes(c))
-			)
-		case "Step":
-		case "Filter":
-			return unitBound(node.input, columns)
-		case "SemiJoin":
-		case "AntiJoin":
-			return unitBound(node.left, columns)
-		case "Attach":
-			return unitBound(node.parent, columns)
-		case "MatchRegion": {
-			const classOf = regionVarClasses(node)
-			const held = new Set(
-				columns.flatMap((c) => node.vars.filter((v) => v.name === c).map((v) => classOf(v)))
-			)
-			return node.occurrences.some(
-				(o) =>
-					o.source.kind === "Base" &&
-					coversUnit(
-						o.source,
-						closedUnder(
-							o.source,
-							new Set(o.bindings.flatMap((b) => (held.has(classOf(b.var)) ? [b.column] : []))),
-							new Set()
-						).bound
-					)
-			)
-		}
-		case "ApproximateNearest":
-		case "Call":
-		case "Closed":
-		case "Context":
-		case "Delta":
-		case "Difference":
-		case "Forbid":
-		case "InputSet":
-		case "Intersect":
-		case "OrderedResult":
-		case "OrderedSetAggregate":
-		case "Produce":
-		case "Recursive":
-		case "SelfRef":
-		case "Take":
-		case "Window":
-			return false
-	}
 }
 
 /**

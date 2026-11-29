@@ -17,6 +17,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { classMembers, type ViewRead, viewAlternatives } from "#compiler/ir/keys.ts"
+import { unitColumns } from "#compiler/ir/unit-bound.ts"
 import type { WholeKey } from "#compiler/logical/props.ts"
 
 declare const worldQueryBrand: unique symbol
@@ -152,7 +153,11 @@ export const analyzeWorld = (
 				members: classMembers(k.proof),
 				alternatives: viewAlternatives(k.proof)
 			})),
-			determined: viewDependencies(base.owned, root)
+			determined: viewDependencies(base.owned, root),
+			unit: unitColumns(
+				root,
+				heading.map((c) => c.name)
+			)
 		}
 	})
 }
