@@ -23,6 +23,7 @@ import { fieldColumns } from "#compiler/write/defined.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import {
 	buildProbe,
+	type ObjectRefusal,
 	type Probed,
 	probeGuard,
 	type RelationUniques,
@@ -162,13 +163,14 @@ export interface LaidRows {
  */
 export type Arbiter = "every" | "none"
 
-/** A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, and the key it
- * arbitrates (`Arbiter`). */
+/** A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, the key it
+ * arbitrates (`Arbiter`), and what it refuses a conflict at each object as (write/family/additions.ts memberRefusal). */
 interface GatedInsert {
 	readonly relation: RelationInfo
 	readonly layout: RowLayout
 	readonly uniques: RelationUniques
 	readonly arbiter: Arbiter
+	readonly refusing: ObjectRefusal
 }
 
 /**
@@ -227,6 +229,6 @@ export const candidateGate = (
 	if (probe === undefined) {
 		return { ctes: [], guards: () => [] }
 	}
-	const guarded = probeGuard(w, supply, relation.name, probe)
+	const guarded = probeGuard(w, supply, insert.refusing, probe)
 	return { ctes: [...probe.ctes, guarded.cte], guards: () => [guarded.guard()] }
 }

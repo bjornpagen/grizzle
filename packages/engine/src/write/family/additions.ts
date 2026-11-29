@@ -70,6 +70,7 @@ import {
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
 import type { AppendStart, FillColumn } from "#compiler/ir/fill.ts"
@@ -217,7 +218,11 @@ import {
 	startOf,
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
-import type { RelationUniques } from "#compiler/write/insert/unique.ts"
+import {
+	type ObjectRefusal,
+	ownRefusal,
+	type RelationUniques
+} from "#compiler/write/insert/unique.ts"
 import {
 	atFields,
 	bound,
@@ -309,6 +314,72 @@ export type FreshGroups =
 			readonly stamps: ReadonlyArray<Stamped>
 	  }
 
+/**
+ * What a conflict at a member relation's primary key is refused as: its own key's law (`own`); or, a sequence member
+ * keyed by its owner's key and its drawn index alone (`owner`), its owner's primary key's law with the owner's key, read
+ * from the member's group fields. Every owner a ChangeSet inserts is fresh and its members stand at slots 0 … n − 1
+ * (write/family/nesting.ts), so such a member meets a stored row at its key only where its owner already stood with
+ * members, whose value the inserted owner's differs from: the conflict is its owner's key's, never a slot the caller
+ * named, since grizzle draws the index (claims' openSession of a session whose key stands with other notes, refused at
+ * TestSession's primary key, where it named Visit's).
+ */
+export type MemberKey =
+	| { readonly kind: "own" }
+	| {
+			readonly kind: "owner"
+			readonly relation: string
+			readonly law: LawId
+			readonly group: NonEmptyReadonlyArray<{ readonly member: LawField; readonly owner: LawField }>
+	  }
+
+/** The key a conflict of `relation`'s primary key is refused at (MemberKey), among its families `families`, the owner's
+ * primary key's law `ownerLaw` read for a sequence's owner. */
+export const memberKeyOf = (
+	relation: RelationInfo,
+	families: ReadonlyArray<Family>,
+	ownerLaw: (owner: string) => LawId
+): MemberKey => {
+	const sequence = families.find(
+		(f) =>
+			f.member.name === relation.name &&
+			f.shape.kind === "ordered" &&
+			relation.primaryFields.length === f.group.length + 1 &&
+			relation.primaryFields.every(
+				(k) =>
+					(f.shape.kind === "ordered" && k.name === f.shape.index.field.name) ||
+					f.group.some((g) => g.member.name === k.name)
+			)
+	)
+	return sequence === undefined
+		? { kind: "own" }
+		: {
+				kind: "owner",
+				relation: sequence.owner.name,
+				law: ownerLaw(sequence.owner.name),
+				group: sequence.group
+			}
+}
+
+/** What `member`'s inserts refuse a conflict at each unique object as (insert/unique.ts ObjectRefusal): its primary key's
+ * by its key (MemberKey), every other object's its own. */
+export const memberRefusal = (member: AppendedMember): ObjectRefusal => {
+	const own = ownRefusal(member.relation.name)
+	const key = member.key
+	return (u, value) =>
+		u !== member.uniques.arbiter || key.kind === "own"
+			? own(u, value)
+			: {
+					kind: "law",
+					law: key.law,
+					relation: key.relation,
+					key: key.group.map((g) => ({
+						field: g.owner.name,
+						expr: value(g.member),
+						type: rowType(g.member)
+					}))
+				}
+}
+
 /** A member relation a stratum appends to, with where its rows come from and what draws them. */
 export interface AppendedMember {
 	readonly relation: RelationInfo
@@ -331,6 +402,8 @@ export interface AppendedMember {
 	}>
 	/** The counted families it owns, in the law model's order, whose counts and ends its rows hold (`ownedColumns`). */
 	readonly owns: ReadonlyArray<Family>
+	/** What a conflict at its primary key is refused as (MemberKey). */
+	readonly key: MemberKey
 	/**
 	 * The member relations whose rows an edit of it refills (FamilyAdditions `riders`), each drawn again from the rows
 	 * this statement appends of it (write/family/removals.ts riderWrites): a stored row a put moves to another group is
@@ -2526,7 +2599,8 @@ const probeGates = (
 			relation: member.relation,
 			layout: member.layout,
 			uniques: member.uniques,
-			arbiter
+			arbiter,
+			refusing: memberRefusal(member)
 		},
 		isNonEmpty(rest) ? candidatesUnion(supply, ctes, [first, ...rest]) : first
 	)
@@ -2841,7 +2915,12 @@ const metRefusal = (
 			{
 				rank: refusalRank.conflict,
 				when: col(refused, refusedKeyed),
-				refusal: { kind: "law", law: d.member.uniques.arbiter.law, relation: name, key }
+				refusal: memberRefusal(d.member)(d.member.uniques.arbiter, (f) =>
+					col(
+						refused,
+						defined(refusedKeys[pk.indexOf(f)], `the met key column of ${name}.${f.name}`)
+					)
+				)
 			},
 			...joined.map((j, i) => ({
 				rank: refusalRank.conflict,

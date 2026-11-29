@@ -1108,6 +1108,10 @@ index is the one the window gives it, and a migration that draws a family over s
   siblings, is kept too. So a replace that changes one value rewrites that row's group from its first changed row on,
   and leaves every other row in place. A delta of a relation the delete removes rows of is refused when the ChangeSet
   compiles (read the relation itself after the change).
+- **An insert of a sequence owner states its members**, its own fields and its sequence's members in order: inserted
+  again with the same fields and the same members it is an exact repeat, which changes nothing; with another value at
+  its key, at one of its own fields or at any member, it is `refused` on the owner's primary key, witnessed by the
+  owner's key, never on a member's key, whose index grizzle draws.
 - **A put and an insert of one sequence owner at one key in one stratum are two rows** at that key, since the insert
   states the owner's members and the put leaves them as they are. They are `refused` on the key before any
   SQL is sent; at different keys each is written.

@@ -78,7 +78,7 @@ import {
 	type StatementWriting,
 	writtenFields
 } from "#compiler/write/insert/statement.ts"
-import { buildProbe, probeArms } from "#compiler/write/insert/unique.ts"
+import { buildProbe, ownRefusal, probeArms } from "#compiler/write/insert/unique.ts"
 import { joinedAtKey } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
@@ -476,7 +476,10 @@ export const buildUpsert = <T extends StatementText>(
 			supply,
 			ctes,
 			{ body, columns: [...returned.columns, cU] },
-			(rv) => probeArms(relation.name, probe.checks, col(rv, cU), (f) => col(rv, returned.of(f))),
+			(rv) =>
+				probeArms(ownRefusal(relation.name), probe.checks, col(rv, cU), (f) =>
+					col(rv, returned.of(f))
+				),
 			text
 		)
 		return { ast, result, needs: inputNeeds(input), returning }

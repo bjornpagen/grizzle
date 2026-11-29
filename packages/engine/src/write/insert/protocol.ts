@@ -91,6 +91,7 @@ import {
 import {
 	buildProbe,
 	type EveryObject,
+	ownRefusal,
 	type Probed,
 	probeArms,
 	type ProbeSql,
@@ -1069,12 +1070,15 @@ export const buildInsert = <T extends StatementText>(
 		if (unique.kind === "verdict") {
 			appendAll(
 				arms,
-				probeArms(relation.name, unique.probe.checks, verdict(unique.marker), verdictAt).map(
-					(a) => ({
-						...a,
-						from: fromVerdicts
-					})
-				)
+				probeArms(
+					ownRefusal(relation.name),
+					unique.probe.checks,
+					verdict(unique.marker),
+					verdictAt
+				).map((a) => ({
+					...a,
+					from: fromVerdicts
+				}))
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))

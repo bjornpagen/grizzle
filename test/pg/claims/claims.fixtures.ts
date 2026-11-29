@@ -1188,9 +1188,18 @@ export const writeOutcome = (c: ClaimsCase, claimed: ReadonlySet<Child>): Expect
 			if (!claimed.has(row.child)) {
 				return { kind: "outsideWorld" }
 			}
-			return Arr.some(state.sessions, (x) => sessionKey(x) === sessionKey(row))
-				? { kind: "refused", law: "primary", relation: TestSession }
-				: accepted({ ...state, sessions: [...state.sessions, row] })
+			/** The session standing at the row's key: the same fact, its package and its notes in order, is an insert that
+			 * changes nothing; another value at its key, its package's or any note's, is refused at TestSession's key. */
+			const standing = Arr.findFirst(state.sessions, (x) => sessionKey(x) === sessionKey(row))
+			return Option.match(standing, {
+				onNone: (): Expected => accepted({ ...state, sessions: [...state.sessions, row] }),
+				onSome: (x): Expected =>
+					x.pkg === row.pkg &&
+					x.notes.length === row.notes.length &&
+					Arr.every(x.notes, (note, at) => note === row.notes[at])
+						? { kind: "unchanged" }
+						: { kind: "refused", law: "primary", relation: TestSession }
+			})
 		}
 		case "addItem": {
 			const row = c.write.row

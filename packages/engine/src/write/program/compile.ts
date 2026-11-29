@@ -122,6 +122,7 @@ import { type AddedRows, unitSql } from "#compiler/write/delete/unit.ts"
 import {
 	type AppendedMember,
 	additionsSql,
+	memberKeyOf,
 	type OwnerRows,
 	type PutOwner,
 	type RowSource
@@ -736,6 +737,14 @@ const familyProgram = (
 											} as const)
 								})),
 								owns: all.filter((f) => f.owner.name === name && !isSequence(f)),
+								key: memberKeyOf(
+									relation,
+									all,
+									(owner) =>
+										relationUniques(
+											defined(frontend.laws.relations.get(owner), `the laws of ${owner}`)
+										).arbiter.law
+								),
 								riders: appendRidersOf(
 									relation,
 									node.appends === "rows" ? node.riders.map((r) => r.relation) : []

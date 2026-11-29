@@ -536,6 +536,14 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/claims/claims.test.ts#aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow:-:0.2.0.1.1.2.0.0.0.0.0.1.0.2.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.1.2.1.0"
+				),
+				reason:
+					"a student's openSession of ann's stage 2 with notes b and a, where that session stands with notes a and a: the owner's insert met its stored row as the same on its own columns, its package and its count of visits, and the members' insert met the stored Visit at drawn slot 0 and refused on Visit's primary key, where the session at TestSession's key is another value",
+				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/claims/claims.test.ts#aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow:-:2.0.0.0.0.1.0.2.0.0.0.0.0.0.2.0.0.0.0.0.0.1.0.1.0.0.2.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0"
 				),
 				reason:
@@ -544,6 +552,12 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: '\t\tu !== member.uniques.arbiter || key.kind === "own"\n',
+				replacement: "\t\ttrue\n",
+				why: "A sequence member's key conflict at a drawn slot refused as the member's own key: a re-opened session with other notes is refused on Visit's primary key, a slot the caller never named, where its value at TestSession's key differs."
+			},
 			{
 				file: "packages/engine/src/ir/derived.ts",
 				original: '\t\tif (node.kind === "Base") {\n\t\t\treturn worldBase(node)\n\t\t}\n',

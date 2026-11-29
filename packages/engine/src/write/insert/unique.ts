@@ -342,25 +342,34 @@ export interface ProbeSql {
 
 const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
+/** What an object a probe checks refuses a fact it meets as, the fact's values read by `value` (`probeArms`). */
+export type ObjectRefusal = (u: UniqueObject, value: (f: LawField) => Expr) => ArmRefusal
+
+/** Each object's refusal its own: its law at `relation`, with the fact's values at the object's fields (witnessFields). */
+export const ownRefusal =
+	(relation: string): ObjectRefusal =>
+	(u, value) => ({
+		kind: "law",
+		law: u.law,
+		relation,
+		key: witnessFields(u).map((f) => ({ field: f.name, expr: value(f), type: rowType(f) }))
+	})
+
 /**
- * The refusal arms of a probe's refusal rows over `relation` (`buildProbe`), two for each object it probed: a pair within
- * the statement's facts, the object's ordinal negated (rank uniqueWithin), and a stored occupant, its ordinal
- * (uniqueStored), each raising the object's law with the refused fact's values, read by `value`, at the object's fields
- * (witnessFields).
+ * The refusal arms of a probe's refusal rows (`buildProbe`), two for each object it probed: a pair within the
+ * statement's facts, the object's ordinal negated (rank uniqueWithin), and a stored occupant, its ordinal
+ * (uniqueStored), each raising what `refusing` refuses the object's conflict as, with the refused fact's values, read by
+ * `value`: the object's own law at its fields (`ownRefusal`), or a sequence member's key its owner's
+ * (write/family/additions.ts memberKeyRefusal).
  */
 export const probeArms = (
-	relation: string,
+	refusing: ObjectRefusal,
 	checks: NonEmptyReadonlyArray<UniqueObject>,
 	ordinal: Expr,
 	value: (f: LawField) => Expr
 ): NonEmptyReadonlyArray<RefusalArm> =>
 	flatMapNonEmpty(checks, (u, i): NonEmptyReadonlyArray<RefusalArm> => {
-		const refusal: ArmRefusal = {
-			kind: "law",
-			law: u.law,
-			relation,
-			key: witnessFields(u).map((f) => ({ field: f.name, expr: value(f), type: rowType(f) }))
-		}
+		const refusal = refusing(u, value)
 		return [
 			{
 				rank: refusalRank.uniqueWithin,
@@ -376,21 +385,22 @@ export const probeArms = (
 	})
 
 /**
- * The guard an INSERT into `relation` is gated by on its probe's refusal (`buildProbe`): the refusal CTE over the probe's
- * refusal row, its arms `probeArms` at the refused fact's values (ProbeSql `refusalValue`), and the guard that raises it
+ * The guard an INSERT is gated by on its probe's refusal (`buildProbe`): the refusal CTE over the probe's refusal row,
+ * its arms `probeArms`, each object refused as `refusing` refuses it, at the refused fact's values (ProbeSql
+ * `refusalValue`), and the guard that raises it
  * through the installation's refusal function, so a refused statement inserts nothing.
  */
 export const probeGuard = (
 	w: WriteContext,
 	supply: NameSupply,
-	relation: string,
+	refusing: ObjectRefusal,
 	probe: ProbeSql
 ): Guarded =>
 	refusalGuard({
 		supply,
 		schema: w.names.schema,
 		verdicts: probe.refusal,
-		arms: probeArms(relation, probe.checks, probe.ordinal, probe.refusalValue)
+		arms: probeArms(refusing, probe.checks, probe.ordinal, probe.refusalValue)
 	})
 
 /** The rows of a probe branch (`buildProbe`): its FROM, read where `where` holds, and each row's requested fact, its value
