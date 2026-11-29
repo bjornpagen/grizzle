@@ -10,13 +10,13 @@ import type { FactSet } from "#test/support/oracle/install/load.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
 /** An owner's one document, by its id. */
-export const Owner = relation("Owner", { id: int4, doc: int4 }, ["id"])
+const Owner = relation("Owner", { id: int4, doc: int4 }, ["id"])
 /** An item's pins, each at a place, each naming a document: several places of one item may name one document. */
-export const Pin = relation("Pin", { item: int4, at: int4, doc: int4 }, ["item", "at"])
+const Pin = relation("Pin", { item: int4, at: int4, doc: int4 }, ["item", "at"])
 /** A document's notes. */
-export const Note = relation("Note", { doc: int4, k: int4 }, ["doc", "k"])
+const Note = relation("Note", { doc: int4, k: int4 }, ["doc", "k"])
 /** The notes flagged: none the store holds, so every note is unflagged. */
-export const Flag = relation("Flag", { doc: int4, k: int4 }, ["doc", "k"])
+const Flag = relation("Flag", { doc: int4, k: int4 }, ["doc", "k"])
 export const Sites = schema("RowSites", [Owner, Pin, Note, Flag], [])
 
 /** Each document's count of notes: a fold of Note by its document, which a read derives where it reads it. */

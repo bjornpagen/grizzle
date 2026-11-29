@@ -142,8 +142,7 @@ export const overAUnixSocketAConnectionSendsItsStartupFirstNoSslRequestAndNoPass
 							yield* environmentOf(environment)
 							const server = yield* UnixSocketServer.opened(authentication, port)
 							const exit = yield* Effect.exit(Effect.scoped(attempt(server, path, authentication)))
-							yield* server.allClosed
-							const parameters = onlyStartupOrCancel(server)
+							const parameters = yield* onlyStartupOrCancel(server)
 							assert.equal(
 								parameters.get("user"),
 								role,
@@ -238,17 +237,21 @@ const attempt = (
 	})
 
 /**
- * The startup of the first connection the server accepted, its every later connection a CancelRequest: a connection's
- * first message is never an SSLRequest.
+ * Once every connection the server accepted has closed (unix-socket.fixtures.ts UnixSocketServer.allClosed), the
+ * startup of the first, its every later connection a CancelRequest: a connection's first message is never an
+ * SSLRequest.
  */
-const onlyStartupOrCancel = (server: UnixSocketServer): ReadonlyMap<string, string> => {
-	const [opened, ...rest] = server.accepted
-	assert.ok(opened !== undefined, "a connection reaches the server")
-	for (const later of rest) {
-		assert.ok(
-			Option.isSome(later.first) && later.first.value.kind === "cancel",
-			"a later connection carries a CancelRequest"
-		)
-	}
-	return startupOf(opened)
-}
+const onlyStartupOrCancel = (
+	server: UnixSocketServer
+): Effect.Effect<ReadonlyMap<string, string>> =>
+	Effect.map(server.allClosed, () => {
+		const [opened, ...rest] = server.accepted
+		assert.ok(opened !== undefined, "a connection reaches the server")
+		for (const later of rest) {
+			assert.ok(
+				Option.isSome(later.first) && later.first.value.kind === "cancel",
+				"a later connection carries a CancelRequest"
+			)
+		}
+		return startupOf(opened)
+	})

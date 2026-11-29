@@ -262,7 +262,7 @@ const memberFields = (m: MemberSketch): Arr.NonEmptyReadonlyArray<string> => [
 ]
 
 /** A member's primary key: the unit's field, then its own keys. */
-export const memberKey = (m: MemberSketch): Arr.NonEmptyReadonlyArray<string> => [
+const memberKey = (m: MemberSketch): Arr.NonEmptyReadonlyArray<string> => [
 	"doc",
 	"k0",
 	...(m.keys === 2 ? ["k1"] : [])

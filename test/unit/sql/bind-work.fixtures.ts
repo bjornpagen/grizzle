@@ -41,7 +41,7 @@ const aliasOf = (i: number): string => `t${String(i)}`
  * comparison of `b`, and each one's `b` at most $1: 3n − 2 conjuncts over n aliases, each of which the binding weighs for
  * every alias it binds (`bindingOf`, `rangeOf`).
  */
-export const levelOf = (n: number): Select => {
+const levelOf = (n: number): Select => {
 	const conjuncts: ReadonlyArray<Expr> = Array.from({ length: n }, (_, i): ReadonlyArray<Expr> => [
 		binary("<=", col(aliasOf(i), "b"), param(1, types.integer)),
 		...(i === 0
