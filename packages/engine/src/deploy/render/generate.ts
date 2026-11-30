@@ -363,17 +363,20 @@ const renderFolder = (
 		}
 	})
 
-/** A planned draft whole: its folder rendered (renderFolder) beside its plan and its snapshot. */
+/** A planned draft whole: its folder `rendered` beside its plan and its snapshot. */
+const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf<F> => ({
+	change: planned.change,
+	folder: rendered.folder,
+	record: rendered.record,
+	snapshot: planned.snapshot,
+	derived: planned.derived,
+	plan: planned.plan,
+	files: planned.files
+})
+
+/** A planned draft whole, its folder rendered unnamed (renderFolder). */
 const draftOf = (planned: PlannedDraft): Result.Result<MigrationDraft, CompileError> =>
-	Result.map(renderFolder(planned), (rendered) => ({
-		change: planned.change,
-		folder: rendered.folder,
-		record: rendered.record,
-		snapshot: planned.snapshot,
-		derived: planned.derived,
-		plan: planned.plan,
-		files: planned.files
-	}))
+	Result.map(renderFolder(planned), (rendered) => drafted(planned, rendered))
 
 /** The name a draft's folder is named by: the name `--name` gives, or the one derived from its change. */
 const draftName = (
@@ -413,17 +416,8 @@ export const generateMigration = (
 	input: GenerateInput
 ): Result.Result<GenerateResult, CompileError> =>
 	Result.flatMap(planMigration(input), (planned) =>
-		Result.map(
-			renderMigration(planned, input.naming, input.timestamp),
-			(rendered): GenerateResult => ({
-				change: planned.change,
-				folder: rendered.folder,
-				record: rendered.record,
-				snapshot: planned.snapshot,
-				derived: planned.derived,
-				plan: planned.plan,
-				files: planned.files
-			})
+		Result.map(renderMigration(planned, input.naming, input.timestamp), (rendered) =>
+			drafted(planned, rendered)
 		)
 	)
 

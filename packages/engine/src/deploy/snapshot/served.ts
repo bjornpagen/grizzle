@@ -232,7 +232,7 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
 }
 
 /**
- * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/engine.ts
+ * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/coverage.ts
  * landingIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts CheckedSchema
  * installedAs): what a served compile from the snapshot resolves
  * every read of its programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A

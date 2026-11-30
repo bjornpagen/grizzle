@@ -766,7 +766,7 @@ const localSetting = (name: string, index: number): Expr =>
 /**
  * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, then the
  * role, the claims setting and the plan advice (sql/print.ts adviceSettingName), each local to the transaction. The
- * advice is the transaction's, every statement and unit it may send joined (sql/advice.ts joinAdvice), set by every
+ * advice is the transaction's, every statement and unit it may send joined (sql/advice.ts transactionAdvice), set by every
  * transaction before its first statement, so each plan and replan of each of them, a prepared statement's cached for
  * the session included, is made under it in whichever transaction PostgreSQL makes it.
  */

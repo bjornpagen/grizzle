@@ -173,11 +173,7 @@ const commentsOf = (snapshot: DeploySnapshot): ReadonlyMap<string, string> =>
 const inside = (inner: string, outer: string): boolean =>
 	nameOf(parseIdent(inner)).startsWith(`${nameOf(parseIdent(outer))}.`)
 
-/** The first migration installs everything.
- *
- * A table's DDL changes with its columns; the theory says which fields came and went, or changed type.
- *
- * The name `grizzle generate` gives a drafted migration when no `--name` is given.
+/** The name `grizzle generate` gives a drafted migration when no `--name` is given.
  *
  * Drizzle draws a random name; grizzle names a folder after what it does, read off the two snapshots, so the history
  * says what each migration changed, each object named by its readable name or a hashed one's COMMENT: `add_task_note`,

@@ -471,17 +471,11 @@ export const changedOver = (reads: FillReads, seeds: Iterable<FillNode>): Readon
 	return changed
 }
 
-/** A window over a partition in an order, ROWS from the partition's first row to the current one when `running`. */
-const window = (
-	partitionBy: ReadonlyArray<Expr>,
-	orderBy: ReadonlyArray<Expr>,
-	running: boolean
-): WindowSpec => ({
+/** A window over a partition in an order, its default frame. */
+const window = (partitionBy: ReadonlyArray<Expr>, orderBy: ReadonlyArray<Expr>): WindowSpec => ({
 	partitionBy,
 	orderBy: orderBy.map(asc),
-	frame: running
-		? { start: { kind: "unboundedPreceding" }, end: { kind: "currentRow" } }
-		: undefined
+	frame: undefined
 })
 
 /** A window function's call over `over`. */
@@ -766,14 +760,13 @@ const memberDerivation = (
 							[],
 							window(
 								partition,
-								key.map((k) => col("m", k)),
-								false
+								key.map((k) => col("m", k))
 							)
 						),
 						lit.int(1n, types.bigint)
 					)
 				: col("m", index),
-			count: { ...countStar(), over: window(partition, [], false) }
+			count: { ...countStar(), over: window(partition, []) }
 		},
 		[rowColumn],
 		drawn,
@@ -1118,8 +1111,7 @@ const treeDerivation = (
 							[col("e", "__child")],
 							window(
 								owner.map((_, k) => col("e", at(k))),
-								[],
-								false
+								[]
 							)
 						),
 						childrenName
@@ -1155,8 +1147,7 @@ const treeDerivation = (
 											[],
 											window(
 												siblings,
-												key.map((k) => col("w", k)),
-												false
+												key.map((k) => col("w", k))
 											)
 										),
 										lit.int(1n, types.bigint)
@@ -1165,7 +1156,7 @@ const treeDerivation = (
 							: col("w", index),
 						slotName
 					),
-					targetAs({ ...countStar(), over: window(siblings, [], false) }, countName)
+					targetAs({ ...countStar(), over: window(siblings, []) }, countName)
 				],
 				[met],
 				col("w", "__self")
@@ -1325,7 +1316,7 @@ const parentDerivation = (
 						over(
 							"sum",
 							[col("e", "__step")],
-							window(rootOf("e"), [col("e", "__at"), col("e", "__step")], false)
+							window(rootOf("e"), [col("e", "__at"), col("e", "__step")])
 						),
 						"__level"
 					)
@@ -1361,7 +1352,7 @@ const parentDerivation = (
 						over(
 							"sum",
 							[col("d", "__candidate")],
-							window([...rootOf("d"), col("d", "__level")], [col("d", start)], false)
+							window([...rootOf("d"), col("d", "__level")], [col("d", start)])
 						),
 						"__run"
 					)
@@ -1399,7 +1390,7 @@ const parentDerivation = (
 								else: over(
 									"min",
 									[col("r", start)],
-									window([...rootOf("r"), col("r", "__level"), col("r", "__run")], [], false)
+									window([...rootOf("r"), col("r", "__level"), col("r", "__run")], [])
 								)
 							},
 							types.bigint
@@ -1924,8 +1915,7 @@ const placeDerivation = (place: PlaceHead, by: LawField, table: ObjectName): Der
 							[],
 							window(
 								group.map((g) => col("k", g)),
-								[col("k", by.column)],
-								false
+								[col("k", by.column)]
 							)
 						),
 						lit.int(1n, types.bigint)

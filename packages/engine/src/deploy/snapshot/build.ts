@@ -279,7 +279,6 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 		type: recordedType(f.type),
 		writing: fieldWriting(fillers, relation, f, ownFill)
 	})
-	/** A stored relation's record, from its handle. */
 	/** The columns each table of the installation is created with: its CREATE TABLE's and its law columns', by name. */
 	const created = new Map<string, number>()
 	for (const o of installation.manifest.objects) {
@@ -293,6 +292,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 			)
 		}
 	}
+	/** A stored relation's record, from its handle. */
 	const stored = (t: RelationInfo): SnapshotRelation => ({
 		kind: "relation",
 		ident: t.ident,
@@ -386,7 +386,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 }
 
 /**
- * The codebook a snapshot records: each roster's codes, by its declared name (served.ts rosterCodebook), the closed
+ * The codebook a snapshot records: each roster's codes, by its declared name (ir/codes.ts rosterCodebook), the closed
  * relation's key in the snapshot's theory, which only a declared name ever is. The empty snapshot holds none.
  */
 export const codebookOf = (snapshot: DeploySnapshot): Codebook =>

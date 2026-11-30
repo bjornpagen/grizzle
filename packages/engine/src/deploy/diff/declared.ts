@@ -734,7 +734,7 @@ const sequencePlaceOf = (
  * among it. An index holds each member's place in its owner's sequence, which its caller wrote, and a tree's interval
  * its rows' pre-order under that order, so each is kept, never drawn again; the family's laws, validated after the
  * migration's data steps, prove the kept places a sequence of each owner under the new group, and the kept intervals
- * each new tree's pre-order (a tree's parent drawn anew is drawn from them, deploy/diff/backfill.ts parentUpdate).
+ * each new tree's pre-order (a tree's parent drawn anew is drawn from them, deploy/diff/backfill.ts parentDerivation).
  */
 const sameSequence = (
 	previous: DeploySnapshot,

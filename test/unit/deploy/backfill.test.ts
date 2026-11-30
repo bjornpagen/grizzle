@@ -201,8 +201,8 @@ export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndE
 			},
 			{
 				file: "packages/engine/src/deploy/diff/backfill.ts",
-				original: '\t\t\t\t\t\t\t\t[col("k", by.column)],\n',
-				replacement: "\t\t\t\t\t\t\t\t[],\n",
+				original: '\t\t\t\t\t\t\t\t[col("k", by.column)]\n',
+				replacement: "\t\t\t\t\t\t\t\t[]\n",
 				why: "A place's stored rows are numbered in no order, so a group stored out of its stages' order holds places that are not its stages' ranks."
 			},
 			{

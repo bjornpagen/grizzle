@@ -231,7 +231,6 @@ const recordedStatement = (s: SqlStatement): RecordedStatement => {
  * many times over. */
 const records = new WeakMap<PhysicalObject<SqlStatement>, RecordedObject>()
 
-/** An installed object as its snapshot records it. */
 /** An installed object as its snapshot records it, each statement recorded (recordedStatement), each object once. */
 export const recordedObject = (o: PhysicalObject<SqlStatement>): RecordedObject => {
 	const known = records.get(o)

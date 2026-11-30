@@ -1014,6 +1014,19 @@ class Locks {
 		}
 	}
 
+	/** A function a statement creates with its header, `name` of `params` returning `returns`: it, its schema, the
+	 * session role that owns it, pg_proc's TOAST relations, and each type its parameters and its results name. */
+	function(
+		name: ObjectName,
+		params: ReadonlyArray<{ readonly type: TypeRef }>,
+		returns: ReadonlyArray<TypeRef>
+	): void {
+		this.add([functionOf(name), namespace(name.schema), owner, ...toastedCatalog("pg_proc")])
+		for (const t of [...params.map((p) => p.type), ...returns]) {
+			this.type(t)
+		}
+	}
+
 	/** A relation the transaction creates: it, its TOAST relations where it has them, its row type, its schema. */
 	created(name: ObjectName, toasted: boolean): void {
 		this.add([relation(name), typeOf(name), namespace(name.schema), owner, relfilenodeIndex])
@@ -1536,51 +1549,24 @@ const alterationLocks = (
 const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void => {
 	switch (s.kind) {
 		case "recordedFunction":
-			locks.add([
-				functionOf(s.header.name),
-				namespace(s.header.name.schema),
-				owner,
-				target("language", "plpgsql"),
-				...toastedCatalog("pg_proc")
-			])
-			for (const p of s.header.params) {
-				locks.type(p.type)
-			}
-			if (typeof s.header.returns !== "string") {
-				locks.type(s.header.returns.setOf)
-			}
+			locks.function(
+				s.header.name,
+				s.header.params,
+				typeof s.header.returns === "string" ? [] : [s.header.returns.setOf]
+			)
+			locks.add([target("language", "plpgsql")])
 			return
 		case "recordedDeclaredFunction":
-			locks.add([
-				functionOf(s.header.name),
-				namespace(s.header.name.schema),
-				owner,
-				target("language", "plpgsql"),
-				...toastedCatalog("pg_proc")
+			locks.function(s.header.name, s.header.params, [
+				"setOf" in s.header.returns ? s.header.returns.setOf : s.header.returns
 			])
-			for (const p of s.header.params) {
-				locks.type(p.type)
-			}
-			locks.type("setOf" in s.header.returns ? s.header.returns.setOf : s.header.returns)
+			locks.add([target("language", "plpgsql")])
 			return
 		case "recordedConstant":
-			locks.add([
-				functionOf(s.header.name),
-				namespace(s.header.name.schema),
-				owner,
-				...toastedCatalog("pg_proc")
-			])
-			for (const p of s.header.params) {
-				locks.type(p.type)
-			}
-			locks.type(s.header.returns)
+			locks.function(s.header.name, s.header.params, [s.header.returns])
 			return
 		case "stubConstant":
-			locks.add([functionOf(s.name), namespace(s.name.schema), owner, ...toastedCatalog("pg_proc")])
-			for (const p of s.params) {
-				locks.type(p.type)
-			}
-			locks.type(s.returns)
+			locks.function(s.name, s.params, [s.returns])
 			return
 		case "createSchema":
 			locks.add([owner])
@@ -1784,13 +1770,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.dropped([target("trigger", named(s.table), s.name)])
 			return
 		case "createFunction":
-			locks.add([functionOf(s.name), namespace(s.name.schema), owner, ...toastedCatalog("pg_proc")])
-			for (const p of s.params) {
-				locks.type(p.type)
-			}
-			if (typeof s.returns !== "string") {
-				locks.type(s.returns.setOf)
-			}
+			locks.function(s.name, s.params, typeof s.returns === "string" ? [] : [s.returns.setOf])
 			switch (s.language) {
 				case "plpgsql":
 					locks.add([target("language", "plpgsql")])
@@ -1800,15 +1780,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					return
 			}
 		case "createDeclaredFunction":
-			locks.add([functionOf(s.name), namespace(s.name.schema), owner, ...toastedCatalog("pg_proc")])
-			for (const p of s.params) {
-				locks.type(p.type)
-			}
-			if ("setOf" in s.returns) {
-				locks.type(s.returns.setOf)
-			} else {
-				locks.type(s.returns)
-			}
+			locks.function(s.name, s.params, ["setOf" in s.returns ? s.returns.setOf : s.returns])
 			if (s.language === "plpgsql") {
 				locks.add([target("language", "plpgsql")])
 			}
@@ -1833,19 +1805,10 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add(endHoldersLocks)
 			return
 		case "packConstant":
-			locks.add([
-				functionOf(s.function),
-				namespace(s.function.schema),
-				owner,
-				...toastedCatalog("pg_proc")
-			])
+			locks.function(s.function, [], [])
 			return
 		case "createConstant":
-			locks.add([functionOf(s.name), namespace(s.name.schema), owner, ...toastedCatalog("pg_proc")])
-			for (const p of s.params) {
-				locks.type(p.type)
-			}
-			locks.type(s.returns)
+			locks.function(s.name, s.params, [s.returns])
 			locks.names(exprNames([s.body]), "stored")
 			return
 		case "replaceConstant":
@@ -2030,8 +1993,6 @@ const grantedLocks = (
 	}
 }
 
-/** The object a COMMENT locks, and the relation it lives on (objectaddress.c get_object_address, which locks the
- * relation of a relation's part and then the object itself, ShareUpdateExclusiveLock). */
 /**
  * The catalog a COMMENT writes its text into, which it keeps locked RowExclusive to the transaction's end (PostgreSQL
  * 19 comment.c CreateComments and CreateSharedComments open it RowExclusiveLock and close it NoLock), with its TOAST
@@ -2062,6 +2023,8 @@ const commentCatalog = (
 	return [catalog(name), ...(row > toastTupleThresholdBytes ? toastedCatalog(name) : [])]
 }
 
+/** The object a COMMENT locks, and the relation it lives on (objectaddress.c get_object_address, which locks the
+ * relation of a relation's part and then the object itself, ShareUpdateExclusiveLock). */
 const commentLocks = (
 	locks: Locks,
 	on: Extract<SqlStatement, { readonly kind: "comment" }>["on"]

@@ -2255,8 +2255,6 @@ class Differ {
 		this.sql("structure.worlds", cutGrants(grants, again))
 	}
 
-	/** A login's or a theory role's CREATE ROLE, in Publish. grizzle never sets a password, so a login dropped and created
-	 * again under another name has none until its operator sets one. */
 	/**
 	 * A head whose table changes, or whose scope a clock joins over stored rows (physical/ddl/stamps.ts, headJoined):
 	 * dropped, the stamp functions created after it first, which return its table's rows, then its table, and created
@@ -2414,6 +2412,8 @@ class Differ {
 		])
 	}
 
+	/** A login's or a theory role's CREATE ROLE, in Publish. grizzle never sets a password, so a login dropped and created
+	 * again under another name has none until its operator sets one. */
 	roleObject(v: Installed & { readonly kind: "role" }): void {
 		this.sql("publish.roles", [v.create])
 	}
