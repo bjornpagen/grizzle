@@ -50,7 +50,7 @@ import {
 	sumCardinality,
 	unbounded
 } from "#compiler/ir/cardinality.ts"
-import type { CoercionIdentity } from "#compiler/ir/certificate.ts"
+import type { CoercionIdentity, ElisionReason } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, KeyConstraint } from "#compiler/ir/evidence.ts"
 import {
 	columnReads,
@@ -76,7 +76,6 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, equalityIsIdentity, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
-import { chain } from "#compiler/logical/defined.ts"
 import { conjuncts, type Fixed, fixedEqual, readColumns } from "#compiler/logical/props.ts"
 import { carrierEquality, nativeOp } from "#compiler/scalar/compute/registry.ts"
 
@@ -108,6 +107,7 @@ export const realizationOf = (
 	node: RelNode
 ): Realization => placed(node.id) ?? defaultRealizationOf(node.kind)
 
+/** The native equality operator of a type's carrier, which compares its values as DISTINCT and the key constraints do. */
 const equalityOp = (t: ScalarType): OpId => carrierEquality(baseOf(t).carrier)
 
 const typeIdentity = (t: ScalarType): ReadonlyArray<CoercionIdentity> => {
@@ -701,6 +701,17 @@ const inherit = (
 }
 
 /** An input's fixed facts, each of its columns' as each of its representatives' (inherit). */
+/** Every pair of a nonempty list's first member with each later member, the chain an equivalence class is equated by. */
+const chain = <T>(members: ReadonlyArray<T>, f: (first: T, other: T) => void): void => {
+	const [first, ...rest] = members
+	if (first === undefined) {
+		return
+	}
+	for (const other of rest) {
+		f(first, other)
+	}
+}
+
 const inheritFixed = (
 	fixed: Map<string, FixedFacts>,
 	input: PhysicalProps,
@@ -809,7 +820,7 @@ const filterProps = (node: NodeOf<"Filter">, cx: RuleContext): PhysicalProps => 
 		if (span.kind !== "column") {
 			return
 		}
-		const just = comparing(columnTypes(node.heading, [span.column]))
+		const just = nativeComparison(node.heading, [span.column])
 		const point = valueRep(held.point, locals)
 		if (point.kind === "fixed") {
 			fds.pin([], span.column, joinJustifications([point.fact.just, just]))
@@ -1238,7 +1249,7 @@ const baseProps = (node: NodeOf<"Base">, cx: RuleContext): PhysicalProps => {
 			const just = withReason(
 				joinJustifications([
 					justify({ premises: [nodePremise(node.id)], context: "immediate" }),
-					comparing(columnTypes(node.heading, k))
+					nativeComparison(node.heading, k)
 				]),
 				["inheritedDerivedKey"]
 			)
@@ -1246,18 +1257,14 @@ const baseProps = (node: NodeOf<"Base">, cx: RuleContext): PhysicalProps => {
 			fds.identify(k, just)
 			continue
 		}
-		const constraint = cx.catalog.keyConstraint(node.relation, k)
-		if (constraint === undefined) {
-			continue
-		}
-		const just = withReason(
-			joinJustifications([
-				justify(keyEvidence(constraint)),
-				comparing(columnTypes(node.heading, k))
-			]),
-			[node.relationKind === "derived" ? "inheritedDerivedKey" : "retainedPrimaryKey"]
+		catalogKey(
+			fds,
+			columns,
+			node,
+			cx,
+			k,
+			node.relationKind === "derived" ? "inheritedDerivedKey" : "retainedPrimaryKey"
 		)
-		declareKey(fds, columns, constraint, just)
 	}
 	return finish(node, cx, {
 		fds,
@@ -1265,6 +1272,32 @@ const baseProps = (node: NodeOf<"Base">, cx: RuleContext): PhysicalProps => {
 		maxCard: unbounded,
 		dedup: placed
 	})
+}
+
+/**
+ * The key `k` of a stored relation `node` reads, a Base's or a Delta's, declared where the catalog holds its constraint,
+ * on that constraint's evidence and the native comparison of its columns, citing `reason`; nothing where it holds none.
+ */
+const catalogKey = (
+	fds: DependencyDraft,
+	columns: ReadonlyArray<string>,
+	node: NodeOf<"Base" | "Delta">,
+	cx: RuleContext,
+	k: ReadonlyArray<string>,
+	reason: ElisionReason
+): void => {
+	const constraint = cx.catalog.keyConstraint(node.relation, k)
+	if (constraint !== undefined) {
+		declareKey(
+			fds,
+			columns,
+			constraint,
+			withReason(
+				joinJustifications([justify(keyEvidence(constraint)), nativeComparison(node.heading, k)]),
+				[reason]
+			)
+		)
+	}
 }
 
 const closedProps = (node: NodeOf<"Closed">, cx: RuleContext): PhysicalProps => {
@@ -1328,18 +1361,7 @@ const deltaProps = (node: NodeOf<"Delta">, cx: RuleContext): PhysicalProps => {
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
 	for (const k of node.keys) {
-		const constraint = cx.catalog.keyConstraint(node.relation, k)
-		if (constraint === undefined) {
-			continue
-		}
-		const just = withReason(
-			joinJustifications([
-				justify(keyEvidence(constraint)),
-				comparing(columnTypes(node.heading, k))
-			]),
-			["retainedPrimaryKey"]
-		)
-		declareKey(fds, columns, constraint, just)
+		catalogKey(fds, columns, node, cx, k, "retainedPrimaryKey")
 	}
 	return finish(node, cx, {
 		fds,
@@ -1839,7 +1861,7 @@ const groupProps = (
 		hiddenIn("input", rowAttribute)
 	)
 	const just = withReason(
-		joinJustifications([ownPremise(node), comparing(columnTypes(node.heading, node.keys))]),
+		joinJustifications([ownPremise(node), nativeComparison(node.heading, node.keys)]),
 		["groupedOutputKey"]
 	)
 	fds.imply(
