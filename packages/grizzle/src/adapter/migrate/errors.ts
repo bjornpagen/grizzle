@@ -14,10 +14,10 @@ import type {
 } from "#adapter/errors/failures.ts"
 import {
 	type LockTableSettings,
+	lockTableFormula,
 	lockTableText,
 	maxConnectionsFor,
-	maxLocksPerTransactionFor,
-	specialWorkerProcesses
+	maxLocksPerTransactionFor
 } from "#adapter/migrate/locks.ts"
 import type { SslRequestTransport, UnixSocketTransport } from "#adapter/types/layer.ts"
 import {
@@ -28,7 +28,7 @@ import {
 	quoteIdent,
 	sqlstates
 } from "#compiler/plan/common.ts"
-import type { findMarkers, VariableFault } from "#compiler/plan/migration.ts"
+import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/migration.ts"
 
 /**
  * The failure of `grizzle migrate` and `grizzle drift`.
@@ -158,7 +158,7 @@ const serverLockTableText = (table: ServerLockTable): string => {
 		case "read":
 			return lockTableText(table.settings)
 		case "unread":
-			return `max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + ${specialWorkerProcesses} + max_prepared_transactions) locks (its settings could not be read: ${failureText(table.failure)})`
+			return `${lockTableFormula} locks (its settings could not be read: ${failureText(table.failure)})`
 	}
 }
 
@@ -654,16 +654,6 @@ export class AppliedEdited extends Data.TaggedError("AppliedEdited")<{
 		)
 	}
 }
-
-/** Why a pending folder cannot continue the ledger's chain (deploy/ledger/decide.ts FolderRefusal). */
-type FolderRefusal =
-	| { readonly kind: "moved"; readonly source: string; readonly target: string }
-	| { readonly kind: "resized"; readonly started: number; readonly holds: number }
-	| { readonly kind: "redrafted"; readonly file: string }
-	| { readonly kind: "redraftUnverifiable"; readonly file: string }
-	| { readonly kind: "partialFirst"; readonly partial: string }
-	| { readonly kind: "sortsBefore"; readonly applied: string }
-	| { readonly kind: "source"; readonly source: string; readonly latest: string }
 
 /** `folder` of `schema` cannot continue the ledger's chain, for `refusal` (ledger/decide.ts decideFolder). */
 export class FolderRefused extends Data.TaggedError("FolderRefused")<{

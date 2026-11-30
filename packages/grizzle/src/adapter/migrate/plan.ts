@@ -42,36 +42,7 @@ type FolderRun =
 			readonly record: Redraft
 	  }
 
-/**
- * Which files `grizzle migrate` runs, decided before any of them runs.
- *
- * The ledger's state (ledger/ledger.ts ledgerState) says which folders completed, the database's latest target, and
- * the one folder a failed apply left partial. Folders are taken in name order, which is creation order,
- * and each one is decided against the state the earlier ones leave (decideFolder):
- *
- * - a completed folder is skipped;
- * - the partial folder resumes at its first file without a row: a rerun after a failure resumes at the failed file. A
- *   partial folder redrafted since it started, its meta.json another, resumes under the redraft when its source is the
- *   one the ledger records and its meta.json records every completed file as it ran (decide.ts);
- * - a new folder runs every file, but only when no folder is partial, when it sorts after every recorded folder, and
- *   when its source fingerprint is the latest target, which the folders before it in this apply advance; otherwise
- *   the whole apply is refused before any statement runs.
- *
- * Every recorded folder's texts must still be the ones that ran: each row's digest is compared with the SHA-256 of the
- * file of its ordinal, a complete folder's meta.json included, so an applied file edited, renamed or deleted afterwards,
- * or a file added to a folder that completed, is refused with every such file named, before anything else is decided
- * (stage `edited`). The partial folder's meta.json is the decision's (decide.ts): a redraft's is another.
- * The database ran what the ledger records; the repository must say the same, so the fix is to restore it.
- *
- * The chain must end at the snapshot the application knows: after the last folder the latest target is that
- * snapshot's fingerprint, which is what admission then requires of the ledger. Folders that end
- * elsewhere, or a ledger at a target no folder leads from, are refused the same way. Finally every file that will run
- * is searched for unresolved placeholders, and one is refused, with every marker found, before any statement runs;
- * then every loss of stored data a folder that runs drafts must be decided (lossDecisions), its statement written in
- * or left out, and an unresolved one is refused the same way.
- *
- * The files a run runs, in ordinal order.
- */
+/** The files a run runs, in ordinal order. */
 export const runFiles = (r: FolderRun): ReadonlyArray<ParsedFile> =>
 	r.kind === "start" ? r.folder.files : r.files
 
@@ -155,6 +126,34 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 	]
 }
 
+/**
+ * Which files `grizzle migrate` runs, decided before any of them runs.
+ *
+ * The ledger's state (ledger/ledger.ts ledgerState) says which folders completed, the database's latest target, and
+ * the one folder a failed apply left partial. Folders are taken in name order, which is creation order,
+ * and each one is decided against the state the earlier ones leave (decideFolder):
+ *
+ * - a completed folder is skipped;
+ * - the partial folder resumes at its first file without a row: a rerun after a failure resumes at the failed file. A
+ *   partial folder redrafted since it started, its meta.json another, resumes under the redraft when its source is the
+ *   one the ledger records and its meta.json records every completed file as it ran (decide.ts);
+ * - a new folder runs every file, but only when no folder is partial, when it sorts after every recorded folder, and
+ *   when its source fingerprint is the latest target, which the folders before it in this apply advance; otherwise
+ *   the whole apply is refused before any statement runs.
+ *
+ * Every recorded folder's texts must still be the ones that ran: each row's digest is compared with the SHA-256 of the
+ * file of its ordinal, a complete folder's meta.json included, so an applied file edited, renamed or deleted afterwards,
+ * or a file added to a folder that completed, is refused with every such file named, before anything else is decided
+ * (stage `edited`). The partial folder's meta.json is the decision's (decide.ts): a redraft's is another.
+ * The database ran what the ledger records; the repository must say the same, so the fix is to restore it.
+ *
+ * The chain must end at the snapshot the application knows: after the last folder the latest target is that
+ * snapshot's fingerprint, which is what admission then requires of the ledger. Folders that end
+ * elsewhere, or a ledger at a target no folder leads from, are refused the same way. Finally every file that will run
+ * is searched for unresolved placeholders, and one is refused, with every marker found, before any statement runs;
+ * then every loss of stored data a folder that runs drafts must be decided (lossDecisions), its statement written in
+ * or left out, and an unresolved one is refused the same way.
+ */
 export const planApply = (
 	target: ParsedTarget,
 	state: LedgerState

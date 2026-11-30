@@ -116,9 +116,12 @@ const lockedBackends = (t: LockTableSettings): number =>
 export const lockTableCapacity = (t: LockTableSettings): number =>
 	t.maxLocksPerTransaction * lockedBackends(t)
 
+/** The lock table's size as its settings name it, the formula every text of it states. */
+export const lockTableFormula = `max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + ${specialWorkerProcesses} + max_prepared_transactions)`
+
 /** The capacity's formula with the server's settings in it, and its product, as a refusal states it. */
 export const lockTableText = (t: LockTableSettings): string =>
-	`max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + ${specialWorkerProcesses} + max_prepared_transactions) = ${t.maxLocksPerTransaction} × (${t.maxConnections} + ${t.autovacuumWorkerSlots} + ${t.maxWorkerProcesses} + ${t.maxWalSenders} + ${specialWorkerProcesses} + ${t.maxPreparedTransactions}) = ${lockTableCapacity(t)} locks`
+	`${lockTableFormula} = ${t.maxLocksPerTransaction} × (${t.maxConnections} + ${t.autovacuumWorkerSlots} + ${t.maxWorkerProcesses} + ${t.maxWalSenders} + ${specialWorkerProcesses} + ${t.maxPreparedTransactions}) = ${lockTableCapacity(t)} locks`
 
 /**
  * The least max_locks_per_transaction at which a server of `t`'s other settings holds `locks` objects locked at once:

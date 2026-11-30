@@ -48,7 +48,7 @@ export {
 	type Rename
 } from "#compiler/deploy/diff/plan.ts"
 export { type Named, namedSpelling } from "#compiler/core/errors.ts"
-export { decideFolder, type Redraft } from "#compiler/deploy/ledger/decide.ts"
+export { decideFolder, type FolderRefusal, type Redraft } from "#compiler/deploy/ledger/decide.ts"
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"
 export {
 	type FolderLaws,

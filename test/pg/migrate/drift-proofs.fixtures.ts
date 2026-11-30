@@ -4,10 +4,10 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftMismatch, ProofRow } from "#adapter/admission/drift.ts"
-import { textArray } from "#adapter/admission/roles.ts"
 import type { BatchFailure, InputTooLarge, ServerError } from "#adapter/errors/failures.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { type ApartFailure, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
+import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ProofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -93,9 +93,9 @@ export const proofsHeld = (
 	m.transaction([
 		oneShotStatement(statements.clear.text, []),
 		oneShotStatement(statements.record.text, [
-			textArray(Arr.map(rows, (r) => r.object)),
-			textArray(Arr.map(rows, (r) => r.ddl)),
-			textArray(Arr.map(rows, (r) => r.description))
+			textArrayParam(Arr.map(rows, (r) => r.object)),
+			textArrayParam(Arr.map(rows, (r) => r.ddl)),
+			textArrayParam(Arr.map(rows, (r) => r.description))
 		])
 	])
 

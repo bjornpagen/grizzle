@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, Order, type Scope } from "effect"
-import { textArray } from "#adapter/admission/roles.ts"
 import {
 	type MigrateError,
 	NamespaceUnread,
@@ -25,6 +24,7 @@ import {
 	installationRoleOf,
 	liveSlotOf
 } from "#compiler/plan/migration.ts"
+import { textArrayParam } from "#compiler/plan/read.ts"
 
 /**
  * `grizzle roles` and `grizzle uninstall`: an installation's roles in the cluster, and its removal from its database
@@ -166,15 +166,6 @@ const installationRolesOf = (
 const sent = (statement: UninstallStatement): BatchStatement =>
 	oneShotStatement(emitCatalog(statement), [])
 
-/** The database lock, as a statement of uninstall's transaction (sql/catalog.ts databaseLock). */
-const privilegeLock = (): BatchStatement => {
-	const lock = emit(databaseLock, emptyNameMap, costChosen)
-	if (!lock.ok) {
-		defect("the database lock prints")
-	}
-	return oneShotStatement(lock.value.text, [])
-}
-
 /** A statement of the SQL AST as uninstall sends it, printed. */
 const emitted = (statement: Parameters<typeof emit>[0]): BatchStatement => {
 	const printed = emit(statement, emptyNameMap, costChosen)
@@ -202,7 +193,7 @@ const droppedSlots = (slots: ReadonlyArray<string>): BatchStatement => {
 				])
 			)
 		),
-		[textArray(slots)]
+		[textArrayParam(slots)]
 	)
 }
 
@@ -232,7 +223,7 @@ const uninstallStatements = (
 		? [
 				...dropped,
 				sent({ kind: "adoptRoles", roles: names }),
-				privilegeLock(),
+				emitted(databaseLock),
 				sent({ kind: "endHolders", roles: names }),
 				sent({ kind: "dropOwned", roles: names }),
 				sent({ kind: "dropRoles", roles: names })
@@ -275,11 +266,11 @@ export const uninstall = Effect.fn("uninstall")(function* (input: {
 		...Arr.map([...namespace.levels], (level) => identifierOf(identity.wholeSchema(level))),
 		...Arr.flatMap(roles, (r) => (r.is.kind === "stem" ? [r.is.stem] : []))
 	]
-	const schemas = yield* readAlone(session, schemasNamed, [textArray(candidates)], "schemas")
+	const schemas = yield* readAlone(session, schemasNamed, [textArrayParam(candidates)], "schemas")
 	const publications = yield* readAlone(
 		session,
 		publicationsOf,
-		[textArray([...namespace.levels])],
+		[textArrayParam([...namespace.levels])],
 		"publications"
 	)
 	const published = Arr.dedupe(publications)
@@ -288,7 +279,7 @@ export const uninstall = Effect.fn("uninstall")(function* (input: {
 		yield* Effect.mapError(session.transaction(statements), (failure) =>
 			stopped(
 				new UninstallRefused({
-					failure: failure._tag === "InputTooLarge" ? failure : decidingFailure(failure)
+					failure: decidingFailure(failure)
 				})
 			)
 		)

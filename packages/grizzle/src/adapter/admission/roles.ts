@@ -1,5 +1,5 @@
 import { Array as Arr, Option, String as Str } from "effect"
-import type { CatalogQuery } from "#adapter/wire/statement.ts"
+import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import {
 	C,
 	type DefaultGrant,
@@ -29,13 +29,8 @@ import { textArrayParam, textParam } from "#compiler/plan/read.ts"
  * a database's family judges: PUBLIC's TEMPORARY, which PostgreSQL gives every database, is the database owner's, so
  * has_database_privilege would find it held by every role.
  *
- * A PostgreSQL text[] parameter of `values`, each element the text carrier's parameter text, double-quoted with its
- * backslashes and quotes escaped, so any text, an identifier among them, is one element (codec/recordset.ts
- * textArrayParam).
+ * Where a role's stored setting applies: the role's own, or the role's in this database alone.
  */
-export const textArray = (values: Iterable<string>): ParamText => textArrayParam([...values])
-
-/** Where a role's stored setting applies: the role's own, or the role's in this database alone. */
 const settingScopes = ["role", "roleInDatabase"] as const
 export type SettingScope = (typeof settingScopes)[number]
 
@@ -570,14 +565,14 @@ export const privilegesQuery: CatalogQuery<PrivilegeDifference> = {
 /** The privileges statement's parameters for `expectation`'s role. */
 export const privilegesParams = (expectation: RoleExpectation): ReadonlyArray<ParamText> => [
 	textParam(expectation.role),
-	textArray(expectation.schemas),
-	textArray(expectation.otherSchemas),
-	textArray(Arr.map(expectation.privileges, (p) => p.family)),
-	textArray(Arr.map(expectation.privileges, (p) => p.object)),
-	textArray(Arr.map(expectation.privileges, (p) => p.column)),
-	textArray(Arr.map(expectation.privileges, (p) => p.privilege)),
-	textArray(Arr.map(expectation.privileges, (p) => p.schema)),
-	textArray(Arr.map(expectation.privileges, (p) => p.name))
+	textArrayParam(expectation.schemas),
+	textArrayParam(expectation.otherSchemas),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.family)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.object)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.column)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.privilege)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.schema)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => p.name))
 ]
 
 /**
@@ -592,13 +587,10 @@ interface HeldGrant {
 	readonly admin: boolean
 }
 
-const flag = (text: string | undefined): boolean | undefined =>
-	text === "true" ? true : text === "false" ? false : undefined
-
 const grantRow = ([role, inherit, set, admin]: ReadonlyArray<string>): HeldGrant | undefined => {
-	const i = flag(inherit)
-	const st = flag(set)
-	const a = flag(admin)
+	const i = booleanCell(inherit)
+	const st = booleanCell(set)
+	const a = booleanCell(admin)
 	return role === undefined || i === undefined || st === undefined || a === undefined
 		? undefined
 		: { role, inherit: i, set: st, admin: a }
@@ -754,7 +746,7 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 	row: (cells) => {
 		const [login, inherit, superuser, createDb, createRole, replication, bypassRls] = Arr.map(
 			cells,
-			flag
+			booleanCell
 		)
 		return login === undefined ||
 			inherit === undefined ||
@@ -996,7 +988,7 @@ export const defaultPrivilegesQuery = (): CatalogQuery<StoredDefaultGrant> => {
 /** The default privileges statement's parameters: the schemas. */
 export const defaultPrivilegesParams = (
 	expectation: DefaultPrivilegesExpectation
-): ReadonlyArray<ParamText> => [textArray(expectation.schemas)]
+): ReadonlyArray<ParamText> => [textArrayParam(expectation.schemas)]
 
 /** A default privilege the snapshot leaves and the catalog lacks, or one the catalog holds that it does not leave. */
 export interface DefaultPrivilegeDifference {

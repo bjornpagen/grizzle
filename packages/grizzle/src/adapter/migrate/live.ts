@@ -7,7 +7,7 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import type { CatalogQuery } from "#adapter/wire/statement.ts"
+import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { C } from "#compiler/plan/catalog.ts"
 import { emitCatalog } from "#compiler/plan/common.ts"
 import { decoderLoginOf, roleInSpace, type RoleSpace } from "#compiler/plan/migration.ts"
@@ -135,7 +135,7 @@ export const replicationHeldQuery: CatalogQuery<boolean> = {
 		)
 	),
 	what: "whether a role holds the replication right",
-	row: ([held]) => (held === "true" ? true : held === "false" ? false : undefined)
+	row: ([held]) => booleanCell(held)
 }
 
 /** What the migration identity may give a decoder login, as the survey read it. */

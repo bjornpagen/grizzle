@@ -18,8 +18,7 @@ import {
 	privilegesQuery,
 	roleDifferences,
 	type SettingDifference,
-	settingsQuery,
-	textArray
+	settingsQuery
 } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { CatalogRowRefused, ServerError } from "#adapter/errors/failures.ts"
@@ -88,7 +87,7 @@ import {
 	resolveVariables,
 	type VariableFault
 } from "#compiler/plan/migration.ts"
-import { textParam } from "#compiler/plan/read.ts"
+import { textArrayParam, textParam } from "#compiler/plan/read.ts"
 import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
 
 /**
@@ -411,7 +410,6 @@ const inSchema = (n: C.CatalogSource): C.CatalogExpr => C.eq(n.col("nspname"), C
 /** The schema read, $1, as the namespaces sql/catalog.ts namespaceMemberCte reads the objects of. */
 const schemaRead: C.CatalogExpr = C.array([C.param(1, "text")], "text")
 
-/** `from` joined to its namespace `n` by `namespace`. */
 /**
  * A manifest identity as physical/obligations/graph.ts spells it: `<kind>:`, the schema the keys spell ($2), then each
  * name as the catalog holds it, a dot before each.
@@ -1865,7 +1863,7 @@ export const driftCheck = (
 			flight.query(descriptions, [textParam(s), textParam(s)])
 		)
 		const installedSources = flight.query(sourcesQuery, [
-			textArray(Arr.dedupe(Arr.map(sources, (r) => r.function.schema)))
+			textArrayParam(Arr.dedupe(Arr.map(sources, (r) => r.function.schema)))
 		])
 		const extensionSchemas = Arr.map(createdExtensions, (x) => ({
 			extension: x,
@@ -1891,7 +1889,7 @@ export const driftCheck = (
 			members: flight.query(membersQuery, [textParam(r.role), textParam(schema)]),
 			policies: flight.query(policiesQuery, [
 				textParam(r.role),
-				textArray(Arr.map(snapshot.levels, (l) => l.schema))
+				textArrayParam(Arr.map(snapshot.levels, (l) => l.schema))
 			])
 		}))
 		/** Every fact beside the descriptions that differs, from the first flight's outcomes. */

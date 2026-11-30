@@ -67,7 +67,7 @@ import {
 	parseTarget
 } from "#adapter/migrate/input.ts"
 
-import { ownSettingsQuery, textArray } from "#adapter/admission/roles.ts"
+import { ownSettingsQuery } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
@@ -119,7 +119,7 @@ import {
 	oneShotStatement,
 	sentAnswer
 } from "#adapter/wire/batch.ts"
-import type { CatalogQuery } from "#adapter/wire/statement.ts"
+import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
 import { C } from "#compiler/plan/catalog.ts"
 import {
@@ -149,7 +149,7 @@ import {
 	type StatedAdvice,
 	statedLocks
 } from "#compiler/plan/migration.ts"
-import { textParam } from "#compiler/plan/read.ts"
+import { textArrayParam, textParam } from "#compiler/plan/read.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
 /**
@@ -258,7 +258,7 @@ const applyLock = (schema: string): ApplyLock => {
 				C.query([C.asText(C.catalogCall("pg_try_advisory_lock", [key]))], [], undefined)
 			),
 			what: "a Boolean",
-			row: ([taken]) => (taken === "true" ? true : taken === "false" ? false : undefined)
+			row: ([taken]) => booleanCell(taken)
 		},
 		release: emitCatalog(
 			C.query([C.asText(C.catalogCall("pg_advisory_unlock", [key]))], [], undefined)
@@ -328,22 +328,25 @@ const sessionRead: CatalogQuery<SessionRow> = {
 			Option.flatMap(Option.fromNullishOr(walLevelText), walLevelOf)
 		)
 		const lockTable = Option.getOrUndefined(lockTableOf(table))
+		const adviceLoaded = booleanCell(loaded)
+		const attributeGranted = booleanCell(attribute)
+		const membershipGranted = booleanCell(membership)
 		return user === undefined ||
 			stackDepth === undefined ||
 			pageBytes === undefined ||
 			walLevel === undefined ||
 			lockTable === undefined ||
-			(loaded !== "true" && loaded !== "false") ||
-			(attribute !== "true" && attribute !== "false") ||
-			(membership !== "true" && membership !== "false")
+			adviceLoaded === undefined ||
+			attributeGranted === undefined ||
+			membershipGranted === undefined
 			? undefined
 			: {
 					user,
 					stackDepth,
 					blockSize: pageBytes,
-					adviceLoaded: loaded === "true",
+					adviceLoaded,
 					walLevel,
-					grants: { attribute: attribute === "true", membership: membership === "true" },
+					grants: { attribute: attributeGranted, membership: membershipGranted },
 					lockTable
 				}
 	}
@@ -1109,8 +1112,8 @@ const guardedOf = (
 		Effect.flatMap(
 			session.apart([
 				oneShotStatement(guardedTables.sql, [
-					textArray([immutableTriggerName, immutableTruncateTriggerName]),
-					textArray(levels)
+					textArrayParam([immutableTriggerName, immutableTruncateTriggerName]),
+					textArrayParam(levels)
 				])
 			]),
 			(answers) =>
@@ -1136,7 +1139,10 @@ const rechecksRead = (
 	Effect.mapError(
 		Effect.flatMap(
 			session.apart([
-				oneShotStatement(installedRechecks.sql, [textArray(levels), textParam(dataStepRecheckName)])
+				oneShotStatement(installedRechecks.sql, [
+					textArrayParam(levels),
+					textParam(dataStepRecheckName)
+				])
 			]),
 			(answers) =>
 				Effect.map(
@@ -1501,16 +1507,16 @@ const recordProofs = (
 		session.transaction([
 			oneShotStatement(proofs.clear.text, []),
 			oneShotStatement(proofs.record.text, [
-				textArray(Arr.map(held.rows, (r) => r.object)),
-				textArray(Arr.map(held.rows, (r) => r.ddl)),
-				textArray(Arr.map(held.rows, (r) => r.description))
+				textArrayParam(Arr.map(held.rows, (r) => r.object)),
+				textArrayParam(Arr.map(held.rows, (r) => r.ddl)),
+				textArrayParam(Arr.map(held.rows, (r) => r.description))
 			])
 		]),
 		(failure: BatchFailure | InputTooLarge) =>
 			stopped(
 				new ProofsUnrecorded({
 					schema,
-					failure: failure._tag === "InputTooLarge" ? failure : decidingFailure(failure)
+					failure: decidingFailure(failure)
 				})
 			)
 	)
