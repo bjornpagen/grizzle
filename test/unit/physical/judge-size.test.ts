@@ -113,7 +113,7 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t\t\t!outsideRange(value, access.conjuncts, written, access.key.column)\n",
+					"\t\t\t\t\t\t\t!outsideRange(value, shaping.conjuncts, written, shaping.key.column)\n",
 				replacement: "\t\t\t\t\t\t\ttrue\n",
 				why: "A point the range's literal bounds already hold out splits the read as one inside it does, as 86b7e39b did: the second rule's read of Node at `kind <> 0` under `kind > 100` is two seeks, one of them below 0, and the chain one deep reads Node five times, past its four; the property fails."
 			},

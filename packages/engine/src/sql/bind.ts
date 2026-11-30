@@ -4393,24 +4393,39 @@ class Binder {
 		 * append relation of them at the read's level; the excluded points no filter of any scan reads, where one scan read
 		 * the column in its index condition and again in its filter, each entry at a point read and discarded (Law 2).
 		 */
+		/**
+		 * The access the read's own conjuncts give it, the restrictions a world view's reader puts on it aside: what
+		 * shapes the read, a split into seeks or none, as its installation bound it, so a restriction changes the access
+		 * path of the read the installed text holds and never its levels (Binder `#world`, the minted names).
+		 */
+		const shaping: Classified =
+			table === undefined || !isNonEmpty(restricted)
+				? access
+				: this.#reached(
+						table,
+						this.#classified(
+							table,
+							written,
+							stated,
+							bindings.filter((b) => !restricted.includes(b.conjunct)),
+							fixed,
+							order
+						)
+					)
 		const excluded =
-			access.kind === "range" &&
-			access.key.term === "column" &&
-			![...access.eq.map((b) => b.conjunct), ...access.conjuncts].some((c) =>
-				restricted.includes(c)
-			)
+			shaping.kind === "range" && shaping.key.term === "column"
 				? stated.flat().flatMap((c) => {
-						const value = excludedPoint(c, written, access.key.column)
+						const value = excludedPoint(c, written, shaping.key.column)
 						return value !== undefined &&
 							fixed(value) &&
-							!outsideRange(value, access.conjuncts, written, access.key.column)
+							!outsideRange(value, shaping.conjuncts, written, shaping.key.column)
 							? [{ conjunct: c, value }]
 							: []
 					})
 				: []
-		if (access.kind === "range" && isNonEmpty(excluded)) {
-			const column = access.key.column
-			const kept = [...access.eq.map((b) => b.conjunct), ...access.conjuncts]
+		if (shaping.kind === "range" && isNonEmpty(excluded)) {
+			const column = shaping.key.column
+			const kept = [...shaping.eq.map((b) => b.conjunct), ...shaping.conjuncts]
 			for (const c of [...kept, ...excluded.map((p) => p.conjunct)]) {
 				take(c)
 			}
@@ -4424,8 +4439,13 @@ class Binder {
 					`${written}_points`
 				)
 			)
+			/**
+			 * Each seek reads the table as a source of its own, which no restriction keys: a seek is read through its
+			 * wrapper, fenced (`armed`), which PostgreSQL pushes no qual past, so a world view reader's restriction is a
+			 * filter above the seeks, never a condition of their reads.
+			 */
 			const seek = (bounds: ReadonlyArray<Expr>) =>
-				core(targets, [source], conjunction([...kept, ...bounds]))
+				core(targets, [{ ...source }], conjunction([...kept, ...bounds]))
 			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
 				kind: "derived",
 				query: operandSelect(operandUnionAll([seek(g0), ...gs.map(seek)])),

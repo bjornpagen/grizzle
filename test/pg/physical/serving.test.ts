@@ -186,7 +186,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tif (access.kind === "range" && isNonEmpty(excluded)) {\n',
+				original: '\t\tif (shaping.kind === "range" && isNonEmpty(excluded)) {\n',
 				replacement: "\t\tif (false) {\n",
 				why: "A read excluding a point of its range is one scan, the `<>` in its filter: DateSubtract's B1, bound by its range in the index condition, is read again in the filter (Law 2), each entry at the point read and discarded."
 			},

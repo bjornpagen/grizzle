@@ -962,7 +962,7 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\tif (access.kind === "range" && isNonEmpty(excluded)) {\n',
+					original: '\t\tif (shaping.kind === "range" && isNonEmpty(excluded)) {\n',
 					replacement: "\t\tif (false) {\n",
 					why: "One scan reads the range with the excluded points in its filter: its index condition binds b and its filter reads b again, each entry at a point read and discarded (Law 2), one seek where k + 1 stand."
 				},

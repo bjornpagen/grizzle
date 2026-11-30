@@ -232,9 +232,23 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						'alpha\'s view of Org reads `plan < 0 AND plan <> 0`, a range its point splits into two seeks (sql/bind.ts excludedPoint): their derived table delivered Org\'s own column names, `(… AS "id", … AS "plan" UNION ALL …) AS "v1n7"("id", "plan")`, which the installation audit refuses (a derived table\'s column is a generated c<n>, REDS10 at 017e5fbc); the seeks deliver c1..ck now, the level reading them through the names its relation delivers (Declared `columns`)',
 					since: "2026-11-29"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.0.0.1.0.0.0.1.0.1.0.0.1.1.0.0.1.3.0.0.0.1.3.1.1.0.0.0.0.0.1.1.1.0.5p.0.0.0.0.0.0.0.0.0.2.0.3.0.4.1.0.0.0.0.1.0"
+					),
+					reason:
+						"alpha's view_0 reads Doc at `words <> 0 AND words >= 0`, a range its point splits into two seeks at install, read at Doc's id and words by a reader: the reader's restrictions made the read a seek at the id, not a range, so the body bound again split nothing and minted 8 names where its installation minted 12, an internal compiler error at generate (main 7983ad63); the split is judged from the read's own conjuncts now, as its installation judged it, and a restriction changes no level (sql/bind.ts tableEntry `shaping`, lane WORLDVIEW)",
+					since: "2026-11-30"
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\ttable === undefined || !isNonEmpty(restricted)\n",
+					replacement: "\t\t\ttrue\n",
+					why: "A world view reader's restriction reshapes the body: the read's split into seeks is judged from the access its restrictions give it, so a reader fixing alpha's Doc at its id splits nothing where the installation split two seeks, and the body mints 8 names where its installation minted 12, an internal compiler error at generate."
+				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: `\t\t\tconst targets = delivered.map((c, at) => targetAs(col(written, c), \`c\${String(at + 1)}\`))\n\t\t\tthis.#delivered.set(alias, new Map(delivered.map((c, at) => [c, \`c\${String(at + 1)}\`])))\n`,
