@@ -30,9 +30,12 @@
  *   exactly when every folder up to the last generated one is applied, a custom folder after it keeping the snapshot's
  *   target;
  * - `grizzle migrate` with a wrong password: refused at its connection, nothing run;
+ * - rows written by hand and every table of the schema analyzed, as autovacuum analyzes a populated database: the
+ *   statistics ANALYZE writes are the data's, no part of the schema, so drift and migrate judge the database as before;
  * - scenarios, each a step drawn with the steps that make it reachable: a workload program removed, a placeholder
  *   reviewed, a folder resumed after its failing data step was fixed, a first call answering on a database fully
- *   applied, and one refused on a database a new snapshot is generated over.
+ *   applied, one refused on a database a new snapshot is generated over, and migrate and drift passing on an analyzed
+ *   populated database, with nothing to apply and with a new folder.
  *
  * After every command the real workspace and database are read back and must be what the model claims: the exit code,
  * the folders on disk, the folders the ledger records complete, and after every refusal that runs nothing, the ledger
@@ -48,7 +51,7 @@
 
 import { program } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Effect, Struct } from "effect"
 import {
@@ -79,7 +82,14 @@ export const commandLineWorkflow = property.explore(
 			kind: "second-implementation",
 			name: "the documented loop as a state machine: exit codes, folders on disk and the ledger"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken("test/pg/cli/workflow.test.ts#commandLineWorkflow:37fc14.2:3.h.e.c"),
+				reason:
+					"A failing data step migrated into, fixed and resumed, then rows written and every table of the schema analyzed, then grizzle drift: a drift check that describes what ANALYZE writes refuses the analyzed database by 20 facts, its columns' statistics, `__live_secret` and the ledger's among them, the refusal qti-pie's COLD review met on every migrate of an analyzed populated database at its grizzle pin 26760a21 (`unexpected column statistics` on `__package_founding` and `__live_secret`)",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/check.ts",
@@ -100,6 +110,13 @@ export const commandLineWorkflow = property.explore(
 					"\tfor (const p of planned) {\n\t\tconst verdict = yield* checkDrift(session, p.snapshot, p.statements, p.proofs, p.folders)\n\t\tyield* recordProofs(session, p.snapshot, p.proofs, verdict)\n\t}\n",
 				replacement: "",
 				why: "The runner skips its drift step: migrate applies its folders and succeeds while a table created behind grizzle's back stands in the schema, which only a later grizzle drift names."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original: "\t\t\t\t\tcolumnDefault()\n",
+				replacement:
+					'\t\t\t\t\tcolumnDefault(),\n\t\t\t\t\tC.scalar(C.query([C.text("analyzed")], [C.from("pg_stats", "st").item], C.and([C.eq(C.from("pg_stats", "st").col("schemaname"), n.col("nspname")), C.eq(C.from("pg_stats", "st").col("tablename"), c.col("relname")), C.eq(C.from("pg_stats", "st").col("attname"), a.col("attname"))])))\n',
+				why: "The drift check describes a column by whether ANALYZE wrote its statistics (pg_stats), which the never-analyzed scratch schema lacks, so migrate and drift refuse an analyzed populated database whose schema is the snapshot's: the refusal qti-pie's COLD review met at its grizzle pin 26760a21, `unexpected column statistics` on `__package_founding` and `__live_secret`, which every migrate of an analyzed database ended at."
 			}
 		]
 	}

@@ -93,7 +93,7 @@ interface Model {
 	readonly failing: number | undefined
 	/** Whether the failing custom folder recorded its first file: the folder is partial. */
 	readonly partial: boolean
-	/** Custom data steps written, for unique row ids. */
+	/** Rows written, by custom data steps and by hand, for unique row ids. */
 	readonly steps: number
 	/** Whether a table created behind grizzle's back stands in the schema: the catalog drifts from the snapshot. */
 	readonly stray: boolean
@@ -152,7 +152,8 @@ export const commandKinds = [
 	"tamper with an applied file",
 	"a first call answers",
 	"a first call is refused",
-	"wrong password"
+	"wrong password",
+	"write rows and analyze"
 ] as const
 
 export type CommandKind = (typeof commandKinds)[number]
@@ -348,6 +349,7 @@ type Plain =
 	| { readonly kind: "tamper"; readonly tamper: TamperKind }
 	| { readonly kind: "open" }
 	| { readonly kind: "wrong password" }
+	| { readonly kind: "analyze" }
 
 /**
  * Whether a plain step applies in a state of the model:
@@ -359,7 +361,8 @@ type Plain =
  * - fix: a failing data step is pending;
  * - tampering with an applied file: some folder is applied and none is partial; with snapshot.json or meta.json: some
  *   folder is written;
- * - a wrong password: the committed files pass migrate's checks and some folder is pending.
+ * - a wrong password: the committed files pass migrate's checks and some folder is pending;
+ * - rows written and analyzed: the first migration created the schema.
  */
 const appliesTo = (model: Model, step: Plain): boolean => {
 	switch (step.kind) {
@@ -387,6 +390,8 @@ const appliesTo = (model: Model, step: Plain): boolean => {
 			return model.generated !== undefined && model.failing === undefined && !model.partial
 		case "wrong password":
 			return filesPass(model) && model.folders > model.applied
+		case "analyze":
+			return model.applied > 0
 	}
 }
 
@@ -401,6 +406,7 @@ const appliesTo = (model: Model, step: Plain): boolean => {
  * - a stray table: planted or dropped;
  * - a custom data step: a folder whose target is the committed snapshot's, failing at its position or not;
  * - fix: the failing data step fixed;
+ * - rows written and analyzed: rows, which are no part of the schema, so nothing the model judges but the row ids used;
  * - check, drift, a tampering (undone after), Db.open and a wrong password: nothing.
  */
 const advance = (model: Model, step: Plain): Model => {
@@ -443,6 +449,8 @@ const advance = (model: Model, step: Plain): Model => {
 			}
 		case "fix":
 			return { ...model, failing: undefined }
+		case "analyze":
+			return { ...model, steps: model.steps + 1 }
 		case "check":
 		case "drift":
 		case "tamper":
@@ -479,6 +487,8 @@ const describeStep = (step: Plain): string => {
 			return "Db.open against the committed snapshot"
 		case "wrong password":
 			return "grizzle migrate with a wrong password"
+		case "analyze":
+			return "rows written and ANALYZE run by hand"
 	}
 }
 
@@ -615,6 +625,41 @@ const runStray = (r: Workspace, plant: boolean, after: Model) =>
 		const sql = plant ? `CREATE TABLE ${table} (a int4)` : `DROP TABLE ${table}`
 		const substrate = yield* Substrate
 		yield* substrate.admin.query(sql, [])
+		yield* confirm(after, r)
+	})
+
+/**
+ * Rows written by hand, a customer and an order of hers, and every table of the schema analyzed, as autovacuum analyzes
+ * a populated database: ANALYZE writes the tables' statistics (pg_statistic, pg_class.reltuples and relpages), which are
+ * the data's and no part of the schema, so no later command the model judges changes, drift and migrate included. The
+ * customer's columns are those of the latest complete folder's target: version 2's tier once it is applied.
+ */
+const runAnalyze = (r: Workspace, before: Model, after: Model) =>
+	Effect.gen(function* () {
+		r.c.note("write rows and analyze")
+		const substrate = yield* Substrate
+		const schema = quoteIdent(r.schema)
+		const v2 = before.targets[before.applied - 1]?.version === 2
+		yield* substrate.admin.query(
+			`INSERT INTO ${schema}."customer" ("id", "name"${v2 ? `, "tier"` : ""}) VALUES ('${id(after.steps)}'::uuid, 'grace'${v2 ? ", 2" : ""})`,
+			[]
+		)
+		yield* substrate.admin.query(
+			`INSERT INTO ${schema}."order" ("id", "customer", "cents") VALUES ('${id(after.steps)}'::uuid, '${id(after.steps)}'::uuid, 100)`,
+			[]
+		)
+		const tables = yield* substrate.admin.queryValues(
+			"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1::text AND c.relkind IN ('r', 'p', 'm') ORDER BY 1",
+			[r.schema]
+		)
+		assert.ok(tables.length > 0, "the schema holds tables to analyze")
+		yield* substrate.admin.query(
+			`ANALYZE ${Arr.join(
+				Arr.map(tables, ([table]) => String(table)),
+				", "
+			)}`,
+			[]
+		)
 		yield* confirm(after, r)
 	})
 
@@ -793,6 +838,8 @@ const runStep = (
 			return runOpen(r, before)
 		case "wrong password":
 			return runWrongPassword(r, before)
+		case "analyze":
+			return runAnalyze(r, before, after)
 	}
 }
 
@@ -854,7 +901,10 @@ const always = (): boolean => true
  *   nothing, applies nothing until it is generated, then a Db's first call is refused short of the new snapshot, and
  *   migrate with a wrong password is refused at its connection, until migrate applies it;
  * - a stray table: a settled, fully applied workspace that drifts; drift passes, a table created by hand makes drift
- *   and migrate refuse it, and once it is dropped drift passes again.
+ *   and migrate refuse it, and once it is dropped drift passes again;
+ * - an analyzed database: a settled, fully applied workspace whose tables are written and analyzed, as autovacuum
+ *   analyzes a populated production database; migrate with nothing to apply and drift pass, and so do a new workload's
+ *   folder generated and migrated over it and drift after the tables are analyzed again.
  */
 const scenarios = {
 	"scenario: a workload program removed, its index dropped": {
@@ -947,7 +997,28 @@ const scenarios = {
 			add({ kind: "stray", plant: false })
 			add({ kind: "drift" })
 		}
-	}
+	},
+	"scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder":
+		{
+			applies: always,
+			plan: (state, add) => {
+				settle(state, add)
+				fixFailing(state, add)
+				if (state().stray) {
+					add({ kind: "stray", plant: false })
+				}
+				add({ kind: "migrate" })
+				add({ kind: "analyze" })
+				add({ kind: "migrate" })
+				add({ kind: "drift" })
+				const workload = state().config.workload === "full" ? "withoutByName" : "full"
+				add({ kind: "configure", config: { version: state().config.version, workload } })
+				add({ kind: "generate" })
+				add({ kind: "migrate" })
+				add({ kind: "analyze" })
+				add({ kind: "drift" })
+			}
+		}
 } as const satisfies Readonly<Record<string, Scenario>>
 
 type ScenarioName = keyof typeof scenarios
@@ -983,12 +1054,14 @@ type WorkflowParameters = {
 	readonly "grizzle migrate with a wrong password": undefined
 	readonly "grizzle drift": undefined
 	readonly "a table created by hand or dropped": undefined
+	readonly "rows written and analyzed": undefined
 	readonly "scenario: a workload program removed, its index dropped": undefined
 	readonly "scenario: version 2 generated over version 1, its placeholder reviewed": undefined
 	readonly "scenario: a failing data step stops migrate, is fixed, and migrate resumes": undefined
 	readonly "scenario: generated again, every folder applied, check passes, a first call answers, each file tampered with": undefined
 	readonly "scenario: a new workload configured over an applied workspace: migrate applies nothing until it is generated, then a first call is refused and a wrong password is refused until migrate": undefined
 	readonly "scenario: a table created by hand: drift and migrate refuse it until it is dropped": undefined
+	readonly "scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder": undefined
 }
 
 /** A command of one plain step, which draws nothing. */
@@ -1066,6 +1139,7 @@ export const workflow: Machine<Model, WorkflowParameters, never> = {
 			weight: 1,
 			judge: accepting((model) => advance(model, { kind: "stray", plant: !model.stray }))
 		},
+		"rows written and analyzed": plainCommand({ kind: "analyze" }),
 		"scenario: a workload program removed, its index dropped": scenarioCommand(
 			"scenario: a workload program removed, its index dropped"
 		),
@@ -1087,6 +1161,10 @@ export const workflow: Machine<Model, WorkflowParameters, never> = {
 		"scenario: a table created by hand: drift and migrate refuse it until it is dropped":
 			scenarioCommand(
 				"scenario: a table created by hand: drift and migrate refuse it until it is dropped"
+			),
+		"scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder":
+			scenarioCommand(
+				"scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder"
 			)
 	}
 }
@@ -1115,6 +1193,7 @@ const realOf = (r: Workspace): Real<Model, WorkflowParameters, never, StepError,
 		"grizzle drift": plain({ kind: "drift" }),
 		"a table created by hand or dropped": (_parameters, before, after) =>
 			Effect.as(runStep(r, { kind: "stray", plant: !before.stray }, before, after), took),
+		"rows written and analyzed": plain({ kind: "analyze" }),
 		"scenario: a workload program removed, its index dropped": scenario(
 			"scenario: a workload program removed, its index dropped"
 		),
@@ -1134,7 +1213,11 @@ const realOf = (r: Workspace): Real<Model, WorkflowParameters, never, StepError,
 			),
 		"scenario: a table created by hand: drift and migrate refuse it until it is dropped": scenario(
 			"scenario: a table created by hand: drift and migrate refuse it until it is dropped"
-		)
+		),
+		"scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder":
+			scenario(
+				"scenario: an analyzed populated database: migrate and drift pass, with nothing to apply and with a new folder"
+			)
 	}
 }
 
