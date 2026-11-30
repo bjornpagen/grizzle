@@ -3,12 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { DeclaredKey } from "#compiler/ir/rel.ts"
-import {
-	btreeEntry,
-	exactKeyFields,
-	keyColumns,
-	keyDatums
-} from "#compiler/schema/representability.ts"
+import { btreeKeyLayout } from "#compiler/schema/representability.ts"
 
 export interface DerivedKeyLayout {
 	readonly fields: DeclaredKey
@@ -50,26 +45,14 @@ interface KeyColumn {
  */
 export const derivedKeyLayout = (
 	key: NonEmptyReadonlyArray<KeyColumn>
-): Result.Result<DerivedKeyLayout, KeyFault> => {
-	/**
-	 * The rule every key's index entry starts from (schema/representability.ts exactKeyFields, keyDatums), then its
-	 * B-tree entry.
-	 */
-	const fields = key.map((c) => ({ field: c.name, desc: c.desc }))
-	const exact = exactKeyFields(fields)
-	if (exact !== undefined) {
-		return Result.err(exact)
-	}
-	const datums = keyDatums(fields)
-	if (!datums.ok) {
-		return datums
-	}
-	const btreeBytes = btreeEntry(keyColumns(datums.value))
-	if (!btreeBytes.ok) {
-		return btreeBytes
-	}
-	return Result.ok({ fields: mapNonEmpty(key, (c) => c.name), btreeBytes: btreeBytes.value })
-}
+): Result.Result<DerivedKeyLayout, KeyFault> =>
+	Result.map(
+		btreeKeyLayout(key.map((c) => ({ field: c.name, desc: c.desc }))),
+		(layout): DerivedKeyLayout => ({
+			fields: mapNonEmpty(key, (c) => c.name),
+			btreeBytes: layout.btreeBytes
+		})
+	)
 
 /**
  * Whether `column` alone is a representable inherited key: the key a definition of at most one fact takes, in heading

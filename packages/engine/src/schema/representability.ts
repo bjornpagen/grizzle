@@ -976,9 +976,14 @@ export const gistEntry = (
 		: Result.ok(provedGist(bytes.value))
 }
 
-export interface KeyLayout {
+/** A key's B-tree layout: its fields, in key order, and the most bytes its B-tree entry can reach. */
+export interface BtreeKeyLayout {
 	readonly fields: ReadonlyArray<string>
 	readonly btreeBytes: BtreeEntryBytes
+}
+
+/** A declared key's layout: its B-tree's, and a range key's GiST layout beside it. */
+export interface KeyLayout extends BtreeKeyLayout {
 	/**
 	 * A range key's GiST layout: its range field, placed last in its WITHOUT OVERLAPS constraint, and the most bytes its
 	 * GiST entry can reach. A key without a range field has none.
@@ -1025,7 +1030,7 @@ export const exactKeyFault = (field: string, desc: FieldDesc): KeyFault | undefi
 	desc.kind === "exact" ? { kind: "exactValue", field, ...exactKeyFix[desc.carrier] } : undefined
 
 /** The first exact field of a key's fields, as its fault (exactKeyFault); none where the key holds none. */
-export const exactKeyFields = (fields: KeyFields): KeyFault | undefined =>
+const exactKeyFields = (fields: KeyFields): KeyFault | undefined =>
 	fields.reduce<KeyFault | undefined>(
 		(fault, { field, desc }) => fault ?? exactKeyFault(field, desc),
 		undefined
@@ -1033,8 +1038,9 @@ export const exactKeyFields = (fields: KeyFields): KeyFault | undefined =>
 
 /**
  * The bounded datums of a key's fields, or why the key has none: more columns than one index holds, a bytes field,
- * which is stored only, or a field whose datum has no bound. The rule every key's index entry starts from, a declared key's (keyLayout) and an inherited
- * one's (analysis/derived/keys.ts derivedKeyLayout).
+ * which is stored only, or a field whose datum has no bound. The rule every key's index entry starts from, a declared
+ * key's and an inherited one's after their exact fields (boundedKeyDatums), and an index the index engine requests
+ * (physical/indexes/engine.ts).
  */
 export const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> =>
 	datumsBy(fields, (desc) => datumBound(desc))
@@ -1069,7 +1075,7 @@ const datumsBy = (
 }
 
 /** A key's bounded datums as its index's columns, in key order: a key's fields are NOT NULL. */
-export const keyColumns = (
+const keyColumns = (
 	datums: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>
 ): ReadonlyArray<EntryColumn> =>
 	datums.map((d) => ({ name: d.field, datum: d.datum, nullable: false }))
@@ -1272,32 +1278,37 @@ export const textBytesBeside = (
  * scalar fields each of a family btree_gist indexes (no vector) and its GiST entry within a GiST page, and its B-tree
  * entry within PostgreSQL's limit.
  */
-export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault> => {
-	const exact = exactKeyFields(fields)
-	if (exact !== undefined) {
-		return Result.err(exact)
-	}
-	const bounded = keyDatums(fields)
-	if (!bounded.ok) {
-		return bounded
-	}
-	const datums = bounded.value
-	const ranges = datums.filter((d) => isRangeDesc(d.desc))
-	const [range, ...otherRanges] = ranges
-	if (otherRanges.length > 0) {
-		return Result.err<KeyFault>({ kind: "ranges", fields: ranges.map((x) => x.field) })
-	}
-	const gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)
-	if (!gist.ok) {
-		return gist
-	}
-	const btreeBytes = btreeEntry(keyColumns(datums))
-	if (!btreeBytes.ok) {
-		return btreeBytes
-	}
-	return Result.ok({
-		fields: fields.map((f) => f.field),
-		btreeBytes: btreeBytes.value,
-		gist: gist.value
+export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault> =>
+	Result.flatMap(boundedKeyDatums(fields), (datums) => {
+		const ranges = datums.filter((d) => isRangeDesc(d.desc))
+		const [range, ...otherRanges] = ranges
+		if (otherRanges.length > 0) {
+			return Result.err<KeyFault>({ kind: "ranges", fields: ranges.map((x) => x.field) })
+		}
+		const gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)
+		if (!gist.ok) {
+			return gist
+		}
+		return Result.map(btreeLayoutOver(datums), (btree) => ({ ...btree, gist: gist.value }))
 	})
+
+/** A key's bounded datums: every key's first rule (exactKeyFields), then each datum's bound (keyDatums). */
+const boundedKeyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> => {
+	const exact = exactKeyFields(fields)
+	return exact === undefined ? keyDatums(fields) : Result.err(exact)
 }
+
+/** The B-tree layout of a key over its bounded datums, or the fault of an entry past BTMaxItemSize (btreeEntry). */
+const btreeLayoutOver = (datums: KeyDatums): Result.Result<BtreeKeyLayout, KeyFault> =>
+	Result.map(btreeEntry(keyColumns(datums)), (btreeBytes) => ({
+		fields: datums.map((d) => d.field),
+		btreeBytes
+	}))
+
+/**
+ * The B-tree representability of a key, or its fault: a declared key's rules but its range's (keyLayout), its datums
+ * bounded and its B-tree entry within PostgreSQL's limit. An inherited key's (analysis/derived/keys.ts
+ * derivedKeyLayout), whose unique index is a B-tree and holds no range field apart.
+ */
+export const btreeKeyLayout = (fields: KeyFields): Result.Result<BtreeKeyLayout, KeyFault> =>
+	Result.flatMap(boundedKeyDatums(fields), btreeLayoutOver)
