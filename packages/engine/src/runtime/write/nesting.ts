@@ -3,6 +3,7 @@
  * fields admitted, the whole nesting filled in one walk by the write's filler (runtime/write/fill.ts), and its rows cut
  * into each relation its family statements write, every relation's rows one set across the stratum's nested writes.
  */
+import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -154,10 +155,6 @@ export interface NestedRow {
  */
 type Signed = string | NestedRow
 
-/** Whether two rows' identities are one: the same texts in order. */
-const sameTexts = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-	a.length === b.length && a.every((text, i) => text === b[i])
-
 /**
  * Whether two signatures are one fact's: element for element, each text the same, and each row the same row or one of
  * the same identity, which a row held at a key in conflict is no other's.
@@ -171,7 +168,7 @@ const sameSignature = (a: ReadonlyArray<Signed>, b: ReadonlyArray<Signed>): bool
 			(typeof x !== "string" &&
 				y !== undefined &&
 				typeof y !== "string" &&
-				sameTexts(x.identity, y.identity))
+				sameOrder(x.identity, y.identity))
 		)
 	})
 
@@ -375,7 +372,7 @@ export const nestedRows = (
 			signature.push(reached)
 			for (const row of list) {
 				const at = known.get(row.keyed)
-				const held = at === undefined ? row : at.held(row.identity, row, sameTexts)
+				const held = at === undefined ? row : at.held(row.identity, row, sameOrder)
 				if (at === undefined) {
 					known.set(row.keyed, new AtKey(row.identity, row))
 				}

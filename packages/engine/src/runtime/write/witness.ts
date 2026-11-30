@@ -1,4 +1,4 @@
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	concatNonEmpty,
@@ -382,7 +382,9 @@ const uniqueJudgement = (
 	if (rows !== "every") {
 		return none
 	}
-	let found: { readonly values: Record<string, KeyHost>; readonly texts: string } | undefined
+	let found:
+		| { readonly values: Record<string, KeyHost>; readonly texts: ReadonlyArray<string> }
+		| undefined
 	for (const fact of facts) {
 		if (fact.relation.ident !== relation.ident) {
 			continue
@@ -403,10 +405,9 @@ const uniqueJudgement = (
 			values[name] = value
 			texts.push(admittedText(spec, raw))
 		}
-		const joined = texts.map((t) => `${t.length}:${t}`).join("")
 		if (found === undefined) {
-			found = { values, texts: joined }
-		} else if (found.texts !== joined) {
+			found = { values, texts }
+		} else if (!sameOrder(found.texts, texts)) {
 			return none
 		}
 	}
