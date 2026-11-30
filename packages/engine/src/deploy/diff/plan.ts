@@ -1,4 +1,8 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Named } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { DeployPhase } from "#compiler/ir/products.ts"
@@ -299,6 +303,22 @@ export const alterationStatement = (
 	actions: NonEmptyReadonlyArray<AlterTableAction>
 ): AlterTable => ({ kind: "alterTable", table, actions })
 
+/** The ALTER TABLE that drops the DEFAULT of each column a table's alteration `actions` adds at a placeholder
+ * (sql/ast.ts addColumnPlaceholder), in its order, which runs right after the alteration; none where it adds none. */
+export const placeholderDefaultsDropped = (
+	table: ObjectName,
+	actions: ReadonlyArray<AlterTableAction>
+): AlterTable | undefined => {
+	const dropped = actions.flatMap((a) => (a.kind === "addColumnPlaceholder" ? [a.column.name] : []))
+	return isNonEmpty(dropped)
+		? {
+				kind: "alterTable",
+				table,
+				actions: mapNonEmpty(dropped, (column) => ({ kind: "dropDefault", column }))
+			}
+		: undefined
+}
+
 /** One drafted action:
  * - `statement`: one statement, audited and printed by `emit`;
  * - `alteration`: a table's one ALTER TABLE in a slot that alters each table once (TableSlot), its subcommands in
@@ -426,7 +446,7 @@ export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => 
 		case "confirm":
 			return draft.keep
 		case "alteration":
-			return [{ kind: "alterTable", table: draft.table, actions: draft.actions }]
+			return [alterationStatement(draft.table, draft.actions)]
 		case "fill":
 		case "violation":
 		case "zones":

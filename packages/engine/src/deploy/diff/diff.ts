@@ -55,6 +55,7 @@ import {
 	alterationStatement,
 	type ColumnConversion,
 	type Draft,
+	draftedStatements,
 	isTableSlot,
 	type KeptView,
 	type MigrationPlan,
@@ -135,7 +136,6 @@ import { rostersOf, type SealedUnit } from "#compiler/schema/own.ts"
 import {
 	addedColumn,
 	type AlterRole,
-	type AlterTable,
 	type AlterTableAction,
 	type Collation,
 	type ColumnDef,
@@ -438,12 +438,6 @@ const relationLoc = (installation: Installation, relation: string): SourceLoc =>
 		.loc
 
 const statement = (s: SqlStatement): Action => ({ kind: "statement", statement: s })
-
-const alter = (table: ObjectName, actions: AlterTable["actions"]): SqlStatement => ({
-	kind: "alterTable",
-	table,
-	actions
-})
 
 /** A constraint's ADD, after the DROP of the one it replaces under its name. */
 const replacing = (
@@ -776,7 +770,7 @@ const fillSteps = (
 			}
 		},
 		settled(
-			alter(
+			alterationStatement(
 				t,
 				mapNonEmpty(fields, (f) => ({ kind: "dropColumn", column: f.column.name }))
 			)
@@ -785,7 +779,7 @@ const fillSteps = (
 			settled({ kind: "renameColumn", table: t, from: f.aside, to: f.column.name })
 		),
 		settled(
-			alter(t, [
+			alterationStatement(t, [
 				...mapNonEmpty(fields, (f): AlterTableAction => ({
 					kind: "setNotNull",
 					column: f.column.name
@@ -2660,7 +2654,7 @@ class Differ {
 	keptTable({ table: kept, drops, fields }: KeptPlan): void {
 		const t = kept.create.table
 		const drop = (c: ColumnDef): Action =>
-			statement(alter(t, [{ kind: "dropColumn", column: c.name }]))
+			statement(alterationStatement(t, [{ kind: "dropColumn", column: c.name }]))
 		for (const c of drops.first) {
 			this.push("structure.drop", drop(c))
 		}
@@ -3182,7 +3176,7 @@ class Differ {
 				this.alter("structure", t, [{ kind: "setExpression", column, generation }])
 				return
 			}
-			this.sql("structure", [alter(t, [{ kind: "dropColumn", column }])])
+			this.sql("structure", [alterationStatement(t, [{ kind: "dropColumn", column }])])
 		}
 		const drawn = this.drawnColumn(t, v.definition)
 		if (drawn === undefined) {
@@ -3217,7 +3211,7 @@ class Differ {
 		if (arrival.kind === "replaced" && arrival.how === "converted" && c.kind !== "check") {
 			this.constrainedKeys.add(keyAfter(t, constraintColumns(c)))
 			this.sql("structure.constraints", [
-				alter(t, [{ kind: "addConstraint", constraint: c, notValid: false }])
+				alterationStatement(t, [{ kind: "addConstraint", constraint: c, notValid: false }])
 			])
 			return
 		}
@@ -3231,7 +3225,7 @@ class Differ {
 			old === undefined ? [add] : [{ kind: "dropConstraint", name: old.name }, add]
 		if (c.kind === "check") {
 			this.sql("structure.constraints", [
-				alter(
+				alterationStatement(
 					t,
 					replacing(replace, c.name, {
 						kind: "addConstraint",
@@ -3240,7 +3234,7 @@ class Differ {
 					})
 				)
 			])
-			this.sql("validate", [alter(t, [{ kind: "validateConstraint", name: c.name }])])
+			this.sql("validate", [alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])])
 			return
 		}
 		const key = btreeKeyOf(c)
@@ -3249,7 +3243,7 @@ class Differ {
 				this.unbind(o.ident, was.ident)
 			}
 			this.sql("publish.attach", [
-				alter(
+				alterationStatement(
 					t,
 					replacingOld({
 						kind: "addConstraint",
@@ -3276,7 +3270,7 @@ class Differ {
 			this.unbind(o.ident, was.ident)
 		}
 		this.sql("publish.attach", [
-			alter(
+			alterationStatement(
 				t,
 				replacingOld({
 					kind: "addConstraintUsingIndex",
@@ -3297,7 +3291,9 @@ class Differ {
 		for (const { object: o, fate } of this.previous) {
 			const v = installed(o)
 			if (fate.kind === "unbound" && fate.by === key && v.kind === "foreignKey") {
-				this.sql("publish.attach", [alter(v.table, [{ kind: "dropConstraint", name: v.name }])])
+				this.sql("publish.attach", [
+					alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }])
+				])
 			}
 		}
 		this.rebind(was)
@@ -3379,7 +3375,7 @@ class Differ {
 			return false
 		}
 		this.rebind(o.ident)
-		this.sql("publish.attach", [alter(t, [{ kind: "dropConstraint", name }])])
+		this.sql("publish.attach", [alterationStatement(t, [{ kind: "dropConstraint", name }])])
 		return true
 	}
 
@@ -3408,11 +3404,15 @@ class Differ {
 			if (this.redefinedConstraint(before, fk) !== undefined) {
 				continue
 			}
-			this.sql("publish.attach", [alter(source, [{ kind: "dropConstraint", name: fk.name }])])
-			this.sql("publish.references", [
-				alter(source, [{ kind: "addConstraint", constraint: fk, notValid: true }])
+			this.sql("publish.attach", [
+				alterationStatement(source, [{ kind: "dropConstraint", name: fk.name }])
 			])
-			this.sql("revalidate", [alter(source, [{ kind: "validateConstraint", name: fk.name }])])
+			this.sql("publish.references", [
+				alterationStatement(source, [{ kind: "addConstraint", constraint: fk, notValid: true }])
+			])
+			this.sql("revalidate", [
+				alterationStatement(source, [{ kind: "validateConstraint", name: fk.name }])
+			])
 		}
 	}
 
@@ -3439,14 +3439,16 @@ class Differ {
 			}
 			if (this.deferralAlone(old, c)) {
 				this.sql("publish.attach", [
-					alter(t, [{ kind: "alterConstraintDeferral", name: c.name, deferrable: c.deferrable }])
+					alterationStatement(t, [
+						{ kind: "alterConstraintDeferral", name: c.name, deferrable: c.deferrable }
+					])
 				])
 				return
 			}
-			this.sql("structure", [alter(t, [{ kind: "dropConstraint", name: c.name }])])
+			this.sql("structure", [alterationStatement(t, [{ kind: "dropConstraint", name: c.name }])])
 		}
 		const add = (notValid: boolean): SqlStatement =>
-			alter(t, [{ kind: "addConstraint", constraint: c, notValid }])
+			alterationStatement(t, [{ kind: "addConstraint", constraint: c, notValid }])
 		const constrained = (s: SqlStatement): void => {
 			if (this.constrainedKeys.has(referencedAfter(c))) {
 				this.apart("structure.constraints", s)
@@ -3461,11 +3463,13 @@ class Differ {
 		}
 		if (afterKey) {
 			this.sql("publish.references", [add(true)])
-			this.sql("revalidate", [alter(t, [{ kind: "validateConstraint", name: c.name }])])
+			this.sql("revalidate", [
+				alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])
+			])
 			return
 		}
 		constrained(add(true))
-		this.sql("validate", [alter(t, [{ kind: "validateConstraint", name: c.name }])])
+		this.sql("validate", [alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])])
 	}
 
 	/**
@@ -3612,7 +3616,7 @@ class Differ {
 				)
 				return
 			case "rowSecurity":
-				drop(v.kind, statement(alter(v.table, [{ kind: "disableRowSecurity" }])))
+				drop(v.kind, statement(alterationStatement(v.table, [{ kind: "disableRowSecurity" }])))
 				return
 			case "membership":
 				this.sql("publish.grants", [revokeRoleOf(v.grant)])
@@ -3703,20 +3707,27 @@ class Differ {
 				)
 				return
 			case "lawColumn":
-				drop(v.kind, statement(alter(v.table, [{ kind: "dropColumn", column: v.column }])))
+				drop(
+					v.kind,
+					statement(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
+				)
 				return
 			case "primaryKey":
 			case "unique":
 			case "check":
 			case "foreignKey": {
 				if (v.kind === "foreignKey" && this.referencesReplaced(v.constraint)) {
-					this.sql("publish.attach", [alter(v.table, [{ kind: "dropConstraint", name: v.name }])])
+					this.sql("publish.attach", [
+						alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }])
+					])
 					return
 				}
 				if (this.replacedKey(o, v.name, v.table)) {
 					return
 				}
-				this.sql("publish.drop", [alter(v.table, [{ kind: "dropConstraint", name: v.name }])])
+				this.sql("publish.drop", [
+					alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }])
+				])
 				return
 			}
 			case "uniqueIndex":
@@ -3737,7 +3748,12 @@ class Differ {
 				)
 				return
 			case "replicaIdentity":
-				drop(v.kind, statement(alter(v.table, [{ kind: "replicaIdentity", identity: "default" }])))
+				drop(
+					v.kind,
+					statement(
+						alterationStatement(v.table, [{ kind: "replicaIdentity", identity: "default" }])
+					)
+				)
 				return
 			case "publication":
 				this.sql("structure.drop", [
@@ -3934,7 +3950,7 @@ class Differ {
 	/** The final COMMENT step: the comment of every object of the target this migration creates or renames, or whose
 	 * comment the previous snapshot does not hold as the target does (physical/install/comments.ts). */
 	comments(): void {
-		const touched = touchedTargets(this.drafted().flatMap((s) => draftStatements(s.draft)))
+		const touched = touchedTargets(this.drafted().flatMap((s) => draftedStatements(s.draft)))
 		const before = new Map(
 			this.input.previous.manifest.comments.flatMap((c) =>
 				c.kind === "comment" ? [[targetKey(c.on), c.text] as const] : []
@@ -4015,23 +4031,6 @@ class Differ {
 	}
 }
 
-/** Every statement a draft may run: an action's, a confirm's, a loss's. */
-const draftStatements = (d: Draft): ReadonlyArray<SqlStatement> => {
-	switch (d.kind) {
-		case "statement":
-		case "loss":
-			return [d.statement]
-		case "confirm":
-			return d.keep
-		case "alteration":
-			return [alterationStatement(d.table, d.actions)]
-		case "fill":
-		case "violation":
-		case "zones":
-			return []
-	}
-}
-
 /** A refusal a rule decides before it is reached, thrown where it is: UnsupportedOperation at `loc`. */
 interface Unsupported {
 	readonly loc: SourceLoc
@@ -4106,10 +4105,9 @@ const rosterConstantsOf = (
 	schema: string,
 	rosters: ReadonlyArray<PreviousRoster>
 ): ReadonlyMap<string, RosterFate> => {
-	const named = (codec: RosterCodec, fate: RosterFate) =>
-		[
-			[qualifiedIdent("function", schema, identifierOf(rosterConstants(codec).live)), fate] as const
-		]
+	const named = (codec: RosterCodec, fate: RosterFate) => [
+		[qualifiedIdent("function", schema, identifierOf(rosterConstants(codec).live)), fate] as const
+	]
 	return new Map([
 		...rosters.flatMap(({ codec, fate }) =>
 			fate.kind === "continued" && fate.as !== codec.roster
@@ -4738,7 +4736,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder[v.kind],
-					draft: statement(alter(v.table, [{ kind: "dropConstraint", name: v.name }]))
+					draft: statement(alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }]))
 				}
 			]
 		case "index":
@@ -4770,7 +4768,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder.lawColumn,
-					draft: statement(alter(v.table, [{ kind: "dropColumn", column: v.column }]))
+					draft: statement(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
 				}
 			]
 	}

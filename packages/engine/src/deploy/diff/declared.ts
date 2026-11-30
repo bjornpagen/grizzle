@@ -35,6 +35,7 @@ import {
 	type AsidePart,
 	partRenames,
 	relationAside,
+	ownsIndex,
 	setAside,
 	withNames
 } from "#compiler/deploy/diff/aside.ts"
@@ -1564,10 +1565,6 @@ const heldNames = (kind: AsidePart["kind"], name: string): ReadonlyArray<string>
 	}
 }
 
-/** A key: a constraint with an index of its own, which takes its name. */
-const isKey = (c: TableConstraint): boolean =>
-	c.kind === "primaryKey" || c.kind === "unique" || c.kind === "exclude"
-
 /**
  * The parts of each table `tables` carried to the names the target gives them, and the previous snapshot as it stands
  * after: each constraint, a key's renaming its index, and each other index, paired
@@ -1590,7 +1587,7 @@ const pairedParts = (
 	const wasIdent = new Map(previous.manifest.objects.map((o) => [o.ident, o]))
 	const nowIdent = new Map(target.manifest.objects.map((o) => [o.ident, o]))
 	const constraintKind = (c: PartOf<"constraint">): AsidePart["kind"] =>
-		isKey(c.constraint) ? "key" : "constraint"
+		ownsIndex[c.constraint.kind] ? "key" : "constraint"
 	const outward: Array<{ readonly table: ObjectName; readonly owned: ReadonlyArray<AsidePart> }> =
 		[]
 	const back: Array<{ readonly table: ObjectName; readonly owned: ReadonlyArray<AsidePart> }> = []

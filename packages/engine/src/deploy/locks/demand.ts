@@ -1,9 +1,14 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { alterationStatement, type Draft, draftedStatements } from "#compiler/deploy/diff/plan.ts"
+import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
+import {
+	alterationStatement,
+	type Draft,
+	draftedStatements,
+	placeholderDefaultsDropped
+} from "#compiler/deploy/diff/plan.ts"
 import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
@@ -747,7 +752,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			const kind = owned?.get(s.from)
 			if (owned !== undefined && kind !== undefined) {
 				owned.set(s.to, kind)
-				if (kind === "primaryKey" || kind === "unique" || kind === "exclude") {
+				if (ownsIndex[kind]) {
 					member(catalogOf.indexes, named(s.table)).add(s.to)
 				}
 			}
@@ -994,7 +999,7 @@ class Locks {
 			this.add([indexOf(table, index)])
 		}
 		for (const [c, kind] of this.#catalog.constraints.get(key) ?? []) {
-			if (kind === "primaryKey" || kind === "unique" || kind === "exclude") {
+			if (ownsIndex[kind]) {
 				this.dropped([target("constraint", key, c)])
 				this.add([target("constraint", key, c)])
 			}
@@ -1268,8 +1273,7 @@ class Locks {
 	/** A constraint dropped, or kept and redefined in place, with what it holds: its index, or a foreign key's target. */
 	ownedBy(table: ObjectName, name: string, fate: "drops" | "keeps"): void {
 		const kind = this.constraintKind(table, name)
-		const index =
-			kind === "primaryKey" || kind === "unique" || kind === "exclude" ? [indexOf(table, name)] : []
+		const index = kind !== undefined && ownsIndex[kind] ? [indexOf(table, name)] : []
 		if (fate === "drops") {
 			this.droppedConstraint(table, name, kind)
 			this.dropped(index)
@@ -1668,7 +1672,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([relation(s.table)])
 			const kind = locks.constraintKind(s.table, s.from)
 			const key = named(s.table)
-			if (kind === "primaryKey" || kind === "unique" || kind === "exclude") {
+			if (kind !== undefined && ownsIndex[kind]) {
 				locks.add([indexOf(s.table, s.from)])
 				locks.rename(indexOf(s.table, s.from), indexOf(s.table, s.to))
 			}
@@ -2157,20 +2161,10 @@ const draftSteps = (d: Draft): ReadonlyArray<LockedStep> => {
 		case "statement":
 			return [statementStep(d.statement)]
 		case "alteration": {
-			const dropped = d.actions.flatMap((a) =>
-				a.kind === "addColumnPlaceholder" ? [a.column.name] : []
-			)
+			const defaults = placeholderDefaultsDropped(d.table, d.actions)
 			return [
 				statementStep(alterationStatement(d.table, d.actions)),
-				...(isNonEmpty(dropped)
-					? [
-							statementStep({
-								kind: "alterTable",
-								table: d.table,
-								actions: mapNonEmpty(dropped, (column) => ({ kind: "dropDefault", column }))
-							})
-						]
-					: [])
+				...(defaults === undefined ? [] : [statementStep(defaults)])
 			]
 		}
 		case "fill":

@@ -266,9 +266,9 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					'\t\tthis.sql("publish.attach", [\n\t\t\talter(\n\t\t\t\tt,\n\t\t\t\treplacingOld({\n\t\t\t\t\tkind: "addConstraintUsingIndex",',
+					'\t\tthis.sql("publish.attach", [\n\t\t\talterationStatement(\n\t\t\t\tt,\n\t\t\t\treplacingOld({\n\t\t\t\t\tkind: "addConstraintUsingIndex",',
 				replacement:
-					'\t\tthis.sql("validate", [\n\t\t\talter(\n\t\t\t\tt,\n\t\t\t\treplacingOld({\n\t\t\t\t\tkind: "addConstraintUsingIndex",',
+					'\t\tthis.sql("validate", [\n\t\t\talterationStatement(\n\t\t\t\tt,\n\t\t\t\treplacingOld({\n\t\t\t\t\tkind: "addConstraintUsingIndex",',
 				why: "A key's attach USING INDEX, which takes ACCESS EXCLUSIVE, runs in Validate before its checks, so every read of the table waits out every check; it fails the second box."
 			}
 		]

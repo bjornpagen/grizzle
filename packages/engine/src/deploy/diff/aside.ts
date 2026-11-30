@@ -86,17 +86,22 @@ export const roleAsideName = (temporaries: TemporaryCensus, role: string): strin
 	return unwrap(temporaries.admit(identity.roleAside(role)))
 }
 
-/** A key: a constraint with an index of its own, which takes the constraint's name: a primary key, a candidate key or
- * a span key's exclusion constraint. */
-const isKey = (c: TableConstraint): boolean =>
-	c.kind === "primaryKey" || c.kind === "unique" || c.kind === "exclude"
+/** Whether a constraint of each kind is a key: a constraint with an index of its own, which takes the constraint's
+ * name, a primary key, a candidate key or a span key's exclusion constraint. */
+export const ownsIndex: { readonly [K in TableConstraint["kind"]]: boolean } = {
+	primaryKey: true,
+	unique: true,
+	exclude: true,
+	foreignKey: false,
+	check: false
+}
 
 /** What a holder owns under a name of its schema's pg_class, read off its parts, each name once: its keys and the
  * indexes over it. */
 const ownedBy = (parts: Parts, temporaries: TemporaryCensus): ReadonlyArray<AsidePart> =>
 	[
 		...[...parts.constraint.values()].flatMap((c) =>
-			isKey(c.constraint) ? [{ kind: "key" as const, name: c.name }] : []
+			ownsIndex[c.constraint.kind] ? [{ kind: "key" as const, name: c.name }] : []
 		),
 		...[...parts.index.keys()].map((name) => ({ kind: "index" as const, name }))
 	].map((f) => ({ ...f, to: asideName(temporaries, f.name) }))

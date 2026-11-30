@@ -1,7 +1,6 @@
 import {
 	concatNonEmpty,
 	flatMapNonEmpty,
-	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -19,6 +18,7 @@ import {
 	type Loss,
 	type LossDecision,
 	type RetypeReason,
+	placeholderDefaultsDropped,
 	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
@@ -201,22 +201,12 @@ const spellAlteration = (
 	table: ObjectName,
 	actions: NonEmptyReadonlyArray<AlterTableAction>
 ): NonEmptyReadonlyArray<Spelled> => {
-	const placeholders = placeholdersOf(actions)
-	const dropped = placeholders.map((c) => c.name)
 	const alteration = spelled(
-		placeholders.map((c) => placeholderNote(table, c)),
+		placeholdersOf(actions).map((c) => placeholderNote(table, c)),
 		alterationStatement(table, actions)
 	)
-	return isNonEmpty(dropped)
-		? concatNonEmpty(
-				alteration,
-				bare({
-					kind: "alterTable",
-					table,
-					actions: mapNonEmpty(dropped, (column) => ({ kind: "dropDefault", column }))
-				})
-			)
-		: alteration
+	const defaults = placeholderDefaultsDropped(table, actions)
+	return defaults === undefined ? alteration : concatNonEmpty(alteration, bare(defaults))
 }
 
 /**
