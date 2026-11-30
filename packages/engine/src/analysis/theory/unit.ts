@@ -185,6 +185,19 @@ interface RuleRegion {
  */
 type CallAdmission = "rule" | "stored"
 
+/** The variable `bindings` binds `field` to, where it binds it to one. */
+const varAt = (
+	bindings: Readonly<Record<string, InferredExpr>>,
+	field: string
+): string | undefined => {
+	const e = bindings[field]
+	return e?.kind === "var" ? e.var : undefined
+}
+
+/** The head field `rule` delivers the variable `v` at, the first in its head's order, where it delivers it. */
+const headFieldOf = (rule: InferredRule, v: string): string | undefined =>
+	Object.entries(rule.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
+
 /** Whether `e` reads a relation's existence or absence at any depth: no value of the binding it stands at alone. */
 const readsRelation = (e: InferredExpr): boolean =>
 	e.kind === "absent" || e.kind === "exists" || exprChildren(e).some((c) => readsRelation(c.term))
@@ -257,7 +270,7 @@ const ruleRooted = (
 		root: rooted.root,
 		required: rooted.required && !aggregates,
 		of: (v) => {
-			const field = Object.entries(r.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
+			const field = headFieldOf(r, v)
 			return field === undefined ? undefined : rooted.of(field)
 		}
 	}
@@ -275,8 +288,8 @@ const queryRooted = (
 				root: rooted.root,
 				required: rooted.required && required,
 				of: (field) => {
-					const e = bindings[field]
-					return e?.kind === "var" ? rooted.of(e.var) : undefined
+					const v = varAt(bindings, field)
+					return v === undefined ? undefined : rooted.of(v)
 				}
 			}
 
@@ -920,7 +933,7 @@ const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal 
 		}
 	}
 	const fields = unit.flatMap((v) => {
-		const field = Object.entries(r.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
+		const field = headFieldOf(r, v)
 		return field === undefined ? [] : [field]
 	})
 	const delivered: Delivered = fields.length === unit.length ? { kind: "at", fields } : hiddenUnit
@@ -2121,9 +2134,9 @@ const restrictToUnits = (
 	facts: RegionFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
 	loc: SourceLoc,
-	calls: CallAdmission,
 	reading: RegionReading
 ): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & { readonly region: InferredQuery } => {
+	const calls: CallAdmission = reading.kind === "rule" ? "rule" : "stored"
 	const region = regionOf(unit, regions, facts, relations, loc, reading)
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
 	const read = walked(violation, top, {
@@ -2301,7 +2314,6 @@ export const wholeRule = (
 			facts,
 			relations,
 			loc,
-			"rule",
 			{ kind: "rule" }
 		)
 		return Object.freeze({
@@ -2487,8 +2499,6 @@ const determinations = (
 	v: string,
 	relations: ReadonlyMap<string, TheoryRelation>
 ): ReadonlySet<string> => {
-	const deliveredAt = (x: string): string | undefined =>
-		Object.entries(rule.head).find(([, h]) => h.kind === "var" && h.var === x)?.[0]
 	const out = new Set<string>()
 	for (const m of rule.matches) {
 		const r = m.source.kind === "relation" ? relations.get(m.source.name) : undefined
@@ -2499,7 +2509,7 @@ const determinations = (
 		for (const key of [r.primaryKey, ...r.keys]) {
 			const heads = key.map((f) => {
 				const e = m.bindings[f]
-				return e?.kind === "var" ? deliveredAt(e.var) : undefined
+				return e?.kind === "var" ? headFieldOf(rule, e.var) : undefined
 			})
 			if (heads.every((h) => h !== undefined)) {
 				out.add(canonicalTextOf([r.name, at, key, heads]))
@@ -2709,19 +2719,6 @@ const sealedReferences = (
 		: new Set()
 }
 
-/** The variable `bindings` binds `field` to, where it binds it to one. */
-const varAt = (
-	bindings: Readonly<Record<string, InferredExpr>>,
-	field: string
-): string | undefined => {
-	const e = bindings[field]
-	return e?.kind === "var" ? e.var : undefined
-}
-
-/** The head field `rule` delivers the variable `v` at, the first in its head's order, where it delivers it. */
-const headFieldOf = (rule: InferredRule, v: string): string | undefined =>
-	Object.entries(rule.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
-
 /** Each relational filter of `e`, a negation's or an existence's, at any depth, outermost first. */
 const filtersOf = (
 	e: InferredExpr
@@ -2929,14 +2926,7 @@ const unitOccurrences = (
 	readonly keyedBy: (read: RegionRead, vars: ReadonlySet<string>) => boolean
 	readonly bodies: ReadonlyArray<RuleRegion>
 } => {
-	const [first, ...rest] = storedReads(definition, relations, new Set(unit.references))
-	if (first === undefined) {
-		defect("a stored relation's definition, which reads a stored relation")
-	}
-	const found = unitAt(definition, [first, ...rest], unit.unit.key.length, "stored", relations)
-	if (found instanceof NotLocal) {
-		defect("a stored relation's definition unit-local at its admitted unit")
-	}
+	const { found } = admittedFound(definition, unit, relations)
 	const holders = holdersOf(found.unit)
 	return {
 		bodies: found.bodies,
@@ -3068,15 +3058,6 @@ export interface RuleClosure {
 	/** The variables the start, its keys and its computed equalities bind, a key read each:
 	 * every variable it binds but those only a successor binds. */
 	readonly keyed: ReadonlySet<string>
-	/**
-	 * Each variable a computed equality bound, with the conjunct and, where it was solved backwards, the variable it was
-	 * solved from and the inverse (`solved`): what a delta rule states as the solved conjunct (lane DELTAUP).
-	 */
-	readonly equalities: ReadonlyArray<{
-		readonly bound: string
-		readonly conjunct: InferredExpr
-		readonly solved: Solved | undefined
-	}>
 }
 
 /**
@@ -3084,7 +3065,7 @@ export interface RuleClosure {
  * `v = x - c`, `x = v` for a cast or a base of x. The inverse is exact wherever x's column holds the value: a probe of
  * x's key at a value its domain does not hold (a natural at -1) finds no row, so no guard beyond the probe is needed.
  */
-export interface Solved {
+interface Solved {
 	readonly x: string
 	readonly from: string
 	readonly inverse:
@@ -3429,7 +3410,6 @@ const ruleClosure = (
 	/** The variables a successor binds first, no key read. */
 	const bySuccessor = new Set<string>()
 	const steps: Array<{ readonly read: RegionRead; readonly by: StepBy }> = []
-	const equalities: Array<RuleClosure["equalities"][number]> = []
 	let pending = [...members]
 	const bind = (names: Iterable<string>): void => {
 		for (const v of names) {
@@ -3451,14 +3431,12 @@ const ruleClosure = (
 				}
 				if (!vars.has(v) && varsIn(e).every((u) => vars.has(u))) {
 					vars.add(v)
-					equalities.push({ bound: v, conjunct: c, solved: undefined })
 					grew = true
 					continue
 				}
 				const solved = vars.has(v) ? solvedOf(e, v) : undefined
 				if (solved !== undefined && !vars.has(solved.x)) {
 					vars.add(solved.x)
-					equalities.push({ bound: solved.x, conjunct: c, solved })
 					grew = true
 				}
 			}
@@ -3507,8 +3485,7 @@ const ruleClosure = (
 	return {
 		steps,
 		unreached: pending.filter((o) => !probing.includes(o)).map((o) => o.read),
-		keyed: new Set([...vars].filter((v) => !bySuccessor.has(v))),
-		equalities
+		keyed: new Set([...vars].filter((v) => !bySuccessor.has(v)))
 	}
 }
 
@@ -3700,7 +3677,6 @@ export const unitForm = (
 		facts,
 		relations,
 		loc,
-		"stored",
 		{ kind: "upkeep", polarity }
 	)
 	return { reads, sides, form: Object.freeze({ kind: "unit", region, judged, definitionOf }) }
@@ -3723,15 +3699,8 @@ const upkeepFound = (
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>
 ): { readonly found: UnitFound; readonly reads: NonEmptyReadonlyArray<RelationRead> } => {
-	const [first, ...rest] = storedReads(definition, relations, new Set(stored.references))
-	if (first === undefined) {
-		defect("a stored relation's definition, which reads a stored relation")
-	}
-	const found = unitAt(definition, [first, ...rest], stored.unit.key.length, "stored", relations)
-	if (found instanceof NotLocal) {
-		defect("a stored relation's definition unit-local at its admitted unit")
-	}
-	const holders = new Set<string>([first, ...rest].map((h) => h.name))
+	const { found, read } = admittedFound(definition, stored, relations)
+	const holders = new Set<string>(read.map((h) => h.name))
 	const [held, ...more] = found.reads.filter((r) => holders.has(r.relation))
 	if (held === undefined) {
 		defect("a stored relation's definition, which reads a holder of its unit")
@@ -3740,6 +3709,27 @@ const upkeepFound = (
 		found,
 		reads: mapNonEmpty([held, ...more], (r): RelationRead => ({ ...r, polarity: "both" }))
 	}
+}
+
+/**
+ * The definition of a stored relation admitted at `stored`, unit-local there (`unitAt`), and the stored relations it
+ * reads apart from those it reads by reference (`storedReads`), every one of which a unit-local definition reads.
+ */
+const admittedFound = (
+	definition: InferredQuery,
+	stored: StoredUnit,
+	relations: ReadonlyMap<string, TheoryRelation>
+): { readonly found: UnitFound; readonly read: NonEmptyReadonlyArray<HolderRelation> } => {
+	const [first, ...rest] = storedReads(definition, relations, new Set(stored.references))
+	if (first === undefined) {
+		defect("a stored relation's definition, which reads a stored relation")
+	}
+	const read: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
+	const found = unitAt(definition, read, stored.unit.key.length, "stored", relations)
+	if (found instanceof NotLocal) {
+		defect("a stored relation's definition unit-local at its admitted unit")
+	}
+	return { found, read }
 }
 
 /** The ordinary and stored derived relations a query matches or filters by, at any depth, sorted by name, each once

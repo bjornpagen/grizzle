@@ -97,14 +97,12 @@ export const closureSchemaOf = (shape: Shape) =>
 	schema.extend([base], "RuleClosuresTop", [derivedOf(shape)], [])
 
 /**
- * A rule's closure, each match by its place among the rule's matches: each it reaches, in order, with how; those it
- * leaves; and the number of each match an equality binds, with the match whose number it was solved from where it was
- * solved backwards, and the inverse.
+ * A rule's closure, each match by its place among the rule's matches: each it reaches, in order, with how; and those it
+ * leaves.
  */
 export interface Closed {
 	readonly steps: ReadonlyArray<string>
 	readonly unreached: ReadonlyArray<number | "no match">
-	readonly equalities: ReadonlyArray<string>
 }
 
 /**
@@ -123,18 +121,10 @@ export const closureOf = (c: ClosureCase): Closed => {
 	switch (c.shape) {
 		case "mark naming no mark":
 			return c.start.kind === "root"
-				? { steps: ["0 by key"], unreached: [], equalities: [] }
-				: { steps: [], unreached: [0], equalities: [] }
+				? { steps: ["0 by key"], unreached: [] }
+				: { steps: [], unreached: [0] }
 		case "previous number's mark":
-			return {
-				steps: ["0 by key", "1 by key"],
-				unreached: [],
-				equalities: [
-					c.start.kind === "root" && c.start.match === 0
-						? "1's number"
-						: "0's number, solved from 1's by sub"
-				]
-			}
+			return { steps: ["0 by key", "1 by key"], unreached: [] }
 	}
 }
 
@@ -174,8 +164,6 @@ export const closureStated = (
 	const placeOf = (at: (o: { readonly read: RegionRead }) => boolean): number | "no match" =>
 		Option.getOrElse(Arr.findFirstIndex(rule.occurrences, at), () => "no match" as const)
 	const matchOf = (read: RegionRead): number | "no match" => placeOf((o) => o.read === read)
-	const numberOf = (variable: string): number | "no match" =>
-		placeOf((o) => o.read.bound["n"] === variable)
 	const closure = rule.close(
 		new Set(
 			root === undefined
@@ -185,11 +173,6 @@ export const closureStated = (
 	)
 	return {
 		steps: Arr.map(closure.steps, (s) => `${matchOf(s.read)} by ${s.by}`),
-		unreached: Arr.map(closure.unreached, matchOf),
-		equalities: Arr.map(
-			closure.equalities,
-			(e) =>
-				`${numberOf(e.bound)}'s number${e.solved === undefined ? "" : `, solved from ${numberOf(e.solved.from)}'s by ${e.solved.inverse.fn}`}`
-		)
+		unreached: Arr.map(closure.unreached, matchOf)
 	}
 }
