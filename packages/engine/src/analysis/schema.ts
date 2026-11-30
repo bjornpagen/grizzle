@@ -324,6 +324,10 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
 	return { restricted }
 }
 
+/** Derived relations in the order a schema checks them: by level, root first, then by name. */
+const byLevelThenName = (a: OwnedDerived, b: OwnedDerived): number =>
+	a.desc.level === b.desc.level ? compareStrings(a.name, b.name) : a.desc.level - b.desc.level
+
 /** No claims membership: reality's, whose world holds every row. */
 const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
 
@@ -410,9 +414,6 @@ const claimsMemberships = (
  * declares; one it does not is a malformed role.
  */
 const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, RoleWrite> => {
-	const ordinary = (name: string, loc: SourceLoc): RelationInfo => ordinaryOf(base, name, loc)
-	const checkedEntry = (w: Extract<OwnedWrite, { readonly kind: "rows" }>): CheckedEntry =>
-		checkedEntryOf(w.writable, base, w.loc)
 	const checkedWrite = (w: OwnedWrite): RoleWrite => {
 		switch (w.kind) {
 			case "whole":
@@ -420,7 +421,7 @@ const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, R
 					kind: "whole",
 					name: w.name,
 					mode: w.mode,
-					relation: ordinary(w.relation.name, w.loc),
+					relation: ordinaryOf(base, w.relation.name, w.loc),
 					loc: w.loc
 				}
 			case "rows":
@@ -428,7 +429,7 @@ const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, R
 					kind: "rows",
 					name: w.name,
 					mode: w.mode,
-					writable: checkedEntry(w),
+					writable: checkedEntryOf(w.writable, base, w.loc),
 					loc: w.loc
 				}
 		}
@@ -882,11 +883,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 */
 			const named = Object.values(owned.relations)
 				.flatMap((o) => (o.kind === "derived" && within.has(o.name) ? [o] : []))
-				.toSorted((a, b) =>
-					a.desc.level === b.desc.level
-						? compareStrings(a.name, b.name)
-						: a.desc.level - b.desc.level
-				)
+				.toSorted(byLevelThenName)
 			const canonical = new Map<DagDigest, CanonicalRelation>()
 			const canonicalNamed = new Map<string, CanonicalRelation>()
 			const holdings = new Map<string, DerivedHolding>()
@@ -1044,9 +1041,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const live = liveReading(liveDefinition, (query) => this.storedImport(query))
 		const namedDerived = ownedRelations
 			.flatMap((o) => (o.kind === "derived" ? [o] : []))
-			.toSorted((a, b) =>
-				a.desc.level === b.desc.level ? compareStrings(a.name, b.name) : a.desc.level - b.desc.level
-			)
+			.toSorted(byLevelThenName)
 		{
 			/**
 			 * The one session of every derived definition's check (check/session.ts CheckSession): a definition reads a
