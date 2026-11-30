@@ -66,6 +66,14 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/closed/constant-texts.test.ts#aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueInEveryPosition:1ffff.2:1.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"SWEEP-WRITE on 40e581f (census 5's constant texts likewise): a set operation every arm of which its own conditions prove empty died on the binder's refusal, and an empty arm pruned from the text took a placeholder only it read, a slot the text no longer used; the set operation is an empty read, its first arm read `WHERE false`, and an empty arm reading a placeholder stays in the text read `WHERE false` beside its conditions (sql/bind.ts pruned, Binder body)",
+				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/closed/constant-texts.test.ts#aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueInEveryPosition:-:1.1.1.1.1.0.1.0.0.1.0.0.2.1.0.1.1.2.1.0.1.1.1.2.1.1.1.1.1.0.2.0.1.0.0.0.0.0.1.1.0.0.1.1.0.0.0.0.0.0.1.0.0.0.1.1.0.0.0.0.2.0.0.2.1.0.1.1.0.0.2.1.1.1.1.0.0.0.1.1.1.0.2"
 				),
 				reason:

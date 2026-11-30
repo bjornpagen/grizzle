@@ -99,9 +99,11 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import {
+	and,
 	asc,
 	binary,
 	builtinType,
+	call,
 	col,
 	conjunction,
 	core,
@@ -2724,6 +2726,78 @@ const constantFalse = (where: Expr | undefined): boolean =>
 	})
 
 /**
+ * Whether a body reads a placeholder, at any depth: a statement's every placeholder is a parameter slot its text uses,
+ * so an arm reading one is never pruned from the text, only read as `WHERE false` (`emptied`).
+ */
+const readsPlaceholder = (b: OperandBody): boolean => {
+	let reads = false
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			reads ||= e.kind === "param"
+			return e
+		}
+	}).select(b.kind === "select" ? b : operandSelect(b))
+	return reads
+}
+
+/**
+ * The one prune of an arm proven empty (`pushedCore`'s folded false and its `emptyArm`, Binder `body`'s): `noRow`, the
+ * arm gone from the text, where it reads no placeholder; none where it reads one, which stays in the text read
+ * `WHERE false` beside its placeholders (`emptyWhere`), so every placeholder stays a slot the text uses.
+ */
+const pruned = (b: OperandBody): typeof noRow | undefined =>
+	readsPlaceholder(b) ? undefined : noRow
+
+/**
+ * The WHERE of a level its own conditions prove empty: `false`, and beside it, where its conditions read placeholders,
+ * `num_nonnulls(<each of them>) >= 0`, which reads each placeholder at its cast and no relation, so every placeholder
+ * stays a slot the text uses and typed, while PostgreSQL folds the conjunction to false and plans a Result of a false
+ * one-time filter, reading nothing the conditions read (no relation, no sublink).
+ */
+const emptyWhere = (where: Expr | undefined): Expr => {
+	const placeholders: Array<Expr> = []
+	const seen = new Set<number>()
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "param" && !seen.has(e.slot.number)) {
+				seen.add(e.slot.number)
+				placeholders.push(e)
+			}
+			return e
+		}
+	}).select(operandSelect(core([], [], where)))
+	return isNonEmpty(placeholders)
+		? and([
+				lit.bool(false),
+				binary(">=", call("num_nonnulls", placeholders), lit.int(0, types.integer))
+			])
+		: lit.bool(false)
+}
+
+/**
+ * A body read as empty (`emptyWhere`): its leading core, its own, its query's body's or its first arm's, its WHERE
+ * `false` beside its placeholders, which `core` reads as a level that is empty (`statesFalse`).
+ */
+const emptied = <B extends OperandBody>(b: B): B => {
+	switch (b.kind) {
+		case "core":
+			return { ...b, where: emptyWhere(b.where) }
+		case "select":
+			return { ...b, body: emptied(b.body) }
+		case "setOp": {
+			const [first, ...rest] = b.arms
+			return { ...b, arms: [emptied(first), ...rest] }
+		}
+	}
+}
+
+/** Whether a WHERE states the literal `false` among its conjuncts, a level that reads no row. */
+const statesFalse = (where: Expr | undefined): boolean =>
+	conjunctsOf(where).some((c) => c.kind === "literal" && c.value.kind === "bool" && !c.value.value)
+
+/**
  * Whether an arm of a set operation is proven empty by its own conditions, as PostgreSQL proves it and plans no read of
  * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`) or a conjunct folding to false
  * (`constantFalse`), or which inner-joins a derived
@@ -2857,14 +2931,14 @@ const pushedCore = (
 	if (value === unfoldable) {
 		return undefined
 	}
-	if (value !== open) {
-		return value === true ? body : noRow
+	if (value === true) {
+		return body
 	}
 	const pushed: SelectCore = {
 		...body,
 		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted]))
 	}
-	return folds && emptyArm(pushed) ? noRow : pushed
+	return value !== open || (folds && emptyArm(pushed)) ? (pruned(pushed) ?? pushed) : pushed
 }
 
 /**
@@ -3737,17 +3811,24 @@ class Binder {
 		 * them (`keptArms`), the one judgement a reader's conjunct pushed into an arm reaches too (`pushedCore`); a world
 		 * view's body (ViewScope) keeps every arm, each minting the names its installation's did.
 		 */
+		/**
+		 * The arms of a set operation its own conditions prove empty (`emptyArm`), each pruned (`pruned`) or, reading a
+		 * placeholder, kept and read `WHERE false` (`emptied`); every arm empty and none kept, the set operation is an
+		 * empty read, its first arm read `WHERE false`, which delivers its heading and no row, as PostgreSQL plans a
+		 * Result of a false one-time filter (`core`). A world view's body (ViewScope) keeps every arm, each minting the
+		 * names its installation's did.
+		 */
 		const judged =
 			b.kind === "setOp" && !this.#recursions.has(b) && !(this.#scope instanceof ViewScope)
-				? b.arms.map((a) => (emptyArm(a) ? noRow : a))
+				? b.arms.map((a) => (emptyArm(a) ? (pruned(a) ?? emptied(a)) : a))
 				: []
 		if (b.kind === "setOp" && judged.includes(noRow)) {
 			const kept = keptArms(b, judged)
-			return kept === noRow
-				? defect(
-						"a set operation every arm of which its own conditions prove empty: PostgreSQL plans no read of it, nor of what reads it"
-					)
-				: this.body(kept, env, name, stated)
+			if (kept !== noRow) {
+				return this.body(kept, env, name, stated)
+			}
+			const [first] = b.arms
+			return this.body(emptied(first), env, name, stated)
 		}
 		const limit = stated.limit
 		/**
@@ -3871,12 +3952,14 @@ class Binder {
 		 * aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned elsewhere. An empty level another
 		 * joins keeps its reads: what PostgreSQL makes of the join is the emptiness propagation 3.1 states.
 		 */
+		const marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)
 		const empty =
-			name?.kind === "top" &&
-			!(this.#scope instanceof ViewScope) &&
-			emptyArm(c) &&
-			entriesOf(c.from).every((e) => e.source.kind === "table") &&
-			!c.targets.some((t) => sublinked(t.expr))
+			marked ||
+			(name?.kind === "top" &&
+				!(this.#scope instanceof ViewScope) &&
+				emptyArm(c) &&
+				entriesOf(c.from).every((e) => e.source.kind === "table") &&
+				!c.targets.some((t) => sublinked(t.expr)))
 		const where: Array<Expr> = empty ? [] : [...conjunctsOf(c.where)]
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
@@ -3917,7 +4000,7 @@ class Binder {
 		const frame = {
 			kind: "core",
 			from: fromOf(bound),
-			where: empty ? lit.bool(false) : conjunction(conjuncts),
+			where: !empty ? conjunction(conjuncts) : emptyWhere(c.where),
 			groupBy: rename.exprs(c.groupBy),
 			having: c.having === undefined ? undefined : rename.expr(c.having)
 		} as const

@@ -247,9 +247,9 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
-			original: "\tif (value !== open) {\n",
-			replacement: "\tif (value === true) {\n",
-			why: "A pushed conjunct that excludes an arm stays in it as a constant false: the status union's ABANDONED arm, learner 1's listed statuses its tag is not, is kept with its index-only read advised, which PostgreSQL prunes and never plans."
+			original: "\t\tconst marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)\n",
+			replacement: "\t\tconst marked = false\n",
+			why: "An arm a pushed conjunct excludes, kept for a placeholder it reads, is read as a level of rows: the status union's ABANDONED arm, learner 1's listed statuses its tag is not, keeps its index-only read advised, which PostgreSQL prunes and never plans."
 		}
 	]
 })

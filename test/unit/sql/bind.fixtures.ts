@@ -1368,3 +1368,57 @@ export const literalPointStatement = (point: 0 | 150): Select =>
 			"a level of T's ranged b, a literal point excluded"
 		)
 	)
+
+/**
+ * A reader of a derived UNION ALL of two tagged arms, tag 0 every row of T and tag 1 T's rows at `b = $1`, at
+ * `tag = <tag>`: the reader's conjunct, pushed into each arm, reads the arm's constant tag alone, and the arm it makes
+ * false is proven empty. The tag-1 arm reads $1, which no other part of the statement reads.
+ */
+export const taggedUnionStatement = (tag: 0 | 1): Select => {
+	const arm = (t: 0 | 1, alias: string, where: Expr | undefined) =>
+		core(
+			[targetAs(lit.int(t, types.integer), "tag"), targetAs(col(alias, "a"), "a")],
+			[table("app", "t", alias)],
+			where
+		)
+	return select(
+		keyedSet(
+			[target(col("d", "a"))],
+			[
+				derived(
+					select(
+						setOperation("UNION", [
+							arm(0, "t0", undefined),
+							arm(1, "t1", eq(col("t1", "b"), param(1, types.integer)))
+						])
+					),
+					"d",
+					false
+				)
+			],
+			eq(col("d", "tag"), lit.int(tag, types.integer)),
+			"a reader of a tagged union"
+		)
+	)
+}
+
+/** A UNION of two reads of T, each at `b = 1 AND b = 2`, which its own conditions prove empty. */
+export const emptyUnionStatement = (): Select => {
+	const arm = (alias: string) =>
+		core(
+			[targetAs(col(alias, "a"), "a")],
+			[table("app", "t", alias)],
+			and([
+				eq(col(alias, "b"), lit.int(1, types.integer)),
+				eq(col(alias, "b"), lit.int(2, types.integer))
+			])
+		)
+	return select(
+		keyedSet(
+			[target(col("d", "a"))],
+			[derived(select(setOperation("UNION", [arm("t0"), arm("t1")])), "d", false)],
+			undefined,
+			"a reader of a union every arm of which is empty"
+		)
+	)
+}

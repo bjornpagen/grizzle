@@ -65,6 +65,8 @@ import {
 	type FoldedInputFeature,
 	foldedInputStatement,
 	literalPointStatement,
+	taggedUnionStatement,
+	emptyUnionStatement,
 	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
@@ -1108,6 +1110,100 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 					"\t\t\t\t\t\t\t!outsideRange(value, shaping.conjuncts, written, shaping.key.column)\n",
 				replacement: "\t\t\t\t\t\t\ttrue\n",
 				why: "A point the range's literal bounds already hold out splits the read as one inside it does: `b > 100 AND b <> 0` is two seeks, one of them below 0, which no row reaches."
+			}
+		]
+	}
+)
+
+/**
+ * An arm proven empty is pruned only where it reads no placeholder (sql/bind.ts pruned): a reader at `tag = 1` of a
+ * union whose tag-0 arm reads no placeholder prunes that arm, the other read alone; at `tag = 0` the tag-1 arm, which
+ * reads $1 and nothing else in the statement does, stays in the text read `WHERE false` beside $1, so $1 is
+ * a slot the text uses, as every placeholder of a statement is.
+ */
+export const anArmProvenEmptyIsPrunedOnlyWhereItReadsNoPlaceholder = property.exhaust(
+	finite((source) => source.draw(element([0, 1] as const))),
+	{
+		needs: {},
+		situations: [
+			"the arm reading no placeholder pruned",
+			"the arm reading $1 kept, read WHERE false"
+		],
+		check:
+			(
+				_,
+				c: Case<
+					"the arm reading no placeholder pruned" | "the arm reading $1 kept, read WHERE false"
+				>
+			) =>
+			(tag) =>
+				Effect.sync(() => {
+					const printed = printStatement(
+						bindSelect(taggedUnionStatement(tag), new AdviceScope(), catalog).statement
+					)
+					if (tag === 1) {
+						c.note("the arm reading no placeholder pruned")
+						assert.ok(!Str.includes("UNION")(printed), `the tag-0 arm is pruned\n${printed}`)
+						return
+					}
+					c.note("the arm reading $1 kept, read WHERE false")
+					assert.ok(Str.includes("$1")(printed), `$1 stays a slot the text uses\n${printed}`)
+					assert.ok(
+						Str.includes("WHERE false")(printed),
+						`the tag-1 arm reads WHERE false\n${printed}`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "every placeholder of a statement is a slot its text uses"
+		},
+		box: "a reader of a two-armed tagged union at each tag",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"const pruned = (b: OperandBody): typeof noRow | undefined =>\n\treadsPlaceholder(b) ? undefined : noRow\n",
+				replacement:
+					"const pruned = (b: OperandBody): typeof noRow | undefined =>\n\treadsPlaceholder(b) ? noRow : noRow\n",
+				why: "An arm proven empty is pruned though it reads a placeholder: the tag-1 arm's $1, which nothing else reads, leaves the text, a parameter slot it no longer uses, which PostgreSQL cannot type."
+			}
+		]
+	}
+)
+
+/**
+ * A set operation every arm of which its own conditions prove empty is an empty read, never a refusal (sql/bind.ts
+ * Binder body): its first arm read `WHERE false`, delivering its heading and no row, the other arms gone, as PostgreSQL
+ * plans a Result of a false one-time filter. SWEEP-WRITE's six program reds on 40e581f and census 5's constant texts
+ * died on the refusal.
+ */
+export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust(
+	finite(() => "the union"),
+	{
+		needs: {},
+		situations: ["a union every arm of which is empty"],
+		check: (_, c: Case<"a union every arm of which is empty">) => () =>
+			Effect.sync(() => {
+				c.note("a union every arm of which is empty")
+				const printed = printStatement(
+					bindSelect(emptyUnionStatement(), new AdviceScope(), catalog).statement
+				)
+				assert.ok(
+					Str.includes("WHERE false")(printed) && !Str.includes("UNION")(printed),
+					`the union is its first arm read WHERE false\n${printed}`
+				)
+			}),
+		oracle: { kind: "specification", name: "a set operation of empty arms has no row" },
+		box: "one union of two arms each at b = 1 AND b = 2",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\treturn this.body(emptied(first), env, name, stated)\n",
+				replacement:
+					'\t\t\treturn defect("a set operation every arm of which its own conditions prove empty")\n',
+				why: "A set operation every arm of which is empty is refused, as before: SWEEP-WRITE's program reads and the constant texts' installation die on the refusal."
 			}
 		]
 	}

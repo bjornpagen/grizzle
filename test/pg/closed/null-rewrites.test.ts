@@ -66,6 +66,14 @@ export const aComparisonsRewriteOverANULLOperandIsThreeValuedAsItsPlainMeaningIs
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/closed/null-rewrites.test.ts#aComparisonsRewriteOverANULLOperandIsThreeValuedAsItsPlainMeaningIsInEveryPosition:-:1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.4.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a set operation every arm of which its own conditions prove empty died on the binder's refusal (bind.ts Body, 608be870's); it is an empty read, its first arm read `WHERE false` beside its placeholders (sql/bind.ts emptied, pruned)",
+				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/closed/null-rewrites.test.ts#aComparisonsRewriteOverANULLOperandIsThreeValuedAsItsPlainMeaningIsInEveryPosition:-:1.1.1.3.0.1.0.0.0.1.0.1.2.0.0.0.1.0.1.2.0.0.0.1.0.1.2.0.0.0.1.0.1.2.0.0.0.1.0.1.2.0.1.0.0.0.1.0"
 				),
 				reason:
