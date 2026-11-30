@@ -1195,6 +1195,14 @@ export const admitValue = (
 				: checkBytes(value)
 
 /**
+ * A value admitValue admitted at `carrier`, as a fact and an evaluation hold it: a bytes value, the caller's array,
+ * admitted with its digest (values/bytes.ts AdmittedBytes), and every other value itself, a digest's array among them,
+ * its carrier's host value as it is.
+ */
+export const heldRead = (carrier: Carrier, value: unknown): unknown =>
+	carrier === "bytes" && value instanceof Uint8Array ? new AdmittedBytes(value) : value
+
+/**
  * A read value's part of its fact's identity (ReadFact `parts`), from the value admitValue read, by its field's carrier: a
  * bytes value's length, the caller's array's or an admitted value's, and any other's canonical text, a digest's its one
  * text (core/digest.ts sha256Text), though a digest is an array too, so two facts of two digests are two facts.

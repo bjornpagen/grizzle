@@ -21,7 +21,7 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
-import { baseOf, type Carrier, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type { ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
 import { namedLaw } from "#compiler/runtime/law-entry.ts"
@@ -49,11 +49,11 @@ import {
 } from "#compiler/scalar/compute/evaluate.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
-import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitted,
 	admittedText,
 	evaluatedValue,
+	heldRead,
 	type HostValue,
 	hostOf
 } from "#compiler/scalar/values/identity.ts"
@@ -1478,13 +1478,6 @@ export const aboveJudgement = (
 	}
 	return rows === "every" ? ownNone : ownUnjudged
 }
-
-/**
- * A value admitValue read at `carrier` as a fact holds it: a bytes value with its digest (values/bytes.ts
- * AdmittedBytes), every other value itself, a digest's array among them, which is its carrier's host value as it is.
- */
-export const heldRead = (carrier: Carrier, value: unknown): unknown =>
-	carrier === "bytes" && value instanceof Uint8Array ? new AdmittedBytes(value) : value
 
 /**
  * The first field of `judged` whose value is outside its domain, its contract and its patterns or its variant's, as

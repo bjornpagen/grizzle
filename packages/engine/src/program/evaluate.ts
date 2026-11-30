@@ -61,7 +61,6 @@ import {
 	type JudgedTable,
 	type Judge,
 	outsideDomain,
-	heldRead,
 	judgedGeneration,
 	judgeOf,
 	type RowReading
@@ -69,7 +68,12 @@ import {
 import type { EvalStop } from "#compiler/scalar/compute/evaluate.ts"
 import { exprEmitter, lowerPredicate } from "#compiler/scalar/compute/lower.ts"
 import { noParams } from "#compiler/scalar/compute/typing.ts"
-import { type HeadingField, heldValue, readField } from "#compiler/scalar/values/identity.ts"
+import {
+	type HeadingField,
+	heldRead,
+	heldValue,
+	readField
+} from "#compiler/scalar/values/identity.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { ownedDesc } from "#compiler/schema/protocol.ts"
 import { namedRelation } from "#compiler/schema/relation.ts"

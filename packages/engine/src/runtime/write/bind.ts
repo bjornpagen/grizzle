@@ -114,12 +114,12 @@ import {
 } from "#compiler/runtime/write/witness.ts"
 import { type SqlValue, sqlNull } from "#compiler/scalar/compute/evaluate.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
-import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitted,
 	admitValue,
 	compareValues,
 	evaluatedValue,
+	heldRead,
 	type HostValue,
 	heldValue
 } from "#compiler/scalar/values/identity.ts"
@@ -451,12 +451,7 @@ const hostRows = (
 		if (!read.ok) {
 			defect(`the value of parameter ${decl.name}, which its encoder admitted`)
 		}
-		return evaluatedValue(
-			decl.type,
-			spec.carrier === "bytes" && read.value instanceof Uint8Array
-				? new AdmittedBytes(read.value)
-				: read.value
-		)
+		return evaluatedValue(decl.type, heldRead(spec.carrier, read.value))
 	}
 	const computed = computedValues(binding.computed, prepared.evaluateCall, admittedParam)
 	const normalization = normalizeChangeSet(
