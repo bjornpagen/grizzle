@@ -82,6 +82,8 @@ import {
 	constraintText,
 	type End,
 	ended,
+	type JudgedRule,
+	type Refuser,
 	type Seat
 } from "#test/support/pg/fin/installed.ts"
 import {
@@ -596,8 +598,31 @@ export const foldSeatOf = (spec: FoldSpec, seat: Seat): FoldSeat => {
 	}
 }
 
+/**
+ * The fold native a judged rule is, by the part of the family's law it judges: its holding axis the owner axis, its last
+ * and predecessor axes theirs; none for the whole law or the owner copies' axis.
+ */
+const ruleNativeOf = (c: JudgedRule): Option.Option<FoldNative> => {
+	if (c.part.kind === "law") {
+		return Option.none()
+	}
+	switch (c.part.axis) {
+		case "holding":
+			return Option.some("owner axis")
+		case "last":
+			return Option.some("last axis")
+		case "predecessor":
+			return Option.some("predecessor axis")
+		case "owner":
+			return Option.none()
+	}
+}
+
 /** The fold native an installed constraint is, by its columns' roles; none for the owner's keys and the user's check. */
-const foldNativeOf = (f: FoldSeat, c: Catalogued): Option.Option<FoldNative> => {
+const foldNativeOf = (f: FoldSeat, c: Refuser): Option.Option<FoldNative> => {
+	if (c.kind === "rule") {
+		return ruleNativeOf(c)
+	}
 	const has = (role: string) => c.columns.includes(role)
 	const afters = Arr.map(f.spec.planes, (p) => p.after)
 	const befores = Arr.map(f.spec.planes, (p) => p.before)
@@ -957,7 +982,10 @@ export const judgedFold = (
 		 * The fold's member CHECK is one constraint per law: its combine and, where it reads the index, its first-slot
 		 * pin, `((i > 0 OR before = ι) AND after = combine(before, x)) IS TRUE`, so its refusal stands for either.
 		 */
-		const pins = native.value === "combine" && named.value.columns.includes(j.fold.index)
+		const pins =
+			native.value === "combine" &&
+			named.value.kind !== "rule" &&
+			named.value.columns.includes(j.fold.index)
 		const violated: ReadonlyArray<FoldViolation> = model.violations
 		const allowed = (n: FoldNative) =>
 			Arr.some(violated, (v) => v.native === n) ||

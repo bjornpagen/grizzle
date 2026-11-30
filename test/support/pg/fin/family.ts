@@ -31,10 +31,11 @@ import type { Moment, Settled, MutationStatement } from "#test/support/families/
 import type { Constraint, FamilyRow, Shape, Stored } from "#test/support/families/theorem.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
-	type Catalogued,
 	constraintText,
 	type End,
 	ended,
+	type JudgedRule,
+	type Refuser,
 	replaced,
 	type Seat,
 	type SeatCase,
@@ -204,8 +205,31 @@ export const familySeatIn = (
 		taken.substrate
 	)
 
+/**
+ * The families model's constraint a judged rule is, by the part of the family's law it judges: its holding axis the
+ * holding, its last axis the last, its predecessor axis the closure; none for the whole law or the owner copies' axis.
+ */
+const ruleConstraintOf = (c: JudgedRule): Option.Option<Constraint> => {
+	if (c.part.kind === "law") {
+		return Option.none()
+	}
+	switch (c.part.axis) {
+		case "holding":
+			return Option.some("holding")
+		case "last":
+			return Option.some("last")
+		case "predecessor":
+			return Option.some("closure")
+		case "owner":
+			return Option.none()
+	}
+}
+
 /** The families model's constraint an installed constraint is, by its columns' roles; none for the owner's keys. */
-export const constraintOf = (f: FamilySeat, c: Catalogued): Option.Option<Constraint> => {
+export const constraintOf = (f: FamilySeat, c: Refuser): Option.Option<Constraint> => {
+	if (c.kind === "rule") {
+		return ruleConstraintOf(c)
+	}
 	const is = (roles: ReadonlyArray<string>) => sameRoles(c.columns, roles)
 	switch (c.kind) {
 		case "primary":
@@ -315,7 +339,7 @@ export interface FamilyJudged {
 	readonly committed: boolean
 	readonly moment: Option.Option<Moment>
 	/** The installed constraint PostgreSQL named, when it refused. */
-	readonly refusedBy: Option.Option<Catalogued>
+	readonly refusedBy: Option.Option<Refuser>
 	readonly end: End
 }
 

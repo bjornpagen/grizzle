@@ -15,6 +15,7 @@
 import { constant, type Gen, type Weight, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { identifierOf, type RulePart } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
@@ -66,6 +67,25 @@ export interface Catalogued {
 	readonly laws: ReadonlyArray<LawId>
 }
 
+/**
+ * A rule of a law the installation's probes judge at COMMIT (laws/model/model.ts RuleTrigger), on one relation it reads:
+ * its refusal names the rule (identity.lawTrigger, minted from its law and `part`) as its constraint and that relation's
+ * table as its table, and PostgreSQL's catalog holds no constraint of it, so the seat reads it off the law model. `laws`
+ * is the constraint map's entry of the name on the table, as Catalogued's.
+ */
+export interface JudgedRule {
+	readonly kind: "rule"
+	readonly name: string
+	/** The declared relation whose write it judges. */
+	readonly relation: string
+	/** The part of its law it judges: the whole law, or one axis of a family's. */
+	readonly part: RulePart
+	readonly laws: ReadonlyArray<LawId>
+}
+
+/** What a refusal names: a constraint of the catalog, or a rule the probes judge. */
+export type Refuser = Catalogued | JudgedRule
+
 /** A schema installed for a fin suite, with the session its transactions run on as the installation's owner. */
 export interface Seat {
 	readonly label: string
@@ -79,8 +99,8 @@ export interface Seat {
 	/** The roles of a declared relation's columns, in its table's order. */
 	readonly roles: (relation: string) => ReadonlyArray<string>
 	readonly constraints: ReadonlyArray<Catalogued>
-	/** The installed constraint a refusal names, by its table and constraint name. */
-	readonly refusedBy: (fields: PgErrorFields) => Option.Option<Catalogued>
+	/** The installed constraint or judged rule a refusal names, by its table and constraint name. */
+	readonly refusedBy: (fields: PgErrorFields) => Option.Option<Refuser>
 	/** The laws of the theory whose detail is of a kind (family, tree, fold, containment, …), in law order. */
 	readonly lawsOf: (kind: string) => ReadonlyArray<LawId>
 }
@@ -339,6 +359,30 @@ export const seatOfInstalled = (
 				}
 			]
 		})
+		/** Every rule the probes judge on a relation of the seat, one entry for each relation it reads. */
+		const rules = Arr.flatMap(model.rules, (rule) =>
+			Arr.flatMap(rule.tables, (t): ReadonlyArray<JudgedRule> => {
+				const relation = t.relation.name
+				if (!Arr.contains(relations, relation)) {
+					return []
+				}
+				const name = identifierOf(rule.named)
+				return [
+					{
+						kind: "rule",
+						name,
+						relation,
+						part: rule.part,
+						laws:
+							lawsOfConstraint(
+								installed.installation.constraintToLaw,
+								{ kind: "table", name: installed.names.relation(relation).name },
+								name
+							) ?? []
+					}
+				]
+			})
+		)
 		const session = yield* substrate.session({ ...ownerSession(), label })
 		const columnOf = (relation: string, role: string): string => {
 			const byColumn = rolesByColumn.get(relation) ?? new Map<string, string>()
@@ -361,8 +405,8 @@ export const seatOfInstalled = (
 			constraints,
 			refusedBy: (fields) =>
 				Arr.findFirst(
-					constraints,
-					(c) =>
+					[...constraints, ...rules],
+					(c: Refuser) =>
 						c.name === fields.constraint &&
 						Option.exists(fields.table, (t) => declaredOf.get(t) === c.relation)
 				),
@@ -383,11 +427,13 @@ export const sameRoles = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): b
 	a.length === b.length && holdsAll(a, b)
 
 /** A constraint as a report reads it: its kind, relation, roles and target. */
-export const constraintText = (c: Catalogued): string =>
-	`${c.kind} ${c.relation}(${Arr.join(c.columns, ", ")})${Option.match(c.target, {
-		onNone: () => "",
-		onSome: (t) => ` → ${t.relation}(${Arr.join(t.columns, ", ")})`
-	})}${c.deferrable ? " deferrable" : ""}${c.cascades ? " on update cascade" : ""}`
+export const constraintText = (c: Refuser): string =>
+	c.kind === "rule"
+		? `rule ${c.name} on ${c.relation}${c.part.kind === "axis" ? `, its law's ${c.part.axis} axis` : ""}`
+		: `${c.kind} ${c.relation}(${Arr.join(c.columns, ", ")})${Option.match(c.target, {
+				onNone: () => "",
+				onSome: (t) => ` → ${t.relation}(${Arr.join(t.columns, ", ")})`
+			})}${c.deferrable ? " deferrable" : ""}${c.cascades ? " on update cascade" : ""}`
 
 /**
  * Removes every row of the relations, so a replacement (replaced) starts empty: the one reset (substrate/replace.ts

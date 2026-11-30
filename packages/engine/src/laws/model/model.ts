@@ -51,7 +51,8 @@ import {
 	identity,
 	type KeyColumnName,
 	type KeySide,
-	type LawColumnStatement
+	type LawColumnStatement,
+	type RulePart
 } from "#compiler/core/identity.ts"
 import {
 	type ColumnIdent,
@@ -425,6 +426,8 @@ export interface RuleTrigger {
 	readonly law: TheoryLaw
 	readonly rule: QueryRule
 	readonly holder: RuleHolder
+	/** The part of its law it judges (plan.ts PlannedRule `part`), which `named` is minted from with the law. */
+	readonly part: RulePart
 	readonly named: Identity<"lawTrigger">
 	readonly tables: NonEmptyReadonlyArray<RuleTable>
 	/** Each relation it reads whose occurrences a sibling covers (analysis/theory/query.ts coversOf), by name. */
@@ -1490,7 +1493,7 @@ class Specializer {
 			)
 			return c === undefined ? [] : [{ relation: name, covers: [c, ...cs], sides }]
 		})
-		return { law, rule, holder, named, tables: [first, ...rest], covered }
+		return { law, rule, holder, part, named, tables: [first, ...rest], covered }
 	}
 
 	/** The law `id` names, which the theory states. */
