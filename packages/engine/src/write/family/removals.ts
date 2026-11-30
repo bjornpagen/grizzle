@@ -110,6 +110,7 @@ import {
 	readAt,
 	type Scanned,
 	scannedValue,
+	sameGroupExprs,
 	type Shaped
 } from "#compiler/write/family/scan.ts"
 import {
@@ -131,7 +132,6 @@ import {
 	ownerReadsOf,
 	type FamilyReturning,
 	rowNumber,
-	sameGroupExprs,
 	shapedCte,
 	type SlotReader,
 	slotReader,

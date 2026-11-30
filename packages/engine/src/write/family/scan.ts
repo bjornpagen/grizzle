@@ -180,21 +180,20 @@ export const rowColumns = (
 export const scannedColumn = (rows: Shaped, column: NativeColumn): string | undefined =>
 	rows.columns.get(columnKey(column))
 
-/** Whether two rows' group key columns name one group of `family`, column by column, each at its group field's type. */
-const sameGroup = (
+/** Whether `keys` name the group of `family` that `alias`'s group columns hold, each at its group field's type. */
+export const sameGroupExprs = (
 	names: OperatorNames,
 	family: Family,
-	a: string,
-	aGroup: NonEmptyReadonlyArray<string>,
-	b: string,
-	bGroup: NonEmptyReadonlyArray<string>
+	keys: ReadonlyArray<Expr>,
+	alias: string,
+	group: NonEmptyReadonlyArray<string>
 ): Expr =>
 	and(
-		mapNonEmpty(aGroup, (column, i) =>
+		mapNonEmpty(group, (c, i) =>
 			typedEq(
 				defined(family.group[i], "a group field").owner.type,
-				col(a, column),
-				col(b, defined(bGroup[i], "a group key column of each side")),
+				defined(keys[i], "a group key"),
+				col(alias, c),
 				names
 			)
 		)
@@ -468,7 +467,13 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 				join(
 					cteRefAs(rows.name, r1),
 					cteRefAs(stored.name, s1),
-					sameGroup(lowering.names, spec.family, r1, rows.group, s1, stored.group)
+					sameGroupExprs(
+						lowering.names,
+						spec.family,
+						rows.group.map((c) => col(r1, c)),
+						s1,
+						stored.group
+					)
 				)
 			],
 			gt(col(r1, rows.first), zero),
@@ -1029,7 +1034,13 @@ const chainLayer = (
 				cteRefAs(name, before),
 				cteRefAs(rows, next),
 				and([
-					sameGroup(lowering.names, spec.family, before, layout.group, next, layout.group),
+					sameGroupExprs(
+						lowering.names,
+						spec.family,
+						layout.group.map((c) => col(before, c)),
+						next,
+						layout.group
+					),
 					eq(
 						col(next, layout.slot),
 						binary("+", col(before, layout.slot), lit.int(1, types.bigint))

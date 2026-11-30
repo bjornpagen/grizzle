@@ -11,7 +11,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
-import { factFieldEq, type OperatorNames, typedEq } from "#compiler/ir/compare.ts"
+import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import type { FillColumn } from "#compiler/ir/fill.ts"
 import {
@@ -176,25 +176,6 @@ export const countOver = (partition: ReadonlyArray<Expr>): Expr => ({
 	...countStar(),
 	over: windowOf(partition, [])
 })
-
-/** Whether `keys` name the group of `family` that `alias`'s group columns hold, each at its group field's type. */
-export const sameGroupExprs = (
-	names: OperatorNames,
-	family: Family,
-	keys: ReadonlyArray<Expr>,
-	alias: string,
-	group: NonEmptyReadonlyArray<string>
-): Expr =>
-	and(
-		mapNonEmpty(group, (c, i) =>
-			typedEq(
-				defined(family.group[i], "a group field").owner.type,
-				defined(keys[i], "a group key"),
-				col(alias, c),
-				names
-			)
-		)
-	)
 
 /** A CTE's name and one fresh column name per key. */
 export const shapedCte = (
