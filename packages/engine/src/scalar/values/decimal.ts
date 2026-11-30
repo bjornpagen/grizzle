@@ -1,6 +1,12 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
-import { type Canonicalizable, canonicalTag, int4Max, orThrow, type TaggedValue } from "#compiler/core/canonical.ts"
+import {
+	type Canonicalizable,
+	canonicalTag,
+	int4Max,
+	orThrow,
+	type TaggedValue
+} from "#compiler/core/canonical.ts"
 import {
 	type DecimalParts,
 	type FiniteParts,

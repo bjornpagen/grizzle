@@ -87,7 +87,7 @@ import {
 	type Parts,
 	partsAt,
 	partsByTable,
-	refuse
+	refuseObject
 } from "#compiler/deploy/snapshot/objects.ts"
 import {
 	type ConstantHeader,
@@ -478,7 +478,8 @@ interface KeptTable {
 /** The fate of the column `column` of a table both install, the one every part of the previous table is built over
  * has: a column its table lacks is a malformed snapshot. */
 const columnFate = (kept: KeptTable, column: string): ColumnFate =>
-	kept.fates.get(column) ?? refuse(kept.object.ident, `a table whose columns include ${column}`)
+	kept.fates.get(column) ??
+	refuseObject(kept.object.ident, `a table whose columns include ${column}`)
 
 /** A kept table as its visit drafts it, planned before anything is drafted: its fields paired by name. */
 interface KeptPlan {
@@ -1464,7 +1465,7 @@ class Differ {
 			return v.constraint
 		}
 		if (v.kind !== "primaryKey" && v.kind !== "unique" && v.kind !== "check") {
-			return refuse(o.ident, "a table constraint")
+			return refuseObject(o.ident, "a table constraint")
 		}
 		return keyOrCheckDefinition(v, objects)
 	}
@@ -2465,7 +2466,7 @@ class Differ {
 		}
 		const was = installed(before)
 		if (was.kind !== "constant" || !sameRecord(before, v.object)) {
-			refuse(before.ident, "a constant whose name digests what it installs")
+			refuseObject(before.ident, "a constant whose name digests what it installs")
 		}
 	}
 
@@ -2482,7 +2483,7 @@ class Differ {
 	rowTypeGrown(v: Installed & { readonly kind: "rowType" }, before: RecordedObject): void {
 		const was = installed(before)
 		if (was.kind !== "rowType") {
-			refuse(before.ident, "a CREATE TYPE ... AS")
+			refuseObject(before.ident, "a CREATE TYPE ... AS")
 		}
 		const held = was.create.attributes
 		const target = v.create.attributes
@@ -2515,7 +2516,7 @@ class Differ {
 		}
 		const was = installed(before)
 		if (was.kind !== "domain") {
-			refuse(before.ident, "a CREATE DOMAIN")
+			refuseObject(before.ident, "a CREATE DOMAIN")
 		}
 		if (
 			!canonicalEquals(

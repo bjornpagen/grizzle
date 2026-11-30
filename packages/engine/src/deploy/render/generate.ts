@@ -6,6 +6,7 @@ import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { TemporaryCensus } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { tableMaxColumns } from "#compiler/core/page.ts"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
 import { asidesOf, setAside } from "#compiler/deploy/diff/aside.ts"
 import { applyDeclarations } from "#compiler/deploy/diff/declared.ts"
@@ -60,7 +61,6 @@ import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
-import { tableMaxColumns } from "#compiler/core/page.ts"
 
 /** What a schema's draft is drafted from: `grizzle check`'s, and `grizzle generate`'s before it names the folder. */
 export interface DraftInput {

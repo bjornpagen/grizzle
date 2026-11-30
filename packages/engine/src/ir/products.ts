@@ -34,7 +34,7 @@ import type { AccessIndexRequest, AccessUse, WorkloadIndexMethod } from "#compil
 export type Encoder = (value: unknown) => Result.Result<ParamText, EncodingFailure>
 
 /** A fact as the host holds it: each field's value by the field's name. */
-export type Fact = { readonly [field: string]: unknown }
+export type FactRecord = { readonly [field: string]: unknown }
 
 /**
  * An admitted fact (scalar/values/identity.ts) with its identity, factIdentity's over the input's heading: each field's
@@ -42,7 +42,7 @@ export type Fact = { readonly [field: string]: unknown }
  */
 export interface IdentifiedFact {
 	readonly identity: TextsId
-	readonly fact: Fact
+	readonly fact: FactRecord
 }
 
 declare const normalFactsBrand: unique symbol
@@ -59,7 +59,7 @@ declare const normalFactsBrand: unique symbol
  */
 export interface NormalFacts {
 	/** The admitted facts, frozen, in canonical order. */
-	readonly facts: ReadonlyArray<Fact>
+	readonly facts: ReadonlyArray<FactRecord>
 	/** The same facts each with its identity. */
 	readonly entries: ReadonlyArray<IdentifiedFact>
 	readonly [normalFactsBrand]: true

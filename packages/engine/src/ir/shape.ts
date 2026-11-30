@@ -284,7 +284,7 @@ export const plain = <A>(shape: ShapeParts<A>): Shape<A> => ({
 })
 
 /** Refuses the value at `path` as a mismatch: it is not what `capability` names. */
-export const refuse = (path: DecodePath, capability: string): never =>
+export const refuseAtPath = (path: DecodePath, capability: string): never =>
 	path.refuse({ kind: "mismatch", place: path.place, capability })
 
 /** Refuses the child at `key` of the value at `path`. */
@@ -486,7 +486,7 @@ export const sourceLoc: Shape<SourceLoc> = plain({
 			readAt(path, () => {
 				const loc = parseSourceLoc(value)
 				return loc === undefined ? undefined : keptLoc(loc)
-			}) ?? refuse(path, "a source location")
+			}) ?? refuseAtPath(path, "a source location")
 		)
 	}
 })
@@ -502,27 +502,27 @@ const leaf = <A>(expected: string, read: (value: unknown, path: DecodePath) => A
 
 /** A property no value states: as a stated field it decodes to undefined, and any value there is refused. */
 export const nothing: Shape<never> = leaf("no value", (value, path) =>
-	refuse(path, `no value here, not ${describe(value, path)}`)
+	refuseAtPath(path, `no value here, not ${describe(value, path)}`)
 )
 
 const text = (value: unknown, path: DecodePath): string =>
-	typeof value === "string" ? value : refuse(path, `a string, not ${describe(value, path)}`)
+	typeof value === "string" ? value : refuseAtPath(path, `a string, not ${describe(value, path)}`)
 
 export const string: Shape<string> = leaf("a string", text)
 
 export const nonEmptyString: Shape<string> = leaf("a nonempty string", (value, path) => {
 	const read = text(value, path)
-	return read.length > 0 ? read : refuse(path, "a nonempty string")
+	return read.length > 0 ? read : refuseAtPath(path, "a nonempty string")
 })
 
 export const boolean: Shape<boolean> = leaf("a boolean", (value, path) =>
-	typeof value === "boolean" ? value : refuse(path, `a boolean, not ${describe(value, path)}`)
+	typeof value === "boolean" ? value : refuseAtPath(path, `a boolean, not ${describe(value, path)}`)
 )
 
 export const finiteNumber: Shape<number> = leaf("a finite number", (value, path) =>
 	typeof value === "number" && Number.isFinite(value)
 		? value
-		: refuse(path, `a finite number, not ${describe(value, path)}`)
+		: refuseAtPath(path, `a finite number, not ${describe(value, path)}`)
 )
 
 /**
@@ -535,14 +535,14 @@ export const canonicalFloat: Shape<CanonicalFloat> = leaf(
 		const literal = typeof value === "number" ? floatLiteral(value) : undefined
 		return literal?.kind === "float"
 			? literal.value
-			: refuse(path, `a finite number other than -0, not ${describe(value, path)}`)
+			: refuseAtPath(path, `a finite number other than -0, not ${describe(value, path)}`)
 	}
 )
 
 const safeInteger = (value: unknown, path: DecodePath): number =>
 	typeof value === "number" && Number.isSafeInteger(value)
 		? value
-		: refuse(path, `a safe integer, not ${describe(value, path)}`)
+		: refuseAtPath(path, `a safe integer, not ${describe(value, path)}`)
 
 export const integer: Shape<number> = leaf("a safe integer", safeInteger)
 
@@ -550,17 +550,17 @@ export const nonNegativeInteger: Shape<number> = leaf(
 	"a nonnegative safe integer",
 	(value, path) => {
 		const n = safeInteger(value, path)
-		return n >= 0 ? n : refuse(path, "a nonnegative integer")
+		return n >= 0 ? n : refuseAtPath(path, "a nonnegative integer")
 	}
 )
 
 export const positiveInteger: Shape<number> = leaf("a positive safe integer", (value, path) => {
 	const n = safeInteger(value, path)
-	return n > 0 ? n : refuse(path, "a positive integer")
+	return n > 0 ? n : refuseAtPath(path, "a positive integer")
 })
 
 export const bigint: Shape<bigint> = leaf("a bigint", (value, path) =>
-	typeof value === "bigint" ? value : refuse(path, `a bigint, not ${describe(value, path)}`)
+	typeof value === "bigint" ? value : refuseAtPath(path, `a bigint, not ${describe(value, path)}`)
 )
 
 export const literalsShape = <const L extends ReadonlyArray<string | number | boolean>>(
@@ -573,7 +573,7 @@ export const literalsShape = <const L extends ReadonlyArray<string | number | bo
 	return leaf(expected, (value, path) =>
 		isMember(value)
 			? value
-			: refuse(
+			: refuseAtPath(
 					path,
 					`one of ${expected}, not ${typeof value === "string" ? JSON.stringify(value) : describe(value, path)}`
 				)
@@ -604,7 +604,7 @@ export const refine = <A>(
 		expected,
 		parse: function* (value, path) {
 			const out = yield* shape.parse(value, path)
-			return test(out) ? out : refuse(path, expected)
+			return test(out) ? out : refuseAtPath(path, expected)
 		}
 	})
 
@@ -682,7 +682,7 @@ const arrayOf = <A>(item: Shape<A>): ShapeParts<ReadonlyArray<A>> => ({
 	parse: function* (value, path) {
 		const read = readArray(value, path)
 		if (read.kind === "other") {
-			return refuse(path, `an array, not ${describe(value, path)}`)
+			return refuseAtPath(path, `an array, not ${describe(value, path)}`)
 		}
 		if (read.kind === "hole") {
 			return refuseAt(path, read.at, "an array element, not a hole")
@@ -703,7 +703,7 @@ const nonEmptyOf = <A>(
 	expected,
 	parse: function* (value, path) {
 		const out = yield* inner.parse(value, path)
-		return isNonEmpty(out) ? out : refuse(path, capability)
+		return isNonEmpty(out) ? out : refuseAtPath(path, capability)
 	}
 })
 
@@ -795,9 +795,9 @@ const sized = <A, T>(
 		parse: function* (value, path) {
 			const length = readAt(path, () => (Array.isArray(value) ? value.length : n))
 			if (length !== n) {
-				return refuse(path, `${expected}, not ${length}`)
+				return refuseAtPath(path, `${expected}, not ${length}`)
 			}
-			return of(yield* inner.parse(value, path)) ?? refuse(path, expected)
+			return of(yield* inner.parse(value, path)) ?? refuseAtPath(path, expected)
 		}
 	})
 }
@@ -818,7 +818,7 @@ export const atMostOne = <A>(item: Shape<A>): Shape<readonly [] | readonly [A]> 
 		parse: function* (value, path) {
 			const length = readAt(path, () => (Array.isArray(value) ? value.length : 0))
 			if (length > 1) {
-				return refuse(path, `${expected}, not ${length}`)
+				return refuseAtPath(path, `${expected}, not ${length}`)
 			}
 			const [a] = yield* inner.parse(value, path)
 			return a === undefined ? noItems : Object.freeze([a] as const)
@@ -894,7 +894,7 @@ function* recordMember<A>(
 ): Decoding<A> {
 	yield* keyShape.parse(key, path)
 	return child === undefined
-		? refuse(path, "a value, not undefined")
+		? refuseAtPath(path, "a value, not undefined")
 		: yield* item.parse(child, path)
 }
 
@@ -926,7 +926,7 @@ export const recordShape = <A>(
 		parse: function* (value, path) {
 			const read = readObject(value, path)
 			if (read.kind === "other") {
-				return refuse(path, `a plain object, not ${describe(value, path)}`)
+				return refuseAtPath(path, `a plain object, not ${describe(value, path)}`)
 			}
 			return yield* within(read.container, path, recordMembers(item, keyShape, read.copy, path))
 		}
@@ -1067,10 +1067,10 @@ const structShape = <S>(
 	parse: function* (value, path) {
 		const object = readObject(value, path)
 		if (object.kind === "other") {
-			return refuse(path, `a plain object, not ${describe(value, path)}`)
+			return refuseAtPath(path, `a plain object, not ${describe(value, path)}`)
 		}
 		if (object.symbols) {
-			refuse(path, "an object without symbol keys")
+			refuseAtPath(path, "an object without symbol keys")
 		}
 		checkStructKeys(parts, object.copy, path, undefined)
 		return Object.freeze(yield* within(object.container, path, read(object.copy, path, undefined)))
@@ -1189,7 +1189,7 @@ export const tagged =
 			parse: function* (value, path) {
 				const object = readObject(value, path)
 				if (object.kind === "other") {
-					return refuse(path, `a plain object, not ${describe(value, path)}`)
+					return refuseAtPath(path, `a plain object, not ${describe(value, path)}`)
 				}
 				const tag = object.copy[key]
 				if (typeof tag !== "string" || !isTag(tag)) {
@@ -1232,7 +1232,7 @@ export const unionShape = <const M extends ReadonlyArray<unknown>>(
 					return out.value
 				}
 			}
-			return refuse(path, expected)
+			return refuseAtPath(path, expected)
 		}
 	})
 }
@@ -1292,9 +1292,11 @@ export const canonicalParsed = <A>(
 	leaf(expected, (value, path) => {
 		const encoded = readAt(path, () => taggedValueOf(value))
 		if (encoded === undefined) {
-			return refuse(path, `${expected}, not ${describe(value, path)}`)
+			return refuseAtPath(path, `${expected}, not ${describe(value, path)}`)
 		}
-		return (encoded.tag === tag ? parse(encoded.payload) : undefined) ?? refuse(path, expected)
+		return (
+			(encoded.tag === tag ? parse(encoded.payload) : undefined) ?? refuseAtPath(path, expected)
+		)
 	})
 
 /** A value implementing the canonical protocol with the given tag, kept as is (it is already an owned value). */
@@ -1313,10 +1315,10 @@ export const canonicalTagged = (
 				isCanonicalizable(value) ? { kind: "canonical", value } : { kind: "other" }
 		)
 		if (encoded === undefined || canonical.kind === "other") {
-			return refuse(path, `${expected}, not ${describe(value, path)}`)
+			return refuseAtPath(path, `${expected}, not ${describe(value, path)}`)
 		}
 		if (encoded.tag !== tag || !check(encoded.payload)) {
-			return refuse(path, expected)
+			return refuseAtPath(path, expected)
 		}
 		return canonical.value
 	})

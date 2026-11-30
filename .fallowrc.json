@@ -1138,7 +1138,15 @@
 				// semantics, which scalar/ owns alone (scalar/compute/cast.ts foldCast, foldCompare; scalar/values/uuid.ts
 				// uuidIn): a second fold in sql/ would be a second implementation of them.
 				"from": "sql",
-				"allow": ["browser-core", "core", "dsl-core", "dsl-scalar", "sql-printer", "grizzle-text", "values"]
+				"allow": [
+					"browser-core",
+					"core",
+					"dsl-core",
+					"dsl-scalar",
+					"sql-printer",
+					"grizzle-text",
+					"values"
+				]
 			},
 			{
 				"from": "allen",

@@ -132,7 +132,7 @@ export interface CompletedOrder {
 }
 
 /** Whether two order keys are one: one column, one direction; a key beside none is none. */
-export const sameOrderKey = (a: OrderKey, b: OrderKey | undefined): boolean =>
+const sameOrderKey = (a: OrderKey, b: OrderKey | undefined): boolean =>
 	b !== undefined && a.column === b.column && a.dir === b.dir
 
 /** Whether two completed orders are one: the same keys, in order. */

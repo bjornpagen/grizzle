@@ -218,7 +218,7 @@ export const patternValueShape: S.Shape<PatternValue> = S.plain({
 		const admitted = admitSpelling(stated.spelling)
 		if (!admitted.ok) {
 			const refusal = admitted.error
-			return S.refuse(
+			return S.refuseAtPath(
 				path,
 				refusal.kind === "diagnostic"
 					? `a pattern value spelled in grizzle's pattern grammar: ${diagnosticText(refusal.diagnostic, stated.spelling, matchFlags)}`
@@ -227,7 +227,7 @@ export const patternValueShape: S.Shape<PatternValue> = S.plain({
 		}
 		return admitted.value.pattern === stated.pattern
 			? admitted.value
-			: S.refuse(
+			: S.refuseAtPath(
 					path,
 					`a pattern value whose key is its spelling's language key, ${admitted.value.pattern}`
 				)
@@ -267,7 +267,7 @@ const declaredNameShape: S.Shape<DeclaredName> = S.plain({
 		const parsed = parseDeclaredName(yield* S.nonEmptyString.parse(value, path))
 		return parsed.ok
 			? parsed.value
-			: S.refuse(path, `a declared name: ${nameFaultText(parsed.error)}`)
+			: S.refuseAtPath(path, `a declared name: ${nameFaultText(parsed.error)}`)
 	}
 })
 
@@ -285,7 +285,7 @@ const rosterShape: S.Shape<Roster> = S.plain({
 	expected: "a roster, a closed relation's name and its handles",
 	parse: function* (value, path) {
 		if (!(value instanceof Roster)) {
-			return S.refuse(path, "a roster, a closed relation's name and its handles")
+			return S.refuseAtPath(path, "a roster, a closed relation's name and its handles")
 		}
 		yield* rosterParts.parse({ closed: value.closed, handles: value.handles }, path)
 		return value
@@ -299,7 +299,7 @@ export const scalarTypeShape: S.Shape<ScalarType> = S.plain({
 	expected: "a consistent scalar type",
 	parse: function* (value, path) {
 		const t = narrow(yield* wireShape.parse(value, path))
-		return typeof t === "string" ? S.refuse(path, `a consistent scalar type: ${t}`) : t
+		return typeof t === "string" ? S.refuseAtPath(path, `a consistent scalar type: ${t}`) : t
 	}
 })
 
@@ -623,7 +623,7 @@ const inetShape: S.Shape<Inet> = S.plain({
 	expected: "an inet as inet_out prints it",
 	parse: function* (value, path) {
 		const text = yield* S.string.parse(value, path)
-		return isInetText(text) ? text : S.refuse(path, "an inet as inet_out prints it")
+		return isInetText(text) ? text : S.refuseAtPath(path, "an inet as inet_out prints it")
 	}
 })
 
@@ -631,7 +631,7 @@ const cidrShape: S.Shape<Cidr> = S.plain({
 	expected: "a cidr as cidr_out prints it",
 	parse: function* (value, path) {
 		const text = yield* S.string.parse(value, path)
-		return isCidrText(text) ? text : S.refuse(path, "a cidr as cidr_out prints it")
+		return isCidrText(text) ? text : S.refuseAtPath(path, "a cidr as cidr_out prints it")
 	}
 })
 
@@ -642,7 +642,7 @@ export const calendarDateShape: S.Shape<CalendarDate> = S.plain({
 		const date = toCalendarDate(yield* S.string.parse(value, path))
 		return date.ok
 			? date.value
-			: S.refuse(path, "a calendar date written YYYY-MM-DD, from 0001-01-01 to 9999-12-31")
+			: S.refuseAtPath(path, "a calendar date written YYYY-MM-DD, from 0001-01-01 to 9999-12-31")
 	}
 })
 

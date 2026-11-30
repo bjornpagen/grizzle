@@ -548,9 +548,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tcase "numeric":\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
-				replacement:
-					'\t\tcase "numeric":\n\t\t\treturn undefined\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
+				original: '\ttype.name === "numeric"\n\t\t? {\n\t\t\t\tcarrier: "numeric",',
+				replacement: '\tfalse\n\t\t? {\n\t\t\t\tcarrier: "numeric",',
 				why: "A numeric cast left unfolded: the reader's tag, 1::numeric, and each arm's are constants the binding reads no value of, so the tag is pushed into no arm, the arm tagged 2 stays in the derived UNION ALL beside the arm tagged 1, and T is read twice, where PostgreSQL proves the arm tagged 2 empty and plans no read of it."
 			},
 			{
@@ -1060,23 +1059,24 @@ export const theConstantFolderReadsAConstantAsPostgreSqlsInputReadsItOrFoldsItTo
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\tif (text[at] === "-" && pair % 2 === 1 && pair < 15) {\n',
-					replacement: '\t\tif (text[at] === "-" && pair % 2 === 1) {\n',
+					file: "packages/engine/src/scalar/values/uuid.ts",
+					original:
+						'\t\tif (text.startsWith("-", at) && byte % 2 === 1 && byte < uuidBytes - 1) {\n',
+					replacement: '\t\tif (text.startsWith("-", at) && byte % 2 === 1) {\n',
 					why: "A hyphen after the last group is read: `…0a11-`, which uuid_in refuses, folds to the canonical UUID and the level reads no row where PostgreSQL raises 22P02."
 				},
 				{
-					file: "packages/engine/src/sql/bind.ts",
-					original:
-						'\treturn at === text.length ? { kind: "uuid", text: hex.toLowerCase() } : undefined\n',
-					replacement: '\treturn { kind: "uuid", text: hex.toLowerCase() }\n',
+					file: "packages/engine/src/scalar/values/uuid.ts",
+					original: '\tif (at !== text.length) {\n\t\treturn Result.err("uuidSyntax")\n\t}\n',
+					replacement: "",
 					why: "Text past the UUID is ignored: a closing `}` with no opening one folds, where uuid_in refuses it."
 				},
 				{
-					file: "packages/engine/src/sql/bind.ts",
+					file: "packages/engine/src/scalar/compute/cast.ts",
 					original:
-						"\t\treturn value === undefined || !Number.isFinite(value) || (value === 0 && nonzero)\n",
-					replacement: "\t\treturn value === undefined || !Number.isFinite(value)\n",
+						'\treturn (finite && !Number.isFinite(x)) || (!zero && x === 0) ? Result.err("fits") : Result.ok(x)\n',
+					replacement:
+						'\treturn finite && !Number.isFinite(x) ? Result.err("fits") : Result.ok(x)\n',
 					why: "A numeric underflowing float8 folds to zero: 1e-400::numeric::float8 = 0 folds true, where float8in raises 22003."
 				}
 			]

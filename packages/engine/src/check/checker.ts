@@ -2309,8 +2309,6 @@ export class Checker {
 					)
 				}
 				if (info.kind === "derived" || info.kind === "world") {
-					/** A view is read by its whole heading under the checker's evidence, and carries its own keys for evidence that
-					 * admits them, and the dependencies its definition proves. */
 					return this.node(
 						viewBase(info.name, info.kind, info.analysis.read, this.b.ids.occurrence()),
 						loc

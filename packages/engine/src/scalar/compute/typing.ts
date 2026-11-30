@@ -11,7 +11,15 @@ import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/par
 import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { asciiFold } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { canonicalTextOf, catchRefusal, int4Max, Refusal, refuse, sameContent, unwrap } from "#compiler/core/canonical.ts"
+import {
+	canonicalTextOf,
+	catchRefusal,
+	int4Max,
+	Refusal,
+	refuse,
+	sameContent,
+	unwrap
+} from "#compiler/core/canonical.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
 import { CompileError, type ProseTag, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"

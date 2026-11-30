@@ -31,7 +31,20 @@ import {
 	queryEvidence
 } from "#compiler/logical/annotate.ts"
 import { completeGroups } from "#compiler/logical/order.ts"
-import { carriesNothing, columnIn, type ColumnMap, distinctSelect, emptyEnv, evaluatedAsItStands, headingTargets, LowerContext, nodeLabel, refuseStep, restrictedEnv, type StatementParams } from "#compiler/lower/conservative/context.ts"
+import {
+	carriesNothing,
+	columnIn,
+	type ColumnMap,
+	distinctSelect,
+	emptyEnv,
+	evaluatedAsItStands,
+	headingTargets,
+	LowerContext,
+	nodeLabel,
+	refuseStep,
+	restrictedEnv,
+	type StatementParams
+} from "#compiler/lower/conservative/context.ts"
 
 import {
 	ConservativeDelivery,

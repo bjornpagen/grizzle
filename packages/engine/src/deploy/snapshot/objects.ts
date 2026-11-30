@@ -66,7 +66,7 @@ export type AnyObject = ManifestObject | RecordedObject
  * A snapshot's installed object `ident` that is not the form `what` states, which grizzle wrote: a malformed snapshot.
  * A function declaration, so that control flow knows a call never returns.
  */
-export function refuse(ident: string, what: string): never {
+export function refuseObject(ident: string, what: string): never {
 	throw new Refusal(malformedArtifact("snapshot", ["objects", ident], what))
 }
 
@@ -286,7 +286,10 @@ const addedConstraint = (
 export const decoderLoginOf = (objects: ReadonlyArray<AnyObject>): string | undefined => {
 	const [decoder, second] = objects.filter((o) => o.kind === "decoder")
 	if (second !== undefined) {
-		return refuse(second.ident, "no second decoder login: an installation has one live source")
+		return refuseObject(
+			second.ident,
+			"no second decoder login: an installation has one live source"
+		)
 	}
 	const v = decoder === undefined ? undefined : installed(decoder)
 	return v?.kind === "decoder" ? v.create.name : undefined
@@ -328,7 +331,7 @@ const declaredHeaderOf = (
 /** The view of one object, the compile's or the record's: its kind's statement, read from its DDL. */
 export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 	const s = o.ddl[0]
-	const malformed = (form: string): never => refuse(o.ident, form)
+	const malformed = (form: string): never => refuseObject(o.ident, form)
 	switch (o.kind) {
 		case "table":
 			return s?.kind === "createTable"
@@ -661,7 +664,7 @@ export const keyOrCheckDefinition = (
 			? tableConstraints(create.create).find((x) => x.name === c.name)
 			: undefined
 	const inline = declared === undefined ? undefined : keyOrCheckOf(c.kind, declared)
-	return inline ?? refuse(c.object.ident, `a ${c.kind} its table declares`)
+	return inline ?? refuseObject(c.object.ident, `a ${c.kind} its table declares`)
 }
 
 /** The kinds of object built over columns of a table (builtOver). */

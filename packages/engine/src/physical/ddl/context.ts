@@ -18,6 +18,7 @@ import {
 import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { tableMaxColumns } from "#compiler/core/page.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
 import { type LibraryFn, missing } from "#compiler/ir/physical.ts"
@@ -70,7 +71,6 @@ import {
 	transformStatement
 } from "#compiler/sql/transform.ts"
 import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
-import { tableMaxColumns } from "#compiler/core/page.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {

@@ -82,9 +82,6 @@ export interface FamilyShape extends Omit<Family, "axes" | "folds" | "owner" | "
 /** A tree's family shape: its members the tree's. */
 export type TreeFamilyShape = FamilyShape & { readonly shape: TreeMembers }
 
-/** A tree's family, resolved (LawDetail's tree arm). */
-export type TreeFamily = Family & { readonly shape: TreeMembers }
-
 /** A family statement as ownership admitted it. */
 export type FamilyStatement = Extract<StatementDesc, { readonly kind: "family" }>
 /** A tree statement as ownership admitted it. */

@@ -83,13 +83,13 @@ import { type Codebook, codecOf, type PreviousRoster } from "#compiler/ir/codes.
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
-import {
-	type InstallationManifest,
-	type PhysicalObject,
-	type PhysicalReason,
-	type ProgramAccess,
-	type StoredIndexRequest,
-	type WorkloadAccess
+import type {
+	InstallationManifest,
+	PhysicalObject,
+	PhysicalReason,
+	ProgramAccess,
+	StoredIndexRequest,
+	WorkloadAccess
 } from "#compiler/ir/products.ts"
 import { Roster, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {

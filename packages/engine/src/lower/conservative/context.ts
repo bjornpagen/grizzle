@@ -9,7 +9,7 @@ import {
 import { clockInstant } from "#compiler/check/clock.ts"
 import { refuse } from "#compiler/core/canonical.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
-import { type ProseTag } from "#compiler/core/errors.ts"
+import type { ProseTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"

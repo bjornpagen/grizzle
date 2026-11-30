@@ -19,7 +19,7 @@ import type { Param, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type {
 	ArrayTexts,
-	Fact,
+	FactRecord,
 	IdentifiedFact,
 	KeyedFacts,
 	LiteralBound,
@@ -173,7 +173,7 @@ interface BuiltColumn {
 type ColumnArray = (
 	input: string,
 	column: string,
-	facts: ReadonlyArray<Fact>
+	facts: ReadonlyArray<FactRecord>
 ) => Result.Result<Param, LiteralBound>
 
 /**
@@ -275,10 +275,7 @@ const placeOf = (spec: BuiltSpec, field: string | undefined): EncodingPlace => {
 }
 
 /** A fact's row: each column's text of the fact's value, in column order, written by a native loop. */
-const rowOf = (
-	columns: ReadonlyArray<BuiltColumn>,
-	fact: Fact
-): ReadonlyArray<ParamText> => {
+const rowOf = (columns: ReadonlyArray<BuiltColumn>, fact: FactRecord): ReadonlyArray<ParamText> => {
 	const row: Array<ParamText> = []
 	for (const column of columns) {
 		row.push(column.codec.text(fact[column.field]))

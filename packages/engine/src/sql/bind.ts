@@ -3072,36 +3072,31 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
 	}
 }
 
+/** The carrier of each builtin type of the numeric family but numeric, whose typmod its cast coerces to (foldTargetOf). */
+const foldCarriers: ReadonlyMap<string, FoldTarget> = new Map([
+	["smallint", { carrier: "int2" }],
+	["integer", { carrier: "int4" }],
+	["bigint", { carrier: "int8" }],
+	["real", { carrier: "float4" }],
+	["double precision", { carrier: "float8" }]
+])
+
 /**
  * The carrier a builtin type of the numeric family folds to (scalar/compute/cast.ts FoldTarget), a numeric's with its
  * typmod; none for a type of no such carrier.
  */
 const foldTargetOf = (
 	type: Extract<TypeRef, { readonly kind: "builtin" }>
-): FoldTarget | undefined => {
-	switch (type.name) {
-		case "smallint":
-			return { carrier: "int2" }
-		case "integer":
-			return { carrier: "int4" }
-		case "bigint":
-			return { carrier: "int8" }
-		case "real":
-			return { carrier: "float4" }
-		case "double precision":
-			return { carrier: "float8" }
-		case "numeric":
-			return {
+): FoldTarget | undefined =>
+	type.name === "numeric"
+		? {
 				carrier: "numeric",
 				typmod:
 					type.precision === undefined
 						? undefined
 						: { precision: type.precision, scale: type.scale ?? 0 }
 			}
-		default:
-			return undefined
-	}
-}
+		: foldCarriers.get(type.name)
 
 /**
  * The constant `v` cast to the builtin `type` as PostgreSQL's cast computes it at planning: a number of the numeric
@@ -3113,10 +3108,10 @@ const castFolded = (v: Exclude<Folded, null>, type: TypeRef): Exclude<Folded, nu
 	if (type.kind !== "builtin" || type.array) {
 		return undefined
 	}
-	const target = foldTargetOf(type)
-	if (target !== undefined) {
+	const carrier = foldTargetOf(type)
+	if (carrier !== undefined) {
 		const n = numberOf(v)
-		const cast = n === undefined ? undefined : foldCast(n, target)
+		const cast = n === undefined ? undefined : foldCast(n, carrier)
 		return cast?.ok === true ? cast.value : undefined
 	}
 	if (type.name === "boolean") {

@@ -498,10 +498,7 @@ const containedEqualityOf = (
 				continue
 			}
 			for (const c of cx.ctx.catalog.containments) {
-				if (
-					c.from.relation !== r.relation ||
-					c.to.relation !== s.relation
-				) {
+				if (c.from.relation !== r.relation || c.to.relation !== s.relation) {
 					continue
 				}
 				const pairs = c.fields.flatMap(({ from: field, to: target }, i) => {

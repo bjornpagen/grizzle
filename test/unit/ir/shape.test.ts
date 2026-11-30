@@ -434,8 +434,8 @@ export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSa
 			kills: [
 				{
 					file: "packages/engine/src/ir/shape.ts",
-					original: '\treturn n > 0 ? n : refuse(path, "a positive integer")',
-					replacement: '\treturn n >= 0 ? n : refuse(path, "a positive integer")',
+					original: '\treturn n > 0 ? n : refuseAtPath(path, "a positive integer")',
+					replacement: '\treturn n >= 0 ? n : refuseAtPath(path, "a positive integer")',
 					why: "positiveInteger admits zero; the refinements property fails."
 				}
 			]

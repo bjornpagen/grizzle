@@ -35,7 +35,14 @@ import {
 } from "#compiler/sql/build.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
-import { internal, namedBody, type NameMap, namesPast, NameSupply, type NameSupplyStart } from "#compiler/sql/naming.ts"
+import {
+	internal,
+	namedBody,
+	type NameMap,
+	namesPast,
+	NameSupply,
+	type NameSupplyStart
+} from "#compiler/sql/naming.ts"
 import { inPlaceSites, printedOnce } from "#compiler/sql/print-once.ts"
 import { printArmBlock, printCteBlock } from "#compiler/sql/print.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"

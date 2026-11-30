@@ -18,7 +18,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 
 /**
  * R(k, x, s, t) keyed by k: x a vector of many values, which pgvector's B-tree class keys by its `=`, and s and t spans,
@@ -100,7 +100,12 @@ export const statementOf = (read: SpanRead): Select => {
 export const requestsOf = (plan: ReadPlan<AccessIndexRequest>) =>
 	Arr.map(
 		Arr.filter(planRequests(plan), (r) => r.relation === "R"),
-		(r) => ({ method: r.method, keys: Arr.map(r.keys, (k) => k.expr), fixed: r.fixed, use: r.use })
+		(r) => ({
+			method: r.method,
+			keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
+			fixed: r.fixed,
+			use: r.use
+		})
 	)
 
 /**

@@ -4136,7 +4136,7 @@ const schemaRelationShape: S.Shape<SchemaRelationDesc> = S.plain({
 	parse: function* (value, path) {
 		const decoded = yield* relationDescShape.parse(value, path)
 		if (decoded.kind === "closedRelation") {
-			return S.refuse(
+			return S.refuseAtPath(
 				path,
 				"a closed relation admitted by closed.relation(...) or by its schema's admission (schema/admit.ts)"
 			)

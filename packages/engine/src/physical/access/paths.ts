@@ -9,7 +9,7 @@ import {
 } from "#compiler/core/order.ts"
 
 import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
-import { type AccessKey, type AccessPath } from "#compiler/ir/products.ts"
+import type { AccessKey, AccessPath } from "#compiler/ir/products.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 
 /** The operator class every key of a path takes, by its access method: the column type's default for a B-tree or a

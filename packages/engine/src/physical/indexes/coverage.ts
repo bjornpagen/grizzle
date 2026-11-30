@@ -15,7 +15,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { catchRefusal, refuse } from "#compiler/core/canonical.ts"
-import { type ProseTag } from "#compiler/core/errors.ts"
+import type { ProseTag } from "#compiler/core/errors.ts"
 import type { EntryRole, IndexMethod } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -31,8 +31,7 @@ import {
 	compareNumbers,
 	compareStrings,
 	listOrder,
-	mapInput,
-	type Direction
+	mapInput
 } from "#compiler/core/order.ts"
 import { type DirectedKey, keyedWithin, ledBy, ordersTogether } from "#compiler/ir/chains.ts"
 import type { LawIndexRequest, NativeColumn } from "#compiler/ir/law.ts"

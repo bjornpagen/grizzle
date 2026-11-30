@@ -38,7 +38,6 @@ import {
 	riddenFamily,
 	ridesOf,
 	slotsText,
-	type TreeFamily,
 	type TreeFamilyShape,
 	type TreeStatement,
 	familySides,
@@ -100,7 +99,7 @@ import {
 	type TypedLiteral,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import type { AxisKind, Family, FamilyFold } from "#compiler/ir/family.ts"
+import type { AxisKind, Family, FamilyFold, TreeFamily } from "#compiler/ir/family.ts"
 import {
 	type DeclaredSide,
 	type FamilyId,

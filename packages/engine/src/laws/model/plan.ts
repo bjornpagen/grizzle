@@ -34,7 +34,7 @@ import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/r
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
-import { type KeyRefusal } from "#compiler/core/errors.ts"
+import type { KeyRefusal } from "#compiler/core/errors.ts"
 import type { Identity, LawColumnStatement, HeldName } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"

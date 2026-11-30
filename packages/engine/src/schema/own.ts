@@ -2107,7 +2107,7 @@ class Owner {
 			const entry = this.#relations.get(relation)
 			return entry?.desc.kind === "relation" && entry.level < s.level ? entry : undefined
 		}
-		const refuse = (relation: string, entry: RelationEntry): never =>
+		const refuseLevel = (relation: string, entry: RelationEntry): never =>
 			refuseWith({
 				_tag: "LevelRefused",
 				at: s.desc.loc,
@@ -2120,7 +2120,7 @@ class Owner {
 			for (const relation of relations) {
 				const entry = lower(relation)
 				if (entry !== undefined) {
-					refuse(relation, entry)
+					refuseLevel(relation, entry)
 				}
 			}
 		}
@@ -2142,10 +2142,10 @@ class Owner {
 					source !== undefined &&
 					(target !== undefined || !fieldSide(d.left, source) || !keyed)
 				) {
-					refuse(d.left.relation, source)
+					refuseLevel(d.left.relation, source)
 				}
 				if (target !== undefined && !keyed) {
-					refuse(d.right.relation, target)
+					refuseLevel(d.right.relation, target)
 				}
 				return
 			}
