@@ -82,6 +82,7 @@ import { closedCell } from "#compiler/ir/rel.ts"
 import { baseOf, rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { keyOf, literalKey } from "#compiler/laws/model/names.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
+import { hasCapability } from "#compiler/scalar/registry.ts"
 import type { OwnedContract } from "#compiler/schema/own.ts"
 import {
 	type BtreeEntryBytes,
@@ -340,46 +341,11 @@ const btreeRun = <C extends PlannedColumn>(
 }
 
 /**
- * Whether PostgreSQL has a hash operator class for a column's type, its domain's base: every scalar carrier but money,
- * a set's bit string and a vector, and a variant whose every arm field's type has one, since hash_record hashes each
- * attribute by its own class.
+ * Whether PostgreSQL has a hash operator class for a column's type, its domain's base: the type's "hashing" capability
+ * (scalar/registry.ts), PostgreSQL's own answer for every type, a variant's where every field of every arm hashes, since
+ * hash_record hashes each attribute by its own class.
  */
-const hashable = (c: PlannedColumn): boolean => hashableType(plannedField(c).type)
-
-/** Whether PostgreSQL has a hash operator class for a type, its domain's base (hashable). */
-const hashableType = (t: ScalarType): boolean => {
-	const base = baseOf(t)
-	switch (base.carrier) {
-		case "variant":
-			return base.variant.arms.every((arm) => arm.fields.every((f) => hashableType(f.type)))
-		case "int2":
-		case "int4":
-		case "int8":
-		case "numeric":
-		case "float4":
-		case "float8":
-		case "bool":
-		case "uuid":
-		case "date":
-		case "inet":
-		case "cidr":
-		case "text":
-		case "sha256":
-		case "code":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "exactInteger":
-			return true
-		case "money":
-		case "exactMoney":
-		case "bits":
-		case "bytes":
-		case "vector":
-		case "tsvector":
-			return false
-	}
-}
+const hashable = (c: PlannedColumn): boolean => hasCapability(plannedField(c).type, "hashing")
 
 /**
  * The index a containment's reverse probe reads over its referencing columns `columns`, which binds every one of them by
