@@ -10,7 +10,7 @@ import type { LawSide } from "#compiler/analysis/theory/query.ts"
 import type { SpelledConjunct, Spelling } from "#compiler/analysis/theory/spelling.ts"
 import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
-import { identifierOf, identity, type LawColumnStatement } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
 import {
 	type ComputeFn,
@@ -19,9 +19,10 @@ import {
 	type FieldDesc,
 	type LiteralDesc
 } from "#compiler/ir/desc.ts"
-import { identityValueOf, type TypedLiteral } from "#compiler/ir/expr.ts"
+import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { lawColumnStatement } from "#compiler/laws/model/model.ts"
 import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
 import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
 import { canonicalSelection } from "#compiler/schema/own.ts"
@@ -686,59 +687,6 @@ export const restatedLaw = (
 	relations: Relations
 ): Identifier<"law"> | undefined =>
 	restatedBy(names, relations, (spell) => identifierOf(identity.law(lawStatement(law, spell))))
-
-/**
- * A law column's statement (model.ts lawColumnIdentity) as `spell` spells it, its laws by `law`: a constant by its
- * target, field and value; a term by its kind, its field and its selection's conjuncts; a drawn column by its family's
- * slots, its family's law and its fold's.
- */
-const lawColumnStatement = (
-	plan: LawColumnPlan,
-	spell: RestatingSpelling,
-	law: (id: LawId) => Identifier<"law">
-): LawColumnStatement => {
-	switch (plan.kind) {
-		case "constant":
-			return {
-				kind: "constant",
-				target: spell.relation(plan.target.name),
-				field: spell.field(plan.target.name, plan.field.name),
-				value: identityValueOf(spell.literal(plan.value, plan.field))
-			}
-		case "term": {
-			const conjuncts = spell.conjuncts(plan.relation, plan.selection)
-			return {
-				kind: "term",
-				term: { kind: plan.term.kind, field: spell.field(plan.relation.name, plan.term.field) },
-				selection: conjuncts.map((c) => c.text),
-				displays: conjuncts.map((c) => c.display)
-			}
-		}
-		case "drawn":
-		case "indexPred": {
-			const named = plan.named
-			const owner = spell.relation(named.owner)
-			const count = spell.field(named.owner, named.count)
-			const family = law(named.family)
-			switch (named.kind) {
-				case "next":
-				case "index":
-				case "predecessor":
-					return { kind: named.kind, owner, count, family }
-				case "before":
-				case "after":
-					return {
-						kind: named.kind,
-						owner,
-						count,
-						family,
-						fold: law(named.fold),
-						plane: named.plane
-					}
-			}
-		}
-	}
-}
 
 /**
  * A law column's identifier as the previous snapshot would have named it (PreviousNames): its statement with every

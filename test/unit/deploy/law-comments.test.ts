@@ -297,9 +297,8 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",
-				original:
-					"\t\t\t\tdisplays: plan.selection.conjuncts.map((c) =>\n\t\t\t\t\tpredicateSource(c.predicate, (f) => f, languagePattern)\n\t\t\t\t)",
-				replacement: "\t\t\t\tdisplays: plan.selection.conjuncts.map((c) => c.text)",
+				original: "\t\t\t\tdisplays: conjuncts.map((c) => c.display)",
+				replacement: "\t\t\t\tdisplays: conjuncts.map((c) => c.text)",
 				why: "A law column's display spells its selection's conjuncts by their canonical JSON again, as the key's constraint, named by the column, reads it; every key's comment reads otherwise than its author wrote it."
 			},
 			{

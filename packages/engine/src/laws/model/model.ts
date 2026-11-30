@@ -33,6 +33,7 @@ import {
 	touches,
 	witnesses
 } from "#compiler/analysis/theory/query.ts"
+import { ownSpelling, type Spelling } from "#compiler/analysis/theory/spelling.ts"
 import {
 	buildTheory,
 	type EvidencedTheory,
@@ -54,12 +55,14 @@ import {
 	type Identity,
 	identity,
 	type KeyColumnName,
-	type KeySide
+	type KeySide,
+	type LawColumnStatement
 } from "#compiler/core/identity.ts"
 import {
 	type ColumnIdent,
 	type ConstraintName,
 	type DomainName,
+	type Identifier,
 	type IdentityKind,
 	type LawId,
 	makeIdSupply,
@@ -137,7 +140,6 @@ import {
 import { rowColumn, wideRow } from "#compiler/laws/model/rows.ts"
 import { type RelationLaws, relationLaws } from "#compiler/laws/model/uniques.ts"
 import { lowerPredicate, lowerTerm } from "#compiler/scalar/compute/lower.ts"
-import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
 import { type ClosedRelations, type LeafDesc, noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
 import {
@@ -2006,34 +2008,64 @@ const uniqueOrders = (
 	}
 }
 
-/** A law column's identity at the naming door, by what it is (core/identity.ts LawColumnStatement): a constant by
- * its target, field and value; a term by its kind, its field and its selection's conjuncts' canonical texts; a drawn
- * column as its plan states it, by its family and what it draws, a hidden accumulator by its fold's law; a counted
- * family's ‹p› by its family. */
-const lawColumnIdentity = (plan: LawColumnPlan): Identity<"lawColumn"> => {
+/**
+ * A law column's statement (core/identity.ts LawColumnStatement) as `spell` spells it, its laws by `law`: a constant by
+ * its target, field and value; a term by its kind, its field and its selection's conjuncts; a drawn column by its
+ * family's slots, its family's law and its fold's. Under the schema's own spelling and its own laws, the statement its
+ * identity is minted from (lawColumnIdentity); under the previous snapshot's names, the one it had there (restate.ts restatedLawColumn).
+ */
+export const lawColumnStatement = (
+	plan: LawColumnPlan,
+	spell: Spelling,
+	law: (id: Identifier<"law">) => Identifier<"law">
+): LawColumnStatement => {
 	switch (plan.kind) {
 		case "constant":
-			return identity.lawColumn({
+			return {
 				kind: "constant",
-				target: plan.target.name,
-				field: plan.field.name,
-				value: identityValueOf(plan.value)
-			})
-		case "term":
-			return identity.lawColumn({
+				target: spell.relation(plan.target.name),
+				field: spell.field(plan.target.name, plan.field.name),
+				value: identityValueOf(spell.literal(plan.value, plan.field))
+			}
+		case "term": {
+			const conjuncts = spell.conjuncts(plan.relation, plan.selection)
+			return {
 				kind: "term",
-				term: { kind: plan.term.kind, field: plan.term.field },
-				selection: plan.selection.conjuncts.map((c) => c.text),
-				displays: plan.selection.conjuncts.map((c) =>
-					predicateSource(c.predicate, (f) => f, languagePattern)
-				)
-			})
+				term: { kind: plan.term.kind, field: spell.field(plan.relation.name, plan.term.field) },
+				selection: conjuncts.map((c) => c.text),
+				displays: conjuncts.map((c) => c.display)
+			}
+		}
 		case "drawn":
-			return identity.lawColumn(plan.named)
-		case "indexPred":
-			return identity.lawColumn(plan.named)
+		case "indexPred": {
+			const named = plan.named
+			const owner = spell.relation(named.owner)
+			const count = spell.field(named.owner, named.count)
+			const family = law(named.family)
+			switch (named.kind) {
+				case "next":
+				case "index":
+				case "predecessor":
+					return { kind: named.kind, owner, count, family }
+				case "before":
+				case "after":
+					return {
+						kind: named.kind,
+						owner,
+						count,
+						family,
+						fold: law(named.fold),
+						plane: named.plane
+					}
+			}
+		}
 	}
 }
+
+/** A law column's identity at the naming door, by what it is: its statement as the schema spells it, its laws its own
+ * (`lawColumnStatement`). */
+const lawColumnIdentity = (plan: LawColumnPlan): Identity<"lawColumn"> =>
+	identity.lawColumn(lawColumnStatement(plan, ownSpelling, (id) => id))
 
 /** The predicate with every field leaf of a contract type read as its base (Type.base), at any depth. A leaf already
  * under a base stays as it is. */
