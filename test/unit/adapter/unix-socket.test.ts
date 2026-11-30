@@ -194,8 +194,8 @@ export const overAUnixSocketAConnectionSendsItsStartupFirstNoSslRequestAndNoPass
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/session.ts",
-					original: '\t\t\tend = "sent"\n\t\t\tsocket.write(cancelFrame(key))',
-					replacement: '\t\t\tend = "sent"\n\t\t\tsocket.write(sslRequest())',
+					original: "\t\t\tsent()\n\t\t\tsocket.write(cancelFrame(key))",
+					replacement: "\t\t\tsent()\n\t\t\tsocket.write(sslRequest())",
 					why: "A socket session's cancel writes an SSLRequest where its CancelRequest belongs: the second connection carries no CancelRequest of the session's key."
 				}
 			]

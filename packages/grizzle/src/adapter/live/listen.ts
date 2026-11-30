@@ -6,12 +6,11 @@ import {
 	LeaderDied,
 	LeaderFailed,
 	type LeaderReason,
-	alone,
 	secretOf,
 	slotCheckOf
 } from "#adapter/live/leader.ts"
 import type { ChangeSink, ChangeSource, SourceRefusal } from "#adapter/live/source.ts"
-import { preparedStatement } from "#adapter/wire/batch.ts"
+import { preparedStatement, rowsAlone } from "#adapter/wire/batch.ts"
 import { connectListener, type LoginConnection } from "#adapter/wire/session.ts"
 import {
 	type LiveSecret,
@@ -259,7 +258,7 @@ export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never,
 						}
 					)
 					const secret = yield* Effect.flatMap(
-						alone(session, preparedStatement(fanout.source.secret, [])),
+						rowsAlone(session, preparedStatement(fanout.source.secret, [])),
 						secretOf
 					)
 					if (state.current.kind === "opening") {
@@ -269,10 +268,10 @@ export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never,
 							seen: { kind: "unchecked", heard: Option.none() }
 						}
 					}
-					yield* alone(session, preparedStatement(fanout.source.listen, []))
+					yield* rowsAlone(session, preparedStatement(fanout.source.listen, []))
 					const standing: Effect.Effect<WalPosition, SourceRefusal> = Effect.gen(function* () {
 						const heard = stands.next
-						const checked = yield* alone(session, preparedStatement(fanout.source.check, [slot]))
+						const checked = yield* rowsAlone(session, preparedStatement(fanout.source.check, [slot]))
 						const check = slotCheckOf(checked)
 						if (check.kind === "stands") {
 							return check.at

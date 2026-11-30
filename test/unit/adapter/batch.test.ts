@@ -61,15 +61,16 @@ export const aFlightKeepsItsContractAtEveryInterruptionPointOfEveryFlightOfOneSt
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\tif (Exit.isFailure(waited)) {",
-				replacement: "\t\t\t\tif (Exit.isFailure(waited)) {\n\t\t\t\t\tyield* session.cancel",
+				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\trestore,",
+				replacement:
+					"\t\t\treturn yield* drainedThen(\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
 				why: "A flight whose answers already decided it sends a CancelRequest when an interruption meets it draining; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\t\t\tyield* Deferred.await(ending.success.sent.drained)",
+				original: "\t\t\tyield* Deferred.await(ending.success.sent.drained)",
 				replacement:
-					"\t\t\t\t\t\t\tyield* execute(session, restore, ending.success.sent, ending.success.sent.drained)",
+					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained))",
 				why: "An alongside call's end, once its first flight decided it, is cancelled when an interruption meets it, as a flight still in flight is; both flight properties fail."
 			}
 		]
@@ -127,15 +128,16 @@ export const aFlightKeepsItsContractAtEveryInterruptionPointOfDrawnFlights = pro
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\tif (Exit.isFailure(waited)) {",
-				replacement: "\t\t\t\tif (Exit.isFailure(waited)) {\n\t\t\t\t\tyield* session.cancel",
+				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\trestore,",
+				replacement:
+					"\t\t\treturn yield* drainedThen(\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
 				why: "A flight whose answers already decided it sends a CancelRequest when an interruption meets it draining; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\t\t\tyield* Deferred.await(ending.success.sent.drained)",
+				original: "\t\t\tyield* Deferred.await(ending.success.sent.drained)",
 				replacement:
-					"\t\t\t\t\t\t\tyield* execute(session, restore, ending.success.sent, ending.success.sent.drained)",
+					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained))",
 				why: "An alongside call's end, once its first flight decided it, is cancelled when an interruption meets it, as a flight still in flight is; both flight properties fail."
 			},
 			{
@@ -147,9 +149,9 @@ export const aFlightKeepsItsContractAtEveryInterruptionPointOfDrawnFlights = pro
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\t\t\t\tonSession(session, () => sendPlan(session, [], asLogin, statements, transaction, "closing"))',
-				replacement: '\t\t\t\tsendPlan(session, [], asLogin, statements, transaction, "closing")',
-				why: "An alongside call's second flight is written over the session its first flight ended: the kept call sends its end over the ended session; the drawn flights' property fails on the flights' texts."
+					'\t\t\tonSession(session, () => sendPlan(session, [], principal, [], transaction, "closing"))',
+				replacement: '\t\t\tsendPlan(session, [], principal, [], transaction, "closing")',
+				why: "An alongside call's end alone is written over the session its first flight ended: the kept call sends its end over the ended session; the drawn flights' property fails on the flights' texts."
 			}
 		]
 	}

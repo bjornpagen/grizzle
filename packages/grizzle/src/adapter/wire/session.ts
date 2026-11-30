@@ -90,7 +90,6 @@ import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
-	defect,
 	flightMaxBytes,
 	messageMaxBytes,
 	nominal,
@@ -350,9 +349,9 @@ const openSocket = (transport: ParsedTransport): PgSocket =>
  * or neither S nor N), and a connection that ended before ReadyForQuery with no ErrorResponse. pg's own connect timeout
  * ("timeout expired") is never set (clientConfig), so pg never reports one.
  */
-const messageRefusals: ReadonlyMap<string, (spec: SessionSpec) => ConnectRefusal> = new Map<
+const messageRefusals: ReadonlyMap<string, () => ConnectRefusal> = new Map<
 	string,
-	(spec: SessionSpec) => ConnectRefusal
+	() => ConnectRefusal
 >([
 	[
 		"The server does not support SSL connections",
@@ -419,7 +418,7 @@ const connectRefusalOf = (
 	}
 	const said = saidBy(error)
 	const known = messageRefusals.get(said)
-	return known === undefined ? new DriverRefused({ said }) : known(spec)
+	return known === undefined ? new DriverRefused({ said }) : known()
 }
 
 /** The end of a failed connection attempt: a defect of the password Effect is the operation's; any other its class. */
@@ -590,14 +589,24 @@ const cancelRequest = (spec: SessionSpec, key: BackendKey): Effect.Effect<Cancel
 	}
 }
 
+/** A socket a CancelRequest's connection runs over: a stream, plain or TLS. */
+type CancelSocket = NonNullable<ConnectionOptions["socket"]>
+
+/** What a CancelRequest's connection is handed (cancelOver): how to track a socket, mark the request sent, and end it. */
+interface CancelConnection {
+	readonly track: (socket: CancelSocket) => void
+	readonly sent: () => void
+	readonly finish: () => void
+}
+
 /**
- * A CancelRequest over the network: a socket the transport opens, connected to its host and port, then the SSLRequest
- * and verify-full TLS exactly as a session's (sessionTls), and the request written once TLS is up.
+ * A CancelRequest's connection, as `start` opens it: every socket it tracks ends the request at its first error or
+ * close, and every one is destroyed when the request ends, at its first end or its interruption; the request is
+ * `unreached` until `start` marks it sent.
  */
-const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Effect<CancelEnd> =>
+const cancelOver = (start: (connection: CancelConnection) => void): Effect.Effect<CancelEnd> =>
 	Effect.callback<CancelEnd>((resume) => {
-		const raw = transport.open()
-		const sockets: Array<{ readonly destroy: () => unknown }> = [raw]
+		const sockets: Array<CancelSocket> = []
 		let end: CancelEnd = "unreached"
 		let finished = false
 		const finish = (): void => {
@@ -610,8 +619,28 @@ const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Eff
 			}
 			resume(Effect.succeed(end))
 		}
-		raw.on("error", finish)
-		raw.once("close", finish)
+		start({
+			track: (socket) => {
+				sockets.push(socket)
+				socket.on("error", finish)
+				socket.once("close", finish)
+			},
+			sent: () => {
+				end = "sent"
+			},
+			finish
+		})
+		return Effect.sync(finish)
+	})
+
+/**
+ * A CancelRequest over the network: a socket the transport opens, connected to its host and port, then the SSLRequest
+ * and verify-full TLS exactly as a session's (sessionTls), and the request written once TLS is up.
+ */
+const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Effect<CancelEnd> =>
+	cancelOver(({ track, sent, finish }) => {
+		const raw = transport.open()
+		track(raw)
 		raw.once("connect", () => raw.write(sslRequest()))
 		raw.once("data", (answer: Uint8Array) => {
 			if (answer.length !== 1 || answer[0] !== 0x53) {
@@ -619,17 +648,14 @@ const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Eff
 				return
 			}
 			const secure = tlsConnect(sessionTls(transport, raw))
-			sockets.push(secure)
-			secure.on("error", finish)
-			secure.once("close", finish)
+			track(secure)
 			secure.once("secureConnect", () => {
-				end = "sent"
+				sent()
 				secure.write(cancelFrame(key))
 			})
 		})
 		raw.setNoDelay(true)
 		raw.connect(transport.port, transport.host)
-		return Effect.sync(finish)
 	})
 
 /**
@@ -637,26 +663,14 @@ const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Eff
  * as it connects, in plaintext, the one message the connection carries.
  */
 const cancelOverSocket = (transport: ParsedUnixSocket, key: BackendKey): Effect.Effect<CancelEnd> =>
-	Effect.callback<CancelEnd>((resume) => {
+	cancelOver(({ track, sent }) => {
 		const socket = new Socket()
-		let end: CancelEnd = "unreached"
-		let finished = false
-		const finish = (): void => {
-			if (finished) {
-				return
-			}
-			finished = true
-			socket.destroy()
-			resume(Effect.succeed(end))
-		}
-		socket.on("error", finish)
-		socket.once("close", finish)
+		track(socket)
 		socket.once("connect", () => {
-			end = "sent"
+			sent()
 			socket.write(cancelFrame(key))
 		})
 		socket.connect(socketFile(transport))
-		return Effect.sync(finish)
 	})
 
 /**
@@ -1080,14 +1094,18 @@ export const closedAll = (sessions: ReadonlyArray<Session>): Effect.Effect<void>
 /**
  * One session outside any pool over `spec`, closed with the scope as every session grizzle is done with is (Session
  * close): its Terminate written, then the wait for the server's close, which the server makes only once the session's
- * backend has exited, so a DROP DATABASE after `grizzle migrate` finds no backend of its session. `attach` is handed its client once it is connected and
- * before the session is returned, so a listener it adds misses nothing the session receives. The attempt is
- * interruptible.
+ * backend has exited, so a DROP DATABASE after `grizzle migrate` finds no backend of its session. `attach` is handed its
+ * client once it is connected and before the session is returned, so a listener it adds misses nothing the session
+ * receives, and what it makes of the client is returned beside the session. The attempt is interruptible.
  */
-const connectOne = (
+const connectOne = <A>(
 	spec: SessionSpec,
-	attach: (client: PgClient) => void
-): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
+	attach: (client: PgClient) => A
+): Effect.Effect<
+	{ readonly session: Session; readonly attached: A },
+	ConnectRefusal,
+	Scope.Scope
+> =>
 	Effect.uninterruptibleMask((restore) =>
 		Effect.gen(function* () {
 			const services = yield* Effect.context()
@@ -1128,13 +1146,9 @@ const connectOne = (
 				return yield* new NoCancelKey()
 			}
 			yield* Effect.addFinalizer(() => session.close)
-			attach(client)
-			return session
+			return { session, attached: attach(client) }
 		})
 	)
-
-/** A client that is handed nothing beyond its session. */
-const attachNothing = (): void => undefined
 
 /**
  * One session outside any pool (the migration owner's, the live leader's), an owner's, which starts under no options of
@@ -1143,7 +1157,10 @@ const attachNothing = (): void => undefined
 export const connectSession = (
 	given: Omit<SessionSpec, "startup">
 ): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
-	connectOne({ ...given, startup: { kind: "owner" } }, attachNothing)
+	Effect.map(
+		connectOne({ ...given, startup: { kind: "owner" } }, () => undefined),
+		(connected) => connected.session
+	)
 
 /**
  * What a listening session reports, each in pg's own event, in the order the server sent it: `notified`, the payload of
@@ -1165,12 +1182,15 @@ export const connectListener = (
 	given: Omit<SessionSpec, "startup">,
 	hooks: ListenHooks
 ): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
-	connectOne({ ...given, startup: { kind: "owner" } }, (client) => {
-		client.on("notification", (message) => {
-			hooks.notified(message.payload)
-		})
-		client.once("end", hooks.ended)
-	})
+	Effect.map(
+		connectOne({ ...given, startup: { kind: "owner" } }, (client) => {
+			client.on("notification", (message) => {
+				hooks.notified(message.payload)
+			})
+			client.once("end", hooks.ended)
+		}),
+		(connected) => connected.session
+	)
 /**
  * How a query on a replication connection failed: the server refused it, the session ended under it, or pg would not
  * send it or answered what the connection cannot account for (DriverFailure).
@@ -1345,21 +1365,12 @@ export const connectReplication = (
 	given: Omit<SessionSpec, "startup">
 ): Effect.Effect<ReplicationSession, ConnectRefusal, Scope.Scope> => {
 	const spec: SessionSpec = { ...given, startup: { kind: "replication" } }
-	const held: { client: PgClient | undefined } = { client: undefined }
 	return Effect.flatMap(
-		connectOne(spec, (client) => {
-			held.client = client
-		}),
-		() => {
-			const client = held.client
-			if (client === undefined) {
-				return Effect.sync(() => defect("connectOne hands its client to attach before it returns"))
-			}
-			const write = copyWriterOf(client)
-			return write === undefined
+		connectOne(spec, (client) => ({ client, write: copyWriterOf(client) })),
+		({ attached: { client, write } }) =>
+			write === undefined
 				? Effect.fail(new DriverRefused({ said: "the driver's connection writes no CopyData" }))
 				: Effect.succeed(replicationOf(client, spec, write))
-		}
 	)
 }
 

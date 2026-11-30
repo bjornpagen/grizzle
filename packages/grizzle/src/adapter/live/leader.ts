@@ -21,9 +21,8 @@ import {
 } from "#adapter/live/pgoutput.ts"
 import {
 	type ApartFailure,
-	type BatchStatement,
 	preparedStatement,
-	runApart,
+	rowsAlone,
 	runTransaction,
 	type Transaction
 } from "#adapter/wire/batch.ts"
@@ -35,7 +34,7 @@ import {
 	type ReplicationSession,
 	type Session
 } from "#adapter/wire/session.ts"
-import type { EmittedText, OutputRows, Param, Prepared } from "#compiler/plan/common.ts"
+import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	batchesOf,
 	defect,
@@ -191,25 +190,6 @@ export interface Candidacy {
 	readonly tables: LiveTables
 }
 
-/** A served statement of the source's over `params`, its rows kept. */
-const statement = (text: Prepared<EmittedText>, params: ReadonlyArray<Param>): BatchStatement =>
-	preparedStatement(text, params)
-
-/** One statement alone on `session`: its rows, or the server's refusal of it. */
-export const alone = (
-	session: Session,
-	sent: BatchStatement
-): Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, ApartFailure | ServerError> =>
-	Effect.flatMap(runApart(session, [sent]), (answers) => {
-		const [answer] = answers
-		if (answer === undefined) {
-			return Effect.sync(() => defect("a flight of one statement answered it"))
-		}
-		return Result.isFailure(answer)
-			? Effect.fail(answer.failure)
-			: Effect.succeed(answer.success.rows)
-	})
-
 /** The first cell of the first row of an answer: a statement of one value's. */
 const onlyCell = (rows: ReadonlyArray<ReadonlyArray<string>>): string | undefined => rows[0]?.[0]
 
@@ -362,7 +342,7 @@ const fanout = (
 		}
 		yield* runTransaction(
 			leading.session,
-			[statement(leading.candidacy.source.fanout, [textArrayParam(payloads)])],
+			[preparedStatement(leading.candidacy.source.fanout, [textArrayParam(payloads)])],
 			fanoutTransaction
 		)
 	})
@@ -477,7 +457,7 @@ const rounds = (
 		const taken = Arr.copy(delivered.transactions)
 		if (Arr.isReadonlyArrayNonEmpty(taken)) {
 			const snapshot = yield* Effect.map(
-				alone(leading.session, statement(leading.candidacy.source.snapshot, [])),
+				rowsAlone(leading.session, preparedStatement(leading.candidacy.source.snapshot, [])),
 				snapshotOf
 			)
 			const sent = Arr.takeWhile(
@@ -526,7 +506,10 @@ const streamed = (
 		"ServerError",
 		(refused) =>
 			Effect.flatMap(
-				alone(leading.session, statement(candidacy.source.check, [textParam(candidacy.slot)])),
+				rowsAlone(
+					leading.session,
+					preparedStatement(candidacy.source.check, [textParam(candidacy.slot)])
+				),
 				(rows) => {
 					const check = slotCheckOf(rows)
 					return check.kind === "stands"
@@ -556,10 +539,10 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 				deadlineOf
 			)
 			const slot = textParam(running.slot)
-			const checked = yield* alone(session, statement(running.source.check, [slot]))
+			const checked = yield* rowsAlone(session, preparedStatement(running.source.check, [slot]))
 			const check = slotCheckOf(checked)
 			const secret = yield* Effect.flatMap(
-				alone(session, statement(running.source.secret, [])),
+				rowsAlone(session, preparedStatement(running.source.secret, [])),
 				secretOf
 			)
 			const leading: Leading = { session, candidacy: running, secret }

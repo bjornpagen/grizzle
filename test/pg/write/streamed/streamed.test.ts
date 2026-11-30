@@ -72,8 +72,8 @@ export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = prope
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\t\t\t\t\t\tsendPlan(session, [], principal, [], { ...frame, end: "ROLLBACK" }, "closing")',
-				replacement: '\t\t\t\t\t\tsendPlan(session, [], principal, [], frame, "closing")',
+					'\t\t\tconst rolledBack = endAlone(session, principal, { ...frame, end: "ROLLBACK" })',
+				replacement: "\t\t\tconst rolledBack = endAlone(session, principal, frame)",
 				why: "A transaction a failure decided ends with its frame's COMMIT: after a share the host refused, every share sent before it commits."
 			},
 			{

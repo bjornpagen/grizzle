@@ -268,7 +268,7 @@ export type FenceStep = "lock" | "exclude" | "guard"
 /**
  * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
  * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished, and 55Z01, another latest
- * target. The one reading of a fence's refusal: every Db transaction's (failureAt) and admission's.
+ * target. The one reading of a fence's refusal, every Db transaction's (asDb).
  */
 export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
 	switch (step) {
@@ -316,23 +316,8 @@ const beginOf = (transaction: Transaction): TxControl =>
 		? { kind: "begin", access: "readOnly" }
 		: { kind: "begin", access: "readWrite", isolation: transaction.isolation }
 
-/** A statement of a flight as planned: its query in the pipeline, the statement itself. */
-interface Planned {
-	readonly query: BatchStatement
-}
-
-const plannedOf = (statement: BatchStatement): Planned => ({ query: statement })
-
-/** Plans each of `statements`. */
-const planAll = (statements: ReadonlyArray<BatchStatement>): ReadonlyArray<Planned> =>
-	statements.map(plannedOf)
-
-/** The queries of `planned`, in order. */
-const queriesOf = (planned: ReadonlyArray<Planned>): Array<WireQuery> =>
-	planned.map((one) => one.query)
-
-/** A statement of a transaction as planned, at its index among the transaction's statements. */
-interface PlannedStatement extends Planned {
+/** A statement of a transaction as planned: its index among the transaction's statements. */
+interface PlannedStatement {
 	readonly kind: "statement"
 	readonly at: number
 }
@@ -343,7 +328,7 @@ interface PlannedStatement extends Planned {
  */
 type Position<P> =
 	| { readonly kind: "begin" }
-	| { readonly kind: "prologue"; readonly planned: Planned; readonly step: P }
+	| { readonly kind: "prologue"; readonly step: P }
 	| PlannedStatement
 	| { readonly kind: "end" }
 
@@ -432,13 +417,14 @@ const ends = (carried: Carried): boolean => carried === "whole" || carried === "
 /**
  * A transaction's flight as planned: the statements alone in front of it (runAlongside) at the first pipeline
  * positions, then, as far as it carries them (Carried), BEGIN and the prologue of its principal (none for the login),
- * its statements and its end, each a position of `steps`.
+ * its statements and its end, each a position of `steps`; with how many statements alone, prologue steps and statements
+ * of the transaction it carries.
  */
 interface Plan<P, F> {
 	readonly pipeline: ReadonlyArray<WireQuery>
-	readonly before: ReadonlyArray<Planned>
-	readonly prologue: ReadonlyArray<Planned>
-	readonly statements: ReadonlyArray<PlannedStatement>
+	readonly alone: number
+	readonly prologue: number
+	readonly statements: number
 	readonly steps: ReadonlyArray<Position<P>>
 	readonly refused: Principal<P, F>["refused"]
 	readonly transaction: Transaction
@@ -452,33 +438,23 @@ const planOf = <P, F>(
 	transaction: Transaction,
 	carried: Carried
 ): Plan<P, F> => {
-	const before = planAll(alone)
-	const pipeline = queriesOf(before)
+	const pipeline: Array<WireQuery> = [...alone]
 	const steps: Array<Position<P>> = []
-	const prologue: Array<Planned> = []
-	const framed: Array<PlannedStatement> = []
+	const prologue = begins(carried) ? principal.prologue : []
 	if (begins(carried)) {
 		steps.push(beginStep)
 		pipeline.push({
 			_tag: "control",
 			control: beginOf(transaction)
 		})
-		for (const { statement, step } of principal.prologue) {
-			const planned = plannedOf(statement)
-			prologue.push(planned)
-			steps.push({ kind: "prologue", planned, step })
-			pipeline.push(planned.query)
+		for (const { statement, step } of prologue) {
+			steps.push({ kind: "prologue", step })
+			pipeline.push(statement)
 		}
 	}
-	for (const statement of statements) {
-		const planned: PlannedStatement = {
-			kind: "statement",
-			at: framed.length,
-			query: statement
-		}
-		framed.push(planned)
-		steps.push(planned)
-		pipeline.push(planned.query)
+	for (const [at, statement] of statements.entries()) {
+		steps.push({ kind: "statement", at })
+		pipeline.push(statement)
 	}
 	if (ends(carried)) {
 		steps.push(endStep)
@@ -486,9 +462,9 @@ const planOf = <P, F>(
 	}
 	return {
 		pipeline,
-		before,
-		prologue,
-		statements: framed,
+		alone: alone.length,
+		prologue: prologue.length,
+		statements: statements.length,
 		steps,
 		refused: principal.refused,
 		transaction,
@@ -501,7 +477,7 @@ const planOf = <P, F>(
  * prologue where the flight carries them.
  */
 const offsetOf = <P, F>(plan: Plan<P, F>): number =>
-	plan.before.length + (begins(plan.carried) ? 1 + plan.prologue.length : 0)
+	plan.alone + (begins(plan.carried) ? 1 + plan.prologue : 0)
 
 /**
  * What a pipeline position holds once its flight has drained: the server's answer, or none, because the connection
@@ -511,18 +487,15 @@ type Received = Answer | { readonly _tag: "unanswered" }
 
 const unanswered: Received = { _tag: "unanswered" }
 
-/**
- * The answer at a position of a pipeline: sentAnswer's fact, send filling one slot per query at the position the
- * plan's arithmetic (BEGIN's offset, the prologue's, the statements', the end's) computes.
- */
-const receivedAt = (answers: ReadonlyArray<Received>, index: number): Received =>
-	sentAnswer(answers, index)
-
 /** The answers that decide: a query that ran, readably or not, decided nothing. */
 type Unanswered = Exclude<Received, { readonly _tag: "result" } | { readonly _tag: "unreadable" }>
 
 /** The answers that decide nothing: a query that ran, readably or not. */
 type Decided = Exclude<Received, Unanswered>
+
+/** Whether `answer` decides nothing: its query ran, readably or not. */
+const queryRan = (answer: Received): answer is Decided =>
+	answer._tag === "result" || answer._tag === "unreadable"
 
 /** The answers after which the session is unusable: none came, it failed, or the server ended the session with it. */
 type Broken = Exclude<Unanswered, { readonly _tag: "refused" }>
@@ -617,21 +590,21 @@ const transactionFate = <P, F>(
 	answers: ReadonlyArray<Received>
 ): TransactionFate => {
 	const endAt = plan.pipeline.length - 1
-	for (let index = plan.before.length; index < endAt; index++) {
-		const answer = receivedAt(answers, index)
+	for (let index = plan.alone; index < endAt; index++) {
+		const answer = sentAnswer(answers, index)
 		switch (answer._tag) {
 			case "result":
 			case "unreadable":
 				continue
 			case "refused":
 			case "terminated":
-				return index === plan.before.length && begins(plan.carried) ? "noTransaction" : "aborted"
+				return index === plan.alone && begins(plan.carried) ? "noTransaction" : "aborted"
 			case "failed":
 			case "unanswered":
 				return "unknown"
 		}
 	}
-	const end = receivedAt(answers, endAt)
+	const end = sentAnswer(answers, endAt)
 	switch (end._tag) {
 		case "result":
 			return end.outcome.command === "COMMIT" ? "committed" : "rolledBack"
@@ -658,13 +631,13 @@ const decide = <P, F>(
 	until: number
 ): Result.Result<ReadonlyArray<Decided>, BatchFailure | F> => {
 	const decided: Array<Decided> = []
-	let index = plan.before.length
+	let index = plan.alone
 	for (const position of plan.steps) {
 		if (index >= until) {
 			break
 		}
-		const answer = receivedAt(sent.answers, index)
-		if (answer._tag !== "result" && answer._tag !== "unreadable") {
+		const answer = sentAnswer(sent.answers, index)
+		if (!queryRan(answer)) {
 			return Result.fail(
 				failureAt(session, plan, position, answer, Deferred.isDoneUnsafe(sent.cut))
 			)
@@ -685,9 +658,9 @@ const outcomesOf = <P, F>(
 	answers: ReadonlyArray<Received>,
 	decided: ReadonlyArray<Decided>
 ): Result.Result<ReadonlyArray<BatchOutcome>, UnreadableAnswer> => {
-	const from = offsetOf(plan) - plan.before.length
+	const from = offsetOf(plan) - plan.alone
 	const outcomes: Array<BatchOutcome> = []
-	for (const answer of decided.slice(from, from + plan.statements.length)) {
+	for (const answer of decided.slice(from, from + plan.statements)) {
 		if (answer._tag === "unreadable") {
 			return Result.fail(
 				new UnreadableAnswer({ index: outcomes.length, fate: transactionFate(plan, answers) })
@@ -909,6 +882,9 @@ const send = (
 	return Result.succeed({ answers, statements, drained, cut, answer: () => next })
 }
 
+/** What onSession hands a flight: the restore of the interruptibility its caller had. */
+type Restore = <X, Y, Z>(self: Effect.Effect<X, Y, Z>) => Effect.Effect<X, Y, Z>
+
 /**
  * Runs `flight` on a session that can still send, uninterruptibly but for what it restores: an ended session fails at
  * once. A flight whose connection ends while it runs leaves its session ended (session.ts SessionState), whatever
@@ -917,9 +893,7 @@ const send = (
  */
 const onSession = <A, E>(
 	session: Session,
-	flight: (
-		restore: <X, Y, Z>(self: Effect.Effect<X, Y, Z>) => Effect.Effect<X, Y, Z>
-	) => Effect.Effect<A, E>
+	flight: (restore: Restore) => Effect.Effect<A, E>
 ): Effect.Effect<A, E | ConnectionLost> =>
 	Effect.suspend((): Effect.Effect<A, E | ConnectionLost> =>
 		session.state() === "ended"
@@ -933,7 +907,7 @@ const onSession = <A, E>(
  */
 const execute = (
 	session: Session,
-	restore: <X, Y, Z>(self: Effect.Effect<X, Y, Z>) => Effect.Effect<X, Y, Z>,
+	restore: Restore,
 	sent: Sent,
 	answered: Deferred.Deferred<void>
 ): Effect.Effect<void> =>
@@ -993,12 +967,12 @@ export const runApart = (
 	onSession(session, (restore) =>
 		Effect.gen(function* () {
 			const sent = yield* Effect.suspend(() =>
-				Effect.fromResult(send(session, queriesOf(planAll(statements)), statements.length - 1))
+				Effect.fromResult(send(session, statements, statements.length - 1))
 			)
 			yield* execute(session, restore, sent, sent.drained)
 			const answers: Array<ApartAnswer> = []
 			for (let index = 0; index < statements.length; index++) {
-				const answer = apartAnswer(session, index, receivedAt(sent.answers, index))
+				const answer = apartAnswer(session, index, sentAnswer(sent.answers, index))
 				if (Result.isFailure(answer)) {
 					return yield* answer.failure
 				}
@@ -1006,6 +980,15 @@ export const runApart = (
 			}
 			return answers
 		})
+	)
+
+/** One statement alone on `session` (runApart): its rows, or the server's refusal of it. */
+export const rowsAlone = (
+	session: Session,
+	statement: BatchStatement
+): Effect.Effect<OutputRows, ApartFailure | ServerError> =>
+	Effect.flatMap(runApart(session, [statement]), (answers) =>
+		Effect.map(Effect.fromResult(sentAnswer(answers, 0)), (outcome) => outcome.rows)
 	)
 
 /**
@@ -1022,9 +1005,48 @@ const interruptedDrain = <A, E>(
 		Effect.andThen(Effect.failCause(cause))
 	)
 
+/**
+ * `settlement` once the flight has drained, the wait watched for an interruption, which cancels nothing: the wait goes
+ * on to the drain, the settlement runs for its session effects, and the interruption then takes effect
+ * (interruptedDrain).
+ */
+const drainedThen = <A, E>(
+	restore: Restore,
+	sent: Sent,
+	settlement: Effect.Effect<A, E>
+): Effect.Effect<A, E> =>
+	Effect.flatMap(Effect.exit(restore(Deferred.await(sent.drained))), (waited) =>
+		Exit.isSuccess(waited) ? settlement : interruptedDrain(sent, settlement, waited.cause)
+	)
+
+/**
+ * A drained flight that carried its transaction's end, settled: the first deciding failure (decide); a COMMIT end the
+ * server answered with anything but COMMIT, the session retired, as CommitLost, since COMMIT answers ROLLBACK only for
+ * a transaction an earlier refusal aborted, which decide found none of; else each statement's outcome or
+ * UnreadableAnswer. A ROLLBACK end decides nothing of its own.
+ */
+const settledEnd = <P, F>(
+	session: Session,
+	plan: Plan<P, F>,
+	sent: Sent
+): Result.Result<ReadonlyArray<BatchOutcome>, BatchFailure | F> =>
+	Result.flatMap(
+		decide(session, plan, sent, plan.pipeline.length),
+		(decided): Result.Result<ReadonlyArray<BatchOutcome>, BatchFailure | F> => {
+			const answer = sentAnswer(sent.answers, plan.pipeline.length - 1)
+			if (
+				plan.transaction.end === "COMMIT" &&
+				!(answer._tag === "result" && answer.outcome.command === "COMMIT")
+			) {
+				session.retire()
+				return Result.fail(new CommitLost())
+			}
+			return outcomesOf(plan, sent.answers, decided)
+		}
+	)
+
 /** The pipeline position of a transaction's last statement, BEGIN's when it has none. */
-const lastStatement = <P, F>(plan: Plan<P, F>): number =>
-	offsetOf(plan) + plan.statements.length - 1
+const lastStatement = <P, F>(plan: Plan<P, F>): number => offsetOf(plan) + plan.statements - 1
 
 /** Plans a transaction's flight and writes it (see `send`), its statements answered with its last one, or refuses it unwritten. */
 const sendPlan = <P, F>(
@@ -1046,13 +1068,34 @@ const sendPlan = <P, F>(
 	})
 
 /**
+ * A transaction a flight opened, ended by a flight of its end alone, drained, its wait cancelling nothing, so the server
+ * holds no transaction of the session; nothing where the session has ended, whose connection's end ended the
+ * transaction. The end alone is shorter than the BEGIN the opening flight carried, so it fits one write wherever that
+ * flight did; its answer is read by no one.
+ */
+const endAlone = <P, F>(
+	session: Session,
+	principal: Principal<P, F>,
+	transaction: Transaction
+): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const ending = yield* Effect.result(
+			onSession(session, () => sendPlan(session, [], principal, [], transaction, "closing"))
+		)
+		if (Result.isSuccess(ending)) {
+			yield* Deferred.await(ending.success.sent.drained)
+		}
+	})
+
+/**
  * Sends `statements`, run as `principal`, in one transaction behind its prologue, as one flight, and returns each
  * statement's outcome, in order.
  *
  * COMMIT committed: an unreadable answer is the flight's failure now.
  *
- * The wait is watched for an interruption, which cancels nothing: the wait goes on to COMMIT's answer, the
- * session keeps what that answer decides, and the interruption then takes effect.
+ * Once every statement answered, or the answers decided a failure, the wait for the flight's drain is watched for an
+ * interruption, which cancels nothing (drainedThen): the wait goes on to the end's answer, the session keeps what that
+ * answer decides, and the interruption then takes effect.
  */
 const runEntered = <P, F>(
 	session: Session,
@@ -1071,44 +1114,18 @@ const runEntered = <P, F>(
 				"whole"
 			)
 			yield* execute(session, restore, sent, sent.statements)
+			/**
+			 * Every statement answered, or the answers decided a failure already, settled once the flight has drained: an
+			 * early failure as it is, a frame's end as settledEnd decides it.
+			 */
 			const early = decide(session, plan, sent, lastStatement(plan) + 1)
-			if (Result.isFailure(early) || transaction.end === "ROLLBACK") {
-				/**
-				 * The answers decided a failure, or a ROLLBACK frame awaits its end: the flight drains, and an
-				 * interruption meanwhile cancels nothing and takes effect once it has drained. An early failure is
-				 * settled already; a ROLLBACK frame settles once it has drained.
-				 */
-				const settled = Result.isFailure(early)
+			return yield* drainedThen(
+				restore,
+				sent,
+				Result.isFailure(early)
 					? Effect.fail(early.failure)
-					: Effect.suspend(() => Effect.fromResult(flightOutcomes(session, plan, sent)))
-				const waited = yield* Effect.exit(restore(Deferred.await(sent.drained)))
-				if (Exit.isFailure(waited)) {
-					return yield* interruptedDrain(sent, settled, waited.cause)
-				}
-				return yield* settled
-			}
-			/** Every statement answered: COMMIT's answer decides, and a refusal fails the flight as CommitRefused. */
-			const decided = Effect.suspend(
-				(): Effect.Effect<ReadonlyArray<Decided>, BatchFailure | F> => {
-					const settled = decide(session, plan, sent, plan.pipeline.length)
-					if (Result.isFailure(settled)) {
-						return Effect.fail(settled.failure)
-					}
-					/** COMMIT answers ROLLBACK only for a transaction an earlier refusal aborted, which none did. */
-					const answer = receivedAt(sent.answers, plan.pipeline.length - 1)
-					if (answer._tag === "result" && answer.outcome.command === "COMMIT") {
-						return Effect.succeed(settled.success)
-					}
-					session.retire()
-					return Effect.fail(new CommitLost())
-				}
+					: Effect.suspend(() => Effect.fromResult(settledEnd(session, plan, sent)))
 			)
-			const answers = yield* Effect.flatMap(
-				Effect.exit(restore(Deferred.await(sent.drained))),
-				(waited) =>
-					Exit.isSuccess(waited) ? decided : interruptedDrain(sent, decided, waited.cause)
-			)
-			return yield* Effect.fromResult(outcomesOf(plan, sent.answers, answers))
 		})
 	)
 
@@ -1285,8 +1302,8 @@ const nextOf = <A, E>(
 	/** An answer alone grizzle cannot read: its failure read once the end has drained, whose lost connection it names. */
 	const unreadableAlone = Effect.failSync(() => broken(session))
 	const alone: Array<ApartAnswer> = []
-	for (let index = 0; index < opening.plan.before.length; index++) {
-		const answer = receivedAt(opening.sent.answers, index)
+	for (let index = 0; index < opening.plan.alone; index++) {
+		const answer = sentAnswer(opening.sent.answers, index)
 		switch (answer._tag) {
 			case "result":
 				alone.push(Result.succeed(answer.outcome))
@@ -1364,23 +1381,14 @@ export const runAlongside = <A, E>(
 			/** The second flight, `statements` and the end, written unless the session has ended (onSession). */
 			const closing = (statements: ReadonlyArray<BatchStatement>) =>
 				onSession(session, () => sendPlan(session, [], asLogin, statements, transaction, "closing"))
-			/**
-			 * A decided call's end, then its answer: the end alone where BEGIN ran, drained, its wait cancelling nothing, so
-			 * the server holds no transaction of the session; none where the session has ended, whose connection's end ended
-			 * the transaction. The end alone is shorter than the BEGIN the first flight carried, so it fits one write
-			 * wherever that flight did.
-			 */
+			/** A decided call's end, then its answer: the transaction ended alone where BEGIN ran (endAlone). */
 			const ended = <X, Y>(answer: Effect.Effect<X, Y>): Effect.Effect<X, Y> =>
-				Effect.gen(function* () {
-					const begun = receivedAt(opening.sent.answers, opening.plan.before.length)
-					if (begun._tag === "result" || begun._tag === "unreadable") {
-						const ending = yield* Effect.result(closing([]))
-						if (Result.isSuccess(ending)) {
-							yield* Deferred.await(ending.success.sent.drained)
-						}
-					}
-					return yield* answer
-				})
+				Effect.andThen(
+					queryRan(sentAnswer(opening.sent.answers, opening.plan.alone))
+						? endAlone(session, asLogin, transaction)
+						: Effect.void,
+					answer
+				)
 			if (next.kind === "decided") {
 				return yield* ended(next.answer)
 			}
@@ -1478,6 +1486,19 @@ const bindFields = {
  */
 const bindParamFields = { format: 2, length: 4 } as const
 
+/** Every fixed field of a Bind message (bindFields) summed: its bytes besides its statement's name and its parameters. */
+const bindFixedBytes =
+	bindFields.length +
+	bindFields.portalEnd +
+	bindFields.nameEnd +
+	bindFields.formats +
+	bindFields.params +
+	bindFields.results +
+	bindFields.result
+
+/** Every fixed field of one parameter of a Bind message (bindParamFields) summed: its bytes besides its value's. */
+const bindParamFixedBytes = bindParamFields.format + bindParamFields.length
+
 /**
  * The bytes of a Bind message beside its parameters' texts, as the engine measures the statements it cuts by
  * (runtime/write/transport.ts inForce, BindFrame): `statement`, its fields of fixed size (bindFields) and a served
@@ -1486,16 +1507,8 @@ const bindParamFields = { format: 2, length: 4 } as const
  * longer than the frame and its texts.
  */
 export const bindFrame: BindFrame = {
-	statement:
-		bindFields.length +
-		bindFields.portalEnd +
-		statementNameBytes +
-		bindFields.nameEnd +
-		bindFields.formats +
-		bindFields.params +
-		bindFields.results +
-		bindFields.result,
-	parameter: bindParamFields.format + bindParamFields.length
+	statement: bindFixedBytes + statementNameBytes,
+	parameter: bindParamFixedBytes
 }
 
 /**
@@ -1512,20 +1525,10 @@ const nameBytes = (statement: BatchStatement): number =>
  * text's UTF-8 bytes, a binary value's own.
  */
 export const bindLength = (statement: BatchStatement): number => {
-	let length =
-		bindFields.length +
-		bindFields.portalEnd +
-		nameBytes(statement) +
-		bindFields.nameEnd +
-		bindFields.formats +
-		bindFields.params +
-		bindFields.results +
-		bindFields.result
+	let length = bindFixedBytes + nameBytes(statement)
 	for (const param of statement.params) {
 		length +=
-			bindParamFields.format +
-			bindParamFields.length +
-			(typeof param === "string" ? utf8Length(param) : param.byteLength)
+			bindParamFixedBytes + (typeof param === "string" ? utf8Length(param) : param.byteLength)
 	}
 	return length
 }
@@ -1695,22 +1698,13 @@ export const runFramedFlights = <A, E>(
 		Effect.gen(function* () {
 			const principal = asDb(frame)
 			/**
-			 * The transaction rolled back alone and drained, its answer read by no one: a failure decided the call, so nothing
-			 * of its flights commits, whichever failed, the server's refusal of a flight or `next`'s own, which the server never
-			 * saw, where its frame's end, COMMIT, would commit every flight sent before.
+			 * The transaction rolled back alone (endAlone): a failure decided the call, so nothing of its flights commits,
+			 * whichever failed, the server's refusal of a flight or `next`'s own, which the server never saw, where its frame's
+			 * end, COMMIT, would commit every flight sent before.
 			 */
-			const endAlone = Effect.gen(function* () {
-				const ending = yield* Effect.result(
-					onSession(session, () =>
-						sendPlan(session, [], principal, [], { ...frame, end: "ROLLBACK" }, "closing")
-					)
-				)
-				if (Result.isSuccess(ending)) {
-					yield* Deferred.await(ending.success.sent.drained)
-				}
-			})
+			const rolledBack = endAlone(session, principal, { ...frame, end: "ROLLBACK" })
 			const failedAt = (at: A | undefined, failure: FlightFailure, begun: boolean) =>
-				Effect.as(begun ? endAlone : Effect.void, {
+				Effect.as(begun ? rolledBack : Effect.void, {
 					kind: "failed",
 					at,
 					failure
@@ -1732,22 +1726,18 @@ export const runFramedFlights = <A, E>(
 			yield* execute(session, restore, opening.success.sent, opening.success.sent.drained)
 			const opened = flightOutcomes(session, opening.success.plan, opening.success.sent)
 			if (Result.isFailure(opened)) {
-				const begun = receivedAt(opening.success.sent.answers, 0)
+				const begun = sentAnswer(opening.success.sent.answers, 0)
 				const prologue =
 					opened.failure._tag === "PrologueRefused" ||
 					opened.failure._tag === "StaleSnapshot" ||
 					opened.failure._tag === "AdviceUnloaded"
-				return yield* failedAt(
-					prologue ? undefined : first.batch,
-					opened.failure,
-					begun._tag === "result" || begun._tag === "unreadable"
-				)
+				return yield* failedAt(prologue ? undefined : first.batch, opened.failure, queryRan(begun))
 			}
 			read(first.batch, opened.success)
 			for (;;) {
 				const made = yield* Effect.result(restore(next()))
 				if (Result.isFailure(made)) {
-					yield* endAlone
+					yield* rolledBack
 					return yield* Effect.fail(made.failure)
 				}
 				const batch = made.success
@@ -1773,28 +1763,13 @@ export const runFramedFlights = <A, E>(
 			}
 			const { plan, sent } = last.success
 			/** The end awaited: an interruption cancels nothing, and takes effect once COMMIT's answer decided. */
-			const settledEnd = Effect.suspend(
-				(): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> => {
-					const settled = decide(session, plan, sent, plan.pipeline.length)
-					if (Result.isFailure(settled)) {
-						return Effect.fail(settled.failure)
-					}
-					const answer = receivedAt(sent.answers, plan.pipeline.length - 1)
-					if (
-						frame.end === "COMMIT" &&
-						!(answer._tag === "result" && answer.outcome.command === "COMMIT")
-					) {
-						session.retire()
-						return Effect.fail(new CommitLost())
-					}
-					return Effect.fromResult(outcomesOf(plan, sent.answers, settled.success))
-				}
+			const outcomes = yield* Effect.result(
+				drainedThen(
+					restore,
+					sent,
+					Effect.suspend(() => Effect.fromResult(settledEnd(session, plan, sent)))
+				)
 			)
-			const waited = yield* Effect.exit(restore(Deferred.await(sent.drained)))
-			if (Exit.isFailure(waited)) {
-				return yield* interruptedDrain(sent, settledEnd, waited.cause)
-			}
-			const outcomes = yield* Effect.result(settledEnd)
 			return Result.isSuccess(outcomes)
 				? ({ kind: "committed", closing: outcomes.success } satisfies FlightsAnswer<A>)
 				: ({ kind: "failed", at: undefined, failure: outcomes.failure } satisfies FlightsAnswer<A>)

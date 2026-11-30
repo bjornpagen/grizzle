@@ -47,13 +47,18 @@
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes
  * unseen, as it would by any clock of the process.
  */
-import { Array as Arr, Clock, Deferred, Effect, Exit, Result } from "effect"
+import { Array as Arr, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
 import type { Context, Scope } from "effect"
-import { type AcquireRefusal, LayerReleased, NoCancelKey } from "#adapter/errors/failures.ts"
+import {
+	type AcquireRefusal,
+	LayerReleased,
+	NoCancelKey,
+	type ServerError
+} from "#adapter/errors/failures.ts"
 import { ownServices } from "#adapter/services.ts"
 import type { PgClient, PgPool, PgPoolClient, PgSocket } from "#adapter/types/driver.ts"
 import type { PoolBounds } from "#adapter/types/layer.ts"
-import { oneShotStatement, runApart } from "#adapter/wire/batch.ts"
+import { type ApartFailure, oneShotStatement, rowsAlone } from "#adapter/wire/batch.ts"
 import { type ReapWindow, reapWindowRow } from "#adapter/wire/reap.ts"
 import {
 	type AttemptServices,
@@ -99,23 +104,19 @@ interface Reaping {
 /**
  * The reap window of `session`, read over it by its served file's statement (ControlTexts reapWindow), alone in its
  * flight: its answer is also the proof the session's server still holds it, and a dead session fails it as its
- * connection fails, with nothing of a caller's sent. A server that answers it anything but its one row of four settings
- * is a defect: every PostgreSQL 19 server reports each setting it reads.
+ * connection fails, with nothing of a caller's sent. None where the server answers anything but its one row of four
+ * settings, which the lease that read it refuses as a defect (leaseWith): every PostgreSQL 19 server reports each
+ * setting it reads.
  */
-const readWindow = (session: Session) =>
-	Effect.flatMap(
-		runApart(session, [oneShotStatement(session.controls.reapWindow, [])]),
-		([answer]) => {
-			const [row, ...rest] =
-				answer === undefined || Result.isFailure(answer) ? [] : answer.success.rows
-			const window = row === undefined || rest.length > 0 ? undefined : reapWindowRow(row)
-			return window === undefined
-				? Effect.sync(() =>
-						defect("a session's server answered the read of its reap window with no window")
-					)
-				: Effect.succeed(window)
-		}
-	)
+const readWindow = (
+	session: Session
+): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError> =>
+	Effect.map(rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])), (rows) => {
+		const [row, ...rest] = rows
+		return row === undefined || rest.length > 0
+			? Option.none()
+			: Option.fromUndefinedOr(reapWindowRow(row))
+	})
 
 /**
  * What one lease's ask for a client came to, once pg answered it: pg's client, held for the lease with its permit; or
@@ -560,9 +561,9 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					const due = known === undefined || (yield* silentFor(known.taken)) >= known.window
 					if (due && session.state() === "open") {
 						const read = yield* Effect.exit(restore(readWindow(session)))
-						if (Exit.isSuccess(read)) {
-							reaping.set(session, { window: read.value, taken: yield* takenNow })
-						} else if (Exit.hasInterrupts(read)) {
+						if (Exit.isSuccess(read) && Option.isSome(read.value)) {
+							reaping.set(session, { window: read.value.value, taken: yield* takenNow })
+						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
 							yield* untaken(asked, client)
 							return yield* Effect.interrupt
 						} else if (session.state() === "open") {
