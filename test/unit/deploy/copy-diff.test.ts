@@ -14,7 +14,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	changeKinds,
@@ -22,6 +22,7 @@ import {
 	copyCases,
 	judge,
 	notesOf,
+	placements,
 	shapes
 } from "#test/unit/deploy/copy-diff.fixtures.ts"
 
@@ -32,6 +33,7 @@ export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWha
 		budget: { runs: 200, steered: 100 },
 		situations: [
 			...shapes,
+			...placements,
 			...changeKinds,
 			"two carriers",
 			"a copy of a copy",
@@ -48,7 +50,16 @@ export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWha
 			kind: "specification",
 			name: "the schema's own read graph: the fields a change replaces or gives other values, the two versions' catalogs, and the catalog model of PostgreSQL running the migration"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/copy-diff.test.ts#oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWhatReadsIt:7fff.b:0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"a tree at a level whose up1 copies up0, up0 retargeted: the fill read graph keyed up1 by the root schema, so up1 was never drawn again",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
@@ -68,6 +79,13 @@ export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWha
 					"this.drawn.get(key)?.has(column) === true && changed.has(storedColumnKey(key, column))",
 				replacement: "this.drawn.get(key)?.has(column) === true && changed.size < 0",
 				why: "No column drawn again for what its fill reads (diff.ts keptTablesOf drawnAgain): a copy of a retargeted copy keeps its stale values; the property fails."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/backfill.ts",
+				original: "storedColumnKey(nameKey(tableOf(installation, relation.name)), columnOf(c))",
+				replacement:
+					"storedColumnKey(nameKey(objectName(installation.names.schema, relation.ident)), columnOf(c))",
+				why: "The fill read graph keyed every column by the root schema (backfill.ts fillReadsOf), where the diff keys a table by its level's: at a level a copy of a retargeted copy is never drawn again and keeps its stale values; the property fails."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",

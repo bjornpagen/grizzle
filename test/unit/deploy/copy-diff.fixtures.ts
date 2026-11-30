@@ -30,7 +30,8 @@ import {
 	on,
 	onWhere,
 	ordered,
-	relation
+	relation,
+	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { catalogOf, installState, interpret, type State } from "#test/support/migrate/interpret.ts"
@@ -51,6 +52,10 @@ import { plainPlan } from "#test/support/migrate/review.ts"
 export const shapes = ["counted", "ordered", "tree"] as const
 export type Shape = (typeof shapes)[number]
 
+/** Where a version's relations stand: in the root schema, or in a level over a root of its own. */
+export const placements = ["at the root", "at a level"] as const
+export type Placement = (typeof placements)[number]
+
 /** The target fields every target row holds, which the caller writes. */
 const targets = ["t0", "t1", "t2"] as const
 
@@ -70,10 +75,11 @@ export interface Copy {
  * field `gx` PostgreSQL generates from its caller's `x`; whether a sum fold over each member's `x` accumulates into the
  * owner's `total`, its running values hidden law columns of the member (a tree's into each node's from its children);
  * and whether a containment from a selection of the members, `x > 0`, which rides no axis, keeps law columns of its own
- * over the member.
+ * over the member; and where its relations stand (Placement).
  */
 export interface Version {
 	readonly shape: Shape
+	readonly placement: Placement
 	readonly copies: ReadonlyArray<Copy>
 	readonly generated: boolean
 	readonly folded: boolean
@@ -211,8 +217,27 @@ const carriers = (v: Version): ReadonlyArray<ReadonlyArray<Copy>> =>
 		Arr.isReadonlyArrayNonEmpty
 	)
 
-/** A version's schema. */
+/** The root a version at a level stands over: one relation of its own, which the level reads nothing of. */
+const rootBelow: SchemaDesc = {
+	name: "Copies",
+	relations: [relation("Anchor", { id: integer }, ["id"])],
+	statements: [],
+	bases: []
+}
+
+/** A version's schema: its relations and statements (versionAt), at the root or at a level over rootBelow. */
 const schemaOf = (v: Version): DeploySubject => {
+	const at = versionAt(v)
+	switch (v.placement) {
+		case "at the root":
+			return { name: "Copies", ...at, bases: [] }
+		case "at a level":
+			return { name: "Copies_above", ...at, bases: [rootBelow] }
+	}
+}
+
+/** A version's relations and statements. */
+const versionAt = (v: Version): Pick<SchemaDesc, "relations" | "statements"> => {
 	if (v.shape === "tree") {
 		const statements: Array<AuthoredStatementDesc> = [
 			{
@@ -247,7 +272,6 @@ const schemaOf = (v: Version): DeploySubject => {
 				: [])
 		]
 		return {
-			name: "Copies",
 			relations: [
 				relation(
 					"Node",
@@ -265,8 +289,7 @@ const schemaOf = (v: Version): DeploySubject => {
 					["doc", "start"]
 				)
 			],
-			statements,
-			bases: []
+			statements
 		}
 	}
 	const statements: Array<AuthoredStatementDesc> = [
@@ -285,7 +308,6 @@ const schemaOf = (v: Version): DeploySubject => {
 		...(v.selected ? [contained(onWhere("Member", ["g"], positive("x")), on("Owner", ["id"]))] : [])
 	]
 	return {
-		name: "Copies",
 		relations: [
 			relation(
 				"Owner",
@@ -308,8 +330,7 @@ const schemaOf = (v: Version): DeploySubject => {
 				["member"]
 			)
 		],
-		statements,
-		bases: []
+		statements
 	}
 }
 
@@ -393,6 +414,7 @@ const copyCaseGen: Gen<CopyCase> = (source) => {
 	}
 	const before: Version = {
 		shape,
+		placement: source.draw(element(placements)),
 		copies,
 		generated: source.draw(boolean),
 		folded: source.draw(boolean),
@@ -422,6 +444,7 @@ const chainGen: Gen<CopyCase> = (source) => {
 	return {
 		before: {
 			shape: "tree",
+			placement: source.draw(element(placements)),
 			copies,
 			generated: source.draw(boolean),
 			folded: source.draw(boolean),
@@ -440,6 +463,7 @@ export const copyCases = aimed(copyCaseGen, [
 /** What a case reaches, for its situations. */
 export type CopyFeature =
 	| Shape
+	| Placement
 	| Change["kind"]
 	| "two carriers"
 	| "a copy of a copy"
@@ -449,6 +473,7 @@ export type CopyFeature =
 
 export const notesOf = (c: CopyCase): ReadonlyArray<CopyFeature> => [
 	c.before.shape,
+	c.before.placement,
 	c.change.kind,
 	...(carriers(c.before).length === 2 ? ["two carriers" as const] : []),
 	...(Arr.some(c.before.copies, (x) => Arr.some(c.before.copies, (y) => y.name === x.target))
@@ -712,7 +737,7 @@ const sorted = (names: Iterable<string>): ReadonlyArray<string> =>
 	Arr.sort([...names], Order.String)
 
 /**
- * A case's judge, the schema's own read graph its model: the migration ends at the catalog the second version
+ * The judge of a case at the root, the schema's own read graph its model: the migration ends at the catalog the second version
  * installs from nothing; it touches exactly the member's fields the change replaces or gives other values, the copy
  * or generated field added or dropped and every copy that reads a retargeted one, and of the columns grizzle adds
  * beside the fields only those the two catalogs hold otherwise or that are generated over a touched column; and every
@@ -720,7 +745,7 @@ const sorted = (names: Iterable<string>): ReadonlyArray<string> =>
  * a sibling copy, a law column of a selection, a fold's hidden running values and a family's drawn values are touched
  * only where what they hold changes.
  */
-export const judge = (c: CopyCase): void => {
+const judgedAtTheRoot = (c: CopyCase): void => {
 	const d = drafted(c)
 	const first = catalogFor(d.first)
 	const second = catalogFor(d.second)
@@ -780,4 +805,35 @@ export const judge = (c: CopyCase): void => {
 		[],
 		"every constraint and index the migration drops or creates is held otherwise or reads a touched column"
 	)
+}
+
+/** A case with its versions' relations at the root, its change the same. */
+const atTheRoot = (c: CopyCase): CopyCase => ({
+	before: { ...c.before, placement: "at the root" },
+	change: c.change
+})
+
+/** The columns a case's migration touches (touchedBy), each by its table's name and its own. */
+const touchedColumns = (c: CopyCase): ReadonlyArray<string> =>
+	sorted(touchedBy(statementsOf(drafted(c).draft)).columns)
+
+/**
+ * A case's judge: at the root, its read graph's (judgedAtTheRoot); at a level, the same case at the root judged so, and
+ * its migration touching the same columns as that one's, since where a version's relations stand changes the schema
+ * its tables are in and nothing a change gives other values.
+ */
+export const judge = (c: CopyCase): void => {
+	switch (c.before.placement) {
+		case "at the root":
+			return judgedAtTheRoot(c)
+		case "at a level": {
+			const rooted = atTheRoot(c)
+			judgedAtTheRoot(rooted)
+			return assert.deepEqual(
+				touchedColumns(c),
+				touchedColumns(rooted),
+				"a version's migration touches the same columns whatever level its relations stand at"
+			)
+		}
+	}
 }

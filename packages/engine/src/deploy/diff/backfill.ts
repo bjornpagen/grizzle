@@ -376,9 +376,8 @@ export type FillNode = StoredColumnKey | ClosedNode
 export type FillReads = ReadonlyMap<StoredColumnKey, ReadonlyArray<FillNode>>
 
 export const fillReadsOf = (installation: Installation): FillReads => {
-	const schema = installation.names.schema
 	const at = (relation: RelationInfo | TableRelation, c: NativeColumn): StoredColumnKey =>
-		storedColumnKey(nameKey(objectName(schema, relation.ident)), columnOf(c))
+		storedColumnKey(nameKey(tableOf(installation, relation.name)), columnOf(c))
 	/** The column a rule takes off another row, by its node: none for a rule that reads its own row alone. */
 	const across = (layout: FillLayout, rule: FillRule): ReadonlyArray<StoredColumnKey> => {
 		switch (rule.kind) {
