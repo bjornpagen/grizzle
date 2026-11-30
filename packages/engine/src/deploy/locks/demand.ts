@@ -74,6 +74,11 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
  *   heap_toast_insert_or_update leaves its TOAST relation open), and pg_class's index on relfilenodes, which a new
  *   relation's storage is checked against (catalog.c GetNewRelFileNumber); the database setting a database's or a
  *   role's default writes (pg_db_role_setting).
+ * - The same TOAST relations where it deletes such a row: a drop of a function, a view, a CHECK, a default or a policy
+ *   deletes the catalog row that holds its body, rule or expression, and a datum of it stored out of line goes with it,
+ *   its TOAST table locked RowExclusive and closed NoLock, its index too (toast_internals.c toast_delete_datum, called
+ *   through heaptoast.c heap_toast_delete from heapam.c heap_delete), so the drop keeps both, as the create that stored
+ *   the datum did (deletedDatum).
  *
  * The count is an upper bound of what a statement's every path locks: a CREATE OR REPLACE counts its function whether
  * it replaces one or creates it, a table counts its TOAST relations where a column may be stored out of line whatever
@@ -266,6 +271,13 @@ const toastedCatalog = (
 	target("toast", named({ schema: "pg_catalog", name: catalogName })),
 	target("toastIndex", named({ schema: "pg_catalog", name: catalogName }))
 ]
+
+/**
+ * A catalog row a drop deletes whose datum its create may have stored out of line (toastedCatalog): the drop keeps the
+ * catalog's TOAST table and index as the create did (toast_internals.c toast_delete_datum closes both NoLock), one reading
+ * of a stored datum for its create and its drop alike.
+ */
+const deletedDatum = toastedCatalog
 
 /** The transaction's own id, which every transaction that writes locks in the shared table (xact.c AssignTransactionId). */
 const transactionLock: LockTarget = target("transaction")
@@ -1168,8 +1180,14 @@ class Locks {
 			typeOf(table),
 			target("arrayType", key),
 			...(this.#catalog.toasted.has(key) ? [target("toast", key), target("toastIndex", key)] : []),
-			...(this.#catalog.views.has(key) ? [target("rule", key)] : [])
+			...(this.#catalog.views.has(key) ? [target("rule", key), ...deletedDatum("pg_rewrite")] : [])
 		])
+		if ((this.#catalog.defaults.get(key)?.size ?? 0) > 0) {
+			this.add(deletedDatum("pg_attrdef"))
+		}
+		if ((this.#catalog.policies.get(key)?.size ?? 0) > 0) {
+			this.add(deletedDatum("pg_policy"))
+		}
 		for (const index of this.#catalog.indexes.get(key) ?? []) {
 			this.dropped([indexOf(table, index)])
 		}
@@ -1265,6 +1283,13 @@ class Locks {
 		}
 	}
 
+	/** Column `column`'s default of `table` deleted, where the catalog holds one: its expression's row (deletedDatum). */
+	droppedDefault(table: ObjectName, column: string): void {
+		if (this.#catalog.defaults.get(named(table))?.has(column) === true) {
+			this.add(deletedDatum("pg_attrdef"))
+		}
+	}
+
 	/**
 	 * Constraint `name` of `table`, of `kind`, dropped, by its own statement or its table's drop, with what its drop takes
 	 * that is no relation of the table: a foreign key's four triggers (foreignKeyTriggers), and the tables a foreign key
@@ -1280,7 +1305,8 @@ class Locks {
 	): void {
 		this.dropped([
 			target("constraint", named(table), name),
-			...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : [])
+			...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : []),
+			...(kind === "check" ? deletedDatum("pg_constraint") : [])
 		])
 		if (kind === "foreignKey") {
 			this.joined(table)
@@ -1456,9 +1482,11 @@ const alterationLocks = (
 		case "dropColumn":
 			locks.rebuilt(table)
 			locks.dropped([target("columnDefault", key, a.column), ...locks.notNullOf(table, a.column)])
+			locks.droppedDefault(table, a.column)
 			return "keeps"
 		case "dropDefault":
 			locks.dropped([target("columnDefault", key, a.column)])
+			locks.droppedDefault(table, a.column)
 			return "keeps"
 		case "alterColumnType":
 			locks.type(a.type)
@@ -1672,6 +1700,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					return
 				case "dropConstraint":
 					locks.dropped([target("domainConstraint", named(s.name), s.action.name)])
+					locks.add(deletedDatum("pg_constraint"))
 					return
 			}
 		case "createIndex":
@@ -1713,7 +1742,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.names(exprNames([s.filter]), "stored")
 			return
 		case "dropPolicy":
-			locks.add([relation(s.table)])
+			locks.add([relation(s.table), ...deletedDatum("pg_policy")])
 			locks.dropped([target("policy", named(s.table), s.name)])
 			return
 		case "drop":
@@ -1728,7 +1757,10 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				case "TYPE":
 					locks.dropped([typeOf(s.name), target("arrayType", named(s.name))])
 					for (const c of locks.domainConstraints(s.name)) {
-						locks.dropped([target("domainConstraint", named(s.name), c)])
+						locks.dropped([
+							target("domainConstraint", named(s.name), c),
+							...deletedDatum("pg_constraint")
+						])
 					}
 					return
 				case "ROLE":
@@ -1740,6 +1772,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			}
 		case "dropFunction":
 			locks.dropped([functionOf(s.name)])
+			locks.add(deletedDatum("pg_proc"))
 			for (const t of s.name.args) {
 				locks.type(t)
 			}

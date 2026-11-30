@@ -261,7 +261,7 @@ export const statedLocksBoundTheHeld = property.explore(renamedDrawGen, {
 		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
-			original: '\t\t\t...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : [])\n',
+			original: '\t\t\t...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : []),\n',
 			replacement: "",
 			why: "A dropped foreign key counts none of the four triggers PostgreSQL made for it, which its drop locks and deletes with it: a publish that drops R1's foreign key to swap R0's key holds four locks past its count (the kept case)."
 		}
