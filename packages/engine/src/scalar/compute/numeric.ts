@@ -1,8 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Undefined } from "#compiler/scalar/compute/registry.ts"
-import { Numeric, type FiniteParts, roundedUnits } from "#compiler/scalar/values/decimal.ts"
-import { numericMaxFractionDigits } from "#compiler/scalar/values/fault.ts"
-import { numericMaxPrecision } from "#compiler/scalar/values/fault.ts"
+import { Numeric, type FiniteParts, pow10, roundedUnits } from "#compiler/scalar/values/decimal.ts"
+import { numericMaxFractionDigits, numericMaxPrecision } from "#compiler/scalar/values/fault.ts"
 
 /**
  * The most fraction digits PostgreSQL gives a division's, a mean's, a square root's or a power's result,
@@ -64,8 +63,6 @@ export const decDigits = 4
  * contract predicate (DomainLiteral) and cast a value.
  */
 export type NumericResult = Result.Result<Numeric, Undefined>
-
-const pow10 = (n: number): bigint => 10n ** BigInt(n)
 
 /** The signed unscaled value of a finite value at its least scale. */
 const units = (p: FiniteParts): bigint => (p.negative ? -p.coefficient : p.coefficient)

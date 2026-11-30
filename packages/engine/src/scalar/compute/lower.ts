@@ -8,12 +8,12 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/regex/limits"
 import { catchRefusal, int4Max, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { clockReadingRange } from "#compiler/core/clock.ts"
-import { regexTextMaxBytes } from "#compiler/core/errors.ts"
 import {
 	CompileError,
 	type Guard,
 	type GuardTest,
-	type PreconditionKind
+	type PreconditionKind,
+	regexTextMaxBytes
 } from "#compiler/core/errors.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -121,11 +121,12 @@ import {
 	withinGuards
 } from "#compiler/scalar/compute/typing.ts"
 import { castSpelling } from "#compiler/scalar/contract.ts"
-import { binary64MaxExponent, numericTextMaxBytes } from "#compiler/scalar/lexical.ts"
 import {
+	type LexicalTarget,
+	binary64MaxExponent,
 	formOctets,
 	formSource,
-	type LexicalTarget,
+	numericTextMaxBytes,
 	parseTargetOf
 } from "#compiler/scalar/lexical.ts"
 import { type MatchAdmission, matchValueAt } from "#compiler/scalar/regex/admit.ts"

@@ -178,7 +178,8 @@ const significandStart = 1n << BigInt(binary32Precision - 1)
  */
 const zeroExponent = Math.floor((binary32LeastExponent - 1) * Math.log10(2))
 
-const bitLength = (x: bigint): number => (x === 0n ? 0 : x.toString(2).length)
+/** The bits of a bigint of no sign, its binary digits: 0 for zero. */
+export const bitLength = (x: bigint): number => (x === 0n ? 0 : x.toString(2).length)
 
 /**
  * The binary32 value nearest to `coefficient * 10^exponent` (coefficient >= 0), ties to even, as a JavaScript number:

@@ -2,11 +2,11 @@ import { sha256Octets } from "#compiler/core/digest.ts"
 import {
 	type CompileError,
 	EncodingFailure,
-	malformedDescription,
 	type ValueFault,
+	malformedDescription,
+	maxAllocSize,
 	valueFaultWords
 } from "#compiler/core/errors.ts"
-import { maxAllocSize } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import {

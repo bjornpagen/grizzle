@@ -1,11 +1,8 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { DecimalParts } from "#compiler/core/decimal.ts"
-import { integerDigits } from "#compiler/ir/carriers.ts"
-import { int8Digits } from "#compiler/ir/carriers.ts"
+import { int8Digits, integerDigits } from "#compiler/ir/carriers.ts"
 import type { DefinedOp } from "#compiler/ir/expr.ts"
 import {
-	type Capability,
-	type Carrier,
 	type ExactValueCarrier,
 	type NumericBound,
 	type PlainType,
@@ -47,13 +44,6 @@ import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
  */
 export const moneyDigits = int8Digits - moneyFractionDigits
 
-/**
- * The native capabilities of each carrier: the field registry's table (scalar/registry.ts), so a
- * computed type and a declared field of one carrier always carry one capability set.
- */
-const carrierCapabilities: { readonly [C in Carrier]: ReadonlyArray<Capability> } =
-	nativeCapabilities
-
 /** A registered result: a plain carrier, numeric, or an exact one, whose bound the lowering derives. */
 export type ResultCarrier = PlainCarrier | "numeric" | ExactValueCarrier
 
@@ -61,7 +51,7 @@ export type ResultCarrier = PlainCarrier | "numeric" | ExactValueCarrier
 export const exactType = (carrier: ExactValueCarrier, digits: number): ScalarType =>
 	Object.freeze({
 		carrier,
-		caps: capabilitySet(carrierCapabilities[carrier]),
+		caps: capabilitySet(nativeCapabilities[carrier]),
 		contract: undefined,
 		digits
 	})
@@ -181,7 +171,7 @@ export const familyDigits = (t: ScalarType): number | undefined => {
 /** The canonical wildcard text type: what a text literal that meets no term has. */
 export const wildcardText: ScalarType = Object.freeze({
 	carrier: "text",
-	caps: capabilitySet(carrierCapabilities.text),
+	caps: capabilitySet(nativeCapabilities.text),
 	contract: undefined,
 	text: "wildcard"
 })

@@ -10,10 +10,13 @@ import {
 import { hostRead } from "#compiler/core/host.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { phantom } from "#compiler/core/phantom.ts"
-import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
-import { VectorText } from "#compiler/ir/carriers.ts"
-import { cosineNormMax, cosineNormMin } from "#compiler/scalar/values/fault.ts"
-import { encodingFailure, faultError } from "#compiler/scalar/values/fault.ts"
+import { VectorText, vectorMaxDimensions } from "#compiler/ir/carriers.ts"
+import {
+	cosineNormMax,
+	cosineNormMin,
+	encodingFailure,
+	faultError
+} from "#compiler/scalar/values/fault.ts"
 
 /**
  * A buffer a vector of N dimensions is made from: any Float32Array, or a Vector of N dimensions. The dimension tag rides

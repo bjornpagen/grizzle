@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
+import { compareCodePoints, isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { validateText } from "#compiler/core/text.ts"
@@ -19,9 +19,6 @@ const colon = 0x3a
 const comma = 0x2c
 const space = 0x20
 const zero = 0x30
-const nine = 0x39
-
-const isDigit = (unit: number): boolean => unit >= zero && unit <= nine
 
 /**
  * The bytes tsvectorin holds of a document's lexemes and positions (uniqueentry's buflen): each lexeme's UTF-8 bytes,
@@ -78,7 +75,7 @@ const positionsAt = (
 	let last = 0
 	for (;;) {
 		const start = at
-		while (isDigit(text.charCodeAt(at))) {
+		while (isAsciiDigit(text.charCodeAt(at))) {
 			at += 1
 		}
 		if (at === start || text.charCodeAt(start) === zero) {

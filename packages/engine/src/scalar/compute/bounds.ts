@@ -1,13 +1,11 @@
 import type { Exact, Fact, FactSource, OperandPremise } from "#compiler/ir/proof.ts"
 import { doubleAtLeast, doubleParts, log2Of } from "#compiler/scalar/compute/cast.ts"
-import type { Numeric } from "#compiler/scalar/values/decimal.ts"
+import { type Numeric, pow10 } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,
 	resultDigits
 } from "#compiler/scalar/values/fault.ts"
-
-const pow10 = (n: number): bigint => 10n ** BigInt(n)
 
 /** units · 10^-scale as an exact value; a negative scale multiplies out. */
 export const exactOf = (units: bigint, scale: number): Exact =>

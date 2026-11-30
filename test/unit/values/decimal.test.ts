@@ -43,7 +43,7 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { DecimalText, isDecimalPayload } from "#compiler/ir/decimal.ts"
-import { checkNumericTypmod, Numeric } from "#compiler/scalar/values/decimal.ts"
+import { checkNumericTypmod, Numeric, pow10 } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxPrecision,
 	numericMaxScale,
@@ -74,7 +74,6 @@ import {
 	padded,
 	type PayloadFeature,
 	payloadTextSpace,
-	pow10,
 	sameParts,
 	signedOf,
 	type SpellingFeature,

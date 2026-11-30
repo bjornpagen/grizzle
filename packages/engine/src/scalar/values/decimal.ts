@@ -1,7 +1,11 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
-import { type Canonicalizable, canonicalTag, type TaggedValue } from "#compiler/core/canonical.ts"
-import { int4Max } from "#compiler/core/canonical.ts"
+import {
+	type Canonicalizable,
+	type TaggedValue,
+	canonicalTag,
+	int4Max
+} from "#compiler/core/canonical.ts"
 import {
 	type DecimalParts,
 	type FiniteParts,
@@ -17,13 +21,13 @@ import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import { type DecimalValue, decimalPayload, decimalTag } from "#compiler/ir/decimal.ts"
 import type { NumericBound, NumericTypmod } from "#compiler/ir/scalar.ts"
 import {
+	faultError,
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,
 	numericMaxPrecision,
 	numericMaxScale,
 	numericMinScale
 } from "#compiler/scalar/values/fault.ts"
-import { faultError } from "#compiler/scalar/values/fault.ts"
 
 /**
  * The fraction digits of money: a money value is a bigint count of minor units, 10^moneyFractionDigits to the unit. It
@@ -59,8 +63,8 @@ const maxExponent = Math.trunc(int4Max / 2)
 
 export type { DecimalParts, FiniteParts, NumericBound, NumericTypmod }
 
-/** 10^n. */
-const pow10 = (n: number): bigint => 10n ** BigInt(n)
+/** 10^n as a bigint, n at least zero. */
+export const pow10 = (n: number): bigint => 10n ** BigInt(n)
 
 /** The integer nearest to `c / 10^k` for c >= 0, ties away from zero (round_var). */
 const roundHalfAway = (c: bigint, k: number): bigint => {

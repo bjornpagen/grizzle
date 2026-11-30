@@ -21,7 +21,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
 import { int4Max } from "#compiler/core/canonical.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
-import { Numeric, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
+import { Numeric, normalizeNumeric, pow10 } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,
@@ -562,9 +562,6 @@ export type NormalizeFeature =
 	| "numericInfinity"
 	| "NaN kept"
 	| "numericNaN"
-
-/** 10^n for a whole number n. */
-export const pow10 = (n: number): bigint => 10n ** BigInt(n)
 
 /** |v|. */
 const magnitudeOf = (v: bigint): bigint => (v < 0n ? -v : v)

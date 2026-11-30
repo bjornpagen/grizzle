@@ -4,17 +4,15 @@ import type { NumericTypmod, ScalarType } from "#compiler/ir/scalar.ts"
 import { fromUnits, toInteger } from "#compiler/scalar/compute/numeric.ts"
 import type { Undefined } from "#compiler/scalar/compute/registry.ts"
 import {
-	binary64DecimalDigits,
-	binary64MaxExponent,
-	binary64Precision
-} from "#compiler/scalar/lexical.ts"
-import {
 	type LexicalTarget,
 	type LexicalValue,
+	binary64DecimalDigits,
+	binary64MaxExponent,
+	binary64Precision,
+	decimalDigitsOf,
 	lexicalTargetOf,
 	lexicalValue
 } from "#compiler/scalar/lexical.ts"
-import { decimalDigitsOf } from "#compiler/scalar/lexical.ts"
 import {
 	compareDecimal,
 	moneyFractionDigits,
@@ -25,9 +23,11 @@ import {
 import {
 	binary32MaxExponent,
 	binary32MinExponent,
-	binary32Precision
+	binary32Precision,
+	bitLength,
+	compareFloat,
+	fround
 } from "#compiler/scalar/values/float.ts"
-import { compareFloat, fround } from "#compiler/scalar/values/float.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 
 /**
@@ -72,8 +72,6 @@ const inIntRange = (value: bigint, c: IntCarrier): IntResult => {
 }
 
 const pow2 = (n: number): bigint => 1n << BigInt(n)
-
-const bitLength = (n: bigint): number => (n === 0n ? 0 : n.toString(2).length)
 
 /** Each float carrier's IEEE 754 format: its precision and its least normal and greatest exponents. */
 const floatFormat: {

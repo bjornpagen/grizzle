@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import type { ValueFault } from "#compiler/core/errors.ts"
 
 /**
@@ -73,9 +74,6 @@ const refused = undefined
 /** The code unit at `i` of `src`, or 0 past its end: C's view of a string, whose terminator reads as NUL. */
 const at = (src: string, i: number): number => (i < src.length ? src.charCodeAt(i) : 0)
 
-/** `isdigit` of an ASCII code unit, under the C locale PostgreSQL's port reads it in. */
-const isDigit = (ch: number): boolean => ch >= 0x30 && ch <= 0x39
-
 /** A hexadecimal digit's value, of either case, or -1 for any other code unit. */
 const hexValue = (ch: number): number => {
 	if (ch >= 0x30 && ch <= 0x39) {
@@ -147,7 +145,7 @@ const cidrPtonIpv4 = (src: string, size0: number): Parsed | undefined => {
 			size--
 			dst.push((tmp << 4) & 0xff)
 		}
-	} else if (isDigit(ch)) {
+	} else if (isAsciiDigit(ch)) {
 		for (;;) {
 			tmp = 0
 			for (;;) {
@@ -156,7 +154,7 @@ const cidrPtonIpv4 = (src: string, size0: number): Parsed | undefined => {
 					return refused
 				}
 				ch = at(src, i++)
-				if (!isDigit(ch)) {
+				if (!isAsciiDigit(ch)) {
 					break
 				}
 			}
@@ -172,7 +170,7 @@ const cidrPtonIpv4 = (src: string, size0: number): Parsed | undefined => {
 				return refused
 			}
 			ch = at(src, i++)
-			if (!isDigit(ch)) {
+			if (!isAsciiDigit(ch)) {
 				return refused
 			}
 		}
@@ -180,13 +178,13 @@ const cidrPtonIpv4 = (src: string, size0: number): Parsed | undefined => {
 		return refused
 	}
 	let bits = -1
-	if (ch === 0x2f && isDigit(at(src, i)) && dst.length > 0) {
+	if (ch === 0x2f && isAsciiDigit(at(src, i)) && dst.length > 0) {
 		ch = at(src, i++)
 		bits = 0
 		for (;;) {
 			bits = decimalStep(bits, ch)
 			ch = at(src, i++)
-			if (!isDigit(ch)) {
+			if (!isAsciiDigit(ch)) {
 				break
 			}
 		}
@@ -234,7 +232,7 @@ const inetPtonIpv4 = (src: string): Parsed | undefined => {
 	let ch = 0
 	for (;;) {
 		ch = at(src, i++)
-		if (!isDigit(ch)) {
+		if (!isAsciiDigit(ch)) {
 			break
 		}
 		let tmp = 0
@@ -244,7 +242,7 @@ const inetPtonIpv4 = (src: string): Parsed | undefined => {
 				return refused
 			}
 			ch = at(src, i++)
-			if (!isDigit(ch)) {
+			if (!isAsciiDigit(ch)) {
 				break
 			}
 		}
@@ -261,13 +259,13 @@ const inetPtonIpv4 = (src: string): Parsed | undefined => {
 		}
 	}
 	let bits = -1
-	if (ch === 0x2f && isDigit(at(src, i)) && dst.length > 0) {
+	if (ch === 0x2f && isAsciiDigit(at(src, i)) && dst.length > 0) {
 		ch = at(src, i++)
 		bits = 0
 		for (;;) {
 			bits = decimalStep(bits, ch)
 			ch = at(src, i++)
-			if (!isDigit(ch)) {
+			if (!isAsciiDigit(ch)) {
 				break
 			}
 		}
@@ -305,7 +303,7 @@ const getBits = (src: string, i0: number): number | undefined => {
 	let n = 0
 	for (let i = i0; i < src.length; i++) {
 		const ch = src.charCodeAt(i)
-		if (!isDigit(ch)) {
+		if (!isAsciiDigit(ch)) {
 			return undefined
 		}
 		if (n++ !== 0 && val === 0) {
@@ -336,7 +334,7 @@ const getV4 = (
 	let n = 0
 	for (let i = i0; i < src.length; i++) {
 		const ch = src.charCodeAt(i)
-		if (isDigit(ch)) {
+		if (isAsciiDigit(ch)) {
 			if (n++ !== 0 && val === 0) {
 				return no
 			}

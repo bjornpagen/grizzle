@@ -17,13 +17,11 @@ import {
 } from "@bjornpagen/grizzle-text/regex/charset"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { end, type LiveNode, type RegexNode, seq, start } from "@bjornpagen/grizzle-text/regex/ir"
-import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
 import { alphabetOf, anchoredAt, anyText, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
-import { entry } from "@bjornpagen/grizzle-text/regex/table"
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
-import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
+import { memberNode, type PatternAutomata, sameSet } from "#compiler/scalar/regex/patterns.ts"
 
 /**
  * PostgreSQL's translate(x, from, to) as Text.translate states it: its character map, its value over a text, and the
@@ -77,14 +75,6 @@ const imageOfSet = (s: CharSet, map: CharMap): CharSet => {
 	)
 	return union([kept, charSet(images)])
 }
-
-/** Whether two sets are one: a CharSet's interval list is its identity. */
-const sameSet = (a: CharSet, b: CharSet): boolean =>
-	a.length === b.length &&
-	a.every(([lo, hi], i) => {
-		const [blo, bhi] = entry(b, i)
-		return blo === lo && bhi === hi
-	})
 
 /**
  * The language of a pattern as a whole-value match: a match anywhere is a match after any prefix and before any

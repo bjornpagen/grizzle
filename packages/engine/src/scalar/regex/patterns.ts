@@ -278,7 +278,7 @@ const countCodes = (op: CountOp): readonly [number, number] => {
 }
 
 /** Whether two char sets are one: a set's interval list is its canonical form (charset.ts CharSet). */
-const sameSet = (a: CharSet, b: CharSet): boolean =>
+export const sameSet = (a: CharSet, b: CharSet): boolean =>
 	a.length === b.length &&
 	a.every(([lo, hi], i) => {
 		const [otherLo, otherHi] = entry(b, i)

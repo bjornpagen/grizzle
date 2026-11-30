@@ -6,8 +6,7 @@ import { hostRead } from "#compiler/core/host.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8Digits, int8Max, int8Min } from "#compiler/ir/carriers.ts"
 import type { MoneyValue } from "#compiler/ir/carriers.ts"
-import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
-import { Numeric, roundedUnits } from "#compiler/scalar/values/decimal.ts"
+import { Numeric, moneyFractionDigits, roundedUnits } from "#compiler/scalar/values/decimal.ts"
 import { faultError } from "#compiler/scalar/values/fault.ts"
 
 /**

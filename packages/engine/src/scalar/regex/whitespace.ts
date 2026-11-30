@@ -8,9 +8,8 @@ import {
 	union
 } from "@bjornpagen/grizzle-text/regex/charset"
 import type { LiveNode } from "@bjornpagen/grizzle-text/regex/ir"
-import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
+import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
-import type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { sourceSet } from "@bjornpagen/grizzle-text/regex/print"
 import { alphabetOf, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
 import { xmlWhitespace } from "@bjornpagen/grizzle-text/text"

@@ -7,7 +7,7 @@ import { validateText } from "#compiler/core/text.ts"
 import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import { baseOf, type PlainType, type Roster, type ScalarType } from "#compiler/ir/scalar.ts"
-import { irLiteral } from "#compiler/scalar/compute/literal.ts"
+import { irLiteral, isSafeInteger } from "#compiler/scalar/compute/literal.ts"
 import { statedRoster } from "#compiler/scalar/values/bits.ts"
 import { Numeric, normalizeNumeric, withinBound } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
@@ -17,9 +17,6 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
-
-const isSafeInteger = (value: unknown): value is number =>
-	typeof value === "number" && Number.isSafeInteger(value)
 
 /**
  * A literal operand for a term of type `t`, as the Description boundary carries it (ir/desc.ts LiteralDesc): the

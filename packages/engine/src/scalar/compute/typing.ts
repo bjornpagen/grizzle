@@ -11,15 +11,32 @@ import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/par
 import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { asciiFold } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { int4Max, unwrap } from "#compiler/core/canonical.ts"
-import { canonicalTextOf, catchRefusal, Refusal, sameContent } from "#compiler/core/canonical.ts"
+import {
+	Refusal,
+	canonicalTextOf,
+	catchRefusal,
+	int4Max,
+	sameContent,
+	unwrap
+} from "#compiler/core/canonical.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
-import { maxAllocSize } from "#compiler/core/errors.ts"
-import { CompileError, prose, type ProseTag, ruleRefused } from "#compiler/core/errors.ts"
+import {
+	CompileError,
+	type ProseTag,
+	maxAllocSize,
+	prose,
+	ruleRefused
+} from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
-import { int4Digits, int8Max, int8Min, isIntegerTypmod } from "#compiler/ir/carriers.ts"
-import { integerDigits, integerRanges } from "#compiler/ir/carriers.ts"
+import {
+	int4Digits,
+	int8Max,
+	int8Min,
+	integerDigits,
+	integerRanges,
+	isIntegerTypmod
+} from "#compiler/ir/carriers.ts"
 import type { ParamReading } from "#compiler/ir/clock.ts"
 import { dayNumber, epochDayRange, firstCalendarDate, lastCalendarDate } from "#compiler/ir/date.ts"
 import {
@@ -129,8 +146,7 @@ import {
 	significantRound,
 	subBounds
 } from "#compiler/scalar/compute/bounds.ts"
-import { floatNumericDigits } from "#compiler/scalar/compute/cast.ts"
-import { binary64MinExponent } from "#compiler/scalar/compute/cast.ts"
+import { binary64MinExponent, floatNumericDigits } from "#compiler/scalar/compute/cast.ts"
 import { admitLiteral } from "#compiler/scalar/compute/evaluate.ts"
 import { bareLiteralKind, oppositeLiteralProblem } from "#compiler/scalar/compute/literal.ts"
 import { type FloatCarrier, resultBounds } from "#compiler/scalar/compute/native.ts"
@@ -153,7 +169,6 @@ import {
 	registeredCast
 } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
-import { moneyDigits } from "#compiler/scalar/compute/types.ts"
 import {
 	anyNumeric,
 	commonType,
@@ -163,8 +178,9 @@ import {
 	isComputedNumeric,
 	meetingType,
 	meets,
-	sameCarrier,
 	mixesExact,
+	moneyDigits,
+	sameCarrier,
 	sameRegex,
 	valueType,
 	wideningOf,
@@ -172,9 +188,12 @@ import {
 	withoutSpanWidth
 } from "#compiler/scalar/compute/types.ts"
 import { castSpelling } from "#compiler/scalar/contract.ts"
-import { binary64Digits, numericTextMaxBytes } from "#compiler/scalar/lexical.ts"
-import { lexicalTargetOf } from "#compiler/scalar/lexical.ts"
-import { binary64Precision } from "#compiler/scalar/lexical.ts"
+import {
+	binary64Digits,
+	binary64Precision,
+	lexicalTargetOf,
+	numericTextMaxBytes
+} from "#compiler/scalar/lexical.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { MatchAdmission } from "#compiler/scalar/regex/admit.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
@@ -195,14 +214,14 @@ import {
 	type TextLookup
 } from "#compiler/scalar/registry.ts"
 import { Numeric, moneyFractionDigits, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
-import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import {
 	byteaMaxLength,
+	numericMaxFractionDigits,
+	numericMaxIntegerDigits,
 	textSearchStringMaxBytes,
 	varlenaHeaderBytes
 } from "#compiler/scalar/values/fault.ts"
-import { binary32Digits } from "#compiler/scalar/values/float.ts"
-import { binary32LeastExponent } from "#compiler/scalar/values/float.ts"
+import { binary32Digits, binary32LeastExponent } from "#compiler/scalar/values/float.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { digestible } from "#compiler/scalar/variant-digest.ts"
 

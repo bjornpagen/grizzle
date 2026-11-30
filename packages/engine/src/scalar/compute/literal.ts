@@ -24,7 +24,8 @@ import type { Span } from "#compiler/scalar/values/span.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 
-const isSafeInteger = (value: unknown): value is number =>
+/** Whether a value is a JavaScript integer a number holds exactly, the host value of a smallint or an integer. */
+export const isSafeInteger = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value)
 
 /**
