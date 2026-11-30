@@ -261,9 +261,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				why: "A selection read as a copy: each place no link leaves, fewer rows than Doc's, live, where its table holds them."
 			},
 			{
-				file: "packages/engine/src/analysis/derived/storage.ts",
-				original: '\t\tif (e.kind !== "var" || fieldOf.has(e.var)) {\n',
-				replacement: '\t\tif (e.kind !== "var") {\n',
+				file: "packages/engine/src/analysis/theory/leaves.ts",
+				original: '\t\tif (bound.kind !== "var" || columnOf.has(bound.var)) {\n',
+				replacement: '\t\tif (bound.kind !== "var") {\n',
 				why: "A match binding one variable at two fields read as a copy: each document's value at the place its own number names, an equality of two of Doc's fields, live where v is a key, though it holds only the rows the equality keeps (den's Requested)."
 			},
 			{

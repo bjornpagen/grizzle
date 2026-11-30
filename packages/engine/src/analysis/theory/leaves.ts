@@ -114,6 +114,44 @@ export const mapLeaves = (e: InferredExpr, leaves: LeafRewrite): InferredExpr =>
 export const mapBindings = (b: InferredBindings, leaves: LeafRewrite): InferredBindings =>
 	mapBindingTerms(b, (e) => mapLeaves(e, leaves))
 
+/**
+ * The column of one match's `bindings` each field of `head` renames: undefined unless the match binds each column to a
+ * variable of its own and each head field is a variable it so binds.
+ */
+export const renamedColumns = (
+	bindings: InferredBindings,
+	head: Readonly<Record<string, InferredHead>>
+): ReadonlyMap<string, string> | undefined => {
+	const columnOf = new Map<string, string>()
+	for (const [column, bound] of Object.entries(bindings)) {
+		if (bound.kind !== "var" || columnOf.has(bound.var)) {
+			return undefined
+		}
+		columnOf.set(bound.var, column)
+	}
+	const renamed = new Map<string, string>()
+	for (const [field, term] of Object.entries(head)) {
+		const column = term.kind === "var" ? columnOf.get(term.var) : undefined
+		if (column === undefined) {
+			return undefined
+		}
+		renamed.set(field, column)
+	}
+	return renamed
+}
+
+/** A rule's head with each scalar term's leaves rewritten (`mapLeaves`), each aggregate and producer as it stands. */
+export const mapScalarHead = (
+	head: Readonly<Record<string, InferredHead>>,
+	leaves: LeafRewrite
+): Readonly<Record<string, InferredHead>> =>
+	Object.fromEntries(
+		Object.entries(head).map(([field, h]): readonly [string, InferredHead] => [
+			field,
+			h.kind === "aggregate" || h.kind === "producer" ? h : mapLeaves(h, leaves)
+		])
+	)
+
 /** The variables `e` reads in its own scope (mapLeaves), an imported query's own aside. */
 export const varsOf = (e: InferredExpr, into: Set<string>): Set<string> => {
 	mapLeaves(e, {

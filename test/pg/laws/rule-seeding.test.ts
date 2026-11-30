@@ -182,9 +182,9 @@ export const commitExactlyTheTransactionsWhoseStateTheRulesWholeCheckFindsLawful
 const decorrelated = Object.freeze({
 	file: "packages/engine/src/analysis/theory/navigate.ts",
 	original:
-		'\t\t\t\t\treturn this.rule({ ...arm, where: [...arm.where, ...at] }, depth + 1, keptOf(arm))\n\t\t\t\t})\n\t\t\t\treturn {\n\t\t\t\t\tkind: a.kind,\n\t\t\t\t\tsource: {\n\t\t\t\t\t\tkind: "query",\n\t\t\t\t\t\tquery: { stage: { kind: "rules", arms: navigated, loc: stage.loc } },\n\t\t\t\t\t\tbind: Object.fromEntries(passing.bind)\n\t\t\t\t\t},\n\t\t\t\t\tbindings: {}\n\t\t\t\t}',
+		'\t\t\t\t\treturn this.rule({ ...arm, where: [...arm.where, ...at] }, depth + 1, keptOf(arm))\n\t\t\t\t})\n\t\t\t\treturn {\n\t\t\t\t\tkind: a.kind,\n\t\t\t\t\tsource: {\n\t\t\t\t\t\tkind: "query",\n\t\t\t\t\t\tquery: queryOf(navigated, stage.loc),\n\t\t\t\t\t\tbind: Object.fromEntries(passing.bind)\n\t\t\t\t\t},\n\t\t\t\t\tbindings: {}\n\t\t\t\t}',
 	replacement:
-		'\t\t\t\t\treturn this.rule(at.length < 0 ? arm : arm, depth + 1, keptOf(arm))\n\t\t\t\t})\n\t\t\t\treturn {\n\t\t\t\t\tkind: a.kind,\n\t\t\t\t\tsource: {\n\t\t\t\t\t\tkind: "query",\n\t\t\t\t\t\tquery: { stage: { kind: "rules", arms: navigated, loc: stage.loc } },\n\t\t\t\t\t\tbind: Object.fromEntries(passing.bind)\n\t\t\t\t\t},\n\t\t\t\t\tbindings: Object.fromEntries(Object.entries(a.bindings).map(([field, outer]) => [field, passing.expr(atColumn(pinned(outer), field, columns))]))\n\t\t\t\t}',
+		'\t\t\t\t\treturn this.rule(at.length < 0 ? arm : arm, depth + 1, keptOf(arm))\n\t\t\t\t})\n\t\t\t\treturn {\n\t\t\t\t\tkind: a.kind,\n\t\t\t\t\tsource: {\n\t\t\t\t\t\tkind: "query",\n\t\t\t\t\t\tquery: queryOf(navigated, stage.loc),\n\t\t\t\t\t\tbind: Object.fromEntries(passing.bind)\n\t\t\t\t\t},\n\t\t\t\t\tbindings: Object.fromEntries(Object.entries(a.bindings).map(([field, outer]) => [field, passing.expr(atColumn(pinned(outer), field, columns))]))\n\t\t\t\t}',
 	why: "A negation's arms are read whole, the target's facts at every key, and anti-joined with the row's terms after, where each arm is restricted by them inside: a probe's negation of the target reads every key's rows for one key's write, and takes their SIRead locks; the property fails."
 })
 

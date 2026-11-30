@@ -16,6 +16,8 @@ import {
 	type LeafRewrite,
 	mapBindings,
 	mapLeaves,
+	mapScalarHead,
+	renamedColumns,
 	typedAs,
 	varRef,
 	varsOf
@@ -74,7 +76,7 @@ import { type GuardedTerm, guardedTerm, naturalType } from "#compiler/scalar/nat
  * negates a query that does, is refused (UnsupportedLawFamily), naming what it does.
  *
  * Every side of such a rule, a side over a stored relation among them, is read as arms (`SideArm`) by its probes
- * (`probes`), which the judge runs at COMMIT over the rows a transaction wrote, the side its facts meet read by arm, so each probe reads the rows of the keys its write reaches and never the
+ * (`probe`), which the judge runs at COMMIT over the rows a transaction wrote, the side its facts meet read by arm, so each probe reads the rows of the keys its write reaches and never the
  * whole side (`readAs`). The rule's violation query (`violationQuery`), which the migration that adds the rule runs
  * over the rows it finds, reads each side whole, as its declared source, each definition a query of its own. Each is a
  * query description the checker reads as any query is, so grizzle's own query compiler types and lowers it. A relation a negated arm matches is read with the
@@ -229,7 +231,7 @@ export type QueryRule = ProbedRule | WholeRule
 
 /**
  * A rule that is not unit-local, which the judge's probes judge, each reading the facts that break it about the rows a
- * write touched (`probes`), its sides read as their arms.
+ * write touched (`probe`), its sides read as their arms.
  */
 export type ProbedRule = RuleLaw<RuleSide>
 
@@ -284,7 +286,7 @@ export interface RegionSide {
  */
 export interface RelationRead {
 	readonly relation: string
-	readonly polarity: "positive" | "negative" | "both"
+	readonly polarity: Yields
 	readonly columns: ReadonlyArray<string>
 }
 
@@ -881,7 +883,6 @@ export const liveArms = (
 	env: LiveEnv
 ): NonEmptyReadonlyArray<LiveArm> => new Flattener(env).arms(relation, query)
 
-/** The heading of a definition's arms: the fields every arm derives, in the first arm's order. */
 /**
  * The heading of a derived relation's definition, `relation`'s: the fields its first rule derives, every rule of a
  * definition deriving one heading (schema/own.ts admits no other), and a recursion's its declared row, which every arm
@@ -947,10 +948,13 @@ export const derivedSideArms = (
 	})
 
 /**
- * The variables of `arm` that `seeds` hold at one value, each with every variable an equality of its conditions sets
- * equal to a held one or to a term that reads no variable.
+ * Whether `seeds` hold a term of `arm` at one value: a variable they hold, each with every variable an equality of its
+ * conditions sets equal to a held one or to a term that reads no variable, or a term that reads no variable.
  */
-const heldVars = (arm: ConjunctiveArm, seeds: ReadonlySet<string>): ReadonlySet<string> => {
+const heldBy = (
+	arm: ConjunctiveArm,
+	seeds: ReadonlySet<string>
+): ((e: InferredExpr) => boolean) => {
 	const held = new Set(seeds)
 	const holds = (e: InferredExpr): boolean =>
 		e.kind === "var" ? held.has(e.var) : varsOf(e, new Set()).size === 0
@@ -972,7 +976,7 @@ const heldVars = (arm: ConjunctiveArm, seeds: ReadonlySet<string>): ReadonlySet<
 			}
 		}
 	}
-	return held
+	return holds
 }
 
 /** A stored relation an aggregating rule's body matches whose unit's fields its groups leave free. */
@@ -983,7 +987,7 @@ interface FreeUnit {
 
 /**
  * The first stored relation `arm` matches, at any depth of the definitions and aggregates it matches, whose unit's
- * fields (`unitOf`, none for a relation in no declared unit) some binding leaves unheld by `seeds` (`heldVars`): a
+ * fields (`unitOf`, none for a relation in no declared unit) some binding leaves unheld by `seeds` (`heldBy`): a
  * match of it binding one of them to a variable the seeds do not hold, or not binding it at all, reads its rows across
  * the unit's values. A definition's or an aggregate's arm is read at the variables its heading's fields hold where the
  * match binds them to a held term.
@@ -993,9 +997,7 @@ const freeUnitIn = (
 	seeds: ReadonlySet<string>,
 	unitOf: (relation: string) => ReadonlyArray<string>
 ): FreeUnit | undefined => {
-	const held = heldVars(arm, seeds)
-	const holds = (e: InferredExpr): boolean =>
-		e.kind === "var" ? held.has(e.var) : varsOf(e, new Set()).size === 0
+	const holds = heldBy(arm, seeds)
 	for (const m of arm.matches) {
 		if (m.kind === "stored") {
 			const [first, ...rest] = unitOf(m.relation)
@@ -1013,14 +1015,7 @@ const freeUnitIn = (
 		}
 		const fields = m.kind === "defined" ? Object.keys(m.bindings) : m.groups.keys
 		for (const inner of m.kind === "defined" ? m.arms : m.groups.body) {
-			const innerSeeds = new Set(
-				fields.flatMap((f) => {
-					const outer = m.bindings[f]
-					const head = inner.head[f]
-					return outer !== undefined && holds(outer) && head?.kind === "var" ? [head.var] : []
-				})
-			)
-			const found = freeUnitIn(inner, innerSeeds, unitOf)
+			const found = freeUnitIn(inner, innerSeeds(m.bindings, fields, inner, holds), unitOf)
 			if (found !== undefined) {
 				return found
 			}
@@ -1064,9 +1059,24 @@ const aggregateUnitFree = (
 	seeds: ReadonlySet<string>,
 	unitOf: (relation: string) => ReadonlyArray<string>
 ): FreeAggregate | undefined => {
-	const held = heldVars(arm, seeds)
-	const holds = (e: InferredExpr): boolean =>
-		e.kind === "var" ? held.has(e.var) : varsOf(e, new Set()).size === 0
+	const holds = heldBy(arm, seeds)
+	/** The first aggregate an arm of `arms`, read at the heading fields `bindings` binds, reads so. */
+	const within = (
+		bindings: InferredBindings,
+		arms: ReadonlyArray<LiveArm>
+	): FreeAggregate | undefined => {
+		for (const inner of arms) {
+			const found = aggregateUnitFree(
+				inner,
+				innerSeeds(bindings, Object.keys(bindings), inner, holds),
+				unitOf
+			)
+			if (found !== undefined) {
+				return found
+			}
+		}
+		return undefined
+	}
 	for (const m of arm.matches) {
 		switch (m.kind) {
 			case "stored":
@@ -1082,29 +1092,18 @@ const aggregateUnitFree = (
 					}
 				}
 				break
-			case "defined":
-				for (const inner of m.arms) {
-					const found = aggregateUnitFree(
-						inner,
-						innerSeeds(m.bindings, Object.keys(m.bindings), inner, holds),
-						unitOf
-					)
-					if (found !== undefined) {
-						return found
-					}
+			case "defined": {
+				const found = within(m.bindings, m.arms)
+				if (found !== undefined) {
+					return found
 				}
+			}
 		}
 	}
 	for (const n of arm.negated) {
-		for (const inner of n.arms) {
-			const found = aggregateUnitFree(
-				inner,
-				innerSeeds(n.bindings, Object.keys(n.bindings), inner, holds),
-				unitOf
-			)
-			if (found !== undefined) {
-				return found
-			}
+		const found = within(n.bindings, n.arms)
+		if (found !== undefined) {
+			return found
 		}
 	}
 	return undefined
@@ -1215,24 +1214,52 @@ export const storedSideArm = (
 	prefix: string,
 	loc: SourceLoc
 ): SideArm => {
-	const read = new Set<string>(terms.map((t) => t.field))
+	const r = sideReading(relation, terms, selection, [], prefix, loc)
+	return {
+		vars: r.vars,
+		matches: [{ kind: "stored", relation, bindings: r.bindings, loc }],
+		where: r.where,
+		head: r.bindings,
+		negated: [],
+		terms: r.terms
+	}
+}
+
+/**
+ * How one match of `relation` reads a side: each field its terms, its selection and `also` read bound to a variable of
+ * its own under `prefix` (`bindings`, by the field's name), its selection and its terms' guards over those variables,
+ * and its terms (`storedSideArm`, `wholeSide`).
+ */
+interface SideReading {
+	readonly vars: ReadonlyArray<VarDesc>
+	readonly bindings: Readonly<Record<string, InferredExpr>>
+	readonly where: ReadonlyArray<InferredExpr>
+	readonly terms: NonEmptyReadonlyArray<InferredExpr>
+}
+
+const sideReading = (
+	relation: string,
+	terms: NonEmptyReadonlyArray<TermDesc>,
+	selection: SelectionDesc,
+	also: ReadonlyArray<string>,
+	prefix: string,
+	loc: SourceLoc
+): SideReading => {
+	const read = new Set<string>([...terms.map((t) => t.field), ...also])
 	for (const c of selection.conjuncts) {
 		fieldsOf(c, read)
 	}
 	const fields = [...read].toSorted(compareStrings)
 	const id = (f: string): string => `${prefix}${f}`
 	const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(id(f)) }
-	const bound = Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const))
 	const guarded = mapNonEmpty(terms, sideTerm)
 	return {
 		vars: fields.map((f) => ({ id: id(f), origin: { relation, field: f }, loc })),
-		matches: [{ kind: "stored", relation, bindings: bound, loc }],
+		bindings: Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const)),
 		where: [
 			...selection.conjuncts.map((c) => mapLeaves(c, leaves)),
 			...guarded.flatMap((g) => g.guard.map((x) => mapLeaves(x, leaves)))
 		],
-		head: bound,
-		negated: [],
 		terms: mapNonEmpty(guarded, (g) => mapLeaves(g.term, leaves))
 	}
 }
@@ -1430,20 +1457,9 @@ const relationAbsent = (
 	) {
 		return undefined
 	}
-	const columnOf = new Map<string, string>()
-	for (const [column, bound] of Object.entries(match.bindings)) {
-		if (bound.kind !== "var" || columnOf.has(bound.var)) {
-			return undefined
-		}
-		columnOf.set(bound.var, column)
-	}
-	const renamed = new Map<string, string>()
-	for (const [field, term] of Object.entries(arm.head)) {
-		const column = term.kind === "var" ? columnOf.get(term.var) : undefined
-		if (column === undefined) {
-			return undefined
-		}
-		renamed.set(field, column)
+	const renamed = renamedColumns(match.bindings, arm.head)
+	if (renamed === undefined) {
+		return undefined
 	}
 	const bindings: Record<string, InferredExpr> = {}
 	for (const [field, term] of Object.entries(negation)) {
@@ -1473,18 +1489,7 @@ const absentsOf = (n: Negation, loc: SourceLoc): ReadonlyArray<InferredExpr> =>
 				(arm) =>
 					relationAbsent(arm, n.bindings) ?? {
 						kind: "absent",
-						source: imported(
-							[
-								ruleDesc(
-									arm.vars,
-									arm.matches.map(matchDesc),
-									conditionsOf(arm, loc),
-									arm.head,
-									loc
-								)
-							],
-							loc
-						),
+						source: imported([armRule(arm, arm.head, loc)], loc),
 						bindings: n.bindings
 					}
 			)
@@ -1494,6 +1499,13 @@ const conditionsOf = (
 	arm: Pick<LiveArm, "where" | "negated">,
 	loc: SourceLoc
 ): ReadonlyArray<InferredExpr> => [...arm.where, ...arm.negated.flatMap((n) => absentsOf(n, loc))]
+
+/** The rule an arm states, deriving `head`: its variables, its matches, and its conditions (`conditionsOf`). */
+const armRule = (
+	arm: Pick<LiveArm, "vars" | "where" | "negated"> & { readonly matches: ReadonlyArray<ArmMatch> },
+	head: Readonly<Record<string, InferredExpr>>,
+	loc: SourceLoc
+): InferredRule => ruleDesc(arm.vars, arm.matches.map(matchDesc), conditionsOf(arm, loc), head, loc)
 
 /** A side's arm as a probe meets it (`readAs`): the arm's query, and the bindings that join it to the meeting terms. */
 interface Met {
@@ -1526,10 +1538,7 @@ const readAs = (
 	loc: SourceLoc
 ): NonEmptyReadonlyArray<Met> =>
 	mapNonEmpty(side.arms, (a) => ({
-		source: imported(
-			[ruleDesc(a.vars, a.matches.map(matchDesc), conditionsOf(a, loc), head(a), loc)],
-			loc
-		),
+		source: imported([armRule(a, head(a), loc)], loc),
 		bindings: Object.fromEntries(terms.map((term, i) => [termName(i), term] as const))
 	}))
 
@@ -1606,13 +1615,7 @@ const rowOf = (
 	loc: SourceLoc
 ): ProbeRow => ({
 	region,
-	rule: ruleDesc(
-		arm.vars,
-		arm.matches.map(matchDesc),
-		conditionsOf(arm, loc),
-		rowHeadOf(rule, arm, loc),
-		loc
-	)
+	rule: armRule(arm, rowHeadOf(rule, arm, loc), loc)
 })
 
 /** What a row derives of an arm (ProbeRow): its terms under their pair names, and a key's or a check's heading fields. */
@@ -2034,24 +2037,13 @@ const wholeSide = (
 	prefix: string,
 	loc: SourceLoc
 ): WholeSide => {
-	const read = new Set<string>([...side.terms.map((t) => t.field), ...also])
-	for (const c of side.selection.conjuncts) {
-		fieldsOf(c, read)
-	}
-	const fields = [...read].toSorted(compareStrings)
-	const id = (f: string): string => `${prefix}${f}`
-	const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(id(f)) }
-	const bound = Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const))
-	const guarded = mapNonEmpty(side.terms, sideTerm)
+	const r = sideReading(side.relation, side.terms, side.selection, also, prefix, loc)
 	return {
-		vars: fields.map((f) => ({ id: id(f), origin: { relation: side.relation, field: f }, loc })),
-		match: { source: live.relation(side.relation), bindings: bound, loc },
-		where: [
-			...side.selection.conjuncts.map((c) => mapLeaves(c, leaves)),
-			...guarded.flatMap((g) => g.guard.map((x) => mapLeaves(x, leaves)))
-		],
-		terms: mapNonEmpty(guarded, (g) => mapLeaves(g.term, leaves)),
-		fields: bound
+		vars: r.vars,
+		match: { source: live.relation(side.relation), bindings: r.bindings, loc },
+		where: r.where,
+		terms: r.terms,
+		fields: r.bindings
 	}
 }
 
@@ -2177,7 +2169,7 @@ export const violationQuery = (
 /**
  * A side of a table's writes a rule's probe reads (ir/rel.ts DeltaSide): the images the transaction's net write adds to
  * it, `added`, and the rows it found and removes, `removed`. Every other part of the judge names a side by this one
- * vocabulary: the probes of a side (`probes`), what a write of a table can break (Touches) and its session's delta
+ * vocabulary: the probes of a side (`probe`), what a write of a table can break (Touches) and its session's delta
  * (physical/ddl/rules.ts).
  */
 export type ProbeSide = Extract<DeltaSide, "added" | "removed">
@@ -2323,12 +2315,7 @@ const overRegion = (region: Region, rule: InferredRule, loc: SourceLoc): Inferre
 					bindings: mapBindings(m.bindings, leaves)
 				})),
 				where: rule.where.map((w) => mapLeaves(w, leaves)),
-				head: Object.fromEntries(
-					Object.entries(rule.head).map(([field, h]): readonly [string, InferredHead] => [
-						field,
-						h.kind === "aggregate" || h.kind === "producer" ? h : mapLeaves(h, leaves)
-					])
-				)
+				head: mapScalarHead(rule.head, leaves)
 			}
 			const fields = Object.keys(rule.head)
 			const delivered = Object.fromEntries(fields.map((f) => [f, varRef(deliveredId(f))] as const))
@@ -2488,7 +2475,7 @@ const matchTouches = (
 			const keys = Object.entries(m.bindings)
 				.flatMap(([f, e]) => (isBare(e) ? [] : [f]))
 				.toSorted(compareStrings)
-			return (["added", "removed"] as const).flatMap((direction) =>
+			return bothWays.flatMap((direction) =>
 				movedOf(m, keys, [direction], relation, side, depth + 1, memo, loc).map((moved): Touch => ({
 					direction,
 					region: {
@@ -2861,16 +2848,11 @@ const movedBy = (
 	)
 	const region = movedRegion(moved, depth)
 	const r = relax(touched, region)
-	const h = held(touched, region, new Set(), r.kept, r.dropped, arm.where)
-	return {
-		region: h.region,
-		vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
-		matches: h.kept,
-		where: h.where,
-		negated: arm.negated.map((m) => ({ ...m, bindings: mapBindings(m.bindings, h.leaves) })),
-		leaves: h.leaves,
-		unbound: h.unbound
-	}
+	return candidateOf(
+		arm,
+		held(touched, region, new Set(), r.kept, r.dropped, arm.where),
+		arm.negated
+	)
 }
 
 /**
@@ -2907,28 +2889,55 @@ const movedCandidates = <A extends LiveArm>(
 	)
 
 /**
- * The candidate of the facts the `at`-th match of `arm` gains by `touch`: the match held to its region, the arm's other
- * matches read as they stand, and its negations as they stand at COMMIT.
+ * The candidate of the facts the `at`-th match of `arm` gains over `region`, which holds every field the match binds:
+ * the match held to it, the arm's other matches read as they stand, and its negations as they stand at COMMIT.
  */
-const gainedBy = (arm: LiveArm, touched: ArmMatch, at: number, touch: Touch): Candidate => {
-	const h = held(
-		touched.bindings,
-		touch.region,
-		new Set(),
-		arm.matches.filter((_, j) => j !== at),
-		[],
-		arm.where
+const gainedBy = (arm: LiveArm, touched: ArmMatch, at: number, region: Region): Candidate =>
+	candidateOf(
+		arm,
+		held(
+			touched.bindings,
+			region,
+			new Set(),
+			arm.matches.filter((_, j) => j !== at),
+			[],
+			arm.where
+		),
+		arm.negated
 	)
-	return {
-		region: h.region,
-		vars: arm.vars.filter((v) => !h.replaced.has(v.id)),
-		matches: h.kept,
-		where: h.where,
-		negated: arm.negated.map((n) => ({ ...n, bindings: mapBindings(n.bindings, h.leaves) })),
-		leaves: h.leaves,
-		unbound: h.unbound
-	}
-}
+
+/**
+ * The candidate of `arm`'s facts its probe's match held (`held`) reads: the arm's variables but those the region
+ * replaced or left free, the matches and conditions it kept, and `negated`, each read through the replacement.
+ */
+const candidateOf = (arm: LiveArm, h: Held, negated: ReadonlyArray<Negation>): Candidate => ({
+	region: h.region,
+	vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
+	matches: h.kept,
+	where: h.where,
+	negated: negated.map((n) => ({ ...n, bindings: mapBindings(n.bindings, h.leaves) })),
+	leaves: h.leaves,
+	unbound: h.unbound
+})
+
+/**
+ * The row of `arm` over its candidate `c` (`rowOf`): the arm's head and terms read through the candidate's region, its
+ * negations among its conditions.
+ */
+const candidateRow = (rule: ProbedRule, arm: SideArm, c: Candidate, loc: SourceLoc): ProbeRow =>
+	rowOf(
+		rule,
+		c.region,
+		{
+			vars: c.vars,
+			matches: c.matches,
+			where: c.where,
+			negated: c.negated,
+			head: mapBindings(arm.head, c.leaves),
+			terms: mapNonEmpty(arm.terms, (t) => mapLeaves(t, c.leaves))
+		},
+		loc
+	)
 
 /** The variable `e` is, if it is a bare one. */
 const varOf = (e: InferredExpr | undefined): string | undefined =>
@@ -3547,10 +3556,7 @@ const gainedOf = <A extends LiveArm>(
 					? [
 							{
 								arm,
-								candidate: gainedBy(arm, m, at, {
-									...t,
-									region: definitionsKeyed(arm, t.region, depth, loc)
-								})
+								candidate: gainedBy(arm, m, at, definitionsKeyed(arm, t.region, depth, loc))
 							}
 						]
 					: []
@@ -3657,19 +3663,14 @@ const relaxedOf = <A extends LiveArm>(
 						armSeeds,
 						regionBound(m.bindings, region)
 					)
-					const h = held(m.bindings, region, new Set(), r.kept, r.dropped, arm.where)
 					return [
 						{
 							arm,
-							candidate: {
-								region: h.region,
-								vars: arm.vars.filter((v) => !h.replaced.has(v.id) && !h.free.has(v.id)),
-								matches: h.kept,
-								where: h.where,
-								negated: [],
-								leaves: h.leaves,
-								unbound: h.unbound
-							}
+							candidate: candidateOf(
+								arm,
+								held(m.bindings, region, new Set(), r.kept, r.dropped, arm.where),
+								[]
+							)
 						}
 					]
 				})
@@ -3693,20 +3694,8 @@ const gainedRows = (
 	memo: MovedMemo,
 	loc: SourceLoc
 ): ReadonlyArray<ProbeRow> =>
-	gainedOf(breakingArms(rule), relation, side, 0, memo, loc).map(({ arm, candidate: c }) =>
-		rowOf(
-			rule,
-			c.region,
-			{
-				vars: c.vars,
-				matches: c.matches,
-				where: c.where,
-				negated: c.negated,
-				head: mapBindings(arm.head, c.leaves),
-				terms: mapNonEmpty(arm.terms, (t) => mapLeaves(t, c.leaves))
-			},
-			loc
-		)
+	gainedOf(breakingArms(rule), relation, side, 0, memo, loc).map(({ arm, candidate }) =>
+		candidateRow(rule, arm, candidate, loc)
 	)
 
 /**
@@ -3769,26 +3758,15 @@ export const everyRowProbe = (
 			if (anchor?.kind !== "stored") {
 				return rowOf(rule, undefined, arm, loc)
 			}
-			const c = gainedBy(arm, anchor, at, {
-				direction: "added",
-				region: {
+			return candidateRow(
+				rule,
+				arm,
+				gainedBy(arm, anchor, at, {
 					kind: "delta",
 					side: "added",
 					relation: anchor.relation,
 					fields: Object.keys(anchor.bindings)
-				}
-			})
-			return rowOf(
-				rule,
-				c.region,
-				{
-					vars: c.vars,
-					matches: c.matches,
-					where: c.where,
-					negated: c.negated,
-					head: mapBindings(arm.head, c.leaves),
-					terms: mapNonEmpty(arm.terms, (t) => mapLeaves(t, c.leaves))
-				},
+				}),
 				loc
 			)
 		}),
@@ -3863,17 +3841,7 @@ export const gainedFacts = (
 ): ReadonlyArray<InferredRule> =>
 	gainedOf(arms, relation, side, 0, new MovedMemo(relation, proofs), loc).map(
 		({ arm, candidate: c }) =>
-			overAny(
-				c.region,
-				ruleDesc(
-					c.vars,
-					c.matches.map(matchDesc),
-					conditionsOf({ where: c.where, negated: c.negated }, loc),
-					mapBindings(arm.head, c.leaves),
-					loc
-				),
-				loc
-			)
+			overAny(c.region, armRule(c, mapBindings(arm.head, c.leaves), loc), loc)
 	)
 
 /**
@@ -3903,74 +3871,81 @@ export const sharedCalls = (
 		return queryOf(rules, loc)
 	}
 	const named = (j: number): string => `a${j}`
-	const plain = Object.keys(first.head)
-		.filter((f) => !calls.includes(f))
-		.toSorted(compareStrings)
-	/** Each rule's calls' arguments, the variables its call terms read, in the order they read them. */
-	const argumentsOf = (r: InferredRule): ReadonlyArray<string> | undefined => {
-		const fields = Object.keys(r.head).toSorted(compareStrings)
-		if (!sameOrder(fields, Object.keys(first.head).toSorted(compareStrings))) {
+	const fields = Object.keys(first.head).toSorted(compareStrings)
+	const plain = fields.filter((f) => !calls.includes(f))
+	/**
+	 * A rule's call terms, each of `calls` in turn, with their arguments, the variables they read in the order they read
+	 * them: none where its head's fields are not the first rule's or a call field holds no scalar term.
+	 */
+	const callsIn = (
+		r: InferredRule
+	):
+		| { readonly terms: ReadonlyArray<InferredExpr>; readonly args: ReadonlyArray<string> }
+		| undefined => {
+		if (!sameOrder(Object.keys(r.head).toSorted(compareStrings), fields)) {
 			return undefined
 		}
-		const read = new Set<string>()
+		const terms: Array<InferredExpr> = []
 		for (const f of calls) {
 			const term = r.head[f]
 			if (term === undefined || term.kind === "aggregate" || term.kind === "producer") {
 				return undefined
 			}
-			varsOf(term, read)
+			terms.push(term)
 		}
-		return [...read]
+		return { terms, args: [...terms.reduce((read, t) => varsOf(t, read), new Set<string>())] }
 	}
-	/** A call term with its variables named by their argument's place. */
-	const shaped = (r: InferredRule, args: ReadonlyArray<string>): string | undefined => {
-		const place = new Map(args.map((a, j) => [a, named(j)] as const))
-		const terms = calls.map((f) => {
-			const term = r.head[f]
-			return term === undefined || term.kind === "aggregate" || term.kind === "producer"
-				? undefined
-				: mapLeaves(term, {
-						var: (id) => varRef(defined(place.get(id), "a call's argument")),
-						field: () => undefined
-					})
-		})
-		return terms.some((t) => t === undefined) ? undefined : ownedText(terms, withoutSourceLocs)
+	/** Call terms with their variables named by their argument's place under `prefix`. */
+	const placed = (
+		terms: ReadonlyArray<InferredExpr>,
+		args: ReadonlyArray<string>,
+		prefix: string
+	): ReadonlyArray<InferredExpr> => {
+		const place = new Map(args.map((a, j) => [a, `${prefix}${named(j)}`] as const))
+		return terms.map((term) =>
+			mapLeaves(term, {
+				var: (id) => varRef(defined(place.get(id), "a call's argument")),
+				field: () => undefined
+			})
+		)
 	}
-	const argsOfFirst = argumentsOf(first)
-	const shape = argsOfFirst === undefined ? undefined : shaped(first, argsOfFirst)
+	const shapeOf = (c: {
+		readonly terms: ReadonlyArray<InferredExpr>
+		readonly args: ReadonlyArray<string>
+	}) => ownedText(placed(c.terms, c.args, ""), withoutSourceLocs)
+	const ofFirst = callsIn(first)
+	if (ofFirst === undefined) {
+		return queryOf(rules, loc)
+	}
+	const shape = shapeOf(ofFirst)
+	const argNames = ofFirst.args.map((_, j) => named(j))
+	const taken = new Set(fields)
 	const each = rules.map((r) => {
-		const args = argumentsOf(r)
-		return args === undefined || shaped(r, args) !== shape ? undefined : { rule: r, args }
+		const c = callsIn(r)
+		return c === undefined || shapeOf(c) !== shape ? undefined : { rule: r, args: c.args }
 	})
-	const arity = argsOfFirst?.length ?? 0
-	const taken = new Set([...plain, ...calls])
-	if (
-		shape === undefined ||
-		each.some((e) => e === undefined) ||
-		Array.from({ length: arity }, (_, j) => named(j)).some((a) => taken.has(a))
-	) {
+	if (each.some((e) => e === undefined) || argNames.some((a) => taken.has(a))) {
 		return queryOf(rules, loc)
 	}
-	const driven = each.flatMap((e) => (e === undefined ? [] : [e]))
-	const [d0, ...ds] = driven.map(({ rule, args }): InferredRule => ({
-		...rule,
-		head: {
-			...Object.fromEntries(plain.map((f) => [f, defined(rule.head[f], "a head field")] as const)),
-			...Object.fromEntries(args.map((a, j) => [named(j), varRef(a)] as const))
+	const [d0, ...ds] = mapNonEmpty(rules, (rule, i) => {
+		const { args } = defined(each[i], "a rule whose calls are the first's")
+		return {
+			...rule,
+			head: {
+				...Object.fromEntries(
+					plain.map((f) => [f, defined(rule.head[f], "a head field")] as const)
+				),
+				...Object.fromEntries(args.map((a, j) => [named(j), varRef(a)] as const))
+			}
 		}
-	}))
-	if (d0 === undefined) {
-		return queryOf(rules, loc)
-	}
+	})
 	const drivers: InferredSource = { kind: "query", query: queryOf([d0, ...ds], loc), bind: {} }
-	const argNames = Array.from({ length: arity }, (_, j) => named(j))
 	const fresh = (prefix: string, field: string): VarDesc => ({
 		id: `${prefix}.${field}`,
 		origin: undefined,
 		loc
 	})
-	const firstArgs = defined(driven[0], "a rule of the gain").args
-	const place = new Map(firstArgs.map((a, j) => [a, `in.${named(j)}`] as const))
+	const computedCalls = placed(ofFirst.terms, ofFirst.args, "in.")
 	const computed: InferredSource = {
 		kind: "query",
 		query: queryOf(
@@ -3988,19 +3963,7 @@ export const sharedCalls = (
 					{
 						...Object.fromEntries(argNames.map((a) => [a, varRef(`in.${a}`)] as const)),
 						...Object.fromEntries(
-							calls.map((f) => {
-								const term = first.head[f]
-								if (term === undefined || term.kind === "aggregate" || term.kind === "producer") {
-									defect("a call's term, checked above")
-								}
-								return [
-									f,
-									mapLeaves(term, {
-										var: (id) => varRef(defined(place.get(id), "a call's argument")),
-										field: () => undefined
-									})
-								] as const
-							})
+							calls.map((f, i) => [f, defined(computedCalls[i], "a call's term")] as const)
 						)
 					},
 					loc
@@ -4118,10 +4081,7 @@ export const lostFacts = (
 						...c.where,
 						...arms.filter(meets).map((a): InferredExpr => ({
 							kind: "absent",
-							source: imported(
-								[ruleDesc(a.vars, a.matches.map(matchDesc), conditionsOf(a, loc), a.head, loc)],
-								loc
-							),
+							source: imported([armRule(a, a.head, loc)], loc),
 							bindings: fact
 						}))
 					],
@@ -4446,17 +4406,19 @@ const armUnit = (
 }
 
 /**
- * The polarity of an occurrence of the written relation, read from the arm it stands in, that yields a row of a probe
- * (`Carry`): one polarity, or either under an aggregating rule's groups, which a write of their body touches both ways
- * (`matchTouches`).
+ * The polarity of an occurrence of a relation, read from the arm it stands in, composed through every negation and
+ * aggregate it stands under: one polarity, or either under an aggregating rule's groups, which a write of their body
+ * touches both ways (`matchTouches`). What yields a row of a probe (`Carry`) and what a whole rule's read of a relation
+ * carries (RelationRead `polarity`).
  */
-type Yields = Polarity | "both"
+export type Yields = Polarity | "both"
 
 /** Whether an occurrence of polarity `p` yields a row where `yields` does. */
 const yieldsAt = (yields: Yields, p: Polarity): boolean => yields === "both" || yields === p
 
 /** What a negation turns `yields` into: an occurrence below it moves the negating arm the other way. */
-const flippedYields = (yields: Yields): Yields => (yields === "both" ? "both" : flipped(yields))
+export const flippedYields = (yields: Yields): Yields =>
+	yields === "both" ? "both" : flipped(yields)
 
 /**
  * Whether the written relation carries a unit to every way an arm reads it that yields a row of the probe
@@ -4614,7 +4576,7 @@ class Carry {
 }
 
 /**
- * A probe's identity up to its variables' names (`probes`): its canonical text, source locations omitted, with every
+ * A probe's identity up to its variables' names (`probe`): its canonical text, source locations omitted, with every
  * variable renamed `v0`, `v1`, … in the order a walk of it first names one, each record's members in canonical order.
  * The renaming is a bijection of the probe's variables, applied to each declaration (VarDesc `id`) and each reference
  * (a `var` leaf) alike, so two probes have one key exactly when each is the other with its variables renamed: one
@@ -4984,7 +4946,7 @@ const groupedAt = (arm: Alternative): ReadonlyArray<string> =>
 export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 	switch (rule.kind) {
 		case "whole": {
-			const at = (polarities: ReadonlyArray<RelationRead["polarity"]>): ReadonlyArray<string> =>
+			const at = (polarities: ReadonlyArray<Yields>): ReadonlyArray<string> =>
 				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [r.relation] : []))
 			const [first, ...rest] = at(["positive"])
 			return [

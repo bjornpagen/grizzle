@@ -78,9 +78,9 @@ export const aRuleOverOneUnitsMutableRelationsIsJudgedWholeAndRefusesExactlyTheW
 				why: "A whole rule's region holds no unit a write removed rows of at a negative occurrence: an open seat closed in place under a scored presence is judged by no region of Present, and the transaction that breaks it commits."
 			},
 			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\tp === "positive" ? "negative" : p === "negative" ? "positive" : "both"',
-				replacement: "\tp",
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: '\tyields === "both" ? "both" : flipped(yields)',
+				replacement: "\tyields",
 				why: "A relation a containment's target reads keeps its polarity under the rule's negation, read on its side of news alone at the target's conditions: a seat closed in place leaves no new row open, so Present's region holds no unit, and the transaction that breaks it commits."
 			},
 			{

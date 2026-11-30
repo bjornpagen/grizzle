@@ -354,7 +354,7 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\tconst query = navigatedQuery(inside.query, loc, columns, sharing, interned)",
+				original: "\t\tconst query = navigateQuery(inside.query, loc, columns, sharing, interned)",
 				replacement: "\t\tconst query = inside.query",
 				why: "An aggregate's import is read as written, Known's join of Op and Item a core of three sources, which PostgreSQL joins by its estimates; it fails the key's case."
 			},

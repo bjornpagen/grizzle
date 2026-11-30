@@ -125,8 +125,8 @@ export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheChecke
 				},
 				{
 					file: "packages/engine/src/analysis/theory/navigate.ts",
-					original: "\t\t\t\twhere: inner,",
-					replacement: "\t\t\t\twhere: [],",
+					original: "\t\t\t\t[{ source, bindings, loc: read.loc }],\n\t\t\t\tinner,\n",
+					replacement: "\t\t\t\t[{ source, bindings, loc: read.loc }],\n\t\t\t\t[],\n",
 					why: "A condition placed inside a step is dropped; the search fails in its steered phase."
 				},
 				{

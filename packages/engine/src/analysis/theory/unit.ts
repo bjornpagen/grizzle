@@ -49,9 +49,11 @@ import {
 	type LeafRewrite,
 	mapBindings,
 	mapLeaves,
+	mapScalarHead,
 	varRef
 } from "#compiler/analysis/theory/leaves.ts"
 import {
+	flippedYields,
 	isClosedRelation,
 	type LawSide,
 	queryOf,
@@ -59,7 +61,8 @@ import {
 	type RegionSide,
 	ruleDesc,
 	type RuleLaw,
-	type WholeRule
+	type WholeRule,
+	type Yields
 } from "#compiler/analysis/theory/query.ts"
 import { successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
@@ -214,7 +217,7 @@ const callUnfit = (
 
 /** Where a walk stands in its query: the polarity of what it reads there. */
 interface At {
-	readonly polarity: RelationRead["polarity"]
+	readonly polarity: Yields
 	/** What the walk here reads of a rule of the top (Rooted): `root` walking the top itself, none inside a recursion. */
 	readonly rooted: Rooted | "root" | undefined
 }
@@ -276,10 +279,6 @@ const queryRooted = (
 					return e?.kind === "var" ? rooted.of(e.var) : undefined
 				}
 			}
-
-/** A polarity under a negation: positive and negative trade places, and both stays both. */
-const flipped = (p: RelationRead["polarity"]): RelationRead["polarity"] =>
-	p === "positive" ? "negative" : p === "negative" ? "positive" : "both"
 
 /**
  * That a query is not unit-local, at which the walk stops: the first condition of unit-locality it met that the query
@@ -364,7 +363,7 @@ type SourceUnit =
  */
 export interface RegionRead {
 	readonly relation: string
-	readonly polarity: RelationRead["polarity"]
+	readonly polarity: Yields
 	readonly where: ReadonlyArray<InferredExpr>
 	/** Its match's bindings, each field with the term it is bound to. */
 	readonly bindings: Readonly<Record<string, InferredExpr>>
@@ -752,7 +751,7 @@ const walkedExpr = (
 	w: Walk
 ): InferredExpr | NotLocal => {
 	if (e.kind === "absent" || e.kind === "exists") {
-		const polarity = e.kind === "absent" ? flipped(at.polarity) : at.polarity
+		const polarity = e.kind === "absent" ? flippedYields(at.polarity) : at.polarity
 		const read = sourceUnit(
 			e.source,
 			e.bindings,
@@ -999,12 +998,7 @@ const channelled = (r: InferredRule, unit: ReadonlyArray<string>): InferredRule 
 			bindings: mapBindings(m.bindings, leaves)
 		})),
 		where: r.where.map((x) => mapLeaves(x, leaves)),
-		head: Object.fromEntries(
-			Object.entries(r.head).map(([field, h]): readonly [string, InferredHead] => [
-				field,
-				h.kind === "aggregate" || h.kind === "producer" ? h : mapLeaves(h, leaves)
-			])
-		)
+		head: mapScalarHead(r.head, leaves)
 	}
 }
 
@@ -1313,7 +1307,7 @@ const rowVar = (field: string): string => `row.${field}`
 
 /** The sides of a relation's writes an occurrence read at `polarity` needs: what it gains where it is read positively,
  * what it loses where negatively, both where either changes it. */
-const sidesAt = (polarity: RelationRead["polarity"]): ReadonlyArray<DeltaSide> => {
+const sidesAt = (polarity: Yields): ReadonlyArray<DeltaSide> => {
 	switch (polarity) {
 		case "positive":
 			return ["added"]

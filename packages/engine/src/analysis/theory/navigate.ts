@@ -16,9 +16,11 @@ import {
 	isBare,
 	mapBindings,
 	mapLeaves,
+	mapScalarHead,
 	varRef,
 	varsOf
 } from "#compiler/analysis/theory/leaves.ts"
+import { queryOf, ruleDesc } from "#compiler/analysis/theory/query.ts"
 import { type Successor, successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { FieldContainment, RegionFacts } from "#compiler/analysis/theory/unit.ts"
 import { leavesOf, ruleLeaves } from "#compiler/check/scan.ts"
@@ -148,12 +150,6 @@ const counted = (a: Lookup, b: Lookup): boolean =>
 /** Whether every member of `small` is one of `large`, which holds more. */
 const holdsMore = (large: ReadonlySet<string>, small: ReadonlySet<string>): boolean =>
 	large.size > small.size && [...small].every((x) => large.has(x))
-
-/** Whether a relational filter reads no variable of its rule, by its bindings or by the bind map of the query it reads. */
-const readsNoVariable = (a: Filtered): boolean => {
-	const leaves = leavesOf(a)
-	return leaves.vars.size === 0 && leaves.parents.size === 0
-}
 
 /** The scalar terms an import's bind map binds its parameters to, or undefined where one binds a relation parameter. */
 const scalarBinds = (
@@ -570,19 +566,6 @@ export class Navigation {
 }
 
 /**
- * `flat` with each import it reads whole (`sharedImports`) restricted inside to the parameters its bindings are fixed
- * to (`fixedTerms`), a whole rule's unit channels among them, and navigated as a query of its own from them
- * (`boundInside`, `navigateQuery`): every read of it at those values reads one import, which the checker builds once
- * (check/checker.ts #imported) and the lowering places by what restricts it (lower/optimize/cte-policy), its other
- * bindings each read's own, a join of its rows. Of a union, the rules whose head fixes a field the read binds to
- * another literal are dropped (`armsAt`): no row of theirs meets the read, so a selection of one rule of a union by the
- * literal its head fixes, qti's statements of one required fact (`select(PackageFact, fact = author)`), computes that
- * rule alone. The keys of the imports of one rule no parameter restricts over the units a transaction wrote
- * (`unrestricted`, RegionExtent `units`): `Navigator.rule` reads those at each read again, keyed by the steps before.
- * And the reads of the imports of several rules no parameter restricts over those units (`partnered`), each still one
- * read of its one node, which the chain places after the steps that bind its columns, its partners (`#chain`).
- */
-/**
  * `source`, an import read at `bindings`, with each rule of its union whose head fixes a field the read binds to another
  * literal dropped (`fixed`, the rule's fixed terms): it delivers no row the read meets. Its bind map binds only the
  * parameters the rules it keeps read. Itself where no rule is dropped, or where every rule would be.
@@ -643,6 +626,19 @@ const fromRegion = (rule: InferredRule): boolean =>
 				m.source.query.stage.arms.every(fromRegion))
 	)
 
+/**
+ * `flat` with each import it reads whole (`sharedImports`) restricted inside to the parameters its bindings are fixed
+ * to (`fixedTerms`), a whole rule's unit channels among them, and navigated as a query of its own from them
+ * (`boundInside`, `navigateQuery`): every read of it at those values reads one import, which the checker builds once
+ * (check/checker.ts #imported) and the lowering places by what restricts it (lower/optimize/cte-policy), its other
+ * bindings each read's own, a join of its rows. Of a union, the rules whose head fixes a field the read binds to
+ * another literal are dropped (`armsAt`): no row of theirs meets the read, so a selection of one rule of a union by the
+ * literal its head fixes, qti's statements of one required fact (`select(PackageFact, fact = author)`), computes that
+ * rule alone. The keys of the imports of one rule no parameter restricts over the units a transaction wrote
+ * (`unrestricted`, RegionExtent `units`): `Navigator.rule` reads those at each read again, keyed by the steps before.
+ * And the reads of the imports of several rules no parameter restricts over those units (`partnered`), each still one
+ * read of its one node, which the chain places after the steps that bind its columns, its partners (`#chain`).
+ */
 const sharedWithin = (
 	flat: Flat,
 	loc: SourceLoc,
@@ -681,7 +677,7 @@ const sharedWithin = (
 		}
 		const navigated: Read = {
 			...r,
-			source: { ...inside, query: navigatedQuery(inside.query, loc, columns, sharing, interned) }
+			source: { ...inside, query: navigateQuery(inside.query, loc, columns, sharing, interned) }
 		}
 		if (overUnits) {
 			partnered.add(navigated)
@@ -1124,41 +1120,37 @@ class Navigator {
 		loc: SourceLoc
 	): InferredRule {
 		const kept = Object.fromEntries(chain.vars.map((v, i) => [`k${i}`, varRef(v.id)] as const))
-		const gates = chain.filters.filter(readsNoVariable)
-		let current: InferredRule = {
-			vars: chain.vars,
-			matches: chain.matches,
-			where: [...chain.where, ...gates.map((a) => this.#filtered(a, depth, pinned))],
-			head: kept,
-			interiors: [],
-			attach: [],
+		const gates = chain.filters.filter(isFixed)
+		let current = ruleDesc(
+			chain.vars,
+			chain.matches,
+			[...chain.where, ...gates.map((a) => this.#filtered(a, depth, pinned))],
+			kept,
 			loc
-		}
-		for (const a of chain.filters.filter((x) => !readsNoVariable(x))) {
+		)
+		for (const a of chain.filters.filter((x) => !isFixed(x))) {
 			const passed = new Map(
 				ruleLeaves(current, true).params.flatMap((p) =>
 					p.kind === "param" ? [[p.name, p] as const] : []
 				)
 			)
-			current = {
-				vars: chain.vars,
-				matches: [
+			current = ruleDesc(
+				chain.vars,
+				[
 					{
 						source: {
 							kind: "step",
-							query: { stage: { kind: "rules", arms: [current], loc } },
+							query: queryOf([current], loc),
 							bind: Object.fromEntries(passed)
 						},
 						bindings: kept,
 						loc
 					}
 				],
-				where: [this.#filtered(a, depth, pinned)],
-				head: kept,
-				interiors: [],
-				attach: [],
+				[this.#filtered(a, depth, pinned)],
+				kept,
 				loc
-			}
+			)
 		}
 		return { ...current, head: chain.head }
 	}
@@ -1425,12 +1417,7 @@ class Navigator {
 				grouped: flat.grouped.map((g) => ({ ...g, bindings: mapBindings(g.bindings, leaves) })),
 				where: where.map((w) => w.condition),
 				equations: new Set(where.flatMap((w) => (w.equation ? [w.condition] : []))),
-				head: Object.fromEntries(
-					Object.entries(flat.head).map(([k, h]) => [
-						k,
-						h.kind === "aggregate" || h.kind === "producer" ? h : mapLeaves(h, leaves)
-					])
-				)
+				head: mapScalarHead(flat.head, leaves)
 			})
 		}
 		const unbound = flat.vars.find((v) => !bound.has(v.id))
@@ -1727,18 +1714,13 @@ class Navigator {
 				read.source.kind === "query"
 					? { ...read.source, bind: mapBindMap(read.source.bind, (e) => passing.expr(e)) }
 					: read.source
-			const stepRule: InferredRule = {
-				vars: stepVars,
-				matches: [{ source, bindings, loc: read.loc }],
-				where: inner,
-				head: {
-					...delivered,
-					...Object.fromEntries(again.map((a) => [a.column, a.passed] as const))
-				},
-				interiors: [],
-				attach: [],
-				loc: read.loc
-			}
+			const stepRule = ruleDesc(
+				stepVars,
+				[{ source, bindings, loc: read.loc }],
+				inner,
+				{ ...delivered, ...Object.fromEntries(again.map((a) => [a.column, a.passed] as const)) },
+				read.loc
+			)
 			const rules: InferredQuery["stage"] = {
 				kind: "rules",
 				arms: [source.kind === "query" ? this.#grouped(stepRule, source, bindings) : stepRule],
@@ -1863,7 +1845,7 @@ class Navigator {
 			source: {
 				...inside,
 				bind,
-				query: navigatedQuery(inside.query, this.#loc, this.#columns, this.#sharing, this.#interned)
+				query: navigateQuery(inside.query, this.#loc, this.#columns, this.#sharing, this.#interned)
 			}
 		}
 	}
@@ -1872,14 +1854,14 @@ class Navigator {
 	 * The step `step` that reads an aggregating rule's groups, its one match `source` at `bindings` (Flat `grouped`): the
 	 * rule restricted inside to each group field the steps before it fixed, a channel bound or a condition of the step
 	 * equated with one (`fixedTerms`), its every relation then read by the group it folds (`boundInside`), and navigated
-	 * as a query of its own (`navigatedQuery`), so the step folds the rows of the groups its reader reaches alone, never
+	 * as a query of its own (`navigateQuery`), so the step folds the rows of the groups its reader reaches alone, never
 	 * every group's. A folded field's binding stays the step's own, compared after the fold.
 	 */
 	#grouped(step: InferredRule, source: Imported, bindings: InferredBindings): InferredRule {
 		const inside = boundInside(source, bindings, fixedTerms(step), this.#columns)
 		const restricted: Imported = {
 			...inside,
-			query: navigatedQuery(inside.query, this.#loc, this.#columns, this.#sharing, this.#interned)
+			query: navigateQuery(inside.query, this.#loc, this.#columns, this.#sharing, this.#interned)
 		}
 		return { ...step, matches: [{ source: restricted, bindings, loc: step.loc }] }
 	}
@@ -1901,23 +1883,10 @@ class Navigator {
 				)
 				const step: InferredSource = {
 					kind: "step",
-					query: {
-						stage: {
-							kind: "rules",
-							arms: [
-								{
-									vars: [],
-									matches: [{ source, bindings, loc: this.#loc }],
-									where: [],
-									head: {},
-									interiors: [],
-									attach: [],
-									loc: this.#loc
-								}
-							],
-							loc: this.#loc
-						}
-					},
+					query: queryOf(
+						[ruleDesc([], [{ source, bindings, loc: this.#loc }], [], {}, this.#loc)],
+						this.#loc
+					),
 					bind: Object.fromEntries(passing.bind)
 				}
 				return { kind: a.kind, source: step, bindings: {} }
@@ -1952,7 +1921,7 @@ class Navigator {
 					kind: a.kind,
 					source: {
 						kind: "query",
-						query: { stage: { kind: "rules", arms: navigated, loc: stage.loc } },
+						query: queryOf(navigated, stage.loc),
 						bind: Object.fromEntries(passing.bind)
 					},
 					bindings: {}
@@ -2205,7 +2174,7 @@ const navigatedRule = (
 	const matches = rule.matches.map((m): InferredMatch => {
 		const source = m.source
 		if (source.kind === "step") {
-			const query = navigatedQuery(source.query, loc, columns, sharing, interned)
+			const query = navigateQuery(source.query, loc, columns, sharing, interned)
 			return query === source.query ? m : { ...m, source: { ...source, query } }
 		}
 		if (source.kind !== "query") {
@@ -2222,7 +2191,7 @@ const navigatedRule = (
 			return restricted
 		}
 		const inside = boundInside(source, m.bindings, fixed, columns)
-		const query = navigatedQuery(inside.query, loc, columns, sharing, interned)
+		const query = navigateQuery(inside.query, loc, columns, sharing, interned)
 		return query === source.query ? m : { ...m, source: { ...inside, query } }
 	})
 	const read = matches.every((m, i) => m === rule.matches[i]) ? rule : { ...rule, matches }
@@ -2334,19 +2303,9 @@ const passesThrough = (query: InferredQuery): boolean => {
 }
 
 /**
- * An import a rule matches at `bindings`, which navigation reads apart from the rule (`navigatedRule`), with each
- * binding the rule fixes (`fixedTerms`), to a parameter, a channel or a literal, equated inside each rule of the import
- * with the head term it binds, every parameter it reads passed in under a name of the import's own (`received`), at
- * every depth navigation reads
- * apart in turn: navigated apart, the
- * import's chain starts from those values. Outside it, beside steps PostgreSQL never pulls a condition into, the
- * equality left the chain's first step a read of every row: a whole rule's aggregate over the operands' join, its
- * groups bound to the unit's channels at its match, read every expression of every unit once per unit
- * (known_operand_base_key). A binding stays the match's alone where the import cannot hold it: at a field a rule's head
- * aggregates or produces, or reading a parameter the import already reads as another term. A bare literal, the head's
- * or the binding's, is typed at the import's column it stands for (leaves.ts atColumn).
+ * Whether `e` reads no variable of its rule, by its bindings or by the bind map of a query it reads: a parameter, a
+ * channel, a literal or a term of them alone.
  */
-/** Whether `e` reads no variable of its rule: a parameter, a channel, a literal or a term of them alone. */
 const isFixed = (e: InferredExpr): boolean => {
 	const leaves = leavesOf(e)
 	return leaves.vars.size === 0 && leaves.parents.size === 0
@@ -2369,15 +2328,7 @@ const flatFixed = (
 	flat: Flat,
 	loc: SourceLoc
 ): ((term: InferredExpr) => InferredExpr | undefined) =>
-	fixedTerms({
-		vars: flat.vars,
-		matches: [],
-		where: flat.where,
-		head: flat.head,
-		interiors: [],
-		attach: [],
-		loc
-	})
+	fixedTerms(ruleDesc(flat.vars, [], flat.where, flat.head, loc))
 
 /**
  * A term of a rule as a filter of it is passed it (`Navigator.#filtered`): each variable the rule's conditions fix to a
@@ -2392,9 +2343,9 @@ const pinnedBy =
 
 /**
  * The parameter an import restricted inside (`boundInside`) receives its reader's parameter `name` under, a name its
- * own navigation never mints. That navigation is a Navigator of its own, which names its channels `via<depth>.<variable>`
- * from depth 0 and its inlined variables `n<k>.` from 0, as its reader's did, so the reader's channel `via0.n0.x` is a
- * name the import's steps mint again for a variable `n0.x` of their own. A step's bind map holds one entry per name: under
+ * own navigation never mints. That navigation is a Navigator of its own, which names its channels `via<depth>.<place>`
+ * from depth 0 (Passing `channel`), as its reader's did, so the reader's channel `via0.0` is a name the import's steps
+ * mint again for a variable of their own. A step's bind map holds one entry per name: under
  * the reader's name, the step's channel took the entry, a condition the restriction placed in that step read the step's
  * variable for the reader's value, and the import's bind map named a parameter no rule of it read, which the checker
  * refuses (check/checker.ts #importAt), as it did a containment into a union of rules each inlining one import.
@@ -2424,6 +2375,19 @@ const minted = (name: string): boolean => name.startsWith("in.") || name.startsW
 const concatenates = (e: InferredExpr): boolean =>
 	(e.kind === "compute" && e.fn === "concat") || exprChildren(e).some((c) => concatenates(c.term))
 
+/**
+ * An import a rule matches at `bindings`, which navigation reads apart from the rule (`navigatedRule`), with each
+ * binding the rule fixes (`fixedTerms`), to a parameter, a channel or a literal, equated inside each rule of the import
+ * with the head term it binds, every parameter it reads passed in under a name of the import's own (`received`), at
+ * every depth navigation reads
+ * apart in turn: navigated apart, the
+ * import's chain starts from those values. Outside it, beside steps PostgreSQL never pulls a condition into, the
+ * equality left the chain's first step a read of every row: a whole rule's aggregate over the operands' join, its
+ * groups bound to the unit's channels at its match, read every expression of every unit once per unit
+ * (known_operand_base_key). A binding stays the match's alone where the import cannot hold it: at a field a rule's head
+ * aggregates or produces, or reading a parameter the import already reads as another term. A bare literal, the head's
+ * or the binding's, is typed at the import's column it stands for (leaves.ts atColumn).
+ */
 const boundInside = (
 	source: Imported,
 	bindings: InferredBindings,
@@ -2498,17 +2462,45 @@ const boundInside = (
  * statistics or none, reads a join the judge reads as a product it filters afterwards. A rule over an imported query of
  * several rules, where one of its conjunctions (`splits`) joins, is navigated with each such import read whole, one
  * node, each of its rules navigated inside it (`sharedImports`), under either sharing. It is navigated within its
- * compile's `navigation`,
- * which navigates each query of one identity once for every query of the compile, and orders each chain by the
- * containments of the schema's theory it holds (Navigation `within`).
+ * compile's navigation `interned`, which navigates each query of one identity once for every query of the compile
+ * (Navigation `navigated`), its imports read whole interned there, and orders each chain by the containments of the
+ * schema's theory it holds (Navigation `within`).
  */
 export const navigateQuery = (
 	query: InferredQuery,
 	loc: SourceLoc,
 	columns: QueryColumns,
 	sharing: ImportSharing,
-	navigation: Navigation
-): InferredQuery => navigatedQuery(query, loc, columns, sharing, navigation)
+	interned: Navigation
+): InferredQuery => {
+	return interned.navigated(query, sharing, () => {
+		const stage = query.stage
+		if (stage.kind !== "rules") {
+			return query
+		}
+		const extreme = extremeOf(stage, interned)
+		if (extreme !== undefined) {
+			return extreme
+		}
+		const keptOf = (rule: InferredRule): KeptImports => sharedImports([rule], interned, sharing)
+		const arms = flatMapNonEmpty(stage.arms, (arm): NonEmptyReadonlyArray<InferredRule> => {
+			if (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {
+				return navigatedRule(arm, loc, columns, sharing, keptOf(arm), interned)
+			}
+			return navigate(arm, loc, columns, sharing, keptOf(arm), interned)
+		})
+		const navigated =
+			arms.length === stage.arms.length && arms.every((rule, i) => rule === stage.arms[i])
+				? stage
+				: { ...stage, arms }
+		const witnessed = oneWitness(navigated)
+		return witnessed === undefined
+			? navigated === stage
+				? query
+				: { ...query, stage: navigated }
+			: { ...query, stage: witnessed }
+	})
+}
 
 /**
  * The successor read match `m` of `rule` is once the rule's other matches are read (analysis/theory/successor.ts): its
@@ -2652,46 +2644,6 @@ const filteredArm = (arm: InferredRule, bindings: InferredBindings): InferredRul
 		vars: arm.vars.filter((v) => bound.has(v.id) || read.has(v.id)),
 		matches
 	}
-}
-
-/**
- * `navigateQuery` within one statement's navigation, its imports read whole interned in `interned`, each query of one
- * identity navigated once (Navigation `navigated`).
- */
-const navigatedQuery = (
-	query: InferredQuery,
-	loc: SourceLoc,
-	columns: QueryColumns,
-	sharing: ImportSharing,
-	interned: Navigation
-): InferredQuery => {
-	return interned.navigated(query, sharing, () => {
-		const stage = query.stage
-		if (stage.kind !== "rules") {
-			return query
-		}
-		const extreme = extremeOf(stage, interned)
-		if (extreme !== undefined) {
-			return extreme
-		}
-		const keptOf = (rule: InferredRule): KeptImports => sharedImports([rule], interned, sharing)
-		const arms = flatMapNonEmpty(stage.arms, (arm): NonEmptyReadonlyArray<InferredRule> => {
-			if (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {
-				return navigatedRule(arm, loc, columns, sharing, keptOf(arm), interned)
-			}
-			return navigate(arm, loc, columns, sharing, keptOf(arm), interned)
-		})
-		const navigated =
-			arms.length === stage.arms.length && arms.every((rule, i) => rule === stage.arms[i])
-				? stage
-				: { ...stage, arms }
-		const witnessed = oneWitness(navigated)
-		return witnessed === undefined
-			? navigated === stage
-				? query
-				: { ...query, stage: navigated }
-			: { ...query, stage: witnessed }
-	})
 }
 
 /** The first row of `stage`'s rows in the order of its column `column`, `dir`: take(1) of order([column]). */

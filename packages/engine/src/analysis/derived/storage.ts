@@ -55,6 +55,7 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis, DerivedSubject } from "#compiler/analysis/derived/analyze.ts"
 import { foundedAt, frozenAt } from "#compiler/analysis/theory/frozen.ts"
+import { renamedColumns } from "#compiler/analysis/theory/leaves.ts"
 import {
 	type HiddenUnit,
 	storedUnit,
@@ -197,21 +198,11 @@ const copiedRelation = (
 	}
 	const relation = match.source.name
 	const r = known.get(relation)
-	const fieldOf = new Map<string, string>()
-	for (const [field, e] of Object.entries(match.bindings)) {
-		if (e.kind !== "var" || fieldOf.has(e.var)) {
-			return undefined
-		}
-		fieldOf.set(e.var, field)
+	const renamed = renamedColumns(match.bindings, rule.head)
+	if (renamed === undefined) {
+		return undefined
 	}
-	const delivered = new Set<string>()
-	for (const h of Object.values(rule.head)) {
-		const field = h.kind === "var" ? fieldOf.get(h.var) : undefined
-		if (field === undefined) {
-			return undefined
-		}
-		delivered.add(field)
-	}
+	const delivered = new Set(renamed.values())
 	return r !== undefined &&
 		r.kind !== "closed" &&
 		[r.primaryKey, ...r.keys].some((key) => key.every((f) => delivered.has(f)))
