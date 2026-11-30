@@ -413,7 +413,7 @@ const guardedTables: CatalogQuery<string> = (() => {
 	return {
 		sql: emitCatalog(
 			C.withCtes(
-				[C.namespaceMemberCte(C.arrayParam(2, "text"))],
+				[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(2, "text")))],
 				C.query(
 					[C.asText(n.col("nspname")), C.asText(c.col("relname"))],
 					[

@@ -190,7 +190,8 @@ const typesArray = (family: PrivilegeFamily): C.CatalogExpr =>
 	C.array(Arr.map(privilegeFamilies[family], C.text), "text")
 
 /** The CTE of the judged schemas' namespace members (sql/catalog.ts namespaceMemberCte), $2 naming them. */
-const judgedMembers = (): C.CatalogCte => C.namespaceMemberCte(C.arrayParam(2, "text"))
+const judgedMembers = (): C.CatalogCte =>
+	C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(2, "text")))
 
 /**
  * The CTE `relation(oid, relkind)`: every relation of the judged schemas $2, read once by their namespace members
@@ -815,7 +816,7 @@ const policies = C.from("pg_policy", "p")
 export const policiesQuery: CatalogQuery<ExpectedPolicy> = {
 	sql: emitCatalog(
 		C.withCtes(
-			[C.namespaceMemberCte(C.arrayParam(2, "text"))],
+			[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(2, "text")))],
 			C.query(
 				[C.asText(classes.col("relname")), C.asText(policies.col("polname"))],
 				[C.join(classes.item, policies.item, C.eq(policies.col("polrelid"), classes.col("oid")))],

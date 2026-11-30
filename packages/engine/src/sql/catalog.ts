@@ -454,19 +454,38 @@ export const inNamespace = (
 export type NamespacedCatalog = "pg_class" | "pg_type" | "pg_proc" | "pg_statistic_ext"
 
 /**
- * The CTE `namespace_member(classid, objid)`: every object that lies in the namespaces `names` (a text[]) names, by the
- * dependency PostgreSQL records of each on its namespace, read once by pg_depend_reference_index keyed by the
- * namespaces' oids (an InitPlan): no index of pg_class, pg_type or pg_proc leads with the namespace (each leads with
- * the name), so a read of a namespace's objects by `relnamespace` scans the whole catalog, every schema's objects; this
- * one reads the namespaces' own. ALTER ... SET SCHEMA moves the dependency with the object (pg_depend.c
- * changeDependencyFor), so the objects are exactly the namespaces' of the kinds NamespacedCatalog names. It states no
- * catalog of its own, so no index but the reference index serves it: a catalog's equality would let a plan read the
- * dependencies of every object of that catalog by pg_depend_depender_index, the database's whole. A name no namespace
- * holds names none. A read of namespaceMembers states it among its CTEs.
+ * The oids of the namespaces `names` (a text[]) names, a read of pg_namespace by name: none for a name no namespace
+ * holds. A plan cannot know them before it runs (an InitPlan), so a read keyed by them is estimated by the column's
+ * average: a read of one schema states its oid itself (namespaceOid), which a custom plan estimates by the schema's own
+ * count.
  */
-export const namespaceMemberCte = (names: CatalogExpr): CatalogCte => {
-	const d = from("pg_depend", "d")
+export const namespacesNamed = (names: CatalogExpr): CatalogExpr => {
 	const n = from("pg_namespace", "n")
+	return arrayRead(query([n.col("oid")], [n.item], any(n.col("nspname"), names)))
+}
+
+/**
+ * The oid of the namespace `name` names, NULL for none (to_regnamespace), as a one-element array: a stable call of a
+ * parameter, which a custom plan folds to the oid itself to estimate by (clauses.c estimate_expression_value), so the
+ * planner reads the schema's own number of dependencies from pg_depend's statistics, never the average of every
+ * namespace's, the public schema of a database's thousands of objects among them.
+ */
+export const namespaceOid = (name: CatalogExpr): CatalogExpr =>
+	array([cast(catalogCall("to_regnamespace", [name]), "oid")], "oid")
+
+/**
+ * The CTE `namespace_member(classid, objid)`: every object that lies in the namespaces of the oids `namespaces` (an
+ * oid[]: namespacesNamed, namespaceOid), by the dependency PostgreSQL records of each on its namespace, read by
+ * pg_depend_reference_index keyed by those oids: no index of pg_class, pg_type or pg_proc leads with the namespace
+ * (each leads with the name), so a read of a namespace's objects by `relnamespace` scans the whole catalog, every
+ * schema's objects; this one reads the namespaces' own. ALTER ... SET SCHEMA moves the dependency with the object
+ * (pg_depend.c changeDependencyFor), so the objects are exactly the namespaces' of the kinds NamespacedCatalog names.
+ * It states no catalog of its own, so no index but the reference index serves it: a catalog's equality would let a
+ * plan read the dependencies of every object of that catalog by pg_depend_depender_index, the database's whole. A read
+ * of namespaceMembers states it among its CTEs.
+ */
+export const namespaceMemberCte = (namespaces: CatalogExpr): CatalogCte => {
+	const d = from("pg_depend", "d")
 	return cte(
 		"namespace_member",
 		["classid", "objid"],
@@ -475,10 +494,7 @@ export const namespaceMemberCte = (names: CatalogExpr): CatalogCte => {
 			[d.item],
 			and([
 				eq(d.col("refclassid"), catalogRegclass("pg_namespace")),
-				any(
-					d.col("refobjid"),
-					arrayRead(query([n.col("oid")], [n.item], any(n.col("nspname"), names)))
-				)
+				any(d.col("refobjid"), namespaces)
 			])
 		)
 	)

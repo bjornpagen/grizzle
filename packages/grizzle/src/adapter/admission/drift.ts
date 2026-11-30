@@ -407,8 +407,11 @@ const when = (condition: C.CatalogExpr, then: C.CatalogExpr): C.CatalogExpr =>
 /** The schema read is $1. */
 const inSchema = (n: C.CatalogSource): C.CatalogExpr => C.eq(n.col("nspname"), C.param(1, "text"))
 
-/** The schema read, $1, as the namespaces sql/catalog.ts namespaceMemberCte reads the objects of. */
-const schemaRead: C.CatalogExpr = C.array([C.param(1, "text")], "text")
+/**
+ * The schema read, $1, as the namespace sql/catalog.ts namespaceMemberCte reads the objects of: its oid, which the
+ * description's custom plan estimates its arms by (namespaceOid).
+ */
+const schemaRead: C.CatalogExpr = C.namespaceOid(C.param(1, "text"))
 
 /**
  * A manifest identity as physical/obligations/graph.ts spells it: `<kind>:`, the schema the keys spell ($2), then each
@@ -1081,7 +1084,7 @@ const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
 	return {
 		sql: emitCatalog(
 			C.withCtes(
-				[C.namespaceMemberCte(C.arrayParam(1, "text"))],
+				[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(1, "text")))],
 				C.query(
 					[
 						C.asText(n.col("nspname")),
