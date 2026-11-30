@@ -798,7 +798,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createTransitionTrigger":
 				return ofTable(s.table, s.name)
 			case "createJudgeLog":
-				return s.log.kind === "arm" ? ofTable(s.table, s.log.key) : []
+				return ofTable(s.table, s.slot)
 			case "createDomain":
 				return installed(s.name)
 					? Arr.flatMap(s.constraints, (c) =>

@@ -151,8 +151,9 @@ export interface Table {
 }
 
 /**
- * The columns of a table of the rule judge's log (sql/ast.ts CreateJudgeLog): the arm's transaction and its head; the
- * delta log's link, its table's tag, its lock ids and each side's array, of its delta's row type.
+ * The columns of the rule judge's log (sql/ast.ts CreateJudgeLog): a slot's transaction and whether its row moved out, a
+ * head's newest row, a
+ * capture's row's link, its table's tag, its lock ids and each side's array, of its delta's row type.
  */
 const judgeLogColumnsOf = (s: CreateJudgeLog): ReadonlyArray<Column> => {
 	const column = (name: string, type: TypeRef): Column => ({
@@ -160,31 +161,29 @@ const judgeLogColumnsOf = (s: CreateJudgeLog): ReadonlyArray<Column> => {
 		type,
 		generation: { kind: "none" }
 	})
-	switch (s.log.kind) {
-		case "arm":
-			return [column(judgeLogColumns.xact, types.xid8), column(judgeLogColumns.last, types.tid)]
-		case "deltas":
-			return [
-				column(judgeLogColumns.prev, types.tid),
-				column(judgeLogColumns.of, s.log.tag),
-				column(judgeLogColumns.locks, {
-					kind: "builtin",
-					name: "bigint",
-					precision: undefined,
-					scale: undefined,
-					array: true
-				}),
-				...Arr.map(s.log.sides, (side) =>
-					column(side.column, {
-						kind: "named",
-						schema: installedTypes(side.type.schema),
-						name: side.type.name,
-						typmod: [],
-						array: true
-					})
-				)
-			]
-	}
+	return [
+		column(judgeLogColumns.xact, types.xid8),
+		column(judgeLogColumns.moved, types.boolean),
+		column(judgeLogColumns.last, types.tid),
+		column(judgeLogColumns.prev, types.tid),
+		column(judgeLogColumns.of, s.tag),
+		column(judgeLogColumns.locks, {
+			kind: "builtin",
+			name: "bigint",
+			precision: undefined,
+			scale: undefined,
+			array: true
+		}),
+		...Arr.map(s.sides, (side) =>
+			column(side.column, {
+				kind: "named",
+				schema: installedTypes(side.type.schema),
+				name: side.type.name,
+				typmod: [],
+				array: true
+			})
+		)
+	]
 }
 
 /** The tables of the schema by name. */

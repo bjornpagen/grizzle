@@ -46,58 +46,57 @@ export type CommitFeature =
 
 class Logged extends Data.TaggedError("Logged")<{ readonly message: string }> {}
 
-/** The installation's log of the rule judge (sql/ast.ts CreateJudgeLog): its arm and its delta log, each printed. */
+/** The installation's log of the rule judge (sql/ast.ts CreateJudgeLog), printed. */
 interface JudgeLog {
-	readonly arm: string
-	readonly deltas: string
+	readonly table: string
 }
 
-/** The judge's log `installed` creates, by its two CREATE UNLOGGED TABLEs (physical/ddl/rules.ts addRules). */
+/** The judge's log `installed` creates, by its one CREATE UNLOGGED TABLE (physical/ddl/rules.ts addRules). */
 const logOf = (installed: Installed) =>
 	Effect.gen(function* () {
 		const created = Arr.flatMap(
 			installed.installation.statements,
 			(st): ReadonlyArray<CreateJudgeLog> => (st.kind === "createJudgeLog" ? [st] : [])
 		)
-		const [arm, ...arms] = Arr.filter(created, (st) => st.log.kind === "arm")
-		const [deltas, ...logs] = Arr.filter(created, (st) => st.log.kind === "deltas")
-		if (arm === undefined || deltas === undefined || arms.length + logs.length > 0) {
+		const [log, ...more] = created
+		if (log === undefined || more.length > 0) {
 			return yield* new Logged({
-				message: `the installation creates ${created.length} judge logs, not one arm and one delta log`
+				message: `the installation creates ${created.length} judge logs, not one`
 			})
 		}
-		return {
-			arm: printObjectName(arm.table),
-			deltas: printObjectName(deltas.table)
-		} satisfies JudgeLog
+		return { table: printObjectName(log.table) } satisfies JudgeLog
 	})
 
 /** One count `sql` reads. */
 const counted = (session: RawSession, sql: string) =>
 	Effect.map(session.values(sql, []), (rows) => Number(rows[0]?.[0]))
 
-/** The rows the transaction sees in the log's arm and in its delta log. */
+/** The rows the transaction sees in the log: its captures' rows, each holding a tag, and its heads, none. */
 const logRows = (session: RawSession, log: JudgeLog) =>
 	Effect.all({
-		arm: counted(session, `SELECT count(*) FROM ${log.arm}`),
-		deltas: counted(session, `SELECT count(*) FROM ${log.deltas}`)
+		captured: counted(
+			session,
+			`SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NOT NULL`
+		),
+		heads: counted(session, `SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NULL`)
 	})
 
 /**
- * The transaction's chain through the delta log: its arm row's count, and the delta rows its head reaches, each read from
- * the one after it by its link, by tuple id, as the judge's claim reads them (physical/ddl/rules.ts claimed), counted
- * with the distinct tuple ids among them. A delta row is insert-only until the judge claims it, so its tuple id stands
- * for it and the chain reaches each of the transaction's rows once; a row rewritten would stand at another tuple id,
- * and the link to it would reach none.
+ * The transaction's chain through the log: its slots' count, and the captures' rows its slot reaches, from the row its
+ * head links, or the slot itself where it holds the one capture's row, each read from the one after it by its link, by
+ * tuple id, as the judge's walk reads them (physical/ddl/rules.ts walked), counted with the distinct tuple ids among
+ * them. A capture's row moves only once, the first's out of the slot before any walk, so its tuple id stands for it and
+ * the chain reaches each of the transaction's rows once; a row rewritten would stand at another tuple id, and the link
+ * to it would reach none.
  */
 const chainOf = (session: RawSession, log: JudgeLog) =>
 	Effect.map(
 		session.values(
-			`WITH RECURSIVE chain (t, prev) AS (SELECT d.ctid, d.${judgeLogColumns.prev} FROM ${log.arm} AS a JOIN ${log.deltas} AS d ON d.ctid = a.${judgeLogColumns.last} WHERE a.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id() UNION SELECT d.ctid, d.${judgeLogColumns.prev} FROM chain AS c JOIN ${log.deltas} AS d ON d.ctid = c.prev) SELECT (SELECT count(*) FROM ${log.arm} AS a WHERE a.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id()), count(*), count(DISTINCT t) FROM chain`,
+			`WITH RECURSIVE chain (t, prev) AS (SELECT d.ctid, d.${judgeLogColumns.prev} FROM ${log.table} AS s JOIN ${log.table} AS d ON d.ctid = COALESCE(s.${judgeLogColumns.last}, s.ctid) WHERE s.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id() AND NOT s.${judgeLogColumns.moved} UNION SELECT d.ctid, d.${judgeLogColumns.prev} FROM chain AS c JOIN ${log.table} AS d ON d.ctid = c.prev) SELECT (SELECT count(*) FROM ${log.table} AS s WHERE s.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id() AND NOT s.${judgeLogColumns.moved}), count(*), count(DISTINCT t) FROM chain`,
 			[]
 		),
 		(rows) => ({
-			arms: Number(rows[0]?.[0]),
+			slots: Number(rows[0]?.[0]),
 			reached: Number(rows[0]?.[1]),
 			distinct: Number(rows[0]?.[2])
 		})
@@ -113,7 +112,7 @@ const chainOf = (session: RawSession, log: JudgeLog) =>
 const predicateLocks = (session: RawSession, log: JudgeLog) =>
 	counted(
 		session,
-		`SELECT count(*) FROM pg_catalog.pg_locks AS l WHERE l.mode = 'SIReadLock' AND l.pid = pg_catalog.pg_backend_pid() AND l.relation IN (pg_catalog.to_regclass(${quoteString(log.arm)}), pg_catalog.to_regclass(${quoteString(log.deltas)}))`
+		`SELECT count(*) FROM pg_catalog.pg_locks AS l WHERE l.mode = 'SIReadLock' AND l.pid = pg_catalog.pg_backend_pid() AND l.relation = pg_catalog.to_regclass(${quoteString(log.table)})`
 	)
 
 /**
@@ -129,14 +128,14 @@ const catalogWrites = (session: RawSession) =>
 	)
 
 /**
- * The grantees of the log's tables other than their owner, and whether that owner is the judge's definer, the owner of
- * the arm's trigger's function: none, so no role but the judge's definer reads or writes the log (pg_class relacl, or
- * its default where none is set, acldefault, which grants a table's owner alone).
+ * The grantees of the log other than its owner, and whether that owner is the judge's definer, the owner of the log's
+ * trigger's function: none, so no role but the judge's definer reads or writes the log (pg_class relacl, or its default
+ * where none is set, acldefault, which grants a table's owner alone).
  */
 const closed = (session: RawSession, log: JudgeLog) =>
 	Effect.map(
 		session.values(
-			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid IN (pg_catalog.to_regclass(${quoteString(log.arm)}), pg_catalog.to_regclass(${quoteString(log.deltas)})) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(log.arm)}) AND c.oid IN (pg_catalog.to_regclass(${quoteString(log.arm)}), pg_catalog.to_regclass(${quoteString(log.deltas)})))`,
+			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(log.table)}) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(log.table)}) AND c.oid = pg_catalog.to_regclass(${quoteString(log.table)}))`,
 			[]
 		),
 		(rows) => ({ grantees: Number(rows[0]?.[0]), definers: rows[0]?.[1] === true })
@@ -145,12 +144,12 @@ const closed = (session: RawSession, log: JudgeLog) =>
 /**
  * Writes the case's documents whole, one transaction each, in one fresh session, then drops one, then writes one again
  * in a transaction it rolls back, and reads what each leaves of the judge's log. The log is its owner's alone, the
- * judge's definer's. A served write's captures log its rows: its transaction's one arm row, whose head reaches each of
+ * judge's definer's. A served write's captures log its rows: its transaction's one slot, which reaches each of
  * its delta rows once, by tuple id, each at the tuple id it was inserted at. The whole judge's drop is a data step,
  * inside its bracket, whose captures log each removed row on its side of news, counted, and whose bracket's SET
  * CONSTRAINTS ALL IMMEDIATE runs the judge, which nets them away, before its re-check judges the step whole. Once the
  * judge has run, at SET CONSTRAINTS ALL IMMEDIATE, the log holds no row the transaction sees, its claims having deleted
- * each delta row and the arm row; the transaction holds no predicate lock on the log after its captures or after its
+ * each row and the slot; the transaction holds no predicate lock on the log after its captures or after its
  * judge, and a served one has written no catalog row, its first included, where a session's first write stood up its
  * deltas as temporary tables. After each COMMIT, and after the rollback, the log holds no row.
  */
@@ -211,14 +210,14 @@ export const runCommits = (
 				}
 			}
 			const left = yield* logRows(session, log)
-			if (left.arm + left.deltas > 0) {
+			if (left.captured + left.heads > 0) {
 				return yield* new Logged({
 					message: `the judge left ${Formatter.format(left)} rows in the log, ${where}`
 				})
 			}
 			yield* session.commit
 			const after = yield* logRows(session, log)
-			if (after.arm + after.deltas > 0) {
+			if (after.captured + after.heads > 0) {
 				return yield* new Logged({
 					message: `the log holds ${Formatter.format(after)} rows after the COMMIT, ${where}`
 				})
@@ -231,18 +230,18 @@ export const runCommits = (
 		const chain = yield* chainOf(session, log)
 		const logged = yield* logRows(session, log)
 		if (
-			chain.arms !== 1 ||
-			logged.deltas === 0 ||
-			chain.reached !== logged.deltas ||
-			chain.distinct !== logged.deltas
+			chain.slots !== 1 ||
+			logged.captured === 0 ||
+			chain.reached !== logged.captured ||
+			chain.distinct !== logged.captured
 		) {
 			return yield* new Logged({
-				message: `the transaction's ${chain.arms} arm rows reach ${chain.reached} delta rows, ${chain.distinct} distinct, of the ${logged.deltas} it logged, a unit of document ${k.dropped} in ${Formatter.format(k)}`
+				message: `the transaction's ${chain.slots} slots reach ${chain.reached} captured rows, ${chain.distinct} distinct, of the ${logged.captured} it logged, a unit of document ${k.dropped} in ${Formatter.format(k)}`
 			})
 		}
 		yield* session.rollback
 		const aborted = yield* logRows(session, log)
-		if (aborted.arm + aborted.deltas > 0) {
+		if (aborted.captured + aborted.heads > 0) {
 			return yield* new Logged({
 				message: `the log holds ${Formatter.format(aborted)} rows after a rolled-back unit of document ${k.dropped} in ${Formatter.format(k)}`
 			})

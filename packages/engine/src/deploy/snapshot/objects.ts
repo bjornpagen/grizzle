@@ -209,8 +209,8 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	  }
 	| {
 			/**
-			 * A table of the rule judge's log (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE and its revoke,
-			 * the arm's with its deferred trigger, which runs the judge.
+			 * The rule judge's log (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE, its revoke and its deferred
+			 * trigger, which runs the judge; its slot's partial UNIQUE index is a unique index of its own.
 			 */
 			readonly kind: "ruleLog"
 			readonly object: O
@@ -537,11 +537,11 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("a founding table's CREATE TABLE and its revoke")
 		case "ruleLog":
 			return s?.kind === "createJudgeLog" &&
+				o.ddl.length === 3 &&
 				o.ddl[1]?.kind === "revoke" &&
-				o.ddl.length === (s.log.kind === "arm" ? 3 : 2) &&
-				(s.log.kind === "deltas" || o.ddl[2]?.kind === "createConstraintTrigger")
+				o.ddl[2]?.kind === "createConstraintTrigger"
 				? { kind: o.kind, object: o, create: s }
-				: malformed("a table of the rule judge's log, its revoke and, the arm's, its trigger")
+				: malformed("the rule judge's log, its revoke and its trigger")
 		case "head":
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
 				? { kind: o.kind, object: o, create: s }

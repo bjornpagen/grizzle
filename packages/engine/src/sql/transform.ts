@@ -1233,15 +1233,12 @@ export class Transform {
 	}
 
 	/** A PL/pgSQL statement's data-modifying statement, of the kind it was. */
-	/** The rule judge's delta log's sides (CreateJudgeLog `deltas`), each side's row type by its name. */
-	judgeDeltas(
-		log: Extract<CreateJudgeLog["log"], { readonly kind: "deltas" }>
-	): Extract<CreateJudgeLog["log"], { readonly kind: "deltas" }> {
-		const sides = mapNonEmptyKept(log.sides, (side) => {
+	/** The rule judge's log's sides (CreateJudgeLog `sides`), each side's row type by its name. */
+	judgeSides(sides: CreateJudgeLog["sides"]): CreateJudgeLog["sides"] {
+		return mapNonEmptyKept(sides, (side) => {
 			const type = this.name(side.type, "type")
 			return type === side.type ? side : { ...side, type }
 		})
-		return sides === log.sides ? log : { ...log, sides }
 	}
 
 	/** The statement of a PL/pgSQL INTO (PlStatement `into`), each kind by its own transform. */
@@ -1495,8 +1492,8 @@ export class Transform {
 			}
 			case "createJudgeLog": {
 				const table = this.name(s.table, "relation")
-				const log = s.log.kind === "arm" ? s.log : this.judgeDeltas(s.log)
-				return table === s.table && log === s.log ? s : { ...s, table, log }
+				const sides = this.judgeSides(s.sides)
+				return table === s.table && sides === s.sides ? s : { ...s, table, sides }
 			}
 			case "createPublication": {
 				const tables = mapList(s.tables, (p) => {

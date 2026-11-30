@@ -1,9 +1,10 @@
 /**
  * A judged transaction writes no catalog row, takes no predicate lock on the judge's log and leaves no row of it past
- * its end, and the log is its owner's alone (physical/ddl/rules.ts addRules): the log is two UNLOGGED tables the
- * installation creates, its arm, one row of each open transaction's, whose INSERT arms the judge's deferred trigger and
- * which holds the tuple id of the transaction's newest delta row, and its delta log, one row of each capture's, linked to
- * the one before it; the judge claims the transaction's rows by tuple id and deletes them, and deletes the arm row. Where
+ * its end, and the log is its owner's alone (physical/ddl/rules.ts addRules): the log is one UNLOGGED table the
+ * installation creates, one row of each capture's, linked to the one before it, the transaction's first holding its
+ * slot, whose INSERT arms the judge's deferred trigger, and from its second capture its head there, holding the tuple
+ * id of the transaction's newest row; the judge claims the transaction's rows by tuple id and deletes them and the
+ * slot. Where
  * each session stood up its deltas as temporary tables at its first write, each a pg_class, pg_type, pg_attribute and
  * pg_depend row, a database's connections churned the shared invalidation queue past its end, and every backend that
  * lagged reset its caches and planned every judge and trigger again (METIS-PERFBAR under churn: a start's reads from
@@ -15,8 +16,7 @@
  * before its re-check judges it (rule-whole.fixtures.ts bracketOf). Once the judge has run, at SET CONSTRAINTS ALL
  * IMMEDIATE, the log holds no row, the transaction holds no predicate lock on it, after its captures or its judge, and,
  * served, has written no catalog row, its session's first included; after each COMMIT and after the rollback the log
- * holds no row; before the rollback the transaction's one arm row's head reaches each delta row it logged once, by
- * tuple id; and no role but the judge's definer holds a privilege on it.
+ * holds no row; before the rollback the transaction's one slot reaches each row it logged once, by tuple id; and no role but the judge's definer holds a privilege on it.
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -59,9 +59,10 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\tarmDeleted(log),\n",
-				replacement: "",
-				why: "The judge leaves the transaction's arm row, so the log holds it after the judge and after the COMMIT, and a later statement of the transaction arms no judge; the property fails."
+				original:
+					'\t\t\t\tcall: call("unnest", [binary("||", variable(judgeNames.tids), variable(judgeNames.slot))]),\n',
+				replacement: '\t\t\t\tcall: call("unnest", [variable(judgeNames.tids)]),\n',
+				why: "The judge leaves the transaction's head, so the log holds it after the judge and after the COMMIT, and a later statement of the transaction logs beside it and arms no judge; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
@@ -73,11 +74,10 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'source: { kind: "values", rows: [[thisTransaction, variable(captureNames.row)]] }',
+				original: 'source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }',
 				replacement:
-					'source: { kind: "values", rows: [[thisTransaction, variable(captureNames.head)]] }',
-				why: "A capture leaves the arm's head where it read it, so the transaction's arm reaches none of its delta rows and the claim takes none of them; the property fails."
+					'source: { kind: "values", rows: [[variable(captureNames.row), ...ownValues]] }',
+				why: "A capture's row beside the slot links to none, so the transaction's slot reaches its newest row alone and the claim leaves the rest; the property fails."
 			}
 		]
 	})

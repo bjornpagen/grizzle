@@ -2536,22 +2536,16 @@ class StatementAuditor {
 				return
 			case "createJudgeLog": {
 				this.objectName(statement.table, "relation", "table")
-				const log = statement.log
-				switch (log.kind) {
-					case "arm":
-						this.ident(log.key, "constraint", "key")
-						return
-					case "deltas":
-						this.at("sides", () => {
-							for (const [i, side] of log.sides.entries()) {
-								this.at(i, () => {
-									this.ident(side.column, "column", "column")
-									this.objectName(side.type, "type", "type")
-								})
-							}
+				this.ident(statement.slot, "constraint", "slot")
+				this.at("sides", () => {
+					for (const [i, side] of statement.sides.entries()) {
+						this.at(i, () => {
+							this.ident(side.column, "column", "column")
+							this.objectName(side.type, "type", "type")
 						})
-						return
-				}
+					}
+				})
+				return
 			}
 			case "endHolders":
 				for (const [i, role] of statement.roles.entries()) {

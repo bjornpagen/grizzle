@@ -7,10 +7,9 @@
  * returning every side the installation judges and aggregated each into a variable of its own, one statement naming
  * every delta: on qti-pie's ledger composition 466 KB of 932 aggregates, planned in 2.2 to 6.1 s at every new session's
  * first COMMIT (edullm's LVC at grizzle 17031b2d), its plan superlinear in the deltas, 0.42 s at 466 and 3.9 to 5.4 s at
- * 932 on PostgreSQL 19, 18 to 24 s at 932 under its advice. And the judge is armed once its arming capture has logged
- * its row (rules.ts firstMove), so one arming runs it once: an arm that fired on its INSERT ran the IMMEDIATE judge
- * inside each capture's read of the arm, before its row was logged, which claimed nothing, and again after (REDS7's
- * trace of the delta-bound case 33).
+ * 932 on PostgreSQL 19, 18 to 24 s at 932 under its advice. And the judge is armed by the transaction's first
+ * capture's row as it takes the slot, logged (rules.ts anchored), so one arming runs it once: no later capture's row
+ * nor the head arms it.
  *
  * Each case: one write of a learner's Visit and Answer, the same at every size, on three installations of 1, 8 and 32
  * pairs of relations beside them, each pair one rule over a query (judge-entry.fixtures.ts), each on a fresh clone
@@ -80,15 +79,15 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t\tevents: [{ kind: "update", columns: [judgeLogColumns.last] }],\n\t\t\t\t\t\twhen: firstMove,\n',
-				replacement: '\t\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\t\twhen: undefined,\n',
-				why: "The arm fires the judge on its INSERT, as before: under SET CONSTRAINTS ALL IMMEDIATE the capture's read of the arm runs the judge before its row is logged, and its move of the head makes the arm again and runs it a second time, two runs for each capture; the property fails."
+					'\t\t{ kind: "field", record: { kind: "plSpecial", name: "NEW" }, field: judgeLogColumns.of }\n\t]),\n\tlit.int(2, types.integer)\n',
+				replacement: "\t]),\n\tlit.int(1, types.integer)\n",
+				why: "Every row that takes the slot arms the judge, the head a second capture makes there among them, so a deferred transaction of two captures runs the judge twice at its COMMIT, the second over nothing it had not claimed; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t\twhen: firstMove,\n",
-				replacement: "\t\t\t\t\t\twhen: undefined,\n",
-				why: "Every move of the arm's head queues the judge, so a deferred transaction of two captures runs it twice at its COMMIT, the second over nothing; the property fails."
+				original: "\t\t\t\t\twhen: anchored,\n",
+				replacement: "\t\t\t\t\twhen: undefined,\n",
+				why: "Every row the log takes queues the judge, each capture's and the head, so a deferred transaction of two captures runs it three times at its COMMIT; the property fails."
 			}
 		]
 	})

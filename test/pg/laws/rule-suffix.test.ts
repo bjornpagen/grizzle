@@ -103,7 +103,7 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 				file: "packages/engine/src/sql/advice.ts",
 				original: "return [`TID_SCAN(",
 				replacement: "return [`SEQ_SCAN(",
-				why: "A read at tuple ids is advised whole: the judge's walk of its log, its claim's DELETE and its arm row's DELETE each scan the delta log or the arm whole, under a predicate lock on the whole relation, which every other writer's capture writes into, so SIRead locks stand on __judge_deltas and __judge_arm."
+				why: "A read at tuple ids is advised whole: the judge's walk of its log and its claim's DELETE each scan the log whole, under a predicate lock on the whole relation, which every other writer's capture writes into, so SIRead locks stand on __judge_log."
 			},
 			{
 				file: "packages/engine/src/sql/suffix.ts",

@@ -289,10 +289,11 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
 	])
 
 /**
- * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), each of its
- * tables a bookkeeping table the judge and the captures read at the tuple ids it links: its arm, keyed by its
- * transaction's id, with the tuple id of the transaction's newest delta row; its delta log, each row's link to the one
- * before it, its table's tag, the lock ids its rows borrow and each delta's rows, an array. Each column is one value of a row no read binds but by tuple id.
+ * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), a
+ * bookkeeping table the judge and the captures read at the tuple ids it links and at each transaction's slot: a slot's
+ * transaction and whether its row moved out of it, a head's newest row, each capture's row's link to the one before it, its table's tag, the lock ids its
+ * rows borrow and each delta's rows, an array. Each column is one value of a row no read binds but by tuple id or
+ * through ON CONFLICT at the slot, which no key of the binding's states.
  */
 const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
 	new Map(
@@ -301,7 +302,7 @@ const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey,
 		)
 	)
 
-/** One table of the judge's log as the binding reads it (judgeLog): its arm's or its delta log's columns and keys. */
+/** The judge's log as the binding reads it (judgeLog): its columns, and no key. */
 const judgeLogTable = (
 	s: Extract<SqlStatement, { readonly kind: "createJudgeLog" }>
 ): BindTable => {
@@ -309,28 +310,20 @@ const judgeLogTable = (
 		field,
 		{ kind: "scalar", column: { kind: "field", field }, holds: "many" }
 	]
-	switch (s.log.kind) {
-		case "arm":
-			return {
-				relation: s.table.name,
-				columns: new Map([scalar(judgeLogColumns.xact), scalar(judgeLogColumns.last)]),
-				keys: [[judgeLogColumns.xact]],
-				hashRow: { kind: "none" },
-				digests: new Map()
-			}
-		case "deltas":
-			return {
-				relation: s.table.name,
-				columns: new Map([
-					scalar(judgeLogColumns.prev),
-					scalar(judgeLogColumns.of),
-					scalar(judgeLogColumns.locks),
-					...s.log.sides.map((side) => scalar(side.column))
-				]),
-				keys: [],
-				hashRow: { kind: "none" },
-				digests: new Map()
-			}
+	return {
+		relation: s.table.name,
+		columns: new Map([
+			scalar(judgeLogColumns.xact),
+			scalar(judgeLogColumns.moved),
+			scalar(judgeLogColumns.last),
+			scalar(judgeLogColumns.prev),
+			scalar(judgeLogColumns.of),
+			scalar(judgeLogColumns.locks),
+			...s.sides.map((side) => scalar(side.column))
+		]),
+		keys: [],
+		hashRow: { kind: "none" },
+		digests: new Map()
 	}
 }
 

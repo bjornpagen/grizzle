@@ -42,11 +42,10 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'source: { kind: "values", rows: [[thisTransaction, variable(captureNames.row)]] }',
+				original: 'source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }',
 				replacement:
-					'source: { kind: "values", rows: [[thisTransaction, variable(captureNames.head)]] }',
-				why: "A capture leaves the arm's head where it read it, so the judge the data step fires claims none of its rows, and the breaking step runs on, refused only by the Validate file's full violation check."
+					'source: { kind: "values", rows: [[variable(captureNames.row), ...ownValues]] }',
+				why: "A capture's row beside the slot links to none, so the judge the data step fires walks its newest row alone, and the breaking step runs on, refused only by the Validate file's full violation check."
 			}
 		]
 	}

@@ -625,8 +625,8 @@ const createdOf = (installation: Installation, routine: JudgeFunction): PlFuncti
 /**
  * The DO statement that runs `body`, statements of the function `created` of the judge's, in a block of `declare`, and
  * undoes them: the block ends by raising `detail` and `hint`, as text, under undoneReadState; the block around it
- * catches that alone, so PostgreSQL rolls back the subtransaction the statements ran in, the arm row a walk made where
- * none stood and the trigger event it armed among them, and then sets the two values (undoneReadSettings) for the
+ * catches that alone, so PostgreSQL rolls back the subtransaction the statements ran in, the slot a walk made where
+ * none stood among them, and then sets the two values (undoneReadSettings) for the
  * transaction. One statement, so it undoes what it did on any session, a case's whose every statement is a savepoint of
  * its own among them (test/support/substrate/substrate.ts undoneAlone), whose release would end a savepoint of the
  * harness's.
@@ -682,9 +682,12 @@ const walkedNames = { tids: "__tids", tags: "__tags" } as const
 
 /**
  * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
- * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the arm row's read among them,
+ * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the slot's read among them,
  * run under the judge's advice and undone (`undoneRead`), so the harness reads the log only as the judge reads it, each
  * row at its tuple id, which takes no predicate lock (predicate.c PredicateLockTID, a row its own transaction wrote).
+ * The one IF among them, a freeing walk's move of the first capture's row out of the slot (rules.ts anchorMoved), is
+ * left out: undone, it would leave the walk the tuple id of a row version its rollback removed, where the row stands
+ * at the one it was logged at, which the walk then reads, the same row.
  */
 const walkedOf = <E>(values: Values<E>, installation: Installation) =>
 	Effect.gen(function* () {
@@ -695,14 +698,17 @@ const walkedOf = <E>(values: Values<E>, installation: Installation) =>
 			).pipe(Option.getOrUndefined),
 			"the judge"
 		)
-		const walk = judge.body.slice(
-			0,
-			defined(
-				Arr.findFirstIndex(judge.body, (s) => sets([s], walkedNames.tags)).pipe(
-					Option.getOrUndefined
-				),
-				"the judge's first walk"
-			) + 1
+		const walk = Arr.filter(
+			judge.body.slice(
+				0,
+				defined(
+					Arr.findFirstIndex(judge.body, (s) => sets([s], walkedNames.tags)).pipe(
+						Option.getOrUndefined
+					),
+					"the judge's first walk"
+				) + 1
+			),
+			(s) => s.kind !== "if"
 		)
 		const created = createdOf(installation, judge)
 		yield* values(routineAdviceHeld(judge.fn), [])

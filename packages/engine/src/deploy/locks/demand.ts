@@ -677,9 +677,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			catalogOf.toasted.add(relationKey(catalogOf, s.table))
 			return
 		case "createJudgeLog":
-			if (s.log.kind === "deltas") {
-				catalogOf.toasted.add(relationKey(catalogOf, s.table))
-			}
+			catalogOf.toasted.add(relationKey(catalogOf, s.table))
 			return
 		case "createDomain":
 			catalogOf.domains.set(named(s.name), s.base)
@@ -1886,26 +1884,23 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.created(s.table, true)
 			return
 		case "createJudgeLog":
-			switch (s.log.kind) {
-				case "arm":
-					locks.created(s.table, false)
-					locks.constraint(
-						s.table,
-						{
-							kind: "primaryKey",
-							name: s.log.key,
-							columns: [{ column: judgeLogColumns.xact, withoutOverlaps: false }]
-						},
-						true
-					)
-					return
-				case "deltas":
-					locks.created(s.table, true)
-					for (const side of s.log.sides) {
-						locks.add([target("arrayType", named(side.type))])
-					}
-					return
+			locks.created(s.table, true)
+			locks.constraint(
+				s.table,
+				{
+					kind: "unique",
+					name: s.slot,
+					columns: [
+						{ column: judgeLogColumns.xact, withoutOverlaps: false },
+						{ column: judgeLogColumns.moved, withoutOverlaps: false }
+					]
+				},
+				true
+			)
+			for (const side of s.sides) {
+				locks.add([target("arrayType", named(side.type))])
 			}
+			return
 		case "guardBracket":
 			for (const g of locks.guarded(s)) {
 				locks.add([relation(g.table)])

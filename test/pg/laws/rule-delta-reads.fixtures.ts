@@ -178,9 +178,7 @@ export const runWrites = (
 		})
 		const session = yield* substrate.session({ ...ownerSession(), label: "delta reads" })
 		const sides = Arr.flatMap(installed.installation.statements, (st) =>
-			st.kind === "createJudgeLog" && st.log.kind === "deltas"
-				? Arr.map(st.log.sides, (side) => side.column)
-				: []
+			st.kind === "createJudgeLog" ? Arr.map(st.sides, (side) => side.column) : []
 		)
 		const [delta, ...others] = Arr.filter(sides, Str.startsWith("__delta_news_t_"))
 		assert.ok(

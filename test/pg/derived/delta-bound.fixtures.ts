@@ -1172,12 +1172,14 @@ export const runInterleaved = (
 			for (const sql of [...statements, "SET CONSTRAINTS ALL IMMEDIATE"]) {
 				yield* Effect.onError(session.query(sql, []), () => Effect.ignore(session.rollback))
 			}
-			const claimed = yield* touched(session, log.deltas)
-			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${log.deltas}`, [])
+			const claimed = yield* touched(session, log.table)
+			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${log.table}`, [])
 			yield* session.commit
 			assert.ok(
-				claimed.updated === 0 && claimed.deleted === claimed.inserted && Number(left) === 0,
-				`after ${where}, its judge's claims delete each delta row its captures inserted once, rewrite none and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
+				claimed.updated < Math.max(1, claimed.inserted) &&
+					claimed.deleted === claimed.inserted &&
+					Number(left) === 0,
+				`after ${where}, its judge's claims delete each row its captures inserted once, rewrite fewer than they inserted, each a head's move or a first capture's row's out of its slot, and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
 			)
 			const after = modelRows(m)
 			if (

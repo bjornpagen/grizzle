@@ -2774,27 +2774,21 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
-		case "createJudgeLog": {
+		case "createJudgeLog":
 			out.line(`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (`)
-			switch (statement.log.kind) {
-				case "arm":
-					listed(out.nested(), [
-						`${quoteIdent(judgeLogColumns.xact)} pg_catalog.xid8 CONSTRAINT ${quoteIdent(statement.log.key)} PRIMARY KEY`,
-						`${quoteIdent(judgeLogColumns.last)} pg_catalog.tid`
-					])
-					return out.line(")")
-				case "deltas":
-					listed(out.nested(), [
-						`${quoteIdent(judgeLogColumns.prev)} pg_catalog.tid`,
-						`${quoteIdent(judgeLogColumns.of)} ${printType(statement.log.tag)}`,
-						`${quoteIdent(judgeLogColumns.locks)} pg_catalog.int8[]`,
-						...statement.log.sides.map(
-							(side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`
-						)
-					])
-					return out.line(")")
-			}
-		}
+			listed(out.nested(), [
+				`${quoteIdent(judgeLogColumns.xact)} pg_catalog.xid8`,
+				`${quoteIdent(judgeLogColumns.moved)} boolean`,
+				`${quoteIdent(judgeLogColumns.last)} pg_catalog.tid`,
+				`${quoteIdent(judgeLogColumns.prev)} pg_catalog.tid`,
+				`${quoteIdent(judgeLogColumns.of)} ${printType(statement.tag)}`,
+				`${quoteIdent(judgeLogColumns.locks)} pg_catalog.int8[]`,
+				...statement.sides.map(
+					(side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`
+				),
+				`CONSTRAINT ${quoteIdent(statement.slot)} UNIQUE (${printIdentList([judgeLogColumns.xact, judgeLogColumns.moved])})`
+			])
+			return out.line(")")
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
 			const clauses = out.nested()

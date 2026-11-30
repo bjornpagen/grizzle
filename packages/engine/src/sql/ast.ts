@@ -2183,51 +2183,51 @@ export interface GuardBracket {
 }
 
 /**
- * CREATE UNLOGGED TABLE <table> (...): a table of the rule judge's log (physical/ddl/rules.ts addRules), which holds a
- * transaction's captures from its first capture to its judge's claim, and none of them past its COMMIT. UNLOGGED: it
- * writes no WAL, and a crash's recovery empties it, losing nothing, since every transaction that wrote a row of it
- * ended unfinished. Every column but a key is NULL where the row holds nothing of it. Its kinds:
- *
- * - `arm`: `(__xact pg_catalog.xid8 CONSTRAINT <key> PRIMARY KEY, __last pg_catalog.tid)`, a transaction's one row,
- *   keyed by its 64-bit id, holding the tuple id of the transaction's newest delta row, whose first move arms the
- *   judge's deferred trigger;
- * - `deltas`: `(__prev pg_catalog.tid, __of <tag>, __locks pg_catalog.int8[], "<delta>" <delta's row type>[],
- *   ...)`, one row of each capture: the row of the capture before it in the transaction, its table's tag (the judged
- *   table's dense ordinal, `tag` the smallest integer type that holds their count), the lock ids its rows borrow where
- *   its table holds a stored relation's unit, and each side's rows its statement wrote; with no index: no statement
- *   reads it but by tuple id.
- */
-/**
- * The rule judge's log's own columns (CreateJudgeLog): the arm row's transaction and its newest delta row; a delta row's
- * link to the one before it, its table's tag and the lock ids its rows borrow. No delta's column is so named: a delta's
- * name leads with `__delta_`.
+ * The rule judge's log's own columns (CreateJudgeLog): a slot's transaction, and whether the row moved out of the slot;
+ * a head's newest row; a capture's row's link
+ * to the one before it, its table's tag and the lock ids its rows borrow. No delta's column is so named: a delta's name
+ * leads with `__delta_`.
  */
 export const judgeLogColumns = {
 	xact: "__xact",
+	moved: "__moved",
 	last: "__last",
 	prev: "__prev",
 	of: "__of",
 	locks: "__locks"
 } as const
 
+/**
+ * CREATE UNLOGGED TABLE <table> (__xact pg_catalog.xid8, __moved boolean, __last pg_catalog.tid, __prev pg_catalog.tid,
+ * __of <tag>, __locks pg_catalog.int8[], "<delta>" <delta's row type>[], ..., CONSTRAINT <slot> UNIQUE (__xact,
+ * __moved)): the rule judge's log (physical/ddl/rules.ts addRules), which holds a transaction's captures from its first
+ * capture to its judge's claim, and none of them past its COMMIT. UNLOGGED: it writes no WAL, and a crash's recovery
+ * empties it, losing nothing, since every transaction that wrote a row of it ended unfinished. Every column is NULL
+ * where the row holds nothing of it. A row is a capture's or a head:
+ *
+ * - a capture's row holds its table's tag (`__of`, the judged table's dense ordinal, `tag` the smallest integer type
+ *   that holds their count), the lock ids its rows borrow where its table holds a stored relation's unit, each side's
+ *   rows its statement wrote, and the row of the capture before it in the transaction (`__prev`);
+ * - a head holds no capture's rows, only the tuple id of its transaction's newest row (`__last`).
+ *
+ * A transaction's slot is its one row at (its 64-bit id, false) under the constraint `slot`: its first capture's row
+ * until a second capture logs, which moves that row to (its id, true), its head after. Every other row holds neither, so
+ * no two rows meet under the constraint (NULLS DISTINCT).
+ */
 export interface CreateJudgeLog {
 	readonly kind: "createJudgeLog"
 	readonly table: ObjectName
-	readonly log:
-		| { readonly kind: "arm"; readonly key: string }
-		| {
-				readonly kind: "deltas"
-				readonly tag: TypeRef
-				readonly sides: NonEmptyReadonlyArray<{
-					readonly column: string
-					readonly type: ObjectName
-				}>
-		  }
+	readonly slot: string
+	readonly tag: TypeRef
+	readonly sides: NonEmptyReadonlyArray<{
+		readonly column: string
+		readonly type: ObjectName
+	}>
 }
 
 /**
  * CREATE CONSTRAINT TRIGGER <name> AFTER <events> ON <table> DEFERRABLE INITIALLY DEFERRED FOR EACH ROW [WHEN (<when>)]
- * EXECUTE FUNCTION <function>(): the rule judge's arm's trigger (physical/ddl/rules.ts addRules) or a clock's move
+ * EXECUTE FUNCTION <function>(): the rule judge's log's trigger (physical/ddl/rules.ts addRules) or a clock's move
  * guard (physical/ddl/clocked.ts), which PostgreSQL queues for every row an event of it touched, where `when` holds of
  * it if it states one, evaluated as the event happens, never deferred, and fires at COMMIT, or at the end of the
  * statement that queued it once SET CONSTRAINTS ALL IMMEDIATE holds.

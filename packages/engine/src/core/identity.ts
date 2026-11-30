@@ -2458,45 +2458,29 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * The rule judge's arm of an installation, the identity of its root schema (physical/ddl/rules.ts addRules): the
-	 * UNLOGGED table of each open transaction's one row, whose INSERT arms the judge's deferred trigger and which holds
-	 * the tuple id of the transaction's newest delta row (sql/ast.ts CreateJudgeLog `arm`). Its shape is fixed, so it
-	 * keeps its name whatever the deltas.
+	 * The rule judge's log of an installation, the identity of its root schema (physical/ddl/rules.ts addRules): the
+	 * UNLOGGED table of one row of each capture, each delta's rows its statement wrote in the delta's column, and of each
+	 * transaction's head from its second capture on (sql/ast.ts CreateJudgeLog), named by its deltas' identities in its
+	 * columns' order, so a migration that changes a delta names another log, which no capture of the old declaration
+	 * writes.
 	 */
-	ruleArm: (installation: Identity<"schema">): Identity<"ruleArm"> =>
+	ruleLog: (
+		installation: Identity<"schema">,
+		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
+	): Identity<"ruleLog"> =>
 		mint(
-			"ruleArm",
-			[installation],
-			["judge", "arm"],
-			`the rule judge's arm of ${installation.display}`,
-			hashed
-		),
-	/** The primary key of the rule judge's arm (`ruleArm`), over its transaction's 64-bit id. */
-	ruleArmKey: (installation: Identity<"schema">): Identity<"ruleArmKey"> =>
-		mint(
-			"ruleArmKey",
-			[installation],
-			["judge", "arm", "pk"],
-			`key of the rule judge's arm of ${installation.display}`,
+			"ruleLog",
+			[installation, ...deltas],
+			["judge", "log"],
+			`the rule judge's log of ${installation.display}`,
 			hashed
 		),
 	/**
-	 * The rule judge's delta log of an installation, the identity of its root schema (physical/ddl/rules.ts addRules):
-	 * the UNLOGGED table of one row of each capture, each delta's rows its statement wrote in the delta's column (sql/ast.ts
-	 * CreateJudgeLog `deltas`), named by its deltas' identities in its columns' order, so a migration that changes a delta
-	 * names another log, which no capture of the old declaration writes.
+	 * The rule judge's log's slot (`ruleLog`): its partial UNIQUE index over the transaction's 64-bit id, of the one row
+	 * of each transaction that holds it, through which ON CONFLICT reads that row under no predicate lock.
 	 */
-	ruleDeltas: (
-		installation: Identity<"schema">,
-		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
-	): Identity<"ruleDeltas"> =>
-		mint(
-			"ruleDeltas",
-			[installation, ...deltas],
-			["judge", "deltas"],
-			`the rule judge's delta log of ${installation.display}`,
-			hashed
-		),
+	ruleLogSlot: (log: Identity<"ruleLog">): Identity<"ruleLogSlot"> =>
+		mint("ruleLogSlot", [log], ["judge", "slot"], `the slot of ${log.display}`, hashed),
 	/** The name a migration sets a held object aside under. */
 	aside: (of: string): Identity<"aside"> =>
 		mint("aside", [of], [asideSegment, ...nameSegments(of)], `${of} set aside`, hashed),

@@ -70,14 +70,11 @@ const oneStatement = (statements: ReadonlyArray<string>): string => {
 			)} ${last}`
 }
 
-/** The rows the judge's log holds (rule-log.fixtures.ts logOf): its arm's and its delta log's, each by its table. */
+/** The rows the judge's log holds (rule-log.fixtures.ts logOf), by its table. */
 const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
-	Effect.forEach([log.arm, log.deltas], (table) =>
-		Effect.map(session.values(`SELECT count(*)::int8 FROM ${table}`, []), (rows) => ({
-			table,
-			rows: Number(rows[0]?.[0])
-		}))
-	)
+	Effect.map(session.values(`SELECT count(*)::int8 FROM ${log.table}`, []), (rows) => [
+		{ table: log.table, rows: Number(rows[0]?.[0]) }
+	])
 
 /**
  * Stores document 1 whole and lawful, then runs the case's transaction: in immediate mode, SET CONSTRAINTS ALL
@@ -85,7 +82,7 @@ const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
  * where it breaks none, then COMMIT; in deferred mode, its write, then COMMIT, refused where the write breaks a rule.
  * The delete is a data step's, inside its bracket in either mode, refused by the bracket's re-check under Expressed's
  * law, never at its statement or at COMMIT. After each, the judge's log holds no row: the judge claims each delta row
- * once, in the transaction that wrote it, and deletes it and the transaction's arm row, a refused transaction's going
+ * once, in the transaction that wrote it, and deletes it and the transaction's slot, a refused transaction's going
  * with its rollback; the case's clone is its own, so every row the log holds is the case's.
  */
 export const runImmediate = (

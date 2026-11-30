@@ -231,9 +231,10 @@ export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJ
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\tarmDeleted(log),\n",
-				replacement: "",
-				why: "The judge leaves its transaction's arm row, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds its head standing and arms nothing: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
+				original:
+					'\t\t\t\tcall: call("unnest", [binary("||", variable(judgeNames.tids), variable(judgeNames.slot))]),\n',
+				replacement: '\t\t\t\tcall: call("unnest", [variable(judgeNames.tids)]),\n',
+				why: "The judge leaves its transaction's head, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds it standing, logs beside it and arms nothing: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
 			}
 		]
 	})

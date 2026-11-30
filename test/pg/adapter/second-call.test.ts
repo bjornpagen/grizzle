@@ -118,9 +118,9 @@ export const aLoginBelowARulesLevelHasEachWriteOfATableTheRuleReadsJudgedByIt = 
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t{\n\t\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\t\ttable: log.arm,\n\t\t\t\t\t\tevents: [{ kind: "update", columns: [judgeLogColumns.last] }],\n\t\t\t\t\t\twhen: firstMove,\n\t\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t\t}\n',
+					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: log.table,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: anchored,\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
 				replacement: "",
-				why: "The arm stands without its trigger: no judge fires for the login's write, so a fact past Bounded's bound is accepted; the property fails."
+				why: "The log stands without its trigger: no judge fires for the login's write, so a fact past Bounded's bound is accepted; the property fails."
 			}
 		]
 	}

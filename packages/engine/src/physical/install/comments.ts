@@ -135,14 +135,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "createJudgeLog":
 			return [
 				{ on: { kind: "TABLE", name: s.table }, identifier: s.table.name },
-				...(s.log.kind === "arm"
-					? [
-							{
-								on: { kind: "CONSTRAINT", name: s.log.key, on: s.table },
-								identifier: s.log.key
-							} satisfies Created
-						]
-					: [])
+				{ on: { kind: "CONSTRAINT", name: s.slot, on: s.table }, identifier: s.slot }
 			]
 		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
