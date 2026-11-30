@@ -11,7 +11,7 @@
  * boolean negation equal to a reserved name a clash, each list in its documented order.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -65,7 +65,16 @@ export const bodyFlags = property.explore(bodySpace, {
 		kind: "second-implementation",
 		name: "design 4.5's body flags and 6.3's parts, by codec and line, from flattenBody's stated rules"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/names/flatten.test.ts#bodyFlags:-:2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.1.2.4.0.0.0.0.4.0.1.0.0.1.0.0.0.0.0.0.9.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.1.0.0.0.0.0.0.9.0.1.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0.2.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.2.1.3.0.0.0.0.0.0.0.0.0.0.0.0.7.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.1.1.1"
+			),
+			reason:
+				"a 3.1 multipart body whose required member is `{ readOnly: true }`, a schema of an annotation alone: a file part, as a schema with no keyword is, where the generator read the annotation as a keyword and skipped the part as unsupported (census 5, the rotating stream at seed 0x66d82c69, case 15)",
+			since: "2026-11-30"
+		}
+	],
 	budget: { runs: 43, steered: 52 },
 	kills: [
 		{
@@ -123,6 +132,12 @@ export const bodyFlags = property.explore(bodySpace, {
 			original: 'type === "string" && (schema.format === "binary" || hasIdentityEncoding(schema))',
 			replacement: 'type === "string"',
 			why: "Every string part of a multipart body is a file part; the property fails (CATCH's evidence, mutant cf831b2dd6)."
+		},
+		{
+			file: "packages/cli-generator/src/names/flatten.ts",
+			original: "Arr.every(Record.keys(schema), (keyword) => annotationKeywords.has(keyword))",
+			replacement: "Record.isEmptyReadonlyRecord(schema)",
+			why: "An annotated schema that asserts nothing, `{ readOnly: true }` on 3.1 among them, is no bare schema, so its multipart part is skipped as unsupported where it is a file part; the property fails (census 5's case 15)."
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
