@@ -159,7 +159,7 @@ const scanSelects = (
 		props.node.heading.some(
 			({ name: c }) =>
 				provenanceOf(props, c).some((p) => p.scan === scan && p.field === column) &&
-				(fixedNames(props, c) ?? []).some((v) => v.name.kind === "literal" && v.name.key === want)
+				fixedNames(props, c).some((v) => v.name.kind === "literal" && v.name.key === want)
 		)
 	)
 }
@@ -509,8 +509,6 @@ const rowsNode = (node: RelNode): RelNode => (node.kind === "Attach" ? rowsNode(
 
 /**
  * The delivered type of an attachment, and its child's properties relative to the parent.
- *
- * The delivered type of an attachment.
  *
  * The child's evidence is judged relative to the parent's variables: every child column correlated with a parent
  * column is fixed per parent, so the child's keys are reduced by them. The delivered type is the widest sound one,

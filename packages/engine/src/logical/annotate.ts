@@ -226,16 +226,6 @@ interface DagReaders {
 }
 
 /**
- * One compile's logical analyses of the sub-DAGs its queries share, under one environment: made by the compile and
- * passed to every analysis it runs under that environment (analyzeLogical), never held by a module, so it is dropped
- * with the compile. The compile names the nodes it shares (`shares`), the roots of its closed imports, which its
- * queries read as one node each: the first analysis that reaches such a node records the annotation of every node of
- * its sub-DAG, and each later one reads them where it judges the sub-DAG's attachments as that analysis did
- * (SharedRecord), and walks none of them, where each analysis annotated every one of them again. An annotation is a
- * function of the node, the environment and those judgments, so the entry a node holds is the annotation any analysis
- * of the compile makes of it there. Every other node is the analysis's own, kept as long as it runs.
- */
-/**
  * What a compile's shared analyses hold: the nodes the compile shares, each recorded node's entry, and each annotated
  * node an analysis made of a shared node over a plain sub-DAG (`selves`), with its properties.
  *
@@ -255,6 +245,16 @@ interface SharedState {
 	readonly selves: WeakMap<RelNode, Props>
 }
 
+/**
+ * One compile's logical analyses of the sub-DAGs its queries share, under one environment: made by the compile and
+ * passed to every analysis it runs under that environment (analyzeLogical), never held by a module, so it is dropped
+ * with the compile. The compile names the nodes it shares (`shares`), the roots of its closed imports, which its
+ * queries read as one node each: the first analysis that reaches such a node records the annotation of every node of
+ * its sub-DAG, and each later one reads them where it judges the sub-DAG's attachments as that analysis did
+ * (SharedRecord), and walks none of them, where each analysis annotated every one of them again. An annotation is a
+ * function of the node, the environment and those judgments, so the entry a node holds is the annotation any analysis
+ * of the compile makes of it there. Every other node is the analysis's own, kept as long as it runs.
+ */
 export class SharedAnalyses {
 	readonly env: LogicalEnv
 	/** The compile's records, which this module's analyses alone read and write (SharedState). */
@@ -930,8 +930,8 @@ export const judgedAsDelivered = <R extends Roots>(dag: ValidDag<R>): JudgedDag<
  *
  * The normative logical metadata of a query DAG (rel.ts NodeMeta).
  *
- * annotate computes every node's logical keys, cardinality, determinism and required evidence context in one fold over
- * the DAG, each node from its inputs' (O(V + E) node visits), each key proof bounded (fds.ts), reading a lateral
+ * annotate computes every node's logical keys, cardinality and required evidence context in one fold over the DAG,
+ * each node from its inputs' (O(V + E) node visits), reading a lateral
  * source's outer references from its scope (ir/dag.ts nodeScopes). It then judges every attachment's delivered type from
  * its child's evidence relative to the parent (attach.ts), records that relative evidence as the child's metadata when
  * the attachment is the child's only reader ("inside an attachment, the parent's variables"). Orders are the checker's

@@ -19,6 +19,7 @@ import {
 	noBits,
 	positions,
 	positionsInto,
+	positionsOf,
 	pushPositions,
 	sizeOf,
 	union,
@@ -176,21 +177,6 @@ const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<string>):
 	return out
 }
 
-/** The positions of the attributes among `columns`, in their order; a name the node lacks has none. */
-const positionsIn = (
-	attributes: Attributes,
-	columns: ReadonlyArray<string>
-): ReadonlyArray<number> => {
-	const out: Array<number> = []
-	for (const c of columns) {
-		const p = attributes.at.get(c)
-		if (p !== undefined) {
-			out.push(p)
-		}
-	}
-	return out
-}
-
 /**
  * A node's dependencies interned over its attributes: each one's determinants, every one an attribute of the node, as
  * every builder of a node's dependencies states them (logical/props.ts), and its targets among the attributes.
@@ -201,7 +187,7 @@ export const rowsOf = (attributes: Attributes, dependencies: ReadonlyArray<Depen
 		dependencies.map((dependency) => ({
 			dependency,
 			from: determinantsAt(attributes, dependency.from),
-			to: positionsIn(attributes, dependency.to),
+			to: positionsOf(attributes, dependency.to),
 			stage: 0
 		}))
 	)

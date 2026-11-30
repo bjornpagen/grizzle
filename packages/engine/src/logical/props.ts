@@ -107,6 +107,7 @@ import {
 	noBits,
 	orInto,
 	positions,
+	positionsOf,
 	union,
 	subsetOf
 } from "#compiler/logical/attributes.ts"
@@ -296,7 +297,6 @@ export interface Props {
 	readonly nothing: Closure<FixedName>
 }
 
-/** A node as the logical analysis reads it: each input replaced by that input's properties. */
 /**
  * A heading group's rows as one relation: its one arm, or the union of its arms of one heading, which no node of the
  * DAG is (unionProps), with the keys of its rows, the columns it fixes per evaluation and how its rows are told apart:
@@ -317,6 +317,7 @@ const groupView = (props: Props): GroupView => ({
 	distinct: props.distinct
 })
 
+/** A node as the logical analysis reads it: each input replaced by that input's properties. */
 export type PropsReading = NodeOver<ValueRefs<Props>>
 
 /**
@@ -646,18 +647,6 @@ const coverOf = (props: Pick<Table, "stated">, start: Bits): Closure<never> =>
 const reachedFrom = (input: Props, start: Bits): Closure<FixedName> =>
 	isEmpty(start) ? input.nothing : closureOf(input, start)
 
-/** The positions of the attributes `names` names at a node, in their order: none for a name the node lacks. */
-const positionsOf = (attributes: Attributes, names: Iterable<string>): ReadonlyArray<number> => {
-	const out: Array<number> = []
-	for (const n of names) {
-		const p = attributes.at.get(n)
-		if (p !== undefined) {
-			out.push(p)
-		}
-	}
-	return out
-}
-
 /** The columns of a node fixed per evaluation: what nothing determines. */
 export const fixedColumns = (props: Props): ReadonlyArray<string> => [...props.fixed.keys()]
 
@@ -670,9 +659,12 @@ export const identifiesFacts = (props: Props, columns: ReadonlyArray<string>): b
 	props.prove(columns) !== undefined ||
 	(props.distinct === "members" && props.columns.every((c) => columns.includes(c)))
 
-/** Every name of the value a fixed column holds per evaluation, undefined when the column is not fixed (Props.fixed). */
-export const fixedNames = (props: Fixes, column: string): ReadonlyArray<NamedValue> | undefined =>
-	props.fixed.get(column)
+/** A column fixed to no name: one the node does not fix. */
+const unnamed: ReadonlyArray<NamedValue> = []
+
+/** Every name of the value a fixed column holds per evaluation, none when the column is not fixed (Props.fixed). */
+export const fixedNames = (props: Fixes, column: string): ReadonlyArray<NamedValue> =>
+	props.fixed.get(column) ?? unnamed
 
 /**
  * A name an input gives one of its columns, read at the node `props` are of: a literal and a parameter name one value
@@ -704,7 +696,7 @@ const namesAt = (
 	input: Fixes,
 	column: string
 ): ReadonlyArray<NamedValue> =>
-	(fixedNames(input, column) ?? []).filter((v) => nameAt(props, v.name) !== undefined)
+	fixedNames(input, column).filter((v) => nameAt(props, v.name) !== undefined)
 
 /**
  * Each column the closure of nothing reaches, with every name a step fixes it to: first the one the closure reached it
@@ -1280,10 +1272,10 @@ const commonNames = (
 	arms: NonEmptyReadonlyArray<Fixes>,
 	column: string
 ): ReadonlyArray<{ readonly name: FixedName; readonly arms: NonEmptyReadonlyArray<Implication> }> =>
-	(fixedNames(arms[0], column) ?? []).flatMap((v) => {
+	fixedNames(arms[0], column).flatMap((v) => {
 		const derivations = everyArm(
 			arms,
-			(a) => fixedNames(a, column)?.find((x) => fixedEqual(x.name, v.name))?.derivation
+			(a) => fixedNames(a, column).find((x) => fixedEqual(x.name, v.name))?.derivation
 		)
 		return derivations === undefined ? [] : [{ name: v.name, arms: derivations }]
 	})
@@ -1551,14 +1543,13 @@ const sameColumn = (column: string): EqualPath => ({
 
 /**
  * The equalities a node carries from an input's classes among the input columns `kept` keeps under their own names:
- * every two kept columns of one input class, by the input's path between them, which `step` carries to the node, by
- * equalities when the path is and `carriedBy` keeps that.
+ * every two kept columns of one input class, by the input's path between them, which the carried rule `carry` carries
+ * to the node each way, by equalities when the path is.
  */
 const inputEqualities = (
 	input: Props,
 	kept: (column: string) => boolean,
-	step: (from: string, to: string, path: Implication) => Dependency,
-	carriedBy: (path: EqualBy) => EqualBy
+	carry: (typeof carriers)[keyof typeof carriers]
 ): ReadonlyArray<Equality> => {
 	const out: Array<Equality> = []
 	for (const [column, members] of input.classes) {
@@ -1571,9 +1562,9 @@ const inputEqualities = (
 					out.push({
 						a,
 						b,
-						by: carriedBy(there.by),
-						there: step(a, b, there.derivation),
-						back: step(b, a, back.derivation)
+						by: there.by,
+						there: carry([a], [b], there.derivation),
+						back: carry([b], [a], back.derivation)
 					})
 				}
 			}
@@ -1584,12 +1575,7 @@ const inputEqualities = (
 
 /** The equalities of an input whose rows a node keeps, among the columns it keeps under their own names. */
 const keptEqualities = (input: Props, kept: (column: string) => boolean): ReadonlyArray<Equality> =>
-	inputEqualities(
-		input,
-		kept,
-		(from, to, path) => rowsKeep([from], [to], path),
-		(by) => by
-	)
+	inputEqualities(input, kept, rowsKeep)
 
 /**
  * The dependencies a node keeps from an input whose rows it keeps, or whose rows determine its own: each input
@@ -2101,34 +2087,6 @@ const viewsOf = (reading: PropsReading): ViewReading =>
 	drive(replacedEdges<ValueRefs<Props>, PropsView>(reading), (input) => input.view)
 
 /**
- * The props of `node` stating `dependencies`, its keys derived from them.
- *
- * The keys are searched over the classes' representatives (classesIn): a minimal key holds at most one column of a
- * class, and another column of the class in its place gives another, so the representatives' minimal keys under the
- * dependencies, each read through the classes, are every minimal key, one per class key. k pairs of equal columns
- * over a key of their first columns give one key, where every choice of a column per pair would give 2^k.
- *
- * Rows of one heading group have one proof over the factors of their dependencies (closure.ts independentFactors),
- * read over the attributes the whole heading determines, hidden ones included, since an attribute no key reaches
- * determines nothing a key needs: each factor's minimal keys over its representatives, given the key columns of the
- * factors before it, a set of them a key of the factor when its closure with those holds every attribute of the factor.
- * The first of each is the factor's key in the proof's key and the others are its alternatives, each derived with the
- * earlier factors' key columns its derivation reads, so k independent relations of two keys each are one proof of k
- * factors of one alternative each, never 2^k proofs, however many projections, joins and views a parent closes their
- * key over: a dependency a parent closes over the product of the factors' keys determines what each factor's own
- * dependencies reach, and joins no two of them.
- *
- * A factor's columns that determine one another, given the key columns of the factors before it, are a class of its
- * own (determinationClasses): each in the other's closure, as a reference's key, path and document copied at each place
- * it is typed are, never equal but each the others' image. A minimal key holds at most one column of a class, and
- * another of it in its place gives another. A class no other columns of the factor determine is in every key of it, so
- * it is a factor of its own, given the factors before: its first column its key and each other column alone an
- * alternative, and the rest of the factor is searched given that column as well. k such classes of s columns each over
- * a key of their first columns are k factors of s - 1 alternatives each, found with k·s closures, where the factor
- * searched whole had s^k minimal keys and found each one. The keys stated are the same: each class's choices times the
- * rest's keys, the first of them each class's first column with the rest's first key, the whole search's first key.
- */
-/**
  * The keys of a node's rows (finish): one proof over its independent factors for rows of one heading group
  * (`productKey`), each kept input's key minimized and exchanged for rows of several (`withinKeys`), each over its
  * dependencies by their classes' representatives (`exchange`). A function of its own, so what it builds to find them,
@@ -2393,6 +2351,34 @@ const rowKeys = (
 	return keys
 }
 
+/**
+ * The props of `node` stating `dependencies`, its keys derived from them.
+ *
+ * The keys are searched over the classes' representatives (classesIn): a minimal key holds at most one column of a
+ * class, and another column of the class in its place gives another, so the representatives' minimal keys under the
+ * dependencies, each read through the classes, are every minimal key, one per class key. k pairs of equal columns
+ * over a key of their first columns give one key, where every choice of a column per pair would give 2^k.
+ *
+ * Rows of one heading group have one proof over the factors of their dependencies (closure.ts independentFactors),
+ * read over the attributes the whole heading determines, hidden ones included, since an attribute no key reaches
+ * determines nothing a key needs: each factor's minimal keys over its representatives, given the key columns of the
+ * factors before it, a set of them a key of the factor when its closure with those holds every attribute of the factor.
+ * The first of each is the factor's key in the proof's key and the others are its alternatives, each derived with the
+ * earlier factors' key columns its derivation reads, so k independent relations of two keys each are one proof of k
+ * factors of one alternative each, never 2^k proofs, however many projections, joins and views a parent closes their
+ * key over: a dependency a parent closes over the product of the factors' keys determines what each factor's own
+ * dependencies reach, and joins no two of them.
+ *
+ * A factor's columns that determine one another, given the key columns of the factors before it, are a class of its
+ * own (determinationClasses): each in the other's closure, as a reference's key, path and document copied at each place
+ * it is typed are, never equal but each the others' image. A minimal key holds at most one column of a class, and
+ * another of it in its place gives another. A class no other columns of the factor determine is in every key of it, so
+ * it is a factor of its own, given the factors before: its first column its key and each other column alone an
+ * alternative, and the rest of the factor is searched given that column as well. k such classes of s columns each over
+ * a key of their first columns are k factors of s - 1 alternatives each, found with k·s closures, where the factor
+ * searched whole had s^k minimal keys and found each one. The keys stated are the same: each class's choices times the
+ * rest's keys, the first of them each class's first column with the rest's first key, the whole search's first key.
+ */
 const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest: Rest): Props => {
 	const { node } = subject
 	const columns = node.heading.map((c) => c.name)
@@ -2705,6 +2691,12 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		groups: [],
 		attributes: attributesOver(all, hidden)
 	})
+	/** The rest of a leaf's props: one group of its rows, each delivered, no column carrying an input's facts. */
+	const leafRest = (
+		exactlyOne: boolean,
+		context: EvidenceContext,
+		equal: ReadonlyArray<Equality>
+	): Rest => oneGroup({ exactlyOne, provenance: noProvenance, context, equal }, [])
 	switch (reading.kind) {
 		case "Base": {
 			const relation = reading.relation
@@ -2729,19 +2721,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 									equal: []
 								}
 							: viewDependencies(env.keyedViews ? reading.view : [], all)
-					return finish(
-						subject,
-						stated.dependencies,
-						oneGroup(
-							{
-								exactlyOne: false,
-								provenance: noProvenance,
-								context: "immediate",
-								equal: stated.equal
-							},
-							[]
-						)
-					)
+					return finish(subject, stated.dependencies, leafRest(false, "immediate", stated.equal))
 				}
 			)
 		}
@@ -2749,10 +2729,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 			return finish(
 				subject,
 				[atMostOneRow(all, { kind: "context" })],
-				oneGroup(
-					{ exactlyOne: false, provenance: noProvenance, context: "queryLocal", equal: [] },
-					[]
-				)
+				leafRest(false, "queryLocal", [])
 			)
 		case "Closed": {
 			const rows = reading.rows
@@ -2802,19 +2779,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 				deps.push(stated.there, stated.back)
 				equal.push(stated)
 			}
-			return finish(
-				subject,
-				deps,
-				oneGroup(
-					{
-						exactlyOne: rows.length === 1,
-						provenance: noProvenance,
-						context: "queryLocal",
-						equal
-					},
-					[]
-				)
-			)
+			return finish(subject, deps, leafRest(rows.length === 1, "queryLocal", equal))
 		}
 		case "Call": {
 			const rows = callNumbering(reading.function)
@@ -2825,57 +2790,22 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 					: rows.kind === "one"
 						? [atMostOneRow(all, { kind: "partialSplit" })]
 						: [],
-				oneGroup(
-					{ exactlyOne: false, provenance: noProvenance, context: "queryLocal", equal: [] },
-					[]
-				)
+				leafRest(false, "queryLocal", [])
 			)
 		}
-		case "InputSet":
-			return reading.input.kind === "row"
-				? finish(
-						subject,
-						[atMostOneRow(all, { kind: "row" })],
-						oneGroup(
-							{
-								exactlyOne: true,
-								provenance: noProvenance,
-								context: "queryLocal",
-								equal: []
-							},
-							[]
-						)
-					)
-				: finish(
-						subject,
-						[],
-						oneGroup(
-							{
-								exactlyOne: false,
-								provenance: noProvenance,
-								context: "queryLocal",
-								equal: []
-							},
-							[]
-						)
-					)
+		case "InputSet": {
+			const row = reading.input.kind === "row"
+			return finish(
+				subject,
+				row ? [atMostOneRow(all, { kind: "row" })] : [],
+				leafRest(row, "queryLocal", [])
+			)
+		}
 		case "Recursive":
 		case "SelfRef": {
 			const inputs: ReadonlyArray<Props> =
 				reading.kind === "Recursive" ? [reading.base, reading.step] : []
-			return finish(
-				subject,
-				[],
-				oneGroup(
-					{
-						exactlyOne: false,
-						provenance: noProvenance,
-						context: strongest(inputs.map((p) => p.context)),
-						equal: []
-					},
-					[]
-				)
-			)
+			return finish(subject, [], leafRest(false, strongest(inputs.map((p) => p.context)), []))
 		}
 		case "Delta": {
 			const relation = reading.relation
@@ -2886,15 +2816,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 				return finish(
 					subject,
 					deps,
-					oneGroup(
-						{
-							exactlyOne: false,
-							provenance: noProvenance,
-							context: deps.length > 0 ? "immediate" : "queryLocal",
-							equal: []
-						},
-						[]
-					)
+					leafRest(false, deps.length > 0 ? "immediate" : "queryLocal", [])
 				)
 			})
 		}
@@ -2936,15 +2858,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 			const rest = keptRest(reading, left, strongest([left.context, right.context]))
 			return finish(subject, deps, {
 				...rest,
-				equal: [
-					...rest.equal,
-					...inputEqualities(
-						right,
-						(c) => all.includes(c),
-						(from, to, path) => rightKeeps([from], [to], path),
-						(by) => by
-					)
-				],
+				equal: [...rest.equal, ...inputEqualities(right, (c) => all.includes(c), rightKeeps)],
 				attributes: attributesOver(all, [
 					...rest.attributes.hidden,
 					...right.stated.attributes.hidden.map(rightName)
@@ -2992,12 +2906,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 						/** An aggregate output carries none of the facts of an input column it may share a name with. */
 						provenance: (c) => (groupKeys.includes(c) ? provenanceOf(input, c) : []),
 						context: input.context,
-						equal: inputEqualities(
-							input,
-							(c) => groupKeys.includes(c),
-							(from, to, path) => groupKeeps([from], [to], path),
-							(by) => by
-						)
+						equal: inputEqualities(input, (c) => groupKeys.includes(c), groupKeeps)
 					},
 					hiddenOf(input, nameOf)
 				)
@@ -3156,7 +3065,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			appendAll(equal, sourceEqualities(src, o.id, varsAt))
 		}
 		for (const [column, [w]] of lateral.length === 0 ? [] : varsAt) {
-			for (const v of fixedNames(src, column) ?? []) {
+			for (const v of fixedNames(src, column)) {
 				const other =
 					v.name.kind === "outer" ? varOf({ node: v.name.node, column: v.name.column }) : undefined
 				if (other === undefined || other === w) {
@@ -3558,11 +3467,6 @@ const everyArm = <A, B>(
 }
 
 /**
- * A union's properties. Columns equal in every row of every arm are equal in every row of the union: its classes are the
- * meet of its arms' classes by equalities alone, each column of one with the class's first column in heading order, both
- * ways, by every arm's path between them.
- */
-/**
  * The properties of heading group `group` of the union `node`, of several, its rows as one relation: its arm's, where
  * it has one; else those of the union of its arms alone, of one heading group, which no node of the DAG is, read under
  * the union's own label and scope.
@@ -3607,6 +3511,11 @@ const groupProps = (
 	)
 }
 
+/**
+ * A union's properties. Columns equal in every row of every arm are equal in every row of the union: its classes are the
+ * meet of its arms' classes by equalities alone, each column of one with the class's first column in heading order, both
+ * ways, by every arm's path between them.
+ */
 const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const all = node.heading.map((c) => c.name)
 	const attributes = attributesOver(all, [])
@@ -3626,7 +3535,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		a: Props,
 		c: string
 	): { readonly key: EqualityKey; readonly derivation: Implication } | undefined => {
-		const [only, ...more] = (fixedNames(a, c) ?? []).flatMap((v) =>
+		const [only, ...more] = fixedNames(a, c).flatMap((v) =>
 			v.name.kind === "literal" ? [{ key: v.name.key, derivation: v.derivation }] : []
 		)
 		return more.length === 0 ? only : undefined

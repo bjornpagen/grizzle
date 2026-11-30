@@ -136,6 +136,21 @@ export const bitsOf = (attributes: Attributes, names: Iterable<string>): Bits =>
 	return out
 }
 
+/** The positions of the attributes among `names` a node has, in their order; any other name has none. */
+export const positionsOf = (
+	attributes: Attributes,
+	names: Iterable<string>
+): ReadonlyArray<number> => {
+	const out: Array<number> = []
+	for (const n of names) {
+		const p = attributes.at.get(n)
+		if (p !== undefined) {
+			out.push(p)
+		}
+	}
+	return out
+}
+
 /** The set of the positions `positions` of a node's attributes. */
 export const bitsAt = (attributes: Attributes, positions: Iterable<number>): Bits => {
 	const out = noBits(attributes)
