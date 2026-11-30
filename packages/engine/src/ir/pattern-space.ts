@@ -119,8 +119,7 @@ export const regexMaxHeldStates =
  *   output with the machine, PostgreSQL and the revisions and the uptime before and after, written by probe.ts and
  *   run.sh beside them (`pg-held grizzle-m-gate-regex -- bench/results/regex-probe/run.sh <out.json>` from a grizzle
  *   tree's root, the probe placed there); test/pg/text/differential.test.ts "compiles the largest pattern the limits
- *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles. The bisection of
- *   2026-11-14 on 19rc2 went with the clone it ran in, and found the same edges to within six arcs
+ *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles.
  * @observed 2026-11-28 12:44:58 to 13:06:58 UTC, one exponential search and bisection a shape, each probe a psql
  *   process of its own, so a fresh backend
  * @environment PostgreSQL 19.0 (REL_19_0, gcc 15.2.0) on a cluster of its own in memory (pg-held
@@ -161,8 +160,7 @@ export const regexMaxDepth = 16_000
  *   output with the machine, PostgreSQL and the revisions and the uptime before and after, written by probe.ts and
  *   run.sh beside them (`pg-held grizzle-m-gate-regex -- bench/results/regex-probe/run.sh <out.json>` from a grizzle
  *   tree's root, the probe placed there); test/pg/text/differential.test.ts "compiles the largest pattern the limits
- *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles. The bisection of
- *   2026-11-14 on 19rc2 went with the clone it ran in, and found the same edges to within six arcs
+ *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles.
  * @observed 2026-11-28 12:44:58 to 13:06:58 UTC, one exponential search and bisection a shape, each probe a psql
  *   process of its own, so a fresh backend
  * @environment PostgreSQL 19.0 (REL_19_0, gcc 15.2.0) on a cluster of its own in memory (pg-held
@@ -198,8 +196,7 @@ export const regexMaxMatchStates = 64_000
  *   output with the machine, PostgreSQL and the revisions and the uptime before and after, written by probe.ts and
  *   run.sh beside them (`pg-held grizzle-m-gate-regex -- bench/results/regex-probe/run.sh <out.json>` from a grizzle
  *   tree's root, the probe placed there); test/pg/text/differential.test.ts "compiles the largest pattern the limits
- *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles. The bisection of
- *   2026-11-14 on 19rc2 went with the clone it ran in, and found the same edges to within six arcs
+ *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles.
  * @observed 2026-11-28 12:44:58 to 13:06:58 UTC, one exponential search and bisection a shape, each probe a psql
  *   process of its own, so a fresh backend
  * @environment PostgreSQL 19.0 (REL_19_0, gcc 15.2.0) on a cluster of its own in memory (pg-held
@@ -236,8 +233,7 @@ export const regexMaxMatchCells = 16_000_000
  *   output with the machine, PostgreSQL and the revisions and the uptime before and after, written by probe.ts and
  *   run.sh beside them (`pg-held grizzle-m-gate-regex -- bench/results/regex-probe/run.sh <out.json>` from a grizzle
  *   tree's root, the probe placed there); test/pg/text/differential.test.ts "compiles the largest pattern the limits
- *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles. The bisection of
- *   2026-11-14 on 19rc2 went with the clone it ran in, and found the same edges to within six arcs
+ *   admit along a drawn shape, at each limit's edge" re-verifies that what the limits admit compiles.
  * @observed 2026-11-28 12:44:58 to 13:06:58 UTC, one exponential search and bisection a shape, each probe a psql
  *   process of its own, so a fresh backend
  * @environment PostgreSQL 19.0 (REL_19_0, gcc 15.2.0) on a cluster of its own in memory (pg-held
