@@ -34,6 +34,7 @@ import {
 	keyHostOf,
 	wholeKey
 } from "#compiler/runtime/write/fill.ts"
+import { onceByLaw } from "#compiler/runtime/write/laws.ts"
 import type { GroupData, InputData, SlotData } from "#compiler/runtime/write/normalize.ts"
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
@@ -1158,13 +1159,10 @@ const brokenLaws = (
 	refusing: LawCheck,
 	broken: ReadonlyArray<LawCheck>
 ): NonEmptyReadonlyArray<RefusedLaw> => {
-	const [head, ...rest] = concatNonEmpty(broken.flatMap(statedLaws), statedLaws(refusing))
-	const once: NonEmptyReadonlyArray<CheckedLaw> = [
-		head,
-		...rest.filter(
-			(l, i) => l.law.law !== head.law.law && rest.findIndex((m) => m.law.law === l.law.law) === i
-		)
-	]
+	const once = onceByLaw(
+		concatNonEmpty(broken.flatMap(statedLaws), statedLaws(refusing)),
+		(l) => l.law.law
+	)
 	return mapNonEmpty(once, ({ law, check }) => ({
 		law: namedLaw(law.described),
 		id: law.law,
@@ -1265,17 +1263,13 @@ const domainRow = (
 		.filter((j) => j.verdict === "breaks")
 		.toSorted((a, b) => a.order - b.order)
 		.map((j) => j.use.law)
-	const [head, ...rest] = broken
-	if (head === undefined) {
+	if (!isNonEmpty(broken)) {
 		return judged.some((j) => j.verdict === "unjudged") ? unjudged : holds
 	}
 	if (judged.some((j) => j.verdict === "unjudged")) {
 		return { kind: "breaks", laws: refusedByObject }
 	}
-	const once: NonEmptyReadonlyArray<ConstraintLawOf> = [
-		head,
-		...rest.filter((l, i) => l.law !== head.law && rest.findIndex((m) => m.law === l.law) === i)
-	]
+	const once = onceByLaw(broken, (l) => l.law)
 	const by: RefusingObject = { kind: "domain", domain: refuser.domain, name: refuser.name }
 	return {
 		kind: "breaks",
@@ -1480,7 +1474,7 @@ export const aboveJudgement = (
 /**
  * The first field of `judged` whose value is outside its domain, its contract and its patterns or its variant's, as
  * PostgreSQL holds each value before it computes anything of it: the one judgment of a value's domain on the host,
- * every admission's, an evaluated row's (program/evaluate.ts admission), a decoded row's (program/decode.ts) and a parsed contract value's (runtime/contract.ts), each value read by
+ * every admission's, an evaluated row's (program/evaluate.ts admission), a decoded row's (program/decode.ts) and a parsed contract value's (contract/parser.ts), each value read by
  * `held`, the value its field's type admitted. None when every value is inside its domain. The judge evaluates every
  * contract, pattern and arm check a schema's types state, so one it does not is a defect.
  */

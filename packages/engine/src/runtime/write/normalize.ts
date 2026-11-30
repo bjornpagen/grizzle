@@ -812,14 +812,20 @@ const keyConflictIn = <E>(
 /**
  * Same-key refusal over one stratum's additions of one relation (`normalizeChangeSet`, step 3): the first addition, in
  * canonical order, sharing a declared key's value with an earlier one of another identity, the keys tried primary key
- * first; then the first whose span overlaps an earlier one's at equal scalar fields.
+ * first; then the first whose span overlaps an earlier one's at equal scalar fields. Whether two additions of
+ * different identities share a key's value depends on the set alone, since a key that holds two identities holds two
+ * that stand next to each other in canonical order, so a relation of no span key is first asked in the order its
+ * entries came in, with no sort: only a write it refuses is sorted, to name the refusal canonical order finds first.
  */
 const sameKey = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
 	additions: Additions<E>
 ): KeyRefusal | undefined => {
-	if (facts.host.spans.length === 0 && !keyShared(facts, reading, additions)) {
+	if (
+		facts.host.spans.length === 0 &&
+		keyConflictIn(facts, reading, (compares) => compared(compares, additions)) === undefined
+	) {
 		return undefined
 	}
 	/** Each kind of addition's in canonical order, sorted once where a check first compares it. */
@@ -827,34 +833,6 @@ const sameKey = <E>(
 	return firstConflict(facts, reading, (compares) =>
 		ordered.getOrInsertComputed(compares, () => sorted(reading, compared(compares, additions)))
 	)
-}
-
-/**
- * Whether two of the additions a key compares, complete additions alone, of different identities share its value: whether
- * `firstConflict` finds a key conflict among them, which no pair of complete additions escapes as one fact. A key that
- * holds two identities holds two that stand next to each other in canonical order, so whether one does depends on the
- * set alone, and is found in the order the entries came in, with no sort: only a write it refuses is sorted, to name
- * the refusal canonical order finds first.
- */
-const keyShared = <E>(
-	facts: CheckedFacts,
-	reading: EntryReading<E>,
-	additions: Additions<E>
-): boolean => {
-	for (const { fields, compares } of facts.host.keys) {
-		const keyOf = reading.key(fields)
-		const seen = new TextsMap<E>()
-		for (const e of compared(compares, additions)) {
-			const k = keyOf(e)
-			const prior = seen.get(k)
-			if (prior === undefined) {
-				seen.set(k, e)
-			} else if (reading.order(prior, e) !== 0) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 /** `sameKey`'s refusal over additions in canonical order, each kind's `inOrder`'s. */

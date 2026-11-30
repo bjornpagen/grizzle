@@ -127,9 +127,8 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 			},
 			{
 				file: "packages/engine/src/runtime/write/witness.ts",
-				original:
-					"\tconst [head, ...rest] = concatNonEmpty(broken.flatMap(statedLaws), statedLaws(refusing))",
-				replacement: "\tconst [head, ...rest] = concatNonEmpty([], statedLaws(refusing))",
+				original: "\t\tconcatNonEmpty(broken.flatMap(statedLaws), statedLaws(refusing)),",
+				replacement: "\t\tconcatNonEmpty([], statedLaws(refusing)),",
 				why: "A refusal names only the CHECK PostgreSQL reported, as one did before a refused CHECK named every law its row breaks (runtime/write/witness.ts brokenLaws)."
 			},
 			{
