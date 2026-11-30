@@ -14,11 +14,13 @@
  *   join grizzle never named (Laws 1 and 2); for an alias two statements share, its items conflicting and matched twice
  *   (Laws 1 and 3); for an index advised for a read no index condition serves, its seq scan disabled (Law 1); none for a
  *   whole view read at two levels, its body's one alias at each, each read judged by its own scan's range table entry
- *   (Laws 2 and 3); none for a read of a system catalog, which grizzle carries nothing for; and for a flight whose
- *   advice reached no transaction, a plan under no advice (Law 1).
+ *   (Laws 2 and 3); none for a read of a system catalog, which grizzle carries nothing for; for a flight whose
+ *   advice reached no transaction, a plan under no advice (Law 1); none for the probe beside an equality of two of its
+ *   row's own columns, which no index condition holds, and for it re-checking a binding in its filter, the column in
+ *   its filter (Law 2).
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3 and lanes LAWS and
  *   LAWS2.
- * - **Box, exhausted:** the fifteen cases, the plain join's plan under two claims.
+ * - **Box, exhausted:** the seventeen cases, the plain join's plan under two claims.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -87,6 +89,10 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 	],
 	views: [],
 	catalog: [],
+	related: [],
+	rechecked: [
+		"the flight: n@s.f2 is bound, read in its filter of its Index Scan of n using node_pkey"
+	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -112,9 +118,15 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read and a flight under no advice",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, and the probe beside an equality of its row's own columns, alone and with its binding re-checked",
 	kept: [],
 	kills: [
+		{
+			file: "test/support/advice.ts",
+			original: "\t\treturn at(n.filter) > at(Arr.flatMap(n.related, ([a, b]) => [a, b]))\n",
+			replacement: "\t\treturn false\n",
+			why: "A bound column read in a scan's filter passes Law 2 whatever reads it there: the probe re-checking f2's binding in its filter beside an equality of the row's own columns passes."
+		},
 		{
 			file: "test/support/advice.ts",
 			original: '(x.feedback.match === "matched" && x.feedback.flags.length === 0)',

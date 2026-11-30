@@ -602,6 +602,34 @@ const equalitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, Col
 }
 
 /**
+ * Each equality a scan's filter states between two columns of its own row, `a.x = a.y`, either side as itself or cast,
+ * `(a.x)::smallint = (a.y)::smallint`, as PostgreSQL prints the equality of two columns of one domain over its base.
+ */
+const rowEqualitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
+	const tokens = conditionTokens(condition)
+	const castFrom = (at: number): Option.Option<ColumnRef> =>
+		tokens[at]?.kind === "open" &&
+		tokens[at + 4]?.kind === "other" &&
+		tokens[at + 5]?.kind === "cast"
+			? columnAt(tokens, at + 1)
+			: Option.none()
+	const left = (eq: number): Option.Option<ColumnRef> =>
+		Option.orElse(columnAt(tokens, eq - 3), () =>
+			tokens[eq - 2]?.kind === "cast" ? castFrom(eq - 7) : Option.none()
+		)
+	const right = (eq: number): Option.Option<ColumnRef> =>
+		Option.orElse(columnAt(tokens, eq + 1), () => castFrom(eq + 1))
+	return Arr.flatMap(tokens, (t, at) =>
+		t.kind === "eq"
+			? Arr.filter(
+					Option.toArray(Option.all([left(at), right(at)] as const)),
+					([a, b]) => a.alias === b.alias
+				)
+			: []
+	)
+}
+
+/**
  * One node of a plan as the laws read it: its type, the alias EXPLAIN displays for the relation occurrence it scans and
  * the occurrence's target (none where it scans none: see `targetsOf`), the index it reads, whether the planner disabled it (`Disabled: true`, a path advice forbade that nothing
  * could replace), and its conditions' columns: its index condition's (a TID scan's TID condition among them), its
@@ -617,6 +645,9 @@ export interface LawNode {
 	readonly disabled: boolean
 	readonly indexCond: ReadonlyArray<ColumnRef>
 	readonly filter: ReadonlyArray<ColumnRef>
+	/** Each equality its filter states between two columns of the row it scans, `a.x = a.y`: no binding, but a relation
+	 * of the row's own columns, which no index condition holds. */
+	readonly related: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
 	readonly joined: ReadonlyArray<ColumnRef>
 	readonly equated: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
 	readonly stored: boolean
@@ -674,6 +705,10 @@ const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 	disabled: o["Disabled"] === true,
 	indexCond: columnsAt(o, ["Index Cond", "TID Cond"]),
 	filter: columnsAt(o, ["Filter"]),
+	related: Option.match(textAt(o, "Filter"), {
+		onNone: () => [],
+		onSome: rowEqualitiesIn
+	}),
 	joined: columnsAt(o, ["Join Filter", "Hash Cond", "Merge Cond"]),
 	equated: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: equalitiesIn }),
 	stored: o["Relation Name"] !== undefined,
@@ -1348,7 +1383,9 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 /**
  * Law 2 over `scope`, `planned`: every column each read binds that its index stores is in the index condition of the one
  * scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
- * conditions naming it by the alias EXPLAIN displays), never in that scan's filter, and none it binds is in a condition
+ * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in an equality of two of the
+ * row's own columns, which no index condition can hold (a match binding one variable at two fields, one of them bound:
+ * `bool = jsonb_insert` beside bool's membership), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
  * binding the statement's shape lost to a plain join, which the binder makes a probe (sql/bind.ts: a stored table an
  * earlier item binds is never a set join's inner).
@@ -1357,6 +1394,13 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
 	const names = (refs: ReadonlyArray<ColumnRef>, alias: string, column: string): boolean =>
 		Arr.some(refs, (r) => r.alias === alias && r.column === column)
+	/** Whether a scan's filter reads `alias.column` outside each equality it states between two of the row's own
+	 * columns (LawNode `related`), which relates the row's columns and binds none. */
+	const filters = (n: LawNode, alias: string, column: string): boolean => {
+		const at = (refs: ReadonlyArray<ColumnRef>) =>
+			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
+		return at(n.filter) > at(Arr.flatMap(n.related, ([a, b]) => [a, b]))
+	}
 	const lost = Arr.flatMap(statements, (nodes) => {
 		const storedAliases = new Set(
 			Arr.flatMap(nodes, (n) => (n.stored ? Option.toArray(n.alias) : []))
@@ -1404,7 +1448,7 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 				const stored = read.stores.includes(column)
 				const where = [
 					...(!stored || names(indexCond, shown, column) ? [] : ["outside its index condition"]),
-					...(stored && names(scan.filter, shown, column) ? ["in its filter"] : []),
+					...(stored && filters(scan, shown, column) ? ["in its filter"] : []),
 					...(Arr.some(nodes, (n) => names(n.joined, shown, column))
 						? ["in a join's condition"]
 						: [])

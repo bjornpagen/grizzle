@@ -188,7 +188,13 @@ export type BindColumn =
 			readonly holds: Holds
 			readonly cosine: IndexOpclass
 	  }
-	| { readonly kind: "span" | "search"; readonly column: IndexColumn }
+	| {
+			/** A span: GiST serves its Allen relations, a B-tree its equality and its order (range_ops). */
+			readonly kind: "span"
+			readonly column: IndexColumn
+			readonly holds: Holds
+	  }
+	| { readonly kind: "search"; readonly column: IndexColumn }
 
 /** A column as a request's key names it (AccessKeyTerm): a field by its name, a law column by its identifier. */
 const keyTermOf = (column: IndexColumn): AccessKeyTerm =>
@@ -993,13 +999,14 @@ const rangeSideOf = (
 }
 
 /**
- * The operators each kind of column but a B-tree's is matched by against a value its level fixes (BindColumn): a
- * span's Allen relations, the range operators GiST's range_ops serves (pointIn's `@>` among them); a network's
- * containments, which inet_ops serves on either side; a search document's match. Any other operator on such a column
- * is a filter, never an access.
+ * The operators each kind of column is matched by against a value its level fixes beside the equality a B-tree serves
+ * (BindColumn): a span's Allen relations, the range operators GiST's range_ops serves (pointIn's `@>` among them),
+ * never its `=`, an equality like any column's, which joins its read's bindings and the B-tree seek or lookup they ask
+ * (range_ops' B-tree class); a network's containments, which inet_ops serves on either side; a search document's
+ * match. Any other operator on such a column is a filter, never an access.
  */
 const matchOperators = {
-	span: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-", "="]),
+	span: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-"]),
 	network: new Set(["<<=", "<<", "&&"]),
 	search: new Set(["@@"])
 } as const satisfies Readonly<Record<"span" | "network" | "search", ReadonlySet<string>>>
@@ -4660,7 +4667,8 @@ class Binder {
 	 * - its level's index order: a take's or a page's ORDER BY of its B-tree columns past the ones its equalities fix,
 	 *   after them (`ordered`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then
 	 *   filters;
-	 * - a span's Allen relation, after its equalities through btree_gist (`span`), a membership of none among them: a GiST
+	 * - a span's Allen relation, after its equalities through btree_gist (`span`), a span's own equality among them, as
+	 *   range_ops' GiST class serves it, and a membership of none: a GiST
 	 *   index searches no array (gist.c amsearcharray), so its scan reads `IN` or `= ANY` as a filter beside them;
 	 * - the one range past its equalities, of the column bounded on both sides first, then the least by name, where a
 	 *   column it or they bind holds many values (`range`, a text column bounded on both sides a prefix search), as the

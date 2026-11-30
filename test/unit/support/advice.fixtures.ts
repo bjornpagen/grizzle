@@ -158,6 +158,59 @@ const siblingPlan: unknown = [
 	}
 ]
 
+/** The probe's plan, its index scan's filter `filter` (the probe as PostgreSQL 19.0 prints it, every bound column an
+ * index condition, and the filter a match binding one variable at two fields leaves beside them). */
+const filteredProbe = (filter: string): unknown => [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			Disabled: false,
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Relation Name": "doc",
+					Alias: "d",
+					"Scan RTI": 1,
+					Disabled: false,
+					Filter: "(d.owner = $1)"
+				},
+				{
+					"Node Type": "Limit",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Index Scan",
+							"Index Name": "node_pkey",
+							"Relation Name": "node",
+							Alias: "n",
+							"Scan RTI": 4,
+							Disabled: false,
+							"Index Cond": "((n.doc = d.doc) AND (n.f1 = 1) AND (n.f2 = $2))",
+							Filter: filter
+						}
+					]
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(d) /* matched */\nINDEX_SCAN(n@s public.node_pkey) /* matched */\nJOIN_ORDER(d s) /* matched */\nNESTED_LOOP_PLAIN(s) /* matched */\nNO_GATHER(d) /* matched */\nNO_GATHER(s) /* matched */\nNO_GATHER(n@s) /* matched */\n",
+		"Generated Plan Advice":
+			"JOIN_ORDER(d s)\nNESTED_LOOP_PLAIN(s)\nSEQ_SCAN(d)\nINDEX_SCAN(n@s public.node_pkey)\nNO_GATHER(d s n@s)",
+		"Range Table": [
+			{ RTI: 1, Alias: "d ()" },
+			{ RTI: 2, Alias: "s ()" },
+			{ RTI: 3, Eref: "unnamed_join (doc, owner, v)" },
+			{ RTI: 4, Subplan: "s", Alias: "n ()" }
+		]
+	}
+]
+
+/** The probe, its node also equating f2 with v, one variable at two fields: a relation of the row's own columns. */
+const relatedPlan = filteredProbe("((n.f2)::smallint = (n.v)::smallint)")
+
+/** The probe, its node re-checking f2's binding in its filter beside that equality. */
+const recheckedPlan = filteredProbe("((n.f2 = $2) AND ((n.f2)::smallint = (n.v)::smallint))")
+
 /** the probe's read printed as a plain join, under the whole advice (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const plainPlan: unknown = [
 	{
@@ -635,7 +688,10 @@ const catalogPlan: unknown = [
  * - `views`: a whole view read at two levels, its body's one alias at each, apart by their levels alone;
  * - `catalog`: a read of a system catalog, its plan item `catalog` (the scope's `catalog`), which PostgreSQL plans by its own
  *   costs, grizzle carrying nothing for it;
- * - `unadvised`: a flight that carried its advice to no transaction.
+ * - `unadvised`: a flight that carried its advice to no transaction;
+ * - `related`: the probe, its scan's filter an equality of two of the row's own columns, f2 = v, which a match binding
+ *   one variable at two fields leaves and no index condition can hold: Law 2 admits it;
+ * - `rechecked`: the same, its filter re-checking f2's binding beside it: Law 2 finds f2 in its filter.
  */
 export const adviceCases = [
 	"probe",
@@ -652,7 +708,9 @@ export const adviceCases = [
 	"disabled",
 	"views",
 	"catalog",
-	"unadvised"
+	"unadvised",
+	"related",
+	"rechecked"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -703,6 +761,14 @@ const probeAdvice =
 
 /** Each case's scope and the plans PostgreSQL made under it. */
 const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
+	related: [
+		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		{ inForce: probeAdvice, plans: [read(relatedPlan)] }
+	],
+	rechecked: [
+		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		{ inForce: probeAdvice, plans: [read(recheckedPlan)] }
+	],
 	probe: [
 		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(probePlan)] }

@@ -56,14 +56,15 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /**
  * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds,
- * by its carrier: a span's and a search document's, which GiST and GIN serve; a B-tree's for every other, of a network,
+ * by its carrier: a span's, whose Allen relations GiST serves and whose equality and order a B-tree does, many-valued;
+ * a search document's, which GIN serves; a B-tree's for every other, of a network,
  * a vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
  * many, a byte string and a text of no byte bound among them.
  */
 const columnOf = (field: TargetField, column: IndexColumn, vectorSchema: string): BindColumn => {
 	const carrier = baseOf(field.type).carrier
 	if (isSpanCarrier(carrier)) {
-		return { kind: "span", column }
+		return { kind: "span", column, holds: "many" }
 	}
 	if (carrier === "tsvector") {
 		return { kind: "search", column }
