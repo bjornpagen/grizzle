@@ -30,7 +30,7 @@ import {
 	refuse,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
-import type { StoredRelationName } from "#compiler/core/ids.ts"
+import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord, mapRecord } from "#compiler/core/record.ts"
@@ -936,6 +936,24 @@ export const headingOf = (
 const sideTerm = (term: TermDesc): GuardedTerm => guardedTerm(term, naturalType)
 
 /**
+ * A term of a side as its probes read it: a declared term over a field of its relation (ir/desc.ts TermDesc), or one of
+ * the relation's law columns, a value grizzle stores beside its fields (a family's successor ‹s›, a counted family's
+ * index ‹i› or its predecessor ‹p›), by the identifier it is installed as (`column`), which a probe binds as it binds a
+ * field, under that name, defined on every row the side reads (`storedSideArm`).
+ */
+export type ProbedTerm = TermDesc | { readonly kind: "column"; readonly column: ColumnIdent }
+
+/** The name a stored match binds a probed term's value at: its field's, or its law column's identifier. */
+const probedName = (term: ProbedTerm): string => (term.kind === "column" ? term.column : term.field)
+
+/** A probed term's value and its guard (`GuardedTerm`): a law column's value at its binding, under no guard; a declared
+ * term's (`sideTerm`). */
+const probedTerm = (term: ProbedTerm): GuardedTerm =>
+	term.kind === "column"
+		? { guard: [], term: { kind: "field", field: term.column } }
+		: sideTerm(term)
+
+/**
  * The arms of a side over the derived relation whose live arms are `arms`: each arm with the side's selection, its
  * conjuncts over the heading read at the arm's head, among its conditions, each term's guard (pred(x) above zero)
  * beside them, and its terms read at the arm's head.
@@ -1227,7 +1245,7 @@ const fieldsOf = (e: InferredExpr, into: Set<string>): Set<string> => {
  */
 export const storedSideArm = (
 	relation: string,
-	terms: NonEmptyReadonlyArray<TermDesc>,
+	terms: NonEmptyReadonlyArray<ProbedTerm>,
 	selection: SelectionDesc,
 	prefix: string,
 	loc: SourceLoc
@@ -1257,20 +1275,20 @@ interface SideReading {
 
 const sideReading = (
 	relation: string,
-	terms: NonEmptyReadonlyArray<TermDesc>,
+	terms: NonEmptyReadonlyArray<ProbedTerm>,
 	selection: SelectionDesc,
 	also: ReadonlyArray<string>,
 	prefix: string,
 	loc: SourceLoc
 ): SideReading => {
-	const read = new Set<string>([...terms.map((t) => t.field), ...also])
+	const read = new Set<string>([...terms.map(probedName), ...also])
 	for (const c of selection.conjuncts) {
 		fieldsOf(c, read)
 	}
 	const fields = [...read].toSorted(compareStrings)
 	const id = (f: string): string => `${prefix}${f}`
 	const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(id(f)) }
-	const guarded = mapNonEmpty(terms, sideTerm)
+	const guarded = mapNonEmpty(terms, probedTerm)
 	return {
 		vars: fields.map((f) => ({ id: id(f), origin: { relation, field: f }, loc })),
 		bindings: Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const)),
