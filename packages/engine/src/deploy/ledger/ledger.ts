@@ -239,28 +239,42 @@ export const ledgerTable = (schema: string): CreateTable => ({
 	]
 })
 
-/** The ledger as an object of a snapshot manifest, created in Setup right after the isolation function its guard runs. */
-const ledgerObject = (schema: string): PhysicalObject<SqlStatement> => ({
+/** One of grizzle's bookkeeping tables, `create`, as an object `ident` of a snapshot manifest, in Setup, PUBLIC holding
+ * nothing on it, the enforcement of `of`. */
+const bookkeepingObject = (
+	ident: string,
+	create: CreateTable,
+	of: string
+): PhysicalObject<SqlStatement> => ({
 	kind: "ledger",
-	ident: ledgerIdent(schema),
-	ddl: [
-		ledgerTable(schema),
-		revokedFromPublic(["ALL"], { kind: "TABLE", names: [ledgerName(schema)] })
-	],
-	reasons: [{ kind: "enforcement", of: "the migrations ledger" }],
+	ident,
+	ddl: [create, revokedFromPublic(["ALL"], { kind: "TABLE", names: [create.table] })],
+	reasons: [{ kind: "enforcement", of }],
 	state: "needed",
 	phase: "setup"
 })
 
-/** The ledger's guard trigger, created in Setup right after the ledger: every table grizzle installs refuses a write
- * below SERIALIZABLE. */
-const ledgerGuardObject = (schema: string): PhysicalObject<SqlStatement> => ({
+/** A bookkeeping table's guard trigger, created in Setup right after the table: every table grizzle installs refuses a
+ * write below SERIALIZABLE, the enforcement of `of`. */
+const bookkeepingGuard = (
+	schema: string,
+	guarded: ObjectName,
+	of: string
+): PhysicalObject<SqlStatement> => ({
 	kind: "isolationTrigger",
-	...isolationTrigger(schema, ledgerName(schema)),
-	reasons: [{ kind: "enforcement", of: "the SERIALIZABLE writes of the migrations ledger" }],
+	...isolationTrigger(schema, guarded),
+	reasons: [{ kind: "enforcement", of }],
 	state: "needed",
 	phase: "setup"
 })
+
+/** The ledger as an object of a snapshot manifest, created in Setup right after the isolation function its guard runs. */
+const ledgerObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingObject(ledgerIdent(schema), ledgerTable(schema), "the migrations ledger")
+
+/** The ledger's guard trigger, created in Setup right after the ledger. */
+const ledgerGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingGuard(schema, ledgerName(schema), "the SERIALIZABLE writes of the migrations ledger")
 
 /** The drift check's proofs' columns in table order: the proof rows statement's columns c1 to c3. */
 export const proofColumns = ["object", "ddl", "description"] as const
@@ -315,27 +329,16 @@ export const proofsIdent = (schema: string): string =>
 	qualifiedIdent("table", schema, proofsTableName)
 
 /** The drift check's proofs as an object of a snapshot manifest, created in Setup right after the ledger. */
-const proofsObject = (schema: string): PhysicalObject<SqlStatement> => ({
-	kind: "ledger",
-	ident: proofsIdent(schema),
-	ddl: [
-		proofsTable(schema),
-		revokedFromPublic(["ALL"], { kind: "TABLE", names: [proofsName(schema)] })
-	],
-	reasons: [{ kind: "enforcement", of: "the drift check's proofs" }],
-	state: "needed",
-	phase: "setup"
-})
+const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
 
-/** The proofs' guard trigger, created in Setup right after the proofs: every table grizzle installs refuses a write
- * below SERIALIZABLE. */
-const proofsGuardObject = (schema: string): PhysicalObject<SqlStatement> => ({
-	kind: "isolationTrigger",
-	...isolationTrigger(schema, proofsName(schema)),
-	reasons: [{ kind: "enforcement", of: "the SERIALIZABLE writes of the drift check's proofs" }],
-	state: "needed",
-	phase: "setup"
-})
+/** The proofs' guard trigger, created in Setup right after the proofs. */
+const proofsGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingGuard(
+		schema,
+		proofsName(schema),
+		"the SERIALIZABLE writes of the drift check's proofs"
+	)
 
 /** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it. */
 const headColumn = (schema: string, c: (typeof ledgerHeadColumns)[number]): ColumnDef => {
@@ -394,27 +397,16 @@ export const headTable = (schema: string): CreateTable => ({
 const headIdent = (schema: string): string => qualifiedIdent("table", schema, ledgerHeadTableName)
 
 /** The ledger's head as an object of a snapshot manifest, created in Setup right after the ledger. */
-const headObject = (schema: string): PhysicalObject<SqlStatement> => ({
-	kind: "ledger",
-	ident: headIdent(schema),
-	ddl: [
-		headTable(schema),
-		revokedFromPublic(["ALL"], { kind: "TABLE", names: [headName(schema)] })
-	],
-	reasons: [{ kind: "enforcement", of: "the migrations ledger's head" }],
-	state: "needed",
-	phase: "setup"
-})
+const headObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingObject(headIdent(schema), headTable(schema), "the migrations ledger's head")
 
-/** The head's guard trigger, created in Setup right after the head: every table grizzle installs refuses a write below
- * SERIALIZABLE. */
-const headGuardObject = (schema: string): PhysicalObject<SqlStatement> => ({
-	kind: "isolationTrigger",
-	...isolationTrigger(schema, headName(schema)),
-	reasons: [{ kind: "enforcement", of: "the SERIALIZABLE writes of the migrations ledger's head" }],
-	state: "needed",
-	phase: "setup"
-})
+/** The head's guard trigger, created in Setup right after the head. */
+const headGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingGuard(
+		schema,
+		headName(schema),
+		"the SERIALIZABLE writes of the migrations ledger's head"
+	)
 
 /**
  * One of grizzle's bookkeeping tables: its table's name, in whatever schema the installation is, and in a schema its
