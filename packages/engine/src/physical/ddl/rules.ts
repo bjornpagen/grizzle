@@ -1706,7 +1706,8 @@ export const addRules = (
 						derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
 					],
 					where: and(atGroups("r1")),
-					returning: []
+					returning: [],
+					region: { kind: "rows", of: "the counted relation's rows at the change's groups" }
 				}
 			}
 			/** The groups the write may have left at zero that the zero arm does not hold, each S's row there deleted
@@ -3078,7 +3079,8 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
 			set: assignments(ungenerated, "r1", [
 				{ column: judgeLogColumns.moved, value: lit.bool(true) }
 			]),
-			where: eq(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer))
+			where: eq(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer)),
+			region: { kind: "rows", of: "the judge log's slot of the transaction" }
 		}),
 		returning: [{ expr: col("r1", "ctid"), alias: undefined }],
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved],
@@ -3528,7 +3530,8 @@ const logged = (
 								]),
 								from: [],
 								where: eq(col("r1", "ctid"), variable(captureNames.slot)),
-								returning: []
+								returning: [],
+								region: { kind: "rows", of: "the judge log's slot of the transaction" }
 							}
 						}
 					]

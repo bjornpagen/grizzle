@@ -39,6 +39,7 @@ const build = (name: string) =>
 			counted(on(Item, "owner"), fin(Owner, "size")),
 			contained(on(Item, "owner", "pv"), on(Owner, "id", "v")),
 			mutable(Owner),
+			mutable(Item),
 			unit("Id", { id: int8 })
 		]
 	)

@@ -58,11 +58,11 @@ schema.
 - **Closed by default.** A closed relation's rows are inserted, never updated or deleted: a role that writes it holds
   SELECT and INSERT on its table and no UPDATE or DELETE, and a ChangeSet's put or delete of it is refused when it
   compiles. Each closed table carries an immutability guard, a `BEFORE UPDATE` row trigger that refuses an UPDATE
-  changing any field but the few grizzle itself rewrites in place (a family member's copy of a mutable owner's column,
-  which the owner's write rewrites), whoever runs it, its owner included, with 42501 naming the table. A writer of a
-  closed member of a mutable owner's family holds UPDATE on one hidden column of it alone, the member's successor, which
-  an append sets on the member it follows, and a writer of the owner UPDATE on the member's copies of the owner's columns
-  it changes; no other field.
+  changing any field, whoever runs it, its owner included, with 42501 naming the table. A writer of a closed member of
+  a mutable owner's family holds UPDATE on one hidden column of it alone, the member's successor, which an append sets on
+  the member it follows; no field. A closed member copies only a closed owner's columns: a copy of a mutable owner's
+  column along its owner axis would change on a closed row, so the schema is refused when it compiles
+  (`UnsupportedLawFamily`, naming the member and the axis): declare the member mutable in its owner's unit.
   A migration's data steps on such a table run with the guard dropped and create it again in the same transaction:
   a draft's and the data step you write at its place, over every table the previous version guards and this one keeps,
   and a custom migration's (`generate --custom`) transactional file, over every guard the database holds as it runs. A

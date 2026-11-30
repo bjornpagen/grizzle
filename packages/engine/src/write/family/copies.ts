@@ -21,15 +21,16 @@
  * joinedAtKey), each written owner's members once: the rows it writes are at most the members of the owners whose
  * carried columns the statement changed, and the pages it reads are linear in them. A member that is itself an owner
  * whose axis carries a copy the update changed hands its own RETURNING on to its members' copies in turn, however long
- * the chain, each relation a CTE of the one statement, so PostgreSQL updates no row twice (a family's owner and member
- * relations are apart, and a chain of owner axes never returns to a relation it passed).
+ * the chain, each relation a CTE of the one statement. Each copy write states its rows (sql/ast.ts UpdateRegion), the
+ * members of the owners it read, which no proof holds apart from another update of their relation, so a statement that
+ * also updates them otherwise is an internal compiler error at its emission (sql/regions.ts): no row is updated twice.
  *
  * A family's own members whose copies read a column its own edit writes on the owner, its count or an end, a settled
  * copy (ir/fill.ts GroupStart `whole`), are no copy write's: the family's statement draws every member of such a group
  * whole, at the recounted value, beside the recount (write/family/additions.ts, removals.ts), so its own update of the
  * row writes the copy.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { factFieldEq } from "#compiler/ir/compare.ts"
 import { changesThrough, type CopyHop } from "#compiler/ir/copies.ts"
@@ -130,16 +131,15 @@ export const copyReturning = (
 /**
  * The copy writes of an owner write (see the header), each a CTE pushed onto `ctes`: for each of its relation's copy
  * hops but `drawn`'s, whose members the statement draws whole itself, the rows whose carried columns the write changed,
- * and the UPDATE of their members' copies there, then the copy writes of that UPDATE in turn. `writes` holds the
- * relations the statement's CTEs update, each copy write's added as it is pushed: no relation is updated twice.
+ * and the UPDATE of their members' copies there, then the copy writes of that UPDATE in turn. No copy write updates a row another update of the
+ * statement may change: the statement's emission proves it (sql/regions.ts).
  */
 export const copyWrites = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	write: OwnerWrite,
-	drawn: ReadonlyArray<Family>,
-	writes: Set<string>
+	drawn: ReadonlyArray<Family>
 ): void => {
 	const owner = write.relation.name
 	const drawnKeys = new Set(drawn.map((f) => familyKey(f.id)))
@@ -155,12 +155,6 @@ export const copyWrites = (
 		}
 		const member = family.member
 		const name = member.name
-		if (writes.has(name)) {
-			defect(
-				`a copy write of ${name}, which its statement updates already, along the owner axis of ${owner}.${family.count.name}`
-			)
-		}
-		writes.add(name)
 		const ownerColumn = (key: ColumnKey, side: "new" | "old"): string =>
 			defined(
 				(side === "new" ? write.fresh : write.old).get(key),
@@ -253,11 +247,12 @@ export const copyWrites = (
 						)
 					)
 				]),
-				returning: next?.returning ?? []
+				returning: next?.returning ?? [],
+				region: { kind: "rows", of: `the members of ${name} of the owners ${changed.name} holds` }
 			})
 		)
 		if (next !== undefined) {
-			copyWrites(w, supply, ctes, next.write(update), [], writes)
+			copyWrites(w, supply, ctes, next.write(update), [])
 		}
 	}
 }

@@ -1229,8 +1229,8 @@ const familyGrants = (
  * and its families' grants, then, closed over the chains of owner axes, the copies each owner it updates carries into
  * a family's members (ir/copies.ts CopyHops), which its update writes in the same statement (write/family/copies.ts):
  * SELECT of the owner's group key and carried columns, which the update returns, SELECT of the members' group and
- * copies, which the copy write reaches and compares, and UPDATE of the copies, an immutable member's among them, the
- * fields it changes in place (ir/law.ts RelationInfo `inPlace`).
+ * copies, which the copy write reaches and compares, and UPDATE of the copies, every member that holds one mutable
+ * (laws/model/plan.ts `#ownerCopies`).
  */
 export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 	const written = roleWrites(world)

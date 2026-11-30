@@ -497,22 +497,6 @@ interface GenerationRow {
 const byFieldName = mapInput(compareStrings, (f: LawField) => f.name)
 
 /**
- * The relations some family that is no tree has as its member and a mutable relation as its owner, whose owner axis
- * carries the owner's columns into the member's accumulated fields, which the owner's writes write (write/family/copies.ts;
- * CheckedSchema #inPlace): read
- * once a schema, so each relation's fields read it by name, where each relation scanned every statement of the schema,
- * O(r · s) for r relations and s statements (the compile bench's 120 relations: 71,880 tests where 60 made 17,940).
- */
-const cascadedMembers = (owned: Owned): ReadonlySet<string> =>
-	new Set(
-		owned.statements.flatMap((s) =>
-			s.kind === "family" && owned.relations[s.slots.owner]?.mutable === true
-				? [s.member.relation]
-				: []
-		)
-	)
-
-/**
  * The generated fields of `fields` each with the fields its generation reads, those that determine it (ir/keys.ts
  * GeneratedRead): every generated field but one whose generation reads a field whose equality is no identity (ir/scalar.ts
  * equalityIsIdentity), a float, two of whose equal values may generate two values, in field order.
@@ -688,8 +672,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * is lowered where it is typed.
 	 */
 	readonly #predicates: ReadonlyMap<string, Result.Result<ExprTable, CompileError>>
-	/** The relations whose accumulated fields a mutable owner's update cascades into (cascadedMembers). */
-	readonly #cascaded: ReadonlySet<string>
 	/** The dependencies each relation's declared containments give it, by its name, read once a schema. */
 	readonly #determined: ReadonlyMap<string, ReadonlyArray<ContainedDependency>>
 	/**
@@ -710,7 +692,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	constructor(owned: Owned, world: World) {
 		this.owned = owned
-		this.#cascaded = cascadedMembers(owned)
 		this.#determined = declaredDependencies(owned)
 		this.world = world
 		for (const r of Object.values(owned.relations)) {
@@ -1567,28 +1548,15 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/**
 	 * The fields of `r` a write changes in place on a row it keeps (law.ts RelationInfo `inPlace`), its fields `fields`
 	 * and its primary key's `primary`: of a mutable relation, every field outside its primary key; of an immutable one,
-	 * its accumulated fields where some family that is no tree has it as its member and a mutable relation as its owner,
-	 * whose owner axis carries the owner's columns into them, which the owner's writes write (write/family/copies.ts), and
-	 * each generated field that reads one of them, which PostgreSQL generates again as they change.
+	 * none: a closed member carries copies only of a closed owner's columns (laws/model/plan.ts `#ownerCopies`), which
+	 * never change.
 	 */
 	#inPlace(
 		r: OwnedOrdinary,
 		fields: NonEmptyReadonlyArray<LawField>,
 		primary: NonEmptyReadonlyArray<LawField>
 	): ReadonlyArray<string> {
-		if (r.mutable) {
-			return fields.flatMap((f) => (primary.includes(f) ? [] : [f.name]))
-		}
-		const cascaded = this.#cascaded.has(r.name)
-		const rewritten = new Set(
-			fields.flatMap((f) => (cascaded && f.writing.kind === "accumulated" ? [f.name] : []))
-		)
-		return fields.flatMap((f) =>
-			rewritten.has(f.name) ||
-			(f.writing.kind === "generated" && fieldReads([f.writing.expr]).some((g) => rewritten.has(g)))
-				? [f.name]
-				: []
-		)
+		return r.mutable ? fields.flatMap((f) => (primary.includes(f) ? [] : [f.name])) : []
 	}
 
 	/**

@@ -1549,6 +1549,7 @@ export type ConflictAction =
 			readonly kind: "doUpdate"
 			readonly set: Assignments
 			readonly where: Expr | undefined
+			readonly region: UpdateRegion
 	  }
 
 export type OnConflict =
@@ -1614,7 +1615,27 @@ export interface Update {
 	readonly where: Expr | undefined
 	/** May name old."c" and new."c". */
 	readonly returning: ReadonlyArray<Target>
+	readonly region: UpdateRegion
 }
+
+/**
+ * The rows an UPDATE may change, as its builder proves them, which every statement's emission reads (sql/regions.ts
+ * disjointUpdates): PostgreSQL applies one change of a row two data-modifying parts of one statement update and drops
+ * the other's, so no statement updates a row twice, and its emission proves every two updates of one table apart by
+ * their regions, an internal compiler error where it cannot:
+ * - `slots`: the rows of the family `family` in the groups the CTE `groups` holds, each group's member at the slot just
+ *   before its first drawn one (`seam`), or its members from that slot on (`drawn`), which the two sides of one family
+ *   over one groups CTE never share;
+ * - `rows`: the rows its builder reaches as `of` says, which it proves apart from no other update's.
+ */
+export type UpdateRegion =
+	| {
+			readonly kind: "slots"
+			readonly family: string
+			readonly groups: string
+			readonly side: "seam" | "drawn"
+	  }
+	| { readonly kind: "rows"; readonly of: string }
 
 export interface Delete {
 	readonly kind: "delete"
@@ -1629,6 +1650,7 @@ export interface Delete {
 export interface MergeUpdate {
 	readonly kind: "update"
 	readonly set: Assignments
+	readonly region: UpdateRegion
 }
 
 /**

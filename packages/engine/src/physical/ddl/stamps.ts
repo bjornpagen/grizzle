@@ -326,7 +326,8 @@ const stampFunction = (
 					{ column: at, value: advanced },
 					{ column: headStamper, value: thisTransaction }
 				]),
-				where: undefined
+				where: undefined,
+				region: { kind: "rows", of: "the stamped head at its key" }
 			}
 		},
 		returning: columns.map((c, i) => targetAs(col(held, c), childColumn(i))),

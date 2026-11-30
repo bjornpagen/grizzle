@@ -121,11 +121,9 @@ export const dataStepBracket = (
 	}
 }
 
-/** The fields of `relation` its guard holds fixed: every field its rows never change in place, but a generated one. */
+/** The fields of `relation` its guard holds fixed: every field but a generated one, since a closed row never changes. */
 const fixedFields = (relation: RelationInfo): ReadonlyArray<string> =>
-	relation.fields.flatMap((f) =>
-		f.writing.kind === "generated" || relation.inPlace.includes(f.name) ? [] : [f.column]
-	)
+	relation.fields.flatMap((f) => (f.writing.kind === "generated" ? [] : [f.column]))
 
 /** `ROW(<record>."c1", …)` over `columns`. */
 const rowOf = (
@@ -145,9 +143,8 @@ const rowOf = (
  * in place or deleted (schema/api.ts mutable), and the guard holds it against every UPDATE, every DELETE and every
  * TRUNCATE, whoever runs it.
  *
- * No role holds UPDATE or DELETE on an immutable relation (physical/ddl/roles.ts addWorlds), but UPDATE of the copies
- * an owner it updates carries into the relation's rows, its fields that change in place (roles.ts roleGrants), so a
- * role's other write is refused by privilege, 42501. The table's owner, the migration identity, holds every privilege on it, and a direct writer that
+ * No role holds UPDATE or DELETE on an immutable relation (physical/ddl/roles.ts addWorlds), so a role's write is refused
+ * by privilege, 42501. The table's owner, the migration identity, holds every privilege on it, and a direct writer that
  * runs as the owner is refused by no privilege. The guard refuses them too: one function per immutable relation,
  *
  *   CREATE OR REPLACE FUNCTION <schema>.<guard of R>() RETURNS trigger ... SECURITY DEFINER AS $$
@@ -169,14 +166,12 @@ const rowOf = (
  *     RETURN NEW;
  *   END $$;
  *
- * the UPDATE's test over its fixed fields, every field but those its rows change in place (ir/law.ts RelationInfo
- * `inPlace`: an accumulated copy an owner axis carries from a mutable owner, and a generated field over one) and its
- * generated fields, which PostgreSQL computes from the row's other fields, and none where it has no fixed field; and the
+ * the UPDATE's test over its fixed fields, every field but its generated ones, which PostgreSQL computes from the row's
+ * other fields, and none where it has no fixed field; and the
  * table's two triggers (`guardFirings`, sql/ast.ts CreateImmutableGuardTrigger), `BEFORE UPDATE OR DELETE ... FOR EACH
  * ROW` and `BEFORE TRUNCATE ... FOR EACH STATEMENT`, so a TRUNCATE, a DELETE of a row, and an UPDATE that would change a
  * fixed field of one, is refused before it writes anything, with the error a
- * role's write meets (core/sqlstate.ts insufficientPrivilege), and every other UPDATE, a copy write of the copies an
- * owner axis carries (write/family/copies.ts), and a statement that changes no fixed field, runs as before. So a closed relation loses no row but by
+ * role's write meets (core/sqlstate.ts insufficientPrivilege), and every other UPDATE, a statement that changes no fixed field, runs as before. So a closed relation loses no row but by
  * a migration's data step, which runs with the guard dropped and is judged at its COMMIT (guardBracket): a unit-local
  * rule's judge and a stored relation's upkeep read its relations under this premise (analysis/theory/unit.ts wholeRule,
  * analysis/theory/upkeep.ts): an UPDATE of a fixed field gives a row and loses none, and no served write, nor any

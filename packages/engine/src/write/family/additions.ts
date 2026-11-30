@@ -2214,11 +2214,12 @@ const redrawnUpdate = (
 				),
 				or(changed)
 			]),
-			returning: [...returning.returning, ...(copied?.returning ?? [])]
+			returning: [...returning.returning, ...(copied?.returning ?? [])],
+			region: { kind: "rows", of: `the stored members of ${name} its appends draw whole` }
 		})
 	)
 	if (copied !== undefined) {
-		copyWrites(w, supply, ctes, copied.write(update), [], new Set([name]))
+		copyWrites(w, supply, ctes, copied.write(update), [])
 	}
 	return {
 		cte: update,

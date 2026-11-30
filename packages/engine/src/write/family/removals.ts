@@ -63,7 +63,7 @@ import {
 	type RelationInfo
 } from "#compiler/ir/law.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
-import type { Assignment, Cte, Expr, SetArm } from "#compiler/sql/ast.ts"
+import type { Assignment, Cte, Expr, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
@@ -1075,6 +1075,19 @@ const deferralOf = (
 }
 
 /**
+ * The rows a member relation's family update changes (sql/ast.ts UpdateRegion): of its one redrawn family, the rows it
+ * draws from each touched group's first drawn slot on, its put-updated members among them, each a changed member at or
+ * past its group's least changed slot, which the family's seam, the member just before that slot, never is; of several
+ * families or none, rows no region proves apart.
+ */
+const drawnRegion = (own: ReadonlyArray<Redrawn>, name: string): UpdateRegion => {
+	const [only, ...more] = own
+	return only !== undefined && more.length === 0
+		? { kind: "slots", family: familyKey(only.family.id), groups: only.groups.name, side: "drawn" }
+		: { kind: "rows", of: `the redrawn and put rows of ${name}` }
+}
+
+/**
  * A family's touched groups drawn again (see the header): its removed and changed members' groups with their stored and
  * kept counts and least changed slots, the members from that slot at their final slots, each group's seed, and the
  * scan, each a CTE pushed onto `ctes`.
@@ -1933,11 +1946,12 @@ const writesOf = (
 					...(replacing.kind === "sequence" ? [not(replacedAt(a, replacing.scan))] : []),
 					or(changed)
 				]),
-				returning: [...returning.returning, ...(copied?.returning ?? [])]
+				returning: [...returning.returning, ...(copied?.returning ?? [])],
+				region: drawnRegion(own, name)
 			})
 		)
 		if (copied !== undefined) {
-			copyWrites(w, supply, ctes, copied.write(update), [], new Set([name]))
+			copyWrites(w, supply, ctes, copied.write(update), [])
 		}
 		out.push({
 			cte: update,

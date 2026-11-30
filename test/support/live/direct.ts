@@ -99,7 +99,8 @@ const updateOf = (table: OracleTable, row: DirectRow): SqlStatement => {
 		where: keyOf(table, row),
 		with: undefined,
 		from: [],
-		returning: []
+		returning: [],
+		region: { kind: "rows", of: "a direct writer's row at its key" }
 	}
 }
 

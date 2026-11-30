@@ -32,8 +32,8 @@ export interface CopyHop {
 export type CopyHops = ReadonlyMap<string, NonEmptyReadonlyArray<CopyHop>>
 
 /**
- * The copy hops of a schema's fill order: each family, no tree's, whose owner a write changes in place (a mutable
- * owner, or one whose own copies an owner axis rewrites, RelationInfo `inPlace`) and whose owner axis carries copies,
+ * The copy hops of a schema's fill order: each family, no tree's, whose owner is mutable, whose rows a write changes in
+ * place, and whose owner axis carries copies, its member then mutable too (laws/model/plan.ts `#ownerCopies`),
  * each copy typed as the family's fill draws it (ir/fill.ts familyDrawn, its `ownerCopy` column). A tree's copies of its parent's
  * are drawn as its nodes are (analysis/theory/refill.ts), and an owner no write changes never has a copy to rewrite.
  */
@@ -41,11 +41,7 @@ export const copyHopsOf = (fill: FillOrder): CopyHops => {
 	const out = new Map<string, [CopyHop, ...Array<CopyHop>]>()
 	for (const family of fill.families) {
 		const owner = family.owner
-		if (
-			family.shape.kind === "tree" ||
-			!(owner.mutable || isNonEmpty(owner.inPlace)) ||
-			!isNonEmpty(family.axes.owner)
-		) {
+		if (family.shape.kind === "tree" || !owner.mutable || !isNonEmpty(family.axes.owner)) {
 			continue
 		}
 		const drawn = familyDrawn(fill, family.member.name, family)

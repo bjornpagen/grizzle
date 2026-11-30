@@ -319,7 +319,8 @@ const onConflictSql = (
 								"r",
 								Arr.map(updated, (column) => ({ column, value: { kind: "excluded", column } }))
 							),
-							where: yield* where(resolution.where)
+							where: yield* where(resolution.where),
+							region: { kind: "rows" as const, of: "a direct writer's row at its key" }
 						}
 		const sql = yield* emitted({
 			kind: "insert",
@@ -522,7 +523,8 @@ export const directSql = (
 					where: yield* matching(names, t, statement.key),
 					with: undefined,
 					from: [],
-					returning: []
+					returning: [],
+					region: { kind: "rows", of: "a direct writer's row at its key" }
 				})
 				return { sql, reads: none }
 			}

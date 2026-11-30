@@ -1733,7 +1733,8 @@ const mergeWhen = (w: WhenSpec): MergeWhen => {
 					w.action === "update"
 						? {
 								kind: "update",
-								set: assignments(ungenerated, "t", [{ column: "c_b", value: ONE }])
+								set: assignments(ungenerated, "t", [{ column: "c_b", value: ONE }]),
+								region: { kind: "rows", of: "a merge's matched rows" }
 							}
 						: w.action === "delete"
 							? { kind: "delete" }
@@ -1788,7 +1789,8 @@ const buildDml = (
 													: {
 															kind: "doUpdate",
 															set: assignments(ungenerated, "t", [{ column: "c_a", value: ONE }]),
-															where: undefined
+															where: undefined,
+															region: { kind: "rows", of: "a drawn upsert's rows" }
 														}
 									},
 				returning: [],
@@ -1833,7 +1835,8 @@ const buildDml = (
 				set: assignments(ungenerated, "t", [{ column: "c_a", value: ONE }]),
 				from: c.from,
 				where: keyedWhere(c.where, d.keyed),
-				returning: []
+				returning: [],
+				region: { kind: "rows", of: "a drawn update's rows" }
 			}
 		}
 		case "delete": {

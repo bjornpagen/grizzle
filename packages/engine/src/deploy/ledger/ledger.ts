@@ -621,7 +621,8 @@ const redraftUpdate = (schema: string): Update => {
 		]),
 		from: [],
 		where: eq(col(ledger, "folder"), param(1, types.text)),
-		returning: []
+		returning: [],
+		region: { kind: "rows", of: "the ledger's rows of the folder $1" }
 	}
 }
 
@@ -656,7 +657,8 @@ const recordHead = (schema: string): Insert => {
 					{ column: "target", value: excluded("target") },
 					{ column: "complete", value: excluded("complete") }
 				]),
-				where: undefined
+				where: undefined,
+				region: { kind: "rows", of: "the ledger's head" }
 			}
 		},
 		returning: []

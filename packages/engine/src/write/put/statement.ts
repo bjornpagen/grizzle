@@ -434,7 +434,8 @@ export const buildUpsert = <T extends StatementText>(
 							right: (f) => ({ kind: "excluded", column: column(f) })
 						},
 						w.names
-					)
+					),
+					region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 				}
 			},
 			returning: [
@@ -444,7 +445,7 @@ export const buildUpsert = <T extends StatementText>(
 		}
 		ctes.push(cte(r2, insert))
 		if (copied !== undefined) {
-			copyWrites(w, supply, ctes, copied.write(r2), [], new Set([relation.name]))
+			copyWrites(w, supply, ctes, copied.write(r2), [])
 		}
 		const columns = factHeading(all)
 		const result: PutResult = {
@@ -563,11 +564,12 @@ export const buildUpdateFrom = <T extends StatementText>(
 				),
 				...(copied?.returning ?? [])
 			],
-			with: undefined
+			with: undefined,
+			region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 		}
 		ctes.push(cte(r2, update))
 		if (copied !== undefined) {
-			copyWrites(w, supply, ctes, copied.write(r2), [], new Set([relation.name]))
+			copyWrites(w, supply, ctes, copied.write(r2), [])
 		}
 		const text = (alias: string) =>
 			[...fresh.pairs, ...old.pairs].map((p) =>

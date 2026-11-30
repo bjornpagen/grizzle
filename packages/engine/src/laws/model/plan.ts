@@ -2977,6 +2977,14 @@ class FamilyPlanner {
 		 * the containment of each member's group and copies in its owner's key and their sources (`#ownerCopies`). Where
 		 * it carries none it is no axis of its own: the holding axis names each member's owner, and a reference into the
 		 * owner's key would prove nothing it does not. */
+		const [copied] = carried.owner
+		if (copied !== undefined && tree === undefined && owner.mutable && !member.mutable) {
+			refuse(
+				"UnsupportedLawFamily",
+				this.#loc,
+				`a closed member's copies of a closed owner's columns alone; ${member.name}, closed, copies ${owner.name}.${plannedText(copied.to)} along the owner axis of ${familyText(this.#shape())}, and ${owner.name} is mutable, so the copy would change on a closed row: declare ${member.name} mutable in ${owner.name}'s unit`
+			)
+		}
 		const copies = isNonEmpty(carried.owner)
 			? this.#ownerCopies(
 					carried.owner,

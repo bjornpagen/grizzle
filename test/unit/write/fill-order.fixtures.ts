@@ -51,6 +51,7 @@ import {
 	type InstanceRow,
 	mutableOrDrawn,
 	noGeneration,
+	openedCopyMembers,
 	type Planted,
 	plantedGen,
 	relationName,
@@ -1085,7 +1086,7 @@ const plantedCaseGen =
 		const base = source.draw(
 			mutableOrDrawn(admittedFillSpecGen({ relations: 3, families: 3, copies: 2 }))
 		)
-		const spec = besides(base, source.draw(planted))
+		const spec = openedCopyMembers(besides(base, source.draw(planted)))
 		const rows = source.draw(instanceGen(spec))
 		return { spec, rows, followUp: source.draw(followUpGen(spec, rows)) }
 	}

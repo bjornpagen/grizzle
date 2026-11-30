@@ -178,7 +178,6 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 						relation: "L",
 						fields: d.references === "aligned" ? ["k", "n"] : ["n", "k"],
 						columns: ["k", "n"],
-						onUpdate: "noAction",
 						checked: "immediate"
 					}
 				]

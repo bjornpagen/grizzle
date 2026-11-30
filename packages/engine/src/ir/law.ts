@@ -295,9 +295,8 @@ export interface RelationInfo extends StoredRelationOf<"relation">, TableRelatio
 	/**
 	 * The fields a write changes in place on a row it keeps, in field order, decided once where the checked schema types
 	 * the relation (analysis/schema.ts): a mutable relation's every field outside its primary key, which a put updates;
-	 * an immutable one's accumulated fields where it is a member of a family, no tree, whose owner is mutable, which the
-	 * owner's writes rewrite as the owner's columns its owner axis carries change (write/family/copies.ts); and its
-	 * generated fields that read them. Every other field of an immutable relation holds the value its row was inserted with: the premise a unit-local
+	 * an immutable one's none, since a closed member copies only a closed owner's columns. Every field of an immutable
+	 * relation holds the value its row was inserted with: the premise a unit-local
 	 * rule's judge reads the fields it reads under (analysis/theory/unit.ts wholeRule), and what the relation's
 	 * immutability guard holds against every UPDATE, the owner's included (physical/ddl/immutable.ts).
 	 */

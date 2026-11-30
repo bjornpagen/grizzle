@@ -2393,7 +2393,8 @@ const passes = (
 				)
 			],
 			where: eq(col("t", rowColumn), col("b", rowColumn)),
-			returning: []
+			returning: [],
+			region: { kind: "rows", of: `the backfilled rows of ${table.name}` }
 		}
 	})
 }

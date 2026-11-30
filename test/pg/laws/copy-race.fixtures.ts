@@ -32,13 +32,13 @@ import { every, everyRelation, exploreEnv } from "#test/support/schedules/interl
 import { type Explained, type RaceTxn, runSerialRace } from "#test/support/schedules/serial.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-const Owner = relation("Owner", { id: int8, v: int8, size: drawn(natural) }, ["id"])
+const Owner = relation("Owner", { owner: int8, v: int8, size: drawn(natural) }, ["owner"])
 const Item = relation("Item", { owner: int8, k: int8, pv: accumulated(int8, 0n) }, ["owner", "k"])
 
 /**
  * The copy shape under the name `name`: a counted family of Items under their Owner, each Item holding a copy of its
  * Owner's `v` along the family's owner axis, and Owner mutable in the unit P, so the axis is the containment of each
- * Item's (owner, pv) in its Owner's (id, v), which a write changes, held by its row probes (laws/model/plan.ts
+ * Item's (owner, pv) in its Owner's (owner, v), which a write changes, held by its row probes (laws/model/plan.ts
  * `#ownerCopies`). The role `joiner`'s member `join` inserts an Item of the Owner its facts name, its copy drawn from
  * the Owner it reads; the role `setter`'s member `set` puts an Owner with a new `v`, whose statement writes its stored
  * Items' copies (write/family/copies.ts). Two roles of one login, so each is certified against the other.
@@ -49,9 +49,10 @@ const copyShape = (name: string): Shape => {
 		[Owner, Item],
 		[
 			counted(on(Item, "owner"), fin(Owner, "size")),
-			contained(on(Item, "owner", "pv"), on(Owner, "id", "v")),
+			contained(on(Item, "owner", "pv"), on(Owner, "owner", "v")),
 			mutable(Owner),
-			unit("P", { id: int8 })
+			mutable(Item),
+			unit("P", { owner: int8 })
 		]
 	)
 	const joiner = role(base, "joiner", { Owner, Item }, { insert: ["Item"] })
@@ -139,7 +140,7 @@ const sentOf = (
 				role: "setter",
 				input: {
 					kind: "facts",
-					facts: { put: { Owner: [{ id: BigInt(call.owner), v: BigInt(session + 1) }] } },
+					facts: { put: { Owner: [{ owner: BigInt(call.owner), v: BigInt(session + 1) }] } },
 					params: {}
 				}
 			}
@@ -186,7 +187,7 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 				yield* txnOf(race.calls[0], "s0", 0),
 				yield* txnOf(race.calls[1], "s1", 1)
 			] as const
-			const state = `SELECT 'Owner'::text, ${s.names.column(Owner, "id")}::text || ',' || ${s.names.column(Owner, "v")}::text FROM ${s.names.table(Owner)} UNION ALL SELECT 'Item'::text, ${s.names.column(Item, "owner")}::text || ',' || ${s.names.column(Item, "k")}::text || ',' || ${s.names.column(Item, "pv")}::text FROM ${s.names.table(Item)}`
+			const state = `SELECT 'Owner'::text, ${s.names.column(Owner, "owner")}::text || ',' || ${s.names.column(Owner, "v")}::text FROM ${s.names.table(Owner)} UNION ALL SELECT 'Item'::text, ${s.names.column(Item, "owner")}::text || ',' || ${s.names.column(Item, "k")}::text || ',' || ${s.names.column(Item, "pv")}::text FROM ${s.names.table(Item)}`
 			yield* runSerialRace(
 				env,
 				{ direct: actors, grizzle: {} },
@@ -196,8 +197,8 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 					reset: Effect.provideService(
 						replaceMigrated(s.installed, {
 							Owner: [
-								{ id: 1n, v: 0n },
-								{ id: 2n, v: 0n }
+								{ owner: 1n, v: 0n },
+								{ owner: 2n, v: 0n }
 							]
 						}),
 						Substrate,

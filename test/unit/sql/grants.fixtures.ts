@@ -134,7 +134,8 @@ export const statementOf = (shape: Shape): SqlStatement => {
 				]),
 				from: [],
 				where: undefined,
-				returning: []
+				returning: [],
+				region: { kind: "rows", of: "the drawn update's rows" }
 			}
 			return update
 		}

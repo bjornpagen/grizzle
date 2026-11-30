@@ -3,7 +3,7 @@
  * the Owner it reads, raced against a put of that Owner's `v`, whose statement writes its stored Items' copies
  * (write/family/copies.ts), in every interleaving of their statements and COMMITs, each call a direct transaction of a
  * session of its own begun at the level generate certifies its role at (race.ts writeBegin), never leaves an Item whose
- * copy is not its Owner's `v`. The owner axis is the containment of each Item's (owner, pv) in its Owner's (id, v), held
+ * copy is not its Owner's `v`. The owner axis is the containment of each Item's (owner, pv) in its Owner's (owner, v), held
  * by its row probes (laws/model/plan.ts `#ownerCopies`), a judged law, so generate certifies both roles SERIALIZABLE
  * (analysis/isolation/certify.ts lawReasons): the join's probe reads the Owner the put writes and the put's probe reads
  * the Items the join writes, each a read of its transaction's one snapshot under a predicate lock, so of two calls that

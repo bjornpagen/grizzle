@@ -21,7 +21,8 @@ import {
 	type RelationInfo,
 	type ColumnKey,
 	columnKey,
-	columnKeyOf
+	columnKeyOf,
+	familyKey
 } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -581,6 +582,15 @@ export const seamUpdate = (
 					}
 				})
 			),
+			region:
+				secondArm === undefined
+					? {
+							kind: "slots",
+							family: familyKey(seams[0].family.id),
+							groups: seams[0].groups.name,
+							side: "seam"
+						}
+					: { kind: "rows", of: `the seams of ${name}'s families` },
 			from: [cteRefAs(seamed, k)],
 			where: and(
 				mapNonEmpty(key, (f, i) =>
@@ -675,7 +685,8 @@ export const recountUpdate = <L extends RecountedLast>(
 			set: assignments(w.generation(name), o, [firstSet, ...restSets]),
 			from: reached.from,
 			where: and([reached.at, or([firstChange, ...restChanges])]),
-			returning: [...returning.returning, ...(copied?.returning ?? [])]
+			returning: [...returning.returning, ...(copied?.returning ?? [])],
+			region: { kind: "rows", of: `the recounted rows of ${name}` }
 		})
 	)
 	if (copied !== undefined) {
@@ -684,8 +695,7 @@ export const recountUpdate = <L extends RecountedLast>(
 			supply,
 			ctes,
 			copied.write(update),
-			lasts.map((x) => x.family),
-			new Set([name])
+			lasts.map((x) => x.family)
 		)
 	}
 	return {

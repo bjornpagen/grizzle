@@ -73,8 +73,9 @@ export const aDeleteATruncateOrAnUpdateOfAnImmutableRelationThatChangesARowIsRef
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
 				original:
-					'\t\tf.writing.kind === "generated" || relation.inPlace.includes(f.name) ? [] : [f.column]',
-				replacement: '\t\tf.writing.kind === "generated" || f.position > 0 ? [] : [f.column]',
+					'\trelation.fields.flatMap((f) => (f.writing.kind === "generated" ? [] : [f.column]))',
+				replacement:
+					'\trelation.fields.flatMap((f) => (f.writing.kind === "generated" || f.position > 0 ? [] : [f.column]))',
 				why: "The guard holds only a relation's first field fixed, so an UPDATE of a node's kind, its parent or an expression's type commits."
 			}
 		]

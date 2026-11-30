@@ -1738,7 +1738,8 @@ const insertOf = (
 			return {
 				kind: "doUpdate",
 				set: assignments(ungenerated, rel.alias, [{ column: assigned.name, value }]),
-				...condition()
+				...condition(),
+				region: { kind: "rows", of: "a drawn statement's rows" }
 			}
 		})
 	}
@@ -1810,7 +1811,8 @@ const updateOf = (
 			set,
 			from: from === undefined ? [] : from.items,
 			where,
-			returning: returned === undefined ? [] : returned.returning
+			returning: returned === undefined ? [] : returned.returning,
+			region: { kind: "rows", of: "a drawn statement's rows" }
 		},
 		returned
 	}
@@ -1913,7 +1915,11 @@ const mergeOf = (
 			condition,
 			action:
 				action === "update"
-					? { kind: "update", set: assignments(ungenerated, rel.alias, assignmentsOf(d, sees, t)) }
+					? {
+							kind: "update",
+							set: assignments(ungenerated, rel.alias, assignmentsOf(d, sees, t)),
+							region: { kind: "rows", of: "a drawn statement's rows" }
+						}
 					: action === "delete"
 						? { kind: "delete" }
 						: { kind: "doNothing" }

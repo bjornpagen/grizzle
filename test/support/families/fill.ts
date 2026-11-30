@@ -422,6 +422,37 @@ const admittedShape: Drafting = {
 	offered: admittedSources
 }
 
+/**
+ * `spec` with every member that holds a copy along a family's owner axis, no tree's, of a mutable owner made mutable,
+ * again and again where such a member owns a family of its own: a closed member carries copies of a closed owner's
+ * columns alone, which never change (laws/model/plan.ts `#ownerCopies` refuses any other), so every drawn
+ * specification states its members open where their owners' writes change their copies.
+ */
+export const openedCopyMembers = (spec: FillSpec): FillSpec => {
+	const mutable = new Set(Arr.flatMap(spec.relations, (r, i) => (r.mutable ? [i] : [])))
+	for (let grown = true; grown;) {
+		grown = false
+		for (const copy of spec.copies) {
+			const family = familyAt(spec, copy.family)
+			if (
+				copy.axis === "owner" &&
+				family.kind !== "tree" &&
+				mutable.has(family.owner) &&
+				!mutable.has(family.member)
+			) {
+				mutable.add(family.member)
+				grown = true
+			}
+		}
+	}
+	return {
+		...spec,
+		relations: relationsNonEmpty(
+			Arr.map(spec.relations, (r, i) => ({ ...r, mutable: mutable.has(i) }))
+		)
+	}
+}
+
 /** A specification drawn as `drafting` drafts it, under a swarm of its features (fillSpecGen). */
 const draftedSpec =
 	(space: FillSpace, drafting: Drafting): Gen<FillSpec> =>
@@ -491,12 +522,12 @@ const draftedSpec =
 				draft.copies.push({ family: f, axis, source: chosen })
 			}
 		}
-		const drafted: FillSpec = {
+		const drafted: FillSpec = openedCopyMembers({
 			relations: relationsNonEmpty(relations),
 			families,
 			copies: draft.copies,
 			steps: []
-		}
+		})
 		const steps = Arr.flatMap(families, (family, f): ReadonlyArray<StepSpec> => {
 			const candidates = steppable(drafted, f)
 			return family.fold === "sum" &&
@@ -2016,8 +2047,15 @@ export type Planted =
 	| "predecessor chain"
 	| "tree chain"
 
-/** A specification holding the shape `planted` (`Planted`), its relations' flags, its folds and its kinds drawn. */
+/** A specification holding the shape `planted` (`Planted`), its relations' flags, its folds and its kinds drawn, its copies'
+ * members open where their owners are (`openedCopyMembers`). */
 export const plantedGen =
+	(planted: Planted): Gen<FillSpec> =>
+	(source) =>
+		openedCopyMembers(source.draw(plantedShape(planted)))
+
+/** A specification holding the shape `planted`, as drawn, before its copies' members are opened (`plantedGen`). */
+const plantedShape =
 	(planted: Planted): Gen<FillSpec> =>
 	(source) => {
 		const relationGen = (): RelationSpec => ({

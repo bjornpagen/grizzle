@@ -17,6 +17,7 @@ import {
 	instanceGen,
 	type InstanceRow,
 	noGeneration,
+	openedCopyMembers,
 	uuidOfRow,
 	verdictOf
 } from "#test/support/families/fill.ts"
@@ -178,7 +179,7 @@ export interface FreshCase {
 const caseOf =
 	(specs: Gen<FillSpec>): Gen<FreshCase> =>
 	(source) => {
-		const spec = source.draw(specs)
+		const spec = openedCopyMembers(source.draw(specs))
 		const rows = source.draw(instanceGen(spec))
 		return { spec, rows: source.draw(shuffled(rows, { min: rows.length, max: rows.length })) }
 	}

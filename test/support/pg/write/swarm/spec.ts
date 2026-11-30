@@ -61,6 +61,7 @@ import {
 	type InstanceRow,
 	keyOfRelation,
 	noGeneration,
+	openedCopyMembers,
 	relationName,
 	rootFieldsOf,
 	rootText,
@@ -364,7 +365,7 @@ const coreGen =
 				? [{ kind: "copy" as const, family: f, copy: source.draw(pick(candidates)) }]
 				: []
 		})
-		return { ...drafted, steps }
+		return openedCopyMembers({ ...drafted, steps })
 	}
 
 const axisOf = {

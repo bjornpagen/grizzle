@@ -3,9 +3,7 @@
  * schema (bench/compile/schema.ts), shaped as a downstream grammar is, at half, one and twice a scale, every count of
  * which doubles from each to the next, the compile (the checked schema, the theory and the law model lawsOf reads, and
  * the installation) makes no more than 2.1 times the calls at twice the schema in each
- * module whose work for a relation once scanned the whole schema: analysis/schema.ts, whose writings of a relation read
- * every statement for the families that cascade into it (CheckedSchema #inPlace); and the
- * schema's builders make no more than 2.1 times the calls in public/fields.ts, whose closed id over a roster copied the
+ * module whose work for a relation once scanned the whole schema: the schema's builders make no more than 2.1 times the calls in public/fields.ts, whose closed id over a roster copied the
  * roster's handles it holds for each field, though it restricted none (closedId); and the installation makes no more than
  * 2.1 times the calls in ir/cells.ts and core/hex.ts, which encode its closed relations' constants: a constant once
  * held a cell for every point of its key space, the product of its key's rosters, so its encoding wrote and its hex
@@ -14,9 +12,7 @@
  * relations, so the rows the constants encode grow faster than the schema to the base (the sides are encoded once a
  * side, physical/ddl/constants.ts planSides, and packed once a constant, physical/ddl/context.ts addConstant). A scan of
  * the schema for each relation grows with the square of the schema, four times the calls at twice it, and so does a key
- * space of two rosters. And the families that
- * cascade into a relation are read once a checked schema (analysis/schema.ts cascadedMembers), as many times at every
- * scale.
+ * space of two rosters.
  *
  * The count is work, never time: V8's precise coverage counts every function's calls in each module (kernel/calls.ts
  * everyCallCount). The box is exhausted: the scale at its base and at twice the base.
@@ -43,7 +39,6 @@ type ScaleFeature = "the base scale" | "twice the base"
 /** The modules whose per-relation work the property counts, each by its path in the repository. */
 const counted = {
 	fields: "packages/engine/src/public/fields.ts",
-	schema: "packages/engine/src/analysis/schema.ts",
 	cells: "packages/engine/src/ir/cells.ts",
 	hex: "packages/engine/src/core/hex.ts"
 } as const
@@ -83,7 +78,7 @@ const callsAt = (scale: Scale) =>
 					"the generated schema compiles"
 				)
 			),
-			(file) => file === counted.schema || file === counted.cells || file === counted.hex
+			(file) => file === counted.cells || file === counted.hex
 		)
 		const callsIn = (file: string): number =>
 			Arr.reduce(
@@ -93,14 +88,8 @@ const callsAt = (scale: Scale) =>
 			)
 		return {
 			fields: Arr.reduce([...fields.values()], 0, (n, k) => n + k),
-			schema: callsIn(counted.schema),
 			cells: callsIn(counted.cells),
-			hex: callsIn(counted.hex),
-			cascaded: Arr.reduce(
-				Arr.filter([...counts], ([key]) => Str.endsWith(" cascadedMembers")(key)),
-				0,
-				(n, [, k]) => n + k
-			)
+			hex: callsIn(counted.hex)
 		}
 	})
 
@@ -117,12 +106,7 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 				const [half, once, twice] = yield* Effect.forEach([0.5, 1, 2], (factor) =>
 					callsAt(scaleAt(base, factor))
 				)
-				const cascaded = (calls: typeof once) => defined(calls, "a scale's calls").cascaded
-				assert.ok(
-					cascaded(half) === cascaded(once) && cascaded(once) === cascaded(twice),
-					`the families that cascade into a relation, read once a checked schema at every scale: ${cascaded(half)}, ${cascaded(once)}, ${cascaded(twice)}`
-				)
-				for (const module of ["fields", "schema"] as const) {
+				for (const module of ["fields"] as const) {
 					const at = (calls: typeof once) => defined(calls, "a scale's calls")[module]
 					assert.ok(
 						at(once) <= 2.1 * at(half) && at(twice) <= 2.1 * at(once),
@@ -139,7 +123,7 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each counted module's calls (kernel/calls.ts everyCallCount) at most 2.1 times as many at twice the schema, and the cascading families read once a checked schema"
+			name: "each counted module's calls (kernel/calls.ts everyCallCount) at most 2.1 times as many at twice the schema"
 		},
 		kept: [],
 		kills: [
@@ -156,12 +140,6 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 					"\t\t\t\tholdsEvery(roster.handles) ? roster.handles : roster.handles.filter(holds)\n",
 				replacement: "\t\t\t\troster.handles.filter(holds)\n",
 				why: "Each closed id over a roster copies the roster's handles it holds, though it restricts none: the builders' calls in public/fields.ts grow with the fields times the handles, the square of the schema, and the property fails."
-			},
-			{
-				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\tconst cascaded = this.#cascaded.has(r.name)\n",
-				replacement: "\t\tconst cascaded = cascadedMembers(this.owned).has(r.name)\n",
-				why: "Each relation's writings read every statement of the schema again for the families that cascade into it: the checked schema's calls grow with the square of the schema, and the property fails."
 			}
 		]
 	}

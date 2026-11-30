@@ -183,7 +183,8 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 									ungenerated,
 									target,
 									mapNonEmpty(rest, (c) => ({ column: c, value: from(c) }))
-								)
+								),
+								region: { kind: "rows", of: `the stored rows of ${create.name.name} it re-derives` }
 							}
 						} satisfies MergeWhen
 					]

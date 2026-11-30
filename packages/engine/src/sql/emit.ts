@@ -30,6 +30,7 @@ import type { CatalogStatement } from "#compiler/sql/catalog.ts"
 import { ungrantedColumns } from "#compiler/sql/grants.ts"
 import type { AdviceScope, NameMap } from "#compiler/sql/naming.ts"
 import { printCatalogStatement, printCommands, printStatement } from "#compiler/sql/print.ts"
+import { disjointUpdates } from "#compiler/sql/regions.ts"
 
 const emitted = nominal<string, EmittedText>()
 
@@ -78,20 +79,23 @@ export const costChosen: Emitting = { kind: "costChosen" }
  * (test/support/oracle/verify/sql.ts), never here.
  *
  * The text of `statement` bound under `binding`, its plan and its generated-name map; a refusal of the printer is
- * thrown as its Refusal, which the pass that emits the statement returns.
+ * thrown as its Refusal, which the pass that emits the statement returns. A statement two of whose updates of one table
+ * may change one row is an internal compiler error here (sql/regions.ts disjointUpdates).
  */
 export const emitText = (
 	statement: SqlStatement,
 	nameMap: NameMap,
 	binding: Emitting
-): EmittedSql =>
-	printedOf(
+): EmittedSql => {
+	disjointUpdates(statement)
+	return printedOf(
 		binding.kind === "costChosen"
 			? costChosenStatement(statement)
 			: granted(binding, bindStatement(statement, binding.scope, binding.catalog, keyedReads)),
 		nameMap,
 		statement
 	)
+}
 
 /**
  * `bound`, a statement bound under `binding`, where it is served admitted by its role first (Emitting `served`

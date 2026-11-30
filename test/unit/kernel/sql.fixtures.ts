@@ -470,7 +470,8 @@ const updateLineItems = (alias: string, returning: ReadonlyArray<Target>): Updat
 	set: assignments(ungenerated, alias, [{ column: "order", value: at(alias, "order") }]),
 	from: [],
 	where: undefined,
-	returning
+	returning,
+	region: { kind: "rows", of: "every line item" }
 })
 
 /** A MERGE of tag into itself on its label, deleting each matched row. */
