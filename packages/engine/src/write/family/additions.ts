@@ -171,6 +171,8 @@ import {
 import {
 	candidateGate,
 	endColumns,
+	layoutColumn,
+	layoutColumns,
 	type Arbiter,
 	type LaidRows,
 	type RowColumn,
@@ -919,7 +921,7 @@ const appendedOf = (
 			return appended
 		}
 		case "nestedRows": {
-			const columns = [...source.layout.key, ...source.layout.columns]
+			const columns = layoutColumns(source.layout)
 			const sent = nested(member.relation, source)
 			const appended = shapedCte(
 				supply,
@@ -2018,11 +2020,7 @@ const wholeRows = (
 			)
 		)
 	)
-	const columnOf = (key: ColumnKey): NativeColumn =>
-		defined(
-			[...member.layout.key, ...member.layout.columns].find((c) => c.key === key),
-			`the column ${key} of ${name}`
-		).column
+	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	const keys = [...appended.columns.keys()]
 	const u = {
 		alias: supply.relation(internal("whole member")),
@@ -2303,7 +2301,7 @@ const hostDrawnOf = (
 		member.relation,
 		fresh.stratum,
 		{ kind: "fresh", family: familyKey(family.id) },
-		[...fresh.layout.key, ...fresh.layout.columns]
+		layoutColumns(fresh.layout)
 	)
 	/** The host's members with the key and group fields their fresh layout leaves out, the call's one value of each,
 	 * stamped as the statement stamps its own rows (FreshGroups `drawn`). */
@@ -2445,9 +2443,6 @@ const keyFirstFields = (relation: RelationInfo): ReadonlyArray<LawField> => [
 ]
 
 /** Every column of a member's row layout, key first (statements.ts rowLayout): what its insert writes. */
-const layoutColumns = (member: AppendedMember): NonEmptyReadonlyArray<RowColumn> =>
-	extendNonEmpty(member.layout.key, member.layout.columns)
-
 /**
  * One source's appended rows of a member relation as its insert writes them, whole: each column its families draw from
  * their scans, each field its facts carry from them, and each count and end of a family the member owns at its start,
@@ -2552,7 +2547,7 @@ const candidatesOf = (
 		}
 		return start
 	}
-	const columns = layoutColumns(d.member)
+	const columns = layoutColumns(d.member.layout)
 	const candidates = supply.relation(internal("candidate member"))
 	const out = mapNonEmpty(columns, () => supply.column(internal("candidate member column")))
 	ctes.push(
@@ -2666,7 +2661,7 @@ const insertOf = (
 ): FamilyReturning => {
 	const relation = d.member.relation
 	const name = relation.name
-	const columns = layoutColumns(d.member)
+	const columns = layoutColumns(d.member.layout)
 	const returned = keyFirstFields(relation).map((field) => ({
 		field,
 		alias: supply.column(internal("inserted returned"))

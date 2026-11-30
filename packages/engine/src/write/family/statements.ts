@@ -4,7 +4,11 @@
  * places (`candidateGate`).
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	extendNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { type Family, familyOrder } from "#compiler/ir/family.ts"
 import {
@@ -54,6 +58,19 @@ export interface RowLayout {
 	readonly key: NonEmptyReadonlyArray<RowColumn>
 	readonly columns: ReadonlyArray<RowColumn>
 }
+
+/** Every column of a row layout, its key's first. */
+export const layoutColumns = <C>(layout: {
+	readonly key: NonEmptyReadonlyArray<C>
+	readonly columns: ReadonlyArray<C>
+}): NonEmptyReadonlyArray<C> => extendNonEmpty(layout.key, layout.columns)
+
+/** The column of `layout` at `key`, a column the layout holds. */
+export const layoutColumn = (layout: RowLayout, key: ColumnKey): RowColumn =>
+	defined(
+		layoutColumns(layout).find((c) => c.key === key),
+		`the column ${key} of ${layout.relation}`
+	)
 
 /** A row layout as a binding holds it (`LaidLayout`), each column projected to what binding reads of it. */
 export const laidLayout = (layout: LaidLayout): LaidLayout => {
@@ -193,7 +210,7 @@ export const candidateGate = (
 	candidates: LaidRows
 ): { readonly ctes: ReadonlyArray<Cte>; readonly guards: () => ReadonlyArray<Expr> } => {
 	const { relation, layout, uniques } = insert
-	const columns = [...layout.key, ...layout.columns]
+	const columns = layoutColumns(layout)
 	const fields = relation.fields.filter((f) => f.writing.kind !== "generated")
 	const inputs = fieldColumns(fields, (f) =>
 		defined(

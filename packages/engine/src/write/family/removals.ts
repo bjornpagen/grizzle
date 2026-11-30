@@ -112,7 +112,12 @@ import {
 	scannedValue,
 	type Shaped
 } from "#compiler/write/family/scan.ts"
-import { endColumns, type RowLayout } from "#compiler/write/family/statements.ts"
+import {
+	endColumns,
+	layoutColumn,
+	layoutColumns,
+	type RowLayout
+} from "#compiler/write/family/statements.ts"
 import {
 	columnAt,
 	drawnScan,
@@ -228,10 +233,8 @@ interface Redrawn {
 }
 
 /** Every column of a member relation's rows, its key first, by key. */
-const layoutKeys = (layout: RowLayout): ReadonlyArray<ColumnKey> => [
-	...layout.key.map((c) => c.key),
-	...layout.columns.map((c) => c.key)
-]
+const layoutKeys = (layout: RowLayout): ReadonlyArray<ColumnKey> =>
+	layoutColumns(layout).map((c) => c.key)
 
 /** The primary key of `relation` as the rows of `shaped` at alias `r` hold it, a field's column each. */
 const shapedKey = (
@@ -604,11 +607,7 @@ const cascaded = (
 ): Shaped => {
 	const name = member.relation.name
 	const keys = layoutKeys(member.layout)
-	const columnOf = (key: ColumnKey): NativeColumn =>
-		defined(
-			[...member.layout.key, ...member.layout.columns].find((c) => c.key === key),
-			`the column ${key} of ${name}`
-		).column
+	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	const out = shapedCte(supply, "cascaded member", keys)
 	const s = supply.relation(internal("cascaded stored"))
 	const factsOf = (way: RefillWay): Shaped =>
@@ -756,11 +755,7 @@ const merged = (
 ): Shaped => {
 	const name = member.relation.name
 	const keys = layoutKeys(member.layout)
-	const columnOf = (key: ColumnKey): NativeColumn =>
-		defined(
-			[...member.layout.key, ...member.layout.columns].find((c) => c.key === key),
-			`the column ${key} of ${name}`
-		).column
+	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	const stated = new Set(
 		member.puts === undefined ? [] : member.puts.input.stated.map((c) => columnKeyOf(c.name))
 	)
@@ -856,11 +851,7 @@ const readEdit = (
 	const relation = member.relation
 	const name = relation.name
 	const keys = layoutKeys(member.layout)
-	const columnOf = (key: ColumnKey): NativeColumn =>
-		defined(
-			[...member.layout.key, ...member.layout.columns].find((c) => c.key === key),
-			`the column ${key} of ${name}`
-		).column
+	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	/** The put's facts, and the fields it states of a row it updates in place: its caller's, never the counts and ends
 	 * its slot carries for the rows it inserts, which a stored owner's own members keep. */
 	const put =
@@ -1299,17 +1290,7 @@ const redraw = (
 	 * COALESCE since a column is never NULL (rule 0).
 	 */
 	const memberColumn = (m: string, k: ColumnKey): Expr => {
-		const stored = col(
-			m,
-			installed(
-				w,
-				name,
-				defined(
-					[...member.layout.key, ...member.layout.columns].find((c) => c.key === k),
-					`the column ${k}`
-				).column
-			)
-		)
+		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
 		/** The put's update of the member, read as `u`. */
 		const uAt = (u: string): Expr =>
 			and(
@@ -1765,7 +1746,7 @@ const writesOf = (
 	const own = redrawn.filter((x) => x.member === member)
 	const replacing = replacingOf(read, redrawn)
 	const keys = layoutKeys(member.layout)
-	const columns = [...member.layout.key, ...member.layout.columns]
+	const columns = layoutColumns(member.layout)
 	/** Whether the row `x` of `xs` and the row `y` of `ys` hold one key, each key field at its type. */
 	const sameKey = (x: string, xs: Shaped, y: string, ys: Shaped): Expr =>
 		and(
