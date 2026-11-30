@@ -19,11 +19,10 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
-import { conjuncts } from "#compiler/logical/props.ts"
+import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { type RewriteCx, traversalPass } from "#compiler/lower/optimize/demand/frame.ts"
 import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
-import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { meets } from "#compiler/scalar/compute/types.ts"
 
 const propagateRules = {
@@ -109,11 +108,11 @@ const fixing = (
 	input: Cell,
 	valueOf: ValueOf
 ): { readonly column: string; readonly value: ScalarExpr } | undefined => {
-	const [x, y, ...more] =
-		conjunct.kind === "op" && nativeOp(conjunct.op)?.fn === "eq" ? conjunct.args : []
-	if (x === undefined || y === undefined || more.length > 0) {
+	const operands = equalityOperands(conjunct)
+	if (operands === undefined) {
 		return undefined
 	}
+	const [x, y] = operands
 	const at = (column: ScalarExpr, value: ScalarExpr) =>
 		column.kind === "column" && column.column.node === input.id && closes(value, valueOf)
 			? { column: column.column.name, value }
@@ -128,10 +127,11 @@ const fixing = (
 const literalFixed = (pred: ScalarExpr, input: Cell): ReadonlySet<string> =>
 	new Set(
 		conjuncts(pred).flatMap((e) => {
-			const [x, y, ...more] = e.kind === "op" && nativeOp(e.op)?.fn === "eq" ? e.args : []
-			if (x === undefined || y === undefined || more.length > 0) {
+			const operands = equalityOperands(e)
+			if (operands === undefined) {
 				return []
 			}
+			const [x, y] = operands
 			const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<string> =>
 				column.kind === "column" && column.column.node === input.id && value.kind === "literal"
 					? [column.column.name]

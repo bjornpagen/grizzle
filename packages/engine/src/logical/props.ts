@@ -552,7 +552,7 @@ export const conjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => {
 }
 
 /** The two operands of a binary native equality, or undefined when the expression is not one. */
-const equalityOperands = (e: ScalarExpr): readonly [ScalarExpr, ScalarExpr] | undefined => {
+export const equalityOperands = (e: ScalarExpr): readonly [ScalarExpr, ScalarExpr] | undefined => {
 	if (e.kind !== "op") {
 		return undefined
 	}

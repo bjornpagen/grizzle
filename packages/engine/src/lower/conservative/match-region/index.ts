@@ -11,6 +11,7 @@ import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { SelectionKey } from "#compiler/ir/physical.ts"
 import type { HeadingColumn, NodeOf, Occurrence, VarDecl } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
+import { equalityOperands } from "#compiler/logical/props.ts"
 import {
 	evaluationQuery,
 	evaluationWidth,
@@ -32,7 +33,6 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
-import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import type { Expr, FromSource, Target } from "#compiler/sql/ast.ts"
 import {
 	col,
@@ -94,12 +94,13 @@ const sameValue = (x: ScalarExpr, y: ScalarExpr): boolean => {
  * by a structurally equal value.
  */
 const holdsAsConstant = (g: ScalarExpr, fixed: ReadonlyMap<string, ScalarExpr>): boolean => {
-	if (g.kind !== "op" || nativeOp(g.op)?.fn !== "eq" || g.args.length !== 2) {
+	const operands = equalityOperands(g)
+	if (operands === undefined) {
 		return false
 	}
-	const [a, b] = g.args
-	const fixes = (column: ScalarExpr | undefined, value: ScalarExpr | undefined): boolean => {
-		if (column?.kind !== "column" || value === undefined || !readsNoColumn(value)) {
+	const [a, b] = operands
+	const fixes = (column: ScalarExpr, value: ScalarExpr): boolean => {
+		if (column.kind !== "column" || !readsNoColumn(value)) {
 			return false
 		}
 		const constant = fixed.get(column.column.name)

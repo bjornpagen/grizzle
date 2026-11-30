@@ -38,11 +38,10 @@ import {
 } from "#compiler/ir/rel.ts"
 import { baseOf, fewValued, type ScalarType } from "#compiler/ir/scalar.ts"
 import { closedUnder, coversUnit, unitBound } from "#compiler/ir/unit-bound.ts"
-import { conjuncts } from "#compiler/logical/props.ts"
+import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
 import { roots as regionRoots } from "#compiler/lower/optimize/demand/restriction.ts"
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
-import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
 export type CteStrategy = "inline" | "notMaterialized" | "materialized" | "recursive"
 
@@ -1335,12 +1334,16 @@ const filterEqualities = (
 	region: NodeOf<"MatchRegion">
 ): ReadonlyArray<{ readonly a: VarDecl; readonly b: VarDecl }> =>
 	conjuncts(filter.pred).flatMap((e) => {
-		const [x, y, ...more] = e.kind === "op" && nativeOp(e.op)?.fn === "eq" ? e.args : []
-		const a = x?.kind === "column" && x.column.node === region.id ? x.column.name : undefined
-		const b = y?.kind === "column" && y.column.node === region.id ? y.column.name : undefined
+		const operands = equalityOperands(e)
+		if (operands === undefined) {
+			return []
+		}
+		const [x, y] = operands
+		const a = x.kind === "column" && x.column.node === region.id ? x.column.name : undefined
+		const b = y.kind === "column" && y.column.node === region.id ? y.column.name : undefined
 		const va = region.vars.find((v) => v.name === a)
 		const vb = region.vars.find((v) => v.name === b)
-		return va !== undefined && vb !== undefined && more.length === 0 ? [{ a: va, b: vb }] : []
+		return va !== undefined && vb !== undefined ? [{ a: va, b: vb }] : []
 	})
 
 /**
@@ -1842,10 +1845,11 @@ export const valueFixings = (
 	filter: NodeOf<"Filter">
 ): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
 	conjuncts(filter.pred).flatMap((e) => {
-		const [x, y, ...more] = e.kind === "op" && nativeOp(e.op)?.fn === "eq" ? e.args : []
-		if (x === undefined || y === undefined || more.length > 0) {
+		const operands = equalityOperands(e)
+		if (operands === undefined) {
 			return []
 		}
+		const [x, y] = operands
 		const columnAtValue = (
 			column: ScalarExpr,
 			value: ScalarExpr
