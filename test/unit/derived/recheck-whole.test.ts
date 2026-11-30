@@ -92,15 +92,16 @@ export const aDataStepsRecheckAsksNoIndexOfItsOwn = property.exhaust(shapeGen, {
 		},
 		{
 			file: "packages/engine/src/physical/install/compile.ts",
-			original: "\t\t\t\tconst bound = asked.readsWhole\n",
-			replacement: "\t\t\t\tconst bound = false\n",
+			original: "\t\t\t\t\t\t\t\treturn request !== undefined && serving(request) !== undefined\n",
+			replacement: "\t\t\t\t\t\t\t\treturn false\n",
 			why: "A routine of whole reads is advised as its keyed binding planned it, each whole read whole: the re-check reads Snap whole beside a partner that binds its sitting, where Snap's key's index, which stands for its key, serves the read."
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
 			original:
-				'\t\treturn this.#reads.kind === "keyed" ? !this.#whole : this.#reads.serves(request)\n',
-			replacement: '\t\treturn this.#reads.kind === "keyed" || this.#reads.serves(request)\n',
+				"\t\t\t\t\tthis.#leftWhole = true\n\t\t\t\t\treturn s\n\t\t\t\t}\n\t\t\t\tconst whole = this.#whole\n\t\t\t\tthis.#whole = true\n",
+			replacement:
+				'\t\t\t\t\tthis.#leftWhole = true\n\t\t\t\t}\n\t\t\t\tconst whole = this.#whole\n\t\t\t\tthis.#whole = this.#reads.kind !== "asked"\n',
 			why: "A whole-once read of a keyed binding asks index planning for an index at the values it fixes: the re-check's refill of Flagged asks one on Snap(value), the cell alone, refused as UnrepresentableKey where the cell holds a text of no byte bound, and planned on the cell where it fits."
 		}
 	]

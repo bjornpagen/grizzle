@@ -3311,12 +3311,12 @@ const connective = (values: ReadonlyArray<Fold>, decider: boolean): Fold =>
 class Binder {
 	readonly #scope: Scope
 	readonly #catalog: ReadCatalog
-	readonly #reads: BoundReads
+	readonly #reads: BinderReads
 	readonly #levels: Array<PlanLevel<AccessIndexRequest>> = []
 	#needs: Needs = { named: new Map(), read: new Map() }
 	#whole = false
-	/** Whether a statement of the binding read what it read whole, once (`#whole`), a PL/pgSQL block of whole reads. */
-	#readWhole = false
+	/** Whether an asked binding (BinderReads `asked`) left a PL/pgSQL block of whole reads unbound. */
+	#leftWhole = false
 	/**
 	 * The reads so far of each world view whose body holds levels of its own, by the view's name, and the instances past
 	 * each view's first they read through (`#world`), which the plan states (ReadPlan `instances`).
@@ -3339,7 +3339,7 @@ class Binder {
 	 */
 	readonly #delivered = new Map<Alias, ReadonlyMap<string, string>>()
 
-	constructor(scope: Scope, catalog: ReadCatalog, reads: BoundReads) {
+	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads) {
 		this.#scope = scope
 		this.#catalog = catalog
 		this.#reads = reads
@@ -3349,12 +3349,12 @@ class Binder {
 	 * Whether a read at the values it fixes reaches its rows through the index `request` asks: a keyed binding's, every
 	 * request of it one index planning lands (physical/indexes/engine.ts planIndexes), but where the statement reads what
 	 * it reads whole, once (`#whole`), a stored table's fill or a data step's re-check (physical/ddl/recheck.ts), for
-	 * which no index stands alone: that read asks none, and its routine is bound again once the installation's indexes
-	 * stand (physical/install/compile.ts), its read sought where one of them serves it; a whole binding's where an index
-	 * serves it (BoundReads `whole`).
+	 * which no index stands alone: that read asks none, and its routine is bound once the installation's indexes stand
+	 * (bindWholeRoutine), its read sought where one of them serves it; a whole binding's where an index serves it
+	 * (BoundReads `whole`).
 	 */
 	#serves(request: AccessIndexRequest): boolean {
-		return this.#reads.kind === "keyed" ? !this.#whole : this.#reads.serves(request)
+		return this.#reads.kind === "whole" ? this.#reads.serves(request) : !this.#whole
 	}
 
 	/** A read of `table` by `access`, as its binding reaches it (`#serves`), else whole, its conjuncts its filters. */
@@ -3385,9 +3385,9 @@ class Binder {
 		return { levels: [...this.#levels], instances: [...this.#instances] }
 	}
 
-	/** Whether a statement of the binding read what it read whole, once, in a block of whole reads (`#readWhole`). */
-	readWhole(): boolean {
-		return this.#readWhole
+	/** Whether an asked binding left a block of whole reads unbound (`#leftWhole`). */
+	leftWhole(): boolean {
+		return this.#leftWhole
 	}
 
 	/** The statement bound (see the header), its columns' needs read off it first; a whole one's reads joined by hash. */
@@ -5405,9 +5405,12 @@ class Binder {
 				}
 			}
 			case "wholeReads": {
+				if (this.#reads.kind === "asked") {
+					this.#leftWhole = true
+					return s
+				}
 				const whole = this.#whole
 				this.#whole = true
-				this.#readWhole = true
 				const [b0, ...bs] = s.body
 				const body = [this.pl(b0), ...bs.map((x) => this.pl(x))] as const
 				this.#whole = whole
@@ -5521,33 +5524,69 @@ export interface BoundRoutine {
 	readonly fn: CreateFunction
 	readonly plan: ReadPlan<AccessIndexRequest>
 	readonly planned: ReadonlyArray<string>
-	/** Whether a statement of it reads what it reads whole, once (PlStatement `wholeReads`), which a keyed binding reads
-	 * whole and a whole one at the values it fixes where an index serves them (Binder `#serves`). */
-	readonly readsWhole: boolean
 }
 
 /**
- * The routine `fn`, bound over `catalog` under a scope of its own, its reads by `reads`, each statement PL/pgSQL hands
- * the planner its own top level (see the header), after its logical rewrites (sql/print-once.ts printedOnce).
+ * A routine as index planning asks its reads (bindRoutine): `bound`, every statement bound by keyed reads; or
+ * `readsWhole`, a routine holding a block of whole reads (PlStatement `wholeReads`), which asks no index (Binder
+ * `#serves`), so the block is never bound here and the routine stands by the plan of its other statements, the requests
+ * they ask, alone: it is bound once, whole, when the installation's indexes stand (bindWholeRoutine), where the keyed
+ * binding of its block was thrown away, the data step's re-check bound twice.
  */
-export const bindRoutine = (
-	fn: CreateFunction,
-	scope: AdviceScope,
-	catalog: ReadCatalog,
-	reads: BoundReads
-): BoundRoutine => {
-	const binder = new Binder(scope, catalog, reads)
+export type AskedRoutine =
+	| { readonly kind: "bound"; readonly routine: BoundRoutine }
+	| { readonly kind: "readsWhole"; readonly plan: ReadPlan<AccessIndexRequest> }
+
+/** `fn` after its logical rewrites (sql/print-once.ts printedOnce), bound by `binder` (see the header). */
+const routineBound = (fn: CreateFunction, binder: Binder): CreateFunction => {
 	const once = printedOnce(fn)
 	if (once.kind !== "createFunction") {
 		return defect("a routine printed once a routine still")
 	}
-	const bound = binder.routineOf(once)
-	return {
-		fn: bound,
-		plan: binder.plan(),
-		planned: plannedOf(bound, catalog.fired(nameKey(fn.name))),
-		readsWhole: binder.readWhole()
-	}
+	return binder.routineOf(once)
+}
+
+/** `fn` bound by `binder`, with its plan and the queries PL/pgSQL hands the planner of it (BoundRoutine). */
+const boundRoutine = (
+	fn: CreateFunction,
+	binder: Binder,
+	catalog: ReadCatalog,
+	bound: CreateFunction
+): BoundRoutine => ({
+	fn: bound,
+	plan: binder.plan(),
+	planned: plannedOf(bound, catalog.fired(nameKey(fn.name)))
+})
+
+/**
+ * The routine `fn`, bound over `catalog` under a scope of its own by keyed reads, each statement PL/pgSQL hands the
+ * planner its own top level (see the header): what index planning asks of it (AskedRoutine).
+ */
+export const bindRoutine = (
+	fn: CreateFunction,
+	scope: AdviceScope,
+	catalog: ReadCatalog
+): AskedRoutine => {
+	const binder = new Binder(scope, catalog, { kind: "asked" })
+	const bound = routineBound(fn, binder)
+	return binder.leftWhole()
+		? { kind: "readsWhole", plan: binder.plan() }
+		: { kind: "bound", routine: boundRoutine(fn, binder, catalog, bound) }
+}
+
+/**
+ * The routine `fn` that reads whole (AskedRoutine `readsWhole`), bound over `catalog` under a scope of its own once
+ * the installation's indexes stand, every read of it whole or at the values it fixes, sought where an index `serves` its
+ * request (BoundReads `whole`).
+ */
+export const bindWholeRoutine = (
+	fn: CreateFunction,
+	scope: AdviceScope,
+	catalog: ReadCatalog,
+	serves: (request: AccessIndexRequest) => boolean
+): BoundRoutine => {
+	const binder = new Binder(scope, catalog, { kind: "whole", serves })
+	return boundRoutine(fn, binder, catalog, routineBound(fn, binder))
 }
 
 /** A name PL/pgSQL reads in a query, as the planner gets it: a typed placeholder, each name one number. */
@@ -5794,6 +5833,12 @@ export type BoundReads =
 
 /** The reads of a keyed binding (BoundReads `keyed`). */
 export const keyedReads: BoundReads = { kind: "keyed" }
+
+/**
+ * How a binding binds its reads (Binder): a statement's (BoundReads), or `asked`, a routine's whose reads index planning
+ * is asked for (bindRoutine): keyed, a block of whole reads left unbound.
+ */
+type BinderReads = BoundReads | { readonly kind: "asked" }
 
 /**
  * A DO block's body (sql/print.ts writeDoBlock), bound under `scope` over `catalog` as a routine's statements are, every
