@@ -33,7 +33,7 @@ import type {
 } from "#compiler/types/query/query.ts"
 
 /** The attachment name: a new field of the parent's heading. */
-export const attachmentName = (name: unknown, parent: Heading, label: string): string => {
+const attachmentName = (name: unknown, parent: Heading, label: string): string => {
 	const n = requireName(name, label, "an attachment name")
 	if (hasName(parent, n)) {
 		throw malformed(
@@ -76,7 +76,7 @@ const deliveryNames: ReadonlyMap<unknown, Delivery> = new Map<unknown, Delivery>
 ])
 
 /** The delivery a caller states, parsed: a delivery name; anything else a JavaScript caller passes is refused. */
-export const statedDelivery = (delivery: unknown, label: string): Delivery => {
+const statedDelivery = (delivery: unknown, label: string): Delivery => {
 	const stated = deliveryNames.get(delivery)
 	if (stated === undefined) {
 		throw malformed(label, `a delivery: "array", "option" or "one"`)
