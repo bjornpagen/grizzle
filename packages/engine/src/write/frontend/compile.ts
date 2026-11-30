@@ -1000,6 +1000,18 @@ type DraftReads =
 			readonly roots: NonEmptyReadonlyArray<RelNode>
 	  }
 
+/** What a member reads: its described roots, the slot beside them where it has one; its slot alone; none where it has
+ * neither, a member of no facts. */
+const draftReads = (
+	slot: MemberSlot | undefined,
+	roots: ReadonlyArray<RelNode>
+): DraftReads | undefined =>
+	isNonEmpty(roots)
+		? { kind: "described", slot, roots }
+		: slot === undefined
+			? undefined
+			: { kind: "slot", slot }
+
 /** What a draft writes: its relation whole, or a query entry through its fill, `reads` its sources in the entry's facts:
  * the fill's root in the write DAG, over its relation parameter `entryRowsParam`, which the sources are substituted
  * for (substitute). */
@@ -1036,8 +1048,7 @@ interface Draft {
 interface UnitDraft {
 	readonly relation: WrittenRelation
 	readonly heading: Heading
-	readonly slot: MemberSlot | undefined
-	readonly roots: ReadonlyArray<RelNode>
+	readonly reads: DraftReads
 	/** What its units are held to beside its relation's laws: its target's claims (CheckedTarget). */
 	readonly claims: ClaimsCheck
 	/** What it removes of its relation's place groups (write/frontend/instants.ts Removal). */
@@ -2391,11 +2402,7 @@ const compile = (
 					site: SourceLoc,
 					computed: ReadonlyArray<Stamped>
 				): void => {
-					const reads: DraftReads | undefined = isNonEmpty(roots)
-						? { kind: "described", slot, roots }
-						: slot === undefined
-							? undefined
-							: { kind: "slot", slot }
+					const reads = draftReads(slot, roots)
 					if (reads === undefined) {
 						return
 					}
@@ -2520,8 +2527,13 @@ const compile = (
 							units.push({
 								relation,
 								heading: named,
-								slot: singleInput(act, named, named),
-								roots: queries.map((q) => q.root),
+								reads: defined(
+									draftReads(
+										singleInput(act, named, named),
+										queries.map((q) => q.root)
+									),
+									`a delete of ${relation.name}'s units from a slot or a query`
+								),
 								claims,
 								removes,
 								loc
@@ -2768,20 +2780,12 @@ const compile = (
 		below,
 		units: units.map((unit): UnitDelete => {
 			refuseUnitPlace(laws.theory.instants, unit.relation, unit.removes, unit.loc)
-			const [firstRoot, ...moreRoots] = unit.roots
 			const source: FamilySource =
-				firstRoot === undefined
-					? {
-							kind: "slot",
-							input: defined(unit.slot, "the slot of a unit delete of no described member").input
-						}
+				unit.reads.kind === "slot"
+					? { kind: "slot", input: unit.reads.slot.input }
 					: {
 							kind: "described",
-							node: sourceOf(
-								{ kind: "described", slot: unit.slot, roots: [firstRoot, ...moreRoots] },
-								unit.relation.name,
-								unit.heading
-							)
+							node: sourceOf(unit.reads, unit.relation.name, unit.heading)
 						}
 			precheckMember(stratum, unit.relation, source, unit.claims)
 			const stated = keyFirst(unit.relation).filter((f) =>
