@@ -14,16 +14,7 @@ import type { TaggedPart } from "#compiler/lower/parts.ts"
 import type { DeliveredPart, SentStatement, StatementParts } from "#compiler/lower/shapes/index.ts"
 import type { SpecifiedArtifact } from "#compiler/lower/template.ts"
 import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
-import type { AddedTag, RemovedTag } from "#compiler/runtime/write/net.ts"
-import {
-	byStratum,
-	type CarrierCasts,
-	type OwnStep,
-	removedTag,
-	type RowsStep,
-	type WriteStep,
-	type WriteStepResult
-} from "#compiler/runtime/write/steps.ts"
+import type { CarrierCasts, OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { EmittedText, Select, Dml } from "#compiler/sql/ast.ts"
@@ -36,43 +27,8 @@ import type { WriteStatement } from "#compiler/write/insert/statement.ts"
 import type { SingleStatement, UnitShape } from "#compiler/write/program/single.ts"
 import type { PutStatement } from "#compiler/write/put/statement.ts"
 
-/** The tags of the facts a write statement's rows make present and absent, by its result: an insert's
- * rows are facts its action made present; a deletion's are facts made absent; an upsert's are a put's facts, an
- * update's a put's fact and the occupant it displaced, a MERGE's a put's fact or a fact its absorbed deletion removed. */
-const changeTags = (
-	result: WriteStepResult
-): { readonly added: AddedTag | undefined; readonly removed: RemovedTag | undefined } => {
-	switch (result.kind) {
-		case "insert":
-			return { added: result.of, removed: undefined }
-		case "delete":
-			return { added: undefined, removed: removedTag(result) }
-		case "upsert":
-			return { added: "put", removed: undefined }
-		case "update":
-			return { added: "put", removed: "displaced" }
-	}
-}
-
 /** The carrier statement that casts nothing a ChangeSet states. */
 export const castsNothing: CarrierCasts = Object.freeze({ kind: "none" })
-
-/** The write steps of a statement: a write step itself, a single statement's and a family write's parts' steps; no other
- * step writes facts. */
-const writesOf = (step: WriteStep): ReadonlyArray<RowsStep> => {
-	switch (step.kind) {
-		case "write":
-			return [step]
-		case "single":
-			return step.parts.map((part) => part.step)
-		case "familyWrite":
-			return step.parts
-		case "carrier":
-		case "readBack":
-		case "check":
-			return []
-	}
-}
 
 /** A read-back as each of its placed statements names it: its name, its query as the ChangeSet's Description states
  * it, and how its statements' rows combine into its result, by the program it was lowered as. */
@@ -196,10 +152,10 @@ export interface ArtifactStatement {
 /** One artifact of a WriteProgram: its statements as the runtime binds, runs and converts them, and what each statement's
  * rows mean.
  *
- * A WriteProgram carries two artifacts of one ChangeSet, like every compiled template: the optimized one (the scheduled
- * statements of schedule/, with the put targets of put/) and the conservative realization (conservative/), the write
- * oracle's baseline. Both run in the write's one transaction, and both are
- * described alike, statement by statement, so the runtime reads either without parsing SQL:
+ * A WriteProgram carries the optimized artifact of its ChangeSet, the scheduled statements of schedule/ with the put
+ * targets of put/, which an application runs; the write oracle builds the conservative realization beside it, its
+ * baseline. Both run in the write's one transaction, and both are described alike, statement by statement, so the
+ * runtime reads either without parsing SQL:
  *
  * - a write statement's step names the stratum and action it realizes, the result descriptor of its rows
  *   (`WriteResult`, `PutResult`), the change its rows are for the netting of deltas and
@@ -220,19 +176,8 @@ export interface WriteArtifact {
 	/** The statements' specs and steps, position by position. */
 	readonly specs: ReadonlyArray<StatementSpec<WriteParamSlot>>
 	readonly steps: ReadonlyArray<WriteStep>
-	/** Per stratum, the artifact positions of its statements, the carriers it fills at its start included: every step
-	 * but a read-back's names its stratum or none. */
-	readonly strata: ReadonlyArray<ReadonlyArray<number>>
 	readonly readBacks: ReadonlyArray<ReadBackDelivery>
 	readonly carriers: ReadonlyArray<WriteCarrier>
-	/** Per written relation, the positions of the statements whose RETURNING forms delta.added and delta.removed: each
-	 * write step's rows, by its result's change tags (changeTags). */
-	readonly deltas: Readonly<
-		Record<
-			string,
-			{ readonly added: ReadonlyArray<number>; readonly removed: ReadonlyArray<number> }
-		>
-	>
 }
 
 /** A statement placed in an artifact being built: the write program's own, with its step, how its text is sent and the
@@ -317,33 +262,10 @@ export const settledArtifact = (
 	const readBacks = [...riding, ...sent]
 		.toSorted((x, y) => x.at - y.at)
 		.map((r): ReadBackDelivery => r.delivery)
-	const writes = statements.flatMap(({ step, index }) =>
-		writesOf(step).map((write) => ({
-			relation: write.relation,
-			tags: changeTags(write.result),
-			position: index
-		}))
-	)
-	const deltas = [...new Set(writes.map((w) => w.relation))].map((relation) => {
-		const own = writes.filter((w) => w.relation === relation)
-		return [
-			relation,
-			Object.freeze({
-				added: Object.freeze(own.flatMap((w) => (w.tags.added === undefined ? [] : [w.position]))),
-				removed: Object.freeze(
-					own.flatMap((w) => (w.tags.removed === undefined ? [] : [w.position]))
-				)
-			})
-		] as const
-	})
 	return Object.freeze({
 		statements: Object.freeze(statements),
 		specs: Object.freeze(placed.map((p) => p.spec)),
 		steps: Object.freeze(statements.map((s) => s.step)),
-		strata: Object.freeze(
-			byStratum(statements).map((s) => Object.freeze(s.map((statement) => statement.index)))
-		),
-		deltas: Object.freeze(Object.fromEntries(deltas)),
 		readBacks: Object.freeze(readBacks),
 		carriers
 	})

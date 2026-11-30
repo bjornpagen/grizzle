@@ -837,8 +837,8 @@ interface ReadBackPlacement {
 	readonly carried: ReadonlyMap<string, ReadonlyMap<DeltaSide, WriteCarrier>>
 }
 
-/** The sides of its relation's delta a write's statement makes, by the rows it returns (write/program/artifact.ts
- * changeTags): an insertion's, a put's insert half's and an upsert's the facts they made present, an arbitrated
+/** The sides of its relation's delta a write's statement makes, by the rows it returns (runtime/write/outcome.ts
+ * changesConverter): an insertion's, a put's insert half's and an upsert's the facts they made present, an arbitrated
  * insertion's also the stored facts it met (insert/protocol.ts writesMet), a deletion's and a put's displacing
  * deletion's those they made absent, an update's the facts made present and absent. */
 const opSides = (write: PlannedWrite): ReadonlyArray<DeltaSide> => {

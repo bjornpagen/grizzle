@@ -117,8 +117,7 @@ interface RowChange {
 type ChangesConverter = (row: ReadonlyArray<OutputText>) => ReadonlyArray<RowChange>
 
 /**
- * The changes of one write statement's rows, converted as its StatementSpec converts them, by its result
- * (write/program/artifact.ts changeTags): an insert's rows are facts its action made present, a deletion's facts made
+ * The changes of one write statement's rows, converted as its StatementSpec converts them, by its result: an insert's rows are facts its action made present, a deletion's facts made
  * absent; an upsert's rows are a put's facts, an update's each a put's fact and the occupant it displaced, from its
  * result's `old` column on. A refusal is never a row: the statement that detects it raises it, and the runtime
  * classifies the error. A result descriptor records its columns, so its text rows convert without reading SQL, each
