@@ -168,7 +168,7 @@ export const entryFields = (
 		const ofRoster = Option.map(
 			Arr.findFirst(base.closed, (c) => c.name === entry.relation),
 			(roster): ReadonlyArray<{ readonly field: string; readonly domain: FieldDomain }> => [
-				{ field: "id", domain: { kind: "handle", closed: roster.name, members: roster.members } }
+				{ field: "id", domain: { kind: "handle", closed: roster.name } }
 			]
 		)
 		return Option.orElse(ofRelation, () => ofRoster)
@@ -424,7 +424,7 @@ export const servedReads = (
 			const heading = headingOf(base, spec)
 			const whole = relationRead(session, relation, itself, {})
 			const atKey = Rec.fromEntries(
-				Arr.map(entryKey(base, spec), (f, i) => [f.name, pooled(f.domain, i)] as const)
+				Arr.map(entryKey(base, spec), (f, i) => [f.name, pooled(base, f.domain, i)] as const)
 			)
 			switch (read.kind) {
 				case "get":

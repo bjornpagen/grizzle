@@ -764,7 +764,7 @@ const armFields: ReadonlyArray<FieldSpec> = Arr.filter(
 const armTermGen = (field: FieldSpec): Gen<Term> =>
 	oneOf<Term>([
 		constant({ kind: "var", name: `v_${field.name}` }),
-		map(element(pool(field.domain)), (value): Term => ({ kind: "literal", value }))
+		map(element(pool(docsBase, field.domain)), (value): Term => ({ kind: "literal", value }))
 	])
 
 /** An arm of the union: a scan of Doc, its head every field but words drawn (armTermGen), words the arm's separator. */

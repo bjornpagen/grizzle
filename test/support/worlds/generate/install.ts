@@ -202,7 +202,7 @@ const resolveRule =
 			const [site, ...moreSites] = sites
 			const claim = site === undefined ? undefined : source.draw(element([site, ...moreSites]))
 			if (plan.head.has(f.name)) {
-				const value = pooled(f.domain, source.draw(poolIndex))
+				const value = pooled(base, f.domain, source.draw(poolIndex))
 				/**
 				 * A constant head field: a roster's typed handle, its type carried by the value; else a plain literal, which
 				 * grizzle types by its JavaScript value, so none of a value that has no default type (a span).
@@ -247,7 +247,10 @@ const resolveRule =
 			)
 			switch (use) {
 				case "literal":
-					terms.set(f.name, constantOf(source, f.domain, pooled(f.domain, source.draw(poolIndex))))
+					terms.set(
+						f.name,
+						constantOf(source, f.domain, pooled(base, f.domain, source.draw(poolIndex)))
+					)
 					return
 				case "claimed": {
 					if (claim === undefined) {
@@ -295,7 +298,7 @@ const resolveRule =
 			}
 			const f = inner.draw(element([firstCompared, ...moreCompared]))
 			const bound = terms.get(f.name) ?? variable(own(f.name))
-			const constant = constantOf(inner, f.domain, pooled(f.domain, inner.draw(poolIndex)))
+			const constant = constantOf(inner, f.domain, pooled(base, f.domain, inner.draw(poolIndex)))
 			const op = inner.draw(element(comparisonOps))
 			return constant.kind === "handle" && inner.draw(boolean)
 				? [{ left: constant, op, right: bound }]

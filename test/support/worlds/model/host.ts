@@ -14,6 +14,7 @@ import {
 	type HostSide,
 	selected
 } from "#test/support/laws/model.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { textDomain } from "#test/support/worlds/model/text.ts"
 
 import type {
@@ -97,15 +98,18 @@ const byCodePoint = (a: string, b: string): Ordering => {
 	)
 }
 
-/** How two values order in a domain; spans, values of two kinds and a handle outside its roster are unordered. */
+/**
+ * How two values order, handles of `roster` by their place in it, where they are a roster's (rosterOf); spans, values
+ * of two kinds and a handle outside its roster are unordered.
+ */
 const valueOrder = (
-	domain: FieldDomain | undefined,
+	roster: ReadonlyArray<string> | undefined,
 	a: HostValue,
 	b: HostValue
 ): Ordering | "unordered" => {
-	if (domain?.kind === "handle" && typeof a === "string" && typeof b === "string") {
-		const ra = Arr.findFirstIndex(domain.members, (m) => m === a)
-		const rb = Arr.findFirstIndex(domain.members, (m) => m === b)
+	if (roster !== undefined && typeof a === "string" && typeof b === "string") {
+		const ra = Arr.findFirstIndex(roster, (m) => m === a)
+		const rb = Arr.findFirstIndex(roster, (m) => m === b)
 		return Option.isNone(ra) || Option.isNone(rb) ? "unordered" : sign(ra.value - rb.value)
 	}
 	if (typeof a === "number" && typeof b === "number") {
@@ -123,10 +127,10 @@ const valueOrder = (
 const orderIn = (ordering: Ordering | "unordered", accepted: ReadonlyArray<Ordering>): boolean =>
 	ordering !== "unordered" && Arr.contains(accepted, ordering)
 
-/** Whether `a op b` holds between two values of a domain. */
+/** Whether `a op b` holds between two values, handles of `roster` where they are a roster's (valueOrder). */
 const comparisonHolds = (
 	op: ComparisonOp,
-	domain: FieldDomain | undefined,
+	roster: ReadonlyArray<string> | undefined,
 	a: HostValue,
 	b: HostValue
 ): boolean => {
@@ -136,13 +140,13 @@ const comparisonHolds = (
 		case "<>":
 			return !equalValues(a, b)
 		case "<":
-			return orderIn(valueOrder(domain, a, b), [-1])
+			return orderIn(valueOrder(roster, a, b), [-1])
 		case "<=":
-			return orderIn(valueOrder(domain, a, b), [-1, 0])
+			return orderIn(valueOrder(roster, a, b), [-1, 0])
 		case ">=":
-			return orderIn(valueOrder(domain, a, b), [0, 1])
+			return orderIn(valueOrder(roster, a, b), [0, 1])
 		case ">":
-			return orderIn(valueOrder(domain, a, b), [1])
+			return orderIn(valueOrder(roster, a, b), [1])
 	}
 }
 
@@ -326,7 +330,7 @@ export const fieldDomain = (
 			const closed = named(base.closed, source.name)
 			return closed === undefined || field !== "id"
 				? undefined
-				: { kind: "handle", closed: closed.name, members: closed.members }
+				: { kind: "handle", closed: closed.name }
 		}
 		case "context":
 			return domainIn(named(base.contexts, source.name), field)
@@ -454,7 +458,12 @@ const holdsUnder = (reading: Reading, typing: Typing, c: Comparison, at: Assignm
 	}
 	const domain =
 		termDomain(reading.base, typing, c.left) ?? termDomain(reading.base, typing, c.right)
-	return comparisonHolds(c.op, domain, left, right)
+	return comparisonHolds(
+		c.op,
+		domain?.kind === "handle" ? rosterMembers(reading.base, domain.closed) : undefined,
+		left,
+		right
+	)
 }
 
 /** The head's row under an assignment, or none when a head term has no value there. */
@@ -550,8 +559,8 @@ const domainClass = (domain: FieldDomain): string => {
 const sameClass = (a: FieldDomain | undefined, b: FieldDomain | undefined): boolean =>
 	a === undefined || b === undefined || domainClass(a) === domainClass(b)
 
-/** Whether a literal is a value of a domain. */
-const inDomain = (value: HostValue, domain: FieldDomain): boolean => {
+/** Whether a literal is a value of a domain of `base`. */
+const inDomain = (base: BaseSpec, value: HostValue, domain: FieldDomain): boolean => {
 	switch (domain.kind) {
 		case "uuid":
 		case "text":
@@ -568,7 +577,7 @@ const inDomain = (value: HostValue, domain: FieldDomain): boolean => {
 		case "boolean":
 			return typeof value === "boolean"
 		case "handle":
-			return typeof value === "string" && Arr.contains(domain.members, value)
+			return typeof value === "string" && Arr.contains(rosterMembers(base, domain.closed), value)
 		case "span":
 			return isSpan(value) && value.start < value.end
 	}
@@ -600,7 +609,7 @@ const termFaults = (
 		if (roster === undefined) {
 			return [{ kind: "unknown-source", source: { kind: "closed", name: term.closed } }]
 		}
-		const own: FieldDomain = { kind: "handle", closed: roster.name, members: roster.members }
+		const own: FieldDomain = { kind: "handle", closed: roster.name }
 		if (!Arr.contains(roster.members, term.member)) {
 			return [{ kind: "literal-outside-domain", value: term.member, domain: own }]
 		}
@@ -620,7 +629,7 @@ const termFaults = (
 		return sameClass(declared, domain) ? [] : [{ kind: "domain-mismatch", term }]
 	}
 	if (term.kind === "literal") {
-		return domain === undefined || inDomain(term.value, domain)
+		return domain === undefined || inDomain(base, term.value, domain)
 			? []
 			: [{ kind: "literal-outside-domain", value: term.value, domain }]
 	}

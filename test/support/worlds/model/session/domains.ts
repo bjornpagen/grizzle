@@ -1,6 +1,7 @@
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isSpan } from "#test/support/laws/model.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import type {
 	BaseSpec,
@@ -54,8 +55,12 @@ const fits = (value: number, bits: 16 | 32 | 64): boolean =>
 
 const uuidPattern = regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
 
-/** What a field's domain makes of a value: undefined when it admits it. */
-const domainFault = (domain: FieldDomain, value: HostValue): DomainFault | undefined => {
+/** What a field's domain, of `base`, makes of a value: undefined when it admits it. */
+const domainFault = (
+	base: BaseSpec,
+	domain: FieldDomain,
+	value: HostValue
+): DomainFault | undefined => {
 	switch (domain.kind) {
 		case "uuid":
 			return typeof value === "string" && uuidPattern.test(value) ? undefined : typeFault
@@ -83,7 +88,9 @@ const domainFault = (domain: FieldDomain, value: HostValue): DomainFault | undef
 		case "boolean":
 			return typeof value === "boolean" ? undefined : typeFault
 		case "handle":
-			return typeof value === "string" && domain.members.includes(value) ? undefined : rosterFault
+			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
+				? undefined
+				: rosterFault
 		case "span":
 			if (!isSpan(value)) {
 				return typeFault
@@ -102,8 +109,8 @@ const domainFault = (domain: FieldDomain, value: HostValue): DomainFault | undef
  * past its type, a handle outside its roster, a text holding U+0000) and its compile a value the field's law domain
  * refuses (DomainLiteral: a text past its pattern, an integer past its contract).
  */
-export const inFieldDomain = (domain: FieldDomain, value: HostValue): boolean =>
-	domainFault(domain, value) === undefined
+export const inFieldDomain = (base: BaseSpec, domain: FieldDomain, value: HostValue): boolean =>
+	domainFault(base, domain, value) === undefined
 
 /**
  * One value a statement writes, at a field of the relation it writes, of the field's domain; none where the statement
@@ -132,10 +139,10 @@ export type RowFault =
 	| { readonly kind: "checks"; readonly fields: Arr.NonEmptyReadonlyArray<CheckedField> }
 
 /** The fault of the cells a statement writes; a cell the statement leaves out is a value of no type. */
-export const rowFault = (cells: ReadonlyArray<Cell>): RowFault | undefined => {
+export const rowFault = (base: BaseSpec, cells: ReadonlyArray<Cell>): RowFault | undefined => {
 	const checks = new Map<string, CheckedField>()
 	for (const cell of cells) {
-		const fault = cell.value === undefined ? typeFault : domainFault(cell.domain, cell.value)
+		const fault = cell.value === undefined ? typeFault : domainFault(base, cell.domain, cell.value)
 		if (fault?.kind === "encoding") {
 			return fault
 		}

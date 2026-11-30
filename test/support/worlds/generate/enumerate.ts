@@ -106,8 +106,12 @@ export const defaultScope: SmallScope = {
 const symmetric = (domain: FieldDomain): boolean => domain.kind === "uuid" || domain.kind === "text"
 
 /** A domain's values in the box: its pool cut to `subjects` values (integers to one more). */
-const boxPool = (domain: FieldDomain, scope: SmallScope): Arr.NonEmptyReadonlyArray<HostValue> => {
-	const values = pool(domain)
+const boxPool = (
+	base: BaseSpec,
+	domain: FieldDomain,
+	scope: SmallScope
+): Arr.NonEmptyReadonlyArray<HostValue> => {
+	const values = pool(base, domain)
 	const cut =
 		domain.kind === "integer" || domain.kind === "contract"
 			? scope.subjects + 1
@@ -188,12 +192,14 @@ export const stateValues = (state: ModelState): ReadonlyArray<HostValue> => [
  * fields of however many headings the box draws values for (valuesFor).
  */
 interface Scoped {
+	readonly base: BaseSpec
 	readonly scope: SmallScope
 	readonly held: ReadonlyArray<HostValue>
 }
 
 /** The box of `state` under `scope`. */
 const scopedOf = (state: ModelState, scope: SmallScope): Scoped => ({
+	base: state.install.base,
 	scope,
 	held: stateValues(state)
 })
@@ -210,8 +216,8 @@ const distinctValues = (values: ReadonlyArray<HostValue>): ReadonlyArray<HostVal
  * installation compares with and its successor.
  */
 const valuesFor = (domain: FieldDomain, scoped: Scoped): Arr.NonEmptyReadonlyArray<HostValue> => {
-	const held = distinctValues(Arr.filter(scoped.held, (v) => inDomain(domain, v)))
-	const box = boxPool(domain, scoped.scope)
+	const held = distinctValues(Arr.filter(scoped.held, (v) => inDomain(scoped.base, domain, v)))
+	const box = boxPool(scoped.base, domain, scoped.scope)
 	if (symmetric(domain)) {
 		const texts = new Set(Arr.map(held, valueText))
 		const unused = Arr.findFirst(box, (v) => !texts.has(valueText(v)))
@@ -558,7 +564,10 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 	/** A value of a field's domain no row holds there: the last such of the box's values, else the pool's first. */
 	const unrowed = (f: FieldSpec): Option.Option<HostValue> =>
 		Arr.findFirst(
-			[...Arr.reverse(valuesFor(f.domain, { ...scoped, scope: defaultScope })), ...pool(f.domain)],
+			[
+				...Arr.reverse(valuesFor(f.domain, { ...scoped, scope: defaultScope })),
+				...pool(scoped.base, f.domain)
+			],
 			(v) =>
 				Arr.every(rows, (r) => {
 					const held = r[f.name]
@@ -1051,7 +1060,12 @@ const directClaims = (
 		{ kind: "malformed", text: "{", scope: "session" },
 		...Option.match(role, {
 			onNone: (): ReadonlyArray<ClaimsSetting> => [],
-			onSome: (r) => refusedClaimSettings(contextsRead(state.install.base, r), state.names.codes)
+			onSome: (r) =>
+				refusedClaimSettings(
+					state.install.base,
+					contextsRead(state.install.base, r),
+					state.names.codes
+				)
 		}),
 		...Arr.map(unread, (c): ClaimsSetting => ({
 			kind: "facts",
@@ -1598,10 +1612,14 @@ const combinations = <A>(
 }
 
 /** Every fact of a relation over the box pools of its fields. */
-const boxFacts = (fields: ReadonlyArray<FieldSpec>, scope: SmallScope): ReadonlyArray<HostFact> =>
+const boxFacts = (
+	base: BaseSpec,
+	fields: ReadonlyArray<FieldSpec>,
+	scope: SmallScope
+): ReadonlyArray<HostFact> =>
 	Arr.reduce(fields, [{}], (facts: ReadonlyArray<HostFact>, f) =>
 		Arr.flatMap(facts, (fact) =>
-			Arr.map(boxPool(f.domain, scope), (v): HostFact => ({ ...fact, [f.name]: v }))
+			Arr.map(boxPool(base, f.domain, scope), (v): HostFact => ({ ...fact, [f.name]: v }))
 		)
 	)
 
@@ -1659,14 +1677,14 @@ const renamings = (
 						Arr.flatMap(base.relations, (r) => Arr.map(r.fields, (f) => f.domain)),
 						symmetric
 					),
-					(d) => Arr.every(boxPool(d, scope), (v) => !literals.has(valueText(v)))
+					(d) => Arr.every(boxPool(base, d, scope), (v) => !literals.has(valueText(v)))
 				),
 				(d) => [domainKey(d), d] as const
 			)
 		).values()
 	]
 	const perDomain = Arr.map(domains, (d) => {
-		const box = boxPool(d, scope)
+		const box = boxPool(base, d, scope)
 		return Arr.map(permutations(box), (perm) => ({ domain: d, from: box, to: perm }))
 	})
 	const none: ReadonlyArray<ReadonlyArray<Renaming>> = [[]]
@@ -1711,7 +1729,7 @@ export const enumerateRealities = (
 		Arr.fromOption(Arr.findFirst(base.relations, (r) => r.name === h.name))
 	)
 	const candidates = Arr.flatMap(relations, (r) =>
-		Arr.map(boxFacts(r.fields, scope), (fact) => ({ relation: r, fact }))
+		Arr.map(boxFacts(base, r.fields, scope), (fact) => ({ relation: r, fact }))
 	)
 	const renames = renamings(base, scope)
 	const stateOf = (
@@ -1879,7 +1897,7 @@ const shaped = (
 			const free = found.value
 			const fixedFields = {
 				...all,
-				[free.name]: { kind: "literal" as const, value: valuesForBase(free.domain, scope) }
+				[free.name]: { kind: "literal" as const, value: valuesForBase(base, free.domain, scope) }
 			}
 			return {
 				kind: "query",
@@ -1922,8 +1940,8 @@ const shaped = (
 }
 
 /** The first box value of a domain, a literal a fixed field takes. */
-const valuesForBase = (domain: FieldDomain, scope: SmallScope): HostValue =>
-	boxPool(domain, scope)[0]
+const valuesForBase = (base: BaseSpec, domain: FieldDomain, scope: SmallScope): HostValue =>
+	boxPool(base, domain, scope)[0]
 
 /** A role holding entries, writing each writable one (the first per relation). */
 const roleWith = (

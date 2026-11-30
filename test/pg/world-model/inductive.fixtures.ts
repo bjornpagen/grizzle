@@ -51,6 +51,7 @@ import {
 import { roleContexts, rolesOfLogin, samePlain } from "#test/support/worlds/model/session/state.ts"
 import type {
 	Action,
+	BaseSpec,
 	ContextFacts,
 	ContextSpec,
 	ClaimsStart,
@@ -234,12 +235,15 @@ export interface InductiveCase {
 	readonly weights: Weights
 }
 
-const valueGen = (field: FieldSpec): Gen<HostValue> => element(pool(field.domain))
+const valueGen = (base: BaseSpec, field: FieldSpec): Gen<HostValue> =>
+	element(pool(base, field.domain))
 
 const factGen =
-	(context: ContextSpec): Gen<HostFact> =>
+	(base: BaseSpec, context: ContextSpec): Gen<HostFact> =>
 	(source) =>
-		Rec.fromEntries(Arr.map(context.fields, (f) => [f.name, source.draw(valueGen(f))] as const))
+		Rec.fromEntries(
+			Arr.map(context.fields, (f) => [f.name, source.draw(valueGen(base, f))] as const)
+		)
 
 /** How a token carries the contexts a role reads from a claim object: each drawn or not, or every one left out. */
 type ObjectClaims = "drawn" | "left out"
@@ -259,13 +263,13 @@ const tokenGen = (install: InstallSpec, role: string, objects: ObjectClaims): Ge
 		return constant({ kind: "none" })
 	}
 	const claimObject = (context: ContextSpec): Gen<Option.Option<HostFact>> =>
-		objects === "drawn" ? option(factGen(context)) : constant(Option.none())
+		objects === "drawn" ? option(factGen(install.base, context)) : constant(Option.none())
 	return (source) => {
 		const claimed = Arr.map(contexts, (context) => ({
 			context,
 			fact:
 				context.claim.kind === "top-level"
-					? Option.some(source.draw(factGen(context)))
+					? Option.some(source.draw(factGen(install.base, context)))
 					: source.draw(claimObject(context))
 		}))
 		return {
@@ -346,7 +350,7 @@ const handClaimsGen =
 	(source) =>
 		Rec.fromEntries(
 			Arr.flatMap(install.base.contexts, (context): ReadonlyArray<readonly [string, HostFact]> =>
-				Option.match(source.draw(option(factGen(context))), {
+				Option.match(source.draw(option(factGen(install.base, context))), {
 					onNone: () => [],
 					onSome: (fact) => [[context.name, fact]]
 				})

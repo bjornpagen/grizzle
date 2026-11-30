@@ -93,6 +93,7 @@ import {
 } from "#test/support/worlds/model/session/writes.ts"
 import { step } from "#test/support/worlds/model/step.ts"
 import type {
+	BaseSpec,
 	Action,
 	ActionKind,
 	ClaimsSetting,
@@ -366,11 +367,15 @@ const applyStrata = (state: ModelState): Strata<Action> => {
  * transaction sees holds in the field's domain (so the predicate meets a row inside the world, or one row security or a
  * security barrier hides), otherwise a pool value.
  */
-const viewFilterGen = (heading: ReadonlyArray<FieldSpec>, view: HostState): Gen<ViewFilter> => {
+const viewFilterGen = (
+	base: BaseSpec,
+	heading: ReadonlyArray<FieldSpec>,
+	view: HostState
+): Gen<ViewFilter> => {
 	const [first, ...rest] = heading
 	const valueGen = (f: FieldSpec): Gen<HostValue> => {
-		const pool = map(int(0, 7), (n) => pooled(f.domain, n))
-		const [held, ...more] = heldIn(view, f.domain)
+		const pool = map(int(0, 7), (n) => pooled(base, f.domain, n))
+		const [held, ...more] = heldIn(base, view, f.domain)
 		return held === undefined ? pool : oneOf([pool, element([held, ...more])])
 	}
 	return first === undefined
@@ -391,6 +396,7 @@ const viewFilterGen = (heading: ReadonlyArray<FieldSpec>, view: HostState): Gen<
  * exactly the row the conflict meets, whether row security shows it to the role or hides it.
  */
 const onConflictGen = (
+	base: BaseSpec,
 	heading: ReadonlyArray<FieldSpec>,
 	view: HostState,
 	fact: HostFact
@@ -403,7 +409,7 @@ const onConflictGen = (
 		held === undefined
 			? []
 			: [map(element([held, ...more]), (at): ViewFilter => ({ kind: "raise-on", ...at }))]
-	const where = oneOf([viewFilterGen(heading, view), ...own])
+	const where = oneOf([viewFilterGen(base, heading, view), ...own])
 	return oneOf<ConflictResolution>([
 		constant<ConflictResolution>({ kind: "nothing" }),
 		map(where, (w): ConflictResolution => ({ kind: "select", where: w })),
@@ -412,11 +418,11 @@ const onConflictGen = (
 }
 
 /** The values the facts of a view hold in a domain, each once. */
-const heldIn = (view: HostState, domain: FieldDomain): ReadonlyArray<HostValue> => [
+const heldIn = (base: BaseSpec, view: HostState, domain: FieldDomain): ReadonlyArray<HostValue> => [
 	...new Map(
 		Arr.flatMap([...view.values()].flat(), (fact) =>
 			Arr.flatMap(Record.values(fact), (v) =>
-				inDomain(domain, v) ? [[valueText(v), v] as const] : []
+				inDomain(base, domain, v) ? [[valueText(v), v] as const] : []
 			)
 		)
 	).values()
@@ -424,9 +430,9 @@ const heldIn = (view: HostState, domain: FieldDomain): ReadonlyArray<HostValue> 
 
 /** Arguments of a function's parameters: a value of each parameter's domain, from its pool. */
 const argumentsGen =
-	(params: ReadonlyArray<FieldDomain>): Gen<ReadonlyArray<HostValue>> =>
+	(base: BaseSpec, params: ReadonlyArray<FieldDomain>): Gen<ReadonlyArray<HostValue>> =>
 	(source) =>
-		Arr.map(params, (domain) => pooled(domain, source.draw(int(0, 7))))
+		Arr.map(params, (domain) => pooled(base, domain, source.draw(int(0, 7))))
 
 /** A fact's values at some of its fields. */
 const projectionOf = (fact: HostFact, fields: ReadonlyArray<string>): HostFact =>
@@ -490,11 +496,13 @@ const statementStrata = (state: ModelState, session: number): Strata<DirectState
 				kind: "select-view",
 				role: e.role,
 				relation: e.relation,
-				filter: source.draw(viewFilterGen(headingOf(state.install.base, e.spec), view))
+				filter: source.draw(
+					viewFilterGen(state.install.base, headingOf(state.install.base, e.spec), view)
+				)
 			}
 		},
 		withRelation((relation) =>
-			map(viewFilterGen(fieldsOfSource(base, relation), view), (filter): DirectStatement => ({
+			map(viewFilterGen(base, fieldsOfSource(base, relation), view), (filter): DirectStatement => ({
 				kind: "select-table",
 				relation,
 				filter
@@ -513,7 +521,7 @@ const statementStrata = (state: ModelState, session: number): Strata<DirectState
 				kind: "insert-on-conflict",
 				relation,
 				fact,
-				onConflict: source.draw(onConflictGen(fieldsOfSource(base, relation), view, fact))
+				onConflict: source.draw(onConflictGen(base, fieldsOfSource(base, relation), view, fact))
 			}
 		}),
 		withRelation((relation) =>
@@ -571,7 +579,7 @@ const statementStrata = (state: ModelState, session: number): Strata<DirectState
 						const fn = source.draw(element([firstFunction, ...moreFunctions]))
 						/** Values of any of the base's fields, zero to two of them, whatever the function's parameters. */
 						const anyArgs = array(
-							(inner) => inner.draw(element(pool(inner.draw(element(allFields)).domain))),
+							(inner) => inner.draw(element(pool(base, inner.draw(element(allFields)).domain))),
 							{
 								min: 0,
 								max: 2
@@ -582,7 +590,7 @@ const statementStrata = (state: ModelState, session: number): Strata<DirectState
 							kind: "call",
 							fn,
 							args: source.draw(
-								params === undefined ? anyArgs : oneOf([argumentsGen(params), anyArgs])
+								params === undefined ? anyArgs : oneOf([argumentsGen(base, params), anyArgs])
 							)
 						}
 					}
@@ -649,7 +657,7 @@ const worldStatements = (
 							kind: "select-view",
 							role: role.name,
 							relation,
-							filter: source.draw(viewFilterGen(headingOf(base, spec), view))
+							filter: source.draw(viewFilterGen(base, headingOf(base, spec), view))
 						}
 					}
 				]
@@ -678,7 +686,9 @@ const worldStatements = (
 				...Record.fromEntries(
 					Arr.flatMap(target.key, (k, i) => {
 						const field = Option.getOrUndefined(Arr.findFirst(target.fields, (f) => f.name === k))
-						return field === undefined ? [] : [[k, pooled(field.domain, picks[i] ?? 0)] as const]
+						return field === undefined
+							? []
+							: [[k, pooled(base, field.domain, picks[i] ?? 0)] as const]
 					})
 				)
 			}
@@ -738,7 +748,7 @@ const worldStatements = (
 					kind: "insert-on-conflict",
 					relation,
 					fact,
-					onConflict: source.draw(onConflictGen(target.fields, view, fact))
+					onConflict: source.draw(onConflictGen(base, target.fields, view, fact))
 				}
 			},
 			...(firstFn === undefined

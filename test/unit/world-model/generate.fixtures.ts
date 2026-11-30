@@ -59,7 +59,7 @@ const symmetricValues = (base: BaseSpec): ReadonlySet<string> =>
 			],
 			(f) =>
 				f.domain.kind === "uuid" || f.domain.kind === "text"
-					? Arr.map(pool(f.domain), valueText)
+					? Arr.map(pool(base, f.domain), valueText)
 					: []
 		)
 	)

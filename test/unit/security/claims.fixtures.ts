@@ -13,6 +13,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { ownInput } from "#test/support/policy.ts"
 import { buildInstall } from "#test/support/worlds/execute/build.ts"
 import { docsBase, docsInstall } from "#test/support/worlds/model/bases/docs.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import type { ContextSpec, FieldSpec, RoleSpec } from "#test/support/worlds/model/types.ts"
 
 /** The member role's spec, whose contexts the model decodes through. */
@@ -162,7 +163,7 @@ const integerValue = (kind: ValueKind): Option.Option<unknown> => {
 	}
 }
 
-/** A value of each kind for a field of `domain`; none when the kind does not apply to the domain. */
+/** A value of each kind for a field of `domain`, of the docs base; none when the kind does not apply to the domain. */
 const valueOf = (domain: FieldSpec["domain"], kind: ValueKind): Option.Option<unknown> => {
 	switch (domain.kind) {
 		case "text":
@@ -180,7 +181,7 @@ const valueOf = (domain: FieldSpec["domain"], kind: ValueKind): Option.Option<un
 					: Option.none()
 		case "handle":
 			return kind === "valid"
-				? Option.some(domain.members[0])
+				? Option.some(rosterMembers(docsBase, domain.closed)[0])
 				: kind === "wrong-type"
 					? Option.some(0)
 					: Option.none()

@@ -8,6 +8,7 @@ import {
 	isMember,
 	writableSupplier
 } from "#test/support/worlds/model/host.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { keyShown, membershipOf } from "#test/support/worlds/model/session/catalog.ts"
 
 import {
@@ -277,7 +278,12 @@ const integerValue = (text: string): HostValue => {
  * handle's code, a smallint its roster's domain admits only where the installation's codes hold a live handle (23514
  * otherwise).
  */
-const claimCast = (domain: FieldDomain, names: InstalledNames, text: string): ClaimCast => {
+const claimCast = (
+	base: BaseSpec,
+	domain: FieldDomain,
+	names: InstalledNames,
+	text: string
+): ClaimCast => {
 	const refused = (sqlstate: ClaimRefusal): ClaimCast => ({
 		kind: "refused",
 		refusal: { kind: "state", sqlstate }
@@ -291,15 +297,15 @@ const claimCast = (domain: FieldDomain, names: InstalledNames, text: string): Cl
 		case "text":
 			return domain.matcher.test(text) ? { kind: "value", value: text } : checked(domain)
 		case "uuid": {
-			const fault = literalFault(domain, text)
+			const fault = literalFault(base, domain, text)
 			return fault === undefined ? { kind: "value", value: canonicalUuid(text) } : refused(fault)
 		}
 		case "integer": {
-			const fault = literalFault(domain, text)
+			const fault = literalFault(base, domain, text)
 			return fault === undefined ? { kind: "value", value: integerValue(text) } : refused(fault)
 		}
 		case "contract": {
-			const fault = literalFault(domain, text)
+			const fault = literalFault(base, domain, text)
 			if (fault !== undefined) {
 				return refused(fault)
 			}
@@ -309,13 +315,13 @@ const claimCast = (domain: FieldDomain, names: InstalledNames, text: string): Cl
 				: { kind: "value", value: integerValue(text) }
 		}
 		case "boolean": {
-			const fault = literalFault(domain, text)
+			const fault = literalFault(base, domain, text)
 			return fault === undefined
 				? { kind: "value", value: Arr.contains(TRUE_SPELLINGS, caseFolded(Str.trim(text))) }
 				: refused(fault)
 		}
 		case "handle": {
-			const fault = literalFault({ kind: "integer", bits: 16 }, text)
+			const fault = literalFault(base, { kind: "integer", bits: 16 }, text)
 			if (fault !== undefined) {
 				return refused(fault)
 			}
@@ -427,7 +433,7 @@ const textRead = (base: BaseSpec, names: InstalledNames, text: string): ClaimsRe
 		}
 		const casts = Arr.map(cells, ({ field, claim }) => ({
 			field,
-			cast: claimCast(field.domain, names, claim)
+			cast: claimCast(base, field.domain, names, claim)
 		}))
 		const [fault, ...faults] = Arr.flatMap(
 			casts,
@@ -829,7 +835,7 @@ export const directBranches = (
 	 * (42501) and before any trigger (25000).
 	 */
 	const parseFault = (relation: string, fact: HostFact): Branch | undefined => {
-		const fault = rowFault(factCells(base, relation, fact, Record.keys(fact)))
+		const fault = rowFault(base, factCells(base, relation, fact, Record.keys(fact)))
 		return fault?.kind === "encoding" ? refused(encodingState(fault.fault)) : undefined
 	}
 	/** The first literal fault among the values of several facts a statement names. */
@@ -854,7 +860,7 @@ export const directBranches = (
 		relation: string,
 		fact: HostFact
 	): Arr.NonEmptyReadonlyArray<Branch> | undefined => {
-		const fault = rowFault(factCells(base, relation, fact, Record.keys(fact)))
+		const fault = rowFault(base, factCells(base, relation, fact, Record.keys(fact)))
 		const nulls = Arr.flatMap(leftOut(relation, fact), (f) => {
 			const domain = lawDomainOf(f.domain)
 			const law = domain === undefined ? undefined : installedCheck(state.names, domain)
@@ -1234,7 +1240,7 @@ export const directBranches = (
 			if (belowSerializable) {
 				return [refused("25000")]
 			}
-			const fault = rowFault(factCells(base, statement.relation, statement.set, fields))
+			const fault = rowFault(base, factCells(base, statement.relation, statement.set, fields))
 			const checks = fault?.kind === "checks" ? lawsOf(fault.fields) : []
 			return scanned(statement.relation, statement.key, at.policy, () => {
 				const old = targeted(statement.relation, statement.key, at.policy)
@@ -1552,7 +1558,11 @@ const caseFolded = (text: string): string => Str.replaceAll("\u017f", "s")(Str.t
  * text that is no such value (a uuid's form, an integer's digits, a roster's member, a boolean's spelling, a range's
  * brackets), 22003 for an integer past its type's range, none for a value.
  */
-const literalFault = (domain: FieldDomain, text: string): "22P02" | "22003" | undefined => {
+const literalFault = (
+	base: BaseSpec,
+	domain: FieldDomain,
+	text: string
+): "22P02" | "22003" | undefined => {
 	const trimmed = Str.trim(text)
 	const integer = (bits: 16 | 32 | 64): "22P02" | "22003" | undefined => {
 		if (!regex("^[+-]?\\d+$", "u").test(trimmed)) {
@@ -1575,7 +1585,7 @@ const literalFault = (domain: FieldDomain, text: string): "22P02" | "22003" | un
 		case "boolean":
 			return Arr.contains(BOOLEAN_SPELLINGS, caseFolded(trimmed)) ? undefined : "22P02"
 		case "handle":
-			return domain.members.includes(text) ? undefined : "22P02"
+			return rosterMembers(base, domain.closed).includes(text) ? undefined : "22P02"
 		case "span": {
 			if (Str.toLowerCase(trimmed) === "empty") {
 				return undefined
@@ -1614,7 +1624,8 @@ const callAnswer = (
 	}
 	for (const [i, domain] of params.entries()) {
 		const arg = args[i]
-		const fault = arg === undefined ? undefined : literalFault(domain, valueText(arg))
+		const fault =
+			arg === undefined ? undefined : literalFault(state.install.base, domain, valueText(arg))
 		if (fault !== undefined) {
 			return [refused(fault)]
 		}

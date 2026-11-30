@@ -63,11 +63,11 @@ export const privilegesTamperMigrated = programProperty({
 			why: "A migration statement over an object the catalog lacks is reported as any failed statement, its fix to edit the file, never that the installation may have drifted, so the operator of a migrate whose folder drops a policy dropped by hand (42704) is never pointed at grizzle drift."
 		},
 		{
-			file: "test/support/worlds/invalid/migrations.ts",
-			original:
-				"\t\trelations: Arr.map(base.relations, (r) => ({ ...r, fields: Arr.map(r.fields, field) })),\n",
-			replacement: "",
-			why: "A roster migration changes the roster alone (invalid/migrations.ts withMembers), so each relation field of its handles keeps the old version's members, from which the next installation draws a declared get read's key: education's Attendance read at the handle a removal of \"Present\" leaves out, which grizzle refuses as MalformedDescription, and the migration dies realizing the student's reads."
+			file: "test/support/worlds/model/rosters.ts",
+			original: "\trosterIn(base, closed).members\n",
+			replacement:
+				"\tstaleCopies.getOrInsertComputed(closed, () => rosterIn(base, closed).members)\nconst staleCopies = new Map<string, Arr.NonEmptyReadonlyArray<string>>()\n",
+			why: "A roster's members are read from a copy kept by the roster's name, the first version's, as each field of its handles carried one (model/rosters.ts rosterMembers): after a migration whose AttendanceStatus leaves out \"Present\", the next installation's declared get read of the student's Attendance is drawn at \"Present\", which grizzle refuses as MalformedDescription, and the migration dies realizing the student's reads."
 		}
 	]
 })

@@ -564,7 +564,7 @@ const chainedOf = (base: BaseSpec, host: HostSchema, reality: HostState): HostSt
 				(f) => f.domain
 			)
 		)
-		const [a, b, c] = domain === undefined ? [] : Arr.dedupeWith(pool(domain), sameValue)
+		const [a, b, c] = domain === undefined ? [] : Arr.dedupeWith(pool(base, domain), sameValue)
 		if (
 			fact === undefined ||
 			pair === undefined ||

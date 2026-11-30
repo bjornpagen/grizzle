@@ -664,14 +664,14 @@ const versionOfModel = (m: Model): GenVersion => versionOf(schemaOf(m), noExtras
 
 const wide: FieldDomain = { kind: "integer", bits: 64 }
 
-const domainOf = (m: Model, f: FieldModel): FieldDomain => {
+const domainOf = (f: FieldModel): FieldDomain => {
 	switch (f.type) {
 		case "narrow":
 			return { kind: "integer", bits: 32 }
 		case "wide":
 			return wide
 		case "tier":
-			return { kind: "handle", closed: "Tier", members: handlesOf(m) }
+			return { kind: "handle", closed: "Tier" }
 	}
 }
 
@@ -723,7 +723,7 @@ const installOf = (m: Model): InstallSpec =>
 				name: nameOf(r),
 				fields: [
 					{ name: "id", domain: wide },
-					...Arr.map(r.fields, (f) => ({ name: f.name, domain: domainOf(m, f) }))
+					...Arr.map(r.fields, (f) => ({ name: f.name, domain: domainOf(f) }))
 				],
 				key: ["id"],
 				mutability: "immutable"

@@ -1,5 +1,6 @@
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { valueText } from "#test/support/laws/model.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { roleContexts } from "#test/support/worlds/model/session/state.ts"
 import type {
 	BaseSpec,
@@ -62,7 +63,7 @@ const isAdmittedText = (text: string): boolean =>
  * One claim against its field's domain. An integer claim is read as JSON states integers: a safe-integer number, or
  * for a 64-bit field also a string of decimal digits, held as its canonical decimal text so no digit is lost.
  */
-const claimOf = (domain: FieldDomain, value: unknown): ClaimVerdict => {
+const claimOf = (base: BaseSpec, domain: FieldDomain, value: unknown): ClaimVerdict => {
 	switch (domain.kind) {
 		case "uuid":
 			return typeof value === "string" && uuidPattern.test(value)
@@ -93,7 +94,7 @@ const claimOf = (domain: FieldDomain, value: unknown): ClaimVerdict => {
 			return { kind: "host-refused" }
 		}
 		case "contract": {
-			const integer = claimOf({ kind: "integer", bits: domain.bits }, value)
+			const integer = claimOf(base, { kind: "integer", bits: domain.bits }, value)
 			if (integer.kind !== "admitted") {
 				return integer
 			}
@@ -105,7 +106,7 @@ const claimOf = (domain: FieldDomain, value: unknown): ClaimVerdict => {
 		case "boolean":
 			return typeof value === "boolean" ? { kind: "admitted", value } : { kind: "host-refused" }
 		case "handle":
-			return typeof value === "string" && domain.members.includes(value)
+			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
 				? { kind: "admitted", value }
 				: { kind: "host-refused" }
 		case "span":
@@ -141,7 +142,7 @@ type ContextVerdict =
 	| { readonly kind: "refused" }
 	| { readonly kind: "fact"; readonly fact: HostFact; readonly refinedRefused: boolean }
 
-const contextFactOf = (context: ContextSpec, payload: unknown): ContextVerdict => {
+const contextFactOf = (base: BaseSpec, context: ContextSpec, payload: unknown): ContextVerdict => {
 	const found = claimObjectOf(context, payload)
 	if (found.kind !== "object") {
 		return found.kind === "absent" ? { kind: "none" } : { kind: "refused" }
@@ -152,7 +153,7 @@ const contextFactOf = (context: ContextSpec, payload: unknown): ContextVerdict =
 		if (!Rec.has(found.object, field.name)) {
 			return { kind: "refused" }
 		}
-		const claim = claimOf(field.domain, found.object[field.name])
+		const claim = claimOf(base, field.domain, found.object[field.name])
 		if (claim.kind === "host-refused") {
 			return { kind: "refused" }
 		}
@@ -170,7 +171,7 @@ export const payloadFacts = (base: BaseSpec, role: RoleSpec, payload: unknown): 
 	const facts: Record<string, HostFact> = {}
 	let refinedRefused = false
 	for (const context of Arr.filter(base.contexts, (c) => read.has(c.name))) {
-		const verdict = contextFactOf(context, payload)
+		const verdict = contextFactOf(base, context, payload)
 		if (verdict.kind === "refused") {
 			return { kind: "refused", by: "claims" }
 		}

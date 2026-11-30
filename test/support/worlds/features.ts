@@ -1690,7 +1690,8 @@ const getShapeOf = (
 			const heading = headingOf(base, entry)
 			const outside = Arr.some(
 				Record.toEntries(via.key),
-				([field, value]) => !Arr.some(heading, (f) => f.name === field && inDomain(f.domain, value))
+				([field, value]) =>
+					!Arr.some(heading, (f) => f.name === field && inDomain(base, f.domain, value))
 			)
 			return [
 				...(entryKeyed(base, entry, Record.keys(via.key)) ? [] : ["get:no-key" as const]),

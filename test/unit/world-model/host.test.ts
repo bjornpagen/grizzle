@@ -210,7 +210,9 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 							const query = queryBuilt(roleValue).rule((r: RuleValue): FinishedValue => {
 								const vars = varsOver(value, "value")
 								return Arr.reduce(fields, r.match(value, vars), (matched, f) =>
-									matched.where(r.eq(vars[f.name], carrierOf(f.domain, pooled(f.domain, 0))))
+									matched.where(
+										r.eq(vars[f.name], carrierOf(f.domain, pooled(install.base, f.domain, 0)))
+									)
 								).find(vars)
 							})
 							/** A read the builder refuses before its analysis (a literal it will not type) is the read's own refusal. */

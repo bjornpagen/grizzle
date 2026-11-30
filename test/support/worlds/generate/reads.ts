@@ -238,7 +238,7 @@ export const viaArms = (
 	const key = spec === undefined ? [] : entryKey(base, spec)
 	const rows = spec === undefined ? [] : rowsOf(state, role, relation, facts)
 	const poolKey = (n: number): HostFact =>
-		Rec.fromEntries(Arr.map(key, (f, i) => [f.name, pooled(f.domain, n + i)] as const))
+		Rec.fromEntries(Arr.map(key, (f, i) => [f.name, pooled(base, f.domain, n + i)] as const))
 	const [firstRow, ...moreRows] = rows
 	const keyed: Gen<HostFact> =
 		firstRow === undefined

@@ -22,10 +22,10 @@ const factsPerRelation = 4
 
 /** A relation's facts: each field its pool's value at a drawn index, so draws shrink toward the pools' first values. */
 const factGen =
-	(relation: RelationSpec): Gen<HostFact> =>
+	(base: BaseSpec, relation: RelationSpec): Gen<HostFact> =>
 	(source) =>
 		Record.fromEntries(
-			Arr.map(relation.fields, (f) => [f.name, source.draw(element(pool(f.domain)))] as const)
+			Arr.map(relation.fields, (f) => [f.name, source.draw(element(pool(base, f.domain)))] as const)
 		)
 
 /** One fact per primary key, the first drawn kept. */
@@ -197,12 +197,13 @@ const follows: Gen<boolean> = weighted([
  */
 const draftGen =
 	(
+		base: BaseSpec,
 		relation: RelationSpec,
 		references: ReadonlyArray<Reference>,
 		facts: ReadonlyMap<string, ReadonlyArray<HostFact>>
 	): Gen<HostFact> =>
 	(source) =>
-		Arr.reduce(references, source.draw(factGen(relation)), (fact: HostFact, reference) => {
+		Arr.reduce(references, source.draw(factGen(base, relation)), (fact: HostFact, reference) => {
 			const following = source.draw(follows)
 			const [first, ...rest] = Arr.filter(facts.get(reference.target) ?? [], (target) =>
 				Arr.every(Record.toEntries(reference.where), ([field, value]) =>
@@ -239,7 +240,7 @@ export const realityGen = (base: BaseSpec, host: HostSchema): Gen<HostState> => 
 		for (const relation of order) {
 			const referenced = Arr.some(references, ([, reference]) => reference.target === relation.name)
 			const drafted = source.draw(
-				array(draftGen(relation, referencing(relation.name), facts), {
+				array(draftGen(base, relation, referencing(relation.name), facts), {
 					min: referenced ? 1 : 0,
 					max: factsPerRelation
 				})

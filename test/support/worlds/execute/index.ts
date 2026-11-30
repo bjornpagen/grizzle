@@ -1131,7 +1131,7 @@ const worldOver = (
 				owner: substrate.owner.role,
 				owned: (role) => ownedOf(v, role),
 				function: (fn) => functionOf(v, fn),
-				domain: (relation, field) => domainOf(v.spec.base, relation, field),
+				base: v.spec.base,
 				restoring: (undo) => Scope.addFinalizer(scope, Effect.orDie(undo)),
 				superuser: substrate.superuser
 			}

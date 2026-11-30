@@ -24,6 +24,7 @@ import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import { installedRole, keysOf, type Written } from "#test/support/worlds/model/session/writes.ts"
 
 import type {
+	BaseSpec,
 	ContextFacts,
 	EntryOp,
 	EntrySpec,
@@ -107,7 +108,7 @@ const domainRefused = (state: ModelState, relation: string, fact: HostFact): boo
 		return (
 			(f.domain.kind === "contract" || f.domain.kind === "integer") &&
 			v !== undefined &&
-			!inDomain(f.domain, v)
+			!inDomain(state.install.base, f.domain, v)
 		)
 	})
 
@@ -306,23 +307,28 @@ export const directFactKinds = (
 }
 
 /** A fact of a heading from the pools, each field at a drawn index. */
-const pooledFact = (heading: ReadonlyArray<FieldSpec>, picks: ReadonlyArray<number>): HostFact =>
+const pooledFact = (
+	base: BaseSpec,
+	heading: ReadonlyArray<FieldSpec>,
+	picks: ReadonlyArray<number>
+): HostFact =>
 	Rec.fromEntries(
 		Arr.map(heading, (f, i) => [
 			f.name,
-			pooled(f.domain, picks[i % Math.max(1, picks.length)] ?? 0)
+			pooled(base, f.domain, picks[i % Math.max(1, picks.length)] ?? 0)
 		])
 	)
 
 /** A fact with one field set to another pool value. */
 const mutated = (
+	base: BaseSpec,
 	heading: ReadonlyArray<FieldSpec>,
 	fact: HostFact,
 	at: number,
 	value: number
 ): HostFact => {
 	const field = heading[at % heading.length]
-	return field === undefined ? fact : { ...fact, [field.name]: pooled(field.domain, value) }
+	return field === undefined ? fact : { ...fact, [field.name]: pooled(base, field.domain, value) }
 }
 
 /** The facts a writer may meet through an entry, in its heading: its rows, and for a writable query entry, the target facts outside it. */
@@ -356,6 +362,7 @@ const metFacts = (
 
 /** The candidate facts of an entry: its rows and hidden facts, each with one field changed, then facts from the pools. */
 const candidates = (
+	base: BaseSpec,
 	heading: ReadonlyArray<FieldSpec>,
 	met: { readonly rows: ReadonlyArray<HostFact>; readonly hidden: ReadonlyArray<HostFact> },
 	picks: ReadonlyArray<number>
@@ -366,10 +373,10 @@ const candidates = (
 	return [
 		...Arr.flatMap(known, (f) =>
 			Arr.flatMap(heading, (h) =>
-				Arr.map(pool(h.domain), (value): HostFact => ({ ...f, [h.name]: value }))
+				Arr.map(pool(base, h.domain), (value): HostFact => ({ ...f, [h.name]: value }))
 			)
 		),
-		...Arr.map(picks, (p, i) => pooledFact(heading, [p, p + i + 1, p + 2 * i + 3, p + 5]))
+		...Arr.map(picks, (p, i) => pooledFact(base, heading, [p, p + i + 1, p + 2 * i + 3, p + 5]))
 	]
 }
 
@@ -565,6 +572,7 @@ const freshFields = (
  */
 const liveFacts =
 	(
+		base: BaseSpec,
 		heading: ReadonlyArray<FieldSpec>,
 		met: { readonly rows: ReadonlyArray<HostFact>; readonly hidden: ReadonlyArray<HostFact> },
 		pointings: ReadonlyArray<Pointing>,
@@ -583,14 +591,15 @@ const liveFacts =
 				: {
 						...source.draw(element([firstRow, ...moreRows])),
 						...Rec.fromEntries(
-							Arr.map(fields, (h, i) => [h.name, pooled(h.domain, p + i + 1)] as const)
+							Arr.map(fields, (h, i) => [h.name, pooled(base, h.domain, p + i + 1)] as const)
 						)
 					}
 		if (firstSource === undefined) {
 			return Arr.map(
 				draw.picks,
 				(p, i) =>
-					rekeyed(p) ?? source.draw(pointed(pooledFact(heading, [p, p + i + 1, p + 3]), pointings))
+					rekeyed(p) ??
+					source.draw(pointed(pooledFact(base, heading, [p, p + i + 1, p + 3]), pointings))
 			)
 		}
 		const meeting = draw.met && secondSource !== undefined ? secondSource : firstSource
@@ -613,7 +622,9 @@ export const liveOpGen = (
 		return {
 			relation: entry.name,
 			kind: draw.kind,
-			facts: dedupe(source.draw(liveFacts(heading, met, pointings, fresh, draw)))
+			facts: dedupe(
+				source.draw(liveFacts(state.install.base, heading, met, pointings, fresh, draw))
+			)
 		}
 	}
 }
@@ -637,7 +648,7 @@ export const opStrata = (
 	const pointings = pointingsOf(state, writer, entry.name)
 	const fresh = freshFields(state, writer, entry.name, pointings)
 	const factsOf = (draw: OpDraw): Gen<Arr.NonEmptyReadonlyArray<HostFact>> =>
-		liveFacts(heading, met, pointings, fresh, draw)
+		liveFacts(state.install.base, heading, met, pointings, fresh, draw)
 	const drawOp = opDrawGen(entryKinds(state, writer, entry.name))
 	const op = (kind: EntryOp["kind"], facts: ReadonlyArray<HostFact>): EntryOp => ({
 		relation: entry.name,
@@ -650,7 +661,7 @@ export const opStrata = (
 		installedRole(state, writer.role.name).written,
 		(w) => w.entry === entry.name
 	)
-	const searched = written ? candidates(heading, met, searchPicks) : []
+	const searched = written ? candidates(state.install.base, heading, met, searchPicks) : []
 	const judged = Arr.map(searched, (f) => ({ fact: f, kinds: kindsOf(op("insert", [f])) }))
 	const found = (kind: InvalidKind): ReadonlyArray<Variant<EntryOp>> => {
 		const [first, ...rest] = Arr.flatMap(judged, (j) => (j.kinds.includes(kind) ? [j.fact] : []))
@@ -659,9 +670,9 @@ export const opStrata = (
 			: [{ invalid: kind, gen: map(element([first, ...rest]), (f) => op("insert", [f])) }]
 	}
 	const refused = Arr.filter(refusedValues(heading), ({ at, outside }) =>
-		kindsOf(op("insert", [{ ...pooledFact(heading, [0, 1, 3]), [at.name]: outside }])).includes(
-			"fact:domain-refused"
-		)
+		kindsOf(
+			op("insert", [{ ...pooledFact(state.install.base, heading, [0, 1, 3]), [at.name]: outside }])
+		).includes("fact:domain-refused")
 	)
 	const ofClass = (cls: "stale" | "wild"): ReadonlyArray<Variant<EntryOp>> =>
 		Arr.flatMap(searchedKinds, ([kind, c]) => (c === cls ? found(kind) : []))
@@ -710,7 +721,7 @@ export const baseFactGen = (state: ModelState, relation: string): Gen<HostFact> 
 	return (source) => {
 		const mode = source.draw(element(modes))
 		const picks = source.draw(array(int(0, 63), { min: 3, max: 3 }))
-		const fresh = pooledFact(heading, picks)
+		const fresh = pooledFact(state.install.base, heading, picks)
 		const stored = (): Option.Option<HostFact> =>
 			Arr.isReadonlyArrayNonEmpty(existing)
 				? Option.some(source.draw(element(existing)))
@@ -721,7 +732,7 @@ export const baseFactGen = (state: ModelState, relation: string): Gen<HostFact> 
 			changed: () =>
 				Option.match(stored(), {
 					onNone: () => fresh,
-					onSome: (f) => mutated(heading, f, picks[0] ?? 0, picks[1] ?? 0)
+					onSome: (f) => mutated(state.install.base, heading, f, picks[0] ?? 0, picks[1] ?? 0)
 				}),
 			refused: () =>
 				Option.match(refused, {

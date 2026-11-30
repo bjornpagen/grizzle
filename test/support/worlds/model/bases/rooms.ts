@@ -27,7 +27,7 @@ const seats: FieldDomain = { kind: "contract", name: "Seats", bits: 32, min: 0, 
 /** What an event is: a talk, which has its talk's details, or a meeting, which has none. */
 const eventKind: ClosedSpec = { name: "Kind", members: ["Talk", "Meeting"] }
 
-const kind: FieldDomain = { kind: "handle", closed: eventKind.name, members: eventKind.members }
+const kind: FieldDomain = { kind: "handle", closed: eventKind.name }
 
 const side = (relation: string, fields: Arr.NonEmptyReadonlyArray<string>): SideSpec => ({
 	relation,

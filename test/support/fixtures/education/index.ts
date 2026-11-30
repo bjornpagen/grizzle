@@ -49,11 +49,7 @@ const attendanceStatus: ClosedSpec = {
 	members: ["Present", "Absent", "Excused"]
 }
 
-const status: FieldDomain = {
-	kind: "handle",
-	closed: attendanceStatus.name,
-	members: attendanceStatus.members
-}
+const status: FieldDomain = { kind: "handle", closed: attendanceStatus.name }
 
 /** The account the import service records its grades, attendance and notes under: a literal its world fills. */
 export const importAccount = "sis_0"

@@ -6,8 +6,10 @@ import { contextsRead } from "#test/support/worlds/generate/entries.ts"
 import type { BoundaryArms, Variant } from "#test/support/worlds/invalid/kinds.ts"
 import { patternEdges } from "#test/support/worlds/invalid/patterns.ts"
 import { absentFactsGen, liveFactsGen } from "#test/support/worlds/invalid/tokens.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { claimText } from "#test/support/worlds/model/session/claims.ts"
 import type {
+	BaseSpec,
 	ClaimsSetting,
 	ContextSpec,
 	DirectSessionState,
@@ -59,7 +61,11 @@ const pastRange: Readonly<Record<16 | 32 | 64, string>> = {
  * handle's name where its code belongs (22P02), a code no live handle holds (23514), one past a smallint (22003); a
  * value past a contract's bounds (23514); a text its pattern refuses (23514), the first of its edge strings it does.
  */
-const refusedTexts = (domain: FieldDomain, codes: HandleCodes): ReadonlyArray<string> => {
+const refusedTexts = (
+	base: BaseSpec,
+	domain: FieldDomain,
+	codes: HandleCodes
+): ReadonlyArray<string> => {
 	switch (domain.kind) {
 		case "uuid":
 			return ["not-a-uuid"]
@@ -79,7 +85,7 @@ const refusedTexts = (domain: FieldDomain, codes: HandleCodes): ReadonlyArray<st
 			if (handles === undefined) {
 				throw new Error(`the installation holds no codes of roster ${domain.closed}`)
 			}
-			return [domain.members[0], String(handles.length), pastRange[16]]
+			return [rosterMembers(base, domain.closed)[0], String(handles.length), pastRange[16]]
 		}
 		case "span":
 			return []
@@ -113,13 +119,14 @@ const documentText = (members: ReadonlyArray<Member>): string =>
  * text. None for no context.
  */
 export const refusedClaimSettings = (
+	base: BaseSpec,
 	contexts: ReadonlyArray<ContextSpec>,
 	codes: HandleCodes
 ): ReadonlyArray<ClaimsSetting> => {
-	const valid = (domain: FieldDomain): string => claimText(domain, codes, pool(domain)[0])
+	const valid = (domain: FieldDomain): string => claimText(domain, codes, pool(base, domain)[0])
 	return Arr.flatMap(contexts, (target) =>
 		Arr.flatMap(target.fields, (planted) =>
-			Arr.map(refusedTexts(planted.domain, codes), (refused): ClaimsSetting => ({
+			Arr.map(refusedTexts(base, planted.domain, codes), (refused): ClaimsSetting => ({
 				kind: "malformed",
 				text: documentText(
 					Arr.map(contexts, (c): Member => [
@@ -210,7 +217,11 @@ export const claimsArms = (
 					}
 				])
 	]
-	const [firstRefused, ...moreRefused] = refusedClaimSettings(read, state.names.codes)
+	const [firstRefused, ...moreRefused] = refusedClaimSettings(
+		state.install.base,
+		read,
+		state.names.codes
+	)
 	const wild: ReadonlyArray<Variant<ClaimsSetting>> = [
 		...Arr.map(scopes, (scope): Variant<ClaimsSetting> => ({
 			invalid: `claims:malformed:${scope}`,

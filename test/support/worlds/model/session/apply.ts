@@ -159,7 +159,7 @@ const cellsOf = (
  * base type's or a law domain's CHECK; none for facts every encoder and CHECK admits.
  */
 export const opFault = (base: BaseSpec, w: Written, op: EntryOp): RowFault | undefined =>
-	rowFault(cellsOf(base, w, op.facts))
+	rowFault(base, cellsOf(base, w, op.facts))
 
 /** Adds a column's cell of a value to the cells, unless the column met the value before. */
 const newCell = (
@@ -326,7 +326,7 @@ const domainWitness = (state: ModelState, j: Judged): Witness => {
 	const target = j.written.target
 	const violating = Arr.filter(
 		j.submitted,
-		(fact) => rowFault(factCells(base, target, fact, Rec.keys(fact)))?.kind === "checks"
+		(fact) => rowFault(base, factCells(base, target, fact, Rec.keys(fact)))?.kind === "checks"
 	)
 	const keys = Arr.flatMap(violating, (fact) => {
 		const key = statedKey(state.names.keys, target, fact)

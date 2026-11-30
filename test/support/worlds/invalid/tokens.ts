@@ -32,6 +32,7 @@ import type { BoundaryArms, Variant } from "#test/support/worlds/invalid/kinds.t
 import { patternEdges } from "#test/support/worlds/invalid/patterns.ts"
 import { roleOf } from "#test/support/worlds/model/session/state.ts"
 import type {
+	BaseSpec,
 	ContextFacts,
 	ContextSpec,
 	FieldDomain,
@@ -134,13 +135,15 @@ const payloadOf = (claims: ReadonlyArray<Claim>): Readonly<Record<string, unknow
 /** The values of a domain the reality holds, at any field of that domain. */
 const presentValues = (state: ModelState, domain: FieldDomain): ReadonlyArray<HostValue> =>
 	Arr.flatMap([...state.reality.values()], (facts) =>
-		Arr.flatMap(facts, (f) => Arr.filter(Rec.values(f), (v) => inDomain(domain, v)))
+		Arr.flatMap(facts, (f) =>
+			Arr.filter(Rec.values(f), (v) => inDomain(state.install.base, domain, v))
+		)
 	)
 
 /** A value of the domain no fact of the reality holds: a pool value absent from it, else one past the pool. */
 const absentValue = (state: ModelState, domain: FieldDomain): Gen<HostValue> => {
 	const present = new Set(Arr.map(presentValues(state, domain), valueText))
-	const absent = Arr.filter(pool(domain), (v) => !present.has(valueText(v)))
+	const absent = Arr.filter(pool(state.install.base, domain), (v) => !present.has(valueText(v)))
 	const [first, ...rest] = absent
 	if (first !== undefined) {
 		return element([first, ...rest])
@@ -155,7 +158,7 @@ const absentValue = (state: ModelState, domain: FieldDomain): Gen<HostValue> => 
 		case "boolean":
 		case "handle":
 		case "span":
-			return element(pool(domain))
+			return element(pool(state.install.base, domain))
 	}
 }
 
@@ -176,8 +179,11 @@ interface ClaimField {
 /** How a claim's field values are drawn: from the field domain's pool, or as a real user's (meetingValueGen). */
 type ValueGen = (at: ClaimField) => Gen<HostValue>
 
-/** A value of a claim field's domain pool. */
-const poolValueGen: ValueGen = (at) => element(pool(at.field.domain))
+/** A value of a claim field's domain pool, of `base`. */
+const poolValueGen =
+	(base: BaseSpec): ValueGen =>
+	(at) =>
+		element(pool(base, at.field.domain))
 
 /** A field of an occurrence a rule equates to a claim field: by a context term there, or by a variable a context match binds. */
 interface ClaimedField {
@@ -281,7 +287,7 @@ const meetingValueGen =
 				return first === undefined ? [] : [element([first, ...rest])]
 			}
 		)
-		return oneOf(Arr.append(sources, poolValueGen(at)))
+		return oneOf(Arr.append(sources, poolValueGen(state.install.base)(at)))
 	}
 
 /**
@@ -358,7 +364,7 @@ const liveClaimsGen = (
 }
 
 /** The claims with every claim object present: what a wild edit of a field needs to find its field. */
-const allPresent = (claims: ReadonlyArray<Claim>): ReadonlyArray<Claim> =>
+const allPresent = (base: BaseSpec, claims: ReadonlyArray<Claim>): ReadonlyArray<Claim> =>
 	Arr.map(claims, (c) =>
 		c.fact.kind === "present"
 			? c
@@ -367,7 +373,7 @@ const allPresent = (claims: ReadonlyArray<Claim>): ReadonlyArray<Claim> =>
 					fact: {
 						kind: "present",
 						values: Rec.fromEntries(
-							Arr.map(c.context.fields, (f) => [f.name, pooled(f.domain, 0)] as const)
+							Arr.map(c.context.fields, (f) => [f.name, pooled(base, f.domain, 0)] as const)
 						)
 					}
 				}
@@ -781,13 +787,18 @@ const staleVariants = (
 		(target: ContextSpec): Gen<Readonly<Record<string, unknown>>> =>
 		(source) =>
 			payloadOf(
-				Arr.map(allPresent(source.draw(claimsGen(contexts, poolValueGen, noneHeld))), (c): Claim =>
-					c.context.name === target.name
-						? {
-								...c,
-								fact: { kind: "present", values: source.draw(absentValues(state, c.context)) }
-							}
-						: c
+				Arr.map(
+					allPresent(
+						state.install.base,
+						source.draw(claimsGen(contexts, poolValueGen(state.install.base), noneHeld))
+					),
+					(c): Claim =>
+						c.context.name === target.name
+							? {
+									...c,
+									fact: { kind: "present", values: source.draw(absentValues(state, c.context)) }
+								}
+							: c
 				)
 			)
 	const previous = Arr.flatMap(state.sessions, (s) =>
@@ -808,7 +819,10 @@ const staleVariants = (
 							source.draw(
 								leftOrganization(
 									state,
-									allPresent(source.draw(claimsGen(contexts, poolValueGen, noneHeld)))
+									allPresent(
+										state.install.base,
+										source.draw(claimsGen(contexts, poolValueGen(state.install.base), noneHeld))
+									)
 								)
 							)
 						)
@@ -887,8 +901,12 @@ export const tokenArms = (state: ModelState, role: string): BoundaryArms<Token> 
 	const wilds = Arr.map(wildMakers(sites), ([kind, make]): Variant<Token> => ({
 		invalid: `token:${kind}`,
 		gen: (source) => {
-			const claims = source.draw(claimsGen(contexts, poolValueGen, noneHeld))
-			return { kind: "wild", wild: kind, text: source.draw(make(draftOf(allPresent(claims)))) }
+			const claims = source.draw(claimsGen(contexts, poolValueGen(state.install.base), noneHeld))
+			return {
+				kind: "wild",
+				wild: kind,
+				text: source.draw(make(draftOf(allPresent(state.install.base, claims))))
+			}
 		}
 	}))
 	return { live, stale: staleVariants(state, contexts), wild: wilds }
@@ -905,8 +923,14 @@ export const absentFactsGen =
 	(state: ModelState, contexts: ReadonlyArray<ContextSpec>): Gen<ContextFacts> =>
 	(source) =>
 		factsOfClaims(
-			Arr.map(allPresent(source.draw(claimsGen(contexts, poolValueGen, noneHeld))), (c): Claim => ({
-				...c,
-				fact: { kind: "present", values: source.draw(absentValues(state, c.context)) }
-			}))
+			Arr.map(
+				allPresent(
+					state.install.base,
+					source.draw(claimsGen(contexts, poolValueGen(state.install.base), noneHeld))
+				),
+				(c): Claim => ({
+					...c,
+					fact: { kind: "present", values: source.draw(absentValues(state, c.context)) }
+				})
+			)
 		)

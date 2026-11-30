@@ -168,7 +168,7 @@ const profileContext: ContextSpec = {
 		{ name: "seats", domain: integer },
 		{ name: "big", domain: { kind: "integer", bits: 64 } },
 		{ name: "active", domain: { kind: "boolean" } },
-		{ name: "tier", domain: { kind: "handle", closed: "Tier", members: ["Free", "Pro"] } },
+		{ name: "tier", domain: { kind: "handle", closed: "Tier" } },
 		{ name: "plan", domain: planContract }
 	]
 }
@@ -555,10 +555,7 @@ const docsTieredVisitsBase: BaseSpec = {
 		r.name === "Visit"
 			? {
 					...r,
-					fields: [
-						...r.fields,
-						{ name: "tier", domain: { kind: "handle", closed: "Tier", members: ["Free", "Pro"] } }
-					]
+					fields: [...r.fields, { name: "tier", domain: { kind: "handle", closed: "Tier" } }]
 				}
 			: r
 	)

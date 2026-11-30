@@ -41,12 +41,14 @@ import { type PgConnection, runAlone, type SqlError, wireSession } from "#test/s
 import { ownedInput } from "#test/support/policy.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
-import { buildInstall } from "#test/support/worlds/execute/build.ts"
+import { buildInstall, domainOf } from "#test/support/worlds/execute/build.ts"
 import { sqlStateOf } from "#test/support/worlds/execute/observe.ts"
 import { RealizeRefused } from "#test/support/worlds/execute/refused.ts"
 import type { Seen } from "#test/support/worlds/execute/session.ts"
 import { refusedWith, seen } from "#test/support/worlds/execute/session.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import type {
+	BaseSpec,
 	CatalogPerturbation,
 	FieldDomain,
 	InstalledNames,
@@ -327,8 +329,8 @@ export interface Catalog {
 	readonly owned: (role: string) => Effect.Effect<OwnedRole>
 	/** The schema-qualified, quoted name of a function the installation defines. */
 	readonly function: (fn: WorldFunction) => Effect.Effect<string>
-	/** The domain of a field of an ordinary relation of the base. */
-	readonly domain: (relation: string, field: string) => Effect.Effect<FieldDomain>
+	/** The installation's base: its relations' fields and their domains, its rosters' members. */
+	readonly base: BaseSpec
 	/**
 	 * Registers what undoes a database-level change when the realization ends: the database and the owner outlive
 	 * every installation the file makes, and the shared database is released only as the template left it.
@@ -602,7 +604,7 @@ const redefinedView = (view: CreateView, database: string): Effect.Effect<string
 }
 
 /** A default the column's domain admits, as SQL. */
-const defaultOf = (domain: FieldDomain): Effect.Effect<string> => {
+const defaultOf = (base: BaseSpec, domain: FieldDomain): Effect.Effect<string> => {
 	switch (domain.kind) {
 		case "uuid":
 			return Effect.succeed(quoteString("00000000-0000-0000-0000-000000000000"))
@@ -614,7 +616,7 @@ const defaultOf = (domain: FieldDomain): Effect.Effect<string> => {
 		case "boolean":
 			return Effect.succeed("false")
 		case "handle":
-			return Effect.succeed(quoteString(domain.members[0]))
+			return Effect.succeed(quoteString(rosterMembers(base, domain.closed)[0]))
 		case "span":
 			return Effect.succeed(quoteString("empty"))
 	}
@@ -797,7 +799,7 @@ const perturbationStatements = (
 				]
 			case "column-default":
 				return [
-					`ALTER TABLE ${yield* tableOf(names, p.relation)} ALTER COLUMN ${yield* columnOf(names, p.relation, p.field)} SET DEFAULT ${yield* Effect.flatMap(catalog.domain(p.relation, p.field), defaultOf)}`
+					`ALTER TABLE ${yield* tableOf(names, p.relation)} ALTER COLUMN ${yield* columnOf(names, p.relation, p.field)} SET DEFAULT ${yield* Effect.flatMap(domainOf(catalog.base, p.relation, p.field), (d) => defaultOf(catalog.base, d))}`
 				]
 			case "trigger-disabled":
 				return yield* disabledTriggers(admin, catalog, p.trigger)

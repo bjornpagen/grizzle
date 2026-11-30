@@ -96,10 +96,17 @@ const relationOf = (point: BoxPoint): RelationSpec => {
 }
 
 /** A literal of a field's domain, the first of its pool. */
-const literalOf = (f: FieldSpec): Term => ({ kind: "literal", value: pooled(f.domain, 0) })
+const literalOf = (base: BaseSpec, f: FieldSpec): Term => ({
+	kind: "literal",
+	value: pooled(base, f.domain, 0)
+})
 
 /** The entry's one rule over the relation: each field's term by its use, the head its carried fields under their names. */
-const ruleOf = (relation: RelationSpec, uses: Arr.NonEmptyReadonlyArray<Use>): Rule => {
+const ruleOf = (
+	base: BaseSpec,
+	relation: RelationSpec,
+	uses: Arr.NonEmptyReadonlyArray<Use>
+): Rule => {
 	const used = Arr.zip(relation.fields, uses)
 	const variable = (f: FieldSpec): Term => ({ kind: "var", name: `x_${f.name}` })
 	const carried = Arr.filter(used, ([, use]) => use === "carried" || use === "read")
@@ -114,7 +121,7 @@ const ruleOf = (relation: RelationSpec, uses: Arr.NonEmptyReadonlyArray<Use>): R
 							case "read":
 								return [[f.name, variable(f)]]
 							case "fixed":
-								return [[f.name, literalOf(f)]]
+								return [[f.name, literalOf(base, f)]]
 							case "unnamed":
 								return []
 						}
@@ -124,7 +131,7 @@ const ruleOf = (relation: RelationSpec, uses: Arr.NonEmptyReadonlyArray<Use>): R
 		],
 		negations: [],
 		comparisons: Arr.flatMap(used, ([f, use]): ReadonlyArray<Comparison> =>
-			use === "read" ? [{ left: variable(f), op: ">=", right: literalOf(f) }] : []
+			use === "read" ? [{ left: variable(f), op: ">=", right: literalOf(base, f) }] : []
 		),
 		head: Rec.fromEntries(Arr.map(carried, ([f]) => [f.name, variable(f)] as const))
 	}
@@ -145,7 +152,7 @@ export const installOf = (
 	const [entry, spec]: readonly [string, EntrySpec] =
 		point.entry.kind === "whole"
 			? [relation.name, { kind: "whole", relation: relation.name }]
-			: ["View0", { kind: "query", rules: [ruleOf(relation, point.entry.uses)] }]
+			: ["View0", { kind: "query", rules: [ruleOf(base, relation, point.entry.uses)] }]
 	return {
 		install: installSpec({
 			base,
@@ -176,7 +183,7 @@ export const factKinds = (base: BaseSpec, w: Written): Arr.NonEmptyReadonlyArray
 			? Arr.map(fields, (f) => [f.name, f.name] as const)
 			: Arr.map(Rec.toEntries(w.head), ([head, h]) => [head, h.field] as const)
 	const complete: HostFact = Rec.fromEntries(
-		Arr.map(carried, ([head, field]) => [head, pooled(domainOf(field), 0)] as const)
+		Arr.map(carried, ([head, field]) => [head, pooled(base, domainOf(field), 0)] as const)
 	)
 	const [first] = carried
 	return first === undefined ? [complete] : [complete, without(complete, [first[0]])]

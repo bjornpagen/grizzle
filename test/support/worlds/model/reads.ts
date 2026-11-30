@@ -57,7 +57,7 @@ export const getCompiles = (
 		entry !== undefined &&
 		Arr.every(Rec.toEntries(key), ([field, value]) => {
 			const domain = entryFieldDomain(base, entry, field)
-			return domain !== undefined && inFieldDomain(domain, value)
+			return domain !== undefined && inFieldDomain(base, domain, value)
 		})
 	)
 }

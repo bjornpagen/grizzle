@@ -35,11 +35,7 @@ export type FieldDomain =
 	  }
 	| { readonly kind: "integer"; readonly bits: 16 | 32 | 64 }
 	| { readonly kind: "boolean" }
-	| {
-			readonly kind: "handle"
-			readonly closed: string
-			readonly members: Arr.NonEmptyReadonlyArray<string>
-	  }
+	| { readonly kind: "handle"; readonly closed: string }
 	| { readonly kind: "span"; readonly bits: 32 | 64 }
 	| {
 			readonly kind: "contract"

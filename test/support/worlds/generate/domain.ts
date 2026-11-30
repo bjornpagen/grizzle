@@ -1,6 +1,7 @@
 import { Array as Arr, Option, pipe, Record as Rec, String as Str } from "effect"
 import { hostSpan, isSpan } from "#test/support/laws/model.ts"
 import { literalDefault } from "#test/support/worlds/model/host.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import type {
 	BaseSpec,
 	FieldDomain,
@@ -57,8 +58,11 @@ const greatestOf = (bits: 16 | 32 | 64): number =>
 
 const uuidPattern = regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
-/** Whether a value belongs to a domain, as a base declares it: the harness's own check of what it draws as live. */
-export const inDomain = (domain: FieldDomain, value: HostValue): boolean => {
+/**
+ * Whether a value belongs to a domain of `base`, as the base declares it: the harness's own check of what it draws as
+ * live.
+ */
+export const inDomain = (base: BaseSpec, domain: FieldDomain, value: HostValue): boolean => {
 	switch (domain.kind) {
 		case "uuid":
 			return typeof value === "string" && uuidPattern.test(value)
@@ -73,7 +77,7 @@ export const inDomain = (domain: FieldDomain, value: HostValue): boolean => {
 		case "boolean":
 			return typeof value === "boolean"
 		case "handle":
-			return typeof value === "string" && domain.members.includes(value)
+			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
 		case "contract":
 			return (
 				typeof value === "number" &&
@@ -130,11 +134,11 @@ export const domainKey = (domain: FieldDomain): string => {
 }
 
 /**
- * The pool of a domain: one per domain, shared by every field and context field of it, so a fact's subject is a
- * claim's subject and a reference meets its target. A text domain carries its own, drawn as it was built (model/text.ts
- * textDomain).
+ * The pool of a domain of `base`: one per domain, shared by every field and context field of it, so a fact's subject is
+ * a claim's subject and a reference meets its target. A text domain carries its own, drawn as it was built
+ * (model/text.ts textDomain); a roster's handles are the base's (model/rosters.ts rosterMembers).
  */
-export const pool = (domain: FieldDomain): Arr.NonEmptyReadonlyArray<HostValue> => {
+export const pool = (base: BaseSpec, domain: FieldDomain): Arr.NonEmptyReadonlyArray<HostValue> => {
 	switch (domain.kind) {
 		case "uuid":
 			return [uuidToken(1), uuidToken(2), uuidToken(3), uuidToken(4)]
@@ -145,7 +149,7 @@ export const pool = (domain: FieldDomain): Arr.NonEmptyReadonlyArray<HostValue> 
 		case "boolean":
 			return [false, true]
 		case "handle":
-			return domain.members
+			return rosterMembers(base, domain.closed)
 		case "span":
 			return smallSpans
 		case "contract":
@@ -174,8 +178,8 @@ export const pastType = (domain: FieldDomain): ReadonlyArray<HostValue> =>
 		: []
 
 /** The pool value a draw selects: draws shrink toward the first value. */
-export const pooled = (domain: FieldDomain, n: number): HostValue => {
-	const values = pool(domain)
+export const pooled = (base: BaseSpec, domain: FieldDomain, n: number): HostValue => {
+	const values = pool(base, domain)
 	const value = values[n % values.length]
 	if (value === undefined) {
 		throw new Error("a pool index outside its pool")
@@ -197,7 +201,7 @@ export const fieldsOfSource = (base: BaseSpec, name: string): ReadonlyArray<Fiel
 				(roster): ReadonlyArray<FieldSpec> => [
 					{
 						name: closedField,
-						domain: { kind: "handle", closed: roster.name, members: roster.members }
+						domain: { kind: "handle", closed: roster.name }
 					}
 				]
 			)

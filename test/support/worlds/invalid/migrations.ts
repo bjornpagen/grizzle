@@ -349,31 +349,17 @@ const mentioned = (install: InstallSpec, roster: string, handle: string): boolea
 }
 
 /**
- * The base with roster `roster`'s handles declared as `members`, wherever the base states them: the roster itself and
- * the domain of every field of a relation or a context that holds one of its handles, each of which carries the
- * roster's members (FieldDomain "handle"), from which a value of the field is drawn (generate/domain.ts pool), a
- * declared get read's key literal among them (execute/session.ts servedReads). A roster changed alone left each such
- * field drawing the handle a removal leaves out, so the next installation's reads of a role whose entry's key holds it
- * (education's Attendance: AttendanceStatus without "Present") named a handle its roster no longer held, which
- * grizzle refuses as MalformedDescription, and the migration died realizing them (privileges' floor case 1,
- * education's laws case 4).
+ * The base with roster `roster`'s handles declared as `members`: the roster's own, the one place the base states them,
+ * which every field of its handles reads (model/rosters.ts rosterMembers).
  */
 const withMembers = (
 	base: BaseSpec,
 	roster: string,
 	members: Arr.NonEmptyReadonlyArray<string>
-): BaseSpec => {
-	const field = (f: FieldSpec): FieldSpec =>
-		f.domain.kind === "handle" && f.domain.closed === roster
-			? { ...f, domain: { ...f.domain, members } }
-			: f
-	return {
-		...base,
-		closed: Arr.map(base.closed, (c) => (c.name === roster ? { ...c, members } : c)),
-		relations: Arr.map(base.relations, (r) => ({ ...r, fields: Arr.map(r.fields, field) })),
-		contexts: Arr.map(base.contexts, (c) => ({ ...c, fields: Arr.map(c.fields, field) }))
-	}
-}
+): BaseSpec => ({
+	...base,
+	closed: Arr.map(base.closed, (c) => (c.name === roster ? { ...c, members } : c))
+})
 
 /**
  * The roster migrations of an installation, each to the installation on its base with one roster's handles changed: a
