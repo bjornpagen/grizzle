@@ -1455,7 +1455,7 @@ export const cteNames = (cte: Cte): ReadonlyArray<string | undefined> => {
 	const body = cte.query
 	return body.kind === "select"
 		? selectNames(body)
-		: body.returning.map((t) => t.alias ?? (t.expr.kind === "column" ? t.expr.column : undefined))
+		: body.returning.map(targetColumnName)
 }
 
 const unnamed = (): never => {

@@ -1428,6 +1428,15 @@ const entriesOf = (from: ReadonlyArray<FromItem>): ReadonlyArray<Entry> =>
 			: [{ join: "item", source: item }]
 	)
 
+/** The names a level's entries are written under, each of a source that names one (`writtenOf`). */
+const writtenAliases = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
+	new Set(
+		entries.flatMap((e) => {
+			const written = writtenOf(e.source)
+			return written === undefined ? [] : [written]
+		})
+	)
+
 const stepEntry = (step: JoinStep): Entry =>
 	step.kind === "cross"
 		? { join: "cross", source: step.source }
@@ -1482,12 +1491,7 @@ const fixedOutputs = (q: OperandSelect): ReadonlyMap<string, Expr> => {
 	) {
 		return new Map()
 	}
-	const inner = new Set(
-		entriesOf(body.from).flatMap((e) => {
-			const w = writtenOf(e.source)
-			return w === undefined ? [] : [w]
-		})
-	)
+	const inner = writtenAliases(entriesOf(body.from))
 	const values = new Map<string, Expr>()
 	for (const c of conjunctsOf(body.where)) {
 		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
@@ -1536,18 +1540,8 @@ const fixedOutputs = (q: OperandSelect): ReadonlyMap<string, Expr> => {
  * it matches no row, keeps its columns as they are.
  */
 const fixedThrough = (entries: ReadonlyArray<Entry>, where: Array<Expr>): void => {
-	const level = new Set(
-		entries.flatMap((e) => {
-			const written = writtenOf(e.source)
-			return written === undefined ? [] : [written]
-		})
-	)
-	const inner = new Set(
-		entries.flatMap((e) => {
-			const written = writtenOf(e.source)
-			return e.join === "left" || written === undefined ? [] : [written]
-		})
-	)
+	const level = writtenAliases(entries)
+	const inner = writtenAliases(entries.filter((e) => e.join !== "left"))
 	const outputs = new Map<string, ReadonlyMap<string, Expr>>()
 	for (const entry of entries) {
 		if (entry.join !== "left" && entry.source.kind === "derived") {
@@ -2452,7 +2446,7 @@ const restrictionsPast = (
 				return
 			}
 			const items = entriesOf(body.from)
-			const written = new Set(items.flatMap((e) => writtenOf(e.source) ?? []))
+			const written = writtenAliases(items)
 			const [only, ...more] = [...qualifiersOf(translated)].filter((a) => written.has(a))
 			const item = items.find((e) => writtenOf(e.source) === only)?.source
 			if (only === undefined || more.length > 0 || item === undefined) {

@@ -1478,11 +1478,7 @@ export class Transform {
 					? s
 					: { ...s, name, params, returns }
 			}
-			case "createGuardTrigger": {
-				const table = this.name(s.table, "relation")
-				const fn = this.name(s.function, "function")
-				return table === s.table && fn === s.function ? s : { ...s, table, function: fn }
-			}
+			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger": {

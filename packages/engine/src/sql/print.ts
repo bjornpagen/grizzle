@@ -2175,8 +2175,11 @@ const plBlock = (out: Lines, block: PlBlock): void =>
  * The dollar-quote tag for a body's lines: `$$` unless a line holds it, then `$gz$`, `$gz1$`, …. No tag holds a
  * newline, so an occurrence in the joined body lies inside one line.
  */
-const dollarQuoteTag = (body: ReadonlyArray<string>): string => {
-	const free = (tag: string): boolean => !body.some((line) => line.includes(tag))
+const dollarQuoteTag = (body: ReadonlyArray<string>): string =>
+	firstFreeTag((tag) => !body.some((line) => line.includes(tag)))
+
+/** The first dollar-quote tag `free` admits, in the one order every body is tried in: `$$`, `$gz$`, `$gz1$`, …. */
+const firstFreeTag = (free: (tag: string) => boolean): string => {
 	if (free("$$")) {
 		return "$$"
 	}
@@ -2335,21 +2338,8 @@ const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
  * whose one occurrence in the body followed by it is its own, so no `$` the body ends in joins the tag and PostgreSQL's
  * scanner ends the body exactly where it ends.
  */
-const declaredBodyTag = (body: string): string => {
-	const free = (tag: string): boolean => `${body}${tag}`.indexOf(tag) === body.length
-	if (free("$$")) {
-		return "$$"
-	}
-	if (free("$gz$")) {
-		return "$gz$"
-	}
-	for (let n = 1; ; n++) {
-		const tag = `$gz${n}$`
-		if (free(tag)) {
-			return tag
-		}
-	}
-}
+const declaredBodyTag = (body: string): string =>
+	firstFreeTag((tag) => `${body}${tag}`.indexOf(tag) === body.length)
 
 /**
  * A declared function's search_path, as its SET clause spells it: pg_catalog, its own schema, then the schema of each

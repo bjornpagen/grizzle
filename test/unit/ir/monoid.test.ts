@@ -124,10 +124,10 @@ export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheir
 			{
 				file: "packages/engine/src/ir/monoid.ts",
 				original:
-					'const summable = (t: ScalarType): boolean => {\n\tswitch (baseOf(t).carrier) {\n\t\tcase "int2":\n\t\tcase "int4":\n\t\tcase "int8":\n\t\tcase "numeric":\n\t\t\treturn true',
+					'\t\tcase "numeric":\n\t\t\treturn { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }',
 				replacement:
-					'const summable = (t: ScalarType): boolean => {\n\tconst base = baseOf(t)\n\tswitch (base.carrier) {\n\t\tcase "int2":\n\t\tcase "int4":\n\t\tcase "int8":\n\t\t\treturn true\n\t\tcase "numeric":\n\t\t\treturn base.typmod !== undefined',
-				why: "sum refuses numeric of no typmod, numeric's, whose identity its literal validator and whose combine its CHECK admit: summable as it stood before numeric was a declared type."
+					'\t\tcase "numeric":\n\t\t\treturn base.typmod === undefined ? undefined : { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }',
+				why: "sum refuses numeric of no typmod, numeric's, whose identity its literal validator and whose combine its CHECK admit: summable as it stood before numeric was a declared type, its zero none."
 			}
 		]
 	})

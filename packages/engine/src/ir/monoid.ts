@@ -9,10 +9,9 @@
  * draws a plane by (`accumulations`: its aggregate, its arithmetic, and a step off the fold's selection). No site
  * dispatches on a monoid's name.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { int8Min } from "#compiler/ir/carriers.ts"
-import { integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
+import { int8Min, integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { MonoidName } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -164,47 +163,6 @@ const isNatural = (t: ScalarType): boolean => {
 	return contract?.name === naturalName && baseOf(t).carrier === "int8"
 }
 
-/**
- * The carriers sum admits: an exact one, whose sums never round and whose combine a CHECK proves in exact arithmetic:
- * the integer types, natural and numeric, numeric(p, s) and numeric alike, never a float. numeric's addition is exact
- * at every typmod and at none, its NaN and infinities combining as numeric.c says (scalar/compute/numeric.ts add), and
- * a sum past what its plane holds, numeric(p, s)'s precision or numeric's own limit, is refused with 22003 as an
- * integer's past its width is. Money is none: its exact arithmetic is through its STABLE cast to numeric, which no
- * CHECK holds, and its own addition raises on overflow instead of failing the law, so a sum of money is a numeric or a
- * bigint of its minor units.
- */
-const summable = (t: ScalarType): boolean => {
-	switch (baseOf(t).carrier) {
-		case "int2":
-		case "int4":
-		case "int8":
-		case "numeric":
-			return true
-		case "money":
-		case "float4":
-		case "float8":
-		case "bool":
-		case "uuid":
-		case "date":
-		case "inet":
-		case "cidr":
-		case "text":
-		case "bytes":
-		case "sha256":
-		case "code":
-		case "bits":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "vector":
-		case "tsvector":
-		case "exactInteger":
-		case "exactMoney":
-		case "variant":
-			return false
-	}
-}
-
 const isSet = (t: ScalarType): boolean => baseOf(t).carrier === "bits"
 
 /** The carriers concat admits: text, refined or not; an accumulator's start, the empty text, is of its language. */
@@ -214,20 +172,15 @@ const zeroInteger: TypedLiteral = Object.freeze({ kind: "int", value: 0n })
 const emptySet: TypedLiteral = Object.freeze({ kind: "handles", handles: Object.freeze([]) })
 const emptyText: TypedLiteral = Object.freeze({ kind: "text", value: "" })
 
-/** A literal of a parsed payload: a payload the module spells itself always parses, so a miss is a defect. */
-const parsed = <A>(value: A | undefined, what: string): A => {
-	if (value === undefined) {
-		defect(`${what} is a canonical payload`)
-	}
-	return value
-}
-
-/** Zero of a summable carrier. */
-const zeroOf = (t: ScalarType): TypedLiteral => {
+/**
+ * The zero of a type, which sum's identity is, where it has one: an integer type's and a numeric's; none for every
+ * other.
+ */
+const zeroOf = (t: ScalarType): TypedLiteral | undefined => {
 	const base = baseOf(t)
 	switch (base.carrier) {
 		case "numeric":
-			return { kind: "numeric", value: parsed(DecimalText.parse("0"), "0") }
+			return { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }
 		case "int2":
 		case "int4":
 		case "int8":
@@ -253,9 +206,20 @@ const zeroOf = (t: ScalarType): TypedLiteral => {
 		case "exactInteger":
 		case "exactMoney":
 		case "variant":
-			defect(`sum admits ${base.carrier}`)
+			return undefined
 	}
 }
+
+/**
+ * The carriers sum admits: those with a zero (zeroOf), which its identity is, each an exact one, whose sums never round
+ * and whose combine a CHECK proves in exact arithmetic: the integer types, natural and numeric, numeric(p, s) and numeric
+ * alike, never a float. numeric's addition is exact at every typmod and at none, its NaN and infinities combining as
+ * numeric.c says (scalar/compute/numeric.ts add), and a sum past what its plane holds, numeric(p, s)'s precision or
+ * numeric's own limit, is refused with 22003 as an integer's past its width is. Money is none: its exact arithmetic is
+ * through its STABLE cast to numeric, which no CHECK holds, and its own addition raises on overflow instead of failing
+ * the law, so a sum of money is a numeric or a bigint of its minor units.
+ */
+const summable = (t: ScalarType): boolean => zeroOf(t) !== undefined
 
 /**
  * The least value of a type, which max's identity is, where it has one: natural's 0, an integer type's minimum, money's,
@@ -280,7 +244,7 @@ const leastOf = (t: ScalarType): TypedLiteral | undefined => {
 				: undefined
 		}
 		case "money":
-			return { kind: "money", value: parsed(MoneyText.parse(`${int8Min}`), "money's least") }
+			return { kind: "money", value: defined(MoneyText.parse(`${int8Min}`), "money's least") }
 		case "numeric":
 		case "float4":
 		case "float8":
@@ -329,7 +293,7 @@ const sum = monoid({
 	planes: [{ fn: "add", delta: "step" }],
 	step: "value",
 	admits: summable,
-	identity: (carrier) => [zeroOf(carrier)]
+	identity: (carrier) => [defined(zeroOf(carrier), "sum's identity over a carrier it admits")]
 })
 
 const or = monoid({

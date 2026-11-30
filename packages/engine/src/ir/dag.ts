@@ -1223,17 +1223,7 @@ export const meaningDigestWithin = (
 	domain: string,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
-	Result.flatMap(normalizeWithin(context, roots), (normal) =>
-		Result.map(
-			digestCarrying(
-				domain,
-				statedForm(normal, digestedFields, stated),
-				withoutSourceLocs,
-				stated.texts
-			),
-			DagDigest
-		)
-	)
+	statedDigestWithin(context, roots, domain, stated, digestedFields)
 
 /**
  * The digest of the rows the DAG `roots` reach within `context` yields (meaningDigestWithin, every scan's keys erased,
@@ -1247,14 +1237,22 @@ export const rowsDigestWithin = (
 	domain: string,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
+	statedDigestWithin(context, roots, domain, stated, rowsFields)
+
+/**
+ * The digest of what the DAG `roots` reach within `context` states (statedForm), each node read by `fields`, under
+ * `domain`, allocation and source locations excluded: a meaning digest's and a rows digest's one derivation.
+ */
+const statedDigestWithin = (
+	context: RelDag,
+	roots: Roots,
+	domain: string,
+	stated: StatedFacts,
+	fields: (node: TableNode) => object
+): Result.Result<DagDigest, CompileError> =>
 	Result.flatMap(normalizeWithin(context, roots), (normal) =>
 		Result.map(
-			digestCarrying(
-				domain,
-				statedForm(normal, rowsFields, stated),
-				withoutSourceLocs,
-				stated.texts
-			),
+			digestCarrying(domain, statedForm(normal, fields, stated), withoutSourceLocs, stated.texts),
 			DagDigest
 		)
 	)
