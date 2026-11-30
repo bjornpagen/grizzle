@@ -36,7 +36,7 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	aims,
@@ -77,8 +77,23 @@ export const referencesIntoOneRelationsSuperkeysInDifferentOrdersOneUniqueIndexP
 			name: "the keys T declares and its references' sets, against its installed unique indexes and PostgreSQL's foreign-key verdicts"
 		},
 		budget: { runs: 12, steered: 12 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/superkey-orders.test.ts#referencesIntoOneRelationsSuperkeysInDifferentOrdersOneUniqueIndexPerColumnSetEveryReferencesForeignKeyLandingOnItAndHolding:-:0.4.1.0.1.1.1.0.1.1.0.1.1.1.0.0.0.1.2.0"
+				),
+				reason:
+					"T of no declared key, referenced at [k, a] fixed c, [k] fixed b, [k, a] fixed b and [k] fixed c: k generated under b's selection and under c's are two columns, each its own unique index, which a role naming the field alone read as one set held twice",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
+			{
+				file: "test/support/pg/fin/installed.ts",
+				original: "return Arr.isReadonlyArrayNonEmpty(selected)",
+				replacement: "return selected.length < 0",
+				why: "A generated column's role names its field alone: two columns of one field generated under two selections read as one, so T's two unique indexes over them read as one column set held twice; the property fails."
+			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original: "\treturn terms.reduce((held, t) => (rank(t) < rank(held) ? t : held))",

@@ -52,8 +52,8 @@ const columnsOf = (r: Reference): Arr.NonEmptyReadonlyArray<Column> =>
 /**
  * The columns of T a fixed target's own UNIQUE holds, a side over its selection (docs/schema.md "Sides"): its guarded term, the
  * one over T's earliest field, its primary key `k` first and every other field after it in declared order
- * (columnsInOrder), generated under its selection, as the seat names a column generated from a field
- * (test/support/pg/fin/installed.ts), and each other term its field's own column. One guarded column holds the side apart:
+ * (columnsInOrder), generated under its selection, which reads its fixed field, as the seat names a column generated
+ * from a field under a selection (test/support/pg/fin/installed.ts), and each other term its field's own column. One guarded column holds the side apart:
  * UNIQUE NULLS DISTINCT and MATCH SIMPLE pass over a row whose guarded column is NULL, a row outside the selection.
  */
 const ownColumnsOf = (r: Extract<Reference, { readonly kind: "fixed" }>): ReadonlyArray<string> => {
@@ -61,7 +61,7 @@ const ownColumnsOf = (r: Extract<Reference, { readonly kind: "fixed" }>): Readon
 	const guarded = Arr.reduce(Arr.tailNonEmpty(r.order), Arr.headNonEmpty(r.order), (held, c) =>
 		rank(c) < rank(held) ? c : held
 	)
-	return Arr.map(r.order, (c) => (c === guarded ? `‹gen ${c}›` : c))
+	return Arr.map(r.order, (c) => (c === guarded ? `‹gen ${c} | ${r.fixed}›` : c))
 }
 
 /** A column set as one text, its columns in code-unit order. */

@@ -6,7 +6,8 @@
  *
  * A column's role is its field's name for a field, and for a law column what its native says it holds: `‹s›` (a
  * family member's successor), `‹i›` (a counted family's index), `‹before f.p›` and `‹after f.p›` (fold f's plane p
- * accumulators), and `‹gen x›` for a column generated from field x (a selected group's guarded term, an owner's key
+ * accumulators), and `‹gen x›` for a column generated from field x over every row, `‹gen x | f, …›` for one generated
+ * from it under a selection, f the fields the selection reads (a selected group's guarded term, an owner's key
  * where its count is above 0, or a pred of the index or the count). A constraint is described by its kind, its relation and
  * its columns' roles in key order, a foreign key also by its target's, with its deferral and its update action as the
  * catalog states them, and the law the installation's constraint map says it reports.
@@ -98,13 +99,27 @@ const heldName = (
 	}
 }
 
+/**
+ * The fields a generated law column's selection reads, each once in its conjuncts' order: none for a column over every
+ * row, whatever its plan.
+ */
+const selectedBy = (
+	plan: Extract<LawModel["natives"][number], { readonly namespace: "column" }>["plan"]
+): ReadonlyArray<string> =>
+	plan.kind === "term"
+		? Arr.dedupe(Arr.flatMap(plan.selection.conjuncts, (c) => Arr.map(c.reads, (f) => f.name)))
+		: []
+
 /** The role a law column holds, from the native that adds it. */
 const lawColumnRole = (
 	native: Extract<LawModel["natives"][number], { readonly namespace: "column" }>
 ): string => {
 	const value = native.object
 	if (value.value.kind !== "drawn") {
-		return `‹gen ${heldName(native.plan)}›`
+		const selected = selectedBy(native.plan)
+		return Arr.isReadonlyArrayNonEmpty(selected)
+			? `‹gen ${heldName(native.plan)} | ${Arr.join(selected, ", ")}›`
+			: `‹gen ${heldName(native.plan)}›`
 	}
 	const d = value.value.draws
 	switch (d.kind) {
@@ -120,7 +135,7 @@ const lawColumnRole = (
 
 /**
  * A drawn law column's role qualified by its family, `‹i›` as `‹i@debits›`: what tells apart the columns of a member of
- * several counted families, each family's own by its count. A generated column is told apart by its field already.
+ * several counted families, each family's own by its count. A generated column is told apart by its field and its selection's fields already.
  */
 const familyRole = (
 	role: string,
