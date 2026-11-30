@@ -70,9 +70,9 @@ export const coach = role(base, "coach", wholeEntriesOf(base), {
  * coaches of its children equal to a parameter, which the write's DAG restates with the parameter read where the
  * coach's column was.
  */
-export type Source = "a class" | "a class's coach"
+export type ClosingSource = "a class" | "a class's coach"
 
-export const sourceGen: Gen<Source> = element<Source>(["a class", "a class's coach"])
+export const sourceGen: Gen<ClosingSource> = element<ClosingSource>(["a class", "a class's coach"])
 
 /** A stage's sessions of a package closed for each child of a class. */
 const ofClass = query(base).rule((r) => {
@@ -94,7 +94,7 @@ const ofClassCoach = query(base).rule((r) => {
 })
 
 /** A stage's sessions closed for each child of a class, read as `source` says. */
-export const closing = (source: Source) =>
+export const closing = (source: ClosingSource) =>
 	source === "a class"
 		? ChangeSet.empty(base).delete(TestSession, ofClass)
 		: ChangeSet.empty(base).delete(TestSession, ofClassCoach)

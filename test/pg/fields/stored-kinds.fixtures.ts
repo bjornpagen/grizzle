@@ -27,7 +27,7 @@ const keptScale = 3
  * text as tsvectorin stores it, an instant of drawn microseconds and a numeric of no typmod: what the case reads back
  * through grizzle and stores.
  */
-export const Source = relation(
+export const Delivered = relation(
 	"Source",
 	{ id: int4, at: instant.stored, doc: tsvector("simple"), amount: numeric },
 	["id"]
@@ -54,14 +54,14 @@ const Copied = relation("Copied", { id: int4, at: instant.stored, doc: tsvector(
 /** Each id's rows one unit: Kept's rows are put again with another row's document, so Kept is mutable. */
 export const Stored = schema(
 	"StoredKinds",
-	[Source, Kept, Copied],
+	[Delivered, Kept, Copied],
 	[mutable(Kept), unit("Read", { id: int4 })]
 )
 
 /** Every row of Source. */
 const sources = query(Stored).rule((r) => {
-	const { id, at, doc, amount } = v(Source, "s")
-	return r.match(Source, { id, at, doc, amount }).find({ id, at, doc, amount })
+	const { id, at, doc, amount } = v(Delivered, "s")
+	return r.match(Delivered, { id, at, doc, amount }).find({ id, at, doc, amount })
 })
 
 /** Every row of Kept. */
@@ -86,8 +86,8 @@ const programs = Object.freeze({
 	copy: ChangeSet.empty(Stored).insert(
 		Copied,
 		query(Stored).rule((r) => {
-			const { id, at, doc } = v(Source, "s")
-			return r.match(Source, { id, at, doc }).find({ id, at, doc })
+			const { id, at, doc } = v(Delivered, "s")
+			return r.match(Delivered, { id, at, doc }).find({ id, at, doc })
 		})
 	),
 	sources,

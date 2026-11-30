@@ -32,7 +32,7 @@ import {
 	amountText,
 	documentTexts,
 	Kept,
-	Source,
+	Delivered,
 	type StoredCase,
 	type StoredFeature,
 	storedCaseGen,
@@ -76,7 +76,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 								const owner = yield* s.session(ownerSession())
 								const names = namesOf(o.installed)
 								const column = (
-									r: typeof Source | typeof Kept,
+									r: typeof Delivered | typeof Kept,
 									f: "id" | "at" | "doc" | "amount"
 								): string => names.column(r, f)
 								yield* owner.begin
@@ -92,17 +92,17 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 										c.note("an instant of bigint's top")
 									}
 									yield* owner.query(
-										`INSERT INTO ${names.table(Source)} (${column(Source, "id")}, ${column(Source, "at")}, ${column(Source, "doc")}, ${column(Source, "amount")}) VALUES ($1::integer, $2::bigint, $3::text::tsvector, $4::numeric)`,
+										`INSERT INTO ${names.table(Delivered)} (${column(Delivered, "id")}, ${column(Delivered, "at")}, ${column(Delivered, "doc")}, ${column(Delivered, "amount")}) VALUES ($1::integer, $2::bigint, $3::text::tsvector, $4::numeric)`,
 										[String(id), String(row.at), texts.raw, amountText(row.amount)]
 									)
 								}
 								yield* owner.commit
-								const held = (table: string, r: typeof Source | typeof Kept) =>
+								const held = (table: string, r: typeof Delivered | typeof Kept) =>
 									owner.values(
 										`SELECT ${column(r, "id")}::text, ${column(r, "at")}::text, ${column(r, "doc")}::text, trim_scale(${column(r, "amount")})::text FROM ${table} ORDER BY ${column(r, "id")}`,
 										[]
 									)
-								const source = yield* held(names.table(Source), Source)
+								const source = yield* held(names.table(Delivered), Delivered)
 								assert.deepEqual(
 									Arr.map(source, (cells) => cells[2]),
 									Arr.map(d.rows, (row) => documentTexts(row).stored),

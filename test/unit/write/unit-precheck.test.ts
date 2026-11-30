@@ -20,7 +20,12 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
-import { closing, coach, type Source, sourceGen } from "#test/unit/write/unit-precheck.fixtures.ts"
+import {
+	closing,
+	coach,
+	type ClosingSource,
+	sourceGen
+} from "#test/unit/write/unit-precheck.fixtures.ts"
 
 /** What the coach's writes compile against: its world. */
 const world = Object.freeze(
@@ -39,7 +44,7 @@ export const aClaimsCheckedUnitDeleteFedByAQueryReadsTheOneEvaluationItsPrecheck
 	property.exhaust(finite(sourceGen), {
 		needs: {},
 		situations: ["a class", "a class's coach"],
-		check: (_, c: Case<Source>) => (source: Source) =>
+		check: (_, c: Case<ClosingSource>) => (source: ClosingSource) =>
 			Effect.sync(() => {
 				const program = succeeded(
 					compileWrite(world.checked, descOf(closing(source)), world.options)
