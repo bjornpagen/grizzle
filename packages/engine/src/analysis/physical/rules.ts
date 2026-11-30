@@ -76,8 +76,14 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, equalityIsIdentity, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
-import { conjuncts, type Fixed, fixedEqual, readColumns } from "#compiler/logical/props.ts"
-import { carrierEquality, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import {
+	conjuncts,
+	equalityOperands,
+	type Fixed,
+	fixedEqual,
+	readColumns
+} from "#compiler/logical/props.ts"
+import { carrierEquality } from "#compiler/scalar/compute/registry.ts"
 
 export interface RuleContext {
 	/**
@@ -134,17 +140,6 @@ const comparing = (types: ReadonlyArray<ScalarType>): Justification =>
  */
 export const nativeComparison = (heading: Heading, columns: ReadonlyArray<string>): Justification =>
 	comparing(columnTypes(heading, columns))
-
-const equalityOperands = (e: ScalarExpr): readonly [ScalarExpr, ScalarExpr] | undefined => {
-	if (e.kind !== "op") {
-		return undefined
-	}
-	const [x, y, ...more] = e.args
-	if (x === undefined || y === undefined || more.length > 0 || nativeOp(e.op)?.fn !== "eq") {
-		return undefined
-	}
-	return [x, y]
-}
 
 /** A span a predicate holds to contain a point, and the expression the point is a function of. */
 interface HeldPoint {
