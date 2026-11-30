@@ -2,7 +2,7 @@
  * Each compiled write's isolation facts are extracted once, as its member compiles (program/isolation/member-facts.ts
  * compiledFacts, program/workload/change.ts certifiableEntry), and certification reads that one extraction wherever it
  * reads them: the round that judges its role (isolationInput), a lowering its role's SERIALIZABLE form's, each extracted
- * as the lowering compiles it, and the fence that locks what a login's write writes (exclusionOf). At hub 74dc1011f the
+ * as its member compiles at SERIALIZABLE beside its READ COMMITTED form (change.ts LowerableEntry), and the fence that locks what a login's write writes (exclusionOf). At hub 74dc1011f the
  * fence extracted them afresh from the write's statements, and on edullm's qti GENMEM's split of the heap 48 s into
  * certification (perf/perf-phys/qti-cert-holders-tip.md) held one statement's ~119 MB of facts twice; the entry
  * certification reads now holds no statement to extract them from again. The work is counted
@@ -16,8 +16,8 @@
  * (readCommittedChanges), then certified.
  *
  * Oracle: a model of what certification reads: each READ COMMITTED write of a formed role, which the first round judges,
- * and each write of a role's SERIALIZABLE form, of a role it lowers or of one with no READ COMMITTED form, which it
- * judges from its lowering on; each extracted once.
+ * and each write of a role's SERIALIZABLE form, a formed role's compiled beside it for a lowering or one with no READ
+ * COMMITTED form, which it judges from its lowering on; each extracted once.
  *
  * Features: a login fenced; a role lowered; a role with no READ COMMITTED form; a role certified READ COMMITTED.
  */
@@ -86,11 +86,8 @@ export const certificationExtractsEachCompiledWritesFactsOnceHoweverManyRoundsLo
 					assert.ok(form !== undefined, `role ${name} served`)
 					const writes = (changes: typeof compiled.changes | typeof form): number =>
 						Arr.flatMap([...changes.members.values()], entriesOf).length
-					if (compiled.kind === "formed") {
-						expected += writes(compiled.changes)
-					}
+					expected += compiled.kind === "formed" ? 2 * writes(compiled.changes) : writes(form)
 					if (level === "serializable") {
-						expected += writes(form)
 						c.note(
 							compiled.kind === "formed" ? "a role lowered" : "a role with no READ COMMITTED form"
 						)
@@ -109,7 +106,7 @@ export const certificationExtractsEachCompiledWritesFactsOnceHoweverManyRoundsLo
 			}),
 		oracle: {
 			kind: "specification",
-			name: "what certification reads: each formed role's READ COMMITTED writes and each SERIALIZABLE form's writes, each once"
+			name: "what certification reads: each formed role's READ COMMITTED writes and each role's SERIALIZABLE writes, each once"
 		},
 		kept: [],
 		kills: [

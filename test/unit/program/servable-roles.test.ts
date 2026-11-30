@@ -5,9 +5,8 @@
  * its served file holds them, its carriers' columns (`carried`: since 28b731aa29 a carrier travels in its transaction's
  * settings, so no write creates one), what its statements seek (`seeks`, ACCESS2-P3's), its parameters and binding, and
  * of its front end the schema, written relations and codes; as certification reads it, beside those its isolation facts, extracted as it compiled
- * (program/isolation/member-facts.ts compiledFacts), and, a formed role's, the prepared write its SERIALIZABLE entry
- * compiles from (LowerableEntry), which certifiedRole drops: no prepared write, so no front end, outlives
- * certification, and an unformed role's none its compile.
+ * (program/isolation/member-facts.ts compiledFacts), and, a formed role's, its SERIALIZABLE entry compiled beside it
+ * (LowerableEntry), which certifiedRole drops: no prepared write, so no front end, outlives its member's compiles.
  * Every role held its compiled writes whole from its compile through certification and the served files, each artifact
  * with every statement's SQL AST, each front end's analyzed DAG, schedule, placements and put choices: edullm's qti 931
  * MB at certification's start (32 compiled writes, their artifacts 604 MB), its whole App 710 MB as the served round
@@ -18,7 +17,7 @@
  * insert and Plain's put, compiled at READ COMMITTED, and SERIALIZABLE where a member has no READ COMMITTED form.
  *
  * Property, per case: every member's entry as certification reads it holds its servable write and its facts, and a
- * formed role's its prepared write, an unformed role's none, its compiled write's own fields the servable write's; every member's servable entry, once certified,
+ * formed role's its SERIALIZABLE entry, no prepared write, its compiled write's own fields the servable write's; every member's servable entry, once certified,
  * holds its servable write and nothing more, its front end's fields the schema, written relations and codes alone; and
  * the roles retain no prepared write: the prepared writes alive with the servable roles held are those alive once they
  * are released, each count V8's after a full collection (node:v8 queryObjects over write/program/compile.ts
@@ -29,9 +28,9 @@
  * every holder in the worker and went red in a mixed run (REDS7, 187 properties, unit and pg, one prepared write left
  * at case 86, green on its replay). Oracle: specification, a
  * servable entry is what reads it after its compile. Kills: the entry certification reads holds its compiled write
- * whole; an unformed role's keeps its prepared write; the servable write keeps its prepared write under a key no field
- * names, which the count alone sees; the servable entry holds the compiled write whole; the certified entry keeps the
- * facts and the prepared write.
+ * whole; an unformed role's compiles a SERIALIZABLE entry beside it; the servable write keeps its prepared write under a
+ * key no field names, which the count alone sees; the servable entry holds the compiled write whole; the certified
+ * entry keeps the facts and the SERIALIZABLE entry.
  *
  * Features: a role with a member lacking a form, a formed role.
  */
@@ -109,8 +108,8 @@ const lowerableFields = fieldsOf({
 	facts: true,
 	names: true,
 	params: true,
-	prepared: true,
 	schema: true,
+	serializable: true,
 	source: true
 } satisfies Record<keyof LowerableEntry, true>)
 
@@ -154,8 +153,8 @@ const servableRoles = (
 						fieldsOf(entry),
 						compiled.kind === "formed" ? lowerableFields : certifiableFields,
 						compiled.kind === "formed"
-							? "the entry certification reads of a formed role: its servable fields, its facts and its prepared write"
-							: "the entry certification reads of an unformed role: its servable fields and its facts, no prepared write"
+							? "the entry certification reads of a formed role: its servable fields, its facts and its SERIALIZABLE entry, no prepared write"
+							: "the entry certification reads of an unformed role: its servable fields and its facts, no prepared write or SERIALIZABLE entry"
 					)
 					assert.deepEqual(
 						fieldsOf(entry.compiled),
@@ -231,7 +230,7 @@ export const aRolesServableChangeMembersHoldTheirWritesSlicesAloneAndNoPreparedW
 				file: "packages/engine/src/program/workload/change.ts",
 				original: "\t\t\t\t\t\tcertifiableEntry(program, entry, names.value)\n",
 				replacement: "\t\t\t\t\t\tlowerableEntry(program, entry, names.value)\n",
-				why: "An unformed role's entry keeps its prepared write, as every entry did, though nothing lowers the role, so its front ends live until certification ends: the entry has a prepared write, and the search fails."
+				why: "An unformed role's entry compiles a SERIALIZABLE entry beside it, though it is compiled at SERIALIZABLE already and nothing lowers it: the entry has a field more than its slice, and the search fails."
 			},
 			{
 				file: "packages/engine/src/program/workload/change.ts",
@@ -252,7 +251,7 @@ export const aRolesServableChangeMembersHoldTheirWritesSlicesAloneAndNoPreparedW
 					"const certifiedEntry = <S extends ParamSource>(entry: CertifiableEntry<S>): ServableEntry<S> =>\n\tObject.freeze({\n",
 				replacement:
 					"const certifiedEntry = <S extends ParamSource>(entry: CertifiableEntry<S>): ServableEntry<S> =>\n\tObject.freeze({\n\t\t...entry,\n",
-				why: "The servable entry keeps every field of the entry certification read, its facts and a formed role's prepared write among them: its fields are more than its slice, and the search fails."
+				why: "The servable entry keeps every field of the entry certification read, its facts and a formed role's SERIALIZABLE entry among them: its fields are more than its slice, and the search fails."
 			}
 		]
 	})

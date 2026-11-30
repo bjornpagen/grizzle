@@ -16,8 +16,8 @@
  * Property 1, per case: the served compile takes the front end the plan compiled of each member and compiles none of its
  * own (planned.ts take): no ChangeSet's front end is compiled as the login compiles (the calls of
  * write/frontend/compile.ts compileChangeSet, counted, test/support/kernel/calls.ts), and once it has compiled, the plan
- * holds none of its members' front ends, each taken once, so each dies with the compile that read it, or, a formed
- * role's, with its certification, which compiles its SERIALIZABLE entry from it (change.ts LowerableEntry). Oracle:
+ * holds none of its members' front ends, each taken once, so each dies with the compiles that read it (a formed role's
+ * at READ COMMITTED and SERIALIZABLE, change.ts LowerableEntry). Oracle:
  * specification, one front end per ChangeSet and set of fill contexts across the plan and the served compile, taken
  * once. Kills: the served compile reads no planned front end, so it compiles each again; a take leaves the front end in
  * the plan, which holds every one through the served round.

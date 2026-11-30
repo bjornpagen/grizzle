@@ -1,16 +1,16 @@
 /**
  * A workload ChangeSet's member is prepared once for each set of its fill contexts (write/program/compile.ts
- * PreparedWrite: its front end, compileChangeSet, and its put targets, which read no isolation level) and compiled once,
- * at its role's level. Its put targets decide whether it has a READ COMMITTED form (PreparedWrite.readCommittedLack,
+ * PreparedWrite: its front end, compileChangeSet, and its put targets, which read no isolation level) and compiled once
+ * at each level its role may be served at. Its put targets decide whether it has a READ COMMITTED form (PreparedWrite.readCommittedLack,
  * write/schedule/plan.ts readCommittedLack), so a role certification reads at READ COMMITTED is prepared first and read
  * for its form (readCommittedRole, phase `frontEnd`), then compiled at one level (membersAt, phase `changeSet`): READ
- * COMMITTED where every member has a form, SERIALIZABLE alone where one lacks it. A formed role's entries keep their
- * prepared writes (LowerableEntry), so a role certification leaves SERIALIZABLE compiles each at it from the one its
- * READ COMMITTED entry compiled from (serializableChanges), its front end and put targets never again, where it
- * prepared each again from its value (qti-pie's ledger result composition: 38 s of its 75 s lowering); an unformed
- * role's entries keep none, since nothing lowers it. A role with a member lacking a form compiled every member at READ
- * COMMITTED first, each formed member's compile thrown away, each lacking one's placed for its refusal, and then at
- * SERIALIZABLE.
+ * COMMITTED where every member has a form, each compiled at SERIALIZABLE beside it from the same prepared write
+ * (LowerableEntry), which certification reads where it leaves the role SERIALIZABLE (serializableChanges), so no front
+ * end compiles again and no prepared write lives into certification; SERIALIZABLE alone where one lacks it. The
+ * lowering prepared each member again from its value (qti-pie's ledger result composition: 38 s of its 75 s lowering);
+ * keeping each prepared write for it held every formed role's front ends at once (metis: 1.12 GB more heap as
+ * certification began). A role with a member lacking a form compiled every member at READ COMMITTED first, each formed
+ * member's compile thrown away, each lacking one's placed for its refusal, and then at SERIALIZABLE.
  *
  * The boxes, exhausted: logins of one or two roles, each writing a range primary key (Room), its mutable twin (Hold),
  * whose inserts and puts have no READ COMMITTED form, and a scalar key (Plain), whose have, each role's workload one or
@@ -22,18 +22,18 @@
  *
  * Property (work): after the login's READ COMMITTED compile, a role with a member lacking a form names exactly those
  * members, in its workload's order, each with its relation, its entries compiled at SERIALIZABLE, and a formed role's
- * at READ COMMITTED; the login's compile prepared every member once (write/program/compile.ts preparedWrite), compiled
- * it once and placed it once (compileAt, placementOf) and compiled no front end, each its plan's
- * (write/frontend/compile.ts compileChangeSet), each call counted (test/support/kernel/calls.ts); and a formed role
- * compiled again at SERIALIZABLE compiles and places each member once from its prepared write, preparing none and
- * compiling no front end. Kills: each read of a member prepares it again; a role compiles every member at READ
- * COMMITTED before reading its form; a lowered role prepares each member again from its value.
+ * at READ COMMITTED with its SERIALIZABLE entry beside each; the login's compile prepared every member once
+ * (write/program/compile.ts preparedWrite), compiled and placed it once at each level its role may be served at, a
+ * formed role's member twice and an unformed one's once (compileAt, placementOf), and compiled no front end, each its
+ * plan's (write/frontend/compile.ts compileChangeSet), each call counted (test/support/kernel/calls.ts); and a formed
+ * role lowered to SERIALIZABLE compiles, places and prepares nothing and compiles no front end. Kills: each read of a
+ * member prepares it again; a role compiles every member at READ COMMITTED before reading its form; the lowering
+ * compiles each member again from its value.
  *
  * Property (heap): at the start of a role's first compile, reported to the login's phases (core/phase.ts
  * `changeSet`), the prepared writes alive (counted by V8 after a full collection) are those alive before the login
  * compiled and one for each of its members, the ones its forms were read from; once the login compiled, with its
- * compile held, those alive before it and, for a formed role, one for each member, the one its SERIALIZABLE entry
- * compiles from. And no placement outlives the compile that read it: at the start of the role's last ChangeSet's
+ * compile held, those alive before it alone, a formed role's SERIALIZABLE entries compiled. And no placement outlives the compile that read it: at the start of the role's last ChangeSet's
  * compile, where each earlier member has compiled with its prepared write alive, and once the login compiled, the
  * physical analyses alive (analysis/physical/analyze.ts PropsUnder, one for each) are those alive before the login
  * compiled (edullm's qti: the learner role's decideStage placement alone ~1.1 GB). Every count is read in the one
@@ -41,7 +41,7 @@
  * the worker runs between two of them and each difference is this compile's own, where the first counts were read
  * before the call counter's awaits and a worker's other work could land between them (the unit tier at load 170 and
  * 0be68193: one analysis more, twice). Kills: each read of a member prepares it again; a prepared write keeps its
- * placement for its next compile; a formed role's entry drops its prepared write.
+ * placement for its next compile; a formed role's entry keeps its prepared write for its lowering.
  *
  * Features: a role with a member lacking a form, a formed role.
  */
@@ -144,8 +144,8 @@ const heapOverCompile = (login: ReturnType<typeof changeLoginOf>, members: numbe
 	}
 }
 
-/** A role's members are prepared and compiled once, at its level, and a lowered role compiles each from its prepared write. */
-export const aRolesMembersArePreparedAndCompiledOnceAtItsLevelAndALoweredRoleCompilesEachFromItsPreparedWrite =
+/** A role's members are prepared once and compiled once at each level it may be served at, and a lowering compiles nothing. */
+export const aRolesMembersArePreparedOnceAndCompiledOnceAtEachLevelAndALoweringCompilesNothing =
 	property.exhaust(finite(loginsGen), {
 		needs: {},
 		box: "every login of one or two roles, each role's workload one or two of Room's insert, Hold's put and Plain's insert and put",
@@ -162,9 +162,19 @@ export const aRolesMembersArePreparedAndCompiledOnceAtItsLevelAndALoweredRoleCom
 					counted
 				)
 				const members = Arr.reduce(drawn, 0, (n, held) => n + held.length)
+				/** Each member's compiles: a formed role's at READ COMMITTED and SERIALIZABLE, an unformed one's at SERIALIZABLE. */
+				const levels = Arr.reduce(
+					drawn,
+					0,
+					(n, held) => n + (Arr.every(held, (p) => programs[p].formed) ? 2 : 1) * held.length
+				)
 				assert.equal(work.prepares, members, "each member prepared once, its form read from it")
-				assert.equal(work.compiles, members, "each member compiled once, at its role's level")
-				assert.equal(work.placements, members, "each member placed once")
+				assert.equal(
+					work.compiles,
+					levels,
+					"each member compiled once at each level its role may be served at"
+				)
+				assert.equal(work.placements, levels, "each member placed once at each level")
 				assert.equal(work.frontEnds, 0, "no front end compiled: each member's its plan's")
 				for (const [i, held] of drawn.entries()) {
 					const compiled = roles.get(`writer${i}`)
@@ -192,21 +202,21 @@ export const aRolesMembersArePreparedAndCompiledOnceAtItsLevelAndALoweredRoleCom
 						continue
 					}
 					c.note("a formed role")
-					for (const entry of entries) {
+					for (const entry of Arr.flatMap([...compiled.changes.members.values()], entriesOf)) {
 						assert.equal(entry.compiled.level, "readCommitted", "compiled at READ COMMITTED")
 					}
 					const [lowered, again] = yield* callCounts(
 						Effect.sync(() => succeeded(serializableChanges(compiled.changes), "SERIALIZABLE")),
 						counted
 					)
-					assert.equal(
-						again.frontEnds,
-						0,
-						"no front end compiled: each member's its READ COMMITTED entry's"
-					)
+					assert.equal(again.frontEnds, 0, "no front end compiled: each member's its plan's")
 					assert.equal(again.prepares, 0, "no member prepared again")
-					assert.equal(again.compiles, held.length, "each member compiled once, at SERIALIZABLE")
-					assert.equal(again.placements, held.length, "each member placed once, at SERIALIZABLE")
+					assert.equal(
+						again.compiles,
+						0,
+						"no member compiled again: each compiled at SERIALIZABLE beside it"
+					)
+					assert.equal(again.placements, 0, "no member placed again")
 					for (const entry of Arr.flatMap([...lowered.members.values()], entriesOf)) {
 						assert.equal(entry.compiled.level, "serializable", "compiled at SERIALIZABLE")
 					}
@@ -214,7 +224,7 @@ export const aRolesMembersArePreparedAndCompiledOnceAtItsLevelAndALoweredRoleCom
 			}),
 		oracle: {
 			kind: "specification",
-			name: "one preparation and one compile of each member at its role's level, and a lowered role compiled from its prepared writes"
+			name: "one preparation of each member and one compile at each level its role may be served at, and a lowering that compiles nothing"
 		},
 		kept: [],
 		kills: [
@@ -232,10 +242,10 @@ export const aRolesMembersArePreparedAndCompiledOnceAtItsLevelAndALoweredRoleCom
 			},
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: '\t\t\tResult.map(entry.prepared.compile("serializable"), (compiled) =>\n',
+				original: "\t\tconst lowered = variantsTraverse(variants, (entry) => entry.serializable)\n",
 				replacement:
-					'\t\t\tResult.map(Result.flatMap(prepareWrite(entry.prepared.schema, entry.change.desc, entry.prepared.options), (p) => p.compile("serializable")), (compiled) =>\n',
-				why: "A lowered role prepares each member again from its value, as the lowering did: each member's front end compiles again at SERIALIZABLE, and the search fails."
+					'\t\tconst lowered = variantsTraverse(variants, (entry) => compileParsed(role.artifacts, entry.change, new Set(), "serializable", entry.clock, entry.source))\n',
+				why: "The lowering compiles each member again from its value, as it did: each member's front end compiles again at SERIALIZABLE, and the search fails."
 			}
 		]
 	})
@@ -269,13 +279,10 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 					heap.analysesBefore,
 					"no placement alive once the login compiled"
 				)
-				const formed = Arr.every(held, (p) => programs[p].formed)
 				assert.equal(
 					heap.preparedAfter,
-					heap.preparedBefore + (formed ? held.length : 0),
-					formed
-						? "a formed role's compile held: one prepared write for each member, what its SERIALIZABLE entry compiles from"
-						: "an unformed role's compile held: no prepared write"
+					heap.preparedBefore,
+					"the login's compile held: no prepared write alive, a formed role's SERIALIZABLE entries compiled beside its READ COMMITTED ones"
 				)
 				assert.equal(heap.roles.size, 1, "the login's one role, held")
 			}),
@@ -301,10 +308,10 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 			},
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original:
-					"\tObject.freeze({ ...certifiableEntry(name, entry, names), prepared: entry.prepared })\n",
-				replacement: "\tObject.freeze({ ...certifiableEntry(name, entry, names) })\n",
-				why: "A formed role's entry drops its prepared write, as every entry did: once the login compiled, its formed role holds none of the writes its SERIALIZABLE entries compile from, and the search fails."
+				original: "\t\t...certifiableEntry(name, entry, names),\n\t\tserializable:",
+				replacement:
+					"\t\t...certifiableEntry(name, entry, names),\n\t\tprepared: entry.prepared,\n\t\tserializable:",
+				why: "A formed role's entry keeps its prepared write for its lowering, as e353fdad's did: once the login compiled, the role holds a prepared write for each member, every formed role's front ends alive at once into certification (metis: 1.12 GB), and the search fails."
 			}
 		]
 	})

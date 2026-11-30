@@ -153,15 +153,18 @@ export interface CertifiableEntry<S extends ParamSource = ParamSource> extends S
 }
 
 /**
- * A ChangeSet compiled for a role at READ COMMITTED as certification reads it (CertifiableEntry), with the write it was
- * compiled from (PreparedWrite), its front end and put targets, which read no level: what its SERIALIZABLE entry
- * compiles from where certification leaves its role SERIALIZABLE (serializableChanges), so each variant's front end
- * compiles once whatever its levels, where the lowering compiled it again from its value (qti-pie's ledger result
- * composition: 38 s of its 75 s lowering). Only a formed role's entries hold one: an unformed role compiles at
- * SERIALIZABLE alone and is never lowered, so its front ends die with their compiles.
+ * A ChangeSet compiled for a role at READ COMMITTED as certification reads it (CertifiableEntry), with its SERIALIZABLE
+ * entry, or that compile's refusal, compiled beside it from the one write it was prepared as (PreparedWrite), its
+ * front end and put targets, which read no level: what its role is served and judged by where certification leaves it
+ * SERIALIZABLE (serializableChanges). Each variant's front end so compiles once whatever its levels and dies with its
+ * member's compiles, where the lowering compiled it again from its value (qti-pie's ledger result composition: 38 s of
+ * its 75 s lowering), and no prepared write lives into certification, where keeping each one for the lowering held
+ * every formed role's front ends at once (metis: 1.12 GB more heap as certification began, maxrss 3,134,308 KB to
+ * 3,366,548 KB). A refusal at SERIALIZABLE refuses only a lowering that reads it. Only a formed role's entries hold
+ * one: an unformed role compiles at SERIALIZABLE alone and is never lowered.
  */
 export interface LowerableEntry<S extends ParamSource = ParamSource> extends CertifiableEntry<S> {
-	readonly prepared: PreparedWrite
+	readonly serializable: Result.Result<CertifiableEntry<S>, CompileError>
 }
 
 /**
@@ -198,7 +201,7 @@ export type CertifiableRole<
 
 /**
  * One formed role of a login with its change members compiled at READ COMMITTED as certification reads them, each with
- * the write its SERIALIZABLE entry compiles from (RoleMembers, LowerableEntry).
+ * its SERIALIZABLE entry compiled beside it (RoleMembers, LowerableEntry).
  */
 export type LowerableRole<S extends ParamSource = ParamSource> = RoleMembers<
 	"readCommitted",
@@ -242,16 +245,24 @@ const certifiableEntry = <S extends ParamSource>(
 		facts: compiledFacts(name, entry.compiled, names)
 	})
 
-/** `entry` of change member `name` as certification reads it (certifiableEntry), its prepared write kept
- * (LowerableEntry). */
+/**
+ * `entry` of change member `name`, compiled at READ COMMITTED, as certification reads it (certifiableEntry), with its
+ * prepared write compiled at SERIALIZABLE beside it, read as certification reads it too (LowerableEntry), its prepared
+ * write dropped with both compiles.
+ */
 const lowerableEntry = <S extends ParamSource>(
 	name: string,
 	entry: ChangeEntry<S>,
 	names: ExtractNames
 ): LowerableEntry<S> =>
-	Object.freeze({ ...certifiableEntry(name, entry, names), prepared: entry.prepared })
+	Object.freeze({
+		...certifiableEntry(name, entry, names),
+		serializable: Result.map(entry.prepared.compile("serializable"), (compiled) =>
+			certifiableEntry(name, { ...entry, compiled }, names)
+		)
+	})
 
-/** `entry` as its served file reads it once certified (ServableEntry): its facts and any prepared write dropped. */
+/** `entry` as its served file reads it once certified (ServableEntry): its facts and any SERIALIZABLE entry dropped. */
 const certifiedEntry = <S extends ParamSource>(entry: CertifiableEntry<S>): ServableEntry<S> =>
 	Object.freeze({
 		params: entry.params,
@@ -291,8 +302,8 @@ export const servableRoles = <L extends Isolation, S extends ParamSource>(
 	new Map([...roles].map(([name, role]) => [name, servableRole(role)] as const))
 
 /**
- * `role`, as its certification read it, as its served file reads it (ServableRole): its facts and any prepared writes
- * dropped, which its certification read and nothing after it does.
+ * `role`, as its certification read it, as its served file reads it (ServableRole): its facts and any SERIALIZABLE
+ * entries dropped, which its certification read and nothing after it does.
  */
 export const certifiedRole = <L extends Isolation, S extends ParamSource>(
 	role: CertifiableRole<L, S>
@@ -654,7 +665,7 @@ const roleBase = <S extends ParamSource>(
 
 /**
  * `base`'s change members compiled at `level`, or the first that refuses, each member's compile a phase reported to
- * `phases` (`changeSet`), and each entry kept as `keep` makes it as its member compiles, so a member's compile holds
+ * `phases` (`changeSet`), and each entry kept as `keep` makes it in its member's phase, so a member's compile holds
  * only what `keep` keeps of it past the next member's.
  */
 const membersAt = <L extends Isolation, S extends ParamSource, E>(
@@ -667,15 +678,14 @@ const membersAt = <L extends Isolation, S extends ParamSource, E>(
 	const members = new Map<string, Variants<E>>()
 	for (const program of base.programs) {
 		const variants = phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
-			program.compile(level)
+			Result.map(program.compile(level), (compiled) =>
+				variantsMap(compiled, (entry) => keep(program.name, entry))
+			)
 		)
 		if (!variants.ok) {
 			return Result.err({ role: name, program: program.name, error: variants.error })
 		}
-		members.set(
-			program.name,
-			variantsMap(variants.value, (entry) => keep(program.name, entry))
-		)
+		members.set(program.name, variants.value)
 	}
 	return Result.ok({
 		input: base.input,
@@ -701,8 +711,8 @@ const roleChanges = <L extends Isolation, S extends ParamSource>(
  * changes at READ COMMITTED, which certification judges it by and serves where it certifies the role; or some member
  * with no READ COMMITTED form (core/errors.ts NoReadCommittedForm), which no certificate can serve at that level, the
  * role's changes at SERIALIZABLE, the form it is served, beside each such member with the relation it has none for.
- * Each entry is as certification reads it (CertifiableEntry), a formed role's with the write its SERIALIZABLE entry
- * compiles from (LowerableEntry).
+ * Each entry is as certification reads it (CertifiableEntry), a formed role's with its SERIALIZABLE entry compiled
+ * beside it (LowerableEntry).
  */
 export type ReadCommittedRole<S extends ParamSource = ParamSource> =
 	| { readonly kind: "formed"; readonly changes: LowerableRole<S> }
@@ -807,27 +817,18 @@ export const readCommittedChanges = <S extends ParamSource>(
 }
 
 /**
- * `role` compiled for SERIALIZABLE, each entry's prepared write (LowerableEntry `prepared`) compiled at it, holding side
- * first: what a login's served file projects for a role its certification leaves SERIALIZABLE, and what that
- * certification then reads of it (program/isolation/certification.ts). No front end compiles again: each variant's is
- * the one its READ COMMITTED entry compiled from, so a ChangeSet's front end compiles once for each set of its fill
- * contexts, its put targets are chosen once, and only the lowering, which reads the level, runs at each. No entry of
- * the lowered role keeps its prepared write (CertifiableEntry).
+ * `role` at SERIALIZABLE, each entry its SERIALIZABLE entry (LowerableEntry `serializable`), holding side first, or the
+ * first refusal in that order: what a login's served file projects for a role its certification leaves SERIALIZABLE,
+ * and what that certification then reads of it (program/isolation/certification.ts). Nothing compiles here: each entry
+ * was compiled at SERIALIZABLE from the prepared write its READ COMMITTED entry was, so a ChangeSet's front end
+ * compiles once for each set of its fill contexts and its put targets are chosen once.
  */
 export const serializableChanges = <S extends ParamSource>(
 	role: LowerableRole<S>
 ): Result.Result<CertifiableRole<"serializable", S>, CompileError> => {
-	const names = extractNames(role)
-	if (!names.ok) {
-		return names
-	}
 	const members = new Map<string, Variants<CertifiableEntry<S>>>()
 	for (const [name, variants] of role.members) {
-		const lowered = variantsTraverse(variants, (entry) =>
-			Result.map(entry.prepared.compile("serializable"), (compiled) =>
-				certifiableEntry(name, { ...entry, compiled }, names.value)
-			)
-		)
+		const lowered = variantsTraverse(variants, (entry) => entry.serializable)
 		if (!lowered.ok) {
 			return lowered
 		}
