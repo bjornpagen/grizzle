@@ -689,15 +689,19 @@ interface RowShape {
 	readonly rest: ReadonlyArray<ShapedColumn>
 }
 
-const rowShape = (codes: Codebook, columns: Columns, at: NestedLayoutData): RowShape => {
+/** The shape of `layout`'s rows (`RowShape`): each column at its position among `columns`, with its carrier's spec under
+ * the installation's codes. */
+const layoutShape = (codes: Codebook, columns: Columns, layout: LaidLayout): RowShape => {
 	const shaped = (c: LaidColumn): ShapedColumn => ({
 		key: c.key,
 		at: columns.at(c.key),
 		spec: carrierSpecOf(c.type, codes)
 	})
-	const sent = sentLayout(at)
-	return { key: mapNonEmpty(sent.key, shaped), rest: sent.columns.map(shaped) }
+	return { key: mapNonEmpty(layout.key, shaped), rest: layout.columns.map(shaped) }
 }
+
+const rowShape = (codes: Codebook, columns: Columns, at: NestedLayoutData): RowShape =>
+	layoutShape(codes, columns, sentLayout(at))
 
 /** A filled row as its relation's set holds it (`NestedRow`): its walk's cells and their texts, every sent column's held
  * once it is made, its cells as sent, and its identity, its sent columns' texts. */
@@ -734,13 +738,7 @@ export const cellsReader = (
 	columns: Columns,
 	layout: LaidLayout
 ): ((values: Cells, texts: Texts) => ReadonlyArray<MemberCell>) => {
-	const shaped = (c: LaidColumn): ShapedColumn => ({
-		key: c.key,
-		at: columns.at(c.key),
-		spec: carrierSpecOf(c.type, codes)
-	})
-	const key = layout.key.map(shaped)
-	const rest = layout.columns.map(shaped)
+	const { key, rest } = layoutShape(codes, columns, layout)
 	return (values, texts) => [
 		...key.map((c) => paramOfText(c.spec, textAt(values, texts, c.at, c.spec))),
 		...rest.map((c) => cellOfText(c.spec, values[c.at], textAt(values, texts, c.at, c.spec)))
