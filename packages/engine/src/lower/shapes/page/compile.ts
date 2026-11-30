@@ -1,7 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
-	lastNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -37,8 +36,6 @@ import {
 	columnIn,
 	distinctSelect,
 	emptyEnv,
-	type Env,
-	envOf,
 	carriesNothing,
 	evaluatedAsItStands,
 	headingTargets,
@@ -52,6 +49,7 @@ import {
 import {
 	ConservativeDelivery,
 	type Delivery,
+	filteredGroup,
 	type ParentRows,
 	statementRows
 } from "#compiler/lower/conservative/deliver.ts"
@@ -109,7 +107,7 @@ import {
 	positionedSlots,
 	type RequestSlots,
 	reversedCompletedOrder,
-	reversedOrder,
+	fetchOrder,
 	type VariantFill,
 	variantDirection,
 	type WindowStart
@@ -135,7 +133,7 @@ import type {
 	OrderItem,
 	Select
 } from "#compiler/sql/ast.ts"
-import { and, binary, conjunction, keyedSet, select, unitRow } from "#compiler/sql/build.ts"
+import { binary, conjunction, keyedSet, select, unitRow } from "#compiler/sql/build.ts"
 import { type Emitting, sentText } from "#compiler/sql/emit.ts"
 
 /**
@@ -304,30 +302,6 @@ interface Retained {
 }
 
 /**
- * The filters above a heterogeneous union, applied to one group's rows over the scope of the nodes between the
- * delivery and the union (conservative/deliver.ts groups, shapes/index.ts headingGroups).
- */
-const filtered = (
-	cx: LowerContext,
-	plan: Extract<PageShape, { kind: "groups" }>["plan"],
-	rel: Select,
-	heading: Heading,
-	distinct: boolean
-): Select => {
-	const filters = plan.filters
-	if (!isNonEmpty(filters)) {
-		return rel
-	}
-	const input = cx.wrap(rel, heading, { kind: "node", node: lastNonEmpty(filters).id })
-	const scope: Env = envOf([...plan.spineNodes, plan.union].map((n) => [n.id, input.map] as const))
-	const where = and(mapNonEmpty(filters, (f) => lowerExpr(cx, f.pred, scope)))
-	const targets = headingTargets(heading, input.map)
-	return distinct
-		? distinctSelect(targets, [input.item], [where])
-		: select(keyedSet(targets, [input.item], where, "a page group's filtered rows"))
-}
-
-/**
  * The conservative artifact's kit, the page oracle's baseline: each part lowered as a statement of its own, which
  * computes the page's rows again for each attachment, and the program those statements' parts are of
  * (shapes/index.ts partedConservative).
@@ -364,7 +338,9 @@ const conservativeKit = <F extends PageFill>(
 				"UNION",
 				mapNonEmpty(g.arms, (arm) => armCore(cx, arm, g.heading, emptyEnv))
 			)
-			return filtered(cx, plan, rel, g.heading, true)
+			return filteredGroup(cx, plan, rel, g.heading, (targets, from, where) =>
+				distinctSelect(targets, [from], [where])
+			)
 		},
 		order: (order, heading, map) => completedOrderItems(order, heading, map),
 		retained: (retained, heading, origin) => ({
@@ -419,7 +395,14 @@ const optimizedKit = <F extends PageFill>(
 			return facts.unique(node) === undefined ? withBoundary(cx, node, lowered) : lowered
 		},
 		group: (plan, g) =>
-			filtered(cx, plan, groupRows(cx, plan.union, g, emptyEnv, facts), g.heading, false),
+			filteredGroup(
+				cx,
+				plan,
+				groupRows(cx, plan.union, g, emptyEnv, facts),
+				g.heading,
+				(targets, from, where) =>
+					select(keyedSet(targets, [from], where, "a page group's filtered rows"))
+			),
 		order: (order, heading, map, origin, originHeading) =>
 			orderItemsOf(order, heading, map, {
 				leading: [],
@@ -478,10 +461,9 @@ const pageShapeOf = <F extends PageFill>(
 interface PageSource<S> {
 	readonly rel: () => OperandSelect
 	readonly heading: Heading
-	/** The node whose rows these are, for names and facts. */
+	/** The node whose rows these are, for names and facts, which the order's totality is proved on. */
 	readonly origin: RelNode
-	/** The node and heading the order's totality is proved on. */
-	readonly orderOrigin: RelNode
+	/** The heading the order's totality is proved on. */
 	readonly orderHeading: Heading
 	readonly role: RowsRole
 	/** Whether attachments read its rows, which the statement then holds once (Retained). */
@@ -500,7 +482,6 @@ const sourcesOf = <F extends PageFill, S, P>(
 				rel: () => kit.rows(shape.rows),
 				heading: shape.heading,
 				origin: shape.rows,
-				orderOrigin: shape.rows,
 				orderHeading: shape.heading,
 				role: { kind: "main" },
 				attached: shape.spine.attachments.length > 0,
@@ -510,34 +491,17 @@ const sourcesOf = <F extends PageFill, S, P>(
 	}
 	const { plan } = shape
 	const union = plan.union
-	const at = nodeLabel(union)
-	const scope = [...plan.spineNodes, union]
 	return mapNonEmpty(union.groups, (g, gi) => ({
 		rel: () => kit.group(plan, g),
 		heading: g.heading,
 		origin: union,
-		orderOrigin: union,
 		orderHeading: union.heading,
 		role: { kind: "headingGroup", group: gi },
 		attached: true,
-		attachments: (rows: ParentRows) => {
-			const above = kit.attach(rows, scope, plan.attachments)
-			const [only, ...others] = g.arms
-			if (others.length === 0) {
-				const armSpine = kit.delivery.spine(only)
-				return [...above, ...kit.attach(rows, armSpine.nodes, armSpine.attachments)]
-			}
-			for (const arm of g.arms) {
-				if (kit.delivery.spine(arm).attachments.length > 0) {
-					refuse(
-						"UnsupportedOperation",
-						at,
-						`attachments on the arm ${arm.id} of a heading group of several arms`
-					)
-				}
-			}
-			return above
-		}
+		attachments: (rows: ParentRows) =>
+			kit.delivery
+				.groupSpines(plan, g)
+				.flatMap((spine) => kit.attach(rows, spine.nodes, spine.attachments))
 	}))
 }
 
@@ -563,7 +527,7 @@ const heldWindow = (
 				"a window's held rows"
 			)
 		),
-		orderBy: direction === "backward" ? reversedOrder(declared) : declared
+		orderBy: fetchOrder(direction, declared)
 	}
 }
 
@@ -699,7 +663,7 @@ const requestProgram = <F extends PageFill, S, P>(
 	const paged = (source: PageSource<S>, start: WindowStart, limit: () => Expr): Select => {
 		const origin = { kind: "node", node: source.origin.id } as const
 		const order = (map: ColumnMap, heading: Heading) =>
-			kit.order(shape.order, heading, map, source.orderOrigin, source.orderHeading)
+			kit.order(shape.order, heading, map, source.origin, source.orderHeading)
 		const window = kit.window
 		if (window.kind === "driven" && sources.length === 1) {
 			const driver = window.driver
@@ -817,13 +781,7 @@ const requestProgram = <F extends PageFill, S, P>(
 								part.read(),
 								source,
 								(map) =>
-									kit.order(
-										shape.order,
-										source.heading,
-										map,
-										source.orderOrigin,
-										source.orderHeading
-									),
+									kit.order(shape.order, source.heading, map, source.origin, source.orderHeading),
 								direction
 							)
 						: windowRows(source, "delivered"),

@@ -3,7 +3,8 @@ import {
 	concatNonEmpty,
 	isNonEmpty,
 	lastNonEmpty,
-	mapNonEmpty
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { type DeliverySpine, deliverySpine } from "#compiler/ir/dag.ts"
@@ -17,6 +18,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import { withAdmission } from "#compiler/lower/conservative/admission.ts"
 import {
+	type ColumnMap,
 	columnIn,
 	correlationEqualities,
 	distinctSelect,
@@ -59,10 +61,12 @@ import type {
 	Cte,
 	Expr,
 	FromItem,
+	FromSource,
 	OperandSelect,
 	OrderItem,
 	EmittedSql,
-	Select
+	Select,
+	Target
 } from "#compiler/sql/ast.ts"
 
 import {
@@ -276,6 +280,31 @@ interface Spine {
 	/** The nodes whose rows are the delivered rows, under the delivered heading's column names. */
 	readonly nodes: ReadonlyArray<RelNode>
 	readonly attachments: ReadonlyArray<NodeOf<"Attach">>
+}
+
+/**
+ * A heading group's rows `rel` of heading `heading` under the plan's filters, which apply per group, each read where the
+ * spine and the union stand: `rows` of the group's targets from its rows, where every filter holds; `rel` itself where
+ * the plan has none.
+ */
+export const filteredGroup = (
+	cx: LowerContext,
+	plan: HeterogeneousPlan,
+	rel: Select,
+	heading: Heading,
+	rows: (targets: NonEmptyReadonlyArray<Target>, from: FromSource, where: Expr) => Select
+): Select => {
+	const filters = plan.filters
+	if (!isNonEmpty(filters)) {
+		return rel
+	}
+	const input = cx.wrap(rel, heading, { kind: "node", node: lastNonEmpty(filters).id })
+	const scope: Env = envOf([...plan.spineNodes, plan.union].map((n) => [n.id, input.map] as const))
+	return rows(
+		headingTargets(heading, input.map),
+		input.item,
+		and(mapNonEmpty(filters, (f) => lowerExpr(cx, f.pred, scope)))
+	)
 }
 
 /**
@@ -539,6 +568,47 @@ export class Delivery<Own extends PageParamSlot = never> {
 		this.cx.beginStatement(this.#params)
 	}
 
+	/**
+	 * SELECT <columns> FROM (<rel>) AS r(...) ORDER BY <items>: a relation delivered as the statement's rows, in the order
+	 * `orderBy` reads off its columns; none for a heading of no column, whose one row has no order.
+	 */
+	deliveredSelect(
+		rel: OperandSelect,
+		heading: Heading,
+		origin: RelNode,
+		orderBy: (map: ColumnMap) => ReadonlyArray<OrderItem>
+	): Select {
+		const source = this.cx.wrap(rel, heading, { kind: "node", node: origin.id })
+		return {
+			...select(
+				keyedSet(headingTargets(heading, source.map), [source.item], undefined, "a delivery")
+			),
+			orderBy: heading.length === 0 ? [] : orderBy(source.map)
+		}
+	}
+
+	/**
+	 * The spines whose attachments heading group `group` of the plan's union carries: the union's, its attachments above
+	 * it, then its one arm's where it has one. A group of several arms is refused where an arm carries an attachment.
+	 */
+	groupSpines(plan: HeterogeneousPlan, group: HeadingGroup): NonEmptyReadonlyArray<Spine> {
+		const above: Spine = { nodes: [...plan.spineNodes, plan.union], attachments: plan.attachments }
+		const [only, ...others] = group.arms
+		if (others.length === 0) {
+			return [above, this.spine(only)]
+		}
+		for (const arm of group.arms) {
+			if (this.spine(arm).attachments.length > 0) {
+				refuse(
+					"UnsupportedOperation",
+					nodeLabel(plan.union),
+					`attachments on the arm ${arm.id} of a heading group of several arms`
+				)
+			}
+		}
+		return [above]
+	}
+
 	/** The delivered rows from `start` (dag.ts deliverySpine) and the attachments on them. */
 	spine(start: RelNode): Spine {
 		const s = deliverySpine(start)
@@ -589,7 +659,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		if (union === undefined) {
 			return undefined
 		}
-		const spineNodes: Array<RelNode> = []
+		const spineNodes = spine.nodes.slice(0, -1)
 		const attachments: Array<NodeOf<"Attach">> = []
 		const filters: Array<NodeOf<"Filter">> = []
 		let bound: GroupBound = { kind: "none" }
@@ -647,7 +717,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 					return false
 			}
 		}
-		for (const node of spine.nodes.slice(0, -1)) {
+		for (const node of spineNodes) {
 			if (!below(node)) {
 				refuse(
 					"UnsupportedOperation",
@@ -655,7 +725,6 @@ export class Delivery<Own extends PageParamSlot = never> {
 					`delivering the heterogeneous union ${union.id} through ${node.kind}: each heading group is one statement, and only attachments, filters below one uncorrelated take, and one ordered result above them apply per group`
 				)
 			}
-			spineNodes.push(node)
 		}
 		return { union, spineNodes, attachments, filters, bound }
 	}
@@ -716,17 +785,9 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		origin: RelNode,
 		order: CompletedOrder | undefined
 	): Select {
-		const source = this.cx.wrap(rel, heading, { kind: "node", node: origin.id })
-		const orderBy: ReadonlyArray<OrderItem> =
-			order === undefined || heading.length === 0
-				? []
-				: completedOrderItems(order, heading, source.map)
-		return {
-			...select(
-				keyedSet(headingTargets(heading, source.map), [source.item], undefined, "a delivery")
-			),
-			orderBy
-		}
+		return this.deliveredSelect(rel, heading, origin, (map) =>
+			order === undefined ? [] : completedOrderItems(order, heading, map)
+		)
 	}
 
 	/** One statement per heading group, each with its attachments' statements (groupStatement, groupAttachments). */
@@ -759,25 +820,19 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 	} {
 		const { union } = plan
 		const take = groupTake(plan)
-		const scopeNodes = [...plan.spineNodes, union]
 		this.beginStatement()
 		/** The group's rows, lowered in the statement being lowered: its own, or an attachment's recomputing them. */
 		const rel = (): Select => {
-			let rows = setOperation(
-				"UNION",
-				mapNonEmpty(group.arms, (arm) => armCore(this.cx, arm, group.heading, emptyEnv))
+			let rows = filteredGroup(
+				this.cx,
+				plan,
+				setOperation(
+					"UNION",
+					mapNonEmpty(group.arms, (arm) => armCore(this.cx, arm, group.heading, emptyEnv))
+				),
+				group.heading,
+				(targets, from, where) => distinctSelect(targets, [from], [where])
 			)
-			const filters = plan.filters
-			if (isNonEmpty(filters)) {
-				const innermost = lastNonEmpty(filters)
-				const input = this.cx.wrap(rows, group.heading, { kind: "node", node: innermost.id })
-				const scope: Env = envOf(scopeNodes.map((n) => [n.id, input.map] as const))
-				rows = distinctSelect(
-					headingTargets(group.heading, input.map),
-					[input.item],
-					[and(mapNonEmpty(filters, (f) => lowerExpr(this.cx, f.pred, scope)))]
-				)
-			}
 			if (take !== undefined) {
 				const bounded = this.cx.wrap(rows, group.heading, { kind: "node", node: take.id })
 				rows = {
@@ -808,25 +863,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		group: HeadingGroup,
 		rows: ParentRows
 	): ReadonlyArray<AttachedTree<ConservativeStatement<DeclaredParamSlot | Own>>> {
-		const at = nodeLabel(plan.union)
-		const above = this.attachments(
-			{ nodes: [...plan.spineNodes, plan.union], attachments: plan.attachments },
-			rows
-		)
-		const [only, ...others] = group.arms
-		if (others.length === 0) {
-			return [...above, ...this.attachments(this.spine(only), rows)]
-		}
-		for (const arm of group.arms) {
-			if (this.spine(arm).attachments.length > 0) {
-				refuse(
-					"UnsupportedOperation",
-					at,
-					`attachments on the arm ${arm.id} of a heading group of several arms`
-				)
-			}
-		}
-		return above
+		return this.groupSpines(plan, group).flatMap((spine) => this.attachments(spine, rows))
 	}
 
 	attachments(

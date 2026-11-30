@@ -94,10 +94,10 @@ export const attachmentsOnHeadingGroupsDeliverTheLoneArmsAttachmentAndRefuseOneO
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/lower/shapes/index.ts",
-					original: "\t\tif (others.length === 0) {",
-					replacement: "\t\tif (others.length >= 0) {",
-					why: "The optimized delivery takes the attachments of a heading group's first arm whatever the group's size, so it delivers an attachment on an arm of several; the attachments search fails."
+					file: "packages/engine/src/lower/conservative/deliver.ts",
+					original: "\t\tif (others.length === 0) {\n\t\t\treturn [above, this.spine(only)]",
+					replacement: "\t\tif (others.length >= 0) {\n\t\t\treturn [above, this.spine(only)]",
+					why: "Every delivery takes the attachments of a heading group's first arm whatever the group's size (Delivery groupSpines), so it delivers an attachment on an arm of several; the attachments search fails."
 				}
 			]
 		}

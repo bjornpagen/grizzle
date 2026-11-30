@@ -1,6 +1,10 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -764,7 +768,7 @@ export class KeyAnalysis {
 		const bound = new Set(used.flatMap((a) => a.atom.bindings.map((b) => b.slot)))
 		return {
 			kind: "keys",
-			columns: mapKeys(keys, (k) => k.column),
+			columns: mapNonEmpty(keys, (k) => k.column),
 			sources: [
 				{
 					seeds: used.flatMap((a) => (a.seed ? [a.atom] : [])),
@@ -987,7 +991,7 @@ const conditionAt = (filter: NodeOf<"Filter">): KeyRestriction => {
 		const slotOf = (name: string): string => `filter:${name}`
 		return {
 			kind: "keys",
-			columns: mapKeys(columns, (c) => c.name),
+			columns: mapNonEmpty(columns, (c) => c.name),
 			sources: [
 				{
 					seeds: [
@@ -1002,7 +1006,7 @@ const conditionAt = (filter: NodeOf<"Filter">): KeyRestriction => {
 					],
 					steps: [],
 					fixed: [],
-					keys: mapKeys(columns, (c) => ({ column: c.name, slot: slotOf(c.name) }))
+					keys: mapNonEmpty(columns, (c) => ({ column: c.name, slot: slotOf(c.name) }))
 				}
 			]
 		}
@@ -1077,12 +1081,6 @@ export class Lookups {
 	}
 }
 
-/** `xs` mapped, a non-empty array staying one. */
-const mapKeys = <T, U>(xs: NonEmptyReadonlyArray<T>, f: (x: T) => U): NonEmptyReadonlyArray<U> => {
-	const [first, ...rest] = xs
-	return [f(first), ...rest.map(f)]
-}
-
 /**
  * Whether a key source restricts the node it keys: a slot a value of the statement's fixes, or a seed that reads one (a
  * constant of the statement's, a condition over its values), an outer row, a node the statement's values restrict
@@ -1141,7 +1139,7 @@ const renamed = (keys: Keys, rename: (column: string) => string | undefined): Ke
 	const [head, ...tail] = sources
 	return head === undefined || sources.length !== keys.sources.length
 		? whole
-		: { kind: "keys", columns: mapKeys(columns, (c) => c.to), sources: [head, ...tail] }
+		: { kind: "keys", columns: mapNonEmpty(columns, (c) => c.to), sources: [head, ...tail] }
 }
 
 /**
@@ -1181,12 +1179,15 @@ const fixedAt = (
 		return above
 	}
 	const slotOf = (column: string): string => `filter:${column}`
-	const fixedKeys = mapKeys([first, ...rest], (f) => ({ column: f.column, slot: slotOf(f.column) }))
+	const fixedKeys = mapNonEmpty([first, ...rest], (f) => ({
+		column: f.column,
+		slot: slotOf(f.column)
+	}))
 	const fixed = fixings.map((f) => ({ slot: slotOf(f.column), expr: f.expr }))
 	if (above.kind === "whole") {
 		return {
 			kind: "keys",
-			columns: mapKeys(fixedKeys, (k) => k.column),
+			columns: mapNonEmpty(fixedKeys, (k) => k.column),
 			sources: [{ seeds: [], steps: [], fixed, keys: fixedKeys }]
 		}
 	}
@@ -1221,7 +1222,7 @@ const unionOf = (reads: ReadonlyArray<KeyRestriction>): KeyRestriction => {
 	const sources = keyed.flatMap((r) =>
 		r.sources.map((s): KeySource => ({
 			...s,
-			keys: mapKeys(common, (c) =>
+			keys: mapNonEmpty(common, (c) =>
 				defined(
 					s.keys.find((k) => k.column === c),
 					"a key every read restricts, in each source of its"

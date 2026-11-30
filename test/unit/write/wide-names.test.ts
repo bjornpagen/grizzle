@@ -74,7 +74,7 @@ export const aWideWritesStatementGrowsByItsPartsAloneInItsAstAndInTheLevelsItsPl
 						"\t\tconst padding: ReadonlyArray<Expr> = Array.from({ length: width - p.columns.length }, () =>",
 					replacement:
 						"\t\tconst padding: ReadonlyArray<Expr> = Array.from({ length: width - p.columns.length + parts.length }, () =>",
-					why: "Every arm of the write's statement is padded by one column per part (lower/parts.ts taggedArms), an arm that grows with its siblings: the statement's AST grows by a term in the square of its parts."
+					why: "Every arm of the write's statement is padded by one column per part (lower/parts.ts taggedParts), an arm that grows with its siblings: the statement's AST grows by a term in the square of its parts."
 				}
 			]
 		}

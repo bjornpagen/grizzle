@@ -358,7 +358,7 @@ const certifyRestriction = (facts: ShapeFacts, share: CarriedShare): void => {
 		case "whole":
 			return
 		case "keys": {
-			const reads = [...new Set(keySetReads(restriction.keys).map((n) => n.id))]
+			const reads = [...new Set(keySetReads(restriction).map((n) => n.id))]
 			const copies = share.copies.map((c) => c.id)
 			facts.certify(
 				localCertificate(

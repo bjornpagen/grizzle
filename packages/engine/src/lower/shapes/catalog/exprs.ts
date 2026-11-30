@@ -15,7 +15,7 @@ import {
 	storedColumn
 } from "#compiler/ir/expr.ts"
 import type { OperationProof } from "#compiler/ir/proof.ts"
-import type { Cell } from "#compiler/ir/rel.ts"
+import type { Cell, EditNode, EditRefs, KindOver } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType, subsumes } from "#compiler/ir/scalar.ts"
 import type { CatalogEditor } from "#compiler/lower/shapes/catalog/edit.ts"
 import {
@@ -354,4 +354,25 @@ export const rebase = (
 		return e
 	}
 	return ed.expr(withArgs<LiveArgs, LiveArgs>(e, (a) => rebase(ed, a, map)))
+}
+
+/**
+ * Redefines `cell` as a projection of `input` delivering `out`: the node a rewrite replaces, under `like`'s heading and
+ * metadata, the node it stands for.
+ */
+export const projectAs = (
+	ed: CatalogEditor,
+	cell: Cell,
+	input: Cell,
+	out: KindOver<"ProjectSet", EditRefs>["out"],
+	like: Pick<EditNode, "heading" | "meta">
+): void => {
+	ed.redefine(cell, {
+		kind: "ProjectSet",
+		input,
+		out,
+		heading: like.heading,
+		meta: like.meta,
+		loc: undefined
+	})
 }

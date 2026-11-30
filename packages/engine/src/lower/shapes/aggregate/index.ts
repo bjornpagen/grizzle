@@ -1,5 +1,4 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { localCertificate, makeCertificate } from "#compiler/ir/certificate.ts"
 import { integerLiteral, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -8,7 +7,6 @@ import { type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
 
 import {
 	type ColumnEqualities,
-	type ColumnMap,
 	columnIn,
 	type Env,
 	equalitiesOver,
@@ -16,7 +14,6 @@ import {
 	heldIn,
 	type LowerContext,
 	type NodeLowerer,
-	namedMap,
 	nodeLabel,
 	noRestriction
 } from "#compiler/lower/conservative/context.ts"
@@ -24,27 +21,24 @@ import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	aggregateExpr,
 	argumentZeros,
-	groupAggregateOverload
+	groupAggregateOverload,
+	groupingOf,
+	groupRead
 } from "#compiler/lower/conservative/group/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import type { AggregateOverload } from "#compiler/scalar/aggregate.ts"
-import type { Expr, FromItem, OperandSelect, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect, TypeRef } from "#compiler/sql/ast.ts"
 import {
 	cast,
-	col,
 	conjunction,
 	core,
 	countStar,
-	derived,
-	keyedRead,
 	lit,
-	operandSelect,
 	sameTypeRef,
 	select,
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
 
 /**
  * The shape an aggregate lowers as: R24's conditional count, sum(cond(p, 1, 0)) as count(*) FILTER (WHERE p), or its
@@ -178,35 +172,8 @@ export const keyedGroup = (
 ): OperandSelect => {
 	const at = nodeLabel(node)
 	const input = cx.source(node.input, env)
-	const aggregateOnly = node.keys.length === 0
-	let from: FromItem
-	let bound: ColumnMap
-	let present: Expr | undefined
-	if (!aggregateOnly) {
-		from = input.item
-		bound = input.map
-	} else {
-		/**
-		 * SELECT <B>, true FROM (<input>): each input row once, B a key of it, carrying the constant group key after
-		 * the bound tuple, as a bound tuple of no field has none.
-		 */
-		const targets = appendNonEmpty(
-			node.bound.columns.map((name) => target(columnIn(input.map, name))),
-			target(lit.bool(true))
-		)
-		const contributions = operandSelect(keyedRead(targets, [input.item], undefined))
-		const origin = { kind: "node", node: node.id } as const
-		const named = cx.freshColumns(node.bound.columns, origin)
-		const presentColumn = cx.supply.column(origin)
-		const alias = cx.relationAlias(origin)
-		from = derived(
-			namedQuery(contributions, [...named.map((n) => n.column), presentColumn]),
-			alias,
-			false
-		)
-		bound = namedMap(alias, named)
-		present = col(alias, presentColumn)
-	}
+	const read = groupRead(node, cx, input)
+	const bound = read.bound
 	/** The aggregates read the bound tuple only (valid DAG), through the input's node id. */
 	const scope = extendEnv(env, [[node.input.id, bound]])
 	const aggOf = new Map(node.aggs.map((a) => [a.name, a]))
@@ -225,7 +192,6 @@ export const keyedGroup = (
 			castTo(aggregateCall(cx, agg, overload, shape, scope), native, cx.typeRef(c.type))
 		)
 	})
-	const groupBy = present !== undefined ? [present] : node.keys.map((k) => columnIn(bound, k))
 	for (const e of restriction) {
 		if (!node.keys.includes(e.column)) {
 			defect(`a restriction of ${e.column}, a key of the fold ${at}`)
@@ -238,11 +204,10 @@ export const keyedGroup = (
 	return select({
 		...core(
 			targets.length === 0 ? [target(lit.bool(true))] : targets,
-			[from],
+			[read.from],
 			conjunction(restricted)
 		),
-		rows: present === undefined ? "grouped" : "oneRow",
-		groupBy
+		...groupingOf(node, read)
 	})
 }
 

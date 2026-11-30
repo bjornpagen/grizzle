@@ -25,17 +25,18 @@ import { heapTupleHeaderBytes, itemIdBytes, pageHeaderBytes } from "#compiler/co
 import {
 	attempt,
 	binaryOperands,
+	canonicalOver,
 	colExpr,
 	columnRef,
 	demand,
 	eitherOrder,
-	litExpr,
-	literalOf,
-	noMatch,
 	plain,
+	literalOf,
+	litExpr,
+	noMatch,
 	required,
-	sameExpr,
-	canonicalOver
+	projectAs,
+	sameExpr
 } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { type SelfMatch, selfMatch } from "#compiler/lower/shapes/catalog/ordinal.ts"
 import { binary64DecimalDigits, binary64Precision } from "#compiler/scalar/lexical.ts"
@@ -548,14 +549,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 				expr: canonicalOver(cx.ed, colExpr(cx.ed, osa, column, type), read.canonical)
 			}
 		})
-		cx.ed.redefine(cell, {
-			kind: "ProjectSet",
-			input: osa,
-			out,
-			heading: head.heading,
-			meta: head.meta,
-			loc: undefined
-		})
+		projectAs(cx.ed, cell, osa, out, head)
 		return {
 			rule: "R29",
 			inputs: [cell.id, filterCell.id, regionCell.id, ...r.occurrences.map((o) => o.source.id)],
@@ -657,14 +651,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		head.out.filter((o) => columnRef(canonicalPeeled(o.expr).term) === undefined).length === 1,
 		"one interpolated value"
 	)
-	cx.ed.redefine(cell, {
-		kind: "ProjectSet",
-		input: out,
-		out: exprs,
-		heading: head.heading,
-		meta: head.meta,
-		loc: undefined
-	})
+	projectAs(cx.ed, cell, out, exprs, head)
 	return {
 		rule: "R30",
 		inputs: [cell.id, filterCell.id, regionCell.id, ...r.occurrences.map((o) => o.source.id)],

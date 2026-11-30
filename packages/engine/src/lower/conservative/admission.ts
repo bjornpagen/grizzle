@@ -22,7 +22,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { namedQuery } from "#compiler/sql/naming.ts"
 
 /**
  * A call's admission: every caller parameter whose type PostgreSQL checks beyond its base (a contract's domain, a
@@ -68,10 +68,10 @@ export const checkedParams = (
  */
 const admittedTargets = (
 	cx: LowerContext,
-	supply: NameSupply,
 	params: NonEmptyReadonlyArray<CallerParamDecl>,
 	at: string
 ): NonEmptyReadonlyArray<Target> => {
+	const supply = cx.supply
 	const admitted = (expr: Expr): Target =>
 		targetAs(cast(expr, types.text), supply.column(internal("admitted parameter")))
 	return mapNonEmpty(params, (p): Target => {
@@ -105,7 +105,7 @@ export const admissionCte = (
 	at: string
 ): Cte => {
 	const supply = cx.supply
-	const targets = admittedTargets(cx, supply, params, at)
+	const targets = admittedTargets(cx, params, at)
 	return {
 		name: supply.relation(internal("admission")),
 		materialized: undefined,

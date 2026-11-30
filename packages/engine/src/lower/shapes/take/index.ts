@@ -52,15 +52,14 @@ const takeInput = (cx: LowerContext, node: NodeOf<"Take">, env: Env) => {
 	return { input, scope: extendEnv(env, [[node.input.id, input.map]]) }
 }
 
-/** The equalities of `correlations`, some of the take's, each a column of its heading, which is its input's. */
+/** The equalities of the take's correlation, each a column of its heading, which is its input's. */
 const correlationPredicates = (
 	cx: LowerContext,
 	node: NodeOf<"Take">,
-	correlations: ReadonlyArray<Correlation>,
 	input: InputSource,
 	scope: Env
 ): ReadonlyArray<Expr> =>
-	correlations.map((c) =>
+	node.correlation.map((c) =>
 		cx.equal(
 			columnType(node.heading, c.column),
 			columnIn(input.map, c.column),
@@ -125,7 +124,7 @@ const takeLowerer =
 						),
 						scope: env
 					}
-		const where = correlationPredicates(cx, node, node.correlation, input, scope)
+		const where = correlationPredicates(cx, node, input, scope)
 		const orderBy = orderItemsOf(rankedOrder(node), node.heading, input.map, {
 			leading: [],
 			total,

@@ -15,12 +15,9 @@ import {
 	type Env,
 	equalitiesOver,
 	envOf,
-	freshCtes,
 	headingTargets,
-	heldEnv,
 	holdsInside,
 	type LowerContext,
-	restrictedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 
@@ -37,7 +34,7 @@ import {
 import type { DeliveredBreach } from "#compiler/lower/conservative/types.ts"
 import { resultCast } from "#compiler/lower/delivery.ts"
 import { attachmentPrefix, attachmentRead } from "#compiler/lower/optimize/cte-policy/index.ts"
-import { pushedInto } from "#compiler/lower/shapes/share/keyed.ts"
+import { atRowWalk } from "#compiler/lower/shapes/semi-join/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { type DeliveryOrder, orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { type FusedColumn, type FusedLayout, fusedElement } from "#compiler/runtime/lower/fused.ts"
@@ -107,12 +104,11 @@ const childRows = (
 	attach: NodeOf<"Attach">,
 	spine: ReadonlyArray<RelNode>,
 	parentMap: ColumnMap,
-	facts: ShapeFacts,
-	lateral: boolean
+	facts: ShapeFacts
 ): Select => {
 	const child = attach.child
 	const env: Env = envOf(spine.map((n) => [n.id, parentMap] as const))
-	const source = cx.sourceAs(child, env, lateral)
+	const source = cx.source(child, env)
 	const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 	const targets = headingTargets(child.heading, source.map)
 	return select(
@@ -136,7 +132,7 @@ const fusedAttachment = (
 	facts: ShapeFacts
 ): Expr => {
 	const child = attach.child
-	const rows = childRows(cx, attach, spine, parentMap, facts, false)
+	const rows = childRows(cx, attach, spine, parentMap, facts)
 	const wrapped = cx.wrap(rows, child.heading, { kind: "node", node: attach.id })
 	/** The element's fields are columns of the child's heading. */
 	const fields = fusedElement(fusedLayout(attach, child.heading, attach.parent.heading))
@@ -177,7 +173,7 @@ const fusedBreach = (
 	facts: ShapeFacts
 ): DeliveredBreach => {
 	const parent = cx.wrap(recompute(), heading, { kind: "node", node: origin.id })
-	const rows = childRows(cx, attach, spine, parent.map, facts, false)
+	const rows = childRows(cx, attach, spine, parent.map, facts)
 	const counted = cx.wrap(rows, attach.child.heading, { kind: "node", node: attach.id })
 	const count: Expr = {
 		kind: "subquery",
@@ -311,14 +307,9 @@ const keyedRows = (
 	 * occurrence its chain leads with, a fold by every column the Attach correlates below its aggregate.
 	 */
 	const inside = holdsInside(child, correlation)
-	const held = freshCtes<RelNode>()
-	const placed = pushedInto(child, correlation, "held", held)
-	const within = heldEnv(
-		restrictedEnv(env, new Map([[child, inside ? correlation : []], ...placed.restricted])),
-		placed.held
-	)
+	const { env: within, ctes } = atRowWalk(child, env, correlation)
 	if (inside && child.kind === "Group") {
-		return withLeading(cx.lower(child, within), held.ctes)
+		return withLeading(cx.lower(child, within), ctes)
 	}
 	const source = cx.source(child, within)
 	const where = inside ? [] : equalitiesOver(cx, child.heading, source.map, correlation)
@@ -326,7 +317,7 @@ const keyedRows = (
 		select(
 			distinctCore(headingTargets(child.heading, source.map), [source.item], conjunction(where))
 		),
-		held.ctes
+		ctes
 	)
 }
 
@@ -377,12 +368,11 @@ export const pipelinedAttachment = (
 	const ctes: Array<Cte> = []
 	/**
 	 * The part's rows: the parent keys beside the child at each (`perKey`), beside the take's form (`take`), or beside the
-	 * child derived once, whole, and joined to them at its correlation (`whole`), its parent keys and child columns each
-	 * read through its own map.
+	 * child derived once, whole, and joined to them at its correlation (`whole`), its parent keys read through the parent's
+	 * map and its child columns through its own.
 	 */
 	const part = ((): {
 		readonly from: ReadonlyArray<FromItem>
-		readonly keys: ColumnMap
 		readonly child: ColumnMap
 		readonly where: ReadonlyArray<Expr>
 	} => {
@@ -396,7 +386,7 @@ export const pipelinedAttachment = (
 						origin,
 						true
 					)
-					return { from: [parent.item, source.item], keys: parentMap, child: source.map, where: [] }
+					return { from: [parent.item, source.item], child: source.map, where: [] }
 				}
 				/**
 				 * The child at each distinct value of the prefix its parent keys hold whole (cte-policy attachmentPrefix), a
@@ -470,7 +460,6 @@ export const pipelinedAttachment = (
 				)
 				return {
 					from: [cteRefAs(name, childAlias), parent.item],
-					keys: parentMap,
 					child: childMap,
 					where: correlationEqualities(cx, attach, child.heading, childMap, parentMap)
 				}
@@ -479,7 +468,6 @@ export const pipelinedAttachment = (
 				const source = cx.sourceAs(child, env, true)
 				return {
 					from: [parent.item, source.item],
-					keys: parentMap,
 					child: source.map,
 					where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 				}
@@ -494,7 +482,6 @@ export const pipelinedAttachment = (
 				const source = cx.source(child, env)
 				return {
 					from: [parent.item, source.item],
-					keys: parentMap,
 					child: source.map,
 					where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 				}
@@ -510,7 +497,7 @@ export const pipelinedAttachment = (
 			: orderIsTotal(facts, attach.child, attach.order, child.heading)
 	)
 	const targets = concatNonEmpty(
-		keys.map((k) => target(columnIn(part.keys, k.name))),
+		keys.map((k) => target(columnIn(parentMap, k.name))),
 		headingTargets(child.heading, part.child)
 	)
 	const body =
@@ -518,7 +505,7 @@ export const pipelinedAttachment = (
 			? distinctCore(targets, part.from, conjunction(part.where))
 			: provedCore("certified", targets, part.from, conjunction(part.where))
 	return {
-		query: withLeading({ ...select(body), orderBy: order(part.keys, part.child) }, ctes),
+		query: withLeading({ ...select(body), orderBy: order(parentMap, part.child) }, ctes),
 		rows: withLeading(select(body), ctes),
 		order
 	}

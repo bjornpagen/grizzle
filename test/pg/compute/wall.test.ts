@@ -413,8 +413,9 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 			},
 			{
 				file: "packages/engine/src/lower/conservative/expr/ops.ts",
-				original: '\t\t\t\t? binary("-", first, lit.text(unixEpochDate, types.date))',
-				replacement: '\t\t\t\t? binary("-", lit.text(unixEpochDate, types.date), first)',
+				original: 'return ofOne(args, (x) => binary("-", x, lit.text(unixEpochDate, types.date)))',
+				replacement:
+					'return ofOne(args, (x) => binary("-", lit.text(unixEpochDate, types.date), x))',
 				why: "PostgreSQL's epoch day is the epoch less the date, its sign turned, so every stored epoch field but 1970-01-01's differs from the host's and the reference's."
 			}
 		]

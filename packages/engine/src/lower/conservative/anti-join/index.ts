@@ -1,4 +1,4 @@
-import { type Lowerers, type NodeLowerer, nodeLabel } from "#compiler/lower/conservative/context.ts"
+import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context.ts"
 import {
 	type AtLeftRow,
 	asItStands,
@@ -17,7 +17,7 @@ import {
 export const lowerAntiJoinAt =
 	(atLeftRow: AtLeftRow): NodeLowerer<"AntiJoin"> =>
 	(node, cx, env) =>
-		existenceTest(cx, env, node, nodeLabel(node), true, atLeftRow)
+		existenceTest(cx, env, node, atLeftRow)
 
 /**
  * This kind's entry of the conservative kind table (dispatch.ts): a right side read per left row lowered where it

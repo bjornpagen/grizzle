@@ -318,9 +318,7 @@ export const statementEvaluations = (ctes: Set<Cte>, root: LowerContext): Evalua
 		if (!readsOnlyParameters(cx, read)) {
 			return undefined
 		}
-		const known = held.get(key)
-		const cte = known ?? definedEvaluation(read, root, ctes)
-		held.set(key, cte)
+		const cte = held.getOrInsertComputed(key, () => definedEvaluation(read, root, ctes))
 		const alias = cx.relationAlias(originOf(read))
 		return {
 			from: [{ kind: "cte", name: cte.name, alias }],

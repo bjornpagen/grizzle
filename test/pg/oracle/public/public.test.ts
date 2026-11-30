@@ -90,9 +90,9 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 		],
 		kills: [
 			{
-				file: "packages/engine/src/lower/shapes/index.ts",
-				original: "\t\t\tordered === undefined || heading.length === 0\n",
-				replacement: "\t\t\tordered === undefined || heading.length >= 0\n",
+				file: "packages/engine/src/lower/conservative/deliver.ts",
+				original: "\t\t\torderBy: heading.length === 0 ? [] : orderBy(source.map)\n",
+				replacement: "\t\t\torderBy: heading.length >= 0 ? [] : orderBy(source.map)\n",
 				why: "A delivered relation's rows sent in no stated order, its subquery's order assumed to survive the outer level, which PostgreSQL never promises: the order law refuses a read whose rows can stand in more than one order and whose statements state no ORDER BY."
 			}
 		]

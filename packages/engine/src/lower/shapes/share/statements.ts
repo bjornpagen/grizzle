@@ -255,24 +255,17 @@ const sharedOnce = (node: RelNode): boolean => {
 
 /**
  * A sub-query carried across the statements of one stratum: its copies, all of one share key, the copy the carrier's
- * fill evaluates, the rows the carrier holds of it, and the height its fill is placed at, past every carried sub-query
+ * fill evaluates, the rows the carrier holds of it, every row the copy delivers or those at its key set, the keys every
+ * read of its copies reads them at (keyedShares), and the height its fill is placed at, past every carried sub-query
  * its fill reads.
  */
 export interface CarriedShare {
 	readonly key: string
 	readonly node: RelNode
 	readonly copies: ReadonlyArray<RelNode>
-	readonly restriction: ShareRestriction
+	readonly restriction: KeyRestriction
 	readonly height: number
 }
-
-/**
- * The rows a carrier holds of its copy: every row the copy delivers, or those at its key set (keys.ts KeyRestriction), the keys
- * every read of its copies reads them at (keyedShares).
- */
-export type ShareRestriction =
-	| { readonly kind: "whole" }
-	| { readonly kind: "keys"; readonly keys: Keys }
 
 /**
  * Whether a planning carries its shares at their keys (keyedShares), each column's fixings read from `fixed`: a single
@@ -465,7 +458,7 @@ export const planStatementShares = (
 				const copies = [...seen].flatMap(([node, at]) =>
 					at <= round && keyOf(node) === c.key ? [node] : []
 				)
-				return { ...c, copies, restriction: { kind: "whole" }, height: index.height(c.node) }
+				return { ...c, copies, restriction: wholeKeys, height: index.height(c.node) }
 			})
 			.toSorted((a, b) => a.height - b.height)
 		switch (restricting.kind) {
@@ -532,7 +525,7 @@ const keyedShares = (
 			const [node] = copies
 			return node === undefined || reads < 2 || copies.some((c) => roots.has(c))
 				? []
-				: [{ key, node, copies, restriction: { kind: "whole" }, height: index.height(node) }]
+				: [{ key, node, copies, restriction: wholeKeys, height: index.height(node) }]
 		})
 	const shares = [...whole, ...joined]
 	const order = keyedOrder(
@@ -551,7 +544,7 @@ const keyedShares = (
 			? i < whole.length
 				? [{ ...share, height: at.height }]
 				: []
-			: [{ ...share, restriction: { kind: "keys", keys: at.keys }, height: at.height }]
+			: [{ ...share, restriction: at.keys, height: at.height }]
 	})
 }
 
@@ -825,7 +818,7 @@ export class StatementSharing {
 			this.#carried.set(copy.id, {
 				key: share.key,
 				source,
-				at: share.restriction.kind === "keys" ? share.restriction.keys.columns : []
+				at: share.restriction.kind === "keys" ? share.restriction.columns : []
 			})
 		}
 	}
@@ -925,8 +918,8 @@ export class StatementSharing {
 		return (node, cx, env) => {
 			const restriction = share.restriction
 			return node === share.node && restriction.kind === "keys"
-				? this.#statement(node, cx, share.key, restriction.keys, (_, scope) =>
-						this.#keyed.body(node, restriction.keys, scope, (within) =>
+				? this.#statement(node, cx, share.key, restriction, (_, scope) =>
+						this.#keyed.body(node, restriction, scope, (within) =>
 							this.#inner(node, within, emptyEnv)
 						)
 					)

@@ -33,12 +33,13 @@ import {
 	columnsRead,
 	compareExpr,
 	demand,
+	plain,
 	literalOf,
 	noMatch,
 	opView,
-	plain,
 	rebase,
-	required
+	required,
+	projectAs
 } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { lexicographicOrder } from "#compiler/lower/shapes/catalog/lexicographic.ts"
 
@@ -492,14 +493,7 @@ const rewriteSelfMatch = (
 		)
 		return { name: h.name, expr: colExpr(cx.ed, post, c, h.type) }
 	})
-	cx.ed.redefine(m.group.cell, {
-		kind: "ProjectSet",
-		input: post,
-		out,
-		heading: group.heading,
-		meta: group.meta,
-		loc: undefined
-	})
+	projectAs(cx.ed, m.group.cell, post, out, group)
 	const rules = [...new Set(specs.map((s) => s.rule))].toSorted()
 	return {
 		rules,

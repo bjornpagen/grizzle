@@ -7,6 +7,7 @@ import {
 	extendEnv,
 	headingTargets,
 	type LowerContext,
+	nodeLabel,
 	refuse,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -60,15 +61,14 @@ export const existenceTest = (
 	cx: LowerContext,
 	env: Env,
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
-	at: string,
-	negated: boolean,
 	atLeftRow: AtLeftRow
 ): Select => {
+	const negated = node.kind === "AntiJoin"
 	const feedback = cx.readsFeedback(node.right)
 	if (feedback && negated) {
 		return refuse(
 			"UnsupportedOperation",
-			at,
+			nodeLabel(node),
 			"positive linear feedback: an anti-join whose negated side reads the feedback"
 		)
 	}

@@ -136,59 +136,56 @@ type Construct = "and" | "or" | "not" | "least" | "greatest" | "between" | "in"
 /** A set's constructs, each of bit's own operators (scalar/compute/registry.ts SqlForm). */
 type SetConstruct = "difference" | "subset" | "disjoint"
 
+/** `form` of an operation's one operand; none where it has another count of operands. */
+const ofOne = (args: ReadonlyArray<Expr>, form: (x: Expr) => Expr): Expr | undefined => {
+	const [x] = args
+	return args.length === 1 && x !== undefined ? form(x) : undefined
+}
+
+/** `form` of an operation's two operands; none where it has another count of operands. */
+const ofTwo = (args: ReadonlyArray<Expr>, form: (a: Expr, b: Expr) => Expr): Expr | undefined => {
+	const [a, b] = args
+	return args.length === 2 && a !== undefined && b !== undefined ? form(a, b) : undefined
+}
+
 /**
  * A set construct's SQL over its two operands: the difference `a & ~b`, and the tests `bit_count(a & ~b) = 0` (a is a
  * subset of b) and `bit_count(a & b) = 0` (they are disjoint). The complement sets a's hole and padding bits too, but
  * only beside an AND with a, whose own are clear, so no hole is ever a member of what these deliver.
  */
-const setConstruct = (name: SetConstruct, args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [a, b] = args
-	if (args.length !== 2 || a === undefined || b === undefined) {
-		return undefined
-	}
-	const without = binary("&", a, { kind: "complement", expr: b })
-	switch (name) {
-		case "difference":
-			return without
-		case "subset":
-			return binary("=", call("bit_count", [without]), lit.int(0n, types.bigint))
-		case "disjoint":
-			return binary("=", call("bit_count", [binary("&", a, b)]), lit.int(0n, types.bigint))
-	}
-}
+const setConstruct = (name: SetConstruct, args: ReadonlyArray<Expr>): Expr | undefined =>
+	ofTwo(args, (a, b) => {
+		const without = binary("&", a, { kind: "complement", expr: b })
+		switch (name) {
+			case "difference":
+				return without
+			case "subset":
+				return binary("=", call("bit_count", [without]), lit.int(0n, types.bigint))
+			case "disjoint":
+				return binary("=", call("bit_count", [binary("&", a, b)]), lit.int(0n, types.bigint))
+		}
+	})
 
 /**
  * A set with one more handle (scalar/compute/registry.ts setAdjoin): `set_bit(a, c::integer, 1)`, bit c of a
  * set, from the left, is code c's.
  */
-const adjoinSet = (args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [a, c] = args
-	return args.length === 2 && a !== undefined && c !== undefined
-		? call("set_bit", [a, cast(c, types.integer), lit.int(1n, types.integer)])
-		: undefined
-}
+const adjoinSet = (args: ReadonlyArray<Expr>): Expr | undefined =>
+	ofTwo(args, (a, c) => call("set_bit", [a, cast(c, types.integer), lit.int(1n, types.integer)]))
 
 /**
  * A text's suffix test, `right(a, char_length(b)) = b` (scalar/compute/registry.ts textSuffix): PostgreSQL 19 has no
  * ends_with.
  */
-const textSuffix = (args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [a, b] = args
-	return args.length === 2 && a !== undefined && b !== undefined
-		? binary("=", call("right", [a, call("char_length", [b])]), b)
-		: undefined
-}
+const textSuffix = (args: ReadonlyArray<Expr>): Expr | undefined =>
+	ofTwo(args, (a, b) => binary("=", call("right", [a, call("char_length", [b])]), b))
 
 /**
  * A text's containment test, `strpos(a, b) > 0` (scalar/compute/registry.ts textContains): b's first position in a by
  * characters, 0 where a holds none. No pattern, so b is read as its characters and nothing in it is escaped.
  */
-const textContains = (args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [a, b] = args
-	return args.length === 2 && a !== undefined && b !== undefined
-		? binary(">", call("strpos", [a, b]), lit.int(0n, types.integer))
-		: undefined
-}
+const textContains = (args: ReadonlyArray<Expr>): Expr | undefined =>
+	ofTwo(args, (a, b) => binary(">", call("strpos", [a, b]), lit.int(0n, types.integer)))
 
 /**
  * A float's identity image (scalar/compute/registry.ts floatBitsOf): NaN's one form (canonicalNanBits) where the float
@@ -240,26 +237,21 @@ export const collapsedText = (x: Expr): Expr => {
 }
 
 /** A collapse's operands (collapsedText): its one text. */
-const collapseText = (args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [x] = args
-	return args.length === 1 && x !== undefined ? collapsedText(x) : undefined
-}
+const collapseText = (args: ReadonlyArray<Expr>): Expr | undefined => ofOne(args, collapsedText)
 
 /**
  * A text's UTF-16 code units (scalar/compute/registry.ts textUtf16Length), JavaScript's String.length: its code points
  * and its supplementary ones once more, `char_length(x) + regexp_count(x, '[\U00010000-\U0010FFFF]')`, the class an
  * ARE writes with its own eight-digit escapes, which reads code points in a UTF8 database.
  */
-const utf16Units = (args: ReadonlyArray<Expr>): Expr | undefined => {
-	const [x] = args
-	return args.length === 1 && x !== undefined
-		? binary(
-				"+",
-				call("char_length", [x]),
-				call("regexp_count", [x, lit.text(supplementaryClass, types.text)])
-			)
-		: undefined
-}
+const utf16Units = (args: ReadonlyArray<Expr>): Expr | undefined =>
+	ofOne(args, (x) =>
+		binary(
+			"+",
+			call("char_length", [x]),
+			call("regexp_count", [x, lit.text(supplementaryClass, types.text)])
+		)
+	)
 
 /** A construct's SQL form: a connective by its bare identity, or a registry construct by its keyword. */
 const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined => {
@@ -271,7 +263,7 @@ const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined =
 		case "or":
 			return isNonEmpty(args) ? or(args) : undefined
 		case "not":
-			return args.length === 1 && first !== undefined ? not(first) : undefined
+			return ofOne(args, not)
 		case "least":
 		case "greatest":
 			return isNonEmpty(args) ? { kind: name, args } : undefined
@@ -311,21 +303,13 @@ const registryForm = (
 		return undefined
 	}
 	const sql = native.sql
-	const [first, second] = args
 	switch (sql.kind) {
 		case "infix":
-			return sql.owner === "catalog" &&
-				args.length === 2 &&
-				first !== undefined &&
-				second !== undefined
-				? binary(sql.op, first, second)
-				: undefined
+			return sql.owner === "catalog" ? ofTwo(args, (a, b) => binary(sql.op, a, b)) : undefined
 		case "prefix":
-			return args.length === 1 && first !== undefined
-				? sql.op === "-"
-					? { kind: "negate", expr: first }
-					: { kind: "complement", expr: first }
-				: undefined
+			return ofOne(args, (x) =>
+				sql.op === "-" ? { kind: "negate", expr: x } : { kind: "complement", expr: x }
+			)
 		case "function":
 			return sql.owner === "catalog" &&
 				isBuiltin(sql.name) &&
@@ -357,13 +341,11 @@ const registryForm = (
 		case "collapse":
 			return collapseText(args)
 		case "lowerAscii":
-			return args.length === 1 && first !== undefined
-				? { kind: "lowerAscii", expr: first }
-				: undefined
+			return ofOne(args, (x) => ({ kind: "lowerAscii", expr: x }))
 		case "parseFloat8":
-			return args.length === 1 && first !== undefined ? parseDoubleForm(first) : undefined
+			return ofOne(args, parseDoubleForm)
 		case "parseNumeric":
-			return args.length === 1 && first !== undefined ? cast(first, types.numeric) : undefined
+			return ofOne(args, (x) => cast(x, types.numeric))
 		case "utf16Length":
 			return utf16Units(args)
 		case "library": {
@@ -371,25 +353,21 @@ const registryForm = (
 			return admitsArity(native.operands, args.length) ? qualifiedCall(fn, args) : undefined
 		}
 		case "epochDay":
-			return args.length === 1 && first !== undefined
-				? binary("-", first, lit.text(unixEpochDate, types.date))
-				: undefined
+			return ofOne(args, (x) => binary("-", x, lit.text(unixEpochDate, types.date)))
 		case "dateOfEpochDay":
-			return args.length === 1 && first !== undefined
-				? binary(
-						"+",
-						lit.text(unixEpochDate, types.date),
-						native.operands.kind === "positional" && native.operands.carriers[0] === "int8"
-							? cast(first, types.integer)
-							: first
-					)
-				: undefined
+			return ofOne(args, (x) =>
+				binary(
+					"+",
+					lit.text(unixEpochDate, types.date),
+					native.operands.kind === "positional" && native.operands.carriers[0] === "int8"
+						? cast(x, types.integer)
+						: x
+				)
+			)
 		case "zoneLibrary":
 			return undefined
 		case "canonical":
-			return args.length === 1 && first !== undefined
-				? canonicalForm(first, sql.carrier)
-				: undefined
+			return ofOne(args, (x) => canonicalForm(x, sql.carrier))
 		case "searchPart":
 		case "textSearch":
 			return undefined
@@ -506,13 +484,10 @@ export const defaultOps = (
 			? registryForm(expr.op, args, library)
 			: keyword(connective, args)
 	}
-	const [left, right] = args
 	switch (form.kind) {
 		case "binary":
-			return args.length === 2 && left !== undefined && right !== undefined
-				? binary(form.op, left, right)
-				: undefined
+			return ofTwo(args, (a, b) => binary(form.op, a, b))
 		case "negate":
-			return args.length === 1 && left !== undefined ? { kind: "negate", expr: left } : undefined
+			return ofOne(args, (x) => ({ kind: "negate", expr: x }))
 	}
 }

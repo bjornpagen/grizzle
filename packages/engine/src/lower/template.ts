@@ -137,6 +137,7 @@ export const executableQueryFrom = (
 		derived: supply.column(origin)
 	}))
 	const outputTexts = outputs.map((o) => canonicalTextOf(o.target.expr))
+	const outer = outputs.map((o) => targetAs(col(alias, o.derived), o.column.name))
 	/**
 	 * A deduplicating statement orders by its output columns, as PostgreSQL requires of SELECT DISTINCT: the one site of
 	 * that fact, which the lowering builds every such statement by and the ORDER BY AST does not carry.
@@ -149,16 +150,15 @@ export const executableQueryFrom = (
 			}
 			return { ...item, expr: col(alias, ordered.derived) }
 		}),
-		outputs.map((o) => targetAs(col(alias, o.derived), o.column.name)),
+		outer,
 		output.heading
 	)
 	/**
 	 * The public names move to the outer SELECT, the only one that renames; the derived table's own
 	 * columns are named by its column list.
 	 */
-	const inner = outerCore(ast.body)
 	const query: Select =
-		inner === undefined ? ast : { ...ast, body: mapTargets(inner, (t) => target(t.expr)) }
+		plain === undefined ? ast : { ...ast, body: mapTargets(plain, (t) => target(t.expr)) }
 	const rows: PlainQuery = {
 		kind: "select",
 		with: undefined,
@@ -166,7 +166,7 @@ export const executableQueryFrom = (
 		offset: undefined,
 		body: provedCore(
 			"keyed",
-			outputs.map((o) => targetAs(col(alias, o.derived), o.column.name)),
+			outer,
 			[
 				derived(
 					namedQuery(

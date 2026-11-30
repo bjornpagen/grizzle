@@ -18,7 +18,7 @@ import {
 	type PageComparator,
 	type PageDirection,
 	rangePredicate,
-	reversedOrder,
+	fetchOrder,
 	seekPredicate,
 	seekRanges,
 	type WindowStart
@@ -99,7 +99,7 @@ interface PagedRowsSpec {
 export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 	const ordered = (map: ColumnMap): ReadonlyArray<OrderItem> => {
 		const declared = spec.order(map)
-		return spec.direction === "backward" ? reversedOrder(declared) : declared
+		return fetchOrder(spec.direction, declared)
 	}
 	/** D's rows `source` holds where `where` holds, in the fetch order, the window's size of them past `offset`. */
 	const take = (
@@ -226,7 +226,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 				"a driven window's merged parts"
 			)
 		),
-		orderBy: spec.direction === "backward" ? reversedOrder(parts) : parts,
+		orderBy: fetchOrder(spec.direction, parts),
 		limit,
 		offset
 	}
@@ -242,13 +242,43 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 				"a driven window's rows"
 			)
 		),
-		orderBy: spec.direction === "backward" ? reversedOrder(declared) : declared
+		orderBy: fetchOrder(spec.direction, declared)
 	}
 }
 
 interface PagedGroup {
 	readonly rows: () => Select
 	readonly heading: Heading
+}
+
+/**
+ * What a window of a union of heading groups reads (retainedGroupRows, positionedGroupRows): the own group's rows, and
+ * every group's rows read through the comparators, which each group's completed order makes a key of its rows, and the
+ * discriminant among them tells the groups apart, so the arms are pairwise disjoint, under the comparators' heading.
+ */
+const groupsByComparators = (
+	cx: LowerContext,
+	spec: Pick<RetainedGroupSpec, "groups" | "own" | "origin" | "comparators">
+): {
+	readonly kept: InputSource
+	readonly comparatorHeading: Heading
+	readonly all: InputSource
+} => {
+	const kept = cx.wrap(spec.own.rows(), spec.own.heading, spec.origin)
+	const union = unionAll(
+		"disjoint",
+		mapNonEmpty(spec.groups, (g) => {
+			const source = cx.wrap(g.rows(), g.heading, spec.origin)
+			return keyedSet(
+				spec.comparators.map((c) => target(comparatorColumn(source.map, c))),
+				[source.item],
+				undefined,
+				"a page group's first rows"
+			)
+		})
+	)
+	const comparatorHeading: Heading = spec.comparators.map((c) => ({ name: c.field, type: c.type }))
+	return { kept, comparatorHeading, all: cx.wrap(select(union), comparatorHeading, spec.origin) }
 }
 
 interface RetainedGroupSpec {
@@ -274,25 +304,7 @@ interface RetainedGroupSpec {
  *          WHERE <r2 precedes r1 in the fetch order>) < k
  */
 export const retainedGroupRows = (cx: LowerContext, spec: RetainedGroupSpec): Select => {
-	const kept = cx.wrap(spec.own.rows(), spec.own.heading, spec.origin)
-	/**
-	 * Each group's first k read through its comparators, which its completed order makes a key of its rows, and the
-	 * discriminant among them tells the groups apart: set arms pairwise disjoint, which the count below counts.
-	 */
-	const union = unionAll(
-		"disjoint",
-		mapNonEmpty(spec.groups, (g) => {
-			const source = cx.wrap(g.rows(), g.heading, spec.origin)
-			return keyedSet(
-				spec.comparators.map((c) => target(comparatorColumn(source.map, c))),
-				[source.item],
-				undefined,
-				"a page group's first rows"
-			)
-		})
-	)
-	const comparatorHeading: Heading = spec.comparators.map((c) => ({ name: c.field, type: c.type }))
-	const all = cx.wrap(select(union), comparatorHeading, spec.origin)
+	const { kept, all } = groupsByComparators(cx, spec)
 	/** Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward one. */
 	const precedes = seekPredicate(
 		spec.comparators.map((c) => ({
@@ -352,21 +364,7 @@ interface PositionedGroupSpec {
  * group's first o+k read and the union's sorted, as a positioned window's OFFSET does over one relation.
  */
 export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec): Select => {
-	const kept = cx.wrap(spec.own.rows(), spec.own.heading, spec.origin)
-	const union = unionAll(
-		"disjoint",
-		mapNonEmpty(spec.groups, (g) => {
-			const source = cx.wrap(g.rows(), g.heading, spec.origin)
-			return keyedSet(
-				spec.comparators.map((c) => target(comparatorColumn(source.map, c))),
-				[source.item],
-				undefined,
-				"a page group's first rows"
-			)
-		})
-	)
-	const comparatorHeading: Heading = spec.comparators.map((c) => ({ name: c.field, type: c.type }))
-	const all = cx.wrap(select(union), comparatorHeading, spec.origin)
+	const { kept, comparatorHeading, all } = groupsByComparators(cx, spec)
 	const order = { keys: spec.comparators.map((c) => ({ column: c.field, dir: c.direction })) }
 	const windowTuples: Select = {
 		...select(

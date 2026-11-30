@@ -391,6 +391,12 @@ export const seekPredicate = (
 export const reversedOrder = (items: ReadonlyArray<OrderItem>): ReadonlyArray<OrderItem> =>
 	items.map((item) => (item.direction === "DESC" ? asc(item.expr) : desc(item.expr)))
 
+/** The ORDER BY items a window of `direction` fetches in: `items` forward, reversed backward. */
+export const fetchOrder = (
+	direction: PageDirection,
+	items: ReadonlyArray<OrderItem>
+): ReadonlyArray<OrderItem> => (direction === "backward" ? reversedOrder(items) : items)
+
 /**
  * A completed order with every direction reversed: the fetch order of a backward variant, which a heading-group merge
  * reads.

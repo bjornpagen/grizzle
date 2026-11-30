@@ -82,7 +82,7 @@ const families: ReadonlyArray<{
 					r.premises.length === 0
 						? [{ kind: "node", node: cell.id }]
 						: r.premises.flatMap((k) => k.premises),
-				context: r.premises.length === 0 ? "queryLocal" : weakest(r.premises.map((k) => k.context)),
+				context: weakest(r.premises.map((k) => k.context)),
 				equality: []
 			}
 		}

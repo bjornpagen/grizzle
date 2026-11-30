@@ -151,6 +151,13 @@ const sharedOf = (
 		const own = scanned.filter((id) => node.kind !== "Recursive" || id !== node.id)
 		open.set(node, own.length === 0 ? noRecursions : new Set(own))
 	}
+	/**
+	 * Whether a node may be held once for its readers: no recursion it reads is open, and it reads no node of the
+	 * statement from outside its scope.
+	 */
+	const holdable = (n: RelNode): boolean =>
+		defined(open.get(n), "the open recursions of a node in the postorder").size === 0 &&
+		[...cx.scopeOf(n).outer.keys()].every((id) => !inside.has(id))
 	const lowered = new Map<RelNode, Lowerings>([[root, "once"]])
 	const shared = new Set<RelNode>()
 	for (const node of order.toReversed()) {
@@ -158,11 +165,7 @@ const sharedOf = (
 		if (counted === undefined || (node !== root && frameSharing(outer, node) !== undefined)) {
 			continue
 		}
-		const shares =
-			node !== root &&
-			counted === "many" &&
-			defined(open.get(node), "the open recursions of a node in the postorder").size === 0 &&
-			[...cx.scopeOf(node).outer.keys()].every((id) => !inside.has(id))
+		const shares = node !== root && counted === "many" && holdable(node)
 		if (shares) {
 			shared.add(node)
 		}
@@ -183,13 +186,7 @@ const sharedOf = (
 	for (const all of copies.values()) {
 		if (
 			all.length > 1 &&
-			all.every(
-				(c) =>
-					c !== root &&
-					lowered.get(c) !== undefined &&
-					defined(open.get(c), "the open recursions of a node in the postorder").size === 0 &&
-					[...cx.scopeOf(c).outer.keys()].every((id) => !inside.has(id))
-			)
+			all.every((c) => c !== root && lowered.get(c) !== undefined && holdable(c))
 		) {
 			for (const c of all) {
 				shared.add(c)

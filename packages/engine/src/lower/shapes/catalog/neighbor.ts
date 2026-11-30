@@ -38,11 +38,12 @@ import {
 	compareExpr,
 	condExpr,
 	demand,
+	plain,
 	litExpr,
 	noMatch,
-	plain,
 	rebase,
-	required
+	required,
+	projectAs
 } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { lexicographicOrder } from "#compiler/lower/shapes/catalog/lexicographic.ts"
 import {
@@ -940,8 +941,7 @@ const asOfPass = (
 	const pSide = t.inclusive ? 1n : 0n
 	const sideType = plain.int4
 	const heading: Array<HeadingColumn> = [
-		...gs.map((x) => ({ name: x.name, type: columnTypeOf(t.q, x.column) })),
-		...ks.map((x) => ({ name: x.name, type: columnTypeOf(t.q, x.column) })),
+		...[...gs, ...ks].map((x) => ({ name: x.name, type: columnTypeOf(t.q, x.column) })),
 		{ name: side, type: sideType },
 		{ name: rank, type: plain.int8 }
 	]
@@ -949,11 +949,7 @@ const asOfPass = (
 		kind: "ProjectSet",
 		input: qr,
 		out: [
-			...gs.map((x) => ({
-				name: x.name,
-				expr: colExpr(ed, qr, x.column, columnTypeOf(qr, x.column))
-			})),
-			...ks.map((x) => ({
+			...[...gs, ...ks].map((x) => ({
 				name: x.name,
 				expr: colExpr(ed, qr, x.column, columnTypeOf(qr, x.column))
 			})),
@@ -1250,7 +1246,7 @@ const boundNeighbor = (
 		const occurrences = region.occurrences
 			.toSpliced(index, 1)
 			.map((o) => (o.id === outer.id ? { ...o, source: built.rows, bindings } : o))
-		cx.ed.redefine(held.cell, { ...region, occurrences, heading: region.heading })
+		cx.ed.redefine(held.cell, { ...region, occurrences })
 		return {
 			rules: ["R27"],
 			inputs: [held.cell.id, take.cell.id, t.region.cell.id, t.q.id],
@@ -1278,7 +1274,7 @@ const boundNeighbor = (
 	const occurrences = region.occurrences
 		.toSpliced(index, 1)
 		.map((o) => (o.id === outer.id ? { ...o, source: pass.rows, bindings } : o))
-	cx.ed.redefine(held.cell, { ...region, occurrences, heading: region.heading })
+	cx.ed.redefine(held.cell, { ...region, occurrences })
 	return {
 		rules: ["R42"],
 		inputs: [held.cell.id, take.cell.id, t.region.cell.id, t.q.id],
@@ -1357,14 +1353,7 @@ export const tryAttachedNeighbor = (cx: CatalogContext, cell: Cell): NeighborRes
 			)
 			return { name: h.name, expr: colExpr(cx.ed, built.rows, source, h.type) }
 		})
-		cx.ed.redefine(tk, {
-			kind: "ProjectSet",
-			input: built.rows,
-			out: exprs,
-			heading: take.heading,
-			meta: take.meta,
-			loc: undefined
-		})
+		projectAs(cx.ed, tk, built.rows, exprs, take)
 		return {
 			rules: ["R27"],
 			inputs: [cell.id, tk.id, t.region.cell.id, t.q.id],
@@ -1409,14 +1398,7 @@ export const tryAttachedNeighbor = (cx: CatalogContext, cell: Cell): NeighborRes
 		),
 		"child columns at their types"
 	)
-	cx.ed.redefine(tk, {
-		kind: "ProjectSet",
-		input: pass.rows,
-		out: exprs,
-		heading: take.heading,
-		meta: take.meta,
-		loc: undefined
-	})
+	projectAs(cx.ed, tk, pass.rows, exprs, take)
 	return {
 		rules: ["R42"],
 		inputs: [cell.id, tk.id, t.region.cell.id, t.q.id],

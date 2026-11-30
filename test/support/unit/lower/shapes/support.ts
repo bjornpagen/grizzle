@@ -8,7 +8,6 @@ import {
 } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts, Realization } from "#compiler/analysis/physical/props.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { unbounded } from "#compiler/ir/cardinality.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { RelDag, RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import {
@@ -150,7 +149,6 @@ export const conservativeShapeFacts = (overrides: Partial<ShapeFacts>): ShapeFac
 	unique: () => undefined,
 	distinctFacts: () => false,
 	keyedBy: () => undefined,
-	maxCard: () => unbounded,
 	fixed: () => nothingFixed,
 	childUniquePerParent: () => ({ kind: "unproved" }),
 	derivedDefinition: false,

@@ -174,11 +174,6 @@ export const restrictsInside = (node: RelNode): boolean =>
 	node.kind === "Union" || node.kind === "Group" || node.kind === "MatchRegion"
 
 /**
- * Whether `node`'s rows reach a reader in `env` already at the values its scope restricts them to: the node holds a
- * restriction of its own (`restrictedEnv`), which its lowering places inside it (`restrictsInside`), so a fold over it
- * or a union of it restricts nothing again.
- */
-/**
  * Whether a root holds a restriction of its rows at `equalities` itself (`restrictsInside`): a union and a region at
  * any, a fold only where each is one of its grouping keys, a value of an aggregate no restriction below its grouping
  * reaches (lower/shapes/aggregate keyedGroup), which a fold's reader then keeps where the fold delivers it.
@@ -218,6 +213,18 @@ export const extendEnv = (env: Env, entries: Iterable<readonly [NodeId, ColumnMa
 	return { columns, restricted: env.restricted, held: env.held }
 }
 
+/** The ids of a node's subtree through data inputs, itself included, once a node (its subtree is immutable). */
+const subtrees = new WeakMap<RelNode, ReadonlySet<NodeId>>()
+const subtreeOf = (node: RelNode): ReadonlySet<NodeId> => {
+	const known = subtrees.get(node)
+	if (known !== undefined) {
+		return known
+	}
+	const ids = new Set(postorder<RelNode>([node], inputsOf).map((n) => n.id))
+	subtrees.set(node, ids)
+	return ids
+}
+
 /**
  * `env` with each node of `restricted` read at its equalities' values alone, beside those it restricts: wherever the
  * node is lowered in the scope, it is lowered where it is read (lower/shapes dispatchIn), never as a CTE or a carrier,
@@ -234,18 +241,6 @@ export const extendEnv = (env: Env, entries: Iterable<readonly [NodeId, ColumnMa
  * derived at, the site's own walk (share/keys.ts rowReading), so a chain of unions' lowest level is held once by the
  * row site that reads it, never restricted again by the rules above it.
  */
-/** The ids of a node's subtree through data inputs, itself included, once a node (its subtree is immutable). */
-const subtrees = new WeakMap<RelNode, ReadonlySet<NodeId>>()
-const subtreeOf = (node: RelNode): ReadonlySet<NodeId> => {
-	const known = subtrees.get(node)
-	if (known !== undefined) {
-		return known
-	}
-	const ids = new Set(postorder<RelNode>([node], inputsOf).map((n) => n.id))
-	subtrees.set(node, ids)
-	return ids
-}
-
 export const restrictedEnv = (env: Env, restricted: ReadonlyMap<RelNode, ColumnEqualities>): Env =>
 	restricted.size === 0
 		? env
@@ -1231,25 +1226,24 @@ export class LowerContext {
 		const subject = this.options.subject
 		switch (subject.kind) {
 			case "write":
-			case "readBack":
-				return (
-					subject.bound(param) ??
-					refuse(
-						"UnsupportedOperation",
-						at,
-						`relation parameter ${param} bound to a query outside a write program that holds its rows`
-					)
-				)
+			case "readBack": {
+				const bound = subject.bound(param)
+				if (bound !== undefined) {
+					return bound
+				}
+				break
+			}
 			case "query":
 			case "membership":
 			case "ruleRegion":
 			case "violationProbe":
-				return refuse(
-					"UnsupportedOperation",
-					at,
-					`relation parameter ${param} bound to a query outside a write program that holds its rows`
-				)
+				break
 		}
+		return refuse(
+			"UnsupportedOperation",
+			at,
+			`relation parameter ${param} bound to a query outside a write program that holds its rows`
+		)
 	}
 
 	/**

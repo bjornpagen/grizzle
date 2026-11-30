@@ -115,7 +115,7 @@ export interface PartRows {
 
 /**
  * The body of a statement of tagged parts, and the cells every row carries after its tag: each part's rows behind its
- * tag, the text of the part's index from `first` on, padded with empty texts to the widest part's columns. Every
+ * tag, the text of the part's index, padded with empty texts to the widest part's columns. Every
  * column is a text, the tag's too, so a statement of tagged parts is itself a part's rows when it rides another
  * statement as one of its parts (write/program/single.ts), its tag one of that part's cells.
  *
@@ -123,19 +123,8 @@ export interface PartRows {
  *   UNION ALL SELECT '1'::text, "r60"."c110", "r60"."c111", "r60"."c112" FROM "r60"
  */
 export const taggedParts = (
-	parts: NonEmptyReadonlyArray<PartRows>,
-	first: number
+	parts: NonEmptyReadonlyArray<PartRows>
 ): { readonly body: SelectBody; readonly width: number } => {
-	const { arms, width } = taggedArms(parts, first)
-	return { body: unionAll("disjoint", arms), width }
-}
-
-/** The arms of a statement of tagged parts (`taggedParts`), one per part in order, each its part's rows behind its tag,
- * padded to the widest part's columns, which the statement's body joins by UNION ALL. */
-export const taggedArms = (
-	parts: NonEmptyReadonlyArray<PartRows>,
-	first: number
-): { readonly arms: NonEmptyReadonlyArray<SetCore>; readonly width: number } => {
 	const width = maxOf(
 		parts.map((p) => p.columns.length),
 		0
@@ -147,7 +136,7 @@ export const taggedArms = (
 		return provedCore(
 			"keyed",
 			[
-				target(lit.text(String(first + at), types.text)),
+				target(lit.text(String(at), types.text)),
 				...p.columns.map((c) => target(col(p.name, c))),
 				...padding.map((e) => target(e))
 			],
@@ -155,7 +144,7 @@ export const taggedArms = (
 			undefined
 		)
 	})
-	return { arms, width }
+	return { body: unionAll("disjoint", arms), width }
 }
 
 /** `slot` numbered `offset` later. */

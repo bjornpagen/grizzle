@@ -479,9 +479,6 @@ const roundedOnce = (n: Expr, carrier: "float4" | "float8"): Expr =>
 		roundToFloat(v, carrier, signedZeroOf(v, carrier, floatLit(0, carrier)))
 	)
 
-/** A float operand's exact numeric value (exactNumeric), of a finite operand. */
-const exactOf = (x: Expr, carrier: "float4" | "float8"): Expr => exactNumeric(x, carrier)
-
 /**
  * The correctly rounded quotient of two finite floats, the divisor nonzero, from their exact values: the quotient
  * scaled by the carrier's quotient scale 10^(p - emin) (formatOf) and truncated (div, exact), doubled, and one more
@@ -492,12 +489,12 @@ const exactOf = (x: Expr, carrier: "float4" | "float8"): Expr => exactNumeric(x,
  */
 const exactQuotient = (x: Expr, y: Expr, carrier: "float4" | "float8"): Expr => {
 	const { quotientScale, halfUnit } = thresholds[carrier]
-	const scaled = binary("*", exactOf(x, carrier), quotientScale)
-	const divisor = exactOf(y, carrier)
+	const scaled = binary("*", exactNumeric(x, carrier), quotientScale)
+	const divisor = exactNumeric(y, carrier)
 	const truncated = call("div", [scaled, divisor])
 	const sticky = caseOf(
 		[[eq(call("mod", [scaled, divisor]), numericInteger(0n)), numericInteger(0n)]],
-		binary("*", call("sign", [exactOf(x, carrier)]), call("sign", [divisor]))
+		binary("*", call("sign", [exactNumeric(x, carrier)]), call("sign", [divisor]))
 	)
 	const doubled = binary("+", binary("*", truncated, numericInteger(2n)), sticky)
 	return roundedOnce(binary("*", doubled, halfUnit), carrier)
@@ -543,7 +540,7 @@ const guardedForm = (
 				])
 			])
 			const exact = roundedOnce(
-				binary(op === "add" ? "+" : "-", exactOf(x, carrier), exactOf(y, carrier)),
+				binary(op === "add" ? "+" : "-", exactNumeric(x, carrier), exactNumeric(y, carrier)),
 				carrier
 			)
 			return caseOf([[fast, native]], exact)
@@ -559,7 +556,10 @@ const guardedForm = (
 				eq(y, zero),
 				and([moderate(x, product, carrier), moderate(y, product, carrier)])
 			])
-			const exact = roundedOnce(binary("*", exactOf(x, carrier), exactOf(y, carrier)), carrier)
+			const exact = roundedOnce(
+				binary("*", exactNumeric(x, carrier), exactNumeric(y, carrier)),
+				carrier
+			)
 			return caseOf([[fast, binary("*", x, y)]], exact)
 		}
 		case "div": {
@@ -612,7 +612,10 @@ const ieeeCastForm = (arg: Expr, from: ScalarType, to: "float4" | "float8"): Exp
 			eq(arg, floatLit(0, "float8")),
 			moderate(arg, nativeRange.float4.rounding, "float8")
 		])
-		return caseOf([[fast, cast(arg, types.real)]], roundedOnce(exactOf(arg, "float8"), "float4"))
+		return caseOf(
+			[[fast, cast(arg, types.real)]],
+			roundedOnce(exactNumeric(arg, "float8"), "float4")
+		)
 	}
 	return roundedOnce(space === "numeric" ? cast(arg, types.numeric) : arg, to)
 }

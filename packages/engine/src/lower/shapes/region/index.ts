@@ -1267,24 +1267,19 @@ const chainedSelect = (
 	 * columns over that CTE.
 	 */
 	const renames = new Map<string, Expr>()
-	const rename = (e: Expr): Expr =>
-		transformExpr(e, {
-			...identityHooks,
-			expr: (x: Expr) =>
-				x.kind === "column" && x.table !== undefined
-					? (renames.get(`${x.table}.${x.column}`) ?? x)
-					: x
-		})
+	/** Every column a rename moves read under its new name, every other expression as it stands. */
+	const renaming = {
+		...identityHooks,
+		expr: (x: Expr) =>
+			x.kind === "column" && x.table !== undefined
+				? (renames.get(`${x.table}.${x.column}`) ?? x)
+				: x
+	}
+	const rename = (e: Expr): Expr => transformExpr(e, renaming)
 	const renameItem = (item: FromItem): FromItem => {
 		const wrapped = transformQuery(
 			operandSelect(core([target(lit.bool(true))], [item], undefined)),
-			{
-				...identityHooks,
-				expr: (x: Expr) =>
-					x.kind === "column" && x.table !== undefined
-						? (renames.get(`${x.table}.${x.column}`) ?? x)
-						: x
-			}
+			renaming
 		)
 		const body = wrapped.body
 		return defined(body.kind === "core" ? body.from[0] : undefined, "a renamed FROM item")

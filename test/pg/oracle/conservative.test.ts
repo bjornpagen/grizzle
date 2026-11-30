@@ -102,10 +102,10 @@ export const generated = conservativeAgreement(
 	],
 	[
 		{
-			file: "packages/engine/src/lower/conservative/anti-join/index.ts",
-			original: "\t\texistenceTest(cx, env, node, nodeLabel(node), true, atLeftRow)",
-			replacement: "\t\texistenceTest(cx, env, node, nodeLabel(node), false, atLeftRow)",
-			why: "The conservative AntiJoin lowers as a semi-join (lower/conservative/anti-join/index.ts)."
+			file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
+			original: '\tconst negated = node.kind === "AntiJoin"\n',
+			replacement: "\tconst negated = false\n",
+			why: "The conservative AntiJoin lowers as a semi-join (lower/conservative/semi-join/exists.ts existenceTest)."
 		},
 		{
 			file: "packages/engine/src/ir/dag-digest.ts",

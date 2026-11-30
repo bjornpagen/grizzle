@@ -428,7 +428,7 @@ export const approximateLowerer =
 			}
 		}
 		const origin: NameOrigin = { kind: "node", node: trace.base.id }
-		const queried = queryVectorSql(cx, env, trace.projection.input.id, trace.query, env, origin)
+		const queried = queryVectorSql(cx, env, trace.projection.input.id, trace.query, origin)
 		const { fence, ordered, distance } = fenceOf(cx, env, trace, queried, at)
 		const region = cx.withLowering(trace.base, () => fence).source(projection.input, env)
 		const widened =
@@ -550,12 +550,11 @@ const queryVectorSql = (
 	env: Env,
 	input: NodeId,
 	query: QueryVector,
-	scope: Env,
 	origin: NameOrigin
 ): QueryVectorRead => {
 	switch (query.kind) {
 		case "constant":
-			return { kind: "constant", vector: lowerExpr(cx, query.expr, scope) }
+			return { kind: "constant", vector: lowerExpr(cx, query.expr, env) }
 		case "keyed": {
 			const read = anchorRows(cx, env, query.anchors)
 			const column = cx.supply.column(origin)

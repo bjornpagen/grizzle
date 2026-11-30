@@ -277,8 +277,8 @@ export const theReproCompilesAndHoldsAQueryFoldsEachAttributesUnboundedTextAsThe
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/ops.ts",
-				original: '? { kind: "lowerAscii", expr: first }',
-				replacement: "? first",
+				original: 'return ofOne(args, (x) => ({ kind: "lowerAscii", expr: x }))',
+				replacement: "return ofOne(args, (x) => x)",
 				why: "A query's fold leaves its text as it is, so Folded holds only the tags written as their attributes stand, and a query reads an attribute's capitals back unfolded."
 			}
 		]

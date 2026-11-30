@@ -4,7 +4,6 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	concatNonEmpty,
 	isNonEmpty,
-	lastNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -30,22 +29,20 @@ import {
 	type CteTable,
 	emptyEnv,
 	type Env,
-	envOf,
 	type EvaluationHolding,
 	type EvaluationLookup,
 	freshCtes,
 	headingTargets,
 	type LowerContext,
 	type NodeDispatch,
-	nodeLabel,
 	type NodeLowerer,
-	refuse,
 	restrictedRead,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import {
 	checkedAttachment,
 	Delivery,
+	filteredGroup,
 	groupOrder,
 	groupTake,
 	type HeterogeneousPlan,
@@ -56,7 +53,6 @@ import {
 	statementRows
 } from "#compiler/lower/conservative/deliver.ts"
 import { conservativeLowerers } from "#compiler/lower/conservative/dispatch.ts"
-import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { bindLaterally } from "#compiler/lower/conservative/expr/lateral.ts"
 import {
 	keySetOf,
@@ -130,14 +126,12 @@ import {
 	isSetQuery,
 	type OperandBody,
 	type OperandSelect,
-	type OrderItem,
 	type Select,
 	type SelectCore,
 	type StatementText,
 	type UnprintedSql
 } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	cteRead,
 	type DefinedCte,
@@ -315,8 +309,7 @@ export const partedConservative = <Slot extends ConservativeParamSlot>(
 		}
 	})
 	const { body } = taggedParts(
-		mapNonEmpty(tagged, (p) => ({ name: p.cte.name, columns: p.columns })),
-		0
+		mapNonEmpty(tagged, (p) => ({ name: p.cte.name, columns: p.columns }))
 	)
 	const ast: Select = {
 		...select(body),
@@ -1109,8 +1102,7 @@ export class OptimizedDelivery<
 			}
 		})
 		const { body } = taggedParts(
-			mapNonEmpty(parts, (p) => ({ name: p.cte.name, columns: p.columns })),
-			0
+			mapNonEmpty(parts, (p) => ({ name: p.cte.name, columns: p.columns }))
 		)
 		const ast = bindLaterally(
 			withAdmission(
@@ -1148,21 +1140,15 @@ export class OptimizedDelivery<
 		origin: RelNode,
 		ordered: DeliveryOrder | undefined
 	): Select {
-		const source = this.cx.wrap(rel, heading, { kind: "node", node: origin.id })
-		const orderBy: ReadonlyArray<OrderItem> =
-			ordered === undefined || heading.length === 0
+		return this.deliveredSelect(rel, heading, origin, (map) =>
+			ordered === undefined
 				? []
-				: orderItemsOf(ordered.order, heading, source.map, {
+				: orderItemsOf(ordered.order, heading, map, {
 						leading: [],
 						total: ordered.total,
 						fixed: []
 					})
-		return {
-			...select(
-				keyedSet(headingTargets(heading, source.map), [source.item], undefined, "a delivery")
-			),
-			orderBy
-		}
+		)
 	}
 
 	/** The program delivering `root`'s rows, its attachments' and its heading groups', as one statement (`#program`). */
@@ -1501,36 +1487,25 @@ export class OptimizedDelivery<
 		const cx = this.cx
 		const { union } = plan
 		const take = groupTake(plan)
-		const at = nodeLabel(union)
-		const scopeNodes = [...plan.spineNodes, union]
 		/** The group's rows, lowered in the statement being lowered: its own, or an attachment's computing them again. */
-		const lowered = (): Select => {
-			let rel = groupRows(cx, union, group, emptyEnv, this.facts)
-			const filters = plan.filters
-			if (isNonEmpty(filters)) {
-				const input = cx.wrap(rel, group.heading, {
-					kind: "node",
-					node: lastNonEmpty(filters).id
-				})
-				const scope: Env = envOf(scopeNodes.map((n) => [n.id, input.map] as const))
-				rel = select(
-					keyedSet(
-						headingTargets(group.heading, input.map),
-						[input.item],
-						and(mapNonEmpty(filters, (f) => lowerExpr(cx, f.pred, scope))),
-						"a heading group's filtered rows"
-					)
-				)
-			}
+		const rel = (): Select => {
+			let rows = filteredGroup(
+				cx,
+				plan,
+				groupRows(cx, union, group, emptyEnv, this.facts),
+				group.heading,
+				(targets, from, where) =>
+					select(keyedSet(targets, [from], where, "a heading group's filtered rows"))
+			)
 			if (take !== undefined) {
-				const bounded = cx.wrap(rel, group.heading, { kind: "node", node: take.id })
+				const bounded = cx.wrap(rows, group.heading, { kind: "node", node: take.id })
 				const order = defined(take.orders[gi], "a heading group's order")
 				const orderBy = orderItemsOf(order, group.heading, bounded.map, {
 					leading: [],
 					total: this.#groupOrdered(union, group, order).total,
 					fixed: []
 				})
-				rel = {
+				rows = {
 					...select(
 						keyedSet(
 							headingTargets(group.heading, bounded.map),
@@ -1543,29 +1518,11 @@ export class OptimizedDelivery<
 					limit: cx.boundExpr(take.bound)
 				}
 			}
-			return rel
+			return rows
 		}
-		const rel = lowered
-		const attachments: Array<DeliveredAttachment> = plan.attachments.map((attach) => ({
-			attach,
-			spine: scopeNodes
-		}))
-		const [only, ...others] = group.arms
-		if (others.length === 0) {
-			const armSpine = this.spine(only)
-			for (const attach of armSpine.attachments) {
-				attachments.push({ attach, spine: armSpine.nodes })
-			}
-		} else {
-			const attached = group.arms.find((arm) => this.spine(arm).attachments.length > 0)
-			if (attached !== undefined) {
-				refuse(
-					"UnsupportedOperation",
-					at,
-					`attachments on the arm ${attached.id} of a heading group of several arms`
-				)
-			}
-		}
+		const attachments: ReadonlyArray<DeliveredAttachment> = this.groupSpines(plan, group).flatMap(
+			(spine) => spine.attachments.map((attach) => ({ attach, spine: spine.nodes }))
+		)
 		const delivered = groupOrder(plan, gi)
 		return {
 			rel,

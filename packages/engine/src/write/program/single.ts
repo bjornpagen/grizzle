@@ -11,7 +11,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { always, type Needs } from "#compiler/ir/needs.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
-import { shiftedPart, taggedArms } from "#compiler/lower/parts.ts"
+import { shiftedPart, taggedParts } from "#compiler/lower/parts.ts"
 import type { CutText, Parted, PartedUnit } from "#compiler/runtime/write/parted.ts"
 import type {
 	Cte,
@@ -253,8 +253,8 @@ export const singleStatement = (
 			rideCtes
 		)
 	)
-	const { arms, width } = taggedArms(extendNonEmpty(outs, rides), 0)
-	const ast: Select = { ...select(unionAll("disjoint", arms)), with: { recursive: false, ctes } }
+	const { body, width } = taggedParts(extendNonEmpty(outs, rides))
+	const ast: Select = { ...select(body), with: { recursive: false, ctes } }
 	const read = new Set(riding.read)
 	const parts = mapNonEmpty(outs, (o, at): UnitShape => ({
 		kind: "part",

@@ -34,6 +34,7 @@ import {
 	binary,
 	call,
 	cast,
+	col,
 	core,
 	countStar,
 	derived,
@@ -218,6 +219,14 @@ export const aggregateExpr = (
 		filter: where,
 		over: window
 	})
+	/** The exact sum of the arguments' exact values, which a sum or a mean over a float or money rounds once. */
+	const exactTotal = (exact: ExactCarrier): Call =>
+		over(
+			call(
+				"sum",
+				args.map((a) => exactNumeric(a, exact))
+			)
+		)
 	const lowering = overload.lowering
 	switch (lowering.kind) {
 		case "native":
@@ -237,26 +246,10 @@ export const aggregateExpr = (
 				)
 			)
 		case "exactSum":
-			return roundedSum(
-				over(
-					call(
-						"sum",
-						args.map((a) => exactNumeric(a, lowering.exact))
-					)
-				),
-				lowering.exact,
-				argumentOf(args),
-				zeros,
-				window
-			)
+			return roundedSum(exactTotal(lowering.exact), lowering.exact, argumentOf(args), zeros, window)
 		case "exactMean":
 			return roundedMean(
-				over(
-					call(
-						"sum",
-						args.map((a) => exactNumeric(a, lowering.exact))
-					)
-				),
+				exactTotal(lowering.exact),
 				counted(undefined),
 				lowering.exact,
 				argumentOf(args),
@@ -314,43 +307,45 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 				: aggregateCall(cx, columnIn(aggOf, c.name), scope, nodeLabel(node))
 		)
 	)
-	const groupBy: ReadonlyArray<Expr> =
-		read.present === undefined ? node.keys.map((k) => columnIn(read.bound, k)) : [read.present]
 	return select({
 		...core(targets.length === 0 ? [target(lit.bool(true))] : targets, [read.from], undefined),
-		rows: read.present === undefined ? "grouped" : "oneRow",
-		groupBy
+		...groupingOf(node, read)
 	})
 }
 
 /**
- * What a fold reads: its input as it is, for a fold with group keys; for an aggregate-only fold, its input through B
- * and the carried constant group key, one row per input row since B is a key of it.
+ * What a fold reads: for a fold with group keys, its input as it is; for an aggregate-only fold, its input through B
+ * and the carried constant group key, `present`, after it, one row per input row since B is a key of it, and a bound
+ * tuple of no field has none.
  */
-const groupRead = (
+export type GroupRead =
+	| { readonly kind: "keyed"; readonly from: FromSource; readonly bound: ColumnMap }
+	| {
+			readonly kind: "aggregateOnly"
+			readonly from: FromSource
+			readonly bound: ColumnMap
+			readonly present: Expr
+	  }
+
+/** What fold `node` reads of its input `input` (GroupRead). */
+export const groupRead = (
 	node: NodeOf<"Group">,
 	cx: LowerContext,
 	input: InputSource
-): {
-	readonly from: FromSource
-	readonly bound: ColumnMap
-	readonly present: Expr | undefined
-} => {
+): GroupRead => {
 	if (node.keys.length > 0) {
-		return { from: input.item, bound: input.map, present: undefined }
+		return { kind: "keyed", from: input.item, bound: input.map }
 	}
 	const targets = appendNonEmpty(
 		node.bound.columns.map((name) => target(columnIn(input.map, name))),
 		target(lit.bool(true))
 	)
 	const origin = { kind: "node", node: node.id } as const
-	const boundColumns = node.bound.columns.map((name) => ({
-		name,
-		column: cx.supply.column(origin)
-	}))
+	const boundColumns = cx.freshColumns(node.bound.columns, origin)
 	const presentColumn = cx.supply.column(origin)
 	const alias = cx.relationAlias(origin)
 	return {
+		kind: "aggregateOnly",
 		from: derived(
 			namedQuery(operandSelect(keyedRead(targets, [input.item], undefined)), [
 				...boundColumns.map((b) => b.column),
@@ -360,9 +355,21 @@ const groupRead = (
 			false
 		),
 		bound: namedMap(alias, boundColumns),
-		present: { kind: "column", table: alias, column: presentColumn }
+		present: col(alias, presentColumn)
 	}
 }
+
+/**
+ * How a fold over `read` groups its rows: by its keys, or, aggregate-only, by the carried constant, into one row where
+ * its input has any.
+ */
+export const groupingOf = (
+	node: NodeOf<"Group">,
+	read: GroupRead
+): { readonly rows: "grouped" | "oneRow"; readonly groupBy: ReadonlyArray<Expr> } =>
+	read.kind === "aggregateOnly"
+		? { rows: "oneRow", groupBy: [read.present] }
+		: { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const groupLowering: Lowerers<"Group"> = { Group: lowerGroup }

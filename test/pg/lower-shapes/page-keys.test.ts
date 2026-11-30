@@ -222,7 +222,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/rows.ts",
-			original: '\t\torderBy: spec.direction === "backward" ? reversedOrder(parts) : parts,\n',
+			original: "\t\torderBy: fetchOrder(spec.direction, parts),\n",
 			replacement: "",
 			why: "The parts' rows are cut at the window's size unmerged: the worker's queue keeps its first kind's steps, not the earliest available of every kind it serves, and the window's rows are not the baseline's."
 		},

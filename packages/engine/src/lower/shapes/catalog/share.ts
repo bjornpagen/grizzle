@@ -17,9 +17,10 @@ import {
 	castExpr,
 	colExpr,
 	demand,
-	noMatch,
 	plain,
-	required
+	noMatch,
+	required,
+	projectAs
 } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { bigintSumType } from "#compiler/scalar/aggregate.ts"
 
@@ -184,14 +185,7 @@ const groupedShare = (cx: CatalogContext, cell: Cell, region: Region): ShareResu
 		}
 		return { name: h.name, expr: colExpr(cx.ed, window, binding.column, h.type) }
 	})
-	cx.ed.redefine(cell, {
-		kind: "ProjectSet",
-		input: window,
-		out: exprs,
-		heading: region.heading,
-		meta: region.meta,
-		loc: undefined
-	})
+	projectAs(cx.ed, cell, window, exprs, region)
 	return {
 		inputs: [cell.id, og.source.id, ot.source.id],
 		outputs: [cell.id, window.id],
@@ -292,14 +286,7 @@ const keyedShare = (cx: CatalogContext, cell: Cell, region: Region): ShareResult
 		)
 		return { name: h.name, expr: colExpr(cx.ed, window, out, h.type) }
 	})
-	cx.ed.redefine(cell, {
-		kind: "ProjectSet",
-		input: window,
-		out: exprs,
-		heading: region.heading,
-		meta: region.meta,
-		loc: undefined
-	})
+	projectAs(cx.ed, cell, window, exprs, region)
 	return {
 		inputs: [cell.id, oc.source.id, ox.source.id],
 		outputs: [cell.id, window.id],

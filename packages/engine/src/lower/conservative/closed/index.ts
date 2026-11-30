@@ -15,6 +15,7 @@ import {
 	headingTargets,
 	type LowerContext,
 	type Lowerers,
+	namedMap,
 	type NodeLowerer,
 	outputNames
 } from "#compiler/lower/conservative/context.ts"
@@ -144,12 +145,8 @@ const valuesRelation = (
 	const columns = mapNonEmpty(named, (n) => n.column)
 	const alias = cx.relationAlias(origin)
 	const item: FromItem = { kind: "values", rows: values, alias, columns }
-	const map = new Map<string, Expr>()
-	for (const { name, column } of named) {
-		map.set(name, { kind: "column", table: alias, column })
-	}
 	return distinctSelect(
-		headingTargets(heading, map),
+		headingTargets(heading, namedMap(alias, named)),
 		[item],
 		isNonEmpty(rows) ? [] : [lit.bool(false)]
 	)

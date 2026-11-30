@@ -131,10 +131,10 @@ export const typedRowsAtBindRefuseToReadAQueryRebuiltFromItsDescription = proper
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original:
-					"\t\tread.present === undefined ? node.keys.map((k) => columnIn(read.bound, k)) : [read.present]",
+					'\tread.kind === "aggregateOnly"\n\t\t? { rows: "oneRow", groupBy: [read.present] }',
 				replacement:
-					"\t\tread.present !== undefined ? node.keys.map((k) => columnIn(read.bound, k)) : [read.present]",
-				why: "Operator mutant 19254889aa at packages/engine/src/lower/conservative/group/index.ts:169 in lowerGroup: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+					'\tread.kind !== "aggregateOnly"\n\t\t? { rows: "oneRow", groupBy: [read.present] }',
+				why: "Operator mutant at packages/engine/src/lower/conservative/group/index.ts in groupingOf: `===` becomes `!==`, so a fold with group keys groups by the carried constant it has none of and an aggregate-only fold by its keys, of which it has none; the property fails (the census, lane TESTPOLICY2)."
 			}
 		]
 	}

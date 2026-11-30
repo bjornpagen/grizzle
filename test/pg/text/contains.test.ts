@@ -112,9 +112,10 @@ export const textContainsSqlInAQueryAndInACheckIsTheHostsVerdictAndTheReferences
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/ops.ts",
-				original: '? binary(">", call("strpos", [a, b]), lit.int(0n, types.integer))',
+				original:
+					'ofTwo(args, (a, b) => binary(">", call("strpos", [a, b]), lit.int(0n, types.integer)))',
 				replacement:
-					'? binary("~~", a, binary("||", binary("||", lit.text("%", types.text), b), lit.text("%", types.text)))',
+					'ofTwo(args, (a, b) => binary("~~", a, binary("||", binary("||", lit.text("%", types.text), b), lit.text("%", types.text))))',
 				why: "contains lowers to LIKE '%' || needle || '%' with nothing escaped, so a needle's % and _ match any text and its \\ escapes the character after it."
 			}
 		]
@@ -160,9 +161,10 @@ export const aStaffSearchWhoseTermIsAQueryParameterFindsExactlyTheMembersWhoseNa
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/ops.ts",
-				original: '? binary(">", call("strpos", [a, b]), lit.int(0n, types.integer))',
+				original:
+					'ofTwo(args, (a, b) => binary(">", call("strpos", [a, b]), lit.int(0n, types.integer)))',
 				replacement:
-					'? binary("~~", a, binary("||", binary("||", lit.text("%", types.text), b), lit.text("%", types.text)))',
+					'ofTwo(args, (a, b) => binary("~~", a, binary("||", binary("||", lit.text("%", types.text), b), lit.text("%", types.text))))',
 				why: "contains lowers to LIKE '%' || term || '%' with nothing escaped, so a term holding % or _ finds every member."
 			}
 		]
