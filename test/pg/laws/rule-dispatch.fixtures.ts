@@ -9,13 +9,13 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
+	check,
 	contained,
 	derived,
 	mutable,
 	on,
 	relation,
 	schema,
-	select,
 	unit
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -48,14 +48,8 @@ const Note = relation("Note", { child: int4, package: int4, doc: int4 }, [
 	"doc"
 ])
 
-/**
- * Three whole rules, each a containment of a selected side within one unit, its relations mutable in that unit, which
- * the judge reads whole over its unit's deltas (laws/model/plan.ts containmentDischarge, which probes one over
- * immutable relations key by key; README, Rules over queries): a package's parts and its sheets lie in its documents,
- * reading Part's and Sheet's sides of news and Doc's of olds, so the three deltas are one part of the judge, and a
- * write of parts runs the parts' rule alone and stands up Doc's olds, never Sheet's news; a learner's answers lie in
- * their visits, reading Answer's news and Visit's olds.
- */
+/** The six relations, each mutable in its unit: a package's documents, parts and sheets, a learner's visits, answers and
+ * notes. */
 const Base = schema(
 	"Dispatch",
 	[Doc, Part, Sheet, Visit, Answer, Note],
@@ -66,33 +60,49 @@ const Base = schema(
 		mutable(Sheet),
 		mutable(Visit),
 		mutable(Answer),
-		contained(
-			on(
-				select(Part, (p) => p.ge(p.part, 0)),
-				"package",
-				"doc"
-			),
-			on(Doc, "package", "doc")
-		),
-		contained(
-			on(
-				select(Sheet, (s) => s.ge(s.sheet, 0)),
-				"package",
-				"doc"
-			),
-			on(Doc, "package", "doc")
-		),
-		contained(
-			on(
-				select(Answer, (a) => a.ge(a.n, 0)),
-				"child",
-				"at"
-			),
-			on(Visit, "child", "at")
-		),
 		unit("Learner", { child: int4 }),
 		unit("Package", { package: int4 })
 	]
+)
+
+/**
+ * Three whole rules, each a rule over a query of one unit's relations, a negation of the containing relation under the
+ * contained one's selected rows, which the judge reads whole over its unit's deltas (README, Rules over queries): a
+ * package's parts and its sheets lie in its documents (Filed and Sheeted), reading Part's and Sheet's sides of news and
+ * Doc's of olds, so the three deltas are one part of the judge, and a write of parts runs the parts' rule alone and
+ * stands up Doc's olds, never Sheet's news; a learner's answers lie in their visits (Visited), reading Answer's news
+ * and Visit's olds. Each is stated over a query, which the judge holds, where a containment into a relation a write
+ * changes is held by its own row triggers (laws/model/plan.ts changingTargetDischarge) and never enters the judge.
+ */
+const Unfiled = derived(
+	"Unfiled",
+	query(Base).rule((r) => {
+		const { package: p, doc, part } = v(Part, "part")
+		return r
+			.match(Part, { package: p, doc, part })
+			.where(r.ge(part, 0), r.not(Doc, { package: p, doc }))
+			.find({ package: p, doc, part })
+	})
+)
+const Unsheeted = derived(
+	"Unsheeted",
+	query(Base).rule((r) => {
+		const { package: p, doc, sheet } = v(Sheet, "sheet")
+		return r
+			.match(Sheet, { package: p, doc, sheet })
+			.where(r.ge(sheet, 0), r.not(Doc, { package: p, doc }))
+			.find({ package: p, doc, sheet })
+	})
+)
+const Unvisited = derived(
+	"Unvisited",
+	query(Base).rule((r) => {
+		const { child, at, n } = v(Answer, "answer")
+		return r
+			.match(Answer, { child, at, n })
+			.where(r.ge(n, 0), r.not(Visit, { child, at }))
+			.find({ child, at, n })
+	})
 )
 
 /**
@@ -127,8 +137,13 @@ const Documented = derived(
 const Dispatch = schema.extend(
 	[Base],
 	"Dispatch_1",
-	[Documented],
-	[contained(on(Note, "package", "doc"), on(Documented, "package", "doc"))]
+	[Unfiled, Unsheeted, Unvisited, Documented],
+	[
+		check("Filed", Unfiled, (u) => u.lt(u.part, 0)),
+		check("Sheeted", Unsheeted, (u) => u.lt(u.sheet, 0)),
+		check("Visited", Unvisited, (u) => u.lt(u.n, 0)),
+		contained(on(Note, "package", "doc"), on(Documented, "package", "doc"))
+	]
 )
 
 /** Dispatch installed through its first migration, with no login. */

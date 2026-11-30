@@ -7,7 +7,7 @@
  * deltas, each planned in the session and run, as edullm's qti.__judge did on every learner COMMIT, ~190 ms steady and
  * 2 to 2.9 s the first in a session (lanes ISOLATION and JUDGESIZE at 29e98c43d). On PostgreSQL 19, over Dispatch
  * (rule-dispatch.fixtures.ts): a package's documents and parts and a learner's visits and answers, each a unit under a
- * whole containment, and a learner's mutable notes under a probed containment into the documents that have a part,
+ * whole rule over a query, a negation of the containing relation (Filed, Sheeted, Visited), and a learner's mutable notes under a probed containment into the documents that have a part,
  * Documented, a stored relation whose upkeep, phase A of the judge, runs where a delta of Doc or Part holds a row.
  *
  * Each case runs one to three transactions in one fresh session, each of one to four writes of one row each, an insert

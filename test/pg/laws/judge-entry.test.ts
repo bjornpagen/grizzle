@@ -11,8 +11,9 @@
  * capture's row as it takes the slot, logged (rules.ts anchored), so one arming runs it once: no later capture's row
  * nor the head arms it.
  *
- * Each case: one write of a learner's Visit and Answer, the same at every size, on three installations of 1, 8 and 32
- * pairs of relations beside them, each pair one rule over a query (judge-entry.fixtures.ts), each on a fresh clone
+ * Each case: one write of a learner's Visit and Answer, under a rule over a query of them the judge holds (Visited), the
+ * same at every size, on three installations of 1, 8 and 32 pairs of relations beside them, each pair one containment
+ * the judge holds (judge-entry.fixtures.ts), each on a fresh clone
  * whose sessions count their plans and their functions' calls, measured on a fresh session: its first COMMIT's plans,
  * then the judge's runs under SET CONSTRAINTS ALL IMMEDIATE and deferred.
  *
@@ -37,8 +38,8 @@ import {
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A fresh session's first COMMIT plans the same statements of the judge, byte for byte, at 4, 18 and 66 judged tables,
- * none naming a table the write never touched, and the judge runs once for each arming.
+ * A fresh session's first COMMIT plans the same statements of the judge, byte for byte, at 1, 8 and 32 pairs of judged
+ * tables beside the learner's, none naming a table the write never touched, and the judge runs once for each arming.
  */
 export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJudges =
 	property.exhaust(finite(writeGen), {

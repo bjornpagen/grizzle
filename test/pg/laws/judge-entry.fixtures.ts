@@ -8,9 +8,12 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
+import { query, v } from "#compiler/public/query.ts"
 import {
 	type AnySchema,
+	check,
 	contained,
+	derived,
 	mutable,
 	on,
 	relation,
@@ -35,43 +38,53 @@ const Visit = relation("Visit", { child: int4, at: int4 }, ["child", "at"])
 const Answer = relation("Answer", { child: int4, at: int4, n: int4 }, ["child", "at", "n"])
 
 /**
- * The installation's sizes: the pairs of relations beside Visit and Answer, each pair one rule over a query the judge
- * holds, so each size's judge holds 2 + 2 × pairs tables, from 4 to 66, while the write the case makes stays Visit's and
- * Answer's.
+ * The installation's sizes: the pairs of relations beside Visit and Answer, each pair one containment the judge holds,
+ * so each size's judge holds the more tables the more pairs, while the write the case makes stays Visit's and Answer's.
  */
 const sizes = [1, 8, 32] as const
 type Size = (typeof sizes)[number]
 
+/** The learner's two relations, each mutable in the learner's unit, which a rule over a query of them reads. */
+const Learner = schema(
+	"JudgeEntry",
+	[Visit, Answer],
+	[mutable(Visit), mutable(Answer), unit("Learner", { child: int4 })]
+)
+
 /**
- * The schema of `pairs` pairs beside the learner's two relations: Answer's selected rows lie in their visits, a whole
- * containment in the learner's unit (as test/pg/laws/rule-dispatch's), and each pair's selected rows of `ZpadNA` lie in
- * `ZpadNB`, each relation mutable in its unit, so every relation is a table the judge captures and a rule's part reads. Each pair's
- * names sort after Visit's and Answer's, so the learner's tables keep their tags and parts at every size
- * (physical/ddl/rules.ts tagOf, partsOf). A pair is built by its name at run time, as the compile benchmark's generated
- * relations are (bench/compile/schema.ts), each typed by its fields.
+ * The answers at no visit of their learner, which Visited forbids: a negation of Visit under each answer of a
+ * nonnegative number, by the learner alone, so it is live and Visited is judged whole over its definition in the
+ * learner's unit (as test/pg/laws/rule-dispatch's). Stated as a rule over a query, which the judge holds, where the
+ * containment of the answers in their visits, a containment into a relation a write changes, is held by its own row
+ * triggers (laws/model/plan.ts changingTargetDischarge) and never enters the judge.
+ */
+const Unvisited = derived(
+	"Unvisited",
+	query(Learner).rule((r) => {
+		const { child, at, n } = v(Answer, "a")
+		return r
+			.match(Answer, { child, at, n })
+			.where(r.ge(n, 0), r.not(Visit, { child, at }))
+			.find({ child, at, n })
+	})
+)
+
+/**
+ * The schema of `pairs` pairs beside the learner's two relations: no answer of a nonnegative number at no visit
+ * (Visited over `Unvisited`), and each pair's selected rows of `ZpadNA`, mutable in its unit, lie in `ZpadNB`, which no
+ * write changes, so the containment is the judge's whole (laws/model/plan.ts containmentDischarge) and each A a table
+ * the judge captures and a rule's part reads. Each pair's names sort after Visit's and Answer's, so the learner's
+ * tables keep their tags and parts at every size (physical/ddl/rules.ts tagOf, partsOf). A pair is built by its name at
+ * run time, as the compile benchmark's generated relations are (bench/compile/schema.ts), each typed by its fields.
  */
 const sized = (pairs: Size): AnySchema => {
 	const pads = Array.from({ length: pairs }, (_, i) => ({
 		a: relationBuilder(`Zpad${i}A`, { k: int4, v: int4 }, ["k"], []),
 		b: relationBuilder(`Zpad${i}B`, { k: int4 }, ["k"], [])
 	}))
-	const relations: ReadonlyArray<AnyRelation> = [
-		Visit,
-		Answer,
-		...Arr.flatMap(pads, (p) => [p.a, p.b])
-	]
+	const relations: ReadonlyArray<AnyRelation> = Arr.flatMap(pads, (p) => [p.a, p.b])
 	const statements: ReadonlyArray<Statement> = [
-		mutable(Visit),
-		mutable(Answer),
-		...Arr.flatMap(pads, (p) => [mutable(p.a), mutable(p.b)]),
-		contained(
-			on(
-				select(Answer, (a) => a.ge(a.n, 0)),
-				"child",
-				"at"
-			),
-			on(Visit, "child", "at")
-		),
+		...Arr.map(pads, (p) => mutable(p.a)),
 		...Arr.map(pads, (p) =>
 			contained(
 				on(
@@ -81,10 +94,10 @@ const sized = (pairs: Size): AnySchema => {
 				on(p.b, "k")
 			)
 		),
-		unit("Learner", { child: int4 }),
-		unit("Pad", { k: int4 })
+		unit("Pad", { k: int4 }),
+		check("Visited", Unvisited, (u) => u.lt(u.n, 0))
 	]
-	return schema("JudgeEntry", relations, statements)
+	return schema.extend([Learner], "JudgeEntry_1", [Unvisited, ...relations], statements)
 }
 
 /** The schema of `pairs` pairs (`sized`) installed through its first migration, with no login. */
