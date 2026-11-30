@@ -585,10 +585,7 @@ const computedFieldsOf = (frontend: WriteFrontend): ReadonlyArray<ComputedFields
 	return frontend.computed.map(({ stratum, relation, record }) =>
 		Object.freeze({
 			stratum,
-			relation: defined(
-				frontend.written.find((r) => r.name === relation),
-				`the relation ${relation} whose rows the call computes fields of`
-			).name,
+			relation,
 			fields: record.fields.map(({ field, expr }) => {
 				const term = predicateTable(expr)
 				return Object.freeze({

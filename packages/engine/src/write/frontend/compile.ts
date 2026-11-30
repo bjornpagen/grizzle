@@ -800,7 +800,7 @@ export interface WriteFrontend extends WriteQueries {
 	 * fields out, which the call computes (`strataComputed`). */
 	readonly computed: ReadonlyArray<{
 		readonly stratum: StratumAt
-		readonly relation: string
+		readonly relation: StoredRelationName
 		readonly record: Computed
 	}>
 }
@@ -1809,108 +1809,110 @@ const compile = (
 	 * call's parameters, its clock reading among them, and literals, and its parameters join the ChangeSet's. A relation
 	 * takes one record a stratum; one written through a query entry takes none, its rows filling the entry's fill.
 	 */
-	const strataComputed = desc.strata.map((stratum, s): ReadonlyMap<string, Computed> => {
-		const records = new Map<string, Computed>()
-		for (const m of stratum.members) {
-			if (m.op !== "insert" || m.member.kind !== "computed") {
-				continue
-			}
-			const loc = m.loc
-			const target = targetOf(m.relation, loc)
-			const relation = target.relation
-			if (records.has(relation.name)) {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					`an insert into ${relation.name} computing one record of fields in its stratum: its host rows take each computed field from one value, so state every computed field of the stratum's inserts of ${relation.name} in one record`
+	const strataComputed = desc.strata.map(
+		(stratum, s): ReadonlyMap<StoredRelationName, Computed> => {
+			const records = new Map<StoredRelationName, Computed>()
+			for (const m of stratum.members) {
+				if (m.op !== "insert" || m.member.kind !== "computed") {
+					continue
+				}
+				const loc = m.loc
+				const target = targetOf(m.relation, loc)
+				const relation = target.relation
+				if (records.has(relation.name)) {
+					refuse(
+						"UnsupportedOperation",
+						loc,
+						`an insert into ${relation.name} computing one record of fields in its stratum: its host rows take each computed field from one value, so state every computed field of the stratum's inserts of ${relation.name} in one record`
+					)
+				}
+				if (target.entry.kind !== "whole") {
+					refuse(
+						"UnsupportedOperation",
+						loc,
+						`an insert into ${relation.name} through the query entry ${target.entry.entry.entry} computing fields of its host rows: the entry's fill reads its rows as they are stated, so state every field, or insert ${relation.name} whole`
+					)
+				}
+				const [arm, ...moreArms] =
+					m.member.query.stage.kind === "rules" ? m.member.query.stage.arms : []
+				if (
+					arm === undefined ||
+					moreArms.length > 0 ||
+					arm.matches.length > 0 ||
+					arm.where.length > 0 ||
+					arm.vars.length > 0
+				) {
+					return refuse(
+						"MalformedDescription",
+						loc,
+						`the computed fields of an insert into ${relation.name}: one rule that matches nothing and finds each field's value`
+					)
+				}
+				if (
+					!stratum.members.some(
+						(o) => o.op === "insert" && o.relation === m.relation && o.member.kind === "array"
+					)
+				) {
+					refuse(
+						"UnsupportedOperation",
+						loc,
+						`computed fields of ${relation.name}'s host rows, beside no array insert of ${relation.name} in their stratum: the call computes the fields an insert's host rows leave out`
+					)
+				}
+				const named = new Set(Object.keys(arm.head))
+				const computedHeading: MemberRelation = {
+					name: relation.name,
+					heading: relation.heading.filter((c) => named.has(c.name))
+				}
+				const query = unwrap(
+					checkMember(
+						checked,
+						{
+							op: "insert",
+							relation: computedHeading,
+							query: navigateQuery(
+								inlinedIn(m.member.query),
+								loc,
+								columns,
+								{ kind: "perRead" },
+								navigation
+							),
+							loc
+						},
+						{ label: `insert ${relation.name}'s computed fields`, clock, session }
+					)
 				)
+				for (const p of query.params) {
+					merge(params, p, loc)
+				}
+				const root = query.dag.roots[0]
+				if (root.kind !== "ProjectSet") {
+					defect(
+						`the computed fields of ${relation.name} checked as one rule's projection, not a ${root.kind}`
+					)
+				}
+				const [first, ...rest] = root.out.map(({ name, expr }) => ({
+					field: defined(
+						relation.fields.find((f) => f.name === name),
+						`the computed field ${relation.name}.${name}`
+					),
+					expr
+				}))
+				if (first === undefined) {
+					return refuse(
+						"MalformedDescription",
+						loc,
+						`the computed fields of an insert into ${relation.name}: at least one field`
+					)
+				}
+				records.set(relation.name, { key: `${s}\u0000${relation.name}`, fields: [first, ...rest] })
 			}
-			if (target.entry.kind !== "whole") {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					`an insert into ${relation.name} through the query entry ${target.entry.entry.entry} computing fields of its host rows: the entry's fill reads its rows as they are stated, so state every field, or insert ${relation.name} whole`
-				)
-			}
-			const [arm, ...moreArms] =
-				m.member.query.stage.kind === "rules" ? m.member.query.stage.arms : []
-			if (
-				arm === undefined ||
-				moreArms.length > 0 ||
-				arm.matches.length > 0 ||
-				arm.where.length > 0 ||
-				arm.vars.length > 0
-			) {
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`the computed fields of an insert into ${relation.name}: one rule that matches nothing and finds each field's value`
-				)
-			}
-			if (
-				!stratum.members.some(
-					(o) => o.op === "insert" && o.relation === m.relation && o.member.kind === "array"
-				)
-			) {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					`computed fields of ${relation.name}'s host rows, beside no array insert of ${relation.name} in their stratum: the call computes the fields an insert's host rows leave out`
-				)
-			}
-			const named = new Set(Object.keys(arm.head))
-			const computedHeading: MemberRelation = {
-				name: relation.name,
-				heading: relation.heading.filter((c) => named.has(c.name))
-			}
-			const query = unwrap(
-				checkMember(
-					checked,
-					{
-						op: "insert",
-						relation: computedHeading,
-						query: navigateQuery(
-							inlinedIn(m.member.query),
-							loc,
-							columns,
-							{ kind: "perRead" },
-							navigation
-						),
-						loc
-					},
-					{ label: `insert ${relation.name}'s computed fields`, clock, session }
-				)
-			)
-			for (const p of query.params) {
-				merge(params, p, loc)
-			}
-			const root = query.dag.roots[0]
-			if (root.kind !== "ProjectSet") {
-				defect(
-					`the computed fields of ${relation.name} checked as one rule's projection, not a ${root.kind}`
-				)
-			}
-			const [first, ...rest] = root.out.map(({ name, expr }) => ({
-				field: defined(
-					relation.fields.find((f) => f.name === name),
-					`the computed field ${relation.name}.${name}`
-				),
-				expr
-			}))
-			if (first === undefined) {
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`the computed fields of an insert into ${relation.name}: at least one field`
-				)
-			}
-			records.set(relation.name, { key: `${s}\u0000${relation.name}`, fields: [first, ...rest] })
+			return records
 		}
-		return records
-	})
+	)
 	/** The fields of `relation`'s host rows its insert in the `s`-th stratum computes, each filled by the call's one value
 	 * of it (ir/instant.ts Stamp `call`); none where the stratum computes none of its fields. */
-	const computedStamps = (s: number, relation: string): ReadonlyArray<Stamped> => {
+	const computedStamps = (s: number, relation: StoredRelationName): ReadonlyArray<Stamped> => {
 		const computed = strataComputed[s]?.get(relation)
 		return computed === undefined
 			? []
