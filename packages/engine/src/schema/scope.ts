@@ -7,11 +7,11 @@ import {
 	candidateKeyFields,
 	type ExprDesc,
 	type FieldDesc,
-	exprChildren,
 	levelChain,
 	type MatchDesc,
 	type QueryDesc,
 	type QueryStageDesc,
+	readsRelation,
 	type RelationDesc,
 	type SchemaDesc,
 	type UnitDesc,
@@ -80,10 +80,6 @@ const keysOf = (schema: SchemaDesc, relation: string): ReadonlyArray<ReadonlyArr
 /** The rules stage under any names `.named()` gives a query. */
 const unnamed = (stage: QueryStageDesc): QueryStageDesc =>
 	stage.kind === "named" ? unnamed(stage.input) : stage
-
-/** Whether an expression reads a relation: an absence or an existence anywhere in it. */
-const readsRelation = (e: ExprDesc): boolean =>
-	e.kind === "absent" || e.kind === "exists" || exprChildren(e).some((c) => readsRelation(c.term))
 
 /**
  * Whether `matches` read every relation down an index from what an evaluation fixes: each context match binds its

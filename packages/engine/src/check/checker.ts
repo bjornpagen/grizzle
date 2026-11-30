@@ -81,15 +81,16 @@ import { deliverySpine, groupHeadings, relNode } from "#compiler/ir/dag.ts"
 import {
 	bareHeadField,
 	bindTerms,
-	exprChildren,
 	descText,
+	exprChildren,
+	exprVars,
 	type FieldDesc,
 	functionTypeLabel,
 	type LiteralDesc,
 	type NamedDesc,
 	type OrderDesc,
-	type VarDesc,
-	valueHeading
+	valueHeading,
+	type VarDesc
 } from "#compiler/ir/desc.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
@@ -110,12 +111,14 @@ import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
 	type AggregateSpec,
+	armArgument,
 	builtSides,
 	type CallArg,
 	type CompletedOrder,
 	conservativeMeta,
 	type Correlation,
 	type DeclaredKey,
+	decodedPathHeading,
 	type FoldInput,
 	type GroupOrders,
 	type Heading,
@@ -124,25 +127,25 @@ import {
 	type KeySet,
 	type LiveRefs,
 	type Occurrence,
+	piecesHeading,
 	type ProducerCallOver,
 	type ProducerKind,
+	relationBase,
 	type RelNode,
-	semiJoinRight,
-	armArgument,
-	seriesArguments,
-	seriesHeading,
-	decodedPathHeading,
-	piecesHeading,
 	resolvedWithinHeading,
 	restHeading,
-	splitLastHeading,
+	semiJoinRight,
 	separatorPoint,
+	seriesArguments,
+	seriesHeading,
 	splitArguments,
+	splitLastHeading,
 	type TakeBound,
 	type TextSplit,
 	tokensHeading,
 	unionArms,
-	type VarDecl
+	type VarDecl,
+	viewBase
 } from "#compiler/ir/rel.ts"
 import {
 	armAt,
@@ -2308,36 +2311,13 @@ export class Checker {
 				if (info.kind === "derived" || info.kind === "world") {
 					/** A view is read by its whole heading under the checker's evidence, and carries its own keys for evidence that
 					 * admits them, and the dependencies its definition proves. */
-					const { heading, keys } = info.analysis.read
 					return this.node(
-						{
-							kind: "Base",
-							relation: info.name,
-							occurrence: this.b.ids.occurrence(),
-							primaryKey: mapNonEmpty(heading, (c) => c.name),
-							keys: [],
-							relationKind: info.kind,
-							view: keys,
-							determined: info.analysis.read.determined,
-							unit: info.analysis.read.unit,
-							heading
-						},
+						viewBase(info.name, info.kind, info.analysis.read, this.b.ids.occurrence()),
 						loc
 					)
 				}
 				return this.node(
-					{
-						kind: "Base",
-						relation: info.name,
-						occurrence: this.b.ids.occurrence(),
-						primaryKey: info.primaryKey,
-						keys: info.keys,
-						relationKind: "relation",
-						generated: info.generated,
-						unit: info.unit,
-						determined: info.determined,
-						heading: headingColumns(info.heading)
-					},
+					relationBase(info, headingColumns(info.heading), this.b.ids.occurrence()),
 					loc
 				)
 			}
@@ -4079,9 +4059,6 @@ const readsColumn = (e: ScalarExpr, node: NodeId, name: string): boolean =>
 		? e.column.node === node && e.column.name === name
 		: e.args.some((a) => readsColumn(a, node, name))
 
-const readVars = (e: ResolvedExpr): ReadonlyArray<string> =>
-	e.kind === "var" ? [e.var] : exprChildren(e).flatMap((c) => readVars(c.term))
-
 /** The carriers a series' ends are of (Checker.series): an integer's, a bigint's and an exact integer's. */
 const seriesCarriers: ReadonlySet<Carrier> = new Set<Carrier>([
 	"int2",
@@ -4538,7 +4515,7 @@ class RuleCheck {
 	#matches(): void {
 		const pending = this.rule.matches.map((match, index) => ({ match, index }))
 		for (const { match, index } of pending) {
-			const read = new Set(bindTerms(match.source).flatMap(([, e]) => readVars(e)))
+			const read = new Set(bindTerms(match.source).flatMap(([, e]) => exprVars(e)))
 			for (const [, e] of entries(match.bindings)) {
 				if (e.kind === "var" && !read.has(e.var)) {
 					this.#binders.getOrInsertComputed(e.var, () => []).push(index)
@@ -4550,7 +4527,7 @@ class RuleCheck {
 			!this.#unbound(x) &&
 			(this.#binders.get(x) ?? []).every((j) => j === index || this.#resolved.has(j))
 		const waiting = (q: { readonly match: ResolvedMatch; readonly index: number }) =>
-			bindTerms(q.match.source).flatMap(([, e]) => readVars(e).filter((x) => !complete(x, q.index)))
+			bindTerms(q.match.source).flatMap(([, e]) => exprVars(e).filter((x) => !complete(x, q.index)))
 		while (isNonEmpty(pending)) {
 			const [p] = pending
 			const found = pending.find((q) => waiting(q).length === 0)

@@ -74,9 +74,9 @@ export const aDerivedRelationReadByItsWholeKeySeeksEachRuleAndEachRelationJoined
 		],
 		kills: [
 			{
-				file: "packages/engine/src/check/checker.ts",
-				original: "\t\t\t\t\t\t\tunit: info.analysis.read.unit,\n",
-				replacement: "\t\t\t\t\t\t\tunit: [],\n",
+				file: "packages/engine/src/ir/rel.ts",
+				original: "\tunit: read.unit,\n",
+				replacement: "\tunit: [],\n",
 				why: "A stored derived relation's Base states no unit: AttemptValueAt read at (attempt, child) ranks a prefix's, below the learner's values at its unit, so the values lead, every value of the learner read and joined to the attempt's instant: valuesOf reads past its bound."
 			},
 			{

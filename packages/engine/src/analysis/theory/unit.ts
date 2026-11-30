@@ -79,10 +79,12 @@ import {
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import {
 	callsOf,
-	type ExprDesc,
+	conjunctsOf,
 	exprChildren,
-	guardedExpr,
+	type ExprDesc,
+	exprVars,
 	type FieldDesc,
+	guardedExpr,
 	type InferredExpr,
 	type InferredHead,
 	type InferredMatch,
@@ -98,6 +100,7 @@ import {
 	type QueryDesc,
 	queryParamNames,
 	type QueryStageDesc,
+	readsRelation,
 	type Refs,
 	type RuleDesc,
 	type TermDesc,
@@ -196,10 +199,6 @@ const varAt = (
 /** The head field `rule` delivers the variable `v` at, the first in its head's order, where it delivers it. */
 const headFieldOf = (rule: InferredRule, v: string): string | undefined =>
 	Object.entries(rule.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
-
-/** Whether `e` reads a relation's existence or absence at any depth: no value of the binding it stands at alone. */
-const readsRelation = (e: InferredExpr): boolean =>
-	e.kind === "absent" || e.kind === "exists" || exprChildren(e).some((c) => readsRelation(c.term))
 
 /**
  * Why a call of `fn` with `args` is no unit-local read under `w` (`CallAdmission`), none where it is one. A rule's walk
@@ -424,10 +423,6 @@ const constantExpr = (e: InferredExpr): boolean =>
 	e.kind !== "absent" &&
 	e.kind !== "exists" &&
 	exprChildren(e).every((c) => constantExpr(c.term))
-
-/** The conjuncts of a condition: each term of an `and`, at any depth, and any other condition itself. */
-const conjunctsOf = (c: InferredExpr): ReadonlyArray<InferredExpr> =>
-	c.kind === "and" ? c.args.flatMap(conjunctsOf) : [c]
 
 /**
  * The fields of a row an occurrence's `bindings` and its row's `conditions` (rowConditions) hold at a constant
@@ -3107,7 +3102,7 @@ export const solvedConjuncts = (
 					v !== undefined &&
 					!known.has(v) &&
 					varOf(other) === undefined &&
-					varsIn(other).every((u) => known.has(u))
+					exprVars(other).every((u) => known.has(u))
 				) {
 					known.add(v)
 					grew = true
@@ -3379,11 +3374,11 @@ const ruleClosure = (
 		headTerms.flatMap((h) =>
 			h.kind === "aggregate"
 				? "arg" in h
-					? varsIn(h.arg)
+					? exprVars(h.arg)
 					: []
 				: h.kind === "producer"
-					? h.args.flatMap(varsIn)
-					: varsIn(h)
+					? h.args.flatMap(exprVars)
+					: exprVars(h)
 		)
 	)
 	const successor = (read: RegionRead): boolean => {
@@ -3428,7 +3423,7 @@ const ruleClosure = (
 				if (v === undefined) {
 					continue
 				}
-				if (!vars.has(v) && varsIn(e).every((u) => vars.has(u))) {
+				if (!vars.has(v) && exprVars(e).every((u) => vars.has(u))) {
 					vars.add(v)
 					grew = true
 					continue
@@ -3464,7 +3459,7 @@ const ruleClosure = (
 				(!headVars.has(v) &&
 					!negated.has(v) &&
 					body.imports.every(
-						(imported) => !Object.values(imported.bindings).flatMap(varsIn).includes(v)
+						(imported) => !Object.values(imported.bindings).flatMap(exprVars).includes(v)
 					))
 		)
 	)
@@ -3508,7 +3503,7 @@ const seekOf = (
 	}
 	const ranged = new Set<string>()
 	for (const c of conditions) {
-		const reads = varsIn(c).filter((v) => free.has(v))
+		const reads = exprVars(c).filter((v) => free.has(v))
 		if (reads.length === 0) {
 			continue
 		}
@@ -3524,7 +3519,7 @@ const seekOf = (
 			return v !== undefined &&
 				free.has(v) &&
 				against !== undefined &&
-				varsIn(against).every((u) => bound.has(u))
+				exprVars(against).every((u) => bound.has(u))
 				? [v]
 				: []
 		})
@@ -3546,12 +3541,8 @@ const seekOf = (
  */
 const negatedVars = (e: InferredExpr): ReadonlyArray<string> =>
 	e.kind === "absent" || e.kind === "exists"
-		? Object.values(e.bindings).flatMap(varsIn)
+		? Object.values(e.bindings).flatMap(exprVars)
 		: exprChildren(e).flatMap((c) => negatedVars(c.term))
-
-/** The variables `e` reads at any depth. */
-const varsIn = (e: InferredExpr): ReadonlyArray<string> =>
-	e.kind === "var" ? [e.var] : exprChildren(e).flatMap((c) => varsIn(c.term))
 
 /** The variable `e` is, under any retyping of it (a cast, a base, a retype): undefined for any other expression. */
 const varOf = (e: InferredExpr): string | undefined =>

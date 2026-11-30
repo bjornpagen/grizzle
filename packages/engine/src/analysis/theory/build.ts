@@ -1,5 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal, refuse } from "#compiler/core/canonical.ts"
 import {
 	type RuleBreach,
@@ -28,8 +28,10 @@ import {
 	type HeadingColumn,
 	type NodeSpec,
 	type Occurrence,
+	relationBase,
 	type RelNode,
-	type VarDecl
+	type VarDecl,
+	viewBase
 } from "#compiler/ir/rel.ts"
 import {
 	type NumericBound,
@@ -371,18 +373,8 @@ export class ViolationBuilder {
 	 */
 	source(r: TheoryRelation): RelNode {
 		if (r.kind === "stored") {
-			const { heading, keys, determined, unit } = r.read
 			return this.node({
-				kind: "Base",
-				relation: r.name,
-				occurrence: this.b.ids.occurrence(),
-				primaryKey: mapNonEmpty(heading, (c) => c.name),
-				keys: [],
-				relationKind: "derived",
-				view: keys,
-				determined,
-				unit,
-				heading,
+				...viewBase(r.name, "derived", r.read, this.b.ids.occurrence()),
 				loc: undefined,
 				meta: conservativeMeta
 			})
@@ -398,16 +390,7 @@ export class ViolationBuilder {
 			})
 		}
 		return this.node({
-			kind: "Base",
-			relation: r.name,
-			occurrence: this.b.ids.occurrence(),
-			primaryKey: r.primaryKey,
-			keys: r.keys,
-			relationKind: "relation",
-			generated: r.generated,
-			unit: r.unit,
-			determined: r.determined,
-			heading: headingColumns(r.fields),
+			...relationBase(r, headingColumns(r.fields), this.b.ids.occurrence()),
 			loc: undefined,
 			meta: conservativeMeta
 		})

@@ -41,6 +41,7 @@ import {
 	type InferredSource,
 	mapBindMap,
 	queryParamNames,
+	readsRelation,
 	type VarDesc
 } from "#compiler/ir/desc.ts"
 import { equalityIsIdentity, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -1958,10 +1959,6 @@ const navigate = (
 ): NonEmptyReadonlyArray<InferredRule> =>
 	new Navigator(loc, columns, sharing, interned).rule(rule, 0, imports)
 
-/** Whether a scalar condition holds a relational filter anywhere below its top, where navigation reads none (`RuleReads`). */
-const filtersBelow = (e: InferredExpr): boolean =>
-	isFiltered(e) || exprChildren(e).some((c) => filtersBelow(c.term))
-
 /**
  * What navigation reads of a rule (`ruleReads`): `one`, the stored and closed relations and the deltas the rule reads
  * once its imports are inlined (`Navigator.#inline`), undefined where navigation reads no such rule: one with
@@ -2055,7 +2052,7 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
 	let filtersJoin = false
 	for (const w of rule.where) {
 		if (!isFiltered(w)) {
-			if (filtersBelow(w)) {
+			if (readsRelation(w)) {
 				return unread
 			}
 			continue

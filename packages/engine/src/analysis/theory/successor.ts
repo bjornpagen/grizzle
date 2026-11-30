@@ -18,7 +18,7 @@
  */
 
 import type { Direction } from "#compiler/core/order.ts"
-import { exprChildren, type InferredExpr, type InferredRule } from "#compiler/ir/desc.ts"
+import { conjunctsOf, exprVars, type InferredExpr, type InferredRule } from "#compiler/ir/desc.ts"
 
 /** A successor read (see the header): the key field the fold reads, the variable bound there, and the walk's direction. */
 export interface Successor {
@@ -36,14 +36,6 @@ export interface SuccessorRule {
 	/** Every other term of the rule that may read a variable of the read's: the other matches' bindings. */
 	readonly beside: ReadonlyArray<InferredExpr>
 }
-
-/** The variables `e` reads at any depth, a relational filter's bindings among them. */
-const readsIn = (e: InferredExpr): ReadonlyArray<string> =>
-	e.kind === "var" ? [e.var] : exprChildren(e).flatMap((c) => readsIn(c.term))
-
-/** The conjuncts of a condition, through every nested conjunction. */
-const conjunctsIn = (e: InferredExpr): ReadonlyArray<InferredExpr> =>
-	e.kind === "and" ? e.args.flatMap(conjunctsIn) : [e]
 
 /** The comparisons that cut a fold's order at a bound, by the fold, with the variable on the left. */
 const cuts: { readonly [F in "min" | "max"]: ReadonlySet<string> } = {
@@ -66,8 +58,8 @@ export const successorOf = (
 	rule: SuccessorRule,
 	known: (variable: string) => boolean
 ): Successor | undefined => {
-	const conjuncts = rule.conditions.flatMap(conjunctsIn)
-	const bound = (e: InferredExpr): boolean => readsIn(e).every(known)
+	const conjuncts = rule.conditions.flatMap(conjunctsOf)
+	const bound = (e: InferredExpr): boolean => exprVars(e).every(known)
 	const own = new Map<string, string>()
 	for (const [field, e] of Object.entries(bindings)) {
 		if (bound(e)) {
@@ -96,7 +88,7 @@ export const successorOf = (
 				return f === field || (e !== undefined && bound(e))
 			})
 	)
-	const reading = (e: InferredExpr): boolean => readsIn(e).some((v) => own.has(v))
+	const reading = (e: InferredExpr): boolean => exprVars(e).some((v) => own.has(v))
 	const [cut, ...others] = conjuncts.filter(reading)
 	if (
 		!prefixed ||

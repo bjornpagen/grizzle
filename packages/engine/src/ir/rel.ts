@@ -1,5 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { isAdmittedCodePoint } from "@bjornpagen/grizzle-text/regex/charset"
 import { nominal } from "#compiler/core/brand.ts"
@@ -23,7 +23,13 @@ import type {
 	TableExpr,
 	TypedLiteral
 } from "#compiler/ir/expr.ts"
-import type { ContainedDependency, GeneratedRead, KeyProof, ViewKey } from "#compiler/ir/keys.ts"
+import type {
+	ContainedDependency,
+	GeneratedRead,
+	KeyProof,
+	ViewKey,
+	ViewRead
+} from "#compiler/ir/keys.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 export const relKinds = [
@@ -509,6 +515,61 @@ export interface ViewBase<R extends RefKinds> extends BaseOf<R, "derived" | "wor
 }
 
 export type Base<R extends RefKinds> = StoredBase<R> | ViewBase<R>
+
+/** A Base as a source states it, before the builder places it (its `loc` and its metadata). */
+type BaseFields<B> = Omit<B, "loc" | "meta">
+
+/**
+ * A fresh scan of an ordinary relation's table (StoredBase), keyed, generated, unit-keyed and determined as its
+ * relation's checked reading states, over `heading`, at the occurrence `occurrence`: the one Base a query's relation
+ * source and the theory's relation source read it by (check/checker.ts source, analysis/theory/build.ts source).
+ */
+export const relationBase = (
+	relation: {
+		readonly name: string
+		readonly primaryKey: DeclaredKey
+		readonly keys: ReadonlyArray<DeclaredKey>
+		readonly generated: ReadonlyArray<GeneratedRead>
+		readonly unit: ReadonlyArray<string>
+		readonly determined: ReadonlyArray<ContainedDependency>
+	},
+	heading: Heading,
+	occurrence: OccurrenceId
+): BaseFields<StoredBase<SpecRefs>> => ({
+	kind: "Base",
+	relation: relation.name,
+	occurrence,
+	primaryKey: relation.primaryKey,
+	keys: relation.keys,
+	relationKind: "relation",
+	generated: relation.generated,
+	unit: relation.unit,
+	determined: relation.determined,
+	heading
+})
+
+/**
+ * A fresh scan of a view (ViewBase) of kind `kind` as its read states it (ir/keys.ts ViewRead): keyed by its whole
+ * heading, carrying the keys its definition proves and the dependencies and unit it draws, at the occurrence
+ * `occurrence`: the one Base a stored derived relation's or a world relation's source reads it by.
+ */
+export const viewBase = (
+	relation: string,
+	kind: "derived" | "world",
+	read: ViewRead,
+	occurrence: OccurrenceId
+): BaseFields<ViewBase<SpecRefs>> => ({
+	kind: "Base",
+	relation,
+	occurrence,
+	primaryKey: mapNonEmpty(read.heading, (c) => c.name),
+	keys: [],
+	relationKind: kind,
+	view: read.keys,
+	determined: read.determined,
+	unit: read.unit,
+	heading: read.heading
+})
 
 export interface Closed<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Closed"

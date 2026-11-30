@@ -773,6 +773,16 @@ export const exprChildren = <L, R extends Refs>(
 	}
 }
 
+/** The variables an expression reads at any depth, in its terms' order: each `var` leaf beneath it. */
+export const exprVars = <L, R extends ParamsAs<object, unknown>>(
+	e: ExprDesc<L, R>
+): ReadonlyArray<string> =>
+	e.kind === "var" ? [e.var] : exprChildren(e).flatMap((c) => exprVars(c.term))
+
+/** Whether an expression reads a relation's existence or absence at any depth: no value of the binding it stands at alone. */
+export const readsRelation = <L, R extends Refs>(e: ExprDesc<L, R>): boolean =>
+	e.kind === "absent" || e.kind === "exists" || exprChildren(e).some((c) => readsRelation(c.term))
+
 /**
  * The terms a source's bind map binds its scalar parameters to, by parameter, in the importing rule's scope: an
  * imported query's and a navigation step's, and those of the bind map of each query a relation parameter is bound to
@@ -1505,12 +1515,15 @@ export interface SelectionDesc {
 export const everyFact: SelectionDesc = Object.freeze({ conjuncts: Object.freeze([]) })
 
 /**
- * The conjuncts a selection's predicate states: a conjunction's operands, through every nested conjunction, the
- * constant true, a conjunction's unit, stating none; any other predicate is one conjunct.
+ * The conjuncts a predicate states: a conjunction's operands, through every nested conjunction, the constant true, a
+ * conjunction's unit, stating none; any other predicate is one conjunct. A selection's, a rule's condition's and a
+ * successor's read alike.
  */
-export const conjunctsOf = (predicate: ExprDesc): ReadonlyArray<ExprDesc> =>
+export const conjunctsOf = <L, R extends Refs>(
+	predicate: ExprDesc<L, R>
+): ReadonlyArray<ExprDesc<L, R>> =>
 	predicate.kind === "and"
-		? predicate.args.flatMap(conjunctsOf)
+		? predicate.args.flatMap((a) => conjunctsOf(a))
 		: predicate.kind === "literal" && predicate.value === true
 			? []
 			: [predicate]
