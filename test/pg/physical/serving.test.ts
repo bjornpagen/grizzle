@@ -149,9 +149,23 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 keyed (Bool, field0), Bool a boolean, beside an equality lookup on (field0, field1, tick0) that stops at (field0, tick0) on a join key's index: the set apart asks field0 for 4 rows a value, and Bool, which holds 2, halves them once, so no number of values Bool's type holds brings the key to one row; the declaration leaves the key at 2 rows, carried by its own unique index, which PostgreSQL prices at one tuple whatever the statistics, where e637d8a3d refused the workload, asking Bool for 2^2 values (physical/statistics/exponents.ts carried). And its read's second rule, `Bool = true AND Bool = false`, reaches the binding folded to `WHERE false`: PostgreSQL plans no read of that arm, where the binding carried SEQ_SCAN and NO_GATHER of its scan, failed under every pg_class state; an arm holding a conjunct that folds to false is gone from its UNION (sql/bind.ts constantFalse, emptyArm)",
 				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.0.0.1.2.1.2.1.0.1.0.1.0.1.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.0.0.0.8ff.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a read of Rel0x0 at `Bool = 0 AND Bool <> 0`, its whole statement's top level: PostgreSQL proves it empty and plans a Result of a false one-time filter, no scan, where the binding sought Rel0x0's key at Bool = 0 and read the `<>` in its index scan's filter (Law 2, v1.bool, every pg_class state); a top level its own conditions prove empty reads `WHERE false`, its reads unplanned and unadvised (sql/bind.ts contradictoryClass, Binder core)",
+				since: "2026-11-30"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tif (!empty) {\n\t\t\tthis.#level(name, bound, frame.where, antis)\n",
+				replacement: "\t\tif (true) {\n\t\t\tthis.#level(name, bound, frame.where, antis)\n",
+				why: "A contradictory whole read keeps its scan: Rel0x0 read at `Bool = 0 AND Bool <> 0` prints `WHERE false` but its plan still names the table's scan, advised though PostgreSQL plans a Result and no scan (Laws 1 and 3)."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t\tconstantFalse(b.where) ||\n",

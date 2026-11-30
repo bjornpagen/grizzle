@@ -2627,7 +2627,8 @@ const constantOf = (e: Expr): Exclude<Folded, null> | undefined => {
  * Whether a core's WHERE holds a class of two unequal constants, as PostgreSQL's equivalence classes conclude no row
  * (equivclass.c generate_base_implied_equalities_const, a false `const = const` it folds): the classes of its builtin
  * `=` conjuncts of columns and literals, one holding two literals `constantsCompare` finds unequal (`Bool = 1 AND
- * Bool = 0`).
+ * Bool = 0`), or a literal a builtin `<>` of a member excludes (`Bool = 0 AND Bool <> 0`, the class's constant read into
+ * the `<>`, a false `const <> const`).
  */
 const contradictoryClass = (where: Expr | undefined): boolean => {
 	const parent = new Map<string, string>()
@@ -2640,11 +2641,29 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 		const ref = columnOf(e)
 		return ref === undefined ? undefined : `${ref.table}.${ref.column}`
 	}
+	const excludedOf = new Map<string, Array<Exclude<Folded, null>>>()
 	for (const c of conjunctsOf(where)) {
-		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
+		if (
+			c.kind !== "binary" ||
+			(c.op !== "=" && c.op !== "<>") ||
+			c.schema !== undefined ||
+			opaque(c)
+		) {
 			continue
 		}
 		const [l, r] = [keyOf(c.left), keyOf(c.right)]
+		if (c.op === "<>") {
+			for (const [key, value] of [
+				[l, c.right],
+				[r, c.left]
+			] as const) {
+				const constant = constantOf(value)
+				if (key !== undefined && constant !== undefined) {
+					excludedOf.getOrInsertComputed(key, () => []).push(constant)
+				}
+			}
+			continue
+		}
 		if (l !== undefined && r !== undefined) {
 			const [a, b] = [root(l), root(r)]
 			if (a !== b) {
@@ -2669,8 +2688,21 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 			values
 		)
 	}
-	return [...byClass.values()].some((values) =>
-		values.some((v, at) => values.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false))
+	const excludedByClass = new Map<string, Array<Exclude<Folded, null>>>()
+	for (const [key, values] of excludedOf) {
+		appendAll(
+			excludedByClass.getOrInsertComputed(root(key), () => []),
+			values
+		)
+	}
+	return [...byClass].some(
+		([cls, values]) =>
+			values.some((v, at) =>
+				values.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false)
+			) ||
+			values.some((v) =>
+				(excludedByClass.get(cls) ?? []).some((w) => constantsCompare(v, w, "=") === true)
+			)
 	)
 }
 
@@ -3789,7 +3821,20 @@ class Binder {
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 	} {
 		const depth = env.depth + 1
-		const where: Array<Expr> = [...conjunctsOf(c.where)]
+		/**
+		 * The statement's own top level whose conditions prove it empty (`emptyArm`), which nothing else joins: it reads
+		 * `WHERE false`, which PostgreSQL plans as a Result of a false one-time filter and no scan, so the plan names none
+		 * of its reads and the advice carries none. Its entries are stored tables, its targets read no sublink and no
+		 * aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned elsewhere. An empty level another
+		 * joins keeps its reads: what PostgreSQL makes of the join is the emptiness propagation 3.1 states.
+		 */
+		const empty =
+			name?.kind === "top" &&
+			!(this.#scope instanceof ViewScope) &&
+			emptyArm(c) &&
+			entriesOf(c.from).every((e) => e.source.kind === "table") &&
+			!c.targets.some((t) => sublinked(t.expr))
+		const where: Array<Expr> = empty ? [] : [...conjunctsOf(c.where)]
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
 		const viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()
@@ -3829,11 +3874,13 @@ class Binder {
 		const frame = {
 			kind: "core",
 			from: fromOf(bound),
-			where: conjunction(conjuncts),
+			where: empty ? lit.bool(false) : conjunction(conjuncts),
 			groupBy: rename.exprs(c.groupBy),
 			having: c.having === undefined ? undefined : rename.expr(c.having)
 		} as const
-		this.#level(name, bound, frame.where, antis)
+		if (!empty) {
+			this.#level(name, bound, frame.where, antis)
+		}
 		const items = bound.map((b) => b.item)
 		if (c.distinct === false) {
 			return {
