@@ -7,7 +7,6 @@ import { Array as Arr } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { libraryIdentity } from "#compiler/physical/ddl/library.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, natural, slot, int4 } from "#compiler/public/fields.ts"
@@ -146,7 +145,8 @@ export interface Work {
 	readonly complements: number
 	/** The binary searches (width_bucket) of each constant's cells, by their function's name. */
 	readonly searches: ReadonlyMap<string, number>
-	/** The calls of the library's closedRow, each a closed row read whole (physical/ddl/library.ts). */
+	/** The reads of a closed relation's completions, each a closed row read whole: a substring of a constant's bits
+	 * (sql/constants.ts CompletionFunctions). */
 	readonly rows: number
 }
 
@@ -167,9 +167,15 @@ const workOf = (predicate: Expr, rowBodies: ReadonlyMap<string, Expr>): Work => 
 					if (body !== undefined) {
 						walk(body)
 					}
-					if (node.fn.name === libraryIdentity("closedRow").identifier) {
-						rows += 1
-					}
+				}
+				if (
+					node.kind === "call" &&
+					node.fn.kind === "builtin" &&
+					node.fn.name === "substring" &&
+					node.args[0]?.kind === "call" &&
+					node.args[0].fn.kind === "qualified"
+				) {
+					rows += 1
 				}
 				if (node.kind === "call" && node.fn.kind === "builtin") {
 					calls.set(node.fn.name, (calls.get(node.fn.name) ?? 0) + 1)

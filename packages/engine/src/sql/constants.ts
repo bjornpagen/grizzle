@@ -6,30 +6,27 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type {
-	Expr,
-	ObjectName,
-	PackConstant,
-	PackLayout,
-	QualifiedFunctionRef,
-	TypeRef
-} from "#compiler/sql/ast.ts"
+import type { Expr, ObjectName, PackConstant, PackLayout, TypeRef } from "#compiler/sql/ast.ts"
 import { and, binary, call, cast, eq, lit, lt, qualifiedCall, types } from "#compiler/sql/build.ts"
 
 /**
  * The builders of the installation's constants, over sql/ast.ts Expr and its statements, which sql/print.ts prints. A
  * closed relation, and every closed side a law or query reads, compiles to two parallel sorted arrays (ir/cells.ts
  * Constant), each the body of an IMMUTABLE SQL function named by its contents, so a changed relation is a new function
- * and never a function replaced in place: its cells, the sentinel -1 then the index K of every row, ascending, K the
- * index its key gives its codes (ClosedKey), their row-major mixed radix over a product of closed ids, or over a
- * dependent sum its owner's base plus its block's mixed radix at the owner's own counts; and, where its payload space
- * holds more than one code, its payloads, every row's payload code in the same order.
+ * and never a function replaced in place: its cells, the thresholds of its rows' indexes, the sentinel -1 then the index
+ * K of every row followed by K + 1, ascending, K the index its key gives its codes (ClosedKey), their row-major mixed
+ * radix over a product of closed ids, or over a dependent sum its owner's base plus its block's mixed radix at the
+ * owner's own counts; and, where its payload space holds more than one code, its payloads, one element per bucket of the
+ * thresholds, every row's payload code at its index's bucket and the sentinel -1 between (ir/cells.ts cellsLiteralOf,
+ * payloadsLiteralOf).
  *
- * This module builds what reads and installs those arrays: a read finds the greatest index at or below K by
- * width_bucket, PostgreSQL's binary search over a sorted array, O(log n) in the relation's rows, the key is held exactly
- * where that index is K, and its payload is the payloads' element at the same position; and the migration statements
- * that state a relation's arrays as their literals. Every index and payload code is bigint arithmetic, so the one bound
- * on either is bigint's own.
+ * This module builds what reads and installs those arrays: a read's one width_bucket over the thresholds, PostgreSQL's
+ * binary search over a sorted array, O(log n) in the relation's rows, is the bucket b of K, even exactly where the
+ * relation holds K, and the payloads' element at b is K's payload code, or -1, no code, where it does not (bucketOf); and the migration statements
+ * that state a relation's arrays as their literals. Each read states its key once, so a read whose key is another read's
+ * value is as long as the two together, never three copies of the inner one, and a nest of reads is linear in its
+ * reads where stating a key per use made it grow threefold at each level. Every index and payload code is bigint
+ * arithmetic, so the one bound on either is bigint's own.
  */
 
 /** A key coordinate a closed read addresses by a closed id's code: its field, and its radix, the size of its roster's
@@ -88,12 +85,27 @@ export type ClosedKey<F = ObjectName> =
 	  }
 
 /**
+ * A closed relation's completions, each key prefix's row (C.row) stored as a fact of its content, two constants:
+ * `starts`, the first cell of each prefix's run that holds a cell, a cells array (ir/cells.ts Constant), its thresholds
+ * ascending after the sentinel -1; and `bits`, one bit string of `width` bits per bucket of those thresholds, each run's
+ * set over the last key field's roster at its width at its start's bucket, the bit of each code the relation completes
+ * the prefix with set (ir/codes.ts handlesHex), and every other bucket's bits 0 (ir/cells.ts completionsOf). A run's
+ * first cell is its prefix's completion by code 0, the last key field being the last coordinate of its block, so each of
+ * its cells is that first cell plus its code.
+ */
+export interface CompletionFunctions<F = ObjectName> {
+	readonly starts: F
+	readonly bits: F
+	readonly width: number
+}
+
+/**
  * A closed relation as its installed constants hold it, what a closed law's CHECK and a closed read read: its constant's
- * functions (ConstantFunctions), its cells at the index its key gives its key fields' codes (ClosedKey); its payload
- * fields in declared order, each with its radix and, for an open-typed field, the function of its dictionary, the
- * field's values in code order, none for a closed id, and for a str.pattern field the function of its ARE dictionary,
- * each value's ARE in that order; and every function a read of it calls, which each role that reads it is granted
- * EXECUTE on.
+ * functions (ConstantFunctions), its cells at the index its key gives its key fields' codes (ClosedKey); its
+ * completions (CompletionFunctions); its payload fields in declared order, each with its radix and, for an open-typed field, the
+ * function of its dictionary, the field's values in code order, none for a closed id, and for a str.pattern field the
+ * function of its ARE dictionary, each value's ARE in that order; and every function a read of it calls, which each
+ * role that reads it is granted EXECUTE on.
  *
  * F is how each function is named: by its ObjectName in the installation's schema, as a read calls it, or by its
  * identifier alone, as the snapshot records it (physical/ddl/constants.ts NamedClosed), every constant's name being its
@@ -102,6 +114,7 @@ export type ClosedKey<F = ObjectName> =
 export interface ClosedConstant<F = ObjectName> {
 	readonly constant: ConstantFunctions<F>
 	readonly key: ClosedKey<F>
+	readonly rows: CompletionFunctions<F>
 	readonly payload: ReadonlyArray<{
 		readonly field: string
 		readonly radix: number
@@ -245,49 +258,54 @@ export const cellOfKey = (key: ClosedKey, digits: NonEmptyReadonlyArray<Expr>): 
 }
 
 /**
- * `value` unless a range check fails, where it is 0: a run's first cell and its count, so a prefix whose slot code is
- * past its owner's count reads the run of no cell, the empty set. A check is unknown only where a code it reads is NULL,
- * which makes the run's first cell NULL too, so the run reads NULL.
+ * A run's first cell `first` unless a range check fails, where it is the sentinel -1: a prefix whose slot code is past
+ * its owner's count completes nowhere, and the sentinel's row is the empty set (rowAt). A check is unknown only where a
+ * code it reads is NULL, which makes the first cell NULL too, so the row reads NULL.
  */
-const withinChecks = (checks: ReadonlyArray<Expr>, value: Expr): Expr =>
+const withinChecks = (checks: ReadonlyArray<Expr>, first: Expr): Expr =>
 	isNonEmpty(checks)
 		? {
 				kind: "case",
 				operand: undefined,
-				whens: [{ when: { kind: "not", expr: and(checks) }, result: big(0) }],
-				else: value
+				whens: [{ when: { kind: "not", expr: and(checks) }, result: big(-1) }],
+				else: first
 			}
-		: value
+		: first
 
 /**
- * The completions of a key prefix in the closed relation whose cells' function is `cells`: the prefix's codes `prefix`,
- * every key field but the last, and the run of the last field's cells after it, as the set `row.empty` with one bit per
- * code of the last field set where the relation holds the completed key, which the library function `row.run` reads off
- * the cells (physical/ddl/library.ts closedRow). Over a product, the run of r cells from p * r, p the prefix's mixed
- * radix and r the last field's radix; over a dependent sum, its run at base + block * r, r a slot's count at the owner
- * or a closed id's size, and the run of no cell where a slot code of the prefix is past its owner's count
- * (withinChecks).
+ * The row of the run whose first cell is `first`, read off the relation's completions (CompletionFunctions): the bucket b of
+ * `first` among the starts' thresholds (bucketOf), its `width` bits at bucket b's place in B(), the run's set where a
+ * run starts at `first` and the empty set at every other bucket: `substring(B() FROM (b - 1) * width + 1 FOR width)`.
+ * A NULL first reads NULL. One expression of builtins over constants that states `first` once.
  */
-const completions = (
-	cells: ObjectName,
-	row: Extract<ClosedRead, { readonly kind: "row" }>,
-	key: ClosedKey,
-	prefix: ReadonlyArray<Expr>
-): Expr => {
+const rowAt = (rows: CompletionFunctions, first: Expr): Expr =>
+	call("substring", [
+		constantValue(rows.bits),
+		plus(binary("*", binary("-", bucketOf(rows.starts, first), int(1)), int(rows.width)), int(1)),
+		int(rows.width)
+	])
+
+/**
+ * The completions of a key prefix in the closed relation `constant`: the prefix's codes `prefix`, every key field but
+ * the last, and the row of its run (rowAt), the run's first cell its completion by the last field's code 0. Over a
+ * product, the cell p * r, p the prefix's mixed radix and r the last field's radix; over a dependent sum, base + block
+ * * r, r a slot's count at the owner or a closed id's size, and the sentinel where a slot code of the prefix is past its
+ * owner's count (withinChecks).
+ */
+const completions = (constant: ClosedConstant, prefix: ReadonlyArray<Expr>): Expr => {
+	const key = constant.key
 	if (prefix.length !== closedKeyFields(key).length - 1) {
 		defect("a closed row's prefix is every key field but the last")
 	}
-	const rowOf = (first: Expr, count: Expr): Expr =>
-		qualifiedCall(row.run, [constantValue(cells), first, count, row.empty])
 	if (key.kind === "product") {
 		const last = defined(key.coordinates[prefix.length], "a prefix leaves one key field open")
 		const coordinates = prefix.map((digit, i) => ({
 			digit,
 			radix: defined(key.coordinates[i], "a digit per prefix field").radix
 		}))
-		return rowOf(
-			isNonEmpty(coordinates) ? times(mixedRadix(coordinates), last.radix) : big(0),
-			big(last.radix)
+		return rowAt(
+			constant.rows,
+			isNonEmpty(coordinates) ? times(mixedRadix(coordinates), last.radix) : big(0)
 		)
 	}
 	const reading = dependentReading(key, prefix)
@@ -296,18 +314,17 @@ const completions = (
 		reading.local === undefined
 			? reading.base
 			: plus(reading.base, binary("*", reading.local, length))
-	return rowOf(withinChecks(reading.checks, start), withinChecks(reading.checks, length))
+	return rowAt(constant.rows, withinChecks(reading.checks, start))
 }
 
 /**
  * A closed read: C.at's payload field `field`, a str.pattern field's ARE at a full key, which Text.matches reads
- * as its pattern, C.row's completions of a prefix, which the installation's library function `run` reads onto `empty`,
- * the empty set of the row's roster (physical/ddl/library.ts closedRow), or a membership test at a full key.
+ * as its pattern, C.row's completions of a prefix (CompletionFunctions), or a membership test at a full key.
  */
 export type ClosedRead =
 	| { readonly kind: "at"; readonly field: string }
 	| { readonly kind: "are"; readonly field: string }
-	| { readonly kind: "row"; readonly run: QualifiedFunctionRef; readonly empty: Expr }
+	| { readonly kind: "row" }
 	| { readonly kind: "has" }
 
 /**
@@ -319,10 +336,9 @@ export type ClosedRead =
  *   through its dictionary at code + 1.
  * - are(field, k…): a str.pattern field's code read as C.at reads it, through its ARE dictionary at code + 1: the
  *   pattern as the ARE `~` reads, translated where the constants were planned, so a match translates nothing as it runs.
- * - C.row(k…): the completions of the prefix k… (completions), set on the empty set at the set's width and cast to
- *   `type`, the set over the last key field's roster, so its holes and padding are 0: a prefix the relation completes
- *   nowhere reads the empty set, and a NULL code in it NULL, which the set's domain admits as every domain does
- *   (sql/print.ts).
+ * - C.row(k…): the completions of the prefix k… (completions), a set at the set's width cast to `type`, the set over
+ *   the last key field's roster, so its holes and padding are 0: a prefix the relation completes nowhere reads the
+ *   empty set, and a NULL code in it NULL, which the set's domain admits as every domain does (sql/print.ts).
  * - has(k…): whether the relation holds a tuple at k…'s index (held), false where it holds none and NULL where a code
  *   is NULL.
  *
@@ -338,7 +354,7 @@ export const closedRead = (
 	const fields = closedKeyFields(constant.key)
 	if (read.kind === "row") {
 		return args.length === fields.length - 1
-			? Result.ok(cast(completions(constant.constant.cells, read, constant.key, args), type))
+			? Result.ok(cast(completions(constant, args), type))
 			: Result.err(`${relation}.row over every key field of ${relation} but its last`)
 	}
 	if (!isNonEmpty(args) || args.length !== fields.length) {
@@ -373,62 +389,56 @@ export const closedRead = (
 }
 
 /**
- * The position in the cells F of the greatest element at or below `index`: width_bucket(index, F()), PostgreSQL's
- * binary search over a sorted array, O(log n), the count of elements at or below it. The sentinel -1 is at or below every
- * index, so the position is at least 1, the sentinel's, where no held index is at or below `index`.
+ * The bucket of `index` among the thresholds T of a cells array (ir/cells.ts cellsLiteralOf): width_bucket(index, T()),
+ * PostgreSQL's binary search over a sorted array, O(log n), the count of thresholds at or below `index`: 2j exactly
+ * where `index` is the j-th held index, odd everywhere else, and NULL at a NULL index. The one place a read states its
+ * index.
  */
-const positionOf = (cells: ObjectName, index: Expr): Expr =>
+const bucketOf = (cells: ObjectName, index: Expr): Expr =>
 	call("width_bucket", [index, constantValue(cells)])
 
-/**
- * Whether the cells F hold the index `index`: the greatest element at or below it is it, F()[width_bucket(index, F())]
- * = index. A cell past either end has no element equal to it, so it reads false, and no range check is needed; a NULL
- * index reads NULL.
- */
-export const held = (cells: ObjectName, index: Expr): Expr =>
-	eq({ kind: "subscript", array: constantValue(cells), index: positionOf(cells, index) }, index)
+/** The parity of a bucket (bucketOf): 0 where its cells hold the index, 1 where they do not, NULL at a NULL index. */
+const parityOf = (cells: ObjectName, index: Expr): Expr =>
+	binary("%", bucketOf(cells, index), int(2))
 
 /**
- * The payload code a constant's payloads hold for the element of its cells at or below `index`: 0 where its payload
- * space holds one code, and otherwise the payloads' element one before the cells' position, the sentinel holding none.
- * Read only where the cells hold `index`.
+ * Whether the cells F hold the index `index`: its bucket is even, width_bucket(index, F()) % 2 = 0 (bucketOf). An index
+ * past either end lands in an odd bucket, so it reads false and no range check is needed; a NULL index reads NULL.
  */
-const payloadAt = (constant: ConstantFunctions, index: Expr): Expr =>
-	constant.payloads.kind === "one"
-		? big(0)
-		: {
-				kind: "subscript",
-				array: constantValue(constant.payloads.function),
-				index: binary("-", positionOf(constant.cells, index), int(1))
-			}
+export const held = (cells: ObjectName, index: Expr): Expr => eq(parityOf(cells, index), int(0))
 
-/** A key and its payload code are in the relation: its cells hold the key's index, and its payloads that code there. */
+/** A constant's payloads at the key's bucket (bucketOf): its payload code where its cells hold the key, -1 where not. */
+const payloadAt = (cells: ObjectName, payloads: ObjectName, index: Expr): Expr => ({
+	kind: "subscript",
+	array: constantValue(payloads),
+	index: bucketOf(cells, index)
+})
+
+/**
+ * A key and its payload code are in the relation: its payloads hold that code at the key's bucket, P()[b] = payload,
+ * where its payload space holds more than one code, and its cells hold the key where it holds one. A key the cells do
+ * not hold reads its odd bucket's -1, which no payload code equals, so the pair reads false, as it does where the cells
+ * hold the key with another code.
+ */
 export const pairIn = (constant: ConstantFunctions, index: Expr, payload: Expr): Expr =>
 	constant.payloads.kind === "one"
 		? held(constant.cells, index)
-		: and([held(constant.cells, index), eq(payloadAt(constant, index), payload)])
-
-/** Whether the cells F hold `index` as an integer: 1 where they do, 0 where they do not, NULL at a NULL index. */
-const heldBit = (cells: ObjectName, index: Expr): Expr => cast(held(cells, index), types.integer)
+		: eq(payloadAt(constant.cells, constant.payloads.function, index), payload)
 
 /**
  * A function's application to a key, its payload code, NULL where its cells hold no entry at the key: where its payload
- * space holds one code, `NULLIF(held::integer, 0) - 1`, 0 or NULL; otherwise its payloads at the cell's place times
- * `held::integer`, the place before the cells' position where the key is held and place 0, before the array's first,
- * NULL, where it is not. No CASE is stated: an absent key is NULL, never a code, so a lookup fed by it reads NULL
- * instead of a neighbour's payload, and the IS TRUE of a check refuses it.
+ * space holds one code, NULLIF(b % 2, 1), 0 or NULL; otherwise its payloads at the key's bucket with no code NULL,
+ * NULLIF(P()[b], -1), the code at an even bucket (ir/cells.ts payloadsLiteralOf). No CASE is stated and the key is
+ * stated once: an absent key is NULL, never a code, so a lookup fed by it reads NULL instead of a neighbour's payload,
+ * and the IS TRUE of a check refuses it.
  */
 export const applied = (constant: ConstantFunctions, index: Expr): Expr =>
 	constant.payloads.kind === "one"
-		? binary("-", { kind: "nullif", expr: heldBit(constant.cells, index), absent: int(0) }, int(1))
+		? { kind: "nullif", expr: parityOf(constant.cells, index), absent: int(1) }
 		: {
-				kind: "subscript",
-				array: constantValue(constant.payloads.function),
-				index: binary(
-					"*",
-					binary("-", positionOf(constant.cells, index), int(1)),
-					heldBit(constant.cells, index)
-				)
+				kind: "nullif",
+				expr: payloadAt(constant.cells, constant.payloads.function, index),
+				absent: big(-1)
 			}
 
 /**

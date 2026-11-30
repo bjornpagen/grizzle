@@ -189,25 +189,29 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 	})
 
 /**
- * One array of a constant as the test states it: its layout, its literal, its elements past any sentinel and its digest.
+ * One array of a constant as the test states it: its layout, its literal, the oracle's spelling of it, its elements (its
+ * indexes or its payload codes) and its digest.
  */
 interface Stated {
 	readonly layout: PackLayout
 	readonly text: string
+	readonly spelled: string
 	readonly elements: ReadonlyArray<bigint>
 	readonly digest: ConstantDigest<"closed-constant">
 }
 
-/** The arrays a constant installs, each as its literal, the engine's, and its elements, the oracle's. */
+/** The arrays a constant installs, each as its literal, the engine's, and its spelling and elements, the oracle's. */
 const statedArrays = (constant: Constant): ReadonlyArray<Stated> => {
-	const cells = Arr.drop(oracleCells(constant), 1)
+	const indexes = Arr.map(constant.entries, (e) => e.index)
+	const codes = Arr.map(constant.entries, (e) => e.payload)
 	const payloads = oraclePayloads(constant)
 	return [
 		{
 			layout: { kind: "cells", cells: constant.cells },
 			text: succeeded(cellsLiteralOf(constant, maxStringLength)),
-			elements: cells,
-			digest: cellsDigestOf(constant.cells, cells)
+			spelled: oracleLiteral(oracleCells(constant)),
+			elements: indexes,
+			digest: cellsDigestOf(constant.cells, indexes)
 		},
 		...(payloads === undefined
 			? []
@@ -215,8 +219,9 @@ const statedArrays = (constant: Constant): ReadonlyArray<Stated> => {
 					{
 						layout: { kind: "payloads", points: constant.points } as const,
 						text: succeeded(payloadsLiteralOf(constant, maxStringLength)),
-						elements: payloads,
-						digest: payloadsDigestOf(constant.points, payloads)
+						spelled: oracleLiteral(payloads),
+						elements: codes,
+						digest: payloadsDigestOf(constant.points, codes)
 					}
 				])
 	]
@@ -245,9 +250,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 				for (const array of arrays) {
 					assert.equal(
 						array.text,
-						oracleLiteral(
-							array.layout.kind === "cells" ? [-1n, ...array.elements] : array.elements
-						),
+						array.spelled,
 						`the ${array.layout.kind}' literal is the oracle's spelling`
 					)
 					assert.deepEqual(
@@ -358,20 +361,20 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 		kills: [
 			{
 				file: "packages/engine/src/ir/cells.ts",
-				original: "\t\tindex <= before",
-				replacement: "\t\tindex < before",
+				original: "\t\tif (value <= before) {",
+				replacement: "\t\tif (value < before) {",
 				why: "cellsOfLiteral admits an index written twice: the edit is refused as content, not as the order fault the oracle reads."
 			},
 			{
 				file: "packages/engine/src/ir/cells.ts",
-				original: "\t\t\t: index >= cells",
-				replacement: "\t\t\t: index > cells",
-				why: "cellsOfLiteral admits the index one past the last cell; an element past every other is refused as content, not as the cell fault the oracle reads."
+				original: "\t\tif (value >= cells) {",
+				replacement: "\t\tif (value > cells) {",
+				why: "cellsOfLiteral admits the index one past the last cell; an index past every other is refused as content, not as the cell fault the oracle reads."
 			},
 			{
 				file: "packages/engine/src/ir/cells.ts",
-				original: '(code >= points ? { kind: "code", at, code } : undefined)',
-				replacement: '(code > points ? { kind: "code", at, code } : undefined)',
+				original: "\t\tif (code >= points) {",
+				replacement: "\t\tif (code > points) {",
 				why: "payloadsOfLiteral admits a payload code at the payload codes; an edit one up of the greatest code is refused as content, not as the code fault the oracle reads."
 			},
 			{

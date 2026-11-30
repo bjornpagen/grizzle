@@ -5,7 +5,8 @@
  *
  * - **A drafted folder passes:** check finds nothing in what generate drafted.
  * - **An edit is one finding at its file, by its fault:** an edit of either literal (an element one up or down, dropped,
- *   written twice or with a leading 0, an element added past the last, the cells' sentinel dropped) is check's one
+ *   written twice or with a leading 0, a payloads' NULL written as a code, an element added past the last, an index or a
+ *   payload added past every cell, the cells' sentinel dropped) is check's one
  *   finding, a literal pack at the file that holds it, at the statement that states it, counted from 1, with its fault
  *   (cli/check.ts CheckFinding): the layout fault the oracle reads where the edit breaks the literal's spelling, order or
  *   range, and otherwise the content, the closed relation, the first cell where the literal parts from the declared
@@ -176,10 +177,10 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/cli/literal-pack.test.ts#grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefusesAnyEditAtItsFileAndStatementNamingWhatItChanges:-:0.2.1.2.2.2.0.8y"
+					"test/unit/cli/literal-pack.test.ts#grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefusesAnyEditAtItsFileAndStatementNamingWhatItChanges:-:0.2.1.2.2.2.0.17"
 				),
 				reason:
-					"rotating seed 0x5046cf55, case 0, shrunk: the payloads' last entry written twice, a payload past every cell, which pairs with none",
+					"rotating seed 0x5046cf55, case 0, shrunk: a payload past every cell, which pairs with none, the payloads' last entry written twice when a payloads literal was its codes alone; its edit is the one that adds a payload past every cell now that the literal states -1 before each code and after the last (F5DEDUPE's thresholds)",
 				since: "2026-11-24"
 			}
 		],

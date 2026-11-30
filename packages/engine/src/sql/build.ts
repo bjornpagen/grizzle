@@ -165,7 +165,7 @@ export const types = {
 	}),
 	/** bit varying: a roster's live codes, and a closed relation's row of a prefix (physical/ddl/library.ts closedRow). */
 	varbit: builtinType("bit varying"),
-	/** bigint[]: a closed relation's constant, its codes after the sentinel -1 (ir/cells.ts Constant). */
+	/** bigint[]: a closed relation's constant, its cells' thresholds or its payloads (ir/cells.ts Constant). */
 	codes: {
 		kind: "builtin",
 		name: "bigint",

@@ -8,8 +8,8 @@
  * space, a few drawn keys and a NULL one, in one round trip: C.has is whether the cell is held, false where it is not
  * and NULL at a NULL code; C.at of each payload coordinate is the held cell's code there, NULL where none is held; the
  * pair of a key and a payload code holds exactly where the cell holds that code; and C.row of the key's prefix is the run
- * of the last coordinate's cells, a bit at each held one, at the width of a set over it, read by the library's closedRow,
- * NULL where its prefix is.
+ * of the last coordinate's cells, a bit at each held one, at the width of a set over it, read off the relation's
+ * completions (sql/constants.ts CompletionFunctions, ir/cells.ts completionsOf), NULL where its prefix is.
  *
  * Oracle: the model, each read off a scan of every element of the constant's arrays (test/support/closed/codes.ts) at
  * the index the model's own mixed radix gives the key's digits, sharing no code with the encoder or its SQL.
@@ -98,15 +98,22 @@ export const aClosedRelationsSparseConstantAnswersEveryClosedReadAtEveryKeyAsThe
 		kills: [
 			{
 				file: "packages/engine/src/sql/constants.ts",
-				original: '\t\t\t\tindex: binary("-", positionOf(constant.cells, index), int(1))',
-				replacement: "\t\t\t\tindex: positionOf(constant.cells, index)",
+				original: "\tindex: bucketOf(cells, index)\n})",
+				replacement: '\tindex: binary("+", bucketOf(cells, index), int(2))\n})',
 				why: "An application reads the payloads one place on from its cell, the next held cell's payload; C.at and the pair part from the model at every held key but the last."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/library.ts",
-				original: '\t\t\tbinary("+", atOrBelow(binary("-", first, one)), integer(1)),',
-				replacement: '\t\t\tbinary("+", atOrBelow(first), integer(1)),',
-				why: "closedRow's run starts one cell late: a row whose first cell is held reads it unset."
+				file: "packages/engine/src/sql/constants.ts",
+				original: 'binary("-", bucketOf(rows.starts, first), int(1))',
+				replacement:
+					'binary("-", binary("*", binary("/", bucketOf(rows.starts, first), int(2)), int(2)), int(1))',
+				why: "A row is read at the place of the run at or below its first cell, held or not: a prefix the relation completes nowhere reads its neighbour's row, where the model reads the empty set."
+			},
+			{
+				file: "packages/engine/src/sql/constants.ts",
+				original: "\t\tint(rows.width)\n\t])",
+				replacement: "\t\tint(rows.width - 1)\n\t])",
+				why: "A row read one bit short is no set of its width: every row read fails its cast to bit(n) (22026), or drops the last code's bit."
 			},
 			{
 				file: "packages/engine/src/sql/constants.ts",

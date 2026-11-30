@@ -22,6 +22,7 @@ import {
 	type CellSide,
 	cellsDigestOf,
 	cellsLiteralOf,
+	completionsOf,
 	type Constant,
 	constantOf,
 	type DependentSpace,
@@ -138,8 +139,9 @@ export const payloadMaxCodes = int8Max + 1n
  *   code it has minted rounded up to whole hex digits, whose CHECK admits only live codes' bits, so a hole's bit and
  *   every padding bit are 0 in every stored set.
  * - A closed relation installs its constant's arrays (ir/cells.ts Constant): its cells, each row at the index its key
- *   gives its key fields' codes, ascending after a sentinel, which a membership and an application search alike, and,
- *   where its payload space holds more than one code, its payloads, each row's payload code in the cells' order; and a
+ *   gives its key fields' codes, as thresholds ascending after a sentinel, which a membership and an application search
+ *   alike, and, where its payload space holds more than one code, its payloads, each row's payload code at its index's
+ *   bucket of the thresholds (sql/constants.ts bucketOf); its completions (sql/constants.ts CompletionFunctions); and a
  *   dictionary per open-typed payload field, the field's values in code order. A key is the mixed radix of its closed ids, or, where
  *   its slots count over an owner prefix, a dependent sum, each owner's block after the blocks before it: such a key
  *   also installs two kinds of owner function over the prefix, each owner's block's first cell and each count its slots
@@ -252,7 +254,25 @@ interface PlannedDictionary {
 	readonly values: ReadonlyArray<TypedLiteral>
 }
 
-type PlannedConstant = PlannedArray | PlannedDictionary
+/**
+ * A closed relation's completions' bits planned (sql/constants.ts CompletionFunctions): its function's identity, the width of each
+ * run's set, and the hex digits of one set per bucket of its starts' thresholds, each run's at its start's bucket and
+ * the empty set at every other (ir/cells.ts completionsOf).
+ */
+interface PlannedBits {
+	readonly kind: "bits"
+	readonly named: Identity<"closedConstant">
+	readonly width: number
+	readonly hex: string
+}
+
+/** A closed relation's completions planned: its runs' first cells, a cells array, and their sets' bits. */
+interface PlannedRows {
+	readonly starts: PlannedArray
+	readonly bits: PlannedBits
+}
+
+type PlannedConstant = PlannedArray | PlannedDictionary | PlannedBits
 
 /** The arrays of `constant` planned, each named by its content's digest. */
 const plannedOf = (constant: Constant): PlannedCells => {
@@ -603,18 +623,76 @@ const nonEmptyFins = (fins: ReadonlyArray<PlannedCount>): NonEmptyReadonlyArray<
 	return fins
 }
 
-/** A closed relation's or side's constants as planned: its key, its codes and the dictionaries. */
+/** A closed relation's or side's constants as planned: its key, its codes and the dictionaries, with the tuples its
+ * codes encode. */
 interface PlannedSide {
 	readonly key: PlannedKey
 	readonly cells: PlannedCells
 	readonly payload: ReadonlyArray<CodeSpace>
 	readonly dictionaries: ReadonlyArray<PlannedDictionary>
+	readonly tuples: ReadonlyArray<Tuple>
 }
 
-/** A closed relation's constants as planned: its side's over its whole heading, and each str.pattern payload field's
- * ARE dictionary (plannedAre). */
+/** A closed relation's constants as planned: its side's over its whole heading, its completions (plannedRows), and each
+ * str.pattern payload field's ARE dictionary (plannedAre). */
 interface PlannedRelation extends PlannedSide {
+	readonly rows: PlannedRows
 	readonly ares: ReadonlyArray<PlannedDictionary>
+}
+
+/**
+ * A closed relation's completions (sql/constants.ts CompletionFunctions), planned from its tuples over its key `key`: each tuple's
+ * run starts at its cell less its last key field's code, the last coordinate of its block, so the tuples of one key
+ * prefix share one first cell and set their codes' bits in one set at the last field's roster's width (ir/cells.ts
+ * completionsOf). Its starts are a cells array, named by its content as every one is; its bits are named by their
+ * digits and width. Bits longer than the longest string the host builds are refused as ResourceBound before they are
+ * joined, `what` naming them; within that bound they number below 2^31, so every bit position a read computes is an
+ * integer.
+ */
+const plannedRows = (key: PlannedKey, tuples: ReadonlyArray<Tuple>, what: string): PlannedRows => {
+	const width = defined(keyFieldsOf(key).at(-1), "a key has a last field").codec.width
+	const built = completionsOf(
+		tuples.map((tuple) => {
+			const code = defined(tuple.key.at(-1), "a tuple's code of its last key field")
+			const index = defined(keyIndex(key.space, tuple.key), "a tuple's key names a cell")
+			return { start: index - BigInt(code), code }
+		}),
+		width,
+		maxStringLength
+	)
+	if (!built.ok) {
+		throw new Refusal(
+			resourceBound(SourceLoc(what, ["row"]), {
+				kind: "stringLength",
+				limit: maxStringLength,
+				needed: built.error
+			})
+		)
+	}
+	const { starts, hex } = built.value
+	const constant: Constant = {
+		cells: keyCells(key.space),
+		points: 1n,
+		entries: starts.map((index): Entry => ({ index, payload: 0n }))
+	}
+	const digest = cellsDigestOf(constant.cells, starts)
+	return {
+		starts: {
+			kind: "array",
+			named: identity.closedConstant(digest),
+			digest,
+			layout: { kind: "cells", cells: constant.cells },
+			constant
+		},
+		bits: {
+			kind: "bits",
+			named: identity.closedConstant(
+				constantDigest("closed-constant", { rows: hex, width }, everyProperty)
+			),
+			width,
+			hex
+		}
+	}
 }
 
 /**
@@ -694,7 +772,8 @@ const plannedSide = (
 		payload,
 		dictionaries: payload.flatMap((space) =>
 			space.kind === "dictionary" ? [plannedDictionary(space)] : []
-		)
+		),
+		tuples
 	}
 }
 
@@ -732,9 +811,11 @@ export const planClosed = (
 			key: key.map((f) => closedCell(row, f.position)),
 			payload: payload.map((f) => closedCell(row, f.position))
 		}))
-		const side = plannedSide(codes, r, key, payload, rows, `closed relation ${r.name}`)
+		const what = `closed relation ${r.name}`
+		const side = plannedSide(codes, r, key, payload, rows, what)
 		out.set(r.name, {
 			...side,
+			rows: plannedRows(side.key, side.tuples, what),
 			ares: side.payload.flatMap((space) =>
 				space.kind === "dictionary" && textOf(space.field.type) === "pattern"
 					? [plannedAre(space)]
@@ -804,6 +885,8 @@ const namedClosedOf = (plan: PlannedRelation): NamedClosed => {
 	const others = [
 		...arraysOf(plan.cells).slice(1),
 		...layoutOf(plan.key).flatMap(arraysOf),
+		plan.rows.starts,
+		plan.rows.bits,
 		...plan.dictionaries,
 		...plan.ares
 	]
@@ -812,6 +895,11 @@ const namedClosedOf = (plan: PlannedRelation): NamedClosed => {
 	return {
 		constant,
 		key: namedKeyOf(plan.key),
+		rows: {
+			starts: identifierOf(plan.rows.starts.named),
+			bits: identifierOf(plan.rows.bits.named),
+			width: plan.rows.bits.width
+		},
 		payload: plan.payload.map((space) => {
 			const dictionary = dictionaries.get(space.field.name)
 			const are = ares.get(space.field.name)
@@ -864,6 +952,11 @@ export const qualifiedClosed = (
 			{
 				constant: qualifiedFunctions(schema, c.constant),
 				key: qualifiedKey(schema, c.key),
+				rows: {
+					starts: qualified(c.rows.starts),
+					bits: qualified(c.rows.bits),
+					width: c.rows.width
+				},
 				payload: c.payload.map((p) => ({
 					field: p.field,
 					radix: p.radix,
@@ -937,6 +1030,26 @@ const dictionaryOf = (b: InstallBuilder, planned: PlannedDictionary): CreateCons
 	}
 }
 
+/** A planned constant's CREATE: an array's literal pack, a dictionary's array, or completions' bits as one bit string
+ * literal, (B())[…] of `width` bits a run. */
+const createOf = (b: InstallBuilder, planned: PlannedConstant): SqlStatement => {
+	switch (planned.kind) {
+		case "array":
+			return packOf(b.schema, planned)
+		case "dictionary":
+			return dictionaryOf(b, planned)
+		case "bits":
+			return {
+				kind: "createConstant",
+				language: "sql",
+				name: functionOf(b.schema, planned.named),
+				params: [],
+				returns: types.varbit,
+				body: lit.bits(planned.hex, types.varbit)
+			}
+	}
+}
+
 /** One planned constant as an object of the installation, after the schema; equal constants are one object, the first
  * added, which holds every reason it is there for. */
 const addPlanned = (
@@ -949,21 +1062,20 @@ const addPlanned = (
 	return b.addConstant(
 		planned.named,
 		{
-			ddl: () => [
-				planned.kind === "array" ? packOf(b.schema, planned) : dictionaryOf(b, planned),
-				revokeFromPublic(fn)
-			],
+			ddl: () => [createOf(b, planned), revokeFromPublic(fn)],
 			reasons
 		},
 		[b.schemaNode]
 	)
 }
 
-/** A planned relation's constants: its codes, its dependent key's owner functions, each dictionary and each ARE
- * dictionary. */
+/** A planned relation's constants: its codes, its dependent key's owner functions, its completions, each dictionary
+ * and each ARE dictionary. */
 const constantsOf = (r: PlannedRelation): ReadonlyArray<PlannedConstant> => [
 	...arraysOf(r.cells),
 	...layoutOf(r.key).flatMap(arraysOf),
+	r.rows.starts,
+	r.rows.bits,
 	...r.dictionaries,
 	...r.ares
 ]
@@ -1323,8 +1435,8 @@ export const planSides = (b: InstallBuilder): SidePlans => {
  * literal is typed by its base and never cast to a domain, whose later tightening would refuse every later insert;
  * only a probe's query, which runs once per statement, lowers a guard through write/probe.ts withinRow.
  *
- * A side of no payload is a set, held where its cells hold the row's cell, `S()[width_bucket(i, S())] = i` (sql/constants.ts
- * held). A side whose payload fields are closed ids holds the row's cell with its payloads holding p there, p the
+ * A side of no payload is a set, held where its cells hold the row's cell, `width_bucket(i, S()) % 2 = 0`
+ * (sql/constants.ts held). A side whose payload fields are closed ids holds the row's cell with its payloads holding p there, p the
  * mixed-radix code of the row's payload columns (pairIn). A side with an open-typed payload field compares each payload coordinate
  * on its own, a closed id's code with its column and an open value through its dictionary, `(D())[c + 1] = column`. An
  * absent key reads false or NULL, which the CHECK's IS TRUE refuses. Every key column is typed by its key field's roster domain (ir/law.ts ClosedCheck), so

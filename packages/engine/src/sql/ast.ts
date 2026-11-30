@@ -2715,8 +2715,9 @@ export const stubBody: PlBlock = {
 
 /**
  * Which array of a closed relation's constant a pack states (ir/cells.ts Constant): its cells, over a key space of
- * `cells` cells, the sentinel -1 then every held index ascending; or its payloads, over a payload space of `points`
- * codes, every held cell's payload code in the cells' order.
+ * `cells` cells, the sentinel -1 then every held index and its successor, ascending; or its payloads, over a payload
+ * space of `points` codes, the sentinel -1 then each held cell's payload code followed by it, in the cells' order (ir/cells.ts
+ * cellsLiteralOf, payloadsLiteralOf).
  */
 export type PackLayout =
 	| { readonly kind: "cells"; readonly cells: bigint }
@@ -2734,7 +2735,7 @@ export interface PackConstant {
 	readonly layout: PackLayout
 	/** The array's literal (ir/cells.ts cellsLiteralOf, payloadsLiteralOf). */
 	readonly text: string
-	/** The rows it holds, one element per row past any sentinel. */
+	/** The rows it holds, one held index or payload code per row. */
 	readonly rows: number
 	readonly digest: string
 }

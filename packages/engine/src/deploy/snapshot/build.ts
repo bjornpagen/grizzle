@@ -1472,6 +1472,7 @@ const closedForm = (c: NamedClosed): SnapshotForm => ({
 					counts: c.key.counts.map(functionsForm),
 					cells: c.key.cells
 				},
+	rows: { starts: c.rows.starts, bits: c.rows.bits, width: c.rows.width },
 	payload: c.payload.map((p): SnapshotForm => ({
 		field: p.field,
 		radix: p.radix,

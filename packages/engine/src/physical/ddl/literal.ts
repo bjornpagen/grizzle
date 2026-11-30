@@ -21,15 +21,16 @@ import { looksLikeLiteralPack, printObjectName, readLiteralPack } from "#compile
  * and holds the rows its comment counts.
  *
  * - `form`: a statement that begins as a literal pack's comment does but departs from the printed form;
- * - `layout`: a literal that is no array of its layout (ir/cells.ts LiteralFault): unbraced, a cells literal not led by
- *   the sentinel -1, an element not spelled as the host spells it, indexes out of strictly ascending order, an index
- *   past the cells or a payload code past the payload codes its comment states;
+ * - `layout`: a literal that is no array of its layout (ir/cells.ts LiteralFault): unbraced, a cells literal not the
+ *   sentinel -1 then pairs, a payloads literal not -1 then each code followed by -1, an element not spelled as the host spells
+ *   it, indexes out of strictly ascending order, an index not followed by its successor, an index past the cells or a
+ *   payload code past the payload codes its comment states;
  * - `content`: a literal whose elements digest neither to the content its comment states nor to its function's name,
  *   edited after it was drafted, or a comment or name edited away from it: the function it creates, the closed
  *   relation whose constant it is where the schema declares one, and the first cell where it and the schema's declared
  *   rows part, with the key's handles there, where the schema still plans the function and, for a payloads literal, the
  *   cells it pairs with;
- * - `rows`: a comment whose row count is not the elements its literal holds, one per row.
+ * - `rows`: a comment whose row count is not the indexes or payload codes its literal holds, one per row.
  */
 export type PackFault =
 	| { readonly kind: "form" }

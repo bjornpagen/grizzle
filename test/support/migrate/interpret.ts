@@ -1,7 +1,6 @@
 import { Array as Arr, Data, Option, Order, Result, String as Str } from "effect"
 import type { Action } from "#compiler/deploy/diff/plan.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import { libraryIdentity } from "#compiler/physical/ddl/library.ts"
 import {
 	type ColumnDef,
 	type CreateJudgeLog,
@@ -83,9 +82,10 @@ import { upTo } from "#test/support/up-to.ts"
  *   stored as its code, an int cell, and a set as its bit string, a text cell of 0s and 1s.
  * - Constants and domains. A constant (CREATE FUNCTION … IMMUTABLE RETURN) holds a value the model computes: a names
  *   constant's name[], a live-codes constant's bit string, its hex literal's digits read four bits a digit (the test
- *   oracle textOfHex), and a closed constant's cells and payloads, each its bigint[] literal's elements; a closed read's
- *   width_bucket is the count of elements at or below its operand, and a call of grizzle's library closedRow the run of
- *   cells its cells hold, each computed by the model's own arithmetic. A domain's CHECK added without NOT VALID, or VALIDATEd, is evaluated over every stored value of
+ *   oracle textOfHex), a closed constant's cells and payloads, each its bigint[] literal's elements, a payloads' -1
+ *   before each of its codes among them, and its completions' bits, its hex literal's; a closed read's width_bucket is the
+ *   count of elements at or below its operand, and a substring of bits the bits it reads, each computed by the model's
+ *   own arithmetic. A domain's CHECK added without NOT VALID, or VALIDATEd, is evaluated over every stored value of
  *   the domain, as PostgreSQL validates it, and a value it does not admit is refused (23514) naming the table and the
  *   column; so a removed handle's code, or a set holding its bit, fails the VALIDATE of the re-pointed CHECK. A CHECK
  *   outside the fragment the model evaluates (a contract's predicate) is taken to hold, a limit of the model.
@@ -648,45 +648,10 @@ const valueOf = (value: string, type: TypeRef): SqlValue => {
 	}
 }
 
-/** The elements a closed constant's array's statement installs: its bigint[] literal's, a cells' sentinel first. */
+/** The elements a closed constant's array's statement installs: its bigint[] literal's, a cells' sentinel first and a
+ * payloads' sentinel before each of its codes. */
 const packedCodes = (s: PackConstant): ReadonlyArray<bigint> =>
 	Arr.map(arrayElements(s.text), (e) => BigInt(e))
-
-/** The name of grizzle's library closedRow, as every installation calls it (physical/ddl/library.ts libraryRef). */
-const closedRowName = libraryIdentity("closedRow").identifier
-
-/**
- * grizzle's library closedRow (physical/ddl/library.ts) as the model computes it: the set `empty` with a 1 at each of
- * the `count` cells from cell `first` the cells `cells` hold, read cell by cell; NULL where any argument is, as a STRICT
- * function is.
- */
-const closedRowOf = (args: ReadonlyArray<SqlValue>): SqlValue => {
-	const [cells, first, count, empty] = args
-	if (cells === undefined || first === undefined || count === undefined || empty === undefined) {
-		return undefined
-	}
-	if (
-		cells.kind !== "codes" ||
-		first.kind !== "int" ||
-		count.kind !== "int" ||
-		empty.kind !== "bits"
-	) {
-		return unevaluable("closedRow of other than cells, two integers and a bit string")
-	}
-	const held = new Set(
-		Arr.flatMap(cells.value, (cell) => {
-			const at = cell - first.value
-			return cell >= 0n && at >= 0n && at < count.value ? [Number(at)] : []
-		})
-	)
-	return {
-		kind: "bits",
-		value: Arr.join(
-			upTo(empty.value.length, (i) => (held.has(i) ? "1" : (empty.value[i] ?? "0"))),
-			""
-		)
-	}
-}
 
 /** A bit string cast to bit(n): padded with zeros on the right, or truncated, as PostgreSQL's bit(n) cast does. */
 const toLength = (bits: string, length: number): string =>
@@ -1034,11 +999,7 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 				return unevaluable("count(*)")
 			}
 			if (e.fn.kind === "qualified") {
-				return e.args.length === 0
-					? scope.constant(e.fn.name)
-					: e.fn.name === closedRowName
-						? closedRowOf(Arr.map(e.args, (a) => evaluate(a, scope)))
-						: unevaluable(`${e.fn.name}(…)`)
+				return e.args.length === 0 ? scope.constant(e.fn.name) : unevaluable(`${e.fn.name}(…)`)
 			}
 			if (e.fn.name === "width_bucket" && e.args.length === 2) {
 				const [operand, thresholds] = Arr.map(e.args, (a) => evaluate(a, scope))

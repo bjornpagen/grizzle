@@ -276,11 +276,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 				expr.kind === "closedAt"
 					? { kind: "at", field: expr.field }
 					: expr.kind === "closedRow"
-						? {
-								kind: "row",
-								run: site.names.library("closedRow"),
-								empty: lowerLiteral(site.names, { kind: "handles", handles: [] }, expr.type)
-							}
+						? { kind: "row" }
 						: { kind: "has" }
 			)
 		case "call":

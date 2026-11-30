@@ -606,7 +606,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 
 /**
  * What a literal's layout fault is, in words: no array of its layout, an element spelled otherwise, indexes out of
- * order, or an index or a payload code past what its comment states.
+ * order, an index not followed by its successor, or an index or a payload code past what its comment states.
  */
 const layoutFaultText = (
 	fn: string,
@@ -614,11 +614,13 @@ const layoutFaultText = (
 ): string => {
 	switch (fault.kind) {
 		case "array":
-			return `the literal of ${fn} is no array of its elements in braces, each after a comma, a cells literal's led by the sentinel -1`
+			return `the literal of ${fn} is no array of its elements in braces, each after a comma, a cells literal's the sentinel -1 then each index and its successor, a payloads literal's -1 then each payload code followed by -1`
 		case "element":
-			return `the literal of ${fn} holds an element at entry ${fault.at} that is no decimal numeral of no sign and no leading 0`
+			return `the literal of ${fn} holds an element at entry ${fault.at} that is no decimal numeral of no sign and no leading 0, or, at an odd entry of a payloads literal, no -1`
 		case "order":
 			return `the literal of ${fn} holds an index at entry ${fault.at} no greater than the index before it`
+		case "successor":
+			return `the literal of ${fn} holds an element at entry ${fault.at} that is not the successor of the index before it`
 		case "cell":
 			return `the literal of ${fn} holds the index ${fault.cell} at entry ${fault.at}, past the cells its comment states`
 		case "code":

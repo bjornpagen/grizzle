@@ -474,7 +474,7 @@ export const roundTrip = ({ layout, rows }: Boxed, c: Case<Relation>) =>
 			"the cells' literal reads back to the held indexes"
 		)
 		assert.ok(
-			cellsText.length <= 5 + rows.length * (1 + BigInt(cells).toString().length),
+			cellsText.length <= 5 + rows.length * 2 * (1 + BigInt(cells).toString().length),
 			`the cells' literal of ${rows.length} rows, ${cellsText.length} characters, is O(rows)`
 		)
 		assert.equal(succeeded(cellsLiteralOf(encoded, cellsText.length)), cellsText)
@@ -491,11 +491,11 @@ export const roundTrip = ({ layout, rows }: Boxed, c: Case<Relation>) =>
 			assert.equal(payloadsText, oracleLiteral(payloads), "the payloads' literal is the oracle's")
 			assert.deepEqual(
 				succeeded(payloadsOfLiteral(payloadsText, encoded.points)),
-				payloads,
+				Arr.filter(payloads, (_, at) => at % 2 === 1),
 				"the payloads' literal reads back to the payload codes"
 			)
 			assert.ok(
-				payloadsText.length <= 2 + rows.length * (1 + points.toString().length),
+				payloadsText.length <= 4 + rows.length * (4 + points.toString().length),
 				`the payloads' literal of ${rows.length} rows, ${payloadsText.length} characters, is O(rows)`
 			)
 			assert.deepEqual(

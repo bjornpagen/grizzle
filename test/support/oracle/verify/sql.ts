@@ -116,7 +116,7 @@ interface SqlViolation {
 const hexDigits = regex("^[0-9A-F]*$")
 
 /** A closed constant's array's literal: decimal elements, the sentinel -1 among them, each after a comma, in braces. */
-const packArray = regex("^\\{((-1|[0-9]+)(,[0-9]+)*)?\\}$")
+const packArray = regex("^\\{((-1|[0-9]+)(,(-1|[0-9]+))*)?\\}$")
 
 /** Rules whose violation is SQL the discipline forbids rather than a malformed statement. */
 const disciplineRules: ReadonlySet<AuditRule> = new Set<AuditRule>([
@@ -2578,26 +2578,29 @@ class StatementAuditor {
 							? []
 							: Str.split(",")(Str.slice(1, -1)(statement.text))
 						: undefined
-					const canonical = (e: string): boolean => e === "0" || !Str.startsWith("0")(e)
+					const canonical = (e: string): boolean =>
+						!Str.startsWith("-")(e) && (e === "0" || !Str.startsWith("0")(e))
+					const past = elements === undefined ? [] : Arr.drop(elements, 1)
 					const holds =
 						elements !== undefined &&
 						(layout.kind === "cells"
 							? elements[0] === "-1" &&
-								Arr.every(
-									Arr.drop(elements, 1),
-									(e, i) =>
-										canonical(e) &&
-										BigInt(e) < layout.cells &&
-										BigInt(e) > BigInt(elements[i] ?? "-1")
+								past.length % 2 === 0 &&
+								Arr.every(past, (e, i) =>
+									i % 2 === 1
+										? canonical(e) && BigInt(e) === BigInt(past[i - 1] ?? "-2") + 1n
+										: canonical(e) &&
+											BigInt(e) < layout.cells &&
+											BigInt(e) > BigInt(i === 0 ? "-1" : (past[i - 2] ?? "-1"))
 								)
-							: Arr.every(
-									elements,
-									(e) => canonical(e) && !Str.startsWith("-")(e) && BigInt(e) < layout.points
+							: elements.length % 2 === 1 &&
+								Arr.every(elements, (e, i) =>
+									i % 2 === 0 ? e === "-1" : canonical(e) && BigInt(e) < layout.points
 								))
 					if (!holds) {
 						this.report(
 							"literal",
-							"a pack's literal is its elements in braces, canonical decimal numerals, a cells literal's the sentinel -1 then strictly ascending indexes below its cells, a payloads literal's codes below its payload codes"
+							"a pack's literal is its elements in braces, canonical decimal numerals, a cells literal's the sentinel -1 then each of its strictly ascending indexes below its cells followed by its successor, a payloads literal's -1 then each code below its payload codes followed by -1"
 						)
 					}
 				})

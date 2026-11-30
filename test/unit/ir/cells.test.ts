@@ -177,9 +177,15 @@ export const aRelationsArraysDecodeBackToExactlyItsTuplesInLiteralsOfORowsThatRe
 		kills: [
 			{
 				file: "packages/engine/src/ir/cells.ts",
-				original: "\tliteralWithin([sentinel, ...indexesOf(constant)], limit)",
-				replacement: "\tliteralWithin(indexesOf(constant), limit)",
+				original: "\tsentinel,\n\t...indexes.flatMap((index) => [index, index + 1n])",
+				replacement: "\t...indexes.flatMap((index) => [index, index + 1n])",
 				why: "cellsLiteralOf drops the sentinel; the cells' literal is not the oracle's and reads back to nothing."
+			},
+			{
+				file: "packages/engine/src/ir/cells.ts",
+				original: "\t...indexes.flatMap((index) => [index, index + 1n])",
+				replacement: "\t...indexes.flatMap((index) => [index, index])",
+				why: "The thresholds state each index twice instead of with its successor, so every index's bucket is odd and reads absent; the cells' literal is not the oracle's and reads back to nothing."
 			},
 			{
 				file: "packages/engine/src/ir/cells.ts",

@@ -145,9 +145,9 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 		kills: [
 			{
 				file: "packages/engine/src/ir/cells.ts",
-				original: "\tliteralWithin([sentinel, ...indexesOf(constant)], limit)",
+				original: "\tliteralWithin(thresholdsOf(indexesOf(constant)), limit)",
 				replacement:
-					"\tliteralWithin([sentinel, ...Array.from({ length: Number(constant.cells) }, (_, i) => BigInt(i)).filter((i) => constant.entries.some((entry) => entry.index === i))], limit)",
+					"\tliteralWithin(thresholdsOf(Array.from({ length: Number(constant.cells) }, (_, i) => BigInt(i)).filter((i) => constant.entries.some((entry) => entry.index === i))), limit)",
 				why: "A constant's cells are written by a scan of every point of its key space, the product of its key's rosters: ir/cells.ts's calls grow with the square of the schema, and the property fails."
 			},
 			{

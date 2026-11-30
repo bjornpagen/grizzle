@@ -9,13 +9,14 @@ import { wholeByteBits } from "#compiler/core/hex.ts"
 import {
 	cellsDigestOf,
 	cellsLiteralOf,
+	type Completions,
+	completionsOf,
 	type Constant,
 	type Entry,
 	payloadsDigestOf,
 	payloadsLiteralOf
 } from "#compiler/ir/cells.ts"
-import { libraryCreate, libraryRef } from "#compiler/physical/ddl/library.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { Expr, ObjectName } from "#compiler/sql/ast.ts"
 import { cast, col, lit, types } from "#compiler/sql/build.ts"
 import {
 	cellOfKey,
@@ -176,11 +177,40 @@ const functions = (c: SparseCase): ConstantFunctions => ({
 			: { kind: "one" }
 })
 
-/** A case's statements: its constant's arrays and the library's closedRow, each created in pg_temp (sql/constants.ts pack). */
+/** The functions of a case's completions, in the session's pg_temp. */
+const startsFunction: ObjectName = { schema: "pg_temp", name: "sparse_starts" }
+const bitsFunction: ObjectName = { schema: "pg_temp", name: "sparse_bits" }
+
+/** The width of a case's rows: its last key coordinate's codes rounded up to whole bytes, as a set over it is. */
+const rowWidth = (c: SparseCase): number => wholeByteBits(Math.max(defined(c.key.at(-1)), 1))
+
+/** A case's completions as the engine's encoder states them (ir/cells.ts completionsOf): each held cell's run starts
+ * at its cell less its last coordinate's code, the cell modulo that coordinate's radix. */
+const completionsOfCase = (c: SparseCase): Completions => {
+	const radix = BigInt(defined(c.key.at(-1)))
+	return succeeded(
+		completionsOf(
+			Arr.map(c.held, (e) => ({
+				start: e.index - (e.index % radix),
+				code: Number(e.index % radix)
+			})),
+			rowWidth(c),
+			1 << 24
+		)
+	)
+}
+
+/** A case's statements: its constant's arrays and its completions, each created in pg_temp (sql/constants.ts pack). */
 export const createSql = (c: SparseCase): ReadonlyArray<string> => {
 	const k = constantOfCase(c)
 	const f = functions(c)
 	const rows = k.entries.length
+	const completions = completionsOfCase(c)
+	const starts: Constant = {
+		cells: k.cells,
+		points: 1n,
+		entries: Arr.map(completions.starts, (index): Entry => ({ index, payload: 0n }))
+	}
 	return [
 		printStatement(
 			pack(
@@ -214,12 +244,27 @@ export const createSql = (c: SparseCase): ReadonlyArray<string> => {
 					)
 				]
 			: []),
-		printStatement(libraryCreate("pg_temp", "closedRow"))
+		printStatement(
+			pack(
+				startsFunction,
+				{ kind: "cells", cells: k.cells },
+				{
+					text: succeeded(cellsLiteralOf(starts, 1 << 20)),
+					rows: starts.entries.length,
+					digest: cellsDigestOf(k.cells, completions.starts)
+				}
+			)
+		),
+		printStatement({
+			kind: "createConstant",
+			language: "sql",
+			name: bitsFunction,
+			params: [],
+			returns: types.varbit,
+			body: lit.bits(completions.hex, types.varbit)
+		})
 	]
 }
-
-/** The width of a case's rows: its last key coordinate's codes rounded up to whole bytes, as a set over it is. */
-const rowWidth = (c: SparseCase): number => wholeByteBits(Math.max(defined(c.key.at(-1)), 1))
 
 /** The closed relation of a case as a read addresses it (sql/constants.ts ClosedConstant). */
 const closedOf = (c: SparseCase): ClosedConstant => {
@@ -233,6 +278,7 @@ const closedOf = (c: SparseCase): ClosedConstant => {
 				...Arr.map(c.key.slice(1), (radix, i) => ({ field: `k${i + 1}`, radix }))
 			]
 		},
+		rows: { starts: startsFunction, bits: bitsFunction, width: rowWidth(c) },
 		payload: Arr.map(c.payload, (radix, i) => ({
 			field: `p${i}`,
 			radix,
@@ -263,17 +309,7 @@ export const readSql = (c: SparseCase): string => {
 		pairIn(closed.constant, cellOfKey(closed.key, nonEmptyDigits), col("r0", "c")),
 		cast(
 			succeeded(
-				closedRead(
-					closed,
-					"Sparse",
-					{
-						kind: "row",
-						run: libraryRef("pg_temp", "closedRow"),
-						empty: lit.bits(Str.repeat(width / 4)("0"), types.bit(width))
-					},
-					digits.slice(0, -1),
-					types.bit(width)
-				)
+				closedRead(closed, "Sparse", { kind: "row" }, digits.slice(0, -1), types.bit(width))
 			),
 			types.text
 		)

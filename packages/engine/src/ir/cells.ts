@@ -24,6 +24,7 @@ import { type ReadonlyTupleMap, TupleMap } from "@bjornpagen/grizzle-text/base/t
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { everyProperty } from "#compiler/core/canonical.ts"
 import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.ts"
+import { hexDigitsFor, hexText, setBit, zeroDigits } from "#compiler/core/hex.ts"
 import { type Comparator, compareStrings } from "#compiler/core/order.ts"
 import { compareQuotedTuples } from "#compiler/core/text.ts"
 import type { RosterHandles, RosterOrder } from "#compiler/ir/scalar.ts"
@@ -432,13 +433,68 @@ export const payloadsOf = (constant: Constant): ReadonlyArray<bigint> =>
 /** Whether a constant's payloads are installed: where its payload space holds more than one code (Constant). */
 export const holdsPayloads = (constant: Constant): boolean => constant.points > 1n
 
+/**
+ * A closed relation's completions (sql/constants.ts CompletionFunctions) as the host builds them: `starts`, the first cell of
+ * every run that holds a cell, ascending, and `hex`, the digits of one set of `width` bits per bucket of the starts'
+ * thresholds (thresholdsOf): the sentinel's bucket's empty set, then for each start in order its run's set, the bit of
+ * each code the run holds set, and the empty set of the bucket past it, the cells between it and the next start.
+ */
+export interface Completions {
+	readonly starts: ReadonlyArray<bigint>
+	readonly hex: string
+}
+
+/**
+ * The completions of the cells `held`, each its run's first cell and its last key field's code there, as sets of
+ * `width` bits, the last key field's roster's width. Refused with the digits they need when they are longer than
+ * `limit`, measured before they are joined.
+ */
+export const completionsOf = (
+	held: ReadonlyArray<{ readonly start: bigint; readonly code: number }>,
+	width: number,
+	limit: number
+): Result.Result<Completions, number> => {
+	const runs = new Map<bigint, Uint8Array>()
+	for (const { start, code } of held) {
+		setBit(
+			runs.getOrInsertComputed(start, () => zeroDigits(width)),
+			code
+		)
+	}
+	const needed = hexDigitsFor(width) * (2 * runs.size + 1)
+	if (needed > limit) {
+		return Result.err(needed)
+	}
+	const starts = Array.from(BigUint64Array.from(runs.keys()).toSorted())
+	const empty = hexText(zeroDigits(width))
+	return Result.ok({
+		starts,
+		hex: [
+			empty,
+			...starts.flatMap((start) => [hexText(defined(runs.get(start), "a run")), empty])
+		].join("")
+	})
+}
+
 /** The sentinel a cells literal states first, below every index, so a binary search for any index lands on an element. */
 const sentinel = -1n
 
 /**
+ * The thresholds a binary search reads the indexes `indexes`, ascending, by: the sentinel, then each index followed by
+ * its successor. width_bucket(i, T), the count of thresholds at or below i, is 2j exactly where i is the j-th index, and
+ * odd everywhere else: 1 between the sentinel and the first index, 2j + 1 past the j-th, and an index's successor that
+ * is the next index stands twice, so the bucket between them holds no integer. So one search over T both finds an
+ * index's place and says whether the relation holds it, the index read once (sql/constants.ts held, applied).
+ */
+const thresholdsOf = (indexes: ReadonlyArray<bigint>): ReadonlyArray<bigint> => [
+	sentinel,
+	...indexes.flatMap((index) => [index, index + 1n])
+]
+
+/**
  * An array's literal, the text of the bigint[] PostgreSQL holds it as: its elements in decimal, of no sign but the
- * sentinel's and no leading 0, comma-separated in braces. Refused with the length it needs when it is longer than `limit`
- * characters, measured before it is joined.
+ * sentinel's and no leading 0, comma-separated in braces. Refused with the length it needs when it is longer than
+ * `limit` characters, measured before it is joined.
  */
 const literalWithin = (
 	elements: ReadonlyArray<bigint>,
@@ -450,26 +506,38 @@ const literalWithin = (
 	return length > limit ? Result.err(length) : Result.ok(`{${texts.join(",")}}`)
 }
 
-/** A constant's cells as their literal, `{-1,i1,i2,…}`: the sentinel, then every entry's index, ascending (literalWithin). */
+/**
+ * A constant's cells as their literal, `{-1,i1,i1+1,i2,i2+1,…}`: the thresholds of its entries' indexes (thresholdsOf),
+ * ascending (literalWithin).
+ */
 export const cellsLiteralOf = (constant: Constant, limit: number): Result.Result<string, number> =>
-	literalWithin([sentinel, ...indexesOf(constant)], limit)
+	literalWithin(thresholdsOf(indexesOf(constant)), limit)
 
-/** A constant's payloads as their literal, `{c1,c2,…}`: every entry's payload code, in index order (literalWithin). */
+/**
+ * A constant's payloads as their literal, one element per bucket of its cells' thresholds past bucket 0 (thresholdsOf),
+ * `{-1,c1,-1,c2,…,-1,cn,-1}`: bucket 2j the j-th entry's payload code, every odd bucket, which holds no index, the
+ * sentinel -1, no payload code, the last the bucket past every index (literalWithin). So P()[width_bucket(i, T())] is
+ * i's payload code where the cells hold i, and no payload code where they do not.
+ */
 export const payloadsLiteralOf = (
 	constant: Constant,
 	limit: number
-): Result.Result<string, number> => literalWithin(payloadsOf(constant), limit)
+): Result.Result<string, number> =>
+	literalWithin([...payloadsOf(constant).flatMap((code) => [sentinel, code]), sentinel], limit)
 
 /**
- * A literal that is no array of its stated layout: no braces around elements each after a comma, or a cells literal not
- * led by the sentinel -1 (`array`); an element, entry `at` counted from 1 past any sentinel, that is no decimal numeral of
- * no sign and no leading 0 (`element`); an index no greater than the one before it (`order`); an index at or past the
+ * A literal that is no array of its stated layout: no braces around elements each after a comma, a cells literal not
+ * led by the sentinel -1 then pairs of elements, or a payloads literal of an even count of elements (`array`); an element,
+ * entry `at` counted from 1 past any sentinel, that is no decimal numeral of no sign and no leading 0 where a numeral
+ * stands, or no sentinel -1 where a payloads literal's odd entry stands (`element`); an index no greater than the one before it
+ * (`order`); an index not followed by its successor (`successor`, at the entry that should be); an index at or past the
  * stated cells (`cell`); or a payload code at or past the stated payload codes (`code`).
  */
 export type LiteralFault =
 	| { readonly kind: "array" }
 	| { readonly kind: "element"; readonly at: number }
 	| { readonly kind: "order"; readonly at: number }
+	| { readonly kind: "successor"; readonly at: number }
 	| { readonly kind: "cell"; readonly at: number; readonly cell: bigint }
 	| { readonly kind: "code"; readonly at: number; readonly code: bigint }
 
@@ -486,64 +554,76 @@ const elementsOf = (text: string): ReadonlyArray<string> | undefined =>
 			: text.slice(1, -1).split(",")
 
 /**
- * The numerals of a literal's elements, each read by `admit` with its entry, counted from 1, and the value before it:
- * refused at the first element no canonical numeral, or the first `admit` refuses.
- */
-const numeralsOf = (
-	elements: ReadonlyArray<string>,
-	admit: (value: bigint, at: number, before: bigint) => LiteralFault | undefined
-): Result.Result<ReadonlyArray<bigint>, LiteralFault> => {
-	const values: Array<bigint> = []
-	let before = sentinel
-	for (const [position, element] of elements.entries()) {
-		const at = position + 1
-		if (!canonicalNumeral(element)) {
-			return Result.err({ kind: "element", at })
-		}
-		const value = BigInt(element)
-		const fault = admit(value, at, before)
-		if (fault !== undefined) {
-			return Result.err(fault)
-		}
-		values.push(value)
-		before = value
-	}
-	return Result.ok(values)
-}
-
-/**
- * The indexes a cells literal states over `cells` cells: its elements after the sentinel, strictly ascending, each below
- * `cells`. Refused otherwise (LiteralFault), so every literal is the one spelling of its cells.
+ * The indexes a cells literal states over `cells` cells: its thresholds (thresholdsOf), the sentinel then each index and
+ * its successor, the indexes strictly ascending, each below `cells`. Refused otherwise (LiteralFault), so every literal
+ * is the one spelling of its cells.
  */
 export const cellsOfLiteral = (
 	text: string,
 	cells: bigint
 ): Result.Result<ReadonlyArray<bigint>, LiteralFault> => {
 	const elements = elementsOf(text)
-	if (elements === undefined || elements[0] !== sentinel.toString()) {
+	if (elements === undefined || elements[0] !== sentinel.toString() || elements.length % 2 !== 1) {
 		return Result.err({ kind: "array" })
 	}
-	return numeralsOf(elements.slice(1), (index, at, before) =>
-		index <= before
-			? { kind: "order", at }
-			: index >= cells
-				? { kind: "cell", at, cell: index }
-				: undefined
-	)
+	const indexes: Array<bigint> = []
+	let before = sentinel
+	for (const [position, element] of elements.slice(1).entries()) {
+		const at = position + 1
+		if (!canonicalNumeral(element)) {
+			return Result.err({ kind: "element", at })
+		}
+		const value = BigInt(element)
+		if (at % 2 === 0) {
+			if (value !== before + 1n) {
+				return Result.err({ kind: "successor", at })
+			}
+			continue
+		}
+		if (value <= before) {
+			return Result.err({ kind: "order", at })
+		}
+		if (value >= cells) {
+			return Result.err({ kind: "cell", at, cell: value })
+		}
+		indexes.push(value)
+		before = value
+	}
+	return Result.ok(indexes)
 }
 
 /**
- * The payload codes a payloads literal states over `points` payload codes: its elements, each below `points`. Refused
- * otherwise (LiteralFault), so every literal is the one spelling of its payloads.
+ * The payload codes a payloads literal states over `points` payload codes: the sentinel -1 then each code below
+ * `points` followed by the sentinel (payloadsLiteralOf). Refused otherwise (LiteralFault), so every literal is the one spelling of its
+ * payloads.
  */
 export const payloadsOfLiteral = (
 	text: string,
 	points: bigint
 ): Result.Result<ReadonlyArray<bigint>, LiteralFault> => {
 	const elements = elementsOf(text)
-	return elements === undefined
-		? Result.err({ kind: "array" })
-		: numeralsOf(elements, (code, at) => (code >= points ? { kind: "code", at, code } : undefined))
+	if (elements === undefined || elements.length % 2 !== 1) {
+		return Result.err({ kind: "array" })
+	}
+	const codes: Array<bigint> = []
+	for (const [position, element] of elements.entries()) {
+		const at = position + 1
+		if (at % 2 === 1) {
+			if (element !== sentinel.toString()) {
+				return Result.err({ kind: "element", at })
+			}
+			continue
+		}
+		if (!canonicalNumeral(element)) {
+			return Result.err({ kind: "element", at })
+		}
+		const code = BigInt(element)
+		if (code >= points) {
+			return Result.err({ kind: "code", at, code })
+		}
+		codes.push(code)
+	}
+	return Result.ok(codes)
 }
 
 /** A relation's heading as a side reads it: its fields in declared order, and its declared keys. */

@@ -59,27 +59,45 @@ export type OracleRead =
 const canonicalCode = regex("^(0|[1-9][0-9]*)$")
 
 /**
- * A literal read over its layout by the oracle, element by element: refused where it is unbraced, or a cells literal not
- * led by the sentinel -1 (`array`); at the first element past any sentinel no canonical numeral (`element`), an index no
- * greater than the one before (`order`) or at or past the cells (`cell`), or a payload code at or past the payload codes
- * (`code`); otherwise its elements past any sentinel.
+ * A literal read over its layout by the oracle, element by element: refused where it is unbraced, a cells literal not
+ * led by the sentinel -1 or of an odd count of elements past it, or a payloads literal of an even count of elements
+ * (`array`); then at the first element past any sentinel that is no canonical numeral where a cells literal's element
+ * or a payloads literal's even entry stands, or no -1 at a payloads literal's odd entry (`element`), an index no
+ * greater than the index before (`order`) or at or past the cells (`cell`), an element after an index other than its
+ * successor (`successor`), or a payload code at or past the payload codes (`code`); otherwise its indexes, or its
+ * payload codes.
  */
 export const oracleRead = (text: string, layout: PackLayout): OracleRead => {
 	if (!Str.startsWith("{")(text) || !Str.endsWith("}")(text) || text.length < 2) {
 		return { kind: "fault", fault: { kind: "array" } }
 	}
 	const all = text === "{}" ? [] : Str.split(",")(Str.slice(1, -1)(text))
-	if (layout.kind === "cells" && all[0] !== "-1") {
+	if (layout.kind === "cells" && (all[0] !== "-1" || all.length % 2 === 0)) {
+		return { kind: "fault", fault: { kind: "array" } }
+	}
+	if (layout.kind === "payloads" && all.length % 2 === 0) {
 		return { kind: "fault", fault: { kind: "array" } }
 	}
 	const elements = layout.kind === "cells" ? Arr.drop(all, 1) : all
 	const read: Array<bigint> = []
 	for (const [i, element] of elements.entries()) {
 		const at = i + 1
+		if (layout.kind === "payloads" && at % 2 === 1) {
+			if (element !== "-1") {
+				return { kind: "fault", fault: { kind: "element", at } }
+			}
+			continue
+		}
 		if (!canonicalCode.test(element)) {
 			return { kind: "fault", fault: { kind: "element", at } }
 		}
 		const value = BigInt(element)
+		if (layout.kind === "cells" && at % 2 === 0) {
+			if (value !== (read.at(-1) ?? -2n) + 1n) {
+				return { kind: "fault", fault: { kind: "successor", at } }
+			}
+			continue
+		}
 		if (layout.kind === "cells" && value <= (read.at(-1) ?? -1n)) {
 			return { kind: "fault", fault: { kind: "order", at } }
 		}
@@ -128,7 +146,9 @@ export interface Edit {
 
 /**
  * Every edit of a literal a reader must refuse: each element one up and one down, dropped, written twice and written with
- * a leading 0, an element past every other added, and a cells literal's sentinel dropped.
+ * a leading 0, a payloads literal's -1 written as a code, a cells literal's index moved one up and one down with its
+ * successor, an element past every other added, an index and its successor past every other added or a payload past
+ * every cell, and a cells literal's sentinel dropped.
  */
 export const editsOf = (text: string, layout: PackLayout): ReadonlyArray<Edit> => {
 	const all = text === "{}" ? [] : Str.split(",")(Str.slice(1, -1)(text))
@@ -140,20 +160,59 @@ export const editsOf = (text: string, layout: PackLayout): ReadonlyArray<Edit> =
 	const last = Arr.reduce(elements, -1n, (most, e) => (BigInt(e) > most ? BigInt(e) : most))
 	return [
 		...Arr.flatMap(elements, (element, at) => {
+			const reshaped = [
+				{ text: replaced(at, []), what: `entry ${at + 1} dropped` },
+				{ text: replaced(at, [element, element]), what: `entry ${at + 1} written twice` }
+			]
+			if (element === "-1") {
+				return [
+					{ text: replaced(at, ["0"]), what: `entry ${at + 1}, a -1, written as a code` },
+					...reshaped
+				]
+			}
 			const value = BigInt(element)
 			return [
 				{ text: replaced(at, [(value + 1n).toString()]), what: `entry ${at + 1} one up` },
 				...(value > 0n
 					? [{ text: replaced(at, [(value - 1n).toString()]), what: `entry ${at + 1} one down` }]
 					: []),
-				{ text: replaced(at, []), what: `entry ${at + 1} dropped` },
-				{ text: replaced(at, [element, element]), what: `entry ${at + 1} written twice` },
+				...reshaped,
 				{ text: replaced(at, [`0${element}`]), what: `entry ${at + 1} with a leading 0` }
 			]
 		}),
+		...(layout.kind === "cells"
+			? Arr.flatMap(elements, (element, at) => {
+					if (at % 2 === 1) {
+						return []
+					}
+					const index = BigInt(element)
+					const moved = (to: bigint): Edit => ({
+						text: literal([
+							...elements.slice(0, at),
+							to.toString(),
+							(to + 1n).toString(),
+							...elements.slice(at + 2)
+						]),
+						what: `entry ${at + 1}, an index, moved with its successor to ${to}`
+					})
+					return [moved(index + 1n), ...(index > 0n ? [moved(index - 1n)] : [])]
+				})
+			: []),
 		{
 			text: literal([...elements, (last + 1n).toString()]),
 			what: "an element past every other added"
+		},
+		{
+			text: literal([
+				...elements,
+				...(layout.kind === "cells"
+					? [(last + 1n).toString(), (last + 2n).toString()]
+					: ["0", "-1"])
+			]),
+			what:
+				layout.kind === "cells"
+					? "an index past every other added"
+					: "a payload past every cell added"
 		},
 		...(layout.kind === "cells"
 			? [{ text: `{${Arr.join(elements, ",")}}`, what: "the sentinel dropped" }]

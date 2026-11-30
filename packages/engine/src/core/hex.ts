@@ -34,7 +34,7 @@ const bitInputPrefix = "X"
 export const bitInputText = (hex: string): string => `${bitInputPrefix}${hex}`
 
 /** The whole hex digits that hold `bits` bits. */
-const hexDigitsFor = (bits: number): number => Math.ceil(bits / hexDigitBits)
+export const hexDigitsFor = (bits: number): number => Math.ceil(bits / hexDigitBits)
 
 /**
  * The bits one byte holds: PostgreSQL stores a bit string's bits in whole bytes (utils/varbit.h VARBITBYTES), its

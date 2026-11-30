@@ -9,7 +9,8 @@
  * calls, the body of the row function it calls read in its place (physical/ddl/row-functions.ts). The oracle is the work a membership needs, stated here: no singleton's set_bit, no complement, no bit_count;
  * over a closed row, one binary search of the row's relation's cells, no row read whole and no get_bit, the key completed
  * by the code (C.has's read, sql/constants.ts closedRead); over any other set, one get_bit. The control still reads two
- * whole sets, the row by the library's closedRow and no search of the relation's cells beside it.
+ * whole sets, the row by a substring of its relation's completions (sql/constants.ts CompletionFunctions) and no search of the
+ * relation's cells beside it.
  * What the bit means is held on PostgreSQL by test/pg/closed/absent's member arm, its NULLs and absent rows included,
  * and by its kill of the completed key's order.
  *
@@ -54,7 +55,7 @@ export const aMembershipTestReadsOneBitOfItsSetOrSearchesItsClosedRowsCellsOnceA
 					c.note("a subset test of two sets")
 					assert.equal(calls("bit_count"), 1, "a subset test of two sets counts what one leaves")
 					assert.equal(work.complements, 1, "of the other's complement")
-					assert.equal(work.rows, 1, "and reads the row whole, by the library's closedRow")
+					assert.equal(work.rows, 1, "and reads the row whole, off its relation's completions")
 					assert.equal(searches, 0, "searching none of the relation's codes beside it")
 					return
 				}
@@ -88,14 +89,14 @@ export const aMembershipTestReadsOneBitOfItsSetOrSearchesItsClosedRowsCellsOnceA
 				file: "packages/engine/src/lower/conservative/expr/index.ts",
 				original: '\tset.kind === "closedRow" && site.whole(set) === undefined\n',
 				replacement: "\tfalse\n",
-				why: "A membership in a closed row reads the row whole and tests its bit with get_bit; the row cases call closedRow, not one search of the cells."
+				why: "A membership in a closed row reads the row whole and tests its bit with get_bit; the row cases read the relation's completions, not one search of the cells."
 			},
 			{
 				file: "packages/engine/src/sql/constants.ts",
 				original:
-					'\teq({ kind: "subscript", array: constantValue(cells), index: positionOf(cells, index) }, index)',
+					"export const held = (cells: ObjectName, index: Expr): Expr => eq(parityOf(cells, index), int(0))",
 				replacement:
-					'\t({ kind: "equalsAny", expr: index, array: constantValue(cells), schema: undefined })',
+					'export const held = (cells: ObjectName, index: Expr): Expr => ({ kind: "equalsAny", expr: index, array: constantValue(cells), schema: undefined })',
 				why: "A membership scans every cell, `index = ANY(cells)`, O(n) in the relation's rows where the binary search is O(log n): the row cases search the cells no time, not once."
 			}
 		]
