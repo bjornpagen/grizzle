@@ -456,13 +456,17 @@ export const scheduleStratum = <A extends Scheduled>(
 		placed.add(ready)
 		remaining = remaining.filter((v) => v !== ready)
 	}
-	const ordered = sequence.flatMap((v) => (v.write.kind === "action" ? [v] : []))
+	const ordered = sequence.flatMap((v) =>
+		v.write.kind === "action" ? [{ vertex: v, action: v.write.action }] : []
+	)
 	return {
 		kind: "ordered",
-		actions: ordered.map((v, at) => ({
-			scheduled: actionOf(v.write),
+		actions: ordered.map(({ vertex, action }, at) => ({
+			scheduled: action,
 			dependsOn: Object.freeze(
-				ordered.slice(0, at).flatMap((u, position) => (v.follows.has(u) ? [position] : []))
+				ordered
+					.slice(0, at)
+					.flatMap((u, position) => (vertex.follows.has(u.vertex) ? [position] : []))
 			)
 		})),
 		family: sequence.flatMap((v, i) =>
@@ -568,14 +572,6 @@ const orderFamilyWrites = <V extends { readonly follows: Set<V> }>(
 	} else {
 		x.follows.add(y)
 	}
-}
-
-/** A placed write's action, which an action vertex holds. */
-const actionOf = <A>(write: Write<A>): A => {
-	if (write.kind !== "action") {
-		defect("an action vertex holds an action")
-	}
-	return write.action
 }
 
 /**
