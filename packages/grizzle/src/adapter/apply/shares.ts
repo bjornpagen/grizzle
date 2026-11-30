@@ -13,6 +13,11 @@
  * rows, an ordered family's members and a tree's nodes, with it. So every count, end, slot and fresh group the host
  * draws reads the facts of one share, as it reads the call's. A group past a share's bytes is a share of its own.
  *
+ * The shares are drawn in the binding's member order (write/program/decide.ts drawnMembers), each slot's facts in turn, so
+ * every fact a share sends finds each fact it references by an immediate foreign key among the shares sent before it or
+ * in its own: PostgreSQL checks an immediate key at the end of each statement, and a share's statements end before the
+ * next share is drawn.
+ *
  * Only a write every statement of which its facts feed is drawn so: a call of no facts sends no statement but its family
  * statements, which over no member and no nested row insert and recount nothing (`sendsAlone`; the bind's own `needs`,
  * ir/needs.ts), its members insert, its one stratum, and no relation parameter, so a share's statements are the call's
@@ -23,7 +28,7 @@
  * are the read's, and each share, or the whole call where it is bound whole after all, is the read's arrays of its facts,
  * whose bind takes the reads and reads no fact again; nothing after the read reflects on a caller's fact.
  */
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Effect, Option, Result } from "effect"
 import type { HostCall } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
@@ -137,7 +142,7 @@ export interface DrawnShares {
 
 /**
  * The call's facts as shares of whole groups within `bytes` each (see the header), in the members' order and each
- * slot's facts' order, the family groups first: none where the write is no drawable one, which the call binds whole as
+ * slot's facts' order, the family groups where their slots stand (decide.ts drawnMembers): none where the write is no drawable one, which the call binds whole as
  * the caller gave it, or where its facts fit one share, which it binds whole as the read took it; or the first refusal
  * the read meets. `alone` says whether the write's call of no facts sends a statement (`sendsAlone`).
  */
@@ -246,6 +251,28 @@ const sharesOf = (
 					held += size
 					count += 1
 				}
+				/**
+				 * The facts of the slots `drawn` names that hold no family group's rows, each slot's in its order.
+				 *
+				 * @yields Each share these facts fill before the last of them is added.
+				 */
+				const drawUngrouped = function* (drawn: ReadonlyArray<string>) {
+					for (const slot of drawn) {
+						for (let at = 0; at < countOf(slot); at++) {
+							const size = bytesOf(slot, at)
+							if (held > 0 && held + size > bytes) {
+								yield* flush()
+							}
+							add(slot, at, size)
+						}
+					}
+				}
+				/** The family groups stand where their first slot does among the members (decide.ts drawnMembers). */
+				const standing = Option.getOrElse(
+					Arr.findFirstIndex(slots, (slot) => grouped.has(slot)),
+					() => slots.length
+				)
+				yield* drawUngrouped(Arr.filter(Arr.take(slots, standing), (slot) => !grouped.has(slot)))
 				/** Each grouped slot's next position in its group order: its facts are drawn a group at a time. */
 				const cursors = new Map(Arr.map([...grouped], (slot) => [slot, 0] as const))
 				for (let group = 0; group < numbers.size; group++) {
@@ -278,18 +305,7 @@ const sharesOf = (
 						cursors.set(slot, at)
 					}
 				}
-				for (const slot of slots) {
-					if (grouped.has(slot)) {
-						continue
-					}
-					for (let at = 0; at < countOf(slot); at++) {
-						const size = bytesOf(slot, at)
-						if (held > 0 && held + size > bytes) {
-							yield* flush()
-						}
-						add(slot, at, size)
-					}
-				}
+				yield* drawUngrouped(Arr.filter(Arr.drop(slots, standing), (slot) => !grouped.has(slot)))
 				yield* flush()
 			}
 		}

@@ -719,6 +719,102 @@ export const sharedChecksBacked = (
 	}
 }
 
+/**
+ * The array members of a write whose facts may be drawn in shares (binding.ts drawableShape) in the order its shares
+ * draw them (adapter/apply/shares.ts drawShares), or an internal compiler error where no such order keeps every
+ * immediate reference between them; every other write's members as given. Each share is a call of its own facts, sent
+ * whole before the next is drawn, and PostgreSQL checks an immediate foreign key at the end of each of its statements,
+ * so a fact a share sends must find every fact it references immediately among the facts sent before it or in its own
+ * share. drawShares draws its slots in this order, each slot's facts in their order, and the counted families' groups
+ * whole, together, where their slots stand: so for every immediate reference (frontend/compile.ts `references`) from a
+ * relation a slot's facts write to a relation another slot's write, the referenced slot is ordered first; the family
+ * slots stand as one, so a reference between two of them, or within one, is kept only inside one group, a member's
+ * into its own family's owner or into its own family's members, which a group holds with them; and a nested slot's
+ * reference between the relations its facts nest is kept within each fact, whose nested rows copy its family's group
+ * down to them. The members are ordered topologically by those references, ties in their given order; a cycle between
+ * slots, or a reference a group or a fact does not keep, is the error, since every share of the write would refuse a
+ * call its whole statements accept.
+ */
+const drawnMembers = (
+	frontend: WriteFrontend,
+	members: ReadonlyArray<MemberAt>,
+	fresh: ReadonlyArray<FreshStratum>
+): ReadonlyArray<MemberAt> => {
+	if (!drawableShape(members, frontend.params)) {
+		return members
+	}
+	const grouped = new Set(
+		fresh.flatMap((f) =>
+			[...f.shares.values()].flatMap((h) => [...h.owners, ...h.members].map((g) => g.slot))
+		)
+	)
+	/** The relations each member slot's facts write, and whether they nest. */
+	const writes = new Map<
+		string,
+		{ readonly relations: ReadonlySet<string>; readonly nested: boolean }
+	>()
+	for (const group of frontend.slots) {
+		for (const input of group.inputs) {
+			const relations =
+				input.kind === "nested"
+					? [group.relation.name, ...input.reached.keys()]
+					: [group.relation.name]
+			for (const member of input.members) {
+				const known = writes.get(member)
+				writes.set(member, {
+					relations: new Set([...(known?.relations ?? []), ...relations]),
+					nested: (known?.nested ?? false) || input.kind === "nested"
+				})
+			}
+		}
+	}
+	const writing = (relation: string): ReadonlyArray<MemberAt> =>
+		members.filter((m) => writes.get(m.slot)?.relations.has(relation) === true)
+	/** One family's owner and member, both: what one group holds together. */
+	const inFamily = (from: string, to: string): boolean =>
+		frontend.laws.families.some((f) => {
+			const own: ReadonlyArray<string> = [f.owner.name, f.member.name]
+			return own.includes(from) && own.includes(to)
+		})
+	const node = (m: MemberAt): string => (grouped.has(m.slot) ? "" : m.slot)
+	const nodes = [...new Set(members.map(node))]
+	const after = new Map(nodes.map((n) => [n, new Set<string>()] as const))
+	for (const r of frontend.references) {
+		for (const f of writing(r.from)) {
+			for (const t of writing(r.to)) {
+				const from = node(f)
+				const to = node(t)
+				if (from !== to) {
+					after.get(from)?.add(to)
+				} else if (
+					!(from === ""
+						? inFamily(r.from, r.to)
+						: f === t && writes.get(f.slot)?.nested === true && r.from !== r.to)
+				) {
+					defect(
+						`a write drawn in shares states ${r.from} and ${r.to} in ${f.slot === t.slot ? f.slot : `${t.slot} and ${f.slot}`}, which no share keeps the immediate reference from ${r.from} into ${r.to} within`
+					)
+				}
+			}
+		}
+	}
+	const placed: Array<string> = []
+	const left = new Set(nodes)
+	while (left.size > 0) {
+		const next = nodes.find(
+			(n) => left.has(n) && [...(after.get(n) ?? [])].every((d) => !left.has(d))
+		)
+		if (next === undefined) {
+			return defect(
+				`a write drawn in shares states facts whose immediate references order its slots ${[...left].map((n) => (n === "" ? "its family groups" : n)).join(", ")} in a cycle, which no order of its shares keeps`
+			)
+		}
+		placed.push(next)
+		left.delete(next)
+	}
+	return placed.flatMap((n) => members.filter((m) => node(m) === n))
+}
+
 /** Each stratum's nested layouts (binding.ts NestedAt), in the order its nested writes are first met: each relation as
  * the one nesting of the stratum that fills it lays it out (frontend/compile.ts stratumLayouts). */
 const nestedAts = (frontend: WriteFrontend): ReadonlyArray<NestedAt> =>
@@ -955,9 +1051,9 @@ const witnessData = (frontend: WriteFrontend): WitnessData => {
  * its fills read.
  */
 export const decideBinding = (frontend: WriteFrontend): Binding => {
-	const members = membersAt(frontend)
-	sharedChecksBacked(members, frontend.params, frontend.slots)
 	const fresh = freshStrata(frontend)
+	const members = drawnMembers(frontend, membersAt(frontend), fresh)
+	sharedChecksBacked(members, frontend.params, frontend.slots)
 	const fill = hostFillOf(frontend.laws.theory.fill, fillStarts(frontend, fresh))
 	const computed = computedFieldsOf(frontend)
 	return Object.freeze({

@@ -89,10 +89,22 @@ const Note = relation("Note", { id: int8 }, ["id"])
  */
 const Doc = relation("Doc", { doc: int8, title: Text, path: Text, at: int8 }, ["doc"])
 
+/**
+ * A label of a document, every field of it a key field its asks reference, so the containment of asks in labels is an
+ * immediate foreign key (laws/model/model.ts Deferral: no field outside the referenced columns, on no cycle), and every
+ * call states both, as qti-pie's Checks load states PullTest(digest, test) in Subject(digest, test) beside them. Zone's
+ * name sorts after Wide's, as Subject's after PullTest's, so shares drawn in the members' canonical order would send
+ * every ask in the first share and every label only after the wide facts, each share's statements ending, and their
+ * immediate key checked, before the next is drawn (write/program/decide.ts drawnMembers).
+ */
+const Zone = relation("Zone", { doc: int8, label: int8 }, ["doc", "label"])
+
+const Ask = relation("Ask", { ask: int8, doc: int8, label: int8 }, ["ask"])
+
 const build = (name: string) =>
 	schema(
 		name,
-		[Wide, Area, Member, Note, Doc, Node, Mark],
+		[Wide, Area, Member, Note, Doc, Node, Mark, Zone, Ask],
 		[
 			key(on(Wide, "seq")),
 			counted(on(Member, "area"), fin(Area, "members")),
@@ -106,7 +118,8 @@ const build = (name: string) =>
 			),
 			check("Enough", Node, (n) => n.ge(n.weight, n.need)),
 			contained(on(Wide, "doc"), on(Doc, "doc")),
-			contained(on(Doc, "doc", "path", "at"), on(Wide, "doc", "path", "at"))
+			contained(on(Doc, "doc", "path", "at"), on(Wide, "doc", "path", "at")),
+			contained(on(Ask, "doc", "label"), on(Zone, "doc", "label"))
 		]
 	)
 
@@ -251,7 +264,8 @@ const widesOf = (c: Streamed) => {
  * served change member (adapter/db/
  * handles.ts applyChange), which draws them in shares of whole groups and sends each as a flight of the call's one
  * transaction (adapter/apply/run.ts runWriteShares). It answers what one execution of every fact answers: accepted with
- * every distinct fact added once, each area its members counted, a repeat added once; or, for a pair across shares,
+ * every distinct fact added once, each area its members counted, each ask beside its label, a repeat added once; or,
+ * for a pair across shares,
  * refused, storing nothing.
  */
 export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedFeature>) =>
@@ -295,7 +309,9 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 					Note: [],
 					Doc: [],
 					Node: [],
-					Mark: []
+					Mark: [],
+					Zone: [],
+					Ask: []
 				})
 			})
 			const wides = widesOf(c)
@@ -325,6 +341,8 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				readonly Doc: ReadonlyArray<unknown>
 				readonly Node: ReadonlyArray<unknown>
 				readonly Mark: ReadonlyArray<unknown>
+				readonly Zone: ReadonlyArray<unknown>
+				readonly Ask: ReadonlyArray<unknown>
 			}) => writeAnswerOf(call.once({ params: {}, facts: { insert: { ...facts, Note: [] } } }))
 			/** Every document a wide fact lies in, 0 to 6, each rooted at wide fact `d`, a node of document `d`. */
 			const docs = Arr.map(
@@ -339,7 +357,19 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 			/** Every document's tree and its marks, as a package's import states them. */
 			const trees = Arr.map(docs, (_, d) => treeOf(c, d))
 			const marks = Arr.flatMap(docs, (_, d) => marksOf(c, d, d === docs.length - 1))
-			const none = yield* load({ Wide: [], Area: [], Member: [], Doc: [], Node: [], Mark: [] })
+			/** Every document's label and an ask of it, which the immediate containment of asks in labels holds. */
+			const zones = Arr.map(docs, (d) => ({ doc: d.doc, label: 0n }))
+			const asks = Arr.map(docs, (d) => ({ ask: d.doc, doc: d.doc, label: 0n }))
+			const none = yield* load({
+				Wide: [],
+				Area: [],
+				Member: [],
+				Doc: [],
+				Node: [],
+				Mark: [],
+				Zone: [],
+				Ask: []
+			})
 			assert.ok(
 				"_tag" in none && none._tag === "unchanged",
 				`${Formatter.format({ ...c })}: a call of no facts changes nothing, ${Formatter.format(none)}`
@@ -351,7 +381,9 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 					Member: [],
 					Doc: Arr.take(docs, 1),
 					Node: [],
-					Mark: []
+					Mark: [],
+					Zone: [],
+					Ask: []
 				})
 				assert.ok("_tag" in first && first._tag === "accepted", "the stored fact is stored first")
 			}
@@ -365,7 +397,9 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				Member: members,
 				Doc: docs,
 				Node: trees,
-				Mark: marks
+				Mark: marks,
+				Zone: zones,
+				Ask: asks
 			})
 			const sent = (yield* transactions) - before
 			const stored = yield* substrate.admin.queryValues(
@@ -428,11 +462,13 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				`${Formatter.format({ ...c })}: the call is accepted, ${Formatter.format(outcome)}`
 			)
 			assert.deepEqual(
-				[addedOf("Wide"), addedOf("Area"), addedOf("Member")],
+				[addedOf("Wide"), addedOf("Area"), addedOf("Member"), addedOf("Zone"), addedOf("Ask")],
 				[
 					BigInt(c.shape === "stored" ? c.facts - 1 : c.facts),
 					BigInt(c.areas),
-					BigInt(members.length)
+					BigInt(members.length),
+					BigInt(docs.length),
+					BigInt(docs.length)
 				],
 				`${Formatter.format({ ...c })}: every distinct fact is added once, ${Formatter.format(counts)}`
 			)

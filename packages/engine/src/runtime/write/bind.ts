@@ -1016,8 +1016,10 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	 * whole, the statement inserts nothing or reads a relation parameter or nested rows, a slot has a bytes column
 	 * (normalize.ts cuttable), or its facts fit one execution, which `chunks` then sends as one. Every share is a call's
 	 * facts as host normalization left them: deduplicated, no two of one key, so no execution meets a fact another
-	 * inserted at its key, and the deferred constraints and the judge read every execution's rows at COMMIT. Its rows are
-	 * every execution's, in order.
+	 * inserted at its key, and the deferred constraints and the judge read every execution's rows at COMMIT. The slots are
+	 * cut in turn in the order of the statement's parts, the stratum's schedule's, every relation an immediate key names
+	 * before the relations that name it (write/frontend/schedule.ts), so each execution's facts find every fact they
+	 * reference immediately in its own or an earlier execution. Its rows are every execution's, in order.
 	 */
 	const batchedExecutions = (
 		statement: FlightStatement,

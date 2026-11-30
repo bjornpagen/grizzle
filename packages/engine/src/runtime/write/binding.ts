@@ -207,7 +207,8 @@ export interface NestedAt {
 
 /** A compiled write's binding (see the module's header). */
 export interface Binding {
-	/** Each array member of the ChangeSet, in its strata's order. */
+	/** Each array member of the ChangeSet, in its strata's order; a write drawn in shares (`drawableShape`) in the order its
+	 * shares draw them, every slot a slot's facts reference immediately before it (write/program/decide.ts drawnMembers). */
 	readonly members: ReadonlyArray<MemberAt>
 	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */
 	readonly groups: ReadonlyArray<GroupData>
