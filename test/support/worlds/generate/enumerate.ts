@@ -26,12 +26,13 @@ import {
 } from "#test/support/worlds/generate/domain.ts"
 import { contextsRead, headingOf } from "#test/support/worlds/generate/entries.ts"
 import { plantedInstall, plantedKinds } from "#test/support/worlds/generate/install.ts"
+import { entryKey, keyWithout } from "#test/support/worlds/generate/keys.ts"
 import {
 	applicable,
 	namesOffered,
 	type SessionKind
 } from "#test/support/worlds/generate/offered.ts"
-import { declaredOf, entryKey, keyWithout } from "#test/support/worlds/generate/reads.ts"
+import { declaredReadsOf } from "#test/support/worlds/generate/reads.ts"
 import { actionKinds } from "#test/support/worlds/generate/weights.ts"
 import { enumeratePerturbations, worldFunctionsOf } from "#test/support/worlds/invalid/catalog.ts"
 import { refusedClaimSettings } from "#test/support/worlds/invalid/claims.ts"
@@ -586,7 +587,7 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 	/** A page of `size` rows of `relation` under each order the role declares a page of it under (DeclaredRead `page`),
 	 * from the first page or from the last; none of a relation it declares no page of. */
 	const pageOf = (relation: string, size: number, from: PageFrom): ReadonlyArray<ReadVia> =>
-		Arr.flatMap(declaredOf(role, relation), (d): ReadonlyArray<ReadVia> =>
+		Arr.flatMap(declaredReadsOf(role, relation), (d): ReadonlyArray<ReadVia> =>
 			d.kind === "page" ? [{ kind: "page", size, order: d.order, from }] : []
 		)
 	/**
@@ -599,7 +600,7 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 				...pageOf(relation, 1, "first"),
 				...pageOf(relation, 1, "last"),
 				...Arr.filter(
-					declaredOf(role, relation),
+					declaredReadsOf(role, relation),
 					(d): d is Extract<ReadVia, { readonly kind: "attach" | "reach" }> =>
 						d.kind === "attach" || d.kind === "reach"
 				)
@@ -607,7 +608,7 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 			(via): Action => ({ kind: "read", session, relation, via })
 		)
 	)
-	const declared = declaredOf(role, first)
+	const declared = declaredReadsOf(role, first)
 	const gets = Arr.some(declared, (d) => d.kind === "get")
 	const vias: ReadonlyArray<ReadVia> = [
 		{ kind: "compile" },

@@ -46,7 +46,7 @@ import {
 import { attempt, type RealizeRefused } from "#test/support/worlds/execute/refused.ts"
 import { pooled } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
-import { entryKey, keyWithout } from "#test/support/worlds/generate/reads.ts"
+import { entryKey, keyWithout } from "#test/support/worlds/generate/keys.ts"
 import {
 	attachedField,
 	flattened,
@@ -405,7 +405,7 @@ const reachRead = (
  * workload declares them (build.ts buildInstall), each answered as the executor serves it (served-db.ts
  * answeredPrograms), so the installation holds every index and every world view instance a read action's compile under
  * the snapshot reads through (readVia): a read of every row; by the key
- * (generate/reads.ts entryKey), or by the key with one of its fields left out, every row agreeing at the rest, at a pool
+ * (generate/keys.ts entryKey), or by the key with one of its fields left out, every row agreeing at the rest, at a pool
  * value of each field, since a read compares a field with any literal of it alike; with another relation attached; as
  * the pairs two fields chain, but over a relation the role reads as a union, whose recursion grizzle refuses
  * (model/step.ts readCall), which no workload declares; or paged under its order. Named by the role and their place,

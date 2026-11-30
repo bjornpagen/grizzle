@@ -90,7 +90,7 @@ export const seeksGen: Gen<SeeksCase> = element<SeeksCase>([
 ])
 
 /** The numbers a case's read answers, the model: every number of the document past `after` but 0. */
-export const answered = (c: SeeksCase): ReadonlyArray<number> =>
+export const numbersAnswered = (c: SeeksCase): ReadonlyArray<number> =>
 	Arr.filter(
 		Array.from({ length: numbers }, (_, n) => n),
 		(n) => n > c.after && n !== 0

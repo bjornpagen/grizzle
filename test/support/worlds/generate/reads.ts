@@ -2,20 +2,19 @@ import { defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { floorSeed } from "@bjornpagen/testing/random"
 import { sample, type Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Option, Record as Rec, Result } from "effect"
+import { Array as Arr, Record as Rec, Result } from "effect"
 import { directions } from "#compiler/core/order.ts"
 import { projection } from "#test/support/laws/model.ts"
 import { knownNonEmpty, pooled, sameDomain } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
+import { entryKey, keyWithout } from "#test/support/worlds/generate/keys.ts"
 import { type BoundaryArms, type Variant } from "#test/support/worlds/invalid/kinds.ts"
-import { classifyEntry, entryRows } from "#test/support/worlds/model/host.ts"
+import { entryRows } from "#test/support/worlds/model/host.ts"
 import { getCompiles } from "#test/support/worlds/model/reads.ts"
-import { entryKeyed } from "#test/support/worlds/model/session/keys.ts"
 import { isPageSize } from "#test/support/worlds/model/step.ts"
 import type {
 	BaseSpec,
 	DeclaredRead,
-	EntrySpec,
 	FieldDomain,
 	FieldSpec,
 	HostFact,
@@ -26,38 +25,6 @@ import type {
 	ReadVia,
 	RoleSpec
 } from "#test/support/worlds/model/types.ts"
-
-/**
- * The key fields of an entry as `get` reads them: a writable entry's target primary key in its head's terms (a whole
- * entry's primary key), the fields its query fixes left out, when grizzle proves it a key of the entry, which for a
- * query entry needs it to determine every variable its filters bind (session/keys.ts); otherwise every field of its
- * heading, always a key.
- */
-export const entryKey = (base: BaseSpec, spec: EntrySpec): ReadonlyArray<FieldSpec> => {
-	const heading = headingOf(base, spec)
-	const target = classifyEntry(base, spec)
-	if (target.kind !== "writable") {
-		return heading
-	}
-	const byTarget = new Map(
-		Arr.map(Rec.toEntries(target.head), ([head, { field }]) => [field, head] as const)
-	)
-	return Option.match(
-		Arr.findFirst(base.relations, (r) => r.name === target.target),
-		{
-			onNone: () => heading,
-			onSome: (relation) => {
-				const names = Arr.flatMap(relation.key, (k) => {
-					const head = byTarget.get(k)
-					return head === undefined ? [] : [head]
-				})
-				return names.length > 0 && entryKeyed(base, spec, names)
-					? Arr.filter(heading, (f) => names.includes(f.name))
-					: heading
-			}
-		}
-	)
-}
 
 /** A fact's values at key fields. */
 const keyOfFact = (fact: HostFact, key: ReadonlyArray<FieldSpec>): HostFact =>
@@ -110,7 +77,7 @@ const reachable = (domain: FieldDomain): boolean =>
  * A page's order: one to every field of the heading, in a drawn order, each ascending or descending: what a role
  * declares a page of an entry under (DeclaredRead `page`, drawnReads).
  */
-export const pageOrderGen =
+const pageOrderGen =
 	(heading: Arr.NonEmptyReadonlyArray<FieldSpec>): Gen<PageOrder> =>
 	(source) =>
 		knownNonEmpty(
@@ -139,7 +106,7 @@ const pageGen =
  * equates (attachable) with a field of the relation's heading, attached by those two fields, where the child holds a
  * field besides, which its rows are delivered with.
  */
-export const attachments = (
+const attachments = (
 	base: BaseSpec,
 	role: Pick<RoleSpec, "entries">,
 	heading: ReadonlyArray<FieldSpec>
@@ -166,10 +133,6 @@ export const reaches = (heading: ReadonlyArray<FieldSpec>): ReadonlyArray<ReadVi
 				: []
 		)
 	)
-
-/** A key's values with one of its fields, `field`, left out: a get by part of the key. */
-export const keyWithout = (key: HostFact, field: string): HostFact =>
-	Rec.fromEntries(Arr.filter(Rec.toEntries(key), ([name]) => name !== field))
 
 /**
  * The reads a role declares (RoleSpec `reads`) besides a read of every row of each entry: of every kind of read the
@@ -247,7 +210,10 @@ export const drawnReads = (
 }
 
 /** The reads `role` declares of `relation` (RoleSpec `reads`), each by its kind. */
-export const declaredOf = (role: RoleSpec, relation: string): ReadonlyArray<DeclaredRead["read"]> =>
+export const declaredReadsOf = (
+	role: RoleSpec,
+	relation: string
+): ReadonlyArray<DeclaredRead["read"]> =>
 	Arr.filterMap(role.reads, (d) =>
 		d.entry === relation ? Result.succeed(d.read) : Result.failVoid
 	)
@@ -278,7 +244,7 @@ export const viaArms = (
 		firstRow === undefined
 			? map(poolOffset, poolKey)
 			: map(element([firstRow, ...moreRows]), (row) => keyOfFact(row, key))
-	const declared = declaredOf(role, relation)
+	const declared = declaredReadsOf(role, relation)
 	const has = (kind: DeclaredRead["read"]["kind"]) => Arr.some(declared, (d) => d.kind === kind)
 	const chained: ReadonlyArray<Gen<ReadVia>> = Arr.match(
 		Arr.filter(

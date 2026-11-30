@@ -16,7 +16,7 @@
  * of them.
  *
  * Oracle: specification, the visit's value at the number where the signed-in user owns it and its token does not bar
- * it, else none (`answered`); the plan laws over the read (test/support/advice.ts servedRun, Laws 1 and 2 among them);
+ * it, else none (`visitsAnswered`); the plan laws over the read (test/support/advice.ts servedRun, Laws 1 and 2 among them);
  * and the bound, Visit's scans reading at most one row.
  *
  * Features: a visit the signed-in user owns; one another user owns; one the token bars; no visit at the number.
@@ -30,7 +30,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { planNodes } from "#bench/harness/explain.ts"
 import {
-	answered,
+	visitsAnswered,
 	builtOf,
 	featureOf,
 	numbers,
@@ -81,7 +81,7 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 					const at = `${String(no)}: ${read.statement.sql}`
 					assert.equal(
 						plan.actualRows,
-						answered(no).length,
+						visitsAnswered(no).length,
 						`${at}\nthe read answers the visit at the number where the signed-in user owns it, else none`
 					)
 					const visit = regex('\\."([^"]+)"$').exec(visits)?.[1]

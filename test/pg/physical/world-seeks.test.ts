@@ -9,7 +9,7 @@
  * Box: world-seeks.fixtures.ts, a reader whose entry Open is every item but number 0 of the numbers from 0, a range its
  * point splits, read at a document and at a document past each anchor.
  *
- * Oracle: specification, the numbers of the document past the anchor but 0 (`answered`), and the plan laws over each
+ * Oracle: specification, the numbers of the document past the anchor but 0 (`numbersAnswered`), and the plan laws over each
  * read (test/support/advice.ts servedRun).
  *
  * Features: a read at the document; a read past an anchor.
@@ -21,7 +21,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
-	answered,
+	numbersAnswered,
 	builtOf,
 	doc,
 	featureOf,
@@ -64,7 +64,7 @@ export const aWorldViewSplitIntoSeeksAtInstallIsReadThroughThemNoReadersQualRest
 					})
 					assert.equal(
 						plan.actualRows,
-						answered(c).length,
+						numbersAnswered(c).length,
 						`${Formatter.format(c)}: the read answers every number of the document past its anchor but 0\n${read.statement.sql}`
 					)
 					k.note(featureOf(c))

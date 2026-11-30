@@ -70,7 +70,7 @@ export const restrictionTemplate: SubstrateTemplate<Generated> = generatedTempla
 
 /** The signed-in user, the other owner, and the numbers each owns: ann the odd ones, bob the even ones, 1 to 20. */
 export const signedIn = "u_ann"
-export const other = "u_bob"
+const other = "u_bob"
 export const numbers = 20
 export const ownerOf = (no: number): string => (no % 2 === 1 ? signedIn : other)
 
@@ -92,7 +92,7 @@ export const restrictionGen: Gen<number> = element([
 
 /** The values the read answers at `no`, the model: the visit's own where the signed-in user owns it and its token
  * does not bar it, else none. */
-export const answered = (no: number): ReadonlyArray<number> =>
+export const visitsAnswered = (no: number): ReadonlyArray<number> =>
 	no <= numbers && ownerOf(no) === signedIn && no !== barred ? [no * 10] : []
 
 export const featureOf = (no: number): RestrictionFeature =>

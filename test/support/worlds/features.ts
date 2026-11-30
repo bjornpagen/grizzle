@@ -4,7 +4,7 @@ import { isSpan, sameValue } from "#test/support/laws/model.ts"
 import { invalidKindsOf } from "#test/support/worlds/generate/classify.ts"
 import { inDomain } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
-import { entryKey } from "#test/support/worlds/generate/reads.ts"
+import { entryKey } from "#test/support/worlds/generate/keys.ts"
 import { invalidKinds } from "#test/support/worlds/invalid/kinds.ts"
 import {
 	classifyEntry,
@@ -1369,7 +1369,7 @@ const contextFieldsRead = (
 
 /**
  * The key grizzle completes a page's order with (PageKey): a key it proves of the entry short of its heading
- * (generate/reads.ts entryKey); or the heading itself.
+ * (generate/keys.ts entryKey); or the heading itself.
  */
 const pageKeyOf = (base: BaseSpec, entry: EntrySpec): PageKey =>
 	entryKey(base, entry).length < headingOf(base, entry).length ? "proven-key" : "heading-key"
