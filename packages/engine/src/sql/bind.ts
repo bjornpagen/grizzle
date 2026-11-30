@@ -87,6 +87,7 @@ import {
 	type SeekBinding,
 	type Select,
 	type SelectCore,
+	type SetArm,
 	type SetOperand,
 	type SqlStatement,
 	selectColumns,
@@ -396,11 +397,31 @@ const withRelation = (
 /** The columns of a relation that delivers each under its written name. */
 const writtenNames: ReadonlyMap<string, string> = new Map()
 
-/** `env` with the relation written `written` delivering its columns under the names `columns` gives. */
-const delivering = (env: Env, written: string, columns: ReadonlyMap<string, string>): Env => {
-	const declared = defined(env.relations.get(written), `the relation ${written} a level declared`)
-	return { ...env, relations: new Map([...env.relations, [written, { ...declared, columns }]]) }
-}
+/** Whether `a` names an item of `env`'s level before the place `place`. */
+const earlierIn =
+	(env: Env, place: number) =>
+	(a: string): boolean => {
+		const d = env.relations.get(a)
+		return d?.depth === env.depth && d.place < place
+	}
+
+/** Whether `a` names a relation of a level enclosing `env`'s, whose columns the level reads as values it fixes. */
+const enclosingIn =
+	(env: Env) =>
+	(a: string): boolean => {
+		const d = env.relations.get(a)
+		return d !== undefined && d.depth < env.depth
+	}
+
+/** Whether an expression reads, outside its sublinks' own items, only relations of levels enclosing `env`'s. */
+const fixedIn =
+	(env: Env) =>
+	(e: Expr): boolean =>
+		[...freeQualifiersOf(e)].every(enclosingIn(env))
+
+/** The conjuncts of an entry's ON (`conjunctsOf`), an inner or a LEFT join's; none for an item's or a cross join's. */
+const onConjuncts = (entry: Entry): Array<Expr> =>
+	entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
 
 /**
  * The negator of each builtin comparison of two scalars (pg_operator `oprnegate`), by which PostgreSQL reads a NOT of
@@ -413,17 +434,6 @@ const negators: Partial<Readonly<Record<BinaryOperator, BinaryOperator>>> = {
 	">=": "<",
 	">": "<=",
 	"<=": ">"
-}
-
-/**
- * The commutator of each builtin ordering comparison of two scalars (pg_operator `oprcom`), the comparison read with its
- * sides swapped: `a < b` is `b > a`.
- */
-const commutators: Partial<Readonly<Record<BinaryOperator, BinaryOperator>>> = {
-	"<": ">",
-	"<=": ">=",
-	">": "<",
-	">=": "<="
 }
 
 /**
@@ -646,6 +656,20 @@ const namedBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 	walk(new ColumnCount(out))
 	return out
 }
+
+/** A column reference (Expr `column`). */
+type ColumnExpr = Extract<Expr, { readonly kind: "column" }>
+
+/**
+ * `e` with each column reference `as` gives an expression for read as that expression, at its own level and in its
+ * sublinks, every other column reference as it stands: the one rewrite of what a conjunct reads, through a derived
+ * table's targets or outputs, a projection's, a renaming, or a value its level fixes.
+ */
+const columnsRead = (e: Expr, as: (column: ColumnExpr) => Expr | undefined): Expr =>
+	new (class extends Transform {
+		override readonly expr = (x: Expr): Expr =>
+			x.kind === "column" ? (as(x) ?? x) : this.exprChildren(x)
+	})(identityHooks).expr(e)
 
 /** Every name `query` writes a FROM source under, or reads a column of, at any depth of it. */
 const namesIn = (query: OperandSelect): ReadonlySet<string> => {
@@ -1057,10 +1081,6 @@ interface OrderIntent {
 }
 
 /**
- * How a stored read reaches its rows, classified (Binder `#classified`): the equalities it binds (`eq`), each a
- * Binding, then what its LevelAccess states past them, every conjunct it takes the read's own.
- */
-/**
  * The value a conjunct excludes `alias`'s column `column` at: a builtin `<>` of the column and a value reading no column
  * of `alias`, the one point of the column's values the conjunct removes; none for any other conjunct.
  */
@@ -1080,64 +1100,26 @@ const excludedPoint = (c: Expr, alias: string, column: string): Expr | undefined
 	return undefined
 }
 
-/** The integer a literal states, read through casts to an integer type, none for any other expression. */
-const integerLiteral = (e: Expr): bigint | undefined => {
-	if (e.kind === "literal") {
-		return e.value.kind === "int" ? e.value.value : undefined
-	}
-	return e.kind === "cast" &&
-		e.type.kind === "builtin" &&
-		!e.type.array &&
-		(e.type.name === "smallint" || e.type.name === "integer" || e.type.name === "bigint")
-		? integerLiteral(e.expr)
-		: undefined
-}
-
-/** Each builtin ordering comparison of two scalars as it compares two integers. */
-const orderings: Partial<Readonly<Record<BinaryOperator, (x: bigint, y: bigint) => boolean>>> = {
-	"<": (x, y) => x < y,
-	"<=": (x, y) => x <= y,
-	">": (x, y) => x > y,
-	">=": (x, y) => x >= y
-}
-
 /**
- * Whether the range `bounds`, conjuncts over `alias`'s column `column`, holds the point `point` out: an integer literal
- * a bound of the range that compares the column with an integer literal already excludes. Such a point is no point of the
- * range, its `<>` implied by the range, so the read is the range alone, one seek, as a check the schema already proves
- * emits nothing; split around it, the read was a seek of the range's values below the point beside one above it, the
- * first holding no value the range reaches (judge-size's chain of unions: `kind > 100 AND kind < 0` read beside
- * `kind > 100 AND kind > 0`, Node read five times where four).
+ * Whether the range `bounds`, conjuncts over `alias`'s column `column`, holds the point `point` out: a bound of the
+ * range that, the column read as the point, folds to false (`foldedConstant`), as a literal the range already excludes
+ * does. Such a point is no point of the range, its `<>` implied by the range, so the read is the range alone, one seek,
+ * as a check the schema already proves emits nothing; split around it, the read was a seek of the range's values below
+ * the point beside one above it, the first holding no value the range reaches (judge-size's chain of unions: `kind > 100
+ * AND kind < 0` read beside `kind > 100 AND kind > 0`, Node read five times where four).
  */
 const outsideRange = (
 	point: Expr,
 	bounds: ReadonlyArray<Expr>,
 	alias: string,
 	column: string
-): boolean => {
-	const p = integerLiteral(point)
-	if (p === undefined) {
-		return false
-	}
-	return bounds.some((c) => {
-		if (c.kind !== "binary" || c.schema !== undefined) {
-			return false
-		}
-		const left = columnOf(c.left)
-		const right = columnOf(c.right)
-		const [op, bound] =
-			left?.table === alias && left.column === column
-				? [c.op, integerLiteral(c.right)]
-				: right?.table === alias && right.column === column
-					? [commutators[c.op], integerLiteral(c.left)]
-					: [undefined, undefined]
-		if (bound === undefined) {
-			return false
-		}
-		const holds = op === undefined ? undefined : orderings[op]
-		return holds !== undefined && !holds(p, bound)
-	})
-}
+): boolean =>
+	bounds.some(
+		(c) =>
+			foldedConstant(
+				columnsRead(c, (x) => (x.table === alias && x.column === column ? point : undefined))
+			) === false
+	)
 
 /**
  * The points `values`, k of them, in ascending order, each an expression of its own: the least and the greatest, and
@@ -1205,6 +1187,10 @@ const pointGaps = (
 	]
 }
 
+/**
+ * How a stored read reaches its rows, classified (Binder `#classified`): the equalities it binds (`eq`), each a
+ * Binding, then what its LevelAccess states past them, every conjunct it takes the read's own.
+ */
 type Classified =
 	| { readonly kind: "whole" }
 	| {
@@ -1626,12 +1612,9 @@ const fixedThrough = (entries: ReadonlyArray<Entry>, where: Array<Expr>): void =
 			continue
 		}
 		const through = [...freeQualifiersOf(c)].some((a) => outputs.has(a))
-			? new (class extends Transform {
-					override readonly expr = (x: Expr): Expr =>
-						x.kind === "column" && x.table !== undefined
-							? (outputs.get(x.table)?.get(x.column) ?? x)
-							: this.exprChildren(x)
-				})(identityHooks).expr(c)
+			? columnsRead(c, (x) =>
+					x.table === undefined ? undefined : outputs.get(x.table)?.get(x.column)
+				)
 			: c
 		where[at] = statedEquality(through)
 	}
@@ -1682,12 +1665,14 @@ const fromOf = (entries: ReadonlyArray<BoundEntry>): ReadonlyArray<FromItem> => 
  * item of the level, by its alias and name, or a member of its own where it reads an item of the level otherwise, or a
  * value the level fixes where it reads none (a parameter, a literal, a PL variable, an enclosing level's column, which
  * PostgreSQL plans as a parameter of the level), one member by its text however many sides state it. `reads` holds each
- * member's items, `fixed` the roots of the classes holding a fixed value (ec_has_const).
+ * member's items, `fixed` the roots of the classes holding a fixed value (ec_has_const), each with the values it holds.
+ * The one model of PostgreSQL's equivalence classes: a level's join clauses (`keysJoin`) and the constants a WHERE
+ * proves unequal (`contradictoryClass`) read it alike.
  */
 interface LevelClasses {
 	readonly root: (member: string) => string
 	readonly reads: ReadonlyMap<string, ReadonlySet<string>>
-	readonly fixed: ReadonlySet<string>
+	readonly fixed: ReadonlyMap<string, ReadonlyArray<Expr>>
 }
 
 const levelClasses = (
@@ -1705,8 +1690,8 @@ const levelClasses = (
 		parent.set(member, top)
 		return top
 	}
-	/** The members holding a value the level fixes, each by its text. */
-	const values = new Set<string>()
+	/** The members holding a value the level fixes, each by its text, with the first side that states it. */
+	const values = new Map<string, Expr>()
 	/** A side's member: a column of an item by its alias and name, any other side reading an item one of its own, and a
 	 * value the level fixes one member by its text, of every side that states it (equivclass.c process_equivalence
 	 * finds an equal() member of a class, so two columns equal to one parameter share a class). */
@@ -1714,7 +1699,7 @@ const levelClasses = (
 		const read = new Set([...qualifiersOf(side)].filter((a) => items.has(a)))
 		if (read.size === 0) {
 			const key = `= ${exprText(side)}`
-			values.add(key)
+			values.getOrInsert(key, side)
 			return key
 		}
 		const column = columnOf(side)
@@ -1731,7 +1716,10 @@ const levelClasses = (
 			parent.set(l, r)
 		}
 	}
-	const fixed = new Set([...values].map(root))
+	const fixed = new Map<string, Array<Expr>>()
+	for (const [key, value] of values) {
+		fixed.getOrInsertComputed(root(key), () => []).push(value)
+	}
 	return { root, reads, fixed }
 }
 
@@ -2146,13 +2134,12 @@ type Tail = Pick<OperandSelect, "orderBy" | "limit" | "offset">
 const readCore = (b: SelectCore, orderBy: ReadonlyArray<OrderItem>): SelectCore =>
 	orderBy.length > 0 ? b : foldedCore(b, true)
 
-/** Whether an expression is the literal 0, an OFFSET that skips no row. */
-const zeroOffset = (e: Expr | undefined): boolean =>
-	e === undefined || (e.kind === "literal" && e.value.kind === "int" && e.value.value === 0n)
+/** The count an integer literal states, an OFFSET's or a LIMIT's; none for any other expression. */
+const countOf = (e: Expr): bigint | undefined =>
+	e.kind === "literal" && e.value.kind === "int" ? e.value.value : undefined
 
 /** Whether a LIMIT is the literal 1, a take of one row. */
-const oneRowLimit = (e: Expr): boolean =>
-	e.kind === "literal" && e.value.kind === "int" && e.value.value === 1n
+const oneRowLimit = (e: Expr): boolean => countOf(e) === 1n
 
 /**
  * A take's core (a LIMIT that states its level's B-tree order, sql/ast.ts AccessTag `ordered`, or a LIMIT of one row
@@ -2195,7 +2182,7 @@ const takenThrough = (
 		inner.with !== undefined ||
 		inner.orderBy.length > 0 ||
 		inner.limit !== undefined ||
-		!zeroOffset(inner.offset) ||
+		(inner.offset !== undefined && !fenceOnly(inner.offset)) ||
 		body.kind !== "core" ||
 		(body.distinct !== false && !(one && body.distinct === true)) ||
 		body.groupBy.length > 0 ||
@@ -2211,19 +2198,16 @@ const takenThrough = (
 	/** `e` with each column of the projection read as the target that delivers it; none where one delivers none. */
 	const through = (e: Expr): Expr | undefined => {
 		const missing = new Set<string>()
-		const out = new (class extends Transform {
-			override readonly expr = (x: Expr): Expr => {
-				if (x.kind !== "column" || x.table !== alias) {
-					return this.exprChildren(x)
-				}
-				const to = columns.get(x.column)
-				if (to === undefined) {
-					missing.add(x.column)
-					return x
-				}
-				return to
+		const out = columnsRead(e, (x) => {
+			if (x.table !== alias) {
+				return undefined
 			}
-		})(identityHooks).expr(e)
+			const to = columns.get(x.column)
+			if (to === undefined) {
+				missing.add(x.column)
+			}
+			return to
+		})
 		return missing.size === 0 ? out : undefined
 	}
 	const targets: Array<Target> = []
@@ -2366,8 +2350,7 @@ const wrapper = (q: OperandSelect, named: boolean): OperandSelect => {
  * Whether an OFFSET is a fence alone, `OFFSET 0`, which skips no row: PostgreSQL pushes no qual past it, and the binding
  * moves one into the query beneath it as it moves one into a query of none (`pushedInto`), the rows the same.
  */
-const fenceOnly = (offset: Expr): boolean =>
-	offset.kind === "literal" && offset.value.kind === "int" && offset.value.value === 0n
+const fenceOnly = (offset: Expr): boolean => countOf(offset) === 0n
 
 /**
  * Whether a derived table's query takes a conjunct of its reader pushed into it (allpaths.c subquery_push_qual's
@@ -2426,12 +2409,9 @@ const restrictionsPast = (
 	/** The conjunct read through a query of the same outputs, by place, under that query's names. */
 	const renamedFor = (inner: OperandSelect): Expr => {
 		const innerNames = selectColumns(inner)
-		return new (class extends Transform {
-			override readonly expr = (x: Expr): Expr =>
-				x.kind === "column" && x.table === alias
-					? { ...x, column: innerNames[at(x.column)] ?? x.column }
-					: this.exprChildren(x)
-		})(identityHooks).expr(c)
+		return columnsRead(c, (x) =>
+			x.table === alias ? { ...x, column: innerNames[at(x.column)] ?? x.column } : undefined
+		)
 	}
 	/** The conjunct read through a core's targets, on to the one derived item it reads alone. */
 	const throughItem = (level: SelectCore): void => {
@@ -2500,12 +2480,7 @@ const throughTargets = (
 	if (![...read].every((column) => level.targets[at(column)] !== undefined)) {
 		return undefined
 	}
-	return new (class extends Transform {
-		override readonly expr = (x: Expr): Expr =>
-			x.kind === "column" && x.table === alias
-				? (level.targets[at(x.column)]?.expr ?? x)
-				: this.exprChildren(x)
-	})(identityHooks).expr(c)
+	return columnsRead(c, (x) => (x.table === alias ? level.targets[at(x.column)]?.expr : undefined))
 }
 
 /**
@@ -2612,13 +2587,9 @@ const keptArms = (
 			if (b.rows === "oneRow" || b.rows === "operand") {
 				return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
 			}
-			const set = (arm: SetOperand) =>
-				arm.kind === "core"
-					? isSetBodyCore(arm)
-					: isSetQuery(arm)
-						? arm
-						: defect("a UNION ALL arm kept a set, as its proof requires")
-			return k1 === undefined ? set(k0) : { ...b, arms: [set(k0), set(k1), ...ks.map(set)] }
+			return k1 === undefined
+				? setArm(k0)
+				: { ...b, arms: [setArm(k0), setArm(k1), ...ks.map(setArm)] }
 		}
 	}
 }
@@ -2635,84 +2606,52 @@ const constantOf = (e: Expr): Exclude<Folded, null> | undefined => {
 /**
  * Whether a core's WHERE holds a class of two unequal constants, as PostgreSQL's equivalence classes conclude no row
  * (equivclass.c generate_base_implied_equalities_const, a false `const = const` it folds): the classes of its builtin
- * `=` conjuncts of columns and literals, one holding two literals `constantsCompare` finds unequal (`Bool = 1 AND
- * Bool = 0`), or a literal a builtin `<>` of a member excludes (`Bool = 0 AND Bool <> 0`, the class's constant read into
- * the `<>`, a false `const <> const`).
+ * `=` conjuncts (`levelClasses`), one holding two values that fold to constants `constantsCompare` finds unequal
+ * (`Bool = 1 AND Bool = 0`), or a constant a builtin `<>` of a member excludes (`Bool = 0 AND Bool <> 0`, the class's
+ * constant read into the `<>`, a false `const <> const`).
  */
 const contradictoryClass = (where: Expr | undefined): boolean => {
-	const parent = new Map<string, string>()
-	const root = (k: string): string => {
-		const p = parent.get(k)
-		return p === undefined || p === k ? k : root(p)
-	}
-	const valuesOf = new Map<string, Array<Exclude<Folded, null>>>()
-	const keyOf = (e: Expr): string | undefined => {
-		const ref = columnOf(e)
-		return ref === undefined ? undefined : `${ref.table}.${ref.column}`
-	}
-	const excludedOf = new Map<string, Array<Exclude<Folded, null>>>()
-	for (const c of conjunctsOf(where)) {
-		if (
-			c.kind !== "binary" ||
-			(c.op !== "=" && c.op !== "<>") ||
-			c.schema !== undefined ||
-			opaque(c)
-		) {
-			continue
-		}
-		const [l, r] = [keyOf(c.left), keyOf(c.right)]
-		if (c.op === "<>") {
-			for (const [key, value] of [
-				[l, c.right],
-				[r, c.left]
-			] as const) {
-				const constant = constantOf(value)
-				if (key !== undefined && constant !== undefined) {
-					excludedOf.getOrInsertComputed(key, () => []).push(constant)
-				}
-			}
-			continue
-		}
-		if (l !== undefined && r !== undefined) {
-			const [a, b] = [root(l), root(r)]
-			if (a !== b) {
-				parent.set(a, b)
-			}
-			continue
-		}
-		for (const [key, value] of [
-			[l, c.right],
-			[r, c.left]
-		] as const) {
-			const constant = constantOf(value)
-			if (key !== undefined && constant !== undefined) {
-				valuesOf.getOrInsertComputed(key, () => []).push(constant)
-			}
-		}
-	}
-	const byClass = new Map<string, Array<Exclude<Folded, null>>>()
-	for (const [key, values] of valuesOf) {
-		appendAll(
-			byClass.getOrInsertComputed(root(key), () => []),
-			values
-		)
-	}
-	const excludedByClass = new Map<string, Array<Exclude<Folded, null>>>()
-	for (const [key, values] of excludedOf) {
-		appendAll(
-			excludedByClass.getOrInsertComputed(root(key), () => []),
-			values
-		)
-	}
-	return [...byClass].some(
-		([cls, values]) =>
-			values.some((v, at) =>
-				values.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false)
-			) ||
-			values.some((v) =>
-				(excludedByClass.get(cls) ?? []).some((w) => constantsCompare(v, w, "=") === true)
-			)
+	const compared = conjunctsOf(where).flatMap((c) =>
+		c.kind === "binary" && (c.op === "=" || c.op === "<>") && c.schema === undefined && !opaque(c)
+			? [c]
+			: []
 	)
+	const classes = levelClasses(
+		compared.filter((c) => c.op === "="),
+		new Set(compared.flatMap((c) => [...qualifiersOf(c)]))
+	)
+	const excluded = new Map<string, Array<Exclude<Folded, null>>>()
+	for (const c of compared) {
+		if (c.op !== "<>") {
+			continue
+		}
+		for (const [side, value] of [
+			[c.left, c.right],
+			[c.right, c.left]
+		] as const) {
+			const column = columnOf(side)
+			const constant = constantOf(value)
+			if (column !== undefined && constant !== undefined) {
+				excluded
+					.getOrInsertComputed(classes.root(`${column.table}.${column.column}`), () => [])
+					.push(constant)
+			}
+		}
+	}
+	return [...classes.fixed].some(([cls, values]) => {
+		const constants = values.flatMap((v) => {
+			const constant = constantOf(v)
+			return constant === undefined ? [] : [constant]
+		})
+		return (
+			constants.some((v, at) =>
+				constants.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false)
+			) ||
+			constants.some((v) =>
+				(excluded.get(cls) ?? []).some((w) => constantsCompare(v, w, "=") === true)
+			)
+		)
+	})
 }
 
 /**
@@ -2809,12 +2748,7 @@ const emptyArm = (b: OperandBody): boolean => {
 		case "select":
 			return emptyArm(b.body)
 		case "setOp":
-			return (
-				keptArms(
-					b,
-					b.arms.map((a) => (emptyArm(a) ? noRow : a))
-				) === noRow
-			)
+			return keptArms(b, judgedArms(b)) === noRow
 		case "core": {
 			const ungroupedAggregate =
 				b.groupBy.length === 0 &&
@@ -2830,6 +2764,11 @@ const emptyArm = (b: OperandBody): boolean => {
 		}
 	}
 }
+
+/** The arms of a set operation, each its own conditions prove empty (`emptyArm`) taking no row. */
+const judgedArms = (
+	b: Extract<OperandBody, { readonly kind: "setOp" }>
+): ReadonlyArray<SetOperand | typeof noRow> => b.arms.map((a) => (emptyArm(a) ? noRow : a))
 
 /**
  * The one arm a UNION or an EXCEPT keeps of its arms (`pushedBody`), deduplicated as the operator deduplicated it: an arm
@@ -2923,10 +2862,7 @@ const pushedCore = (
 		}
 		columns.set(column, t.expr)
 	}
-	const substituted = new (class extends Transform {
-		override readonly expr = (x: Expr): Expr =>
-			x.kind === "column" && x.table === alias ? (columns.get(x.column) ?? x) : this.exprChildren(x)
-	})(identityHooks).expr(c)
+	const substituted = columnsRead(c, (x) => (x.table === alias ? columns.get(x.column) : undefined))
 	const value = folds ? foldedConstant(substituted) : open
 	if (value === unfoldable) {
 		return undefined
@@ -3584,9 +3520,21 @@ class Binder {
 
 	/** `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them. */
 	#declared(env: Env, written: string, alias: Alias, depth: number, place: number): Env {
-		const declared = withRelation(env, written, alias, depth, place)
-		const columns = this.#delivered.get(alias)
-		return columns === undefined ? declared : delivering(declared, written, columns)
+		const columns = this.#delivered.get(alias) ?? writtenNames
+		return {
+			...env,
+			relations: new Map([...env.relations, [written, { alias, depth, place, columns }]])
+		}
+	}
+
+	/**
+	 * How a bound entry joins the entries before it (Step), each conjunct of its ON `ons` read under `self`, the env its
+	 * own alias is bound in: crosswise for an item or a cross join.
+	 */
+	#stepOf(entry: Entry, ons: ReadonlyArray<Expr>, self: Env): Step {
+		return entry.join === "on" || entry.join === "left"
+			? { join: entry.join, on: conjunction(ons.map((c) => this.expr(c, self))) ?? lit.bool(true) }
+			: { join: "cross" }
 	}
 
 	/** Every column the statement names of the written alias `alias` (Needs `named`), in name order. */
@@ -3883,14 +3831,11 @@ class Binder {
 					this.#levels.push({ kind: "append", name, members })
 				}
 				if (b.op === "UNION ALL" && b.rows !== "oneRow" && b.rows !== "operand") {
-					const set = (arm: SetOperand) =>
-						arm.kind === "core"
-							? isSetBodyCore(arm)
-							: isSetQuery(arm)
-								? arm
-								: defect("a UNION ALL arm bound a set still, as its proof requires")
 					return {
-						body: { ...b, arms: [set(arms[0]), set(arms[1]), ...arms.slice(2).map(set)] },
+						body: {
+							...b,
+							arms: [setArm(arms[0]), setArm(arms[1]), ...arms.slice(2).map(setArm)]
+						},
 						tail: tailUnder(env),
 						items: members
 					}
@@ -4403,8 +4348,7 @@ class Binder {
 		const written = source.alias
 		const stored = this.#stored(source.table)
 		const table = stored?.table
-		const ons: Array<Expr> =
-			entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
+		const ons = onConjuncts(entry)
 		const stated: ReadonlyArray<Array<Expr>> = entry.join === "left" ? [ons] : [where, ons]
 		/**
 		 * What a world view's reader fixes of this read (`#restrictions`), which its access path alone takes: an index
@@ -4418,15 +4362,8 @@ class Binder {
 				owedDigests(table, written, pool)
 			}
 		}
-		const earlier = (a: string) => {
-			const d = here.relations.get(a)
-			return d?.depth === here.depth && d.place < place
-		}
-		const fixed = (e: Expr) =>
-			[...freeQualifiersOf(e)].every((a) => {
-				const d = here.relations.get(a)
-				return d !== undefined && d.depth < here.depth
-			})
+		const earlier = earlierIn(here, place)
+		const fixed = fixedIn(here)
 		const bindings =
 			table === undefined
 				? []
@@ -4472,7 +4409,7 @@ class Binder {
 						)
 		if (stored !== undefined && atTid !== undefined) {
 			take(atTid.conjunct)
-			const self = withRelation(here, written, alias, here.depth, place)
+			const self = this.#declared(here, written, alias, here.depth, place)
 			return {
 				source: {
 					kind: "read",
@@ -4480,13 +4417,7 @@ class Binder {
 					alias,
 					access: { kind: "tid", at: this.expr(atTid.value, self) }
 				},
-				step:
-					entry.join === "on" || entry.join === "left"
-						? {
-								join: entry.join,
-								on: conjunction(ons.map((c) => this.expr(c, self))) ?? lit.bool(true)
-							}
-						: { join: "cross" },
+				step: this.#stepOf(entry, ons, self),
 				item: { alias: itemAlias(stored, alias), scan: { kind: "tid" } },
 				method: "nestedLoop",
 				appended: []
@@ -4506,7 +4437,7 @@ class Binder {
 				take
 			)
 		}
-		const self = withRelation(here, written, alias, here.depth, place)
+		const self = this.#declared(here, written, alias, here.depth, place)
 		const access: Classified =
 			table === undefined
 				? { kind: "whole" }
@@ -4723,16 +4654,9 @@ class Binder {
 					}
 			}
 		})()
-		const step: Step =
-			entry.join === "on" || entry.join === "left"
-				? {
-						join: entry.join,
-						on: conjunction(ons.map((c) => this.expr(c, self))) ?? lit.bool(true)
-					}
-				: { join: "cross" }
 		return {
 			source: bound.source,
-			step,
+			step: this.#stepOf(entry, ons, self),
 			item: { alias: stored === undefined ? alias : itemAlias(stored, alias), scan: bound.scan },
 			method: "set",
 			appended: []
@@ -4991,7 +4915,7 @@ class Binder {
 		alias: Alias,
 		view: WorldBinding
 	): ObjectName {
-		const ons = entry.join === "on" || entry.join === "left" ? conjunctsOf(entry.on) : []
+		const ons = onConjuncts(entry)
 		const pool = entry.join === "left" ? ons : [...where, ...ons]
 		const enclosing = (a: string) => {
 			const d = outer.relations.get(a)
@@ -5018,12 +4942,9 @@ class Binder {
 			) {
 				continue
 			}
-			const read = new (class extends Transform {
-				override readonly expr = (x: Expr): Expr =>
-					x.kind === "column" && x.table !== undefined && x.table !== written
-						? { ...x, table: apart(x.table) }
-						: this.exprChildren(x)
-			})(identityHooks).expr(c)
+			const read = columnsRead(c, (x) =>
+				x.table !== undefined && x.table !== written ? { ...x, table: apart(x.table) } : undefined
+			)
 			restrictionsPast(query, written, read, restrictions)
 		}
 		const apartEnv: Env = { relations, ctes: new Map(), depth: outer.depth }
@@ -5117,17 +5038,10 @@ class Binder {
 		alias: Alias
 	): BoundEntry {
 		const written = source.alias
-		const ons: Array<Expr> =
-			entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
+		const ons = onConjuncts(entry)
 		const pool = entry.join === "left" ? ons : where
-		const earlier = (a: string) => {
-			const d = here.relations.get(a)
-			return d?.depth === here.depth && d.place < place
-		}
-		const enclosing = (a: string) => {
-			const d = here.relations.get(a)
-			return d !== undefined && d.depth < here.depth
-		}
+		const earlier = earlierIn(here, place)
+		const enclosing = enclosingIn(here)
 		let query = source.query
 		let lateral = source.lateral
 		for (const c of pool.slice()) {
@@ -5147,14 +5061,7 @@ class Binder {
 			query = pushed
 			lateral ||= joins
 		}
-		const self = this.#declared(here, written, alias, here.depth, place)
-		const step: Step =
-			entry.join === "on" || entry.join === "left"
-				? {
-						join: entry.join,
-						on: conjunction(ons.map((c) => this.expr(c, self))) ?? lit.bool(true)
-					}
-				: { join: "cross" }
+		const step = this.#stepOf(entry, ons, this.#declared(here, written, alias, here.depth, place))
 		const reads = lateral ? here : outer
 		const appended = pulledUnion(query)
 		const bound = appended
@@ -5245,10 +5152,7 @@ class Binder {
 		const alias = this.#alias(written)
 		const place = bound.length
 		const catalogTable = this.#catalog.table(nameKey(table))
-		const earlier = (a: string) => {
-			const d = here.relations.get(a)
-			return d?.depth === depth && d.place < place
-		}
+		const earlier = earlierIn(here, place)
 		/**
 		 * The target's tuple id its condition states equal to a value: one its level fixes (a PL variable, a parameter, an
 		 * enclosing level's column) or an earlier item's column, so the target is read at that tid, one heap fetch a row by
@@ -5335,12 +5239,7 @@ class Binder {
 		const many =
 			catalogTable !== undefined &&
 			bindings.some((b) => btreeColumn(catalogTable, b.column)?.holds === "many")
-		const fixedBindings = bindings.filter((b) =>
-			[...freeQualifiersOf(b.value)].every((a) => {
-				const d = here.relations.get(a)
-				return d !== undefined && d.depth < depth
-			})
-		)
+		const fixedBindings = bindings.filter((b) => fixedIn(here)(b.value))
 		const boundColumns = [...new Set((many ? fixedBindings : []).map((b) => b.column))].toSorted()
 		const [b0, ...bs] = boundColumns
 		const sought =
@@ -5691,11 +5590,19 @@ class Binder {
 	}
 }
 
-/** Whether a core is a set, as a UNION ALL's proof requires of each arm. */
-const isSetBodyCore = (body: SelectCore) =>
-	body.distinct !== false || body.rows !== "operand"
-		? body
-		: defect("a UNION ALL arm bound a set still, as its proof requires")
+/**
+ * An arm of a UNION ALL whose rows are a set, read back as one (`keptArms`, Binder `body`): a core of DISTINCT or of
+ * rows other than an operand's, or a set query, as the operation's proof requires of each arm, which a bound or kept arm
+ * keeps; any other arm is an internal compiler error.
+ */
+const setArm = (arm: SetOperand): SetArm =>
+	arm.kind === "core"
+		? arm.distinct !== false || arm.rows !== "operand"
+			? arm
+			: defect("a UNION ALL arm kept a set, as its proof requires")
+		: isSetQuery(arm)
+			? arm
+			: defect("a UNION ALL arm kept a set, as its proof requires")
 
 /** A MERGE's WHENs, each mapped. */
 const mapWhens = <W>(whens: NonEmptyReadonlyArray<W>, f: (w: W) => W): NonEmptyReadonlyArray<W> => {

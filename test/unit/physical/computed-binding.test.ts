@@ -44,8 +44,8 @@ export const aColumnAStepBindsToATermOfItsChannelsIsAKeyOfTheIndexTheStepAsks = 
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\treturn d !== undefined && d.depth < here.depth\n",
-				replacement: "\t\t\t\treturn false\n",
+				original: "\t\treturn d !== undefined && d.depth < env.depth\n",
+				replacement: "\t\treturn false\n",
 				why: "A term of the step's channels, an enclosing level's columns, fixes nothing, so the judge's plan binds U at package alone and asks an index of package alone, and PostgreSQL reads every U row of the package at each T row; the property fails."
 			}
 		]

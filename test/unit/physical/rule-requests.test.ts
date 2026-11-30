@@ -52,8 +52,8 @@ export const aRuleOverAQueryAsksAnIndexOfEachReadItsJudgeMakesAWholeRulesLedByIt
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\treturn d !== undefined && d.depth < here.depth\n",
-				replacement: "\t\t\t\treturn false\n",
+				original: "\t\treturn d !== undefined && d.depth < env.depth\n",
+				replacement: "\t\treturn false\n",
 				why: "A navigation step's `column = channel`, a column of the enclosing level, fixes nothing, so a probe's lookup of U by the join binds none of it and its judge's plan asks no index of it, and PostgreSQL reads every row of U's package at each row of T's delta; the property fails."
 			},
 			{
