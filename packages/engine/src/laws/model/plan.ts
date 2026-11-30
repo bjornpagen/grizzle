@@ -1014,24 +1014,16 @@ const containmentDischarge = (
 	relations: ReadonlyMap<string, TheoryRelation>,
 	facts: RegionFacts
 ): ContainmentDischarge => {
+	const changing = changingTargetDischarge(law, d)
+	if (changing !== undefined) {
+		return changing
+	}
 	const stated: RuleLaw<LawSide> = {
 		kind: "contained",
 		from: lawSideOf(d.from),
 		to: lawSideOf(d.to)
 	}
-	const probed = (holder: RuleHolder): ContainmentDischarge => ({
-		kind: "judged",
-		rule: {
-			kind: "contained",
-			from: probedSideOf(stated.from, "from.", law.loc),
-			to: probedSideOf(stated.to, "to.", law.loc)
-		},
-		holder
-	})
 	const alike = sideReadsAlike(d.from) && sideReadsAlike(d.to)
-	if (alike && targetChanges(d.to)) {
-		return probed("rows")
-	}
 	if ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {
 		return nativeDischarge
 	}
@@ -1045,8 +1037,31 @@ const containmentDischarge = (
 	if (whole === undefined) {
 		return nativeDischarge
 	}
-	return mutableSide(d.from) ? { kind: "judged", rule: whole, holder: "judge" } : probed("judge")
+	return mutableSide(d.from)
+		? { kind: "judged", rule: whole, holder: "judge" }
+		: { kind: "judged", rule: probedRuleOf(law, d), holder: "judge" }
 }
+
+/** The rule the probes of the containment `d`, a law of `law`, judge it by: its sides as the probes read them. */
+const probedRuleOf = (law: TheoryLaw, d: ContainmentDetail): QueryRule => ({
+	kind: "contained",
+	from: probedSideOf(lawSideOf(d.from), "from.", law.loc),
+	to: probedSideOf(lawSideOf(d.to), "to.", law.loc)
+})
+
+/**
+ * The first rung of a containment's discharge (`containmentDischarge`), the one every containment meets, a family's
+ * axis among them: a containment of field terms whose sides read alike (`sideReadsAlike`) into a target a write changes
+ * (`targetChanges`) is held by its own row triggers' probes (RuleHolder `rows`); none for any other, whose foreign key
+ * PostgreSQL checks only by its direct probe of a source row's insert.
+ */
+const changingTargetDischarge = (
+	law: TheoryLaw,
+	d: ContainmentDetail
+): ContainmentDischarge | undefined =>
+	sideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)
+		? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
+		: undefined
 
 /** The handles of each declared key's fields, the primary key's first. */
 const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> => [
@@ -1973,13 +1988,21 @@ const isGenerated = (c: PlannedColumn): boolean => {
 }
 
 /**
- * One axis of a family as planned: its foreign key and the UNIQUE over its target's columns it references, the law
- * columns either side reads, and every law its pairs state.
+ * One axis of a family as planned: the natives either side reads, and how it is held: natively, by its foreign key and
+ * the UNIQUE over its target's columns it references, which states every law its pairs state; or judged, by its rule
+ * over the containment it states (`changingTargetDischarge`), a rule of the family's law, its target one a write
+ * changes, with no foreign key, UNIQUE or law column of its own.
  */
-interface AxisPlan {
-	readonly natives: ReadonlyArray<NativePlan>
-	readonly foreignKey: Extract<NativePlan, { readonly kind: "ForeignKey" }>
-}
+type AxisPlan = { readonly natives: ReadonlyArray<NativePlan> } & (
+	| {
+			readonly kind: "native"
+			readonly foreignKey: Extract<NativePlan, { readonly kind: "ForeignKey" }>
+	  }
+	| { readonly kind: "judged"; readonly rule: PlannedRule }
+)
+
+/** An axis held by its foreign key (`AxisPlan`). */
+type NativeAxis = Extract<AxisPlan, { readonly kind: "native" }>
 
 /** A carried pair as planned: its two columns, each with its key in its row, and the laws it states. */
 interface CarriedPair {
@@ -2001,9 +2024,16 @@ interface FamilyPlan {
 	readonly law: TheoryLaw
 	readonly member: RelationInfo
 	readonly owner: RelationInfo
-	/** The family's own natives: its law columns, its key and its three axes. */
+	/** The family's own natives: its law columns, its key and its three axes' natives. */
 	readonly natives: ReadonlyArray<NativePlan>
-	readonly axes: { readonly [A in AxisKind]: AxisPlan }
+	/** Its axes: the owner axis held natively or judged (`AxisPlan`), the predecessor and last axes by their foreign keys. */
+	readonly axes: {
+		readonly owner: AxisPlan
+		readonly predecessor: NativeAxis
+		readonly last: NativeAxis
+	}
+	/** The rules of the family's law, its judged axes' (`AxisPlan` `judged`). */
+	readonly rules: ReadonlyArray<PlannedRule>
 	/** Each law's row conditions, by relation name, the family's own law's among them. */
 	readonly conditions: ReadonlyMap<LawId, ReadonlyMap<string, RowConditions>>
 	/** Each hidden fold accumulator's law column natives, by fold. */
@@ -2329,8 +2359,15 @@ export class Recognizer {
 			case "rule":
 				return this.#rule(law, ruleRoute(law, d, this.#relations, this.#discharge), loc, done)
 			case "family":
-			case "tree":
-				return done(this.#familyNatives(this.#familyPlan(d.family.id, loc), law.id))
+			case "tree": {
+				const planned = this.#familyPlan(d.family.id, loc)
+				return {
+					discharge: "installed",
+					law,
+					natives: this.#familyNatives(planned, law.id),
+					rules: planned.rules
+				}
+			}
 			case "fold": {
 				const planned = this.#familyPlan(d.family, loc)
 				return done([
@@ -2462,8 +2499,14 @@ export class Recognizer {
 		const lowers = d.lowers
 		if (lowers.kind === "rides") {
 			const planned = this.#familyPlan(lowers.family, loc)
+			const axis = planned.axes[lowers.axis]
+			if (axis.kind === "judged") {
+				defect(
+					`a containment rides the ${lowers.axis} axis of its family, which carries its pairs on its foreign key`
+				)
+			}
 			return done([
-				planned.axes[lowers.axis].foreignKey,
+				axis.foreignKey,
 				...this.#axisNatives(planned, [lowers.axis]),
 				...conditionsOf(planned, law.id)
 			])
@@ -3009,7 +3052,7 @@ class FamilyPlanner {
 		)
 		const memberGroup = mapNonEmpty(f.group, (g) => fieldColumn(g.member))
 		const keyed = tree === undefined ? memberGroup : group
-		const holding = this.#holdingReference(group, keyed, ownerKey)
+		const holding = this.#holdingAxis(group, keyed, ownerKey)
 		/** The owner axis's foreign key where it carries copies, which it alone writes on the members: ON UPDATE CASCADE,
 		 * a tree's with no action. Where it carries none it is no foreign key of its own: the holding reference names
 		 * each member's owner, and a reference into the owner's key would prove nothing it does not. */
@@ -3089,7 +3132,7 @@ class FamilyPlanner {
 			{ kind: "Unique", relation: member, columns: familyKeyColumns },
 			{ kind: "Unique", relation: member, columns: successorKey },
 			...holding.natives,
-			holding.foreignKey,
+			...(holding.kind === "native" ? [holding.foreignKey] : []),
 			...(copies === undefined ? [] : [...copies.natives, copies.foreignKey]),
 			...axes.predecessor.natives,
 			axes.predecessor.foreignKey,
@@ -3103,6 +3146,7 @@ class FamilyPlanner {
 			owner,
 			natives,
 			axes,
+			rules: holding.kind === "judged" ? [holding.rule] : [],
 			conditions: this.#conditions,
 			folds
 		}
@@ -3129,6 +3173,57 @@ class FamilyPlanner {
 	}
 
 	/**
+	 * The family's holding axis, the owner axis where it carries no copy: the containment of each member's group, a
+	 * tree's root fields and its parent where its start is above 0, in the owner's key where its count is above 0, every
+	 * side's terms its fields and its selection a comparison with a literal, so it reads alike in a query and a generated
+	 * column. Its target is the owner, whose count an append rewrites in place, so where the owner is mutable a write
+	 * changes it, and the family's law holds the axis by its rule's probes (`changingTargetDischarge`), installing no
+	 * foreign key, no ‹k⁺› and no UNIQUE over it: PostgreSQL's RESTRICT check of an owner's delete or update would be its
+	 * planned RI query. Into an owner no write changes, its holding reference (`#holdingReference`).
+	 */
+	#holdingAxis(
+		group: NonEmptyReadonlyArray<PlannedColumn>,
+		keyed: NonEmptyReadonlyArray<PlannedColumn>,
+		ownerKey: NonEmptyReadonlyArray<PlannedColumn>
+	): AxisPlan {
+		const f = this.#family
+		const termOf = (field: LawField): ResolvedTerm => ({
+			kind: "field",
+			field: field.name,
+			column: field
+		})
+		const memberTerms = mapNonEmpty(f.group, (g) => termOf(g.member))
+		const ownerTerms = mapNonEmpty(f.group, (g) => termOf(g.owner))
+		/** The owners that hold a member, every one whose count is above 0. */
+		const holds = this.#holding()
+		const d: ContainmentDetail = {
+			kind: "containment",
+			from: {
+				relation: this.#member.name,
+				rel: this.#member,
+				terms: memberTerms,
+				selection: f.shape.kind === "tree" ? this.#members(f.shape.start) : { conjuncts: [] }
+			},
+			to: { relation: this.#owner.name, rel: this.#owner, terms: ownerTerms, selection: holds },
+			pairs: mapNonEmpty(f.group, (g) => ({ from: termOf(g.member), to: termOf(g.owner) })),
+			pairing: { kind: "scalar" },
+			lowers: { kind: "own" }
+		}
+		const changing = changingTargetDischarge(this.#law, d)
+		return changing?.kind === "judged"
+			? {
+					kind: "judged",
+					natives: [],
+					rule: {
+						rule: changing.rule,
+						holder: changing.holder,
+						named: identity.lawTrigger(this.#law.named)
+					}
+				}
+			: this.#holdingReference(group, keyed, ownerKey)
+	}
+
+	/**
 	 * The family's holding reference, the owner axis where it carries no copy: every member names an owner that holds a
 	 * member, its count above 0, by a foreign key from its group into the owner's key where the count is above 0,
 	 * (‹k⁺›, k…), ‹k⁺› its first key field under that selection, a generated column NULL at an owner of none, and a
@@ -3143,7 +3238,7 @@ class FamilyPlanner {
 		group: NonEmptyReadonlyArray<PlannedColumn>,
 		keyed: NonEmptyReadonlyArray<PlannedColumn>,
 		ownerKey: NonEmptyReadonlyArray<PlannedColumn>
-	): AxisPlan {
+	): NativeAxis {
 		const f = this.#family
 		const [, ...rest] = ownerKey
 		const holding: NonEmptyReadonlyArray<PlannedColumn> = [
@@ -3162,6 +3257,7 @@ class FamilyPlanner {
 			this.#loc
 		)
 		return {
+			kind: "native",
 			natives: [
 				...lawColumns([...group, ...holding]),
 				{ kind: "Unique", relation: this.#owner, columns: holding }
@@ -3464,7 +3560,7 @@ class FamilyPlanner {
 		},
 		onUpdate: OnUpdate,
 		deferral: ForeignKeyDeferral
-	): AxisPlan {
+	): NativeAxis {
 		const columns = extendNonEmpty(
 			source.base,
 			pairs.map((p) => p.from)
@@ -3503,6 +3599,7 @@ class FamilyPlanner {
 		const own = this.#law.id
 		const laws = [...new Set(pairs.flatMap((p) => p.laws))].filter((l) => l !== own)
 		return {
+			kind: "native",
 			foreignKey: {
 				kind: "ForeignKey",
 				relation: source.relation,
