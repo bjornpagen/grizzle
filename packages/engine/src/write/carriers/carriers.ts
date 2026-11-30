@@ -213,14 +213,22 @@ export class CarrierSupply {
 	}
 }
 
-/** The carrier column of a field of its heading: the carrier was made over the fields its readers read. The one site of
- * the fact "a field a carrier's reader reads is a column of the carrier": readers name the fields of their relation by
- * name, and a carrier is made over a list of them. */
-export const carrierField = (carrier: WriteCarrier, field: string): CarrierColumn =>
+/** The column of `heading`, a carrier's or a delta CTE's, `holder`, that holds the relation field `field`: the one site of
+ * the fact that a field a reader of such a heading reads is a column of it, since readers name the fields of their
+ * relation by name, and the heading is made over a list of them. */
+export const headingColumn = (
+	heading: ReadonlyArray<CarrierColumn>,
+	field: string,
+	holder: string
+): CarrierColumn =>
 	defined(
-		carrier.heading.find((c) => c.name === field),
-		`the field ${field} in carrier ${carrier.name}`
+		heading.find((c) => c.name === field),
+		`the field ${field} in ${holder}`
 	)
+
+/** The carrier column of a field of its heading (`headingColumn`). */
+export const carrierField = (carrier: WriteCarrier, field: string): CarrierColumn =>
+	headingColumn(carrier.heading, field, `carrier ${carrier.name}`)
 
 /**
  * The rows of the carrier `carrier` as a statement reads them under `alias` (sql/carriers.ts carrierReading): its

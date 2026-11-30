@@ -1,4 +1,3 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { CheckedEntry } from "#compiler/analysis/schema.ts"
 import { admitQuery } from "#compiler/check/index.ts"
 import { everyProperty, unwrap } from "#compiler/core/canonical.ts"
@@ -23,7 +22,7 @@ import { type OptimizedDeliveryProgram, sentStatement } from "#compiler/lower/sh
 import type { EmittedSql, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import type { Emitting } from "#compiler/sql/emit.ts"
 import type { NameSupplyStart } from "#compiler/sql/naming.ts"
-import type { CarrierColumn } from "#compiler/write/carriers/carriers.ts"
+import { type CarrierColumn, headingColumn } from "#compiler/write/carriers/carriers.ts"
 import { transactionEvidence } from "#compiler/write/frontend/compile.ts"
 import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import { type DeltaHeld, deltaTarget } from "#compiler/write/readback/deltas.ts"
@@ -52,10 +51,7 @@ export type DeltasOf = (relation: string, side: DeltaSide) => DeltaRelation | un
 
 /** The column of `heading`, a delta CTE's or a carrier's, that holds the relation field `field`. */
 const heldColumn = (heading: ReadonlyArray<CarrierColumn>, field: string): string =>
-	defined(
-		heading.find((c) => c.name === field),
-		`the field ${field} in a held delta`
-	).column
+	headingColumn(heading, field, "a held delta").column
 
 /** The delta source of `relation` from what `heldOf` holds of the relation the ChangeSet writes: the relation it holds
  * whole, each field in its column, or, for a query entry, its target's, each head field of the entry in the column of

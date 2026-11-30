@@ -10,6 +10,7 @@ import {
 	type CarrierColumn,
 	carrierStash,
 	emptyStash,
+	headingColumn,
 	ridingStash,
 	type RidingNames,
 	type StashNames,
@@ -231,10 +232,7 @@ export const carriedNames = (carrier: WriteCarrier, supply: NameSupply): Carried
 
 /** The column of the delta CTE `named` that holds the relation field `field`. */
 const deltaColumn = (named: DeltaCteName, field: string): string =>
-	defined(
-		named.heading.find((c) => c.name === field),
-		`the field ${field} in the delta CTE ${named.cte}`
-	).column
+	headingColumn(named.heading, field, `the delta CTE ${named.cte}`).column
 
 /**
  * The CTE `named`, the added side of a relation a family statement inserts, over the rows that insert's RETURNING
