@@ -115,9 +115,9 @@ export const certificationExtractsEachCompiledWritesFactsOnceHoweverManyRoundsLo
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tfacts: compiledFacts(name, entry.compiled, names),\n",
+				original: "\t\tfacts: compiledFacts(name, entry.compiled, names)\n",
 				replacement:
-					"\t\tfacts: [...compiledFacts(name, entry.compiled, names), ...compiledFacts(name, entry.compiled, names)].slice(0, 1),\n",
+					"\t\tfacts: [...compiledFacts(name, entry.compiled, names), ...compiledFacts(name, entry.compiled, names)].slice(0, 1)\n",
 				why: "Each member's facts are extracted twice, as two readers each extracted them at 74dc1011f: every compiled write counts two extractions, and the property fails."
 			}
 		]
