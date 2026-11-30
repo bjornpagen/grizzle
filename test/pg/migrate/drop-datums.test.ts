@@ -30,8 +30,12 @@ import {
 	createsOf,
 	type DatumKind,
 	datumKinds,
+	type DropKind,
+	dropKinds,
+	droppedTargets,
 	dropOf,
 	printed,
+	setupOf,
 	statedTargets
 } from "#test/pg/migrate/drop-datums.fixtures.ts"
 import {
@@ -141,6 +145,109 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 				original: '\t\t\tlocks.add([relation(s.table), ...deletedDatum("pg_policy")])\n',
 				replacement: "\t\t\tlocks.add([relation(s.table)])\n",
 				why: "A policy's drop counts no pg_policy TOAST relation: the drop of a policy whose expression is stored out of line holds pg_policy's TOAST table and index past the count."
+			}
+		]
+	}
+)
+
+/**
+ * The objects a drop's transaction holds locked, as the probe names them (lock-demand.fixtures.ts probingSession): every
+ * one but those it held before it began, a system catalog's own relation or index, which the probe of the held names
+ * reads itself, and its transaction's own id, which the lock model states of every file's transaction.
+ */
+const heldByTheDrop = (probed: ProbedTransaction): ReadonlyArray<string> => {
+	const before = new Set(probed.before)
+	return Arr.filter(
+		probed.names,
+		(held) =>
+			(!before.has(held) || held === "transient") &&
+			!Str.startsWith("catalog ")(held) &&
+			held !== "transactionid"
+	)
+}
+
+/**
+ * Every object a drop holds locked is one the lock model counts for that drop: as many as its statement's own targets
+ * at most (drop-datums.fixtures.ts droppedTargets), the dropped objects among them, which no catalog row names once
+ * they are gone (`transient`). A constraint trigger's drop deletes the pg_constraint row of its name with its pg_trigger
+ * row, and a row type's drop the pg_class row of its composite relation with its type and array type, each locked
+ * ACCESS EXCLUSIVE to the transaction's end (dependency.c AcquireDeletionLock): lock-demand's kept case of step 3's
+ * comments, whose publish drops R0's rule triggers and its delta row type, held 34 locks against the 33 its meta stated
+ * (census 6 at 69e5960d), three dropped objects the count left out.
+ */
+export const aDropHoldsNoMoreObjectsThanTheLockModelCountsForIt = property.exhaust(
+	finite((source): DropKind => source.draw(element(dropKinds))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: dropKinds satisfies ReadonlyArray<Reached<DropKind>>,
+		check:
+			({ substrate }, c: Case<DropKind>) =>
+			(kind) =>
+				Effect.provideServiceEffect(
+					Effect.scoped(
+						Effect.gen(function* () {
+							c.note(kind)
+							const sub = yield* Substrate
+							const schema = yield* sub.schema({ create: true, label: "drop_objects" })
+							const role = sub.owner.role
+							const tapped = yield* tappedSession({
+								cluster: sub.cluster,
+								database: sub.database,
+								role: sub.owner.role,
+								password: sub.owner.password
+							})
+							const ran: Array<ProbedTransaction> = []
+							const m = probingSession(
+								tapped.session,
+								{ database: sub.database, roles: { kind: "stems" } },
+								succeeded(statementsFor(identifierOf(identity.schema(parsedSchemaName(schema))))),
+								ran
+							)
+							yield* m.transaction(
+								Arr.map(
+									[...setupOf(kind, schema), ...printed(createsOf(kind, schema), role)],
+									(sql) => oneShotStatement(testSql(sql), [])
+								)
+							)
+							yield* m.transaction(
+								Arr.map(printed([dropOf(kind, schema)], role), (sql) =>
+									oneShotStatement(testSql(sql), [])
+								)
+							)
+							const [, probed] = ran
+							assert.ok(probed !== undefined, "the drop's transaction is probed")
+							const held = heldByTheDrop(probed)
+							const counted = droppedTargets(kind, schema)
+							assert.ok(
+								held.length <= counted.length,
+								`the ${kind}'s drop holds ${String(held.length)} objects, past the ${String(counted.length)} the lock model counts for it: it held ${Arr.join(held, ", ")}; the model counts ${Arr.join(counted, ", ")}`
+							)
+						})
+					),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's pg_locks of the backend that runs the drop"
+		},
+		box: "each kind of object a migration drops whose drop deletes a catalog row beside its own",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					'\t\t\t...(this.#catalog.constraintTriggers.get(key)?.has(name) === true\n\t\t\t\t? [target("constraint", key, name)]\n\t\t\t\t: [])\n',
+				replacement: "",
+				why: "A constraint trigger's drop counts no pg_constraint row of its name: the drop holds one dropped object past its count."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					'\t\t\t\t\tlocks.dropped([relation(s.name), typeOf(s.name), target("arrayType", named(s.name))])\n',
+				replacement:
+					'\t\t\t\t\tlocks.dropped([typeOf(s.name), target("arrayType", named(s.name))])\n',
+				why: "A row type's drop counts no composite relation: the drop holds one dropped object past its count."
 			}
 		]
 	}

@@ -456,6 +456,12 @@ export interface LockCatalog {
 	readonly bodies: Map<string, Names>
 	readonly triggers: Map<string, Set<string>>
 	readonly triggerNames: Map<string, Set<string>>
+	/**
+	 * Each table's constraint triggers by name: CREATE CONSTRAINT TRIGGER records a pg_constraint row of the trigger's
+	 * name beside its pg_trigger row (trigger.c CreateTriggerFiringOn, CreateConstraintEntry), which the trigger's drop
+	 * deletes and locks with it (dependency.c, the trigger's internal dependency on its constraint).
+	 */
+	readonly constraintTriggers: Map<string, Set<string>>
 	/** Each table's immutability guards, each trigger's name and its function's. */
 	readonly guards: Map<string, Map<string, string>>
 	readonly references: Map<string, Set<string>>
@@ -483,6 +489,7 @@ const emptyCatalog = (): LockCatalog => ({
 	bodies: new Map(),
 	triggers: new Map(),
 	triggerNames: new Map(),
+	constraintTriggers: new Map(),
 	guards: new Map(),
 	references: new Map(),
 	domains: new Map(),
@@ -715,9 +722,12 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			return
 		}
 		case "createGuardTrigger":
-		case "createConstraintTrigger":
 		case "createTransitionTrigger":
 			learnTrigger(catalogOf, s)
+			return
+		case "createConstraintTrigger":
+			learnTrigger(catalogOf, s)
+			member(catalogOf.constraintTriggers, relationKey(catalogOf, s.table)).add(s.name)
 			return
 		case "createPolicy":
 			member(catalogOf.policies, relationKey(catalogOf, s.table)).add(s.name)
@@ -833,6 +843,7 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 	copy(catalogOf.views, (v) => v)
 	copy(catalogOf.triggers, (v) => new Set(v))
 	copy(catalogOf.triggerNames, (v) => new Set(v))
+	copy(catalogOf.constraintTriggers, (v) => new Set(v))
 	copy(catalogOf.guards, (v) => new Map(v))
 	copy(catalogOf.references, (v) => new Set(v))
 	copy(catalogOf.columnTypes, (v) => new Map(v))
@@ -956,6 +967,9 @@ class Locks {
 		}
 		for (const t of this.#catalog.triggerNames.get(was) ?? []) {
 			this.rename(target("trigger", was, t), target("trigger", now, t))
+		}
+		for (const t of this.#catalog.constraintTriggers.get(was) ?? []) {
+			this.rename(target("constraint", was, t), target("constraint", now, t))
 		}
 		for (const p of this.#catalog.policies.get(was) ?? []) {
 			this.rename(target("policy", was, p), target("policy", now, p))
@@ -1214,7 +1228,7 @@ class Locks {
 			this.dropped([notNullOf(table, column)])
 		}
 		for (const t of this.#catalog.triggerNames.get(key) ?? []) {
-			this.dropped([target("trigger", key, t)])
+			this.droppedTrigger(table, t)
 		}
 		for (const p of this.#catalog.policies.get(key) ?? []) {
 			this.dropped([target("policy", key, p)])
@@ -1296,6 +1310,20 @@ class Locks {
 		if (kind === "foreignKey") {
 			this.joined(table)
 		}
+	}
+
+	/**
+	 * Trigger `name` of `table` dropped, by its own statement or its table's drop, with the pg_constraint row a constraint
+	 * trigger holds of its name (LockCatalog constraintTriggers), which its drop deletes and locks.
+	 */
+	droppedTrigger(table: ObjectName, name: string): void {
+		const key = named(table)
+		this.dropped([
+			target("trigger", key, name),
+			...(this.#catalog.constraintTriggers.get(key)?.has(name) === true
+				? [target("constraint", key, name)]
+				: [])
+		])
 	}
 
 	/** Column `column`'s default of `table` deleted, where the catalog holds one: its expression's row (deletedDatum). */
@@ -1741,8 +1769,10 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				case "VIEW":
 					locks.dropTable(s.name)
 					return
-				case "DOMAIN":
 				case "TYPE":
+					locks.dropped([relation(s.name), typeOf(s.name), target("arrayType", named(s.name))])
+					return
+				case "DOMAIN":
 					locks.dropped([typeOf(s.name), target("arrayType", named(s.name))])
 					for (const c of locks.domainConstraints(s.name)) {
 						locks.dropped([
@@ -1767,7 +1797,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			return
 		case "dropTrigger":
 			locks.add([relation(s.table)])
-			locks.dropped([target("trigger", named(s.table), s.name)])
+			locks.droppedTrigger(s.table, s.name)
 			return
 		case "createFunction":
 			locks.function(s.name, s.params, typeof s.returns === "string" ? [] : [s.returns.setOf])

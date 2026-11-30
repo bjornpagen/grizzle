@@ -33,6 +33,14 @@ export const datumKinds = ["function", "view", "check", "default", "policy"] as 
 export type DatumKind = (typeof datumKinds)[number]
 
 /**
+ * Every kind of object the case drops: one of each datum kind, a constraint trigger, whose drop deletes the
+ * pg_constraint row CREATE CONSTRAINT TRIGGER records of its name (trigger.c CreateTriggerFiringOn), and a row type,
+ * whose drop deletes the pg_class row of its composite relation (heap.c, a composite type's relkind 'c').
+ */
+export const dropKinds = [...datumKinds, "constraintTrigger", "rowType"] as const
+export type DropKind = (typeof dropKinds)[number]
+
+/**
  * A text no compression shortens below TOAST_TUPLE_THRESHOLD: 8,192 characters of a 64-letter alphabet, each drawn by a
  * fixed linear congruential sequence, so its every three-character run is rare and pglz finds few matches
  * (pg_lzcompress.c), and the catalog row that holds it in an expression stores it out of line (heaptoast.c
@@ -63,15 +71,28 @@ const apart = (of: Expr): Expr => binary("<>", of, lit.text(outOfLineText, types
 const namesIn = (schema: string) => ({
 	table: { schema, name: "t" } satisfies ObjectName,
 	view: { schema, name: "v" } satisfies ObjectName,
-	fn: { schema, name: "f", args: [types.text] }
+	fn: { schema, name: "f", args: [types.text] },
+	trigger: { schema, name: "tg" } satisfies ObjectName,
+	rowType: { schema, name: "r" } satisfies ObjectName
 })
+
+/**
+ * What a case runs before its creates that no lock model's catalog reads: the trigger function a constraint trigger
+ * executes, which grizzle's own judges are, here a function that returns NULL.
+ */
+export const setupOf = (kind: DropKind, schema: string): ReadonlyArray<string> =>
+	kind === "constraintTrigger"
+		? [
+				`CREATE FUNCTION ${quoteIdent(schema)}."tg"() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NULL; END$$`
+			]
+		: []
 
 /**
  * The statements that create the object of `kind` in `schema` over T, its body, rule or expression holding the long
  * text, T first; a default's value short, a boolean, since PostgreSQL stores a new column's default value itself in
  * pg_attribute (attmissingval), which has no TOAST table, and only its expression in pg_attrdef: what the case installs and commits before its drop, and what the lock model's catalog learns of it.
  */
-export const createsOf = (kind: DatumKind, schema: string): ReadonlyArray<WholeStatement> => {
+export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeStatement> => {
 	const n = namesIn(schema)
 	const t: WholeStatement = {
 		kind: "createTable",
@@ -154,6 +175,26 @@ export const createsOf = (kind: DatumKind, schema: string): ReadonlyArray<WholeS
 					]
 				}
 			]
+		case "constraintTrigger":
+			return [
+				t,
+				{
+					kind: "createConstraintTrigger",
+					name: "t_tg",
+					table: n.table,
+					events: [{ kind: "insert" }],
+					when: undefined,
+					function: n.trigger
+				}
+			]
+		case "rowType":
+			return [
+				{
+					kind: "createRowType",
+					name: n.rowType,
+					attributes: [{ name: "x", type: types.bigint, collation: undefined }]
+				}
+			]
 		case "policy":
 			return [
 				t,
@@ -169,7 +210,7 @@ export const createsOf = (kind: DatumKind, schema: string): ReadonlyArray<WholeS
 }
 
 /** The drop of the object of `kind` in `schema`: the statement whose transaction the case probes. */
-export const dropOf = (kind: DatumKind, schema: string): WholeStatement => {
+export const dropOf = (kind: DropKind, schema: string): WholeStatement => {
 	const n = namesIn(schema)
 	switch (kind) {
 		case "function":
@@ -186,6 +227,10 @@ export const dropOf = (kind: DatumKind, schema: string): WholeStatement => {
 			return { kind: "alterTable", table: n.table, actions: [{ kind: "dropDefault", column: "d" }] }
 		case "policy":
 			return { kind: "dropPolicy", name: "t_long", table: n.table }
+		case "constraintTrigger":
+			return { kind: "dropTrigger", name: "t_tg", table: n.table, ifExists: false }
+		case "rowType":
+			return { kind: "drop", object: "TYPE", name: n.rowType, ifExists: false }
 	}
 }
 
@@ -209,7 +254,25 @@ export const printed = (
  * (lockTargetText): one file of the drop alone, over the catalog of an installation that holds the creates, as a
  * migration from it counts its files (migrationCatalog over the previous snapshot's recorded statements).
  */
-export const statedTargets = (kind: DatumKind, schema: string): ReadonlyArray<string> => {
+export const statedTargets = (kind: DropKind, schema: string): ReadonlyArray<string> =>
+	statedOf(kind, schema, [{ kind: "statement", statement: dropOf(kind, schema) }])
+
+/**
+ * What the lock model states the drop's own statement holds: its file's targets (statedTargets) but those a file of no
+ * statement states, the runner's fence and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
+ * none of.
+ */
+export const droppedTargets = (kind: DropKind, schema: string): ReadonlyArray<string> => {
+	const runner = new Set(statedOf(kind, schema, []))
+	return Arr.filter(statedTargets(kind, schema), (t) => !runner.has(t))
+}
+
+/** The lock model's targets of one file of `drafts` over the catalog of an installation that holds the creates. */
+const statedOf = (
+	kind: DropKind,
+	schema: string,
+	drafts: ReadonlyArray<Draft>
+): ReadonlyArray<string> => {
 	const empty = emptySnapshot({ schemaName: schema, schema })
 	const previous = {
 		...empty,
@@ -218,7 +281,6 @@ export const statedTargets = (kind: DatumKind, schema: string): ReadonlyArray<st
 			objects: [{ kind: "table" as const, ident: `${kind} objects`, ddl: createsOf(kind, schema) }]
 		}
 	}
-	const drafts: ReadonlyArray<Draft> = [{ kind: "statement", statement: dropOf(kind, schema) }]
 	const file: DraftFile = {
 		ordinal: 1,
 		phase: "publish",
