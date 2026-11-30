@@ -238,11 +238,16 @@ const deltaColumn = (named: DeltaCteName, field: string): string =>
 
 /**
  * The CTE `named`, the added side of a relation a family statement inserts, over the rows that insert's RETURNING
- * `returning` returns (write/family/written.ts FamilyReturning), each of the relation's fields in heading order: the
- * facts the statement made present, each column a stored column of the relation's type, so the CTE casts nothing.
+ * `returning` returns (write/family/written.ts FamilyReturning), its facts at `inserted`'s fields, each of the
+ * relation's fields in heading order: the facts the statement made present, each column a stored column of the
+ * relation's type, so the CTE casts nothing.
  */
-export const familyAddedCte = (returning: FamilyReturning, named: DeltaCteName): Cte => {
-	const fields = returning.result.kind === "insert" ? returning.result.fields : []
+export const familyAddedCte = (
+	returning: FamilyReturning,
+	inserted: InsertResult,
+	named: DeltaCteName
+): Cte => {
+	const fields = inserted.fields
 	return {
 		name: named.cte,
 		materialized: undefined,

@@ -930,7 +930,7 @@ const ridingFamily = (
 		}
 		const cte = deltaCteName(delta.relation, "added", supply)
 		added.set(r.relation, cte)
-		return [familyAddedCte(r, cte)]
+		return [familyAddedCte(r, r.result, cte)]
 	})
 	const deltaNames: NameMap = supply.map()
 	const held = (target: string, side: DeltaSide): DeltaHeld | undefined => {
