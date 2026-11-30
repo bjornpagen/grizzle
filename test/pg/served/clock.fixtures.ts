@@ -29,7 +29,7 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
  *   Its answer is `reset`, its upserts, `ready`, then `end`, and the stream ends there: it is never live.
  * - One reading per call: a clocked ChangeSet stamping every wanted key into Stamp, then into Mark in a later stratum,
  *   stamps every row with the one instant its read-back reads.
- * - A clocked parameter of a contract is judged by its contract: a reading the contract admits answers, and one it
+ * - A clocked parameter of a domain is judged by its domain: a reading the domain admits answers, and one it
  *   refuses is `refused`.
  */
 
@@ -91,8 +91,8 @@ export type Feature =
 	| "a row due exactly at the first reading"
 	| "a row due an hour on"
 	| "no row due"
-	| "a contract that admits the reading"
-	| "a contract that refuses the reading"
+	| "a domain that admits the reading"
+	| "a domain that refuses the reading"
 
 /** The one bigint member of a read's one row, `name`. */
 export const onlyReading = (rows: ReadonlyArray<unknown>, name: string): bigint => {
@@ -125,7 +125,7 @@ const stampsOf = (target: typeof Stamp | typeof Mark) =>
 /**
  * The members a case of `unit` installs in its login's workload and calls: a reading, a reading in both units, the
  * wanted rows' insert, what is due at the reading, the two strata of stamps and their reads, and a reading under each
- * contract.
+ * domain.
  */
 export const clockPrograms = (unit: Unit) => ({
 	reading: clockedMember(instant(), { now: unit }),

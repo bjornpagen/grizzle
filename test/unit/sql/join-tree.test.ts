@@ -50,7 +50,7 @@ import {
 } from "#test/unit/sql/join-tree.fixtures.ts"
 
 /** The places `from` to `to`, none where `to` is below `from`. */
-const span = (from: number, to: number): ReadonlyArray<number> =>
+const range = (from: number, to: number): ReadonlyArray<number> =>
 	Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
 
 /** The written alias of each entry of a bound statement's top level, in FROM order. */
@@ -81,7 +81,7 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				)
 				const facts = levelFacts(drawn)
 				const n = drawn.entries.length
-				const all = span(0, n - 1)
+				const all = range(0, n - 1)
 				const placesOf = (member: JoinMember<unknown>): ReadonlyArray<number> =>
 					Arr.map(memberItems(member), (i) => defined(placeOf.get(i.alias), `entry ${i.alias}`))
 				const sorted = (places: ReadonlyArray<number>): ReadonlyArray<number> =>
@@ -97,9 +97,9 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 							]
 						: [sorted(placesOf(m))]
 				const problems = problemsOf(root)
-				const expected: Array<ReadonlyArray<number>> = [span(0, Math.min(n, 8) - 1)]
+				const expected: Array<ReadonlyArray<number>> = [range(0, Math.min(n, 8) - 1)]
 				for (let from = 8; from < n; from += 7) {
-					expected.push(span(from, Math.min(n, from + 7) - 1))
+					expected.push(range(from, Math.min(n, from + 7) - 1))
 				}
 				assert.deepEqual(
 					problems,
@@ -188,8 +188,8 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 					}
 				}
 				judge(root, new Set(), new Set(placesOf(root)))
-				const linkedLeftDeep = Arr.every(span(1, n - 1), (k) =>
-					linkedTo(new Set([k]), new Set(span(0, k - 1)))
+				const linkedLeftDeep = Arr.every(range(1, n - 1), (k) =>
+					linkedTo(new Set([k]), new Set(range(0, k - 1)))
 				)
 				if (linkedLeftDeep && n > 1) {
 					c.note("a level linked left-deep in its FROM's order")

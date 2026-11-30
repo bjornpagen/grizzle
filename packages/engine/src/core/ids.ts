@@ -42,7 +42,7 @@ export type IdentityKind =
 	| "column"
 	| "decodedColumn"
 	| "lawColumn"
-	| "contractDomain"
+	| "domain"
 	| "textDomain"
 	| "paramDomain"
 	| "rosterDomain"
@@ -72,7 +72,7 @@ export type IdentityKind =
 	| "key"
 	| "check"
 	| "generatedCheck"
-	| "spanCheck"
+	| "rangeCheck"
 	| "normCheck"
 	| "dateCheck"
 	| "integerCheck"
@@ -185,7 +185,7 @@ export type ConstraintName = Identifier<
 	| "key"
 	| "check"
 	| "generatedCheck"
-	| "spanCheck"
+	| "rangeCheck"
 	| "normCheck"
 	| "dateCheck"
 	| "integerCheck"
@@ -202,11 +202,11 @@ export type ConstraintName = Identifier<
 /** A non-unique access index the index engine creates. */
 export type IndexName = Identifier<"accessIndex">
 /**
- * A contract's domain, a structural text domain, a parameter's pattern domain, a roster's domain, a set's domain over a
+ * A declared domain, a structural text domain, a parameter's pattern domain, a roster's domain, a set's domain over a
  * roster, the installation's digest domain, or a variant's domain over its composite.
  */
 export type DomainName = Identifier<
-	| "contractDomain"
+	| "domain"
 	| "textDomain"
 	| "paramDomain"
 	| "rosterDomain"

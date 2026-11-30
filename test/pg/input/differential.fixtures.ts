@@ -125,10 +125,10 @@ export interface Lookup {
 	readonly param: string
 	readonly bind: (value: unknown) => Readonly<Record<string, unknown>>
 	readonly values: Gen<unknown>
-	/** The place a pattern's refusal names, or the contract a contract's names. */
+	/** The place a pattern's refusal names, or the domain a domain's names. */
 	readonly rule:
 		| { readonly kind: "pattern"; readonly place: ParamPlace }
-		| { readonly kind: "contract"; readonly contract: string }
+		| { readonly kind: "domain"; readonly domain: string }
 }
 
 const textGen: Gen<string> = oneOf([
@@ -155,20 +155,20 @@ export const lookups: Arr.NonEmptyReadonlyArray<Lookup> = [
 		rule: { kind: "pattern", place: { kind: "scalar", name: "tag" } }
 	},
 	{
-		label: "a bigint contract",
+		label: "a bigint domain",
 		query: byAmount,
 		param: "amount",
 		bind: (amount) => ({ amount }),
 		values: bigint(-20n, 10_020n),
-		rule: { kind: "contract", contract: "Cents" }
+		rule: { kind: "domain", domain: "Cents" }
 	},
 	{
-		label: "a numeric contract",
+		label: "a numeric domain",
 		query: byRate,
 		param: "rate",
 		bind: (rate) => ({ rate }),
 		values: map(int(-1_000_100, 2_000_100), (n) => Numeric.of(`${n}e-6`)),
-		rule: { kind: "contract", contract: "Rate" }
+		rule: { kind: "domain", domain: "Rate" }
 	},
 	{
 		label: "a relation parameter's field",
@@ -230,14 +230,14 @@ export const readsAsRule = (lookup: Lookup, reading: DomainRefusal | undefined):
 	switch (lookup.rule.kind) {
 		case "pattern":
 			return reading.kind === "param" && deepEquals(reading.param, lookup.rule.place)
-		case "contract": {
-			const contractName = lookup.rule.contract
+		case "domain": {
+			const domainName = lookup.rule.domain
 			return (
 				reading.kind === "laws" &&
 				reading.refused.kind === "every" &&
 				Arr.every(
 					reading.refused.laws,
-					(l) => l.law.kind === "domain" && l.law.domain === contractName
+					(l) => l.law.kind === "domain" && l.law.domain === domainName
 				)
 			)
 		}

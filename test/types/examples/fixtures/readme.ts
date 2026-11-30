@@ -628,7 +628,7 @@ export const CatalogApp = g.login(Catalog, "catalog", [Editor])
 const price: g.Infer<typeof Micros> = toMicros(2_500_000n)
 
 /** "A plain bigint is no Micros." */
-// @ts-expect-error -- refused: a plain bigint is no value of a contract, which only its key's mint makes
+// @ts-expect-error -- refused: a plain bigint is no value of a domain, which only its key's mint makes
 const unpriced: g.Infer<typeof Micros> = 2_500_000n
 
 export const prices = [price, unpriced] as const

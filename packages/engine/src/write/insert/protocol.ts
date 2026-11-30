@@ -145,7 +145,7 @@ type ProbeRaise =
  * insert's payload, which its verdict rows compare. */
 type InsertShape =
 	| { readonly variant: "pureSet" }
-	| { readonly variant: "spanKey" }
+	| { readonly variant: "rangeKey" }
 	| { readonly variant: "protocol"; readonly payload: NonEmptyReadonlyArray<LawField> }
 
 /** The shape of an insert of complete facts that state `stated` (input.ts inputStated): its payload is every field they
@@ -153,8 +153,8 @@ type InsertShape =
  * counts and ends, which its facts state with the members they nest; a pure set where they state none. */
 const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
 	const key = primaryKeyShape(relation)
-	if (key.kind === "span") {
-		return { variant: "spanKey" }
+	if (key.kind === "range") {
+		return { variant: "rangeKey" }
 	}
 	const payload = relation.heading.filter(
 		(f) => !relation.primaryFields.includes(f) && stated.some((c) => c.name === f.name)
@@ -165,13 +165,13 @@ const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
 /**
  * Whether an insert realizing `of` into `relation` writes a met side, the stored facts its insertion met and did not
  * refuse (`delta.met`): an insertion that arbitrates at its scalar primary key, the protocol or a pure set whatever its
- * facts state. A put's insert half meets only its own no-change or a concurrent change, and a span primary key's
+ * facts state. A put's insert half meets only its own no-change or a concurrent change, and a range primary key's
  * exclusion constraint takes only ON CONFLICT DO NOTHING ON CONSTRAINT, so no statement tells a fact it met from one it
  * made. The insert statement's Returning is read from it, and so is every plan that asks which statement writes a met
  * side.
  */
 export const writesMet = (relation: WrittenRelation, of: InsertOf): boolean =>
-	of === "insert" && primaryKeyShape(relation).kind !== "span"
+	of === "insert" && primaryKeyShape(relation).kind !== "range"
 
 /**
  * The verdict of a stored fact an insert meets at its arbiter key that differs from the requested fact at a field it
@@ -238,7 +238,7 @@ const verdictClass = {
  *   the snapshot: a complete proposal reads no stored row for a fact it inserts; a placeholder's gate is a probe at its
  *   key.
  *
- * Complete facts into a primary key holding a span take `every` alone: an exclusion constraint arbitrates an INSERT by
+ * Complete facts into a primary key holding a range take `every` alone: an exclusion constraint arbitrates an INSERT by
  * ON CONFLICT ON CONSTRAINT DO NOTHING only, so no form at a scalar key tells a requested fact it met from one it made.
  * At READ COMMITTED such an insert has no form (write/schedule/plan.ts readCommittedLack, NoReadCommittedForm).
  */
@@ -255,7 +255,7 @@ const arbitrationOf = (
 		return { kind: "every", objects: relation.uniques.every }
 	}
 	switch (shape.variant) {
-		case "spanKey":
+		case "rangeKey":
 			defect(
 				`an insert of complete facts into ${relation.name}, whose primary key holds a range, that arbitrates no object but every one: write/schedule/plan.ts readCommittedLack refuses it at READ COMMITTED`
 			)
@@ -355,12 +355,12 @@ const arbitrationOf = (
  * input's facts at that key, so no column is ever manufactured. A met row is the stored fact itself, as RETURNING or
  * the met read delivers it, never the request it repeats.
  *
- * A primary key containing a span field is an exclusion constraint, which arbiter inference skips, so ON CONFLICT over
+ * A primary key containing a range field is an exclusion constraint, which arbiter inference skips, so ON CONFLICT over
  * its columns fails with 42P10, and PostgreSQL accepts it as an arbiter only by name and only for DO NOTHING. An insert
- * of complete facts into it arbitrates every object at SERIALIZABLE (Arbitration `every`), the span key among them,
+ * of complete facts into it arbitrates every object at SERIALIZABLE (Arbitration `every`), the range key among them,
  * probed for the requested pairs overlapping within the input, and its met rows are classified: one at the key's own
- * span, an exact repeat or the key law, or on a put's insert half a concurrent change, SpanKeyChange; one at another
- * overlapping span, the key law. At READ COMMITTED it has no form (write/schedule/plan.ts readCommittedLack).
+ * range, an exact repeat or the key law, or on a put's insert half a concurrent change, RangeKeyChange; one at another
+ * overlapping range, the key law. At READ COMMITTED it has no form (write/schedule/plan.ts readCommittedLack).
  *
  * Under a transaction snapshot every stored row an insert meets is read under that snapshot, so SSI sees an exact
  * repeat, which inserts nothing, as a read of the stored fact: `every`'s met rows by their met read, and `returned`'s by
@@ -515,7 +515,7 @@ export const buildInsert = <T extends StatementText>(
 		}
 		/** The unique probe, after every other name: its refusal gates the INSERT as the same-key check does. */
 		const checks: ReadonlyArray<Probed> =
-			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "span"
+			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "range"
 				? [
 						{
 							object: arbitration.objects.arbiter,
@@ -775,9 +775,9 @@ export const buildInsert = <T extends StatementText>(
 		 * each object in order:
 		 * - met: an exact repeat, the row met at the arbiter equal to it at every field it states, which changes nothing;
 		 * - the arbiter's: a stored row at its key with another payload, `differing` (occupantVerdict), or overlapping it at
-		 *   a span key at another span, the key law; on a put's insert half at a span key only one at another span;
+		 *   a range key at another range, the key law; on a put's insert half at a range key only one at another range;
 		 * - change: a concurrent change on a put's insert half, a stored row at its own key after its deletion,
-		 *   PutTargetConflict, or SpanKeyChange at a span key;
+		 *   PutTargetConflict, or RangeKeyChange at a range key;
 		 * - other + i: the law of the i-th other unique object of the relation in law order, the first that met it.
 		 * Every native object of the relation is one of these objects or held by one (unique.ts EveryObject `named`;
 		 * laws/model/uniques.ts beyondPrimary), so the arbitration met each met row at one of them where the statement's
@@ -839,13 +839,13 @@ export const buildInsert = <T extends StatementText>(
 			)
 			/**
 			 * An exact repeat at the arbiter: the stored row there equal to the met row at every field it states. A scalar key
-			 * reaches one row, over which the equalities are checked (probe.ts Equal), so the key alone chooses the index; a span
-			 * key reaches every row overlapping the met row's span, so the equalities narrow the read itself.
+			 * reaches one row, over which the equalities are checked (probe.ts Equal), so the key alone chooses the index; a range
+			 * key reaches every row overlapping the met row's range, so the equalities narrow the read itself.
 			 */
 			const repeatAt = (
 				access: MetAccess
 			): { readonly access: MetAccess; readonly equal: ReadonlyArray<Equal> } =>
-				primary.kind === "span"
+				primary.kind === "range"
 					? {
 							access: metNarrowed(access, (inner) =>
 								compared.map((f) =>
@@ -869,12 +869,12 @@ export const buildInsert = <T extends StatementText>(
 						}
 			const repeated = repeatAt(atArbiter)
 			const keyed: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }> =
-				spec.of === "put" && primary.kind === "span"
+				spec.of === "put" && primary.kind === "range"
 					? [
 							{
 								when: found(
 									metNarrowed(atArbiter, (inner) => [
-										ne(storedField(inner)(primary.span), metValue(primary.span))
+										ne(storedField(inner)(primary.range), metValue(primary.range))
 									]),
 									[]
 								),
@@ -1082,8 +1082,8 @@ export const buildInsert = <T extends StatementText>(
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
 		const changeReason: ConcurrentChangeTag =
-			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "span"
-				? "SpanKeyChange"
+			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "range"
+				? "RangeKeyChange"
 				: "PutTargetConflict"
 		const conflict: SourcedArm = {
 			from: fromVerdicts,

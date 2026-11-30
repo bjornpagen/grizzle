@@ -1,15 +1,15 @@
 /**
  * A layer's own services (packages/grizzle/src/adapter/services.ts ownServices): what a layer does for no one caller
- * runs under the services it was built in, the span it was built in left behind, and what a caller asks for itself runs
+ * runs under the services it was built in, the trace it was built in left behind, and what a caller asks for itself runs
  * under the caller's.
  *
  * - The installation's live source, which a process's first watch opens and every later watch shares
- *   (adapter/live/subscriptions.ts), opens under the layer's services: the Caller the build provided, and no span, the
+ *   (adapter/live/subscriptions.ts), opens under the layer's services: the Caller the build provided, and no trace, the
  *   build's or any watch's, over drawn rounds of watches, each round's source lost at its end so the next round's
- *   first watch opens it again. Each watch's own read runs under that watch's Caller and span.
+ *   first watch opens it again. Each watch's own read runs under that watch's Caller and trace.
  * - A Db's call runs for the caller that makes it, its lease's connection attempt and the password that attempt runs
- *   among its work: Db.open's call under its caller's span and Caller; an HTTP request's, which comes from outside any
- *   fiber, under the handler's services, the Caller its build provided, and under no span, the handler's build's or
+ *   among its work: Db.open's call under its caller's trace and Caller; an HTTP request's, which comes from outside any
+ *   fiber, under the handler's services, the Caller its build provided, and under no trace, the handler's build's or
  *   any caller's (http/handler.ts httpAnswers), over drawn sequences of doors, each call's attempt refused by its
  *   password, past which nothing runs.
  *
@@ -52,7 +52,7 @@ import { answer, read } from "#test/support/unit/live/leading.fixtures.ts"
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsSpanLeftBehindNeverUnderAWatchsAndEachWatchsReadRunsUnderItsOwn =
+export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehindNeverUnderAWatchsAndEachWatchsReadRunsUnderItsOwn =
 	property.explore(array(int(1, 3), { min: 1, max: 4 }), {
 		needs: {},
 		situations: [
@@ -106,8 +106,8 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsSpanLeftBehindN
 								`${name}'s read runs once, for ${name}`
 							)
 							assert.ok(
-								Arr.every(reads, (r) => r.spans.includes(name) && !r.spans.includes(built)),
-								`${name}'s read runs under ${name}'s span alone: ${Formatter.format(reads)}`
+								Arr.every(reads, (r) => r.traces.includes(name) && !r.traces.includes(built)),
+								`${name}'s read runs under ${name}'s trace alone: ${Formatter.format(reads)}`
 							)
 						}
 						assert.equal(opens.length, round + 1, "each round's first watch opens the source, once")
@@ -122,8 +122,8 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsSpanLeftBehindN
 							`the source opens under the layer's own services, never a watch's: ${Formatter.format(opens)}`
 						)
 						assert.ok(
-							underNone(open.spans, [built, ...watches]),
-							`the source opens under no span, the build's or a watch's: ${Formatter.format(opens)}`
+							underNone(open.traces, [built, ...watches]),
+							`the source opens under no trace, the build's or a watch's: ${Formatter.format(opens)}`
 						)
 					}
 				})
@@ -139,25 +139,25 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsSpanLeftBehindN
 				original:
 					"\t\t\t\tEffect.forkIn(\n\t\t\t\t\tEffect.updateContext(\n\t\t\t\t\t\trun(generation),\n\t\t\t\t\t\t(_: Context.Context<never>): Context.Context<never> => services\n\t\t\t\t\t),\n\t\t\t\t\tlayer\n\t\t\t\t),",
 				replacement: "\t\t\t\tEffect.forkIn(run(generation), layer),",
-				why: "The source is forked under the context of the watch whose registering opened it, as subscriptions.ts did: it opens under that watch's Caller and span, and every later watch's source is traced under the first watch's request."
+				why: "The source is forked under the context of the watch whose registering opened it, as subscriptions.ts did: it opens under that watch's Caller and trace, and every later watch's source is traced under the first watch's request."
 			},
 			{
 				file: "packages/grizzle/src/adapter/services.ts",
 				original: "> => Effect.map(Effect.context<R>(), Context.omit(Tracer.ParentSpan))",
 				replacement: "> => Effect.context<R>()",
-				why: "A layer's own services keep the span it was built in: the source opens under the build's span, which ended with the build."
+				why: "A layer's own services keep the trace it was built in: the source opens under the build's trace, which ended with the build."
 			}
 		]
 	})
 
 /**
  * A Db's call runs for the caller that makes it: its lease's connection attempt, whose password the attempt runs, under
- * Db.open's caller's span and services, and an HTTP request's under the handler's services and no span, never the span
+ * Db.open's caller's trace and services, and an HTTP request's under the handler's services and no trace, never the trace
  * the handler or its layer was built in.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersSpanOverHttpUnderNoSpanNeverTheHandlersBuild =
+export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOverHttpUnderNoTraceNeverTheHandlersBuild =
 	property.explore(array(element<Door>(["Db.open", "HTTP"]), { min: 1, max: 4 }), {
 		needs: {},
 		situations: [
@@ -219,8 +219,8 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersSpanOver
 										`the attempt Db.open's call makes runs under ${name}'s services`
 									)
 									assert.ok(
-										s.spans.includes(name) && underNone(s.spans, [built]),
-										`the attempt Db.open's call makes runs under ${name}'s span, never the build's: ${Formatter.format(s)}`
+										s.traces.includes(name) && underNone(s.traces, [built]),
+										`the attempt Db.open's call makes runs under ${name}'s trace, never the build's: ${Formatter.format(s)}`
 									)
 									break
 								case "HTTP":
@@ -230,8 +230,8 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersSpanOver
 										"an HTTP request's attempt runs under the handler's own services"
 									)
 									assert.ok(
-										underNone(s.spans, [built, ...callers]),
-										`an HTTP request's attempt runs under no span, the handler's build's or a caller's: ${Formatter.format(s)}`
+										underNone(s.traces, [built, ...callers]),
+										`an HTTP request's attempt runs under no trace, the handler's build's or a caller's: ${Formatter.format(s)}`
 									)
 									break
 							}
@@ -249,7 +249,7 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersSpanOver
 				file: "packages/grizzle/src/http/handler.ts",
 				original: "\t\tconst context = yield* ownServices<DbLayerOf<Ls[number]>>()",
 				replacement: "\t\tconst context = yield* Effect.context<DbLayerOf<Ls[number]>>()",
-				why: "The handler runs every request under the context it was built in, its span included, as httpAnswers did: each request's call, its connection attempt among its work, is traced under the handler's build, which ended with it."
+				why: "The handler runs every request under the context it was built in, its trace included, as httpAnswers did: each request's call, its connection attempt among its work, is traced under the handler's build, which ended with it."
 			}
 		]
 	})

@@ -20,14 +20,14 @@ export const payloadOf = (relation: RelationInfo): Payload => {
 	return isNonEmpty(fields) ? { kind: "keyed", fields } : { kind: "pureSet" }
 }
 
-/** A relation's primary key: scalar, or holding a span field, which makes the key an exclusion constraint, PRIMARY KEY
- * (<scalars>, <span> WITHOUT OVERLAPS), which no inferred ON CONFLICT arbiter and no ON CONFLICT DO UPDATE accepts: its
+/** A relation's primary key: scalar, or holding a range field, which makes the key an exclusion constraint, PRIMARY KEY
+ * (<scalars>, <range> WITHOUT OVERLAPS), which no inferred ON CONFLICT arbiter and no ON CONFLICT DO UPDATE accepts: its
  * insert is the named-arbiter insert, and its put is never ON CONFLICT DO UPDATE or MERGE. */
 export type PrimaryKeyShape =
 	| { readonly kind: "scalar" }
-	| { readonly kind: "span"; readonly span: RangeField }
+	| { readonly kind: "range"; readonly range: RangeField }
 
 export const primaryKeyShape = (relation: RelationInfo): PrimaryKeyShape => {
-	const { span } = relation.keyNames[0]
-	return span === undefined ? { kind: "scalar" } : { kind: "span", span }
+	const { range } = relation.keyNames[0]
+	return range === undefined ? { kind: "scalar" } : { kind: "range", range }
 }

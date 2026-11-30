@@ -34,11 +34,11 @@ import { addClockGuards } from "#compiler/physical/ddl/clocked.ts"
 import { addClosedRelations, addRosters } from "#compiler/physical/ddl/constants.ts"
 import { InstallBuilder, type InstallSettings } from "#compiler/physical/ddl/context.ts"
 import {
-	addContractDomains,
-	addOutsideContractDomains,
+	addDomains,
+	addOutsideDomains,
 	addParamDomains,
 	addTextDomains,
-	type ParamContract,
+	type ParamDeclaredDomain,
 	type ParamDomainUse,
 	type TextDomain
 } from "#compiler/physical/ddl/domains.ts"
@@ -78,8 +78,8 @@ import {
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
 import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
+import { addRangeStorage } from "#compiler/physical/range/storage.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
-import { addSpanStorage } from "#compiler/physical/span/storage.ts"
 import { type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
@@ -389,20 +389,20 @@ const servedParams = (
 	checked: CheckedSchema
 ): Result.Result<ParamSource, CompileError> =>
 	catchRefusal((): ParamSource => {
-		const domains: Array<ParamDomainUse> = []
-		const contracts: Array<ParamContract> = []
-		const typed: Array<ParamContract> = []
+		const patternDomains: Array<ParamDomainUse> = []
+		const domains: Array<ParamDeclaredDomain> = []
+		const typed: Array<ParamDeclaredDomain> = []
 		const texts: Array<RegexRef> = []
 		const library: Array<LibraryFn> = []
 		for (const extension of new Set(extensions)) {
 			const types = unwrap(extension.params(checked))
+			appendAll(patternDomains, types.patternDomains)
 			appendAll(domains, types.domains)
-			appendAll(contracts, types.contracts)
 			appendAll(typed, types.typed)
 			appendAll(texts, types.texts)
 			appendAll(library, types.library)
 		}
-		return { kind: "planned", types: { domains, contracts, typed, texts, library } }
+		return { kind: "planned", types: { patternDomains, domains, typed, texts, library } }
 	})
 
 /** The plan of the installation over `basis` under `settings` with `extensions`, the types their served programs cast
@@ -422,8 +422,8 @@ export const servedPlan = (
 /**
  * The installation of `plan` (servedPlan) over `basis` under `options` and its admitted `settings`
  * (admittedSettings), the last step of an installation's compile (program/install.ts installationOver): its objects
- * built from the plan, those parameters' pattern domains and contracts' domains among them. The span CHECKs
- * (`addSpanStorage`) and the closed facts' validation (`refinedConstantsExtension`) precede the caller's extensions,
+ * built from the plan, those parameters' pattern domains and declared domains among them. The range CHECKs
+ * (`addRangeStorage`) and the closed facts' validation (`refinedConstantsExtension`) precede the caller's extensions,
  * each once: a caller that lists one extension twice adds nothing twice. Each index it judges refused goes in `keys`;
  * its rules' checks and its index plan are phases reported to `phases` (`judge`, `indexes`).
  */
@@ -468,8 +468,8 @@ export const installationOfPlan = (
 			b.names.digestDomain,
 			...rosters,
 			...addTextDomains(b, plan.textPlans),
-			...addContractDomains(b),
-			...addOutsideContractDomains(b, plan.outsideContracts),
+			...addDomains(b),
+			...addOutsideDomains(b, plan.outsideDomains),
 			...variants
 		]
 		const declared = addFunctions(b)
@@ -478,7 +478,7 @@ export const installationOfPlan = (
 		addClockGuards(b)
 		addImmutableGuards(b)
 		addSeals(b)
-		addSpanStorage(b, plan.spans)
+		addRangeStorage(b, plan.ranges)
 
 		const extensionRequests: Array<AskedIndexRequest> = []
 		const programs: Array<ServedProgram> = []

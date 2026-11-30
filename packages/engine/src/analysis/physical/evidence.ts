@@ -77,8 +77,8 @@ export const containmentEvidence = (
 export interface CatalogKey {
 	readonly relation: string
 	readonly fields: KeySet
-	/** The fields compared WITHOUT OVERLAPS (KeyConstraint spans). */
-	readonly spans: KeySet
+	/** The fields compared WITHOUT OVERLAPS (KeyConstraint ranges). */
+	readonly ranges: KeySet
 	readonly kind: ConstraintKind
 	readonly constraint: ConstraintName
 }
@@ -125,7 +125,7 @@ export const theoryCatalog = (
 			const k = evidence.keys.find((e) => e.relation === relation && sameMembers(e.fields, columns))
 			return k === undefined
 				? undefined
-				: { relation, columns, spans: k.spans, constraint: k.constraint, kind: k.kind }
+				: { relation, columns, ranges: k.ranges, constraint: k.constraint, kind: k.kind }
 		},
 		containments: options.containments,
 		closed: (relation) => closed.get(relation)

@@ -46,7 +46,7 @@ export const declaredGen: Gen<DeclaredCase> = (source) => {
 	return {
 		rosters,
 		fields: Arr.map(fields, (f, i): SketchedField =>
-			f.kind === "contract" ? { ...f, name: `C${i}` } : f
+			f.kind === "domain" ? { ...f, name: `C${i}` } : f
 		)
 	}
 }
@@ -65,11 +65,11 @@ export type DeclaredFeature = `kind ${Exclude<SketchedField["kind"], "pg">}` | `
 export type CastSite = "head" | "max" | "import"
 
 /**
- * Contracts over bigint, each checked or not, the ones a relation declares, the one a derived field is cast to, and
+ * Domains over bigint, each checked or not, the ones a relation declares, the one a derived field is cast to, and
  * where the cast stands.
  */
-interface ContractCase {
-	readonly contracts: ReadonlyArray<boolean>
+interface DomainCase {
+	readonly domains: ReadonlyArray<boolean>
 	readonly declared: ReadonlyArray<number>
 	readonly target: number
 	readonly site: CastSite
@@ -83,12 +83,12 @@ export const nonNegative: OpenExpr = {
 	right: { kind: "literal", value: 0n }
 }
 
-export const contractCaseGen: Gen<ContractCase> = (source) => {
-	const contracts = source.draw(array(boolean, { min: 1, max: 3 }))
+export const domainCaseGen: Gen<DomainCase> = (source) => {
+	const domains = source.draw(array(boolean, { min: 1, max: 3 }))
 	return {
-		contracts,
-		declared: source.draw(subarray(upTo(contracts.length, (i) => i))),
-		target: source.draw(int(0, contracts.length - 1)),
+		domains,
+		declared: source.draw(subarray(upTo(domains.length, (i) => i))),
+		target: source.draw(int(0, domains.length - 1)),
 		site: source.draw(element(["head", "max", "import"] as const))
 	}
 }

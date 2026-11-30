@@ -62,10 +62,10 @@ const writtenDecimal = (precisionDigits: number, scaleMax: number): Gen<Written>
 	)
 
 /**
- * A span of endpoints from `lo` to `hi`, built ordered: a start below `hi`, then an end past the start, and its half-open
+ * A range of endpoints from `lo` to `hi`, built ordered: a start below `hi`, then an end past the start, and its half-open
  * text.
  */
-const writtenSpan4 =
+const writtenRange4 =
 	(lo: number, hi: number): Gen<Written> =>
 	(source) => {
 		const start = source.draw(int(lo, hi - 1))
@@ -73,7 +73,7 @@ const writtenSpan4 =
 		return { value: { start, end }, text: `[${start},${end})` }
 	}
 
-const writtenSpan8 =
+const writtenRange8 =
 	(lo: bigint, hi: bigint): Gen<Written> =>
 	(source) => {
 		const start = source.draw(bigint(lo, hi - 1n))
@@ -93,8 +93,8 @@ const dateAt = (day: number): CalendarDate =>
 		"a calendar date's text"
 	)
 
-/** A span of two days, built ordered: a start before the last day, then a later end, as daterange_out writes it. */
-const writtenDateSpan: Gen<Written> = (source) => {
+/** A range of two days, built ordered: a start before the last day, then a later end, as daterange_out writes it. */
+const writtenDateRange: Gen<Written> = (source) => {
 	const first = source.draw(int(0, lastDay - 1))
 	const start = dateAt(first)
 	const end = dateAt(source.draw(int(first + 1, lastDay)))
@@ -125,8 +125,8 @@ export interface Carried {
 	readonly refusedTexts: ReadonlyArray<readonly [string, StrictFault]>
 }
 
-const fixed4 = scalarOf(f.span(f.integer, 15n), {})
-const fixed8 = scalarOf(f.span(f.bigint, int8Max), {})
+const fixed4 = scalarOf(f.range(f.integer, 15n), {})
+const fixed8 = scalarOf(f.range(f.bigint, int8Max), {})
 const refined = scalarOf(f.regex("^[a-z]+$", "u"), {})
 const integerSyntax = Object.freeze(["", "+1", "01", "-0", "1.0", " 1", "1e3", "١"])
 
@@ -290,25 +290,25 @@ export const carried = {
 	},
 	int4range: {
 		type: codecTypes.range4,
-		live: writtenSpan4(int4Min, int4Max),
+		live: writtenRange4(int4Min, int4Max),
 		refusedValues: [
 			[{ start: 2, end: 2 }, "rangeOrder"],
 			[{ start: 1n, end: 2n }, "rangeEndpoint"]
 		],
 		refusedTexts: Arr.map(
 			["empty", "(1,2)", "[1,2]", "[,2)", "[1,)", "[2,1)", "[1, 2)", "[01,2)", "[1,2147483648)"],
-			(t) => [t, "spanSyntax"] as const
+			(t) => [t, "rangeSyntax"] as const
 		)
 	},
 	int8range: {
 		type: codecTypes.range8,
-		live: writtenSpan8(int8Min, int8Max),
+		live: writtenRange8(int8Min, int8Max),
 		refusedValues: [[{ start: 1, end: 2 }, "rangeEndpoint"]],
 		refusedTexts: []
 	},
 	daterange: {
 		type: codecTypes.rangeDate,
-		live: writtenDateSpan,
+		live: writtenDateRange,
 		refusedValues: [
 			[{ start: "2024-03-01", end: "2024-02-29" }, "rangeOrder"],
 			[{ start: "2024-02-30", end: "2024-03-01" }, "rangeEndpoint"],
@@ -324,7 +324,7 @@ export const carried = {
 				"[2024-02-30,2024-03-01)",
 				"[2024-02-28, 2024-03-01)"
 			],
-			(t) => [t, "spanSyntax"] as const
+			(t) => [t, "rangeSyntax"] as const
 		)
 	},
 	"int4range of width 15": {
@@ -497,7 +497,7 @@ export const formFeatures: ReadonlyArray<FormFeature> = Arr.flatMap(carriedNames
 
 /** The output grammars the scanners implement, as references. Tests may use RegExp; src may not. */
 const integerGrammar = regex("^-?(?:0|[1-9]\\d{0,18})$")
-export const spanGrammar = regex("^\\[(-?\\d{1,19}),(-?\\d{1,19})\\)$")
+export const rangeGrammar = regex("^\\[(-?\\d{1,19}),(-?\\d{1,19})\\)$")
 export const int8Text = (t: string): bigint | undefined => {
 	if (!integerGrammar.test(t) || t === "-0") {
 		return undefined
@@ -509,7 +509,7 @@ export const int8Text = (t: string): bigint | undefined => {
 /** The int8range codec. */
 export const r8 = codecOf(codecTypes.range8, kindCodes)
 /** An int8range text: any text of its characters, or two int8s in either order. */
-export const spanTexts = weighted([
+export const rangeTexts = weighted([
 	[1, string(element(Str.split("[](),-0123456789", "")), { min: 0, max: 16 })],
 	[
 		1,

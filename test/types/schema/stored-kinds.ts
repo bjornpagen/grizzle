@@ -10,7 +10,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * under english, Note, whose body's is under simple, Kept, which stores an english document, Line, of amounts, and
  * Total, which stores a computed numeric, under the directive the type-test batch disarms exactly where the rule refuses
  * it. The rule, the oracle: a stored document is a SearchDocument, which only a read delivers, and no string, parameter
- * or contract is of it; a stored computed numeric is a Numeric,
+ * or domain is of it; a stored computed numeric is a Numeric,
  * a read's sum among them, and never a bigint. Each statement is a cell of the box.
  */
 
@@ -60,7 +60,7 @@ const boxCases: ReadonlyArray<StoredKindsCase> = [
 		verdict: { kind: "refusal", refusal: searchRefusal }
 	},
 	{
-		what: "a contract over a search document",
+		what: "a domain over a search document",
 		statement: 'domain<typeof probeKey>()("Doc", tsvector("english"))',
 		verdict: { kind: "refusal", refusal: searchRefusal }
 	},

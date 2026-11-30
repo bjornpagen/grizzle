@@ -10,15 +10,15 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { clocked } from "#compiler/public/workload.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
-const spanKey = Symbol("Span")
+const rangeKey = Symbol("Range")
 /** A lease's budget, bounded, so a reading plus it fits a bigint under its guard. */
-const Span = domain<typeof spanKey>()("Span", int8, (d) =>
+const Range = domain<typeof rangeKey>()("Range", int8, (d) =>
 	Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)])
 )
-export const toSpan = mintOf(spanKey)
+export const toRange = mintOf(rangeKey)
 
-/** A row of Span's, so the installation holds its domain, which the calls' budgets bind through. */
-const Spans = relation("Spans", { span: Span }, ["span"])
+/** A row of Range's, so the installation holds its domain, which the calls' budgets bind through. */
+const Ranges = relation("Ranges", { range: Range }, ["range"])
 
 /** A lease, its `until` computed: the call's reading plus its budget. */
 const Lease = relation("Lease", { id: int4, until: int8 }, ["id"])
@@ -26,14 +26,18 @@ const Lease = relation("Lease", { id: int4, until: int8 }, ["id"])
 /** A mark of a lease's taking, its instant stamped by the insert from the database's clock. */
 const Mark = relation("Mark", { id: int4, at: instant }, ["id", "at"])
 
-export const Moved = schema("Moved", [Spans, Lease, Mark], [])
+export const Moved = schema("Moved", [Ranges, Lease, Mark], [])
 
 /** The call's reading of the database's clock in microseconds, the parameter `now`, which each member binds to it. */
 const now = () => param("now", int8)
 
 /** The reading plus the budget, a bigint under its guard. */
 const untilOf = Logic.when(
-	Num.within(Num.add(Type.base(now()), Type.base(param("budget", Span))), 0n, 9223372036854775807n),
+	Num.within(
+		Num.add(Type.base(now()), Type.base(param("budget", Range))),
+		0n,
+		9223372036854775807n
+	),
 	(x) => Type.cast(x, int8),
 	0n
 )

@@ -38,11 +38,11 @@ export interface OwnedFunction {
  * Whether a declared function's signature takes a field of this type: a value of a base type PostgreSQL passes as it
  * is, a closed id, passed as its code, which the call casts to its roster's domain where it reads the function's value,
  * a digest, passed as its bytea, which the call casts to the installation's digest domain where it reads the value, so
- * the domain's CHECK holds its 32 octets, or a contract or a refined text over one; or a variant, passed as its
+ * the domain's CHECK holds its 32 octets, or a domain or a refined text over one; or a variant, passed as its
  * composite, which the call casts to the variant's domain where it reads the function's value, so the domain's CHECK
  * holds its arm whole; never money, whose text is the session's locale's, an exact value of any size, whose integers or
  * scale only a stored column's CHECK holds and no cast of a function's value checks, a computed numeric's bound, which
- * no function's body is held to, bytes, a set, a span, a vector or a search document.
+ * no function's body is held to, bytes, a set, a range, a vector or a search document.
  */
 const signatureType = (t: FieldDesc): boolean => {
 	switch (t.kind) {
@@ -79,7 +79,7 @@ const headingsOf = (t: FunctionTypeDesc): ReadonlyArray<HeadingDesc> =>
 	t.kind === "value" ? [] : [t.heading, ...t.heading.flatMap((f) => headingsOf(f.type))]
 
 /**
- * Whether a signature's type is a closed id of a subset of its roster, through its contracts: a value of a subset comes
+ * Whether a signature's type is a closed id of a subset of its roster, through its domains: a value of a subset comes
  * from a value of that subset (ir/scalar.ts subsetWithin), and no function's body is one, since the call casts its
  * value to the roster's domain alone, so a function's closed id is of its whole roster. A variant's arm field of a
  * subset is its domain's, which the call casts the function's value to (physical/ddl/variants.ts).

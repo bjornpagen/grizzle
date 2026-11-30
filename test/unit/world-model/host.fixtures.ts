@@ -25,7 +25,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, type FixtureSchema, testCompile } from "#test/support/compile.ts"
 import { sameIdentity } from "#test/support/kernel/identity.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { isSpan } from "#test/support/laws/model.ts"
+import { isRange } from "#test/support/laws/model.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import {
 	type Bindings,
@@ -284,7 +284,7 @@ const sessionGen: Gen<ContextFacts> = (source) => {
 	}
 }
 
-/** A host value as a reference literal of a column's type: a 64-bit integer as a bigint, a span by its endpoints. */
+/** A host value as a reference literal of a column's type: a 64-bit integer as a bigint, a range by its endpoints. */
 const referenceLiteral = (
 	value: HostValue | undefined,
 	type: ScalarType,
@@ -293,8 +293,8 @@ const referenceLiteral = (
 	const carried =
 		value === undefined
 			? value
-			: isSpan(value)
-				? { span: value }
+			: isRange(value)
+				? { range: value }
 				: typeof value === "number" && baseOf(type).carrier === "int8"
 					? BigInt(value)
 					: value
@@ -323,7 +323,7 @@ export const fieldValue = (fact: HostFact, field: string): HostValue => {
 	return value
 }
 
-const hostText = (v: HostValue): string => (isSpan(v) ? `[${v.start},${v.end})` : String(v))
+const hostText = (v: HostValue): string => (isRange(v) ? `[${v.start},${v.end})` : String(v))
 
 /** The session's facts as the reference reads them: each context holding a fact, its value at each field. */
 type SessionFacts = Readonly<Record<string, Readonly<Record<string, ReferenceValue>>>>

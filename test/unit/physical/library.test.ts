@@ -3,7 +3,7 @@
  * persistent expression of the schema calls it, before every object that calls it, and every role may call it.
  *
  * The property: over a schema whose relation Links resolves an href against a base (Text.resolveReference) in a
- * generated field, a row check or its href's contract, or nowhere, and a login of a role that writes Links and a role
+ * generated field, a row check or its href's domain, or nowhere, and a login of a role that writes Links and a role
  * that reads it alone, the installation creates the library function, by the name its definition's digest gives it,
  * exactly where the schema calls it; it revokes it from PUBLIC and grants each role EXECUTE on it by its two text
  * parameters; it creates it before every statement that calls it, and every object whose statements call it waits for
@@ -40,12 +40,12 @@ import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** Where the schema calls Text.resolveReference. */
-type Use = "a generated field" | "a row check" | "a contract's predicate" | "nowhere"
+type Use = "a generated field" | "a row check" | "a domain's predicate" | "nowhere"
 
 const uses: Arr.NonEmptyReadonlyArray<Use> = [
 	"a generated field",
 	"a row check",
-	"a contract's predicate",
+	"a domain's predicate",
 	"nowhere"
 ]
 
@@ -65,7 +65,7 @@ const built = (use: Use) => {
 	const fields = {
 		id: Id,
 		base: text,
-		href: use === "a contract's predicate" ? Unfragmented : text
+		href: use === "a domain's predicate" ? Unfragmented : text
 	}
 	const Links =
 		use === "a generated field"
@@ -222,7 +222,7 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 					file: "packages/engine/src/physical/obligations/graph.ts",
 					original: '\t\t\t\tnamed("function", f.schema, f.name)\n',
 					replacement: "",
-					why: "A contract's domain that calls the function does not wait for it, so a migration may drop the function before it."
+					why: "A declared domain that calls the function does not wait for it, so a migration may drop the function before it."
 				}
 			]
 		}

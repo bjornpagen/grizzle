@@ -74,7 +74,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `__refuse`, `__require_serializable` and
  *   `__snapshot_guard`, the per-table trigger `__isolation`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
- *   names: the schema's relations, rosters and contracts, each relation's or view's columns, each table's row checks,
+ *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
  *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; a schema's
  *   conversion does not start with `pg_`. A name a library derives (DerivedName) is compared in the same namespace by
  *   its conversion, at any length, and names no readable object. So no `__<schema>` meets a level's schema, a declared
@@ -85,7 +85,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   views when it does not fit with its lead (physical/ddl/names.ts).
  * - Hashed: `__`, a readable stem cut to `stemBudget` bytes at a segment boundary, `_` and a digest of the identity's
  *   canonical encoding, the first `5 * digestChars` bits of its SHA-256 as `digestChars` characters of lowercase RFC
- *   4648 base32: keys, foreign keys, span, norm and law checks, indexes, declared dependencies, contract and
+ *   4648 base32: keys, foreign keys, range, norm and law checks, indexes, declared dependencies, domain and
  *   text-pattern domains, named by their definitions, constants, sets' domains, law and arm tag columns, laws and their functions and triggers, filter functions, key and unique probes,
  *   a migration's temporaries, a query view's instances past its first, and the table and whole view of a relation, and
  *   the domain and whole view of a roster,
@@ -782,7 +782,7 @@ const systemColumns: ReadonlySet<string> = new Set([
 const noneHeld: ReadonlySet<string> = new Set()
 
 /**
- * One PostgreSQL namespace of declared names: the schema's relations, rosters and contracts; a table's, closed
+ * One PostgreSQL namespace of declared names: the schema's relations, rosters and domains; a table's, closed
  * relation's, derived relation's or role view's columns; a table's row checks; a role's views. It holds each conversion
  * taken, with the declaration that took it and where, beside the names PostgreSQL holds there before any declaration
  * (`held`): a relation's columns its system columns (`columns`), which every table a relation may
@@ -981,7 +981,7 @@ export const admittedIdentifier = <K extends IdentityKind>(text: string): Identi
 /**
  * The order of two parts at one position: texts by code unit, lists element by element (a prefix first), nested
  * identities by `compareIdentities`; where the identities of one kind hold parts of different shapes at one position
- * (a span check's), a text comes first, then a list, then an identity.
+ * (a range check's), a text comes first, then a list, then an identity.
  */
 const compareParts = (a: Part, b: Part): number => {
 	if (typeof a === "string") {
@@ -1250,11 +1250,11 @@ interface IndexKey {
 	readonly opclass: "default" | "vectorCosine"
 }
 
-/** Which of a span column's CHECKs: its shape, its width, or the contract of its endpoint. */
-export type SpanCheck =
+/** Which of a range column's CHECKs: its shape, its width, or the domain of its endpoint. */
+export type RangeCheck =
 	| { readonly kind: "shape" }
 	| { readonly kind: "width" }
-	| { readonly kind: "endpoint"; readonly contract: string }
+	| { readonly kind: "endpoint"; readonly domain: string }
 
 /** A law as the theory states it (analysis/theory/theory.ts lawIdentityOf): its parts, stem and display. */
 export interface LawStatement {
@@ -1614,12 +1614,12 @@ export const identity = Object.freeze({
 		}
 	},
 	/**
-	 * A contract's domain, by the digest of its physical definition alone, read in no schema (sql/type-schemas.ts
-	 * digestedHooks): two contracts of one definition are one domain in every installation, and the contract a column is
+	 * A declared domain, by the digest of its physical definition alone, read in no schema (sql/type-schemas.ts
+	 * digestedHooks): two domains of one definition are one domain in every installation, and the domain a column is
 	 * of stays its type's brand.
 	 */
-	contractDomain: (definition: DomainDigest): Identity<"contractDomain"> =>
-		mint("contractDomain", [definition], ["domain"], `domain of definition ${definition}`, hashed),
+	domain: (definition: DomainDigest): Identity<"domain"> =>
+		mint("domain", [definition], ["domain"], `domain of definition ${definition}`, hashed),
 	/** A structural text domain, by the digest of its physical definition alone: equal definitions share it. */
 	textDomain: (definition: DomainDigest): Identity<"textDomain"> =>
 		mint("textDomain", [definition], ["text"], `text domain of definition ${definition}`, hashed),
@@ -1756,7 +1756,7 @@ export const identity = Object.freeze({
 			`primary key of ${relation}`,
 			hashed
 		),
-	/** A candidate key or a generated unique, a span key's span field among its fields. */
+	/** A candidate key or a generated unique, a range key's range field among its fields. */
 	key: (relation: string, fields: ReadonlyArray<KeyColumnName>): Identity<"key"> =>
 		mint(
 			"key",
@@ -1785,18 +1785,18 @@ export const identity = Object.freeze({
 			`check of ${relation} for law ${law.display}`,
 			hashed
 		),
-	spanCheck: (relation: string, field: string, check: SpanCheck): Identity<"spanCheck"> =>
+	rangeCheck: (relation: string, field: string, check: RangeCheck): Identity<"rangeCheck"> =>
 		mint(
-			"spanCheck",
-			[relation, field, check.kind === "endpoint" ? ["endpoint", check.contract] : check.kind],
+			"rangeCheck",
+			[relation, field, check.kind === "endpoint" ? ["endpoint", check.domain] : check.kind],
 			[
 				...nameSegments(relation),
 				...nameSegments(field),
 				...(check.kind === "endpoint"
-					? nameSegments(check.contract)
-					: [check.kind === "shape" ? "span" : "width"])
+					? nameSegments(check.domain)
+					: [check.kind === "shape" ? "range" : "width"])
 			],
-			`range ${check.kind === "endpoint" ? `endpoint ${check.contract}` : check.kind} check of ${relation}.${field}`,
+			`range ${check.kind === "endpoint" ? `endpoint ${check.domain}` : check.kind} check of ${relation}.${field}`,
 			hashed
 		),
 	normCheck: (relation: string, field: string): Identity<"normCheck"> =>
@@ -1853,12 +1853,12 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * A contract's, text domain's, roster's, set's or digest domain's CHECK, `check` in its domain's constraint
+	 * A domain's, text domain's, roster's, set's or digest domain's CHECK, `check` in its domain's constraint
 	 * namespace.
 	 */
 	domainCheck: (
 		domain: Identity<
-			| "contractDomain"
+			| "domain"
 			| "textDomain"
 			| "paramDomain"
 			| "rosterDomain"
@@ -1874,7 +1874,7 @@ export const identity = Object.freeze({
 			`check of ${domain.display}`,
 			readable("check")
 		),
-	/** A foreign key from `from` to `to`, of the reference's form: over scalar columns, or PERIOD over a span's last. */
+	/** A foreign key from `from` to `to`, of the reference's form: over scalar columns, or PERIOD over a range's last. */
 	foreignKey: (from: KeySide, to: KeySide, form: "period" | "scalar"): Identity<"foreignKey"> =>
 		mint(
 			"foreignKey",

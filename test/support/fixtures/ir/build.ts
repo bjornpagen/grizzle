@@ -59,7 +59,7 @@ import {
 	baseOf,
 	type Roster,
 	type ScalarType,
-	spanCarrierOf,
+	rangeCarrierOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import { type AggregateName, countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
@@ -564,12 +564,12 @@ export class Ir {
 
 	/**
 	 * r.allen(left, mask, right): the shipped table's minimal formula for the mask, each literal one range operator
-	 * between the two spans, so no lower() or upper() appears. A range operator's identity
+	 * between the two ranges, so no lower() or upper() appears. A range operator's identity
 	 * is its pg_operator.oprcode with the range carrier, as the registry names the polymorphic range comparisons; the
-	 * span plug-ins own its lowering.
+	 * range plug-ins own its lowering.
 	 */
 	allen(left: ScalarExpr, mask: number, right: ScalarExpr): ScalarExpr {
-		const carrier = defined(spanCarrierOf(left.type), "an Allen operand's span carrier")
+		const carrier = defined(rangeCarrierOf(left.type), "an Allen operand's range carrier")
 		const disjuncts = Arr.map(allenFormula(AllenMask(mask)), (conjunction) => {
 			const literals = Arr.map(conjunction, (literal) => {
 				const atom = literalAtom(literal)
@@ -595,7 +595,7 @@ export class Ir {
 	}
 
 	/**
-	 * A native cast to an unrefined type: Type.cast to a base type, and Type.base, which only drops the contract and so
+	 * A native cast to an unrefined type: Type.cast to a base type, and Type.base, which only drops the domain and so
 	 * reads the value as it stands, with no node of its own, as src builds it (ir/scalar.ts subsumes; ir/expr.ts
 	 * builtExpr refuses the up-cast).
 	 */
@@ -614,7 +614,7 @@ export class Ir {
 	}
 
 	/**
-	 * A value written into a contract or text refinement, which the write validates: the domain cast of a derived head
+	 * A value written into a domain or text refinement, which the write validates: the domain cast of a derived head
 	 * or a written member, its proof the write's own check.
 	 */
 	domainCast(arg: ScalarExpr, type: ScalarType): ScalarExpr {

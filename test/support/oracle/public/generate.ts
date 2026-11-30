@@ -147,8 +147,8 @@ import { pickFrom, pickGen, pickIndex, pickOf } from "#test/support/pick.ts"
  *
  * A root rule's later match reads a relation-valued parameter, or an acyclic closure over one relation.
  *
- * Each relation gains a Tick field, whose parameters are declared as the contract; a numeric(5,2) field, whose
- * parameters are declared with the typmod; a span field, which r.allen relates and r.pointIn tests.
+ * Each relation gains a Tick field, whose parameters are declared as the domain; a numeric(5,2) field, whose
+ * parameters are declared with the typmod; a range field, which r.allen relates and r.pointIn tests.
  *
  * A union's arms each state one head key as a literal of one field kind, distinct across the arms.
  */
@@ -197,7 +197,7 @@ const swarmFeatures = [
 	"connective",
 	"relation param",
 	"recursive",
-	"contract param",
+	"domain param",
 	"typmod param",
 	"allen",
 	"point in",
@@ -207,7 +207,7 @@ export type SwarmFeature = (typeof swarmFeatures)[number]
 
 /**
  * The program forms the generator reaches beyond the language's plain rules, each named once: computed group keys,
- * contract params, typmod params, imports bound to outer vars, r.allen, r.pointIn and interiors; import, bind,
+ * domain params, typmod params, imports bound to outer vars, r.allen, r.pointIn and interiors; import, bind,
  * interior, named, compute head, between, in set, an in set of no value (a membership no row holds), r.and([]) and r.or([])
  * of no predicate (the constants true and false), relation param and recursive.
  *
@@ -234,7 +234,7 @@ export type SwarmFeature = (typeof swarmFeatures)[number]
  *
  * An acyclic closure over two fields of one relation, matched as a source.
  *
- * A comparison of a Tick field with a parameter declared as the contract.
+ * A comparison of a Tick field with a parameter declared as the domain.
  *
  * A match binding of a Tick field to such a parameter.
  *
@@ -242,9 +242,9 @@ export type SwarmFeature = (typeof swarmFeatures)[number]
  *
  * A comparison of such a field with such a parameter.
  *
- * r.allen(a, mask, b) over two span variables.
+ * r.allen(a, mask, b) over two range variables.
  *
- * r.pointIn(point, span).
+ * r.pointIn(point, range).
  *
  * Arms of one heading whose literal head key differs between at least two of them (a JavaScript value in each arm's
  * head).
@@ -266,12 +266,12 @@ export const programForms = [
 	"an empty disjunction",
 	"a relation param",
 	"a recursive closure",
-	"compare a contract field with a param",
-	"bind a contract field to a param",
+	"compare a domain field with a param",
+	"bind a domain field to a param",
 	"bind a numeric typmod field to a param",
 	"compare a numeric typmod field with a param",
 	"an Allen relation",
-	"a point in a span",
+	"a point in a range",
 	"arms differing in a literal head key",
 	"an attached take"
 ] as const
@@ -333,7 +333,7 @@ const declaredForms = (
 	}
 	if (kind === "tick" && declaredAs(o.param, "tick")) {
 		return [
-			how === "bind" ? "bind a contract field to a param" : "compare a contract field with a param"
+			how === "bind" ? "bind a domain field to a param" : "compare a domain field with a param"
 		]
 	}
 	if (kind === "fixed" && declaredAs(o.param, "fixed")) {
@@ -450,7 +450,7 @@ const ruleFeatures = <P extends ParentColumn>(rule: Rule<P>): ReadonlyArray<Prog
 	...(rule.inSets.length > 0 ? ["an in set" as const] : []),
 	...(Arr.some(rule.inSets, (s) => s.values.length === 0) ? ["an empty in set" as const] : []),
 	...(rule.allens.length > 0 ? ["an Allen relation" as const] : []),
-	...(rule.pointIns.length > 0 ? ["a point in a span" as const] : []),
+	...(rule.pointIns.length > 0 ? ["a point in a range" as const] : []),
 	...Arr.flatMap(rule.connectives, (c): ReadonlyArray<ProgramFeature> =>
 		c.args.length > 0 ? [] : [c.kind === "and" ? "an empty conjunction" : "an empty disjunction"]
 	),
@@ -545,7 +545,7 @@ const formsOn: ReadonlyArray<SwarmFeature> = [
 	"recursive",
 	"where",
 	"compare param",
-	"contract param",
+	"domain param",
 	"typmod param",
 	"allen",
 	"point in",
@@ -667,7 +667,7 @@ interface AllenSketch {
 }
 
 interface PointInSketch {
-	readonly span: number
+	readonly range: number
 	readonly point: number
 }
 
@@ -843,8 +843,8 @@ export interface CaseSketch {
 	/** How the case's second reading stores its facts (program.ts ProgramCase.restorage). */
 	readonly restorage: Restorage
 	readonly roster: number
-	/** The span field's kind, over integer or bigint, of every relation that gains one. */
-	readonly span: number
+	/** The range field's kind, over integer or bigint, of every relation that gains one. */
+	readonly range: number
 	readonly relations: ReadonlyArray<RelationSketch>
 	readonly reads: ReadonlyArray<ReadSketch>
 	readonly planted: PlantedSketch
@@ -941,7 +941,7 @@ const allenGen: Gen<AllenSketch> = (decisions) => ({
 })
 
 const pointInGen: Gen<PointInSketch> = (decisions) => ({
-	span: decisions.draw(pickGen),
+	range: decisions.draw(pickGen),
 	point: decisions.draw(pickGen)
 })
 
@@ -1207,7 +1207,7 @@ export const plantedNameCount = plantedNames.length
  *   states what its drawn shape happens to prove.
  * - The builder's further forms, each behind a gate of its own: a root rule's later matches read an earlier read's
  *   query (its parameters bound to the rule's variables or to parameters of the read), an interior stage, a relation
- *   parameter or an acyclic closure; a rule filters by r.between, r.in, r.allen over span fields and r.pointIn; a
+ *   parameter or an acyclic closure; a rule filters by r.between, r.in, r.allen over range fields and r.pointIn; a
  *   head holds scalar terms, grouping an aggregate among them; a root is named; a parameter of a Tick or a
  *   numeric(5,2) field is declared with the field's own descriptor; and the arms of a union each state one head key as a
  *   literal, a JavaScript value of one field kind distinct across the arms, so each arm's rows read its own.
@@ -1285,7 +1285,7 @@ const caseSketchOf =
 		ambient: decisions.draw(ambientSessionGen),
 		restorage: decisions.draw(restorageGen),
 		roster: decisions.draw(pickGen),
-		span: decisions.draw(pickGen),
+		range: decisions.draw(pickGen),
 		relations: decisions.draw(array(relationGen, { min: 1, max: 3 })),
 		reads: decisions.draw(array(readGen, { min: 1, max: 3 })),
 		planted: decisions.draw(plantedGen)
@@ -1439,12 +1439,12 @@ const typeOf = (kind: FieldKind, roster: { readonly name: string }): ScalarType 
 				carrier: "code",
 				roster: { closed: roster.name, handles: [...rosterHandles] }
 			})
-		case "span4":
+		case "range4":
 			return scalarOfSpec({ carrier: "range4" })
-		case "span8":
+		case "range8":
 			return scalarOfSpec({ carrier: "range8" })
 		case "tick":
-			return scalarOfSpec({ carrier: "contract", name: "Tick" })
+			return scalarOfSpec({ carrier: "domain", name: "Tick" })
 		case "vector":
 			return scalarOfSpec({ carrier: "vector" })
 	}
@@ -1540,7 +1540,7 @@ const resolveRelation = (
 	roster: CaseRoster,
 	swarm: Swarm<SwarmFeature>,
 	decisions: Decisions,
-	spanKind: "span4" | "span8"
+	rangeKind: "range4" | "range8"
 ): Stored => {
 	const kept = (feature: SwarmFeature): boolean => decisions.draw(keep(swarm, feature))
 	const fieldNames = new Names(names.kinds)
@@ -1593,14 +1593,14 @@ const resolveRelation = (
 	const spare = Arr.filter(rest, (f) => keyable(f) && !primaryKey.includes(f))
 	const candidate = kept("candidate key") ? pickAmong(spare, sketch.candidate) : undefined
 	/**
-	 * The gated fields, after the drawn ones and the handle field and never in a key: a span field where Allen
+	 * The gated fields, after the drawn ones and the handle field and never in a key: a range field where Allen
 	 * relations or point memberships are drawn, a Tick field and a numeric(5,2) field where their parameters are.
 	 */
 	const gated: Array<FieldKind> = []
 	if (kept("allen") || kept("point in")) {
-		gated.push(spanKind)
+		gated.push(rangeKind)
 	}
-	if (kept("contract param")) {
+	if (kept("domain param")) {
 		gated.push("tick")
 	}
 	if (kept("typmod param")) {
@@ -1804,7 +1804,7 @@ class ReadScope {
 
 	/**
 	 * A parameter compared with or bound at `field`: declared with the field's own descriptor where the field is a Tick,
-	 * whose contract never meets its base without Type.base (scalar/compute/types.ts compatible), or a numeric(5,2)
+	 * whose domain never meets its base without Type.base (scalar/compute/types.ts compatible), or a numeric(5,2)
 	 * one compared with it ("compare") or bound to it where its gate keeps it ("bind"), and otherwise with its base.
 	 */
 	fieldParam(field: ProgramField, value: TypedLiteral, how: "bind" | "compare"): Param {
@@ -1849,7 +1849,7 @@ class RuleState<P> {
 	}
 }
 
-const isSpan = (v: Var): boolean => v.field.kind === "span4" || v.field.kind === "span8"
+const isRange = (v: Var): boolean => v.field.kind === "range4" || v.field.kind === "range8"
 
 const bindModes = [
 	"bind fresh",
@@ -1965,13 +1965,13 @@ const orderedOps: Arr.NonEmptyReadonlyArray<CompareOp> = compareOps
 const equalityOps: Arr.NonEmptyReadonlyArray<CompareOp> = ["eq", "ne"]
 
 /**
- * Whether a variable's values are totally ordered by the comparison operators: neither a boolean, a handle nor a span.
+ * Whether a variable's values are totally ordered by the comparison operators: neither a boolean, a handle nor a range.
  */
 const ordered = (v: Var): boolean =>
 	hasCap(v.field.type, "ordering") &&
 	v.field.type.carrier !== "bool" &&
 	v.field.type.carrier !== "code" &&
-	!isSpan(v)
+	!isRange(v)
 
 /**
  * The operand a variable of `type` is compared with: a literal (the floor), another variable of its type, or a
@@ -2012,7 +2012,7 @@ const resolveComparison = <P>(
 	sketch: CompareSketch
 ): Comparison | undefined => {
 	const left = pickAmong(
-		Arr.filter(state.vars, (v) => !isSpan(v)),
+		Arr.filter(state.vars, (v) => !isRange(v)),
 		sketch.left
 	)
 	if (left === undefined) {
@@ -2036,7 +2036,7 @@ const resolveBetween = <P>(state: RuleState<P>, sketch: BetweenSketch): Between 
 
 const resolveInSet = <P>(state: RuleState<P>, sketch: InSetSketch): InSet | undefined => {
 	const left = pickAmong(
-		Arr.filter(state.vars, (v) => !isSpan(v)),
+		Arr.filter(state.vars, (v) => !isRange(v)),
 		sketch.left
 	)
 	if (left === undefined) {
@@ -2049,7 +2049,7 @@ const resolveInSet = <P>(state: RuleState<P>, sketch: InSetSketch): InSet | unde
 }
 
 const resolveAllen = <P>(state: RuleState<P>, sketch: AllenSketch): AllenAtom | undefined => {
-	const left = pickAmong(Arr.filter(state.vars, isSpan), sketch.left)
+	const left = pickAmong(Arr.filter(state.vars, isRange), sketch.left)
 	if (left === undefined) {
 		return undefined
 	}
@@ -2061,12 +2061,12 @@ const resolveAllen = <P>(state: RuleState<P>, sketch: AllenSketch): AllenAtom | 
 }
 
 const resolvePointIn = <P>(state: RuleState<P>, sketch: PointInSketch): PointIn | undefined => {
-	const span = pickAmong(Arr.filter(state.vars, isSpan), sketch.span)
-	if (span === undefined) {
+	const range = pickAmong(Arr.filter(state.vars, isRange), sketch.range)
+	if (range === undefined) {
 		return undefined
 	}
-	const point = pickAmong(state.same(endpointType(span)), sketch.point)
-	return point === undefined ? undefined : { point, span }
+	const point = pickAmong(state.same(endpointType(range)), sketch.point)
+	return point === undefined ? undefined : { point, range }
 }
 
 const connectiveKinds: Arr.NonEmptyReadonlyArray<Connective["kind"]> = ["and", "or"]
@@ -2525,7 +2525,7 @@ type Offer =
 
 /**
  * The variables the rule bound in earlier matches that an imported parameter bound at `field` may be bound to: those of
- * the field's own type, which the variable then meets (a contract's or a refinement's variable meets no other type).
+ * the field's own type, which the variable then meets (a domain's or a refinement's variable meets no other type).
  */
 const fittingVars = <P>(state: RuleState<P>, field: ProgramField): ReadonlyArray<Var> =>
 	Arr.filter(state.vars, (v) => sameScalarType(v.field.type, field.type))
@@ -3291,12 +3291,12 @@ const resolveChild = <P extends ParentColumn>(
 const endpoint = (f: ProgramField) =>
 	hasCap(f.type, "hashing") &&
 	hasCap(f.type, "ordering") &&
-	f.kind !== "span4" &&
-	f.kind !== "span8"
+	f.kind !== "range4" &&
+	f.kind !== "range8"
 
 /**
  * The closure a read's root may match: over a relation's two distinct fields of one type whose values hash and are
- * ordered (no span, whose order is the range's), named in the root's scope; undefined where the relation has none.
+ * ordered (no range, whose order is the range's), named in the root's scope; undefined where the relation has none.
  */
 const resolveClosure = (
 	scope: ReadScope,
@@ -3532,7 +3532,7 @@ const resolveKeyRead = (
 }
 
 /**
- * The case's closed roster, its name drawn in the schema's scope after the contract's, which no relation or roster
+ * The case's closed roster, its name drawn in the schema's scope after the domain's, which no relation or roster
  * takes.
  */
 const resolveRoster = (names: Names, pick: number): CaseRoster => {
@@ -4223,15 +4223,15 @@ const columnNamed = (heading: ReadonlyArray<Column>, name: string): Column =>
  * kept case states the issue's perturbation).
  *
  *   closed User [Red, Green, Blue]
- *   relation Task { Payroll: handle, Task: numeric, HTTPRoute: handle, span40: span4, tick0: tick, fixed0: fixed }
+ *   relation Task { Payroll: handle, Task: numeric, HTTPRoute: handle, range40: range4, tick0: tick, fixed0: fixed }
  *     key [Payroll] key(HTTPRoute)
  *   facts Task: (Green, 0 stored as "0.0", Green, [1,3), 0, 1) (Red, 0, Red, [1,3), 1, 1 stored as "1.00")
- *   q0 = Task{Payroll: p0_0, Task: v0, HTTPRoute: v1, span40: v2, tick0: v3, fixed0: v4}
+ *   q0 = Task{Payroll: p0_0, Task: v0, HTTPRoute: v1, range40: v2, tick0: v3, fixed0: v4}
  *          find {Select: v0, task2note: v1, HttpRoute: v2, User: v3}, named stage0, p0_0 = Green
- *     attach Payroll (option): Task{Payroll: p.task2note, Task: p.Select, HTTPRoute: p.task2note, span40: p.HttpRoute,
+ *     attach Payroll (option): Task{Payroll: p.task2note, Task: p.Select, HTTPRoute: p.task2note, range40: p.HttpRoute,
  *                              tick0: p.User, fixed0: v5} find {Limit: v5}
- *       attach NOTE (array): Task{Payroll: v6, Task: v7, HTTPRoute: v8, span40: v9, tick0: v10, fixed0: p.Limit}
- *                            . Task{Payroll: v11, Task: v12, HTTPRoute: v13, span40: v14, tick0: v15, fixed0: p.Limit}
+ *       attach NOTE (array): Task{Payroll: v6, Task: v7, HTTPRoute: v8, range40: v9, tick0: v10, fixed0: p.Limit}
+ *                            . Task{Payroll: v11, Task: v12, HTTPRoute: v13, range40: v14, tick0: v15, fixed0: p.Limit}
  *                            where r.allen(v9, 1273, v14)
  *                            find {Group: v6, note: v7, Task_2_Note: v8, column0: v9,
  *                                  From: Logic.cond(r.ge(v12, 0), v12, 0)}
@@ -4244,19 +4244,19 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 	const payroll = acceptanceField("Payroll", "handle")
 	const amount = acceptanceField("Task", "numeric")
 	const route = acceptanceField("HTTPRoute", "handle")
-	const span = acceptanceField("span40", "span4")
+	const range = acceptanceField("range40", "range4")
 	const tick = acceptanceField("tick0", "tick")
 	const scaled = acceptanceField("fixed0", "fixed")
 	const task: Stored = {
 		kind: "stored",
 		name: "Task",
-		fields: [payroll, amount, route, span, tick, scaled],
+		fields: [payroll, amount, route, range, tick, scaled],
 		primaryKey: [payroll],
 		candidates: [[route]]
 	}
 	const zero = decimal("0")
 	const one = decimal("1")
-	const interval = canonicallySpelled({ kind: "span", start: 1n, end: 3n })
+	const interval = canonicallySpelled({ kind: "range", start: 1n, end: 3n })
 	const facts: ReadonlyArray<StoredFact> = [
 		[
 			canonicallySpelled({ kind: "handle", handle: "Green" }),
@@ -4277,7 +4277,7 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 	]
 	let vars = 0
 	const mint = (field: ProgramField): Var => ({ id: vars++, field })
-	const [v0, v1, v2, v3, v4] = [mint(amount), mint(route), mint(span), mint(tick), mint(scaled)]
+	const [v0, v1, v2, v3, v4] = [mint(amount), mint(route), mint(range), mint(tick), mint(scaled)]
 	const p0: Param = {
 		name: "p0_0",
 		type: declaredParamType(payroll.type),
@@ -4290,7 +4290,7 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 			{ field: payroll, operand: { kind: "param", param: p0 } },
 			varOf(amount, v0),
 			varOf(route, v1),
-			varOf(span, v2),
+			varOf(range, v2),
 			varOf(tick, v3),
 			varOf(scaled, v4)
 		],
@@ -4304,19 +4304,19 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 			parentOf(payroll, columnNamed(rootHeading, "task2note")),
 			parentOf(amount, columnNamed(rootHeading, "Select")),
 			parentOf(route, columnNamed(rootHeading, "task2note")),
-			parentOf(span, columnNamed(rootHeading, "HttpRoute")),
+			parentOf(range, columnNamed(rootHeading, "HttpRoute")),
 			parentOf(tick, columnNamed(rootHeading, "User")),
 			varOf(scaled, v5)
 		],
 		[varHead("Limit", v5)]
 	)
 	const limit = columnNamed(headingOf(payrollRule.head), "Limit")
-	const [v6, v7, v8, v9, v10] = [mint(payroll), mint(amount), mint(route), mint(span), mint(tick)]
+	const [v6, v7, v8, v9, v10] = [mint(payroll), mint(amount), mint(route), mint(range), mint(tick)]
 	const [v11, v12, v13, v14, v15] = [
 		mint(payroll),
 		mint(amount),
 		mint(route),
-		mint(span),
+		mint(range),
 		mint(tick)
 	]
 	const first = soleRule<ParentColumn>(
@@ -4325,7 +4325,7 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 			varOf(payroll, v6),
 			varOf(amount, v7),
 			varOf(route, v8),
-			varOf(span, v9),
+			varOf(range, v9),
 			varOf(tick, v10),
 			parentOf(scaled, limit)
 		],
@@ -4352,7 +4352,7 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 					varOf(payroll, v11),
 					varOf(amount, v12),
 					varOf(route, v13),
-					varOf(span, v14),
+					varOf(range, v14),
 					varOf(tick, v15),
 					parentOf(scaled, limit)
 				]
@@ -4477,9 +4477,9 @@ const drawnCase =
 		const kinds = new Set<NameKind>()
 		const names = new Names(kinds)
 		const roster = resolveRoster(names, sketch.roster)
-		const spanKind = upper(sketch.span) ? "span8" : "span4"
+		const rangeKind = upper(sketch.range) ? "range8" : "range4"
 		const relations = Arr.map(sketch.relations, (r, i) =>
-			resolveRelation(r, i, names, roster, swarm, decisions, spanKind)
+			resolveRelation(r, i, names, roster, swarm, decisions, rangeKind)
 		)
 		const [first, ...rest] = relations
 		if (first === undefined) {

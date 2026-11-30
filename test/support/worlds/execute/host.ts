@@ -6,12 +6,12 @@ import { regex } from "arkregex"
 /** Whether a field's integer values are int8 on the host, so a host number is passed as a bigint. */
 export const isWide = (domain: FieldDomain): boolean =>
 	(domain.kind === "integer" && domain.bits === 64) ||
-	(domain.kind === "contract" && domain.bits === 64) ||
-	(domain.kind === "span" && domain.bits === 64)
+	(domain.kind === "domain" && domain.bits === 64) ||
+	(domain.kind === "range" && domain.bits === 64)
 
 /**
  * A host value as grizzle's carrier of a field's domain, the one way the executor hands grizzle a model value: an
- * int8's number as a bigint, a wide span's endpoints too.
+ * int8's number as a bigint, a wide range's endpoints too.
  */
 export const carrierOf = (domain: FieldDomain, value: HostValue): unknown => {
 	if (!isWide(domain)) {
@@ -29,7 +29,7 @@ export const carrierOf = (domain: FieldDomain, value: HostValue): unknown => {
 /**
  * What the executor reads back into the model's host values, strictly: a value grizzle decoded (a row, a witness key),
  * or a cell's output text a direct writer read. A value of another shape is a defect of the run, never a value: the
- * model's domains are text, uuid, the integer types, boolean, a closed handle and an integer span.
+ * model's domains are text, uuid, the integer types, boolean, a closed handle and an integer range.
  */
 const refused = (what: string, value: unknown): Effect.Effect<never> =>
 	Effect.die(
@@ -43,7 +43,7 @@ const numberOf = (n: bigint, what: string): Effect.Effect<number> => {
 		: refused(`${what} past the safe integers`, n)
 }
 
-/** A value grizzle decoded: text, a number, a bigint the model holds as a number, a boolean, or a span. */
+/** A value grizzle decoded: text, a number, a bigint the model holds as a number, a boolean, or a range. */
 const valueOfCarrier = (cell: unknown, what: string): Effect.Effect<HostValue> => {
 	if (typeof cell === "string" || typeof cell === "boolean") {
 		return Effect.succeed(cell)
@@ -96,7 +96,7 @@ export const factOfKey = (values: unknown, what: string): Effect.Effect<HostFact
 	Predicate.isObject(values) ? factOfRow(values, Rec.keys(values), what) : refused(what, values)
 
 const integerText = regex("^-?(0|[1-9][0-9]*)$")
-const spanText = regex("^\\[(-?[0-9]+),(-?[0-9]+)\\)$")
+const rangeText = regex("^\\[(-?[0-9]+),(-?[0-9]+)\\)$")
 
 const integerOf = (text: string, what: string): Effect.Effect<number> =>
 	integerText.test(text) ? numberOf(BigInt(text), what) : refused(what, text)
@@ -122,7 +122,7 @@ export const valueOfText = (
 				return handle === undefined || handle === "" ? refused(what, text) : Effect.succeed(handle)
 			})
 		case "integer":
-		case "contract":
+		case "domain":
 			return integerOf(text, what)
 		case "boolean":
 			return text === "t"
@@ -130,8 +130,8 @@ export const valueOfText = (
 				: text === "f"
 					? Effect.succeed(false)
 					: refused(what, text)
-		case "span": {
-			const match = spanText.exec(text)
+		case "range": {
+			const match = rangeText.exec(text)
 			const [, start, end] = match ?? []
 			return start === undefined || end === undefined
 				? refused(what, text)

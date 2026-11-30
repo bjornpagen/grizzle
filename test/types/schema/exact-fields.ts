@@ -10,7 +10,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * under the directive the type-test batch disarms exactly where the rule refuses it. The rule, the oracle: an exact
  * field holds its carrier's exact values as they are, integer and money arithmetic's, its host value a bigint or a Money
  * of any size; a plain field holds one only through Type.cast; a parameter and a literal of its family meet it; and no
- * contract is over one. Each statement is a cell of the box.
+ * domain is over one. Each statement is a cell of the box.
  */
 
 /** A cell: what it states, its statement, and the rule's verdict, a refusal its types name or one they name none of. */
@@ -25,7 +25,7 @@ interface ExactCase {
 
 const admitted = { kind: "admitted" } as const
 
-const contractRefusal: Refused =
+const domainRefusal: Refused =
 	"no domain is over an exact value of any size: declare it over int8, numeric(p, s) or money"
 
 const boxCases: ReadonlyArray<ExactCase> = [
@@ -103,14 +103,14 @@ const boxCases: ReadonlyArray<ExactCase> = [
 		verdict: admitted
 	},
 	{
-		what: "a contract over the exact integer",
+		what: "a domain over the exact integer",
 		statement: 'domain<typeof probeKey>()("Huge", exactInteger)',
-		verdict: { kind: "refusal", refusal: contractRefusal }
+		verdict: { kind: "refusal", refusal: domainRefusal }
 	},
 	{
-		what: "a contract over the exact money",
+		what: "a domain over the exact money",
 		statement: 'domain<typeof probeKey>()("Total", exactMoney)',
-		verdict: { kind: "refusal", refusal: contractRefusal }
+		verdict: { kind: "refusal", refusal: domainRefusal }
 	}
 ]
 

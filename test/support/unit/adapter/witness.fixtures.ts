@@ -47,7 +47,7 @@ import { type DrawnSchema } from "#test/support/served-login.ts"
  * never from the server's prose.
  *
  * Over generated installations, a public schema (test/support/oracle/public) extended by its law level (laws.ts: a roster
- * whose codes hold holes, a code key, a set, checked contracts that may share one domain, a generated column, a table
+ * whose codes hold holes, a code key, a set, checked domains that may share one domain, a generated column, a table
  * CHECK) and installed under the level's codes, a drawn ErrorResponse: a SQLSTATE grizzle branches on or another; a constraint the installation installs, under its
  * table or domain, a law's identity, a name of no installation, or none; the schema it reports, the installation's,
  * another or none; the table or data type, the constraint's owner, another of the installation, another domain or
@@ -66,7 +66,7 @@ import { type DrawnSchema } from "#test/support/served-login.ts"
  * is grizzle's own defect; a 23000 on a law's identity with grizzle's DETAIL rejects that law at the refused key, decoded
  * through its columns (a uuid as its text, an integer as its number, a closed id's code as its handle, a text as itself);
  * any other class 23 violation reported in the installation's schema rejects the laws its constraint maps to under the
- * owner it reports, a shared domain's (a text pattern's, or one definition's contracts', typing several columns, each
+ * owner it reports, a shared domain's (a text pattern's, or one definition's domains', typing several columns, each
  * its own law) narrowed to the columns of the relations the statement writes, the host asked about those columns alone, the one law
  * decided and several `some`, where the host decides none; and everything else is ExecutionFailure carrying the server's
  * report as given. Which constraint maps to
@@ -352,7 +352,7 @@ const refusalGen: Gen<DetailSketch> = (inner) => ({
 
 const changeGen: Gen<DetailSketch> = (inner) => ({
 	kind: "a concurrent change",
-	reason: inner.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "SpanKeyChange"])),
+	reason: inner.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "RangeKeyChange"])),
 	relation: inner.draw(pick),
 	at: inner.draw(
 		weighted<ChangeAt>([
@@ -733,7 +733,7 @@ const generatedColumnCase: Gen<WitnessSketch> = witnessOf(
 
 /**
  * A CHECK violation the installation's schema reports under an installed constraint's own owner, raised by a write
- * statement into one drawn relation, under a law level whose two contracts share one domain: a shared domain's law
+ * statement into one drawn relation, under a law level whose two domains share one domain: a shared domain's law
  * narrowed to the relation written whenever the constraint drawn is the shared domain's and the relation one of the two
  * its domain types.
  */
@@ -767,7 +767,7 @@ const closedChangeCase: Gen<WitnessSketch> = witnessGen((source) => ({
 	sqlstate: sqlstates.grizzleConcurrentChange,
 	detail: {
 		kind: "a concurrent change",
-		reason: source.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "SpanKeyChange"])),
+		reason: source.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "RangeKeyChange"])),
 		relation: source.draw(pick),
 		at: "a closed relation"
 	}

@@ -924,7 +924,7 @@ export const judgeHistory = (
  * The rows of keys `from` to `to`, each a chain of value 1, ids ten times its key plus 1 to 6, two marks and a block
  * of no link (id ten times the key plus 6), inserted by
  * one statement per table. The block holds no link out, so every rule reads the state as it would without it; it is
- * stored so that N's key index spans pages as every table's does: PostgreSQL 19 takes a SIRead lock on a whole B-tree
+ * stored so that N's key index ranges pages as every table's does: PostgreSQL 19 takes a SIRead lock on a whole B-tree
  * that holds no entry (nbtsearch.c _bt_first: "the index is completely empty. Lock relation because nothing finer to
  * lock exists"), so over an empty N every probe of a block, bounded by its key or not, would lock N's key index whole.
  */

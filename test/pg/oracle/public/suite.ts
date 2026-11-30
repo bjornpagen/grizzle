@@ -146,7 +146,7 @@ const caseSketch = (
 	ambient: ordinarySession,
 	restorage: { shift: 0, respell: 0 },
 	roster: 0,
-	span: 0,
+	range: 0,
 	relations,
 	reads: [],
 	planted: {
@@ -357,7 +357,7 @@ const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
  * - each refusal class a read can meet at the public boundary: a parameter of another host type (encode), a window
  *   size that is no safe integer of at least 1, and an anchor key of another length than its order's;
  * - every program form the generator draws (generate.ts programForms): imports bound to variables and to parameters,
- *   interiors, named stages, computed head and group keys, ranges, sets, relation parameters, closures, contract and
+ *   interiors, named stages, computed head and group keys, ranges, sets, relation parameters, closures, domain and
  *   typmod parameters, Allen relations and point memberships, each built through the public builders.
  *
  * The identifier kinds and every shape the program took are noted too, so the residual-risk line says how much of that

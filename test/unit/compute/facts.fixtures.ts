@@ -16,7 +16,7 @@ type Small = -5 | -1 | 0 | 1 | 5
 
 const smalls: Arr.NonEmptyReadonlyArray<Small> = [-5, -1, 0, 1, 5]
 
-/** A comparison of the contract's value with literals, a conjunct of its predicate. */
+/** A comparison of the domain's value with literals, a conjunct of its predicate. */
 type Atom =
 	| { readonly op: "ge" | "gt" | "le" | "lt" | "ne" | "eq"; readonly value: Small }
 	| { readonly op: "between"; readonly low: Small; readonly high: Small }
@@ -66,7 +66,7 @@ const atomFacts = (atom: Atom): ReadonlyArray<Fact> => {
 	}
 }
 
-/** A base a contract is drawn over, the literal of a small value at it, and whether its type has every value finite. */
+/** A base a domain is drawn over, the literal of a small value at it, and whether its type has every value finite. */
 interface Base {
 	readonly name: "integer" | "bigint" | "numeric"
 	readonly field: TestField
@@ -86,7 +86,7 @@ export const impliedFacts = (base: Base, atoms: ReadonlyArray<Atom>): ReadonlyAr
 	return Arr.filter(factNames, (f) => implied.has(f))
 }
 
-/** A comparison as the contract's predicate states it over its value. */
+/** A comparison as the domain's predicate states it over its value. */
 const comparison = (x: ScalarTerm, atom: Atom, base: Base): { readonly expr: OpenExpr } => {
 	switch (atom.op) {
 		case "between":
@@ -112,12 +112,12 @@ export const predicateOf =
 	}
 
 /**
- * Where the operation's operand is: a column of the contract, a parameter of it, bound as its base, or a conditional
+ * Where the operation's operand is: a column of the domain, a parameter of it, bound as its base, or a conditional
  * between two readings of the column.
  */
 type Form = "column" | "parameter" | "conditional"
 
-/** One case: a contract's base, predicate and declaration, and the fact an operation over a term of it needs. */
+/** One case: a domain's base, predicate and declaration, and the fact an operation over a term of it needs. */
 interface FactCase {
 	readonly base: Base
 	readonly atoms: Arr.NonEmptyReadonlyArray<Atom>
@@ -143,7 +143,7 @@ export const caseGen: Gen<FactCase> = (source) => {
 }
 
 /**
- * The partial operation over the contract's term `x` that needs `fact`, and whether its operand is `x` itself: a
+ * The partial operation over the domain's term `x` that needs `fact`, and whether its operand is `x` itself: a
  * division, whose divisor an integer's exact division widens and still reads as `x`; over numeric a square root and
  * min_scale; over an integer a square root and min_scale of its numeric conversion, whose operand is the conversion.
  */

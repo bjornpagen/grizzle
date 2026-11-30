@@ -40,7 +40,7 @@ import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
  * opened without a token has no facts of its token's contexts, and one whose server attests none no facts of its
  * attested contexts: a Db with neither has the setting `{}`.
  *
- * Claims are JSON, which has no bigint, and an instant is a bigint contract (a token's `exp` and `iat` among them), so
+ * Claims are JSON, which has no bigint, and an instant is a bigint domain (a token's `exp` and `iat` among them), so
  * an integer claim is read as JSON states integers. An int8 claim, and a numeric(p, 0) one, whose host value is a
  * bigint, is a JSON number that is a safe integer, or a string of decimal digits with an optional leading minus, read
  * as a bigint; an int2 or int4 claim is a safe-integer number.
@@ -50,7 +50,7 @@ import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
  * installation's codes, so a claim of a handle the roster does not hold live is refused like any value its encoder
  * refuses.
  *
- * A field whose type is refined, by a pattern or a contract's predicate, is judged by PostgreSQL, never on the host:
+ * A field whose type is refined, by a pattern or a domain's predicate, is judged by PostgreSQL, never on the host:
  * every statement that reads the context casts each claim to the type it is judged by, its domain included (sql/print.ts
  * contextClaims), so a value its refinement refuses fails that statement with the domain's error.
  *

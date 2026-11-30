@@ -150,7 +150,7 @@ const inputFill = (
  *   other function may read any;
  * - the role's row policies are its own (roleWorld);
  * - the objects an ON CONFLICT with no target arbitrates on a relation's table are its primary key's, each UNIQUE's and
- *   each span key's natives, each by the columns of its fields.
+ *   each range key's natives, each by the columns of its fields.
  *
  * Every name the extractor meets that these do not name is a reason the certifier refuses, never a pass. A role's world
  * is rendered as the installation renders it, which refuses it where its rendering does.
@@ -370,7 +370,7 @@ const fieldNames = (columns: ReadonlyArray<NativeColumn>): ReadonlyArray<string>
 
 /**
  * The relation and fields of a native an ON CONFLICT with no target arbitrates by (sql/ast.ts OnConflict `every`): a
- * primary key, a UNIQUE or a span key; none for any other native.
+ * primary key, a UNIQUE or a range key; none for any other native.
  */
 const arbiterOf = (
 	object: NativeObject
@@ -382,7 +382,7 @@ const arbiterOf = (
 		return { relation: object.relation.name, fields: fieldNames(object.columns) }
 	}
 	return object.kind === "WithoutOverlaps"
-		? { relation: object.relation.name, fields: fieldNames([...object.key.scalars, object.span]) }
+		? { relation: object.relation.name, fields: fieldNames([...object.key.scalars, object.range]) }
 		: undefined
 }
 

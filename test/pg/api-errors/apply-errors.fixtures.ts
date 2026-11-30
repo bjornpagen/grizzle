@@ -116,7 +116,7 @@ export const programs = Object.freeze({
 /**
  * Each field's invalid class, constructed, never filtered: a string holding a letter no uuid's hexadecimal holds; an
  * integer past int4's range, either side; a bigint past int8's; a value of no boolean type; a text of the label's
- * letters holding NUL; a span of bigint endpoints whose end is not past its start.
+ * letters holding NUL; a range of bigint endpoints whose end is not past its start.
  */
 const refusedValues: { readonly [F in Field]: Gen<unknown> } = {
 	id: (source) => {
@@ -144,7 +144,7 @@ const refusedValues: { readonly [F in Field]: Gen<unknown> } = {
 
 /**
  * Whether a case binds the described member's label parameter to a text outside the label's pattern, which PostgreSQL
- * refuses as it binds it, `paramRejected` at the parameter (README, "Contracts and patterns"): the encoder checks only
+ * refuses as it binds it, `paramRejected` at the parameter (README, "Domains and patterns"): the encoder checks only
  * the base type, so a value the text codec admits, a string with no NUL and no lone surrogate, is the pattern's to
  * judge, and the pattern is restated here over the value passed. A fact of the array member outside the pattern is
  * the label's law's, which answers the write.

@@ -126,7 +126,7 @@ import {
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
-import { admitContract, spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { admitDomain, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import { Id, idKey, idName } from "#test/support/ids.ts"
 import { messageOf } from "#test/support/message.ts"
 import { type Leading, leadingHeadings } from "#test/support/open.ts"
@@ -176,12 +176,12 @@ const plainDescriptors = {
  * A case is drawn as data (SchemaCase) and read twice: rendered as TypeScript, and built through the builders'
  * JavaScript cores (schema/relation.ts, schema/statements.ts, schema/world.ts, the descriptor cores of
  * test/support/fixtures/descriptors.ts) and compiled as the runtime compiles it (testArtifacts). Its base is valid by
- * construction: rosters, contracts, relations of drawn fields and keys, key, containment and mutable statements, a
+ * construction: rosters, domains, relations of drawn fields and keys, key, containment and mutable statements, a
  * family with its folds, a closed relation with a relation whose fields PostgreSQL generates from
  * it, a derived extension and roles; the engine refusing it is a defect of the generator, which fails the run. Its
  * probes each state one declaration or host value over the base, valid or with one planted fault (SchemaFault): the
  * oracle's refusal of a probe (Verdict), the engine's CompileError, its admission of a host value or the identities it
- * would build a contract's name into, must be the reason its fault predicts (refusals, Expected), or the run fails.
+ * would build a domain's name into, must be the reason its fault predicts (refusals, Expected), or the run fails.
  *
  * The classes of declarations the types accept and the engine refuses are declared (declaredClasses), and drawn as
  * any other probe with no directive, each refusal asserted by its reason: unkeyedTarget, a containment or a mirror into
@@ -195,14 +195,14 @@ const plainDescriptors = {
 /** The constructs a case may hold, each a swarm feature: a part of its base, or a probe beside it. */
 const schemaConstructs = [
 	"secondRoster",
-	"contract",
-	"nestedContract",
+	"domain",
+	"nestedDomain",
 	"regexField",
 	"numericField",
 	"dateField",
 	"moneyField",
 	"vectorField",
-	"spanField",
+	"rangeField",
 	"closedIdField",
 	"bitsField",
 	"keyStatement",
@@ -241,7 +241,7 @@ const schemaConstructs = [
 	"slotContainmentProbe",
 	"fixedTargetProbe",
 	"valueProbe",
-	"contractNameProbe"
+	"domainNameProbe"
 ] as const
 type SchemaConstruct = (typeof schemaConstructs)[number]
 
@@ -334,7 +334,7 @@ const schemaFaults = [
 	"mutableDerived",
 	"parameterizedCheck",
 	"parameterizedSelect",
-	"parameterizedContract",
+	"parameterizedDomain",
 	"literalKind",
 	"finNotDrawn",
 	"countedPair",
@@ -359,7 +359,7 @@ const schemaFaults = [
 	"uuidSpelling",
 	"bitsStranger",
 	"bitsRepeated",
-	"contractName",
+	"domainName",
 	"atShort",
 	"atMissing",
 	"atSwapped",
@@ -391,7 +391,7 @@ const schemaFaults = [
 	"conflictingRow",
 	"generatedReadsGenerated",
 	"generatedWrongType",
-	"generatedContract",
+	"generatedDomain",
 	"generatedTwiceNamed",
 	"finOverClosedNotNatural",
 	"slotOverOrdinary",
@@ -403,7 +403,7 @@ const schemaFaults = [
 	"countedSide",
 	"concatCounted",
 	"concatHidden",
-	"contractEnd",
+	"domainEnd",
 	"finOverDerived",
 	"emptyHead",
 	"headingGroups",
@@ -421,9 +421,9 @@ type SchemaFault = (typeof schemaFaults)[number]
  * within its relation's units: a rule reads an aggregate's groups whether it is unit-local or not, judged whole where
  * it is (analysis/theory/unit.ts) and probed at the groups a write touches where it is not (analysis/theory/query.ts
  * GroupedMatch), so the derived probes state them as forms (derivedKeyed, derivedChecked, derivedSelectedKey,
- * derivedLeft, derivedRight, derivedMirrors). Where its groups span its relation's units (`aggregatesAcrossUnits`), each
+ * derivedLeft, derivedRight, derivedMirrors). Where its groups cross its relation's units (`aggregatesAcrossUnits`), each
  * is refused when the schema compiles (aggregateAcrossUnits): a probe at a touched group would fold again every row of
- * a group spanning the units (analysis/theory/query.ts refuseAggregatesAcrossUnits, lane NOSETTINGS's 37b7e030f2 and
+ * a group across the units (analysis/theory/query.ts refuseAggregatesAcrossUnits, lane NOSETTINGS's 37b7e030f2 and
  * 51aa55e1f8), a unit no type tracks.
  */
 const declaredClasses = ["unkeyedTarget", "castFits", "aggregateAcrossUnits"] as const
@@ -556,7 +556,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	),
 	parameterizedCheck: named("a schema predicate reads no parameter"),
 	parameterizedSelect: named("a schema predicate reads no parameter"),
-	parameterizedContract: named("a schema predicate reads no parameter"),
+	parameterizedDomain: named("a schema predicate reads no parameter"),
 	literalKind: structural(
 		{ tag: "MalformedDescription" },
 		"a literal is a host value of its field's kind"
@@ -593,11 +593,11 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	unnamedId: named(unnamedIdRefusal),
 	endpointType: structural(
 		{ tag: "UnsupportedOperation" },
-		"a span's endpoint is an integer or a bigint, or a contract over one"
+		"a range's endpoint is an integer or a bigint, or a domain over one"
 	),
 	widthType: structural(
 		{ tag: "MalformedDescription" },
-		"a span's width is a value of its endpoint's host type"
+		"a range's width is a value of its endpoint's host type"
 	),
 	numericArity: structural(
 		{ tag: "MalformedDescription" },
@@ -663,7 +663,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	strayNegation: named("not a field of the arms the bindings select"),
 	bindingType: structural(
 		{ tag: "MalformedDescription" },
-		"a variable binds a field of its own type, a contract's never its bare base's"
+		"a variable binds a field of its own type, a domain's never its bare base's"
 	),
 	negatedBindingType: structural(
 		{ tag: "MalformedDescription" },
@@ -686,9 +686,9 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		{ tag: "GeneratedRefused" },
 		"a generated field's term is of its declared type but for the pattern and byte bound its column's domain checks, at its own position"
 	),
-	generatedContract: structural(
+	generatedDomain: structural(
 		{ tag: "GeneratedRefused" },
-		"a contract is a type of its own, so a bigint term fills no Tally field"
+		"a domain is a type of its own, so a bigint term fills no Tally field"
 	),
 	generatedTwiceNamed: named("a generated field is named apart from the relation's written fields"),
 	finOverClosedNotNatural: structural(
@@ -728,7 +728,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	concatHidden: named(
 		"a concat fold names its (before, after) pair after its value: its law reads each member's running value"
 	),
-	contractEnd: named(
+	domainEnd: named(
 		"a fold's accumulators and ends are of its plane's type: another integer width, numeric typmod or domain is another type"
 	),
 	countedSide: named("a family's slots are fin(owner, count), the owner's count"),
@@ -780,7 +780,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		{ tag: "MalformedDescription" },
 		"a key term is of its key field's roster, whatever its handles' spellings"
 	),
-	contractName: typed("a domain's name is one literal, the brand of its values", {
+	domainName: typed("a domain's name is one literal, the brand of its values", {
 		identity: "several"
 	}),
 	selectedCounted: named(wholeMember),
@@ -793,7 +793,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 /**
  * The reason a fault's refusal is, as the oracle states it, structured data and never its prose: the engine's
  * CompileError by its tag and, for a role's refusal, the rule it names; a host value's refusal by its ValueFault; or a
- * domain name the engine would build contracts of several identities from.
+ * domain name the engine would build domains of several identities from.
  */
 type Expected =
 	| {
@@ -916,7 +916,7 @@ type PgSpelling = (typeof pgSpellings)[number]
 /** The serial family's spellings, each a refusal of a descriptor: grizzle mints no ids (scalar/minted.ts). */
 const mintedSpellings = ["smallserial", "serial", "bigserial", "uuidv7"] as const
 
-/** The integer spellings a span's endpoint may be. */
+/** The integer spellings a range's endpoint may be. */
 const endpointSpellings = ["int4", "int8"] as const
 type EndpointSpelling = (typeof endpointSpellings)[number]
 
@@ -970,10 +970,10 @@ const patterns: Arr.NonEmptyReadonlyArray<Pattern> = [
 	...Arr.map(escapes, (source): Pattern => ({ source: `^${source}$`, flags: "default" }))
 ]
 
-/** A span's endpoint: an integer or a bigint spelling, or a contract over one. */
+/** A range's endpoint: an integer or a bigint spelling, or a domain over one. */
 type Endpoint =
 	| { readonly kind: "pg"; readonly spelling: EndpointSpelling }
-	| { readonly kind: "contract"; readonly name: string }
+	| { readonly kind: "domain"; readonly name: string }
 
 /** A field's type as a case draws it, every spelling of it. */
 type FieldType =
@@ -984,21 +984,21 @@ type FieldType =
 	| { readonly kind: "numeric"; readonly precision: number; readonly scale: number }
 	| { readonly kind: "vector"; readonly dims: number }
 	| { readonly kind: "text"; readonly pattern: Pattern }
-	| { readonly kind: "contract"; readonly name: string }
+	| { readonly kind: "domain"; readonly name: string }
 	| { readonly kind: "closedId"; readonly roster: string }
 	| { readonly kind: "bits"; readonly roster: string }
-	| { readonly kind: "span"; readonly endpoint: Endpoint; readonly width: Width | undefined }
+	| { readonly kind: "range"; readonly endpoint: Endpoint; readonly width: Width | undefined }
 
-/** A span's fixed width, a value of its endpoint's host type: a number over an integer, a bigint over a bigint. */
+/** A range's fixed width, a value of its endpoint's host type: a number over an integer, a bigint over a bigint. */
 type Width =
 	| { readonly host: "number"; readonly value: number }
 	| { readonly host: "bigint"; readonly value: bigint }
 
-/** An accumulated field's start, a value of its type at its axis's base: a branded contract's by its constructor. */
+/** An accumulated field's start, a value of its type at its axis's base: a branded domain's by its constructor. */
 type Start =
 	| { readonly kind: "integer"; readonly value: number }
 	| { readonly kind: "bigint"; readonly value: bigint }
-	| { readonly kind: "branded"; readonly contract: string; readonly value: bigint }
+	| { readonly kind: "branded"; readonly domain: string; readonly value: bigint }
 	| { readonly kind: "handle"; readonly roster: string; readonly handle: string }
 	| { readonly kind: "noHandles"; readonly roster: string }
 	| { readonly kind: "text"; readonly value: string }
@@ -1021,8 +1021,8 @@ interface RosterSpec {
 	readonly handles: Arr.NonEmptyReadonlyArray<string>
 }
 
-/** A contract over a base type, a contract among them. */
-interface ContractSpec {
+/** A domain over a base type, a domain among them. */
+interface DomainSpec {
 	readonly name: string
 	readonly base: FieldType
 }
@@ -1166,7 +1166,7 @@ const listsOf = (
 /** A case's base: valid by construction, the engine builds and compiles it. */
 interface Base {
 	readonly rosters: Arr.NonEmptyReadonlyArray<RosterSpec>
-	readonly contracts: ReadonlyArray<ContractSpec>
+	readonly domains: ReadonlyArray<DomainSpec>
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSpec>
 	readonly statements: ReadonlyArray<StatementSpec>
 	readonly family: FamilySpec | undefined
@@ -1417,21 +1417,21 @@ const orderedRosters = (
 	return Arr.isReadonlyArrayNonEmpty(ordered) ? ordered : [rosterPool[0]]
 }
 
-/** The contracts a case may declare, over the types a contract admits, one over another. */
-const contractNames = ["Cents", "Rate", "Code", "Day", "Mode", "Outer"] as const
+/** The domains a case may declare, over the types a domain admits, one over another. */
+const domainNames = ["Cents", "Rate", "Code", "Day", "Mode", "Outer"] as const
 
-/** A type a contract may be over: a value domain, never a set, vector or span. */
-const contractBaseOf = (
+/** A type a domain may be over: a value domain, never a set, vector or range. */
+const domainBaseOf = (
 	d: Drawing,
 	roster: RosterSpec,
-	contracts: ReadonlyArray<ContractSpec>
+	domains: ReadonlyArray<DomainSpec>
 ): FieldType => {
-	const nested = Arr.isReadonlyArrayNonEmpty(contracts) && d.upTo(1) === 1
+	const nested = Arr.isReadonlyArrayNonEmpty(domains) && d.upTo(1) === 1
 	if (nested) {
-		d.note("nestedContract")
+		d.note("nestedDomain")
 	}
 	return nested
-		? { kind: "contract", name: d.from(Arr.map(contracts, (c) => c.name)) }
+		? { kind: "domain", name: d.from(Arr.map(domains, (c) => c.name)) }
 		: d.from<FieldType>([
 				{ kind: "pg", spelling: d.from(["int8", "int4"] as const) },
 				{ kind: "numeric", precision: 7, scale: 2 },
@@ -1442,37 +1442,37 @@ const contractBaseOf = (
 			])
 }
 
-/** The contracts a case declares: up to three, each over a value domain or an earlier contract. */
-const contractsOf = (
+/** The domains a case declares: up to three, each over a value domain or an earlier domain. */
+const domainsOf = (
 	d: Drawing,
 	rosters: Arr.NonEmptyReadonlyArray<RosterSpec>
-): ReadonlyArray<ContractSpec> => {
-	if (!d.keep("contract")) {
+): ReadonlyArray<DomainSpec> => {
+	if (!d.keep("domain")) {
 		return []
 	}
 	const count = 1 + d.upTo(2)
 	return Arr.reduce(
 		upTo(count, (i) => i),
 		[],
-		(made: ReadonlyArray<ContractSpec>, i) => [
+		(made: ReadonlyArray<DomainSpec>, i) => [
 			...made,
 			{
-				name: defined(contractNames[i], "a domain name"),
-				base: contractBaseOf(d, d.from(rosters), made)
+				name: defined(domainNames[i], "a domain name"),
+				base: domainBaseOf(d, d.from(rosters), made)
 			}
 		]
 	)
 }
 
-/** Whether a contract's chain ends at an integer or a bigint: a span's endpoint. */
-const integerContract = (contracts: ReadonlyArray<ContractSpec>, name: string): boolean => {
-	const found = Arr.findFirst(contracts, (c) => c.name === name)
+/** Whether a domain's chain ends at an integer or a bigint: a range's endpoint. */
+const integerDomain = (domains: ReadonlyArray<DomainSpec>, name: string): boolean => {
+	const found = Arr.findFirst(domains, (c) => c.name === name)
 	if (Option.isNone(found)) {
 		return false
 	}
 	const base = found.value.base
-	return base.kind === "contract"
-		? integerContract(contracts, base.name)
+	return base.kind === "domain"
+		? integerDomain(domains, base.name)
 		: base.kind === "pg" && Arr.contains(endpointSpellings, base.spelling)
 }
 
@@ -1480,10 +1480,10 @@ const integerContract = (contracts: ReadonlyArray<ContractSpec>, name: string): 
 const fieldTypeOf = (
 	d: Drawing,
 	rosters: Arr.NonEmptyReadonlyArray<RosterSpec>,
-	contracts: ReadonlyArray<ContractSpec>
+	domains: ReadonlyArray<DomainSpec>
 ): FieldType => {
 	const roster = d.from(rosters).name
-	const integers = Arr.filter(contracts, (c) => integerContract(contracts, c.name))
+	const integers = Arr.filter(domains, (c) => integerDomain(domains, c.name))
 	const forms: ReadonlyArray<readonly [SchemaConstruct | "plain", () => FieldType]> = [
 		["plain", () => ({ kind: "pg", spelling: d.from(pgSpellings) })],
 		["plain", () => ({ kind: "uuid" })],
@@ -1508,26 +1508,21 @@ const fieldTypeOf = (
 		["closedIdField", () => ({ kind: "closedId", roster })],
 		["bitsField", () => ({ kind: "bits", roster })],
 		[
-			"spanField",
+			"rangeField",
 			() => {
 				const endpoint: Endpoint =
 					Arr.isReadonlyArrayNonEmpty(integers) && d.upTo(1) === 1
-						? { kind: "contract", name: d.from(integers).name }
+						? { kind: "domain", name: d.from(integers).name }
 						: { kind: "pg", spelling: d.from(endpointSpellings) }
 				const spelling =
-					endpoint.kind === "pg" ? endpoint.spelling : integerEnd(contracts, endpoint.name)
+					endpoint.kind === "pg" ? endpoint.spelling : integerEnd(domains, endpoint.name)
 				const width: Width =
 					spelling === "int8" ? { host: "bigint", value: 7n } : { host: "number", value: 7 }
-				return { kind: "span", endpoint, width: d.upTo(1) === 1 ? width : undefined }
+				return { kind: "range", endpoint, width: d.upTo(1) === 1 ? width : undefined }
 			}
 		],
-		...(Arr.isReadonlyArrayNonEmpty(contracts)
-			? [
-					[
-						"contract",
-						(): FieldType => ({ kind: "contract", name: d.from(contracts).name })
-					] as const
-				]
+		...(Arr.isReadonlyArrayNonEmpty(domains)
+			? [["domain", (): FieldType => ({ kind: "domain", name: d.from(domains).name })] as const]
 			: [])
 	]
 	const kept = Arr.filter(forms, ([construct]) => construct === "plain" || d.keep(construct))
@@ -1538,10 +1533,10 @@ const fieldTypeOf = (
 }
 
 /**
- * Whether a key may hold a field of this type: a value an index entry bounds, never a set, a vector, a span, a float, a
+ * Whether a key may hold a field of this type: a value an index entry bounds, never a set, a vector, a range, a float, a
  * numeric of no typmod or a text no pattern bounds, whose widest values no B-tree entry holds.
  */
-const keyable = (t: FieldType, contracts: ReadonlyArray<ContractSpec>): boolean => {
+const keyable = (t: FieldType, domains: ReadonlyArray<DomainSpec>): boolean => {
 	switch (t.kind) {
 		case "pg":
 			return !Arr.contains(["numeric", "float4", "float8", "money"] as const, t.spelling)
@@ -1553,13 +1548,13 @@ const keyable = (t: FieldType, contracts: ReadonlyArray<ContractSpec>): boolean 
 			return true
 		case "text":
 			return textBounded(t.pattern)
-		case "contract": {
-			const found = Arr.findFirst(contracts, (c) => c.name === t.name)
-			return Option.isSome(found) && keyable(found.value.base, contracts)
+		case "domain": {
+			const found = Arr.findFirst(domains, (c) => c.name === t.name)
+			return Option.isSome(found) && keyable(found.value.base, domains)
 		}
 		case "vector":
 		case "bits":
-		case "span":
+		case "range":
 			return false
 	}
 }
@@ -1606,7 +1601,7 @@ const relationOf = (
 	d: Drawing,
 	name: string,
 	rosters: Arr.NonEmptyReadonlyArray<RosterSpec>,
-	contracts: ReadonlyArray<ContractSpec>
+	domains: ReadonlyArray<DomainSpec>
 ): RelationSpec => {
 	const idType = d.from<FieldType>([
 		{ kind: "uuid" },
@@ -1615,10 +1610,10 @@ const relationOf = (
 	const names = Arr.take(d.some(fieldNames), 1 + d.upTo(3))
 	const fields = Arr.map(names, (field): FieldSpec => ({
 		name: field,
-		type: fieldTypeOf(d, rosters, contracts),
+		type: fieldTypeOf(d, rosters, domains),
 		writing: callerWriting
 	}))
-	const keyed = Arr.filter(fields, (f) => keyable(f.type, contracts))
+	const keyed = Arr.filter(fields, (f) => keyable(f.type, domains))
 	const second = Arr.isReadonlyArrayNonEmpty(keyed) && d.upTo(3) === 0 ? [d.from(keyed).name] : []
 	return {
 		name,
@@ -1627,16 +1622,16 @@ const relationOf = (
 	}
 }
 
-/** Whether an aggregate's sum, mean, min and max read a field of this type: a number, through its contracts. */
-const aggregatable = (t: FieldType, contracts: ReadonlyArray<ContractSpec>): boolean => {
+/** Whether an aggregate's sum, mean, min and max read a field of this type: a number, through its domains. */
+const aggregatable = (t: FieldType, domains: ReadonlyArray<DomainSpec>): boolean => {
 	switch (t.kind) {
 		case "pg":
 			return !Arr.contains(["money", "bool"] as const, t.spelling)
 		case "numeric":
 			return true
-		case "contract": {
-			const found = Arr.findFirst(contracts, (c) => c.name === t.name)
-			return Option.isSome(found) && aggregatable(found.value.base, contracts)
+		case "domain": {
+			const found = Arr.findFirst(domains, (c) => c.name === t.name)
+			return Option.isSome(found) && aggregatable(found.value.base, domains)
 		}
 		case "uuid":
 		case "date":
@@ -1645,7 +1640,7 @@ const aggregatable = (t: FieldType, contracts: ReadonlyArray<ContractSpec>): boo
 		case "text":
 		case "closedId":
 		case "bits":
-		case "span":
+		case "range":
 			return false
 	}
 }
@@ -1654,11 +1649,11 @@ const aggregatable = (t: FieldType, contracts: ReadonlyArray<ContractSpec>): boo
 const extrasOf = (
 	d: Drawing,
 	r: RelationSpec,
-	contracts: ReadonlyArray<ContractSpec>
+	domains: ReadonlyArray<DomainSpec>
 ): ReadonlyArray<DerivedExtra> => {
 	const numbers = Arr.filter(
 		r.fields,
-		(f) => f.writing.kind === "caller" && aggregatable(f.type, contracts)
+		(f) => f.writing.kind === "caller" && aggregatable(f.type, domains)
 	)
 	const aggregates: ReadonlyArray<DerivedExtra> = Arr.isReadonlyArrayNonEmpty(numbers)
 		? upTo(d.upTo(2) + 1, (i) => ({
@@ -1674,12 +1669,12 @@ const extrasOf = (
 const keyStatementsOf = (
 	d: Drawing,
 	relations: Arr.NonEmptyReadonlyArray<RelationSpec>,
-	contracts: ReadonlyArray<ContractSpec>
+	domains: ReadonlyArray<DomainSpec>
 ): ReadonlyArray<StatementSpec> =>
 	Arr.flatMap(relations, (r): ReadonlyArray<StatementSpec> => {
 		const keyed = Arr.filter(
 			r.fields,
-			(f) => keyable(f.type, contracts) && !Arr.contains(r.key, f.name)
+			(f) => keyable(f.type, domains) && !Arr.contains(r.key, f.name)
 		)
 		return Arr.isReadonlyArrayNonEmpty(keyed) && d.keep("keyStatement")
 			? [
@@ -1711,7 +1706,7 @@ const fieldOf = (r: RelationSpec, name: string): FieldSpec =>
 const sameType = (a: FieldType, b: FieldType): boolean => typeText(a) === typeText(b)
 
 /**
- * A field type's identity as text: its carrier with what tells its values apart (a contract's or roster's name, a
+ * A field type's identity as text: its carrier with what tells its values apart (a domain's or roster's name, a
  * typmod, a pattern, an endpoint).
  */
 const typeText = (t: FieldType): string => {
@@ -1728,14 +1723,14 @@ const typeText = (t: FieldType): string => {
 			return `vector ${t.dims}`
 		case "text":
 			return `text ${t.pattern.source} ${t.pattern.flags === "su" ? "su" : "u"}`
-		case "contract":
-			return `contract ${t.name}`
+		case "domain":
+			return `domain ${t.name}`
 		case "closedId":
 			return `closedId ${t.roster}`
 		case "bits":
 			return `bits ${t.roster}`
-		case "span":
-			return `span ${t.endpoint.kind === "pg" ? pgCanonical[t.endpoint.spelling] : `contract ${t.endpoint.name}`} ${t.width === undefined ? "none" : t.width.value}`
+		case "range":
+			return `range ${t.endpoint.kind === "pg" ? pgCanonical[t.endpoint.spelling] : `domain ${t.endpoint.name}`} ${t.width === undefined ? "none" : t.width.value}`
 	}
 }
 
@@ -1957,18 +1952,18 @@ const rolesOf = (
 	...(d.keep("writer") ? [{ name: "writer", ...listsOf(d.some(relations), statements) }] : [])
 ]
 
-/** A case's base: its rosters, contracts, relations, statements, family, derived relation and roles. */
+/** A case's base: its rosters, domains, relations, statements, family, derived relation and roles. */
 const baseOf = (d: Drawing): Base => {
 	const closedArity = d.upTo(2) === 0 ? undefined : d.from([1, 2, 3] as const)
 	const closedApart = closedArity !== undefined && closedArity > 1 && d.upTo(1) === 1
 	const rosters: Arr.NonEmptyReadonlyArray<RosterSpec> =
 		closedApart || d.keep("secondRoster") ? rosterPool : [rosterPool[0]]
-	const contracts = contractsOf(d, rosters)
+	const domains = domainsOf(d, rosters)
 	const own = Arr.map(Arr.take(relationNames, 1 + d.upTo(2)), (name) =>
-		relationOf(d, name, rosters, contracts)
+		relationOf(d, name, rosters, domains)
 	)
 	const ordinary: Arr.NonEmptyReadonlyArray<RelationSpec> = [
-		relationOf(d, "Account", rosters, contracts),
+		relationOf(d, "Account", rosters, domains),
 		...Arr.drop(own, 1)
 	]
 	const pack = d.keep("ordered")
@@ -2007,7 +2002,7 @@ const baseOf = (d: Drawing): Base => {
 		...Arr.map(open, (r): StatementSpec => ({ kind: "mutable", relation: r.name }))
 	]
 	const groupable = Arr.flatMap(ordinary, (r) =>
-		Arr.flatMap(r.fields, (f) => (keyable(f.type, contracts) ? [{ over: r.name, by: f.name }] : []))
+		Arr.flatMap(r.fields, (f) => (keyable(f.type, domains) ? [{ over: r.name, by: f.name }] : []))
 	)
 	const grouped =
 		Arr.isReadonlyArrayNonEmpty(groupable) && d.upTo(3) !== 0 ? d.from(groupable) : undefined
@@ -2017,7 +2012,7 @@ const baseOf = (d: Drawing): Base => {
 			: {
 					name: "Counts",
 					...grouped,
-					extras: extrasOf(d, relationNamed(ordinary, grouped.over), contracts)
+					extras: extrasOf(d, relationNamed(ordinary, grouped.over), domains)
 				}
 	if (derivedSpec !== undefined) {
 		d.note("derived")
@@ -2053,10 +2048,10 @@ const baseOf = (d: Drawing): Base => {
 	}
 	return {
 		rosters,
-		contracts,
+		domains,
 		relations,
 		statements: [
-			...keyStatementsOf(d, ordinary, contracts),
+			...keyStatementsOf(d, ordinary, domains),
 			...containmentsOf(d, ordinary),
 			...mutable,
 			...(slots === undefined ? [] : slotStatements(slots))
@@ -2187,7 +2182,7 @@ const generatedValue = (
 /** A case's base as the engine built it: each value by its declared name. */
 interface Env {
 	readonly rosters: ReadonlyMap<string, RosterValue>
-	readonly contracts: ReadonlyMap<string, FieldBase>
+	readonly domains: ReadonlyMap<string, FieldBase>
 	readonly relations: ReadonlyMap<string, AnyRelation>
 	/** The schema's members, its rosters, relations and closed relation, each under its own name. */
 	readonly members: Readonly<Record<string, AnyRelation | AnyClosed>>
@@ -2209,15 +2204,15 @@ const got = <A>(map: ReadonlyMap<string, A>, name: string): A =>
 		() => new Error(`no ${name} in the case`)
 	)
 
-/** The descriptor of an endpoint spelling or of a contract, as the engine's span core reads it. */
-const endpointValue = (e: Endpoint, contracts: ReadonlyMap<string, FieldBase>): FieldBase =>
-	e.kind === "pg" ? plainDescriptors[e.spelling] : got(contracts, e.name)
+/** The descriptor of an endpoint spelling or of a domain, as the engine's range core reads it. */
+const endpointValue = (e: Endpoint, domains: ReadonlyMap<string, FieldBase>): FieldBase =>
+	e.kind === "pg" ? plainDescriptors[e.spelling] : got(domains, e.name)
 
 /** A field type's descriptor, built as a JavaScript caller builds it. */
 const fieldValue = (
 	t: FieldType,
 	rosters: ReadonlyMap<string, RosterValue>,
-	contracts: ReadonlyMap<string, FieldBase>
+	domains: ReadonlyMap<string, FieldBase>
 ): FieldBase => {
 	switch (t.kind) {
 		case "pg":
@@ -2234,16 +2229,16 @@ const fieldValue = (
 			return vector(t.dims)
 		case "text":
 			return regexField(t.pattern.source, t.pattern.flags === "default" ? [] : [t.pattern.flags])
-		case "contract":
-			return got(contracts, t.name)
+		case "domain":
+			return got(domains, t.name)
 		case "closedId":
 			return closedId(got(rosters, t.roster))
 		case "bits":
 			return bit(got(rosters, t.roster))
-		case "span":
+		case "range":
 			return t.width === undefined
-				? spanDescriptor(endpointValue(t.endpoint, contracts))
-				: spanDescriptor(endpointValue(t.endpoint, contracts), t.width.value)
+				? rangeDescriptor(endpointValue(t.endpoint, domains))
+				: rangeDescriptor(endpointValue(t.endpoint, domains), t.width.value)
 	}
 }
 
@@ -2266,9 +2261,9 @@ const startValue = (s: Start, rosters: ReadonlyMap<string, RosterValue>): unknow
 const fieldDescriptor = (
 	f: FieldSpec,
 	rosters: ReadonlyMap<string, RosterValue>,
-	contracts: ReadonlyMap<string, FieldBase>
+	domains: ReadonlyMap<string, FieldBase>
 ): FieldBase => {
-	const type = fieldValue(f.type, rosters, contracts)
+	const type = fieldValue(f.type, rosters, domains)
 	switch (f.writing.kind) {
 		case "caller":
 			return type
@@ -2282,12 +2277,12 @@ const fieldDescriptor = (
 const relationValue = (
 	r: RelationSpec,
 	rosters: ReadonlyMap<string, RosterValue>,
-	contracts: ReadonlyMap<string, FieldBase>
+	domains: ReadonlyMap<string, FieldBase>
 ): AnyRelation =>
 	relation(
 		r.name,
 		Rec.fromEntries(
-			Arr.map(r.fields, (f) => [f.name, fieldDescriptor(f, rosters, contracts)] as const)
+			Arr.map(r.fields, (f) => [f.name, fieldDescriptor(f, rosters, domains)] as const)
 		),
 		r.key,
 		[]
@@ -2314,7 +2309,7 @@ const sideValue = (s: SideSpec, relations: ReadonlyMap<string, AnyRelation>) =>
 
 const statementValue = (
 	s: StatementSpec,
-	{ relations, rosters, contracts }: Pick<Env, "relations" | "rosters" | "contracts">
+	{ relations, rosters, domains }: Pick<Env, "relations" | "rosters" | "domains">
 ): Statement => {
 	switch (s.kind) {
 		case "key":
@@ -2328,7 +2323,7 @@ const statementValue = (
 		case "unit":
 			return unitBuilder(
 				s.heading.name,
-				{ [s.heading.field]: fieldValue(s.heading.type, rosters, contracts) },
+				{ [s.heading.field]: fieldValue(s.heading.type, rosters, domains) },
 				[]
 			)
 	}
@@ -2411,20 +2406,20 @@ const envOf = (base: Base): Env => {
 	const rosters = new Map(
 		Arr.map(base.rosters, (r) => [r.name, closed(r.name, r.handles, r.order, [])] as const)
 	)
-	const contracts = new Map<string, FieldBase>()
-	for (const c of base.contracts) {
-		contracts.set(c.name, admitContract(c.name, fieldValue(c.base, rosters, contracts), []))
+	const domains = new Map<string, FieldBase>()
+	for (const c of base.domains) {
+		domains.set(c.name, admitDomain(c.name, fieldValue(c.base, rosters, domains), []))
 	}
 	const rule =
 		base.closedRelation === undefined ? undefined : closedValue(base.closedRelation, rosters)
 	const relations = new Map([
-		...Arr.map(base.relations, (r) => [r.name, relationValue(r, rosters, contracts)] as const),
+		...Arr.map(base.relations, (r) => [r.name, relationValue(r, rosters, domains)] as const),
 		...(base.closedRelation === undefined || rule === undefined || !base.closedRelation.generated
 			? []
 			: [["Gen", generatedValue(base.closedRelation, rule, rosters)] as const])
 	])
 	const statements: ReadonlyArray<Statement> = [
-		...Arr.map(base.statements, (s) => statementValue(s, { relations, rosters, contracts })),
+		...Arr.map(base.statements, (s) => statementValue(s, { relations, rosters, domains })),
 		...(base.family === undefined ? [] : familyValues(base.family, relations))
 	]
 	const members: Readonly<Record<string, AnyRelation | AnyClosed>> = {
@@ -2459,7 +2454,7 @@ const envOf = (base: Base): Env => {
 		)
 	return {
 		rosters,
-		contracts,
+		domains,
 		relations,
 		members,
 		closedRelation: rule,
@@ -2529,7 +2524,7 @@ const hostOfDesc = (desc: FieldDesc, base: Base, ids: Ids): string => {
 }
 
 /**
- * The engine's builtin contracts, natural and date: contracts whose column is their base's, so their values carry no
+ * The engine's builtin domains, natural and date: domains whose column is their base's, so their values carry no
  * brand. A descriptor is one when its Description is one's (descText, the descriptor's canonical identity).
  */
 const builtins: ReadonlyArray<FieldBase> = [naturalDescriptor, dateDescriptor]
@@ -2629,27 +2624,27 @@ const keysOf = (artifacts: SchemaArtifacts, name: string): ReadonlyArray<Readonl
 		})
 	]
 }
-/** The pool's domain names (`contractNames`), each declared under a key of its own (`keyName`). */
-const poolNames: ReadonlySet<string> = new Set(contractNames)
+/** The pool's domain names (`domainNames`), each declared under a key of its own (`keyName`). */
+const poolNames: ReadonlySet<string> = new Set(domainNames)
 
 /**
- * The key a contract the program declares is under, as the program names it (schemaProgram's header): each of the
- * pool's under one of its own, `<name>Key`, so a contract over another, Code over Cents, is under a key apart from its
- * base's, as BRAND's KeyApart requires of it (types/fields/constructors.ts), where every contract was under the one
+ * The key a domain the program declares is under, as the program names it (schemaProgram's header): each of the
+ * pool's under one of its own, `<name>Key`, so a domain over another, Code over Cents, is under a key apart from its
+ * base's, as BRAND's KeyApart requires of it (types/fields/constructors.ts), where every domain was under the one
  * `Key` and each nested one was refused by the types the engine admits it by; and a probe's under the program's `Key`.
  */
 const keyName = (name: string): string => (poolNames.has(name) ? `${name}Key` : "Key")
 
-/** The type of a contract's key, as the program states it: the tests' Id's (test/support/ids.ts IdKey), else `keyName`'s. */
+/** The type of a domain's key, as the program states it: the tests' Id's (test/support/ids.ts IdKey), else `keyName`'s. */
 const keyText = (name: string): string => (name === idName ? "Fi.IdKey" : `typeof ${keyName(name)}`)
 
 /** The host type of a scalar type as the engine compiles it (ir/scalar.ts ScalarType), as TypeScript. */
 const hostOfScalar = (t: ScalarType, ids: Ids): string => {
-	const { contract } = t
-	if (contract !== undefined) {
+	const { domain } = t
+	if (domain !== undefined) {
 		return builtinScalar(t)
-			? hostOfScalar(contract.base, ids)
-			: `Fi.Marked<${hostOfScalar(contract.base, ids)}, ${keyText(contract.name)}>`
+			? hostOfScalar(domain.base, ids)
+			: `Fi.Marked<${hostOfScalar(domain.base, ids)}, ${keyText(domain.name)}>`
 	}
 	switch (t.carrier) {
 		case "int2":
@@ -2697,7 +2692,7 @@ const hostOfScalar = (t: ScalarType, ids: Ids): string => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return `Cp.Range<${hostOfScalar(t.span.endpoint, ids)}>`
+			return `Cp.Range<${hostOfScalar(t.range.endpoint, ids)}>`
 		case "vector":
 			return `Fi.Vector<${t.typmod.dims}>`
 		case "tsvector":
@@ -2725,17 +2720,17 @@ const literalTypeOf = (value: unknown): string => {
 	}
 }
 
-/** A closed id's handles under the key of each contract its type is, innermost first, as hostOfScalar marks them. */
+/** A closed id's handles under the key of each domain its type is, innermost first, as hostOfScalar marks them. */
 const brandedHandles = (type: ScalarType, handles: string): string => {
-	const { contract } = type
-	return contract === undefined
+	const { domain } = type
+	return domain === undefined
 		? handles
-		: `Fi.Marked<${brandedHandles(contract.base, handles)}, ${keyText(contract.name)}>`
+		: `Fi.Marked<${brandedHandles(domain.base, handles)}, ${keyText(domain.name)}>`
 }
 
 /**
  * The host type of a column the engine types `type` and decodes by `column` (core/decoder.ts Column): a constant's
- * column delivers its literals, a closed id's the handles it may deliver, under its contract's brand, and every other
+ * column delivers its literals, a closed id's the handles it may deliver, under its domain's brand, and every other
  * column its scalar type's host values.
  */
 const columnHost = (type: ScalarType, column: Column<unknown>, ids: Ids): string => {
@@ -2864,13 +2859,13 @@ const fieldSource = (t: FieldType, ids: Ids): string => {
 			return `Fi.vector(${t.dims})`
 		case "text":
 			return `Tx.str.regex(${jsonText(t.pattern.source)}${t.pattern.flags === "default" ? "" : `, ${jsonText(t.pattern.flags)}`})`
-		case "contract":
+		case "domain":
 			return ids(t.name)
 		case "closedId":
 			return `Fi.closedId(${ids(t.roster)})`
 		case "bits":
 			return `Fi.bit(${ids(t.roster)})`
-		case "span": {
+		case "range": {
 			const endpoint = t.endpoint.kind === "pg" ? `Fi.${t.endpoint.spelling}` : ids(t.endpoint.name)
 			return `Fi.range(${endpoint}${t.width === undefined ? "" : t.width.host === "bigint" ? `, ${t.width.value}n` : `, ${t.width.value}`})`
 		}
@@ -2878,23 +2873,23 @@ const fieldSource = (t: FieldType, ids: Ids): string => {
 }
 
 /**
- * The key the engine's reading passes for the program's own contracts, which its admission builds keyless as a
- * JavaScript caller does (scalar/contract.ts admitMintKey reads a key's kind, never whose it is).
+ * The key the engine's reading passes for the program's own domains, which its admission builds keyless as a
+ * JavaScript caller does (scalar/domain.ts admitMintKey reads a key's kind, never whose it is).
  */
 const programKey = Symbol("Domain")
 
 /**
  * What a field grizzle fills of type `t` takes after its own arguments, as the program spells it (types/fields
- * MintKey): a contract's key (`keyName`), the tests' `idKey` for Id, and nothing for any other type. A field grizzle
- * fills is of a probe's contract over a base type alone (the fold's Tally), never of a pool's contract over another,
+ * MintKey): a domain's key (`keyName`), the tests' `idKey` for Id, and nothing for any other type. A field grizzle
+ * fills is of a probe's domain over a base type alone (the fold's Tally), never of a pool's domain over another,
  * which would take its chain's keys.
  */
 const mintKeySource = (t: FieldType): string =>
-	t.kind === "contract" ? `, ${keyName(t.name)}` : t.kind === "uuid" ? ", Fi.idKey" : ""
+	t.kind === "domain" ? `, ${keyName(t.name)}` : t.kind === "uuid" ? ", Fi.idKey" : ""
 
 /** What a field grizzle fills of type `t` takes after its own arguments, as the engine's reading passes it (mintKeySource). */
 const mintKeyValue = (t: FieldType): ReadonlyArray<symbol> =>
-	t.kind === "contract" ? [programKey] : t.kind === "uuid" ? [idKey] : []
+	t.kind === "domain" ? [programKey] : t.kind === "uuid" ? [idKey] : []
 
 const startSource = (s: Start, ids: Ids): string => {
 	switch (s.kind) {
@@ -2961,18 +2956,18 @@ const lawSideType = (s: LawSide, ids: Ids): string => {
 
 const sideSource = (s: SideSpec, ids: Ids): string =>
 	`Sc.on(${ids(s.relation)}, ${quoted(s.terms)})`
-/** The integer spelling at the bottom of a contract's chain, if it is one. */
+/** The integer spelling at the bottom of a domain's chain, if it is one. */
 const integerEnd = (
-	contracts: ReadonlyArray<ContractSpec>,
+	domains: ReadonlyArray<DomainSpec>,
 	name: string
 ): EndpointSpelling | undefined => {
-	const found = Arr.findFirst(contracts, (c) => c.name === name)
+	const found = Arr.findFirst(domains, (c) => c.name === name)
 	if (Option.isNone(found)) {
 		return undefined
 	}
 	const base = found.value.base
-	return base.kind === "contract"
-		? integerEnd(contracts, base.name)
+	return base.kind === "domain"
+		? integerEnd(domains, base.name)
 		: base.kind === "pg" && Arr.contains(endpointSpellings, base.spelling)
 			? Option.getOrUndefined(Arr.findFirst(endpointSpellings, (s) => s === base.spelling))
 			: undefined
@@ -2992,7 +2987,7 @@ const ordinaryOf = (base: Base): Arr.NonEmptyReadonlyArray<RelationSpec> => {
  * beside the drawn ones as the primary key, or as a key statement's side.
  */
 const keyProbe = (d: Drawing, base: Base): Probe => {
-	const spec = relationOf(d, "Probe", base.rosters, base.contracts)
+	const spec = relationOf(d, "Probe", base.rosters, base.domains)
 	const fault = d.from<SchemaFault | undefined>([
 		undefined,
 		"emptyKey",
@@ -3028,7 +3023,7 @@ const keyProbe = (d: Drawing, base: Base): Probe => {
 			Rec.fromEntries(
 				Arr.map(
 					declared.fields,
-					(f) => [f.name, fieldDescriptor(f, env.rosters, env.contracts)] as const
+					(f) => [f.name, fieldDescriptor(f, env.rosters, env.domains)] as const
 				)
 			),
 			key,
@@ -3379,7 +3374,7 @@ const schemaProbe = (d: Drawing, base: Base): Probe => {
 			const descriptors = Rec.fromEntries(
 				Arr.map(
 					declared[0].fields,
-					(f) => [f.name, fieldDescriptor(f, env.rosters, env.contracts)] as const
+					(f) => [f.name, fieldDescriptor(f, env.rosters, env.domains)] as const
 				)
 			)
 			const widened: Readonly<Record<string, FieldBase>> = { ...descriptors, clash: Id }
@@ -3387,7 +3382,7 @@ const schemaProbe = (d: Drawing, base: Base): Probe => {
 				...Arr.map(planted.members, (name) => memberOf(env, name)),
 				...(planted.copy === undefined
 					? []
-					: [relationValue(declared[0], env.rosters, env.contracts)]),
+					: [relationValue(declared[0], env.rosters, env.domains)]),
 				...(planted.clash === undefined || planted.above ? [] : [clashOf(planted.clash)])
 			]
 			const statements = [
@@ -3787,7 +3782,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 				.where(
 					rule.eq(
 						vars[spec.by],
-						rule.param("p", fieldValue(fieldOf(r, spec.by).type, env.rosters, env.contracts))
+						rule.param("p", fieldValue(fieldOf(r, spec.by).type, env.rosters, env.domains))
 					)
 				)
 				.find(Rec.fromEntries(Arr.map(keys, (k) => [k, vars[k]] as const)))
@@ -4016,7 +4011,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
  * A law naming the derived relation on a drawn side, a containment's left side, its right side or a mirror, over its
  * group field and its relation's, which both admit: the base's derived relation aggregates, whose groups a rule reads
  * whether it is unit-local or not (analysis/theory/query.ts GroupedMatch), where they lie within its relation's units;
- * where they span them (`aggregatesAcrossUnits`) the declared class aggregateAcrossUnits, which the types accept and
+ * where they range them (`aggregatesAcrossUnits`) the declared class aggregateAcrossUnits, which the types accept and
  * the engine refuses. A rule over a derived relation that joins, selects and projects is the derived probe's admitted
  * `ruled` form.
  */
@@ -4076,13 +4071,13 @@ const parameterizedDefinition = (spec: DerivedSpec, base: Base, env: Env) => {
 				Rec.fromEntries(Arr.map(bound, (f) => [f, vars[f]] as const))
 			)
 			.where(
-				rule.eq(vars[spec.by], rule.param("p", fieldValue(field.type, env.rosters, env.contracts)))
+				rule.eq(vars[spec.by], rule.param("p", fieldValue(field.type, env.rosters, env.domains)))
 			)
 			.find({ [spec.by]: vars[spec.by], total: rule.count() })
 	})
 }
-/** Where a predicate reading a parameter stands: a row check, a selection, a contract's predicate. */
-type PredicateSite = "check" | "select" | "contract"
+/** Where a predicate reading a parameter stands: a row check, a selection, a domain's predicate. */
+type PredicateSite = "check" | "select" | "domain"
 
 /**
  * A row check, a selection or a domain predicate inside a rule, reading the rule's parameter, a planted fault, or
@@ -4091,12 +4086,12 @@ type PredicateSite = "check" | "select" | "contract"
 const predicateProbe = (d: Drawing, base: Base): Probe => {
 	const r = d.from(ordinaryOf(base))
 	const field = fieldOf(r, r.key[0])
-	const site = d.from<PredicateSite>(["check", "select", "contract"])
+	const site = d.from<PredicateSite>(["check", "select", "domain"])
 	const parameter = d.upTo(1) === 1
 	const faults: { readonly [P in PredicateSite]: SchemaFault } = {
 		check: "parameterizedCheck",
 		select: "parameterizedSelect",
-		contract: "parameterizedContract"
+		domain: "parameterizedDomain"
 	}
 	const operand = (ids: Ids, self: string): string =>
 		parameter ? `r.param("p", ${ids(r.name)}.fields.${field.name})` : self
@@ -4106,7 +4101,7 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 				return `Sc.check("Probe", ${ids(r.name)}, (row) => row.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
 			case "select":
 				return `Sc.select(${ids(r.name)}, (row) => row.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
-			case "contract":
+			case "domain":
 				return `Fi.domain<typeof Key>()("Probe", ${ids(r.name)}.fields.${field.name}, (x) => Cp.Logic.eq(x, ${operand(ids, "x")}))`
 		}
 	}
@@ -4123,7 +4118,7 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 		}),
 		judge: (env) => {
 			const relationValue = got(env.relations, r.name)
-			const descriptor = fieldValue(field.type, env.rosters, env.contracts)
+			const descriptor = fieldValue(field.type, env.rosters, env.domains)
 			const made: Array<FieldBase> = []
 			const built = building(() =>
 				queryOver(env.schema).rule((rule: RuleValue) => {
@@ -4140,9 +4135,9 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 								rowHelpers.eq(row[field.name], other(row[field.name]))
 							)
 							break
-						case "contract":
+						case "domain":
 							made.push(
-								admitContract("Probe", descriptor, [(x: unknown) => rowHelpers.eq(x, other(x))])
+								admitDomain("Probe", descriptor, [(x: unknown) => rowHelpers.eq(x, other(x))])
 							)
 							break
 					}
@@ -4151,11 +4146,11 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 						.find({ [field.name]: vars[field.name] })
 				})
 			)
-			const [contract] = made
-			return contract === undefined || built.kind === "refused"
+			const [domain] = made
+			return domain === undefined || built.kind === "refused"
 				? built
 				: compiling(() =>
-						schema("P", [relation("Holder", { id: Id, x: contract }, ["id"], [])], [], [])
+						schema("P", [relation("Holder", { id: Id, x: domain }, ["id"], [])], [], [])
 					)
 		}
 	}
@@ -4245,7 +4240,7 @@ const literalOf = (
 }
 
 /**
- * A literal compared with a field in a row check, a selection or a contract's predicate: a value of every host kind
+ * A literal compared with a field in a row check, a selection or a domain's predicate: a value of every host kind
  * at every field kind (literalsAt), the engine admitting it exactly where it is a literal of the field's type.
  */
 const literalProbe = (d: Drawing, base: Base): Probe => {
@@ -4253,7 +4248,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 	const target = d.from(literalTargets)
 	const literal = literalOf(d.from(literalsAt(target)), roster)
 	const type = targetType(target, roster.name)
-	const site = d.from(["check", "select", "contract"] as const)
+	const site = d.from(["check", "select", "domain"] as const)
 	return {
 		construct: "literalProbe",
 		refused: "literalKind",
@@ -4272,7 +4267,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 								: `export const ${own} = Sc.select(${own}_lit, (row) => row.eq(row.f, ${literal.source}))`,
 						tail: []
 					}
-				case "contract":
+				case "domain":
 					return oneLine(
 						`export const ${own} = Fi.domain<typeof Key>()("Probe", ${field}, (x) => Cp.Logic.eq(x, ${literal.source}))`
 					)
@@ -4280,7 +4275,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 		},
 		judge: (env) =>
 			compiling(() => {
-				const descriptor = fieldValue(type, env.rosters, env.contracts)
+				const descriptor = fieldValue(type, env.rosters, env.domains)
 				const rosters = Rec.fromEntries([...env.rosters])
 				const predicate = (row: Readonly<Record<string, unknown>>) =>
 					rowHelpers.eq(row["f"], literal.value)
@@ -4303,8 +4298,8 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 							[]
 						)
 					}
-					case "contract": {
-						const probe = admitContract("Probe", descriptor, [
+					case "domain": {
+						const probe = admitDomain("Probe", descriptor, [
 							(x: unknown) => rowHelpers.eq(x, literal.value)
 						])
 						const holder = relation("Holder", { id: Id, f: probe }, ["id"], [])
@@ -4322,9 +4317,9 @@ type FoldFault =
 	| "finNotDrawn"
 	| "concatCounted"
 	| "concatHidden"
-	| "contractEnd"
+	| "domainEnd"
 
-/** The contract a fold's end is declared at where it plants contractEnd: one over bigint, of its own name. */
+/** The domain a fold's end is declared at where it plants domainEnd: one over bigint, of its own name. */
 const tallyName = "Tally"
 
 /**
@@ -4334,7 +4329,7 @@ const tallyName = "Tally"
  * an end of the wrong planes, a count field that is not drawn: the owner's key, or an accumulated natural; a concat
  * fold of text over its named (before, after) pair, over a counted family or with its pair hidden a planted fault.
  * A refined fold is a concat whose accumulators are of another pattern than its step's, which their domains judge;
- * contractEnd plants a sum's end of a contract over its bigint step, a type of its own.
+ * domainEnd plants a sum's end of a domain over its bigint step, a type of its own.
  */
 const familyProbe = (d: Drawing, base: Base): Probe => {
 	const unordered = Arr.filter(base.rosters, (r) => r.order === "unordered")
@@ -4351,7 +4346,7 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 		"finNotDrawn",
 		"concatCounted",
 		"concatHidden",
-		"contractEnd",
+		"domainEnd",
 		"treeSideWritten",
 		"countedSide"
 	])
@@ -4364,13 +4359,13 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 		return countedSideProbe()
 	}
 	const order =
-		fault === "countedPair" || fault === "concatCounted" || fault === "contractEnd"
+		fault === "countedPair" || fault === "concatCounted" || fault === "domainEnd"
 			? "counted"
 			: fault === "concatHidden" || drawn === "concatFold" || refined
 				? "ordered"
 				: d.from(["ordered", "counted"] as const)
 	const monoid =
-		fault === "countedPair" || fault === "contractEnd"
+		fault === "countedPair" || fault === "domainEnd"
 			? "sum"
 			: fault === "concatCounted" || fault === "concatHidden" || drawn === "concatFold" || refined
 				? "concat"
@@ -4428,23 +4423,23 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 	const sumType: FieldType = {
 		kind: "pg",
 		spelling:
-			fault === "contractEnd"
+			fault === "domainEnd"
 				? "int8"
 				: order === "counted"
 					? "int4"
 					: d.from(["int8", "int4"] as const)
 	}
-	/** An accumulator's type: the step's, a text of another pattern, or the planted contract. */
+	/** An accumulator's type: the step's, a text of another pattern, or the planted domain. */
 	const accumulatorOf = (t: FieldType): FieldType =>
-		fault === "contractEnd"
-			? { kind: "contract", name: tallyName }
+		fault === "domainEnd"
+			? { kind: "domain", name: tallyName }
 			: refined && t.kind === "text"
 				? { kind: "text", pattern: { source: "^[a-c]{0,32}$", flags: "u" } }
 				: t
-	/** An accumulator's start, the identity at its type: a branded contract's through its constructor. */
+	/** An accumulator's start, the identity at its type: a branded domain's through its constructor. */
 	const startOf = (t: FieldType, identity: Start): Start =>
-		t.kind === "contract" && identity.kind === "bigint"
-			? { kind: "branded", contract: t.name, value: identity.value }
+		t.kind === "domain" && identity.kind === "bigint"
+			? { kind: "branded", domain: t.name, value: identity.value }
 			: identity
 	const zero = (t: FieldType): Start =>
 		t.kind === "text"
@@ -4586,7 +4581,7 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 			const mine = (name: string) =>
 				name === "O" || name === "M" || name === tallyName ? `${own}_${name}` : ids(name)
 			const declarations = [
-				...(fault === "contractEnd"
+				...(fault === "domainEnd"
 					? [
 							`export const ${own}_${tallyName} = Fi.domain<typeof Key>()(${jsonText(tallyName)}, Fi.int8)`
 						]
@@ -4604,16 +4599,16 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 		},
 		judge: (env) =>
 			compiling(() => {
-				const contracts: ReadonlyMap<string, FieldBase> =
-					fault === "contractEnd"
+				const domains: ReadonlyMap<string, FieldBase> =
+					fault === "domainEnd"
 						? new Map<string, FieldBase>([
-								...env.contracts,
-								[tallyName, admitContract(tallyName, int8, [])]
+								...env.domains,
+								[tallyName, admitDomain(tallyName, int8, [])]
 							])
-						: env.contracts
+						: env.domains
 				const relations = new Map([
-					["O", relationValue(owner, env.rosters, contracts)],
-					["M", relationValue(member, env.rosters, contracts)]
+					["O", relationValue(owner, env.rosters, domains)],
+					["M", relationValue(member, env.rosters, domains)]
 				])
 				const slots = finBuilder(got(relations, "O"), count)
 				const family =
@@ -4677,8 +4672,8 @@ const countedSideProbe = (): Probe => {
 		judge: (env) =>
 			building(() =>
 				countedBuilder(
-					onBuilder(relationValue(member, env.rosters, env.contracts), ["g"]),
-					onBuilder(relationValue(owner, env.rosters, env.contracts), ["id"])
+					onBuilder(relationValue(member, env.rosters, env.domains), ["g"]),
+					onBuilder(relationValue(owner, env.rosters, env.domains), ["id"])
 				)
 			)
 	}
@@ -4756,9 +4751,9 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 					selectBuilder(r, (row: Readonly<Record<string, unknown>>) =>
 						rowHelpers.eq(row["flag"], true)
 					)
-				const o = relationValue(owner, env.rosters, env.contracts)
-				const m = relationValue(member, env.rosters, env.contracts)
-				const t = relationValue(node, env.rosters, env.contracts)
+				const o = relationValue(owner, env.rosters, env.domains)
+				const m = relationValue(member, env.rosters, env.domains)
+				const t = relationValue(node, env.rosters, env.domains)
 				switch (fault) {
 					case "selectedCounted":
 						return countedBuilder(onBuilder(selection(m), ["g"]), finBuilder(o, "n"))
@@ -4818,7 +4813,7 @@ const treeProbe = (d: Drawing): Probe => {
 		},
 		judge: (env) =>
 			compiling(() => {
-				const t = relationValue(node, env.rosters, env.contracts)
+				const t = relationValue(node, env.rosters, env.domains)
 				return schema(
 					"F",
 					[t],
@@ -4837,9 +4832,9 @@ const treeProbe = (d: Drawing): Probe => {
 type FieldCall =
 	| { readonly kind: "drawn"; readonly type: FieldType }
 	| { readonly kind: "accumulated"; readonly type: FieldType | "drawn"; readonly start: Start }
-	| { readonly kind: "contract"; readonly base: FieldType }
+	| { readonly kind: "domain"; readonly base: FieldType }
 	| {
-			readonly kind: "span"
+			readonly kind: "range"
 			readonly endpoint: FieldType
 			readonly width: "none" | "number" | "bigint"
 	  }
@@ -4862,9 +4857,9 @@ const fieldCallSource = (call: FieldCall, ids: Ids): string => {
 			return call.type === "drawn"
 				? `Fi.accumulated(Fi.drawn(Fi.natural), ${startSource(call.start, ids)})`
 				: `Fi.accumulated(${fieldSource(call.type, ids)}, ${startSource(call.start, ids)}${mintKeySource(call.type)})`
-		case "contract":
+		case "domain":
 			return `Fi.domain<typeof Key>()("Probe", ${fieldSource(call.base, ids)})`
-		case "span":
+		case "range":
 			return `Fi.range(${fieldSource(call.endpoint, ids)}${call.width === "none" ? "" : call.width === "number" ? ", 7" : ", 7n"})`
 		case "numeric":
 			return call.arguments === 1 ? "Fi.numeric(5)" : "Fi.numeric(5, 2)"
@@ -4888,7 +4883,7 @@ const fieldCallValue = (call: FieldCall, env: Env): unknown => {
 	switch (call.kind) {
 		case "drawn": {
 			const drawnOf: unknown = Reflect.apply(drawnField, undefined, [
-				fieldValue(call.type, env.rosters, env.contracts),
+				fieldValue(call.type, env.rosters, env.domains),
 				mintKeyValue(call.type)
 			])
 			return drawnOf
@@ -4901,17 +4896,17 @@ const fieldCallValue = (call: FieldCall, env: Env): unknown => {
 						[]
 					)
 				: accumulatedField(
-						fieldValue(call.type, env.rosters, env.contracts),
+						fieldValue(call.type, env.rosters, env.domains),
 						startValue(call.start, env.rosters),
 						mintKeyValue(call.type)
 					)
-		case "contract":
-			return admitContract("Probe", fieldValue(call.base, env.rosters, env.contracts), [])
-		case "span":
+		case "domain":
+			return admitDomain("Probe", fieldValue(call.base, env.rosters, env.domains), [])
+		case "range":
 			return call.width === "none"
-				? spanDescriptor(fieldValue(call.endpoint, env.rosters, env.contracts))
-				: spanDescriptor(
-						fieldValue(call.endpoint, env.rosters, env.contracts),
+				? rangeDescriptor(fieldValue(call.endpoint, env.rosters, env.domains))
+				: rangeDescriptor(
+						fieldValue(call.endpoint, env.rosters, env.domains),
 						call.width === "number" ? 7 : 7n
 					)
 		case "numeric":
@@ -4949,7 +4944,7 @@ const fieldCallValue = (call: FieldCall, env: Env): unknown => {
 
 /**
  * A field constructor: drawn over a natural or another type, accumulated over a value type or a field of a writing of
- * its own, its start of its type or not, a contract over a value domain, a span over an integer endpoint
+ * its own, its start of its type or not, a domain over a value domain, a range over an integer endpoint
  * or another, its width of its endpoint's host type or not, numeric with its scale or without, a typmod of its type or
  * a text, a relation over a plain object shaped like a descriptor, which no builder made, and an accumulated set
  * starting at a set over another roster of the same spellings.
@@ -5005,7 +5000,7 @@ const fieldProbe = (d: Drawing, base: Base): Probe => {
 		{
 			fault: undefined,
 			call: {
-				kind: "contract",
+				kind: "domain",
 				base: d.from<FieldType>([
 					{ kind: "pg", spelling: "int8" },
 					{ kind: "uuid" },
@@ -5016,23 +5011,23 @@ const fieldProbe = (d: Drawing, base: Base): Probe => {
 		{
 			fault: undefined,
 			call: {
-				kind: "span",
+				kind: "range",
 				endpoint: { kind: "pg", spelling: d.from(endpointSpellings) },
 				width: "none"
 			}
 		},
 		{
 			fault: undefined,
-			call: { kind: "span", endpoint: { kind: "pg", spelling: "int4" }, width: "number" }
+			call: { kind: "range", endpoint: { kind: "pg", spelling: "int4" }, width: "number" }
 		},
 		{
 			fault: undefined,
-			call: { kind: "span", endpoint: { kind: "pg", spelling: "int8" }, width: "bigint" }
+			call: { kind: "range", endpoint: { kind: "pg", spelling: "int8" }, width: "bigint" }
 		},
 		{
 			fault: "endpointType",
 			call: {
-				kind: "span",
+				kind: "range",
 				endpoint: d.from<FieldType>([
 					{ kind: "pg", spelling: "int2" },
 					{ kind: "pg", spelling: "money" },
@@ -5043,11 +5038,11 @@ const fieldProbe = (d: Drawing, base: Base): Probe => {
 		},
 		{
 			fault: "widthType",
-			call: { kind: "span", endpoint: { kind: "pg", spelling: "int4" }, width: "bigint" }
+			call: { kind: "range", endpoint: { kind: "pg", spelling: "int4" }, width: "bigint" }
 		},
 		{
 			fault: "widthType",
-			call: { kind: "span", endpoint: { kind: "pg", spelling: "int8" }, width: "number" }
+			call: { kind: "range", endpoint: { kind: "pg", spelling: "int8" }, width: "number" }
 		},
 		{ fault: undefined, call: { kind: "numeric", arguments: 2 } },
 		{ fault: "numericArity", call: { kind: "numeric", arguments: 1 } },
@@ -5161,7 +5156,7 @@ const closedRelationProbe = (d: Drawing, base: Base): Probe => {
 					"Probe",
 					{
 						k: closedId(got(env.rosters, roster.name)),
-						v: fieldValue(type, env.rosters, env.contracts)
+						v: fieldValue(type, env.rosters, env.domains)
 					},
 					form === "closedKeyNotClosed" ? ["v"] : ["k"],
 					Arr.map(rows, ([h, state]) => ({ k: h, ...valueOf(state) })),
@@ -5269,7 +5264,7 @@ const baseStatements = (base: Base, ids: Ids): ReadonlyArray<readonly [string, s
 	...(base.family === undefined ? [] : familySources(base.family, ids))
 ]
 
-/** Every declaration of a base, in order: rosters, contracts, relations, statements, the schema, its extension and roles. */
+/** Every declaration of a base, in order: rosters, domains, relations, statements, the schema, its extension and roles. */
 const baseDeclarations = (base: Base, ids: Ids): ReadonlyArray<readonly [string, string]> => {
 	const statements = baseStatements(base, ids)
 	const members = [
@@ -5286,7 +5281,7 @@ const baseDeclarations = (base: Base, ids: Ids): ReadonlyArray<readonly [string,
 			(r) => [r.name, `Sc.closed.${r.order}(${jsonText(r.name)}, [${quoted(r.handles)}])`] as const
 		),
 		...Arr.map(
-			base.contracts,
+			base.domains,
 			(c) =>
 				[
 					c.name,
@@ -5512,7 +5507,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 
 /**
  * The literal a field's comparison takes, as the engine admits one (scalar/literal.ts literalDescFor): its base's host
- * value, a contract's literal its base's, and a numeric's a Numeric, a bigint or an exact decimal string, at scale 0 a
+ * value, a domain's literal its base's, and a numeric's a Numeric, a bigint or an exact decimal string, at scale 0 a
  * bigint alone, its host (types/fields LiteralOf). A vector's, a buffer of its dimensions, has a type the public
  * barrels do not name, so a vector field's is not asserted.
  */
@@ -5861,8 +5856,8 @@ const textAssertions = (
 
 /**
  * Each relation's type, its fields' descriptors' types as the engine describes them under its name and primary key;
- * each caller field's host as a range endpoint, whether the engine's span core admits it, and its literal; each
- * contract's descriptor type and host.
+ * each caller field's host as a range endpoint, whether the engine's range core admits it, and its literal; each
+ * domain's descriptor type and host.
  */
 const descriptorAssertions = (base: Base, env: Env, ids: Ids): ReadonlyArray<string> => {
 	const expect = (name: string, actual: string, expected: string): string =>
@@ -5885,8 +5880,8 @@ const descriptorAssertions = (base: Base, env: Env, ids: Ids): ReadonlyArray<str
 				if (decl.writing.kind !== "caller") {
 					return []
 				}
-				const descriptor = fieldValue(fieldOf(r, name).type, env.rosters, env.contracts)
-				const endpoint = catchCompileError(() => spanDescriptor(descriptor)).ok
+				const descriptor = fieldValue(fieldOf(r, name).type, env.rosters, env.domains)
+				const endpoint = catchCompileError(() => rangeDescriptor(descriptor)).ok
 				const described = describeFieldOrThrow(descriptor, SourceLoc("field", [r.name, name]))
 				return [
 					...textAssertions(decl.type, fieldOfR(name), `${r.name}_${name}`, base, ids),
@@ -5914,10 +5909,10 @@ const descriptorAssertions = (base: Base, env: Env, ids: Ids): ReadonlyArray<str
 			})
 		]
 	})
-	const contracts = Arr.flatMap(base.contracts, (c) => {
-		const desc = describeFieldOrThrow(got(env.contracts, c.name), SourceLoc("contract", [])).desc
+	const domains = Arr.flatMap(base.domains, (c) => {
+		const desc = describeFieldOrThrow(got(env.domains, c.name), SourceLoc("domain", [])).desc
 		return [
-			expect(`contract_${c.name}`, `typeof ${ids(c.name)}`, valueDescriptorType(desc, base, ids)),
+			expect(`domain_${c.name}`, `typeof ${ids(c.name)}`, valueDescriptorType(desc, base, ids)),
 			expect(`host_${c.name}`, `Fi.Infer<typeof ${ids(c.name)}>`, hostOfDesc(desc, base, ids)),
 			expect(
 				`column_${c.name}`,
@@ -5926,7 +5921,7 @@ const descriptorAssertions = (base: Base, env: Env, ids: Ids): ReadonlyArray<str
 			)
 		]
 	})
-	return [...relations, ...contracts, ...publicAssertions(base, ids)]
+	return [...relations, ...domains, ...publicAssertions(base, ids)]
 }
 
 /**
@@ -6253,11 +6248,11 @@ const bitsProbe = (d: Drawing, base: Base): Probe => {
 
 /**
  * A domain named by a constant whose type is one literal, or, a planted fault, a union of literals, a string or a
- * template. The engine names a contract's identity by its name (ir/scalar.ts sameScalarType): every literal the
- * name's type admits builds a contract of its own identity, so a name of more than one literal names no one
- * contract, and its descriptor no one type.
+ * template. The engine names a domain's identity by its name (ir/scalar.ts sameScalarType): every literal the
+ * name's type admits builds a domain of its own identity, so a name of more than one literal names no one
+ * domain, and its descriptor no one type.
  */
-const contractNameProbe = (d: Drawing): Probe => {
+const domainNameProbe = (d: Drawing): Probe => {
 	const form = d.from<readonly [string, ReadonlyArray<string> | "unbounded"]>([
 		['"Cents"', ["Cents"]],
 		['"Cents" | "Dollars"', ["Cents", "Dollars"]],
@@ -6267,8 +6262,8 @@ const contractNameProbe = (d: Drawing): Probe => {
 	const [type, names] = form
 	const several = names === "unbounded" || names.length > 1
 	return {
-		construct: "contractNameProbe",
-		refused: several ? "contractName" : undefined,
+		construct: "domainNameProbe",
+		refused: several ? "domainName" : undefined,
 		text: (_ids, own) => ({
 			head: [`export declare const ${own}_name: ${type}`],
 			line: `export const ${own} = Fi.domain<typeof Key>()(${own}_name, Fi.int8)`,
@@ -6279,13 +6274,13 @@ const contractNameProbe = (d: Drawing): Probe => {
 				return {
 					kind: "refused",
 					key: "identity:several",
-					message: "a name of every string names unboundedly many contracts"
+					message: "a name of every string names unboundedly many domains"
 				}
 			}
 			const types = Arr.map(
 				names,
 				(name) =>
-					describeFieldOrThrow(admitContract(name, int8, []), SourceLoc("domain name", [])).scalar
+					describeFieldOrThrow(admitDomain(name, int8, []), SourceLoc("domain name", [])).scalar
 			)
 			const [first, ...rest] = types
 			return first !== undefined && Arr.every(rest, (t) => sameScalarType(first, t))
@@ -6293,7 +6288,7 @@ const contractNameProbe = (d: Drawing): Probe => {
 				: {
 						kind: "refused",
 						key: "identity:several",
-						message: `the names ${Arr.join(names, ", ")} are contracts of ${types.length} identities`
+						message: `the names ${Arr.join(names, ", ")} are domains of ${types.length} identities`
 					}
 		}
 	}
@@ -6459,7 +6454,7 @@ type GeneratedForm =
 	| "refinedGenerated"
 	| "generatedReadsGenerated"
 	| "generatedWrongType"
-	| "generatedContract"
+	| "generatedDomain"
 	| "generatedTwiceNamed"
 
 /** The caller's text a refined generated field concatenates, and the refinement of its carrier the field declares. */
@@ -6470,7 +6465,7 @@ const doubledPattern = "^[a-c]{0,8}$"
  * A relation with generated fields over its caller's id, depth and set w. Valid, a generated set reading w, or a
  * concatenation of the caller's word, a text of no pattern, into a field of a pattern, which the field's domain judges;
  * or a planted fault: a generated field reading another, a term of a type other than its field's, a bigint term into a
- * contract over bigint, a generated field named as a written one. A primary key naming a generated field is no fault
+ * domain over bigint, a generated field named as a written one. A primary key naming a generated field is no fault
  * since 55fce798e, a key generation, which test/types/evidence/generated-keys agrees over every shape of. The engine's
  * compilation of a schema holding it is the oracle.
  */
@@ -6481,7 +6476,7 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 		"refinedGenerated",
 		"generatedReadsGenerated",
 		"generatedWrongType",
-		"generatedContract",
+		"generatedDomain",
 		"generatedTwiceNamed"
 	])
 	if (form === "refinedGenerated") {
@@ -6495,7 +6490,7 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 				return `{ g: Fi.generated(${set}, Fi.Bit.union(r.w, r.w)) }`
 			case "refinedGenerated":
 				return `{ t: Fi.generated(Tx.str.regex(${jsonText(doubledPattern)}), Cp.Text.concat(r.word, r.word)) }`
-			case "generatedContract":
+			case "generatedDomain":
 				return `{ c: Fi.generated(${tally}, ${successorSource}) }`
 			case "generatedReadsGenerated":
 				return `{ next: ${nextSource}, twice: Fi.generated(Fi.int8, r.next) }`
@@ -6513,7 +6508,7 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 			const tally = `${own}_${tallyName}`
 			return {
 				head:
-					form === "generatedContract"
+					form === "generatedDomain"
 						? [`export const ${tally} = Fi.domain<typeof Key>()(${jsonText(tallyName)}, Fi.int8)`]
 						: [],
 				line: `export const ${own} = Sc.relation.generated("Generated", { id: Fi.Id, depth: Fi.int4, w: ${set}${form === "refinedGenerated" ? `, word: Tx.str.regex(${jsonText(wordPattern)})` : ""} }, ["id"], (r) => (${callbackSource(set, tally)}))`,
@@ -6522,7 +6517,7 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 		},
 		judge: (env) =>
 			compiling(() => {
-				const set = fieldValue({ kind: "bits", roster: roster.name }, env.rosters, env.contracts)
+				const set = fieldValue({ kind: "bits", roster: roster.name }, env.rosters, env.domains)
 				const successor = (row: Readonly<Record<string, unknown>>) =>
 					computeCore.cast(computeCore.add(row["depth"], 1), int8)
 				const next = (row: Readonly<Record<string, unknown>>) =>
@@ -6541,9 +6536,9 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 									[]
 								)
 							}
-						case "generatedContract":
+						case "generatedDomain":
 							return {
-								c: generatedField(admitContract(tallyName, int8, []), successor(row), [])
+								c: generatedField(admitDomain(tallyName, int8, []), successor(row), [])
 							}
 						case "generatedReadsGenerated":
 							return {
@@ -6757,7 +6752,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 }
 
 /**
- * A spelling of the serial family read where a descriptor is: a relation's field, a contract's base or a span's
+ * A spelling of the serial family read where a descriptor is: a relation's field, a domain's base or a range's
  * endpoint. Each is a planted fault, refused by the model's message, grizzle mints no ids, by the types where the
  * spelling is written and by the engine where it reads the descriptor (scalar/registry.ts refusedField). The probe is
  * never admitted, so its construct is noted where drawn.
@@ -6765,7 +6760,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 const mintedProbe = (d: Drawing): Probe => {
 	d.note("mintedProbe")
 	const spelling = d.from(mintedSpellings)
-	const site = d.from(["field", "contract", "span"] as const)
+	const site = d.from(["field", "domain", "range"] as const)
 	const refusal = plainDescriptors[spelling]
 	return {
 		construct: "mintedProbe",
@@ -6774,7 +6769,7 @@ const mintedProbe = (d: Drawing): Probe => {
 			oneLine(
 				site === "field"
 					? `export const ${own} = Sc.relation("Minted", { id: Fi.${spelling} }, ["id"])`
-					: site === "contract"
+					: site === "domain"
 						? `export const ${own} = Fi.domain<typeof Key>()("Minted", Fi.${spelling})`
 						: `export const ${own} = Fi.range(Fi.${spelling})`
 			),
@@ -6782,9 +6777,9 @@ const mintedProbe = (d: Drawing): Probe => {
 			building((): unknown =>
 				site === "field"
 					? Reflect.apply(relation, undefined, ["Minted", { id: refusal }, ["id"], []])
-					: site === "contract"
-						? admitContract("Minted", refusal, [])
-						: spanDescriptor(refusal)
+					: site === "domain"
+						? admitDomain("Minted", refusal, [])
+						: rangeDescriptor(refusal)
 			)
 	}
 }
@@ -6792,7 +6787,7 @@ const mintedProbe = (d: Drawing): Probe => {
 /**
  * A bare uuid where a column is declared: a relation's key field or a field beside its key. Each is a planted fault, refused by the model's message, say whose id this is, by the types where the column is
  * written (types/fields/field.ts NamedIds) and by the builders where they describe it (schema/relation.ts
- * namedColumn), while a contract over uuid, the program's Id, is the column it names. The probe is never admitted, so
+ * namedColumn), while a domain over uuid, the program's Id, is the column it names. The probe is never admitted, so
  * its construct is noted where drawn.
  */
 const unnamedIdProbe = (d: Drawing): Probe => {
@@ -6845,10 +6840,10 @@ const querying = (build: () => unknown): Verdict =>
 	)
 
 /**
- * A rule over a schema of its own, Lit with a field f of a drawn type, a bigint n and a contract over it c: inSet
+ * A rule over a schema of its own, Lit with a field f of a drawn type, a bigint n and a domain over it c: inSet
  * of literals, valid where they are literals of f's type and a planted fault where not; an import of a query reading
  * a parameter, bound at an outer variable, and with its binding left out or beside a stray name; a variable bound
- * to a field of another type, a contract's to its base's or its base's to the contract's, in a match, or one of another
+ * to a field of another type, a domain's to its base's or its base's to the domain's, in a match, or one of another
  * base carrier, an integer's to a bigint's or a bigint's to an integer's, in a negation, which pairs by base carrier; a
  * negation naming a stray field, and one reading a parameter, which joins the rule's at its field's type as an
  * equality's does; one parameter named in two places, which is one parameter; an attachment of a query over the schema, and of one over another schema. The
@@ -6875,7 +6870,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 	const kinds: Arr.NonEmptyReadonlyArray<LiteralValue> =
 		form === "inSet" ? literalsOfTarget(target) : literalsAt(target)
 	const literal = literalOf(d.from(kinds), roster)
-	const contractWay = d.from(["contract var at base", "base var at contract"] as const)
+	const domainWay = d.from(["domain var at base", "base var at domain"] as const)
 	if (form === "paramTwice" || form === "negationParam") {
 		d.note(form)
 	}
@@ -6939,7 +6934,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 				}
 				case "bindingType": {
 					const [bound, binding] =
-						contractWay === "contract var at base" ? ["c", "{ id, n: c }"] : ["n", "{ id, c: n }"]
+						domainWay === "domain var at base" ? ["c", "{ id, n: c }"] : ["n", "{ id, c: n }"]
 					return {
 						head,
 						line: rule(
@@ -6949,7 +6944,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					}
 				}
 				case "negatedBindingType": {
-					const binding = contractWay === "contract var at base" ? "{ id, n: i }" : "{ id, i: n }"
+					const binding = domainWay === "domain var at base" ? "{ id, n: i }" : "{ id, i: n }"
 					return {
 						head,
 						line: rule(
@@ -7005,12 +7000,12 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 			}
 		},
 		judge: (env) => {
-			const cents = admitContract("Cents", int8, [])
+			const cents = admitDomain("Cents", int8, [])
 			const lit = relation(
 				"Lit",
 				{
 					id: Id,
-					f: fieldValue(type, env.rosters, env.contracts),
+					f: fieldValue(type, env.rosters, env.domains),
 					n: int8,
 					c: cents,
 					i: int4
@@ -7024,9 +7019,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					const vars = varsOver(lit, "inner")
 					return rule
 						.match(lit, { id: vars["id"], f: vars["f"] })
-						.where(
-							rule.eq(vars["f"], rule.param("p", fieldValue(type, env.rosters, env.contracts)))
-						)
+						.where(rule.eq(vars["f"], rule.param("p", fieldValue(type, env.rosters, env.domains))))
 						.find({ id: vars["id"] })
 				})
 			switch (form) {
@@ -7068,7 +7061,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 						queryOver(p).rule((rule: RuleValue) => {
 							const vars = varsOver(lit, "lit")
 							const binding =
-								contractWay === "contract var at base"
+								domainWay === "domain var at base"
 									? { id: vars["id"], n: vars["c"] }
 									: { id: vars["id"], c: vars["n"] }
 							return rule.match(lit, binding).find({ id: vars["id"] })
@@ -7079,7 +7072,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 						queryOver(p).rule((rule: RuleValue) => {
 							const vars = varsOver(lit, "lit")
 							const binding =
-								contractWay === "contract var at base"
+								domainWay === "domain var at base"
 									? { id: vars["id"], n: vars["i"] }
 									: { id: vars["id"], i: vars["n"] }
 							return rule
@@ -7107,7 +7100,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 								.where(
 									rule.not(lit, {
 										id: vars["id"],
-										f: rule.param("p", fieldValue(type, env.rosters, env.contracts))
+										f: rule.param("p", fieldValue(type, env.rosters, env.domains))
 									})
 								)
 								.find({ id: vars["id"] })
@@ -7117,7 +7110,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					return querying(() =>
 						queryOver(p).rule((rule: RuleValue) => {
 							const vars = varsOver(lit, "lit")
-							const param = () => rule.param("p", fieldValue(type, env.rosters, env.contracts))
+							const param = () => rule.param("p", fieldValue(type, env.rosters, env.domains))
 							return rule
 								.match(lit, { id: vars["id"], f: vars["f"] })
 								.match(lit, { id: vars["id"], f: param() })
@@ -7537,7 +7530,7 @@ const probeMakers: ReadonlyArray<
 	["valueProbe", (d) => vectorProbe(d)],
 	["valueProbe", (d) => uuidProbe(d)],
 	["valueProbe", bitsProbe],
-	["contractNameProbe", (d) => contractNameProbe(d)],
+	["domainNameProbe", (d) => domainNameProbe(d)],
 	["closedReadProbe", closedReadProbe],
 	["castProbe", (d) => castProbe(d)],
 	["generatedProbe", generatedProbe],
@@ -7882,11 +7875,11 @@ export const schemaProgram = (
 		"/** The names of the relations a ChangeSet over S may write: ordinary, never closed or derived. */",
 		"export type WritableNames<S> = Cs.WritableOf<S> extends infer R ? (R extends { readonly name: infer N } ? N : never) : never",
 		"export type { Brand, Cd, Cp, Ph, Rf, Er, Rs, Cs, Ff, Fi, Q, Sc, St, Tx }",
-		"/** The key every probe's contract is under, and its mint, which makes their values. */",
+		"/** The key every probe's domain is under, and its mint, which makes their values. */",
 		'export const Key = Symbol("Domain")',
 		"export const toKey = Fi.mintOf(Key)",
-		"/** The key each contract of the pool is under, its own (types/fields KeyApart). */",
-		...Arr.map(contractNames, (n) => `export const ${keyName(n)} = Symbol(${jsonText(n)})`),
+		"/** The key each domain of the pool is under, its own (types/fields KeyApart). */",
+		...Arr.map(domainNames, (n) => `export const ${keyName(n)} = Symbol(${jsonText(n)})`),
 		""
 	]
 	return Arr.map(cases, (c, i) => ({

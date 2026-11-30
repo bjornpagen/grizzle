@@ -5,12 +5,12 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 
 /**
  * The refining-containment programs: a containment of a field of one type into a field of another, each int8,
- * natural, a contract over int8, a contract over natural, a clock instant, a stored instant, int4, a closed id
- * of a roster, one of another roster of the same handles, or a contract over the first roster's closed id. Each cell is
+ * natural, a domain over int8, a domain over natural, a clock instant, a stored instant, int4, a closed id
+ * of a roster, one of another roster of the same handles, or a domain over the first roster's closed id. Each cell is
  * printed into one program the type batch checks.
  *
  * The oracle is the rule the engine pairs a containment's fields by (scalar/compute/types.ts sameCarrier), stated here
- * apart from the types: two fields pair exactly when their base carriers are one, one SQL type once their contracts
+ * apart from the types: two fields pair exactly when their base carriers are one, one SQL type once their domains
  * are stripped at every level, a closed id's roster kept: int8 for the first six, int4 for int4, and each
  * roster's closed id for the last three.
  */
@@ -19,14 +19,14 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 export type RefiningKind =
 	| "bigint"
 	| "natural"
-	| "contract"
+	| "domain"
 	| "nested"
 	| "instant"
 	| "stored"
 	| "integer"
 	| "roster"
 	| "other roster"
-	| "roster contract"
+	| "roster domain"
 
 /** A cell: a containment of a field of `from`'s type into one of `into`'s. */
 export interface RefiningCell {
@@ -37,14 +37,14 @@ export interface RefiningCell {
 const kinds: Arr.NonEmptyReadonlyArray<RefiningKind> = [
 	"bigint",
 	"natural",
-	"contract",
+	"domain",
 	"nested",
 	"instant",
 	"stored",
 	"integer",
 	"roster",
 	"other roster",
-	"roster contract"
+	"roster domain"
 ]
 
 /**
@@ -56,32 +56,32 @@ export const refiningBoxItems: Arr.NonEmptyReadonlyArray<RefiningCell> = Arr.fla
 	(from) => Arr.map(kinds, (into): RefiningCell => ({ from, into }))
 )
 
-/** Each kind's base carrier, as the engine pairs it: its contracts stripped, its roster kept. */
+/** Each kind's base carrier, as the engine pairs it: its domains stripped, its roster kept. */
 const carrierOf: { readonly [K in RefiningKind]: string } = {
 	bigint: "int8",
 	natural: "int8",
-	contract: "int8",
+	domain: "int8",
 	nested: "int8",
 	instant: "int8",
 	stored: "int8",
 	integer: "int4",
 	roster: "closed id of Hue",
 	"other roster": "closed id of Tint",
-	"roster contract": "closed id of Hue"
+	"roster domain": "closed id of Hue"
 }
 
 /** Each kind's relation of the header: a field `v` of its type in its primary key after `o`, as a clock stands. */
 const relationOf: { readonly [K in RefiningKind]: string } = {
 	bigint: "Big",
 	natural: "Count",
-	contract: "Moments",
+	domain: "Moments",
 	nested: "Unit",
 	instant: "Clock",
 	stored: "Stored",
 	integer: "Whole",
 	roster: "Shade",
 	"other roster": "Tone",
-	"roster contract": "Bright"
+	"roster domain": "Bright"
 }
 
 const sidesDiffer: Refused = "the sides' field types differ"

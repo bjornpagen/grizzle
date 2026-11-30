@@ -52,7 +52,7 @@ export const printLiteral = (literal: TypedLiteral, type: ScalarType): string =>
 				Arr.map(literal.handles, (h) => Formatter.format(h)),
 				","
 			)}}::${label}`
-		case "span":
+		case "range":
 			return `[${bigintText(literal.start)},${bigintText(literal.end)})::${label}`
 		case "vector":
 			return `${literal.value[canonicalTag]().payload}::${label}`

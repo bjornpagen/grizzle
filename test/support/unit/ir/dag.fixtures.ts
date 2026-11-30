@@ -44,7 +44,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { contractType } from "#compiler/scalar/registry.ts"
+import { domainType } from "#compiler/scalar/registry.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { rebuildDag } from "#test/support/dag.ts"
@@ -332,13 +332,13 @@ export const build = (yFirst: boolean) => {
 	return { dag: b.build([attach]), child, vars: [declX.id, declY.id] }
 }
 
-/** Cents over int8 whose domain checks `table`, as the registry builds a checked contract. */
+/** Cents over int8 whose domain checks `table`, as the registry builds a checked domain. */
 export const cents = (table: ExprTable): ScalarType =>
 	succeeded(
-		contractType(
+		domainType(
 			parsedName("Cents"),
 			scalarOf(f.bigint, {}),
-			SourceLoc("a test's checked contract", []),
+			SourceLoc("a test's checked domain", []),
 			table,
 			[]
 		)
@@ -437,7 +437,7 @@ export const buildNeed = {
 			return b.build([base])
 		}
 		/**
-		 * Planted: no generator draws a contract type. Every spelling of the three entries from a pool of identifiers, and a
+		 * Planted: no generator draws a domain type. Every spelling of the three entries from a pool of identifiers, and a
 		 * supply advanced by any amount, give one digest once normalized; still spelled by allocation, the predicate is
 		 * refused where a type no registry built enters, the decoder, so it can never reach a fingerprint.
 		 */

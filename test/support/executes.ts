@@ -22,7 +22,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { Id, idName } from "#test/support/ids.ts"
 
 /**
- * Worlds for the EXECUTE grants of roles (physical/ddl/roles.ts roleExecutes): rosters, sets over them, a contract,
+ * Worlds for the EXECUTE grants of roles (physical/ddl/roles.ts roleExecutes): rosters, sets over them, a domain,
  * relations whose fields are typed by their domains, laws whose CHECKs and generated columns cast into those domains,
  * and roles that hold drawn relations whole and write drawn ones of them.
  *
@@ -45,7 +45,7 @@ interface RosterField {
 	readonly roster: RosterName
 }
 
-/** A field: one over a roster, the contract Count over integer, a plain integer, or the uuid a selected containment
+/** A field: one over a roster, the domain Count over integer, a plain integer, or the uuid a selected containment
  * refers by. */
 type FieldSketch = RosterField | { readonly name: string; readonly kind: "count" | "plain" | "ref" }
 
@@ -280,11 +280,11 @@ export const executesWorldGen: Gen<ExecutesWorld> = (source) => {
 	return { rosters, relations, laws, roles }
 }
 
-/** The name of the contract every count field is typed by, its domain's. */
+/** The name of the domain every count field is typed by, its domain's. */
 const countName = "Count"
 
 const countKey = Symbol("Count")
-/** The contract every count field is typed by: an integer above zero. */
+/** The domain every count field is typed by: an integer above zero. */
 const Count = domain<typeof countKey>()(countName, int4, (x) => Logic.gt(x, 0))
 
 /**
@@ -420,14 +420,14 @@ type Follow = "every type" | "no written table's types"
 /**
  * The domains the role `r` uses, stated from the world's facts through the naming door (ir/physical.ts PhysicalNames),
  * never from its grants: those the fields of each relation it holds whole are typed by, which its whole view shows and
- * its writes of the ones it writes coerce into. A relation's id and a containment's ref are typed by the contract Id, a
- * count by the contract Count, a closed id by its roster's domain and a set by its roster's bits domain; a plain integer
+ * its writes of the ones it writes coerce into. A relation's id and a containment's ref are typed by the domain Id, a
+ * count by the domain Count, a closed id by its roster's domain and a set by its roster's bits domain; a plain integer
  * names none, nor do Id's and Count's bases, a uuid and an integer. A selected containment's law column is no field:
  * its domain is reached through the written table's statements alone.
  */
 const usedDomains = (i: Installation, w: ExecutesWorld, r: RoleSketch): ReadonlyArray<string> => {
 	const declared = (name: string) => succeeded(parseDeclaredName(name))
-	const id = i.names.contractDomain(declared(idName)).name
+	const id = i.names.domain(declared(idName)).name
 	const typedBy = (f: FieldSketch): ReadonlyArray<string> => {
 		switch (f.kind) {
 			case "code":
@@ -435,7 +435,7 @@ const usedDomains = (i: Installation, w: ExecutesWorld, r: RoleSketch): Readonly
 			case "set":
 				return [i.names.bitsDomain(declared(f.roster)).name]
 			case "count":
-				return [i.names.contractDomain(declared(countName)).name]
+				return [i.names.domain(declared(countName)).name]
 			case "ref":
 				return [id]
 			case "plain":

@@ -5,13 +5,13 @@
  * increments by more over each later step, at every size, where a ratio between n and 2n with slack refuses it only
  * once its square outgrows the slack. No slack is needed: the two forms below are exact.
  *
- * - `affine`: the second increment is the first, f(3n) − f(2n) = f(2n) − f(n). The contract of a size made of a fixed
+ * - `affine`: the second increment is the first, f(3n) − f(2n) = f(2n) − f(n). The claim of a size made of a fixed
  *   part and a fixed part per item, each item of the dimension alike, whatever the sign of its intercept (n − 1 items
  *   alike beside one apart).
  * - `incrementsDoNotGrow`: the second increment is at most the first, sampled at 2h, 4h and 6h, so every size it reads
- *   is even. The contract "grows no faster than linearly": an affine size, a size with floor effects (⌈n / 2⌉ objects
+ *   is even. The claim "grows no faster than linearly": an affine size, a size with floor effects (⌈n / 2⌉ objects
  *   for n items paired up, which over even sizes is affine), and a size that saturates.
- * - `incrementsAtMostDouble`: the second increment is at most twice the first. The contract "grows no faster than
+ * - `incrementsAtMostDouble`: the second increment is at most twice the first. The claim "grows no faster than
  *   quadratically": a size an² + bn + c with a, b ≥ 0, a fixed part per item and per pair of items, increments by
  *   3an² + bn and then 5an² + bn, which is at most twice the first; a size with a term in n³ increments by 7 and then 19
  *   times it, more than twice.

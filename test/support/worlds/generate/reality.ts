@@ -104,8 +104,8 @@ export const lawfulOf = (host: HostSchema, drawn: HostState): HostState => {
 
 /**
  * Fields of one relation that take their values from another relation's facts: a containment's source fields, each the
- * value of its target field, among the target facts its selection holds of; and a coverage's scalars and its span, the
- * target's span itself, which covers it. The target is drawn first where the
+ * value of its target field, among the target facts its selection holds of; and a coverage's scalars and its range, the
+ * target's range itself, which covers it. The target is drawn first where the
  * references allow, so a world reading one relation through another meets facts on both sides instead of the repair's
  * leftovers.
  */
@@ -141,16 +141,16 @@ const referencesOf = (base: BaseSpec): ReadonlyArray<readonly [string, Reference
 							[
 								law.source.relation,
 								{
-									fields: Arr.append(law.source.fields, law.span.source),
+									fields: Arr.append(law.source.fields, law.range.source),
 									target: law.target.relation,
-									targetFields: Arr.append(law.target.fields, law.span.target),
+									targetFields: Arr.append(law.target.fields, law.range.target),
 									where: {}
 								}
 							]
 						]
 					: []
 			case "key":
-			case "spanKey":
+			case "rangeKey":
 			case "check":
 				return []
 		}

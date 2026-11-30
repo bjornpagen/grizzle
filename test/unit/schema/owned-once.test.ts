@@ -55,8 +55,8 @@ export const aBuiltSchemaIsOwnedOnce = property.exhaust(shapes, {
 })
 
 /**
- * Building a program owns no level, however many records it builds over each: a records value types its contract
- * columns by its level's contracts, a fact of the level's content (schema/levels.ts SchemaContent contracts), not by an
+ * Building a program owns no level, however many records it builds over each: a records value types its domain
+ * columns by its level's domains, a fact of the level's content (schema/levels.ts SchemaContent domains), not by an
  * owning of the level (metis's den worker: 136 owns of 5 descriptions by records alone, 48.9 s of its 68.4 s import).
  * Each schema's compile then owns it once: as many ownings as schemas. Counted, not timed (ownWith's calls).
  */
@@ -73,7 +73,7 @@ export const aProgramsRecordsOwnNoLevelAndEachSchemasCompileOwnsItOnce = propert
 		),
 	oracle: {
 		kind: "specification",
-		name: "no owning at build; one per schema at its compile (SchemaContent contracts, BuiltSchemaContent)"
+		name: "no owning at build; one per schema at its compile (SchemaContent domains, BuiltSchemaContent)"
 	},
 	kept: [],
 	kills: [
@@ -82,7 +82,7 @@ export const aProgramsRecordsOwnNoLevelAndEachSchemasCompileOwnsItOnce = propert
 			original: "\t\t\treturn Result.ok(contentDeclarations(level.content))",
 			replacement:
 				"\t\t\treturn Result.map(level.content.owned(), () => contentDeclarations(level.content))",
-			why: "Records own their level again to type its contract and variant columns, as they did: building the program owns each level its records read."
+			why: "Records own their level again to type its domain and variant columns, as they did: building the program owns each level its records read."
 		}
 	]
 })

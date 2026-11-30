@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Undeclared } from "#compiler/core/causes.ts"
-import type { ContractFieldDesc, FieldDesc, VariantFieldDesc } from "#compiler/ir/desc.ts"
+import type { DomainFieldDesc, FieldDesc, VariantFieldDesc } from "#compiler/ir/desc.ts"
 import {
 	isNumericValue,
 	languageOctets,
@@ -20,18 +20,18 @@ import type { Owned } from "#compiler/schema/own.ts"
  */
 
 /**
- * A schema's declarations of the types one declaration names and every field of them holds by that name, a contract and
+ * A schema's declarations of the types one declaration names and every field of them holds by that name, a domain and
  * a variant, each by its name: its descriptor, or none for one the schema does not declare. An owned schema's
- * (ownedDeclarations) and a level's content's (levels.ts SchemaContent contracts and variants) alike.
+ * (ownedDeclarations) and a level's content's (levels.ts SchemaContent domains and variants) alike.
  */
 export interface Declarations {
-	readonly contract: (name: string) => ContractFieldDesc | undefined
+	readonly domain: (name: string) => DomainFieldDesc | undefined
 	readonly variant: (name: string) => VariantFieldDesc | undefined
 }
 
-/** The contracts and the variants an owned schema declares (own.ts Owned contracts and variants), by name. */
-export const ownedDeclarations = (owned: Pick<Owned, "contracts" | "variants">): Declarations => ({
-	contract: (name) => owned.contracts[name]?.desc,
+/** The domains and the variants an owned schema declares (own.ts Owned domains and variants), by name. */
+export const ownedDeclarations = (owned: Pick<Owned, "domains" | "variants">): Declarations => ({
+	domain: (name) => owned.domains[name]?.desc,
 	variant: (name) => owned.variants[name]?.desc
 })
 
@@ -40,7 +40,7 @@ export const ownedDeclarations = (owned: Pick<Owned, "contracts" | "variants">):
  * so its type is the column's again (scalar/registry.ts scalarTypeOf): numeric of no typmod by its bound
  * (numericBoundDesc), a computed numeric's or numeric's, or the descriptor a declaration of the type writes
  * (declaredDescOf). A derived relation's heading is described by it, and so is a stored field of a read's column.
- * `declared` are the schema's contracts and variants, by name.
+ * `declared` are the schema's domains and variants, by name.
  */
 export const fieldDescOf = (
 	type: ScalarType,
@@ -48,7 +48,7 @@ export const fieldDescOf = (
 ): Result.Result<FieldDesc, Undeclared> =>
 	isNumericValue(type) ? Result.ok(numericBoundDesc(type.bound)) : declaredDescOf(type, declared)
 
-/** The schema's declaration `found` of the contract or variant `name`, or why there is none. */
+/** The schema's declaration `found` of the domain or variant `name`, or why there is none. */
 const declaration = (
 	kind: Undeclared["kind"],
 	name: string,
@@ -57,18 +57,18 @@ const declaration = (
 	found === undefined ? Result.err({ kind, name }) : Result.ok(found)
 
 /**
- * The descriptor a declaration of `type` writes. A contract column's descriptor is the schema's own declaration of that
- * contract, and a variant column's the schema's own declaration of that variant, its arms' checks with it, so a derived
- * field, a stored field of a read's column and a declared field of one contract or one variant are one descriptor,
+ * The descriptor a declaration of `type` writes. A domain column's descriptor is the schema's own declaration of that
+ * domain, and a variant column's the schema's own declaration of that variant, its arms' checks with it, so a derived
+ * field, a stored field of a read's column and a declared field of one domain or one variant are one descriptor,
  * which one declaration per name holds the schema to (own.ts DuplicateIdentity).
  */
 export const declaredDescOf = (
 	type: Exclude<ScalarType, NumericValueType>,
 	declared: Declarations
 ): Result.Result<FieldDesc, Undeclared> => {
-	const { contract } = type
-	if (contract !== undefined) {
-		return declaration("domain", contract.name, declared.contract(contract.name))
+	const { domain } = type
+	if (domain !== undefined) {
+		return declaration("domain", domain.name, declared.domain(domain.name))
 	}
 	switch (type.carrier) {
 		case "int2":
@@ -119,11 +119,11 @@ export const declaredDescOf = (
 		case "range4":
 		case "range8":
 		case "rangeDate": {
-			const endpoint = declaredDescOf(type.span.endpoint, declared)
+			const endpoint = declaredDescOf(type.range.endpoint, declared)
 			if (!endpoint.ok) {
 				return endpoint
 			}
-			return Result.ok({ kind: "range", endpoint: endpoint.value, width: type.span.width })
+			return Result.ok({ kind: "range", endpoint: endpoint.value, width: type.range.width })
 		}
 		case "vector":
 			return Result.ok({ kind: "vector", dimensions: type.typmod.dims })

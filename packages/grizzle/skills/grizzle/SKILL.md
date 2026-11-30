@@ -293,7 +293,7 @@ refused, 2 usage error, 130 interrupted.
 ## Reading a draft
 
 `migrations/<root>/<timestamp>_<name>/` holds `NN-<phase>.sql` files and `meta.json`, `<root>` the PostgreSQL schema
-of the installation's root level; one migration spans every level. Each file is one
+of the installation's root level; one migration covers every level. Each file is one
 transaction, so a migration is several small files, in order. A migration is plain ordered SQL: what the schema no
 longer has is dropped in the same migration, as declared, and a declared rename or a type change happens in place. A
 breaking change may briefly break older application instances that are still running.

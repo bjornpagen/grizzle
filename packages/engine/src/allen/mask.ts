@@ -4,7 +4,7 @@ import { malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 
 /**
- * An Allen mask: bit flags over the thirteen basic relations between two spans.
+ * An Allen mask: bit flags over the thirteen basic relations between two ranges.
  *
  * The bit order is the declared order of allenRelations (core/allen.ts), from before = bit 0 to finishedBy = bit 12.
  * It is fixed: the offline table is indexed by it, a QueryDescription carries a mask as this number, and a change would
@@ -58,18 +58,18 @@ export const parseAllenMask = (value: unknown): AllenMask | undefined =>
 		: undefined
 
 /**
- * Where a point lies among the two endpoints of a span B = [b0, b1): 0 before b0, 1 at b0, 2 strictly between them, 3
+ * Where a point lies among the two endpoints of a range B = [b0, b1): 0 before b0, 1 at b0, 2 strictly between them, 3
  * at b1, 4 after b1. B's own endpoints are places 1 and 3.
  */
 export type AllenPlace = 0 | 1 | 2 | 3 | 4
 
-/** A span's two endpoints. */
-export type SpanEndpoint = "lower" | "upper"
+/** A range's two endpoints. */
+export type RangeEndpoint = "lower" | "upper"
 
 /**
  * What every relation is, the one statement of the thirteen: the places of A's endpoints a0 and a1 among B's, for two
- * nonempty half-open spans A = [a0, a1) and B = [b0, b1). Since a0 < a1, the lower place is at most the upper one and
- * the two share only a place between endpoints (0, 2 or 4), so these thirteen pairs are every pair of places two spans
+ * nonempty half-open ranges A = [a0, a1) and B = [b0, b1). Since a0 < a1, the lower place is at most the upper one and
+ * the two share only a place between endpoints (0, 2 or 4), so these thirteen pairs are every pair of places two ranges
  * can have: the relations are disjoint and exhaustive by construction. Everything else the compiler knows of a
  * relation is derived from its places: its converse below, the relations an endpoint comparison holds for
  * (endpoints.ts), and through those the relations each range operator holds for (atoms.ts), which the offline table
@@ -90,19 +90,19 @@ export const allenPlaces = {
 	contains: { lower: 0, upper: 4 },
 	finishedBy: { lower: 0, upper: 3 }
 } as const satisfies {
-	readonly [R in AllenRelation]: { readonly [E in SpanEndpoint]: AllenPlace }
+	readonly [R in AllenRelation]: { readonly [E in RangeEndpoint]: AllenPlace }
 }
 
 /** The place of each of B's endpoints among B's endpoints. */
 const endpointPlace = { lower: 1, upper: 3 } as const satisfies {
-	readonly [E in SpanEndpoint]: AllenPlace
+	readonly [E in RangeEndpoint]: AllenPlace
 }
 
 /**
  * How a point at `place` among B's endpoints compares with B's `endpoint`: negative below it, zero at it, positive
  * above it.
  */
-export const placeOrder = (place: AllenPlace, endpoint: SpanEndpoint): number =>
+export const placeOrder = (place: AllenPlace, endpoint: RangeEndpoint): number =>
 	place - endpointPlace[endpoint]
 
 /** The places below each place, the order placeOrder's sign reads. */
@@ -134,7 +134,7 @@ type PlaceAmong<
 				? 3
 				: 4
 
-/** The relation whose places are L and U: every pair two nonempty spans can have is one relation's (allenPlaces). */
+/** The relation whose places are L and U: every pair two nonempty ranges can have is one relation's (allenPlaces). */
 type RelationAt<L, U> = {
 	[R in AllenRelation]: Places[R] extends { readonly lower: L; readonly upper: U } ? R : never
 }[AllenRelation]
@@ -175,7 +175,7 @@ export const allenConverseRelation: { readonly [R in AllenRelation]: ConverseOf<
 	finishedBy: "finishes"
 }
 
-/** The mask of all thirteen relations, which holds for every pair of spans and emits no predicate. */
+/** The mask of all thirteen relations, which holds for every pair of ranges and emits no predicate. */
 export const fullAllenMask = AllenMask(allenMaskMax)
 export const emptyAllenMask = AllenMask(0)
 

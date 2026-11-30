@@ -39,7 +39,7 @@ post-beta swarm's fixes for the next release.
   The relation carries `RelationInfo.inserts: "repeatable" | "strict"`, with no DDL and nothing to migrate. The arbiter
   becomes `ON CONFLICT (key) DO SELECT` with no WHERE, and the inserted marker is `old.<key> = new.<key> IS NOT TRUE`
   (PostgreSQL 19's RETURNING old is null on a row the INSERT inserted), so every row it meets is a conflict. Ownership
-  refuses it over a span primary key, whose exclusion constraint arbitrates by DO NOTHING alone, so no statement tells
+  refuses it over a range primary key, whose exclusion constraint arbitrates by DO NOTHING alone, so no statement tells
   a row it met from one it made. It was cancelled because it cannot seal pantry's rule triggers, which read a row's
   siblings rather than its own key (NEGATION). The unfinished work is
   ~/.cache/grizzle-release/REACH/strict-cancelled.patch.
@@ -60,7 +60,7 @@ post-beta swarm's fixes for the next release.
 ### After the qti-pie and edullm repin (the owner, 2026-11-08: ship the repin first)
 - **The beta.2 gate (owner, hard):** one full suite run (check, unit, types, PostgreSQL, deep) and `bench:full`, with
   every performance gate passing, both perfect on the exact commit; then the owner's go.
-- **physical/serving's needed check can call a needed B-tree unneeded (GIST, 2026-11-10):** a generated span predicate
+- **physical/serving's needed check can call a needed B-tree unneeded (GIST, 2026-11-10):** a generated range predicate
   binding a boolean whose name sorts first, with a range after it planned beside the GiST index it creates and nothing
   reordering that index, under a boolean loaded half and half: btree_gist splits the boolean cleanly, so the needed
   check would call the fix's B-tree unneeded. That is a false red of the suite, never a false claim of the engine. The
@@ -105,25 +105,25 @@ post-beta swarm's fixes for the next release.
     scalar, text and lower may import it; then RegexRef carries its members' IR and DFAs, the matches node its admitted
     Pattern, and the when guard its Pattern's analysis, outside identity and the canonical walk.
   - A generated CHECK's trial lowering (LAWS-BASIS, 2026-11-09; held by main). laws/model/model.ts #lowerCheck lowers
-    each family and fold CHECK predicate into a throwaway DAG, then lowers it again for real: over its contract-typed
+    each family and fold CHECK predicate into a throwaway DAG, then lowers it again for real: over its domain-typed
     leaves as they are where that typing admits it, else over their bases (baseLeaves), which changes the installed
     CHECK's text. On the kit's qti layer (author_app) at e2a0249a it runs 123 times and the trial refuses 8 (the 8
     stack captures), all `C(natural) = add(C(natural), 1)` from count and sum fold steps and a tree's start and end;
     the 14 other predicates with a compute node lower plain (concat over plain text, union over plain bits, greatest
-    over natural, which keeps the contract). #lowerCheck is 29–46 profile-ms there, the trial about half.
-    - **The exact fix:** a pure function in scalar/compute, beside the Lowering, giving the contract an operation's
-      result carries over its operands' contracts: arithmetic none, greatest and least the common one, the set
+    over natural, which keeps the domain). #lowerCheck is 29–46 profile-ms there, the trial about half.
+    - **The exact fix:** a pure function in scalar/compute, beside the Lowering, giving the domain an operation's
+      result carries over its operands' domains: arithmetic none, greatest and least the common one, the set
       operations the first operand's, concat what concat() gives. The four Lowering sites (arithmetic, whose nominal is
       now the overload's plain result type; greatest/least, through commonType; union/intersection/difference, which
-      return a.nominal; concat) derive their nominal's contract from it, carriers and bounds unchanged. RowConditions
+      return a.nominal; concat) derive their nominal's domain from it, carriers and bounds unchanged. RowConditions
       (laws/model/plan.ts) states plain or base as a typed fact on GeneratedCheck from it plus types.ts `meets`
-      (already the one "a contract and its bare base never meet"), so #lowerCheck lowers once in the chosen form, with no
-      trial and no throwaway DAG. A unit search over add, union, greatest and concat with contract or base operand types
-      asserts the fact matches the Lowering's verdict (Qti reaches no union or concat over a contract), and a kill
+      (already the one "a domain and its bare base never meet"), so #lowerCheck lowers once in the chosen form, with no
+      trial and no throwaway DAG. A unit search over add, union, greatest and concat with domain or base operand types
+      asserts the fact matches the Lowering's verdict (Qti reaches no union or concat over a domain), and a kill
       flipping the function's result for one operation must fail both the search and the dump.
     - **Cost:** 2–3 h; lower.ts is shared, so coordinate with whoever is editing it; the proof is the whole suite plus
       both kit dumps byte-identical (the same 8 base, the same 115 plain), since the four sites serve every compile
-      mode (queries, row checks, generated fields, contract predicates, folds).
+      mode (queries, row checks, generated fields, domain predicates, folds).
     - **Gain:** 10–20 ms of CPU on author_app's layer; 0 on the Ledger, whose slice plans no generated CHECK.
     - **Ruled out:** a second copy of the rule in plan.ts; skipping the lowering at the layer, since the witness judges
       a CHECK by its lowered predicate on the host (write/program/witness.ts checkOf, write/family/fold.ts
@@ -144,9 +144,9 @@ post-beta swarm's fixes for the next release.
       cycleAmong walks remaining's order, dependsOn uses has), so equal edge sets give the same schedule and the same
       refusal text.
     - **Notes:** ~/.cache/grizzle-release/WORKLOAD/scratch/sched-analysis.txt.
-- **A key over exactly the primary key's fields states the primary key's law, plain as span:** the draft and migration
+- **A key over exactly the primary key's fields states the primary key's law, plain as range:** the draft and migration
   probe are in ~/.cache/grizzle-release/LAWSTMT/step2. It still needs its PostgreSQL run and a migration guard for a
-  foreign key into the dropped redundant span UNIQUE.
+  foreign key into the dropped redundant range UNIQUE.
 - **Keys over one field set, after DUPINDEX-01:** a key stated over a view whose fields map onto exactly a declared
   key's set merges into that key (laws/model/model.ts nativeIdentity), but ownership (schema/own.ts distinctKeys) does
   not refuse it as it refuses two declared keys over one set. analysis/theory/laws.ts keyedWithin and
@@ -364,13 +364,13 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
   crash-looped 10:12–12:48Z; 02 rolled back whole. A rehearsal on a full-memory local copy (265 s for `__levels`
   against 1 h 50 min live) predicted none of it. grizzle's migration guidance should price a folder by the rows its
   transaction rewrites (WAL) and pages it reads, not by the database's size.
-- **The owner's call: cardinality proofs from a closed relation's facts (493f958e states today's contract):** the engine
+- **The owner's call: cardinality proofs from a closed relation's facts (493f958e states today's specification):** the engine
   proves a key from a closed relation's contents, any column whose values are distinct across its facts
   (logical/props.ts:1468-1484, ir/keys.ts distinctColumn), and an attachment's cardinality follows from it; the types key a
-  closed relation by its declared key alone and carry none of its facts (a contract value like Cents(1n) is not in its
+  closed relation by its declared key alone and carry none of its facts (a domain value like Cents(1n) is not in its
   type). The attachment agreement therefore lets the types be stricter than the engine exactly where a proof reads closed
   facts. Two ways to make them equal: cardinality proofs use declared keys only (the engine admits less, the types match
-  exactly), or closed relations carry their rows' literal types (the types prove more, but contract-typed columns stay
+  exactly), or closed relations carry their rows' literal types (the types prove more, but domain-typed columns stay
   out). Neither is needed by a downstream program today.
 - **`migrated` issues no decoder credential (WORLDSCOVER, 2026-11-14; main: log only):** since 1d895f02 an installation
   test/support/installed.ts `migrated` installs holds the live source its logins' reads need, the plan's live plan
@@ -462,7 +462,7 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
   text inside the JSON build, and so on per carrier), so the server forwards PostgreSQL's bytes into the SSE data line
   untouched. The live diff compares rows, which works on bytes only if spelling is canonical both ways: carrierWire
   already guarantees one value per spelling, and it must add one spelling per value (float specials, -0, numeric
-  trailing zeros, date and span forms). Think it through and fix it once live works; the oracle is byte equality with
+  trailing zeros, date and range forms). Think it through and fix it once live works; the oracle is byte equality with
   today's encode over every carrier.
 - **`bench:full` on a quiet machine.**
 - **Test-speed re-measures for a quiet window (TESTSPEED, 2026-11-14):** each was measured only under load averages of
@@ -606,7 +606,7 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
 - **Unreported witness on a native unique met by a family insert (WITNESS, known red on main):** a family INSERT that
   meets a native UNIQUE (a member's primary key, an ordered family's (group, index), a tree's key) is refused with an
   `unreported` witness (runtime/write/witness.ts uniqueJudgement; adapter/witness/classify.ts), against README's
-  witness contract. test/pg/fin/counted-set and test/pg/write/reinsert stay red on it. The fix is on the live branch
+  witness specification. test/pg/fin/counted-set and test/pg/write/reinsert stay red on it. The fix is on the live branch
   (283f0295, d7cc2586, 899b370d: every family insert probes each unique it does not arbitrate); main takes it only by
   the owner's word, since nothing moves from live to main.
 
@@ -640,7 +640,7 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
   CreditDebit, a member of CreditGrant.debits too, so setCaps lost its removal of the months not given and
   test/schedules/platform/cap.test.ts its arms that remove a month. With the rule at commit, setCaps would compile,
   removing a month without debits whole, its charges with it, and refusing one with debits at commit on grantDebits.
-  That is a contract change (README, and test/pg/write/whole's required feature "the delete without the other
+  That is a specification change (README, and test/pg/write/whole's required feature "the delete without the other
   relation's refused"), and neither qti-pie nor edullm needs it.
 - **UPSTREAM:** an audit of every upstream/ patch to maintainer quality (the owner's order,
   2026-11-10).
@@ -648,13 +648,13 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
 - **QSET, canonical query IR sets:** the draft is ~/.cache/grizzle-release/QSET/draft (admission.ts's canonical walk,
   ir/open.ts, a partial build/rule.ts, oracle tests, qset-01-wip-types-on-setfp-grizzle2.patch over
   setfp-grizzle2-base-for-wip.patch). Open point: the decoder door cannot canonicalize at exprDescShape (neither door
-  reorders contract or generated expressions), so imports need bottom-up Canonical<QueryDesc> admission with a second
+  reorders domain or generated expressions), so imports need bottom-up Canonical<QueryDesc> admission with a second
   expression family for non-query positions. The builder, the checker over Named and the attach-stage consumers are
   unwritten.
 - **SETFP, the rest of qti-pie D1's class:** the fingerprint still depends on order in str.and's arguments
   (text/field.ts keeps them in order into FieldDesc.patterns), a contained statement's term pairs (schema/own.ts
   canonicalSide canonicalizes the selection, never the terms) and and/or/IN nested under cond, when, cast or compute
-  (QSET's walk). Hardening only: SchemaDesc relations and statements, contract facts, closed slots, login roles, field
+  (QSET's walk). Hardening only: SchemaDesc relations and statements, domain facts, closed slots, login roles, field
   records (a built description creates columns in declared order, a decoded one in name order, under one fingerprint)
   and role entry lists (nothing digests RoleDesc list order). Parked in ~/.cache/grizzle-release/SETFP: parked-sweep-over-874e7b05.patch (typecheck
   clean, ungated; it holds CanonicalText and other QSET imports), parked-fields-wip-over-eb56d58b.patch and

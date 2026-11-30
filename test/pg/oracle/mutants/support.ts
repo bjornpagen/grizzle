@@ -106,7 +106,7 @@ export const runMutant = (
 
 /**
  * The I1 mutant against the brute-force reference evaluator on its population, searched as `id`, unperturbed, the
- * mutant the left side and the reference the right (the order of the two is no contract): its kill search's result and
+ * mutant the left side and the reference the right (the order of the two is no domain): its kill search's result and
  * the harness failures it recorded (a statement that does not run, an oracle failure).
  */
 export const runAgainstReference = (

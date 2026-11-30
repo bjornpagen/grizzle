@@ -59,7 +59,7 @@ const pastRange: Readonly<Record<16 | 32 | 64, string>> = {
  * Texts a field's type refuses as a context source casts a hand-set claim to it (docs/access.md "Direct SQL access"), one per
  * way its cast refuses: no uuid (22P02); no integer (22P02), one past the type's range (22003); no boolean (22P02); a
  * handle's name where its code belongs (22P02), a code no live handle holds (23514), one past a smallint (22003); a
- * value past a contract's bounds (23514); a text its pattern refuses (23514), the first of its edge strings it does.
+ * value past a domain's bounds (23514); a text its pattern refuses (23514), the first of its edge strings it does.
  */
 const refusedTexts = (
 	base: BaseSpec,
@@ -76,7 +76,7 @@ const refusedTexts = (
 			)
 		case "integer":
 			return ["1.5", pastRange[domain.bits]]
-		case "contract":
+		case "domain":
 			return ["1.5", pastRange[domain.bits], String(domain.max + 1)]
 		case "boolean":
 			return ["maybe"]
@@ -87,7 +87,7 @@ const refusedTexts = (
 			}
 			return [rosterMembers(base, domain.closed)[0], String(handles.length), pastRange[16]]
 		}
-		case "span":
+		case "range":
 			return []
 	}
 }

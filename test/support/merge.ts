@@ -13,7 +13,7 @@ import {
 	compareValues
 } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { isVector } from "#compiler/scalar/values/vector.ts"
 
 /** The runtime merge of heading-group statements (R21), as a test orders decoded rows. */
@@ -28,8 +28,8 @@ interface MergeSpec {
 
 type DecodedRow = { readonly [column: string]: unknown }
 
-/** A span host value: both endpoints of one integer carrier (scalar/values/span.ts). */
-const isSpanValue = (value: unknown): value is Span<number> | Span<bigint> =>
+/** A range host value: both endpoints of one integer carrier (scalar/values/range.ts). */
+const isRangeValue = (value: unknown): value is RangeValue<number> | RangeValue<bigint> =>
 	typeof value === "object" &&
 	value !== null &&
 	"start" in value &&
@@ -46,7 +46,7 @@ const isHostValue = (value: unknown): value is CarrierHost[keyof CarrierHost] =>
 	value instanceof Numeric ||
 	value instanceof Money ||
 	isVector(value) ||
-	isSpanValue(value)
+	isRangeValue(value)
 
 /**
  * The comparator of decoded rows under a completed order: PostgreSQL's B-tree order per column (values/identity.ts

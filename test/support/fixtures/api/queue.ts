@@ -22,7 +22,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
-import { Instant } from "#test/support/fixtures/api/contracts.ts"
+import { Instant } from "#test/support/fixtures/api/domains.ts"
 
 export const QueueKind = closed.ordered("Kind", ["render", "transcode"])
 export const Resource = closed.ordered("Resource", ["gpu", "cpu"])
@@ -78,7 +78,7 @@ export const Seat = relation("Seat", { resource: closedId(Resource), seat: SeatN
  * and the settlement's queries built by the real query builder through the typed facade, over Queue or any schema of
  * its relations (queueQueries).
  *
- * The queue example gives the closed relations and contracts minimally, and states claimable, freeSeat and pick only in
+ * The queue example gives the closed relations and domains minimally, and states claimable, freeSeat and pick only in
  * prose; the rules below write them out as that prose says, in the form the IR fixture states: each arm matches Work
  * with its standing fixed and its arm relation's payload bound, filters kind, slot, its time and its side of `from` in
  * that order, and carries a literal `wrap`.

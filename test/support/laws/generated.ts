@@ -43,7 +43,7 @@ import {
 	type HostRelation,
 	type HostSchema,
 	type HostSelection,
-	hostSpan,
+	hostRange,
 	type HostOp,
 	type HostValue
 } from "#test/support/laws/model.ts"
@@ -427,7 +427,7 @@ const containmentPoints: Arr.NonEmptyReadonlyArray<Point> = [
 	}
 ]
 
-/** Span coverage points. */
+/** Range coverage points. */
 const coverageI2 = contained(
 	on(
 		select(VisitI2, (v) => v.eq(v.billable, true)),
@@ -442,14 +442,14 @@ const openRotasI8 = select(RotaI8, (r) => r.eq(r.open, true))
 const coverageI8 = contained(on(VisitI8, "site", "during"), on(openRotasI8, "site", "during"))
 
 /**
- * The span key over the open rotas, which the coverage into them needs: its PERIOD foreign key references their range
+ * The range key over the open rotas, which the coverage into them needs: its PERIOD foreign key references their range
  * law columns, which only a UNIQUE ... WITHOUT OVERLAPS of their own keys apart.
  */
 const openRotaKeyI8 = key(on(openRotasI8, "site", "during"))
 
 /**
  * A coverage point: the coverage `law` from the visits `visits` selects into the rotas `rotas` selects, and `keys`, the
- * span key over a selected target the coverage needs, none into every rota.
+ * range key over a selected target the coverage needs, none into every rota.
  */
 const coveragePoint = (
 	rota: AnyRelation & Openable<FieldBase>,
@@ -468,19 +468,19 @@ const coveragePoint = (
 	relations: [rotaHost(k), visitHost(k)],
 	laws: (laws) => [
 		{
-			kind: "spanKey",
+			kind: "rangeKey",
 			law: laws.primaryKeyLaw(rota),
 			relation: "Rota",
 			scalars: ["site"],
-			span: "during",
+			range: "during",
 			selection: everyFact
 		},
 		...Arr.map(keys, (statement): HostLaw => ({
-			kind: "spanKey",
+			kind: "rangeKey",
 			law: laws.lawOf(statement),
 			relation: "Rota",
 			scalars: ["site"],
-			span: "during",
+			range: "during",
 			selection: selectionOf(rotas)
 		})),
 		keyLaw(laws, visit, ["id"]),
@@ -489,7 +489,7 @@ const coveragePoint = (
 			law: laws.lawOf(law),
 			source: { relation: "Visit", fields: ["site"], selection: selectionOf(visits) },
 			target: { relation: "Rota", fields: ["site"], selection: selectionOf(rotas) },
-			span: { source: "during", target: "during" }
+			range: { source: "during", target: "during" }
 		}
 	]
 })
@@ -659,7 +659,7 @@ const boxOf = (
 	traits: (p) => p.point.traits,
 	/**
 	 * Every relation of every point draws from these: a few keys, so a group fills past its bounds; caps around the
-	 * literal bounds; spans whose adjacent pairs cover a visit only together.
+	 * literal bounds; ranges whose adjacent pairs cover a visit only together.
 	 */
 	domains: {
 		Parent: {
@@ -682,13 +682,13 @@ const boxOf = (
 		},
 		Rota: {
 			site: [1, 2],
-			during: [hostSpan(0, 5), hostSpan(5, 10), hostSpan(0, 10), hostSpan(3, 7)],
+			during: [hostRange(0, 5), hostRange(5, 10), hostRange(0, 10), hostRange(3, 7)],
 			open: [true, false]
 		},
 		Visit: {
 			id: [1, 2, 3],
 			site: [1, 2],
-			during: [hostSpan(3, 7), hostSpan(0, 5), hostSpan(6, 10), hostSpan(2, 4)],
+			during: [hostRange(3, 7), hostRange(0, 5), hostRange(6, 10), hostRange(2, 4)],
 			billable: [true, false]
 		},
 		Left: { id: [1, 2, 3], a: [1, 2], b: [1, 2] },
@@ -718,10 +718,10 @@ const boxOf = (
  *   native foreign key;
  * - a tagged arm over an int8 key, one handle armed of three: the arm in its parent selected by the handle, and the
  *   parent selected by the handle in its arm, each a native foreign key;
- * - span coverage `contained(on([select(]Visit[)], "site", "during"), on([select(]Rota[)], "site", "during"))` over an
+ * - range coverage `contained(on([select(]Visit[)], "site", "during"), on([select(]Rota[)], "site", "during"))` over an
  *   int2 or int8 site: a selected source, a PERIOD foreign key from its range law column that never judges a source
  *   outside its selection, or a selected target, a PERIOD foreign key into the target's, keyed apart by the target
- *   side's own span key;
+ *   side's own range key;
  * - two relations each declaring a row check of one name, each refused under its own law.
  *
  * The capacity points went with `capacity`: a count or a weight per group is a counted family with a fold

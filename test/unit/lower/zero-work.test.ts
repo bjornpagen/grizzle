@@ -7,7 +7,7 @@
  * zero's sign byte, and at every other type none of any kind, under both lowerings.
  *
  * A float's min, max, sum and mean do the zero's work exactly where their argument may hold -0: none where its own form
- * proves it holds none (lower/conservative/group/index.ts argumentZeros), a contract that excludes zero, an integer's
+ * proves it holds none (lower/conservative/group/index.ts argumentZeros), a domain that excludes zero, an integer's
  * cast, a Logic.cond of two such values, whose native extreme is IEEE 754-2019's and whose zero total is +0.
  *
  * Oracle: the specification, each shape's work at a float (zero-work.fixtures.ts workAtFloat) and none elsewhere; each
@@ -127,13 +127,13 @@ export const aFloatAggregateDoesItsZerosWorkExactlyWhereItsArgumentMayHoldMinus0
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original: "\tif (excludesZero(e.type)) {",
 				replacement: '\tif (excludesZero(e.type) && e.kind === "param") {',
-				why: "A contract that excludes zero proves nothing; an aggregate over a double above zero or never zero does the work, and the property fails."
+				why: "A domain that excludes zero proves nothing; an aggregate over a double above zero or never zero does the work, and the property fails."
 			},
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original: '\t\t(bounds !== undefined && boundsHave(bounds, "nonzero")) ||',
 				replacement: '\t\t(bounds !== undefined && boundsHave(bounds, "nonnegative")) ||',
-				why: "A contract at or above zero is taken to exclude zero, which -0 >= 0 meets; its aggregate does no work, and the property fails."
+				why: "A domain at or above zero is taken to exclude zero, which -0 >= 0 meets; its aggregate does no work, and the property fails."
 			},
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
@@ -141,7 +141,7 @@ export const aFloatAggregateDoesItsZerosWorkExactlyWhereItsArgumentMayHoldMinus0
 					'\t\t\t\tc.predicate !== undefined && predicateAtoms(c.predicate).some((a) => a.kind === "nonzero")',
 				replacement:
 					'\t\t\t\tc.predicate !== undefined && predicateAtoms(c.predicate).some((a) => a.kind === "within")',
-				why: "A contract's VALUE <> 0 proves nothing; an aggregate over a double never zero does the work, and the property fails."
+				why: "A domain's VALUE <> 0 proves nothing; an aggregate over a double never zero does the work, and the property fails."
 			},
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",

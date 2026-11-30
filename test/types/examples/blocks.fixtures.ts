@@ -165,7 +165,7 @@ const importMismatches = (
 		)
 	})
 
-/** The 0-based block lines its import declarations span, which the line rule leaves to the import rules. */
+/** The 0-based block lines its import declarations cover, which the line rule leaves to the import rules. */
 const importLines = (block: SyntaxSource<BlockInput>): ReadonlySet<number> =>
 	new Set(
 		Arr.flatMap(importsOf(block), (statement) => {

@@ -4,8 +4,8 @@
  *
  * - **Markers:** a line is a placeholder when, past its leading whitespace, it starts with the placeholder marker, or
  *   when it holds the placeholder token in SQL PostgreSQL's scanner reads: a word (the token alone or inside one), a
- *   string constant, a quoted identifier, a dollar-quoted body, each of which may span lines, or a run the scanner reads
- *   whole and refuses, such as junk after a number; never in a line comment or a block comment, nested or spanning
+ *   string constant, a quoted identifier, a dollar-quoted body, each of which may range lines, or a run the scanner reads
+ *   whole and refuses, such as junk after a number; never in a line comment or a block comment, nested or across
  *   lines, and a comment after a refused run, such as `""`, is still a comment. From an unterminated quote or block
  *   comment to the end, nothing is known to be a comment, so every token there counts. Otherwise a line that starts
  *   with the confirm marker is a confirm. A marker line counts by its text wherever it stands, inside a comment or a
@@ -40,14 +40,14 @@ export const aMigrationFilesMarkersGeneratedAreFoundOnExactlyTheLinesTheModelRea
 			"a placeholder marker line",
 			"a confirm marker line",
 			"a token in a word",
-			"a token in a string spanning lines",
+			"a token in a string across lines",
 			"a token in a quoted identifier",
 			"a token in a dollar-quoted body",
 			"a run PostgreSQL refuses",
 			"a token in a run PostgreSQL refuses",
 			"a token in a line comment, uncounted",
 			"a token in a line comment after a run PostgreSQL refuses, uncounted",
-			"a token in a block comment spanning lines, uncounted",
+			"a token in a block comment across lines, uncounted",
 			"a token in a nested block comment, uncounted",
 			"a token past an unterminated quote",
 			"a token past an unterminated block comment",

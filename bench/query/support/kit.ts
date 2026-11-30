@@ -90,7 +90,7 @@ import { type FullWorld, fullWorld } from "#test/support/worlds.ts"
 /**
  * The shared kit of the query rule gates.
  *
- * "Reference baselines enforce the same laws, set semantics, refinements, ordering, approximation contract, and
+ * "Reference baselines enforce the same laws, set semantics, refinements, ordering, approximation domain, and
  * transaction behavior. Compare a fused handwritten implementation to generated output; a bag query without checks is
  * not the baseline". Every gate file under bench/query measures three kinds of variant over one installed
  * fixture:

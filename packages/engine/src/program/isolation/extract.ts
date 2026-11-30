@@ -73,7 +73,7 @@ import { printExpr, printObjectName } from "#compiler/sql/print.ts"
  * - `definitionOf`: the definition of the role's view of a query entry, whose reads are its owner's (physical/ddl/roles.ts
  *   worldView), with the view's columns, one per column of its definition; none for any other table;
  * - `arbitersOf`: the columns of each object an ON CONFLICT DO NOTHING with no target arbitrates on a relation's table,
- *   its primary key, each UNIQUE and each span key, each by the columns of its fields, a law column's left out.
+ *   its primary key, each UNIQUE and each range key, each by the columns of its fields, a law column's left out.
  */
 export interface ExtractNames {
 	readonly relationOf: (table: ObjectName) => string | undefined

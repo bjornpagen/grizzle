@@ -30,8 +30,8 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 			"a row due exactly at the first reading",
 			"a row due an hour on",
 			"no row due",
-			"a contract that admits the reading",
-			"a contract that refuses the reading"
+			"a domain that admits the reading",
+			"a domain that refuses the reading"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		/** Its pre-conversion budget: runs 16, coverage cases 16 (clock.test.ts at bf4f43bb). */
 		budget: { runs: 16, steered: 16 },
@@ -121,16 +121,16 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 							)
 
 							const admitted = yield* Effect.result(readOnce(calls("before"))(call))
-							notes.note("a contract that admits the reading")
+							notes.note("a domain that admits the reading")
 							assert.ok(
 								Result.isSuccess(admitted),
 								`a reading before 2100 answers: ${Formatter.format(admitted)}`
 							)
 							const refused = yield* Effect.result(readOnce(calls("after"))(call))
-							notes.note("a contract that refuses the reading")
+							notes.note("a domain that refuses the reading")
 							assert.ok(
 								Result.isFailure(refused) && refused.failure._tag === "refused",
-								`a reading before 2100 is refused by a contract of instants after it: ${Formatter.format(refused)}`
+								`a reading before 2100 is refused by a domain of instants after it: ${Formatter.format(refused)}`
 							)
 						})
 					)

@@ -10,7 +10,7 @@
  *   writes, which a derived relation's definition states, so ownership refuses each (MalformedDescription) at every
  *   entry. A key, a check and a containment are rules over the definition, which ownership owns and the analysis of
  *   derived relations reads; AccountBudget's definition counts and sums Task's rows by account, groups that do not hold
- *   Task's unit fields (id), so a probe of a touched group would fold again every row of a group that spans Task's
+ *   Task's unit fields (id), so a probe of a touched group would fold again every row of a group that ranges Task's
  *   units, and the entry that compiles the laws refuses each as UnsupportedLawFamily, naming the remedy, to group within
  *   a unit (analysis/theory/query.ts refuseAggregatesAcrossUnits: lane NOSETTINGS's 37b7e030f2 and 51aa55e1f8), where
  *   it installed each, its probes reading the groups a write touched (GroupedMatch). Oracle: that rule, restated per
@@ -52,12 +52,12 @@ import {
 	writesRows
 } from "#test/unit/derived/refusals.fixtures.ts"
 
-/** The remedy a rule over AccountBudget is refused with: its groups, by account, span Task's units, keyed by id. */
+/** The remedy a rule over AccountBudget is refused with: its groups, by account, range Task's units, keyed by id. */
 const acrossUnits = "group within a unit, adding the unit's fields (id) to the grouping"
 
 /**
  * Derived relation refusals refuse a statement writing a derived relation's rows at every entry, and a rule over an
- * aggregate whose groups span their units where the laws compile.
+ * aggregate whose groups cross their units where the laws compile.
  *
  * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
  * (test/unit/derived/refusals.test.ts:528 at 8cad5bce, its runs and its coverage's cases).
@@ -118,7 +118,7 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 					"test/unit/derived/refusals.test.ts#derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRowsAtEveryEntryAndARuleOverAnAggregateAcrossUnitsWhereTheLawsCompile:-:0.0.1.0"
 				),
 				reason:
-					"A key over AccountBudget at its account, an aggregate whose groups by account span Task's units (id): installed with its probes reading the touched groups until NOSETTINGS's refusal (37b7e030f2, 51aa55e1f8), refused UnsupportedLawFamily on the merged tree, where the oracle said installed (floor stream 0xb011c592, case 0)",
+					"A key over AccountBudget at its account, an aggregate whose groups by account cross Task's units (id): installed with its probes reading the touched groups until NOSETTINGS's refusal (37b7e030f2, 51aa55e1f8), refused UnsupportedLawFamily on the merged tree, where the oracle said installed (floor stream 0xb011c592, case 0)",
 				since: "2026-11-27"
 			}
 		],
@@ -127,7 +127,7 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original: "\t\t\t\t\tconst free = freeUnitIn(body, at, unitOf)\n",
 				replacement: "\t\t\t\t\tconst free = freeUnitIn(body, at, () => [])\n",
-				why: "No binding leaves a unit free, so a rule over AccountBudget, whose groups by account span Task's units, compiles again, its probe folding every row of a touched account's tasks at each write: the installation succeeds where it is refused, and the property fails."
+				why: "No binding leaves a unit free, so a rule over AccountBudget, whose groups by account cross Task's units, compiles again, its probe folding every row of a touched account's tasks at each write: the installation succeeds where it is refused, and the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",

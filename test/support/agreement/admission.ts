@@ -74,7 +74,7 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
  * - computedBinding: a second scope of Cell bound at the constant's column to the first scope's value plus the
  *   constant, a computed term: an exact integer or exact money at a plain integer or money column is the equality the
  *   checker writes widened, as Logic.eq's, and admitted both ways; an operand the sum refuses is refused at its
- *   argument, and a sum the column refuses, a contract's base at the contract, at the binding.
+ *   argument, and a sum the column refuses, a domain's base at the domain, at the binding.
  * - deadFilter: a union source whose every arm holds the constant at a field, matched with another of its kind bound
  *   there, a filter no fact meets, which both refuse by name (DeadConstants, check/checker.ts RuleCheck #selected).
  * - heteroArms and heteroClash: two arms of different headings holding constants at one field, different ones, which
@@ -157,8 +157,8 @@ export type AdmissionPosition = (typeof admissionPositions)[number]
 
 /**
  * Every kind of constant: a JavaScript value of each carrier, a roster's handle, a typed Type.literal and a
- * contract's, an uppercase uuid, which the builder canonicalizes, a finite refined text's member, and a parameter of
- * the column's own descriptor; and the ill-typed: another roster's handle, a contract's constant at its base, a handle
+ * domain's, an uppercase uuid, which the builder canonicalizes, a finite refined text's member, and a parameter of
+ * the column's own descriptor; and the ill-typed: another roster's handle, a domain's constant at its base, a handle
  * off its roster, a text that is no uuid's spelling at a uuid, another pattern's member at a refined text, a
  * parameter of another column's descriptor, a term of its own type that adopts nothing from its uses, and a roster's
  * member as a typed constant of its closed id, Type.literal, which is X.handle(member) instead.
@@ -174,9 +174,9 @@ const constantKinds = [
 	"vector",
 	"handle",
 	"typed",
-	"contract",
+	"domain",
 	"wrongRoster",
-	"contractAtBase",
+	"domainAtBase",
 	"offRoster",
 	"uuidUpper",
 	"notUuid",
@@ -198,12 +198,12 @@ interface Constant {
 	readonly column: Column
 }
 
-/** The mint of each of Cell's contract columns' values, as the program names it (test/support/ids.ts, ./schema.ts). */
+/** The mint of each of Cell's domain columns' values, as the program names it (test/support/ids.ts, ./schema.ts). */
 const columnMints: { readonly [C in Column]?: string } = { uuid: "toId", cents: "toCents" }
 
 /**
  * A constant's source where it becomes a value of its column, a conditional's other arm beside the column's variable:
- * a JavaScript value at a contract's column is its mint's (types/fields ValueLiteralOf), and anything else, a term or a
+ * a JavaScript value at a domain's column is its mint's (types/fields ValueLiteralOf), and anything else, a term or a
  * typed constant, is as it is.
  */
 const madeOf = (c: Constant): string => {
@@ -297,7 +297,7 @@ const constantOf = (kind: ConstantKind, pick: number): Constant => {
 				column: "integer"
 			}
 		}
-		case "contract": {
+		case "domain": {
 			const v = of([1n, 2n])
 			return {
 				source: `Type.literal(Cents, toCents(${v}n))`,
@@ -313,7 +313,7 @@ const constantOf = (kind: ConstantKind, pick: number): Constant => {
 				column: "tone"
 			}
 		}
-		case "contractAtBase": {
+		case "domainAtBase": {
 			const v = of([1n, 2n])
 			return {
 				source: `Type.literal(Cents, toCents(${v}n))`,
@@ -387,9 +387,9 @@ const isJavaScriptValue = (kind: ConstantKind): boolean => {
 			return true
 		case "handle":
 		case "typed":
-		case "contract":
+		case "domain":
 		case "wrongRoster":
-		case "contractAtBase":
+		case "domainAtBase":
 		case "offRoster":
 		case "param":
 		case "otherParam":

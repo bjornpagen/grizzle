@@ -3,9 +3,9 @@
  * the least value its low end takes and the greatest its high end takes, with no filter and no guard, so a cast of it
  * stands on that interval alone.
  *
- * - An exhaustive box of series from lo within [a, b] to hi within [c, d], each a bigint contract of ends from -1 to 1
+ * - An exhaustive box of series from lo within [a, b] to hi within [c, d], each a bigint domain of ends from -1 to 1
  *   whose intervals hold some element, against every target interval [l, h]: the rule delivering each element cast into
- *   the contract within [l, h] compiles exactly where every element of every series lies within [l, h], by brute
+ *   the domain within [l, h] compiles exactly where every element of every series lies within [l, h], by brute
  *   force, every lo, every hi and every integer between them.
  * - The ledger's PresentTime (qti-pie ledger delivery.ts): a piece of presence's days, the series from the day of its
  *   first microsecond to the day of its last, each a date by Time.dateOfEpochDay, compiles with no guard, its ends
@@ -31,7 +31,7 @@ import {
 
 type ElementFeature = "a cast admitted" | "a cast refused"
 
-/** A series' element cast into a contract compiles exactly where every element of every series lies within it. */
+/** A series' element cast into a domain compiles exactly where every element of every series lies within it. */
 export const aSeriesElementIsReadWithinItsEndsACastOfItCompilesExactlyWhereEveryElementOfEverySeriesFitsItsTarget =
 	property.exhaust(elementBox, {
 		box: "every series from lo within [a, b] to hi within [c, d] whose intervals hold some element, ends from -1 to 1, against every target interval of them",
@@ -61,7 +61,7 @@ export const aSeriesElementIsReadWithinItsEndsACastOfItCompilesExactlyWhereEvery
 					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, held)\n",
 				replacement:
 					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, [])\n",
-				why: "No term of the rule reads a series' element within its ends, so it is any exact integer of its digits, and its every cast into a contract is refused, where every element fits it."
+				why: "No term of the rule reads a series' element within its ends, so it is any exact integer of its digits, and its every cast into a domain is refused, where every element fits it."
 			}
 		]
 	})

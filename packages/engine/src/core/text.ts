@@ -8,7 +8,7 @@ import { compareStrings, inOrder } from "#compiler/core/order.ts"
 
 /**
  * Storable text: what PostgreSQL text can hold, and the orders of texts that spell lists of them, under the fixed
- * C.UTF-8 contract whose code points and order are @bjornpagen/grizzle-text's (text.ts).
+ * C.UTF-8 collation whose code points and order are @bjornpagen/grizzle-text's (text.ts).
  *
  * At every input boundary NUL and unpaired UTF-16 surrogates are refused, never replaced: PostgreSQL text cannot hold
  * U+0000, and a lone surrogate is no Unicode scalar, so a UTF-8 encoder would silently substitute U+FFFD for it. A

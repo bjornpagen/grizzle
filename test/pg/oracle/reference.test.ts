@@ -13,7 +13,7 @@
  * PostgreSQL's capture of every hard spelling is the conservative gate's (conservative.test.ts), whose generated facts
  * store NaN, -0, display scales and supplementary-plane text.
  *
- * Every planted lowering is the left side, the reference the right; the order of the two is no contract.
+ * Every planted lowering is the left side, the reference the right; the order of the two is no part of the specification.
  *
  * Features: each fault planted where the program offers it.
  */

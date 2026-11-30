@@ -60,7 +60,7 @@ import {
 export const Tier = closed.ordered("Tier", ["Low", "Mid", "High"])
 
 const accountKey = Symbol("Account")
-/** A contract over a uuid, and one over a bigint: a column's brand and check are its contract's. */
+/** A domain over a uuid, and one over a bigint: a column's brand and check are its domain's. */
 const Account = domain<typeof accountKey>()("Account", uuid)
 const centsKey = Symbol("Cents")
 const Cents = domain<typeof centsKey>()("Cents", int8)
@@ -84,8 +84,8 @@ const Cell = variant(
 
 /**
  * A field of every type a stored column may be: each pg integer, a numeric of a scale, of scale 0 and of no typmod,
- * both floats, money, a boolean, a date, a contract over uuid and over bigint, two refined texts, a closed id of the roster
- * and of a subset of it, a set over it, a span over integer, bigint and date, a vector, bytes, natural, a variant of an
+ * both floats, money, a boolean, a date, a domain over uuid and over bigint, two refined texts, a closed id of the roster
+ * and of a subset of it, a set over it, a range over integer, bigint and date, a vector, bytes, natural, a variant of an
  * arm's check, an instant of the database's clock, its clock of child `id`, and a search document PostgreSQL parses
  * from `word`.
  */

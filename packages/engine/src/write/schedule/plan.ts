@@ -426,7 +426,7 @@ export interface FormLack {
 }
 
 /**
- * Whether an action's insert has no READ COMMITTED form: an insert into a span primary key, whose exclusion constraint
+ * Whether an action's insert has no READ COMMITTED form: an insert into a range primary key, whose exclusion constraint
  * arbitrates by ON CONFLICT DO NOTHING alone, so no statement of the insert tells a requested fact it met from one it
  * made, where at SERIALIZABLE the insert arbitrates every object and classifies what it met itself (protocol.ts
  * Arbitration `every`). An insert, and a put whose target deletes then inserts or puts an owner's group, inserts so; no
@@ -438,7 +438,7 @@ const lacksForm = (action: ChosenAction): boolean =>
 			(action.choice.target === "deleteThenInsert" ||
 				action.choice.target === "uniqueSplit" ||
 				action.choice.target === "ownerPut"))) &&
-	primaryKeyShape(action.info.relation).kind === "span"
+	primaryKeyShape(action.info.relation).kind === "range"
 
 /**
  * Why the write of `chosen` has no READ COMMITTED form (FormLack), its first insert's that has none; none where every
@@ -1149,7 +1149,7 @@ const placeReadBacks = (
  *
  * - a deletion: the exact deletion of its member, reading D EXCEPT A when the stratum also adds to the relation and
  *   either side is described; two enumerated sides the host already netted;
- * - an insertion: the insert protocol for its relation and member shape, followed, into a span primary key, by the
+ * - an insertion: the insert protocol for its relation and member shape, followed, into a range primary key, by the
  *   statement that classifies each requested fact it did not insert;
  * - a put: its target's statements: the displacing deletion and the insert protocol as its insert half for the
  *   DELETE-then-insert pair (a pure set keyed by scalars alone displaces nothing), or the one ON CONFLICT DO UPDATE or
@@ -1161,7 +1161,7 @@ const placeReadBacks = (
  * stratum's starting state for everything the member reads; this is the one-statement, no-carrier realization.
  * Otherwise it is evaluated into a carrier at the start of the stratum, before any of the stratum's
  * writes, and every consumer reads the carrier: the two statements of an immutable put, an insertion followed by its
- * classification into a span primary key, an addition a deletion reads as D EXCEPT A, or a
+ * classification into a range primary key, an addition a deletion reads as D EXCEPT A, or a
  * member that would otherwise read a relation an earlier statement of its stratum changed. An insertion's or a put's
  * carrier is typed as the relation's columns, so it holds the facts as written; a deletion's as each field's base type
  * with its typmod, as the deletion compares.

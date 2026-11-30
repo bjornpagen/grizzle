@@ -39,7 +39,7 @@ import { Id } from "#test/support/ids.ts"
  * about: a single-field primary key (Item.id), a candidate key over two fields (Item's owner and n), a composite primary
  * key (Tag's item and label) and a one-to-one key over a reference (Note.item). Its uuid fields join one another and so
  * do its integer fields, so a drawn join may meet any key from any side; Item.tone is a roster's, which a handle or a
- * member's JavaScript value binds, fixes, heads and discriminates, and Item.cost a contract's, whose brand a variable,
+ * member's JavaScript value binds, fixes, heads and discriminates, and Item.cost a domain's, whose brand a variable,
  * a parameter and min and max keep and sum and mean read through, and which declares its values nonnegative, a fact a
  * variable read from a column of its type has and one of any other type lacks. Tones, a union of Item's facts of two tones whose
  * arms hold Tone's handles at tone, is the union source a drawn rule matches with a constant bound at tone; Owned, the
@@ -49,12 +49,12 @@ import { Id } from "#test/support/ids.ts"
  * from (r.relation(name, Batch)); its rows are a set, keyed by their whole heading, not by Batch's key.
  *
  * Cell holds one column per constant kind the admission matrix draws: a JavaScript value of every carrier, Tone's
- * handles, typed integer constants and a contract's, and a finite refined text's members (grade); Shade, a second
+ * handles, typed integer constants and a domain's, and a finite refined text's members (grade); Shade, a second
  * roster sharing a member with Tone, gives the wrong-roster arm.
  *
- * Slot holds an item's spans and vectors, keyed by its item and span: during, a span over integer ticks, which Allen
- * predicates, a point's test and the span producers read, and which a span parameter declared at it types; budget and
- * raw, spans over Cents and over its bare base, which never meet; when, a span of calendar dates, whose width counts
+ * Slot holds an item's ranges and vectors, keyed by its item and range: during, a range over integer ticks, which Allen
+ * predicates, a point's test and the range producers read, and which a range parameter declared at it types; budget and
+ * raw, ranges over Cents and over its bare base, which never meet; when, a range of calendar dates, whose width counts
  * days, and day, a date a point's test of it reads; embedding, the vector a cosine distance scores and an
  * approximate search ranks by, and image, a second vector of its dimensions, which a distance relates to it but no
  * search ranks by.

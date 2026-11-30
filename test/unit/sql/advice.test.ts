@@ -15,12 +15,12 @@
  * or a tag's name.
  *
  * Properties, for every plan: the advice parses (pg_plan_advice's grammar, a second implementation of its reading of
- * identifiers, targets and indexes), and its atoms are the plan's (CARRY-CONTRACT.md §5) as a multiset: a join order per
+ * identifiers, targets and indexes), and its atoms are the plan's (CARRY-DOMAIN.md §5) as a multiset: a join order per
  * level of two items or more, nested as its tree nests, a method per joined member, a tree named as the set of its items
  * in their range-table order, a scan per stored relation, index-only exactly where its index
  * returns and stores every column the read needs, and no Gather per item.
  *
- * Oracle: a specification, the contract's atoms of the plan, and an independent reading of the printed text.
+ * Oracle: a specification, the domain's atoms of the plan, and an independent reading of the printed text.
  *
  * Features: a join order, a hash join, an index-only scan, an index scan of a covering index that returns nothing, a
  * sequential scan, a tid scan, a named level, a quoted name, a tag's name, a member joining several items nested, and
@@ -129,7 +129,7 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the contract's atoms of the plan, and pg_plan_advice's reading of the printed text"
+			name: "the domain's atoms of the plan, and pg_plan_advice's reading of the printed text"
 		},
 		kept: [],
 		kills: [

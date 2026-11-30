@@ -8,7 +8,7 @@
  * limit: a name's conversion ends at a drawn target byte count around 63, the last word sized to meet it.
  *
  * Every builder that takes a declared name for an object grizzle installs under its conversion (the dynamic door's
- * relations and rosters, derived relations, schemas and levels, contracts) refuses a name past the limit where it is
+ * relations and rosters, derived relations, schemas and levels, domains) refuses a name past the limit where it is
  * built, IdentifierTooLong naming the name, its conversion and the conversion's bytes, and builds one within it: no
  * value carries a name a later stage must refuse for a reason it cannot name (a closed id over a roster resolves its
  * roster by name). Same oracle, the generator's segments.

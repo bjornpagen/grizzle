@@ -1,5 +1,5 @@
 import { Array as Arr, Option, pipe, Record as Rec, String as Str } from "effect"
-import { hostSpan, isSpan } from "#test/support/laws/model.ts"
+import { hostRange, isRange } from "#test/support/laws/model.ts"
 import { literalDefault } from "#test/support/worlds/model/host.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import type {
@@ -37,20 +37,20 @@ export const sameDomain = (a: FieldDomain, b: FieldDomain): boolean => {
 			return b.kind === "integer" && b.bits === a.bits
 		case "handle":
 			return b.kind === "handle" && b.closed === a.closed
-		case "span":
-			return b.kind === "span" && b.bits === a.bits
-		case "contract":
-			return b.kind === "contract" && b.name === a.name
+		case "range":
+			return b.kind === "range" && b.bits === a.bits
+		case "domain":
+			return b.kind === "domain" && b.name === a.name
 	}
 }
 
-/** Whether a domain holds integers: an integer, or a contract over an integer type. */
+/** Whether a domain holds integers: an integer, or a domain over an integer type. */
 export const isIntegerDomain = (domain: FieldDomain): boolean =>
-	domain.kind === "integer" || domain.kind === "contract"
+	domain.kind === "integer" || domain.kind === "domain"
 
 /** Whether a domain holds 64-bit integers, which a claim may spell as a string of digits. */
 export const isInt8Domain = (domain: FieldDomain): boolean =>
-	(domain.kind === "integer" || domain.kind === "contract") && domain.bits === 64
+	(domain.kind === "integer" || domain.kind === "domain") && domain.bits === 64
 
 /** The greatest integer of a field of `bits` bits that a host number states exactly. */
 const greatestOf = (bits: 16 | 32 | 64): number =>
@@ -78,16 +78,16 @@ export const inDomain = (base: BaseSpec, domain: FieldDomain, value: HostValue):
 			return typeof value === "boolean"
 		case "handle":
 			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
-		case "contract":
+		case "domain":
 			return (
 				typeof value === "number" &&
 				Number.isInteger(value) &&
 				value >= domain.min &&
 				value <= domain.max
 			)
-		case "span":
+		case "range":
 			return (
-				isSpan(value) &&
+				isRange(value) &&
 				Number.isInteger(value.start) &&
 				Number.isInteger(value.end) &&
 				value.start < value.end &&
@@ -107,12 +107,12 @@ export const uuidToken = (n: number): Uuid =>
 /** The small integers every integer pool holds, straddling the literals the installs compare with. */
 const smallIntegers: Arr.NonEmptyReadonlyArray<number> = [0, 1, 2, 3, 4, 5, 6, 7]
 
-/** Every span of small endpoints: a start in 0..4 and a width of 1..3. */
-const smallSpans: Arr.NonEmptyReadonlyArray<HostValue> = knownNonEmpty(
+/** Every range of small endpoints: a start in 0..4 and a width of 1..3. */
+const smallRanges: Arr.NonEmptyReadonlyArray<HostValue> = knownNonEmpty(
 	Arr.flatMap([0, 1, 2, 3, 4], (start) =>
-		Arr.map([1, 2, 3], (width) => hostSpan(start, start + width))
+		Arr.map([1, 2, 3], (width) => hostRange(start, start + width))
 	),
-	"the span pool"
+	"the range pool"
 )
 
 /** A domain's canonical text: one per domain, so two fields of one domain have one key. */
@@ -124,12 +124,12 @@ export const domainKey = (domain: FieldDomain): string => {
 		case "text":
 			return `text/${domain.pattern}/${domain.flags}`
 		case "integer":
-		case "span":
+		case "range":
 			return `${domain.kind}${domain.bits}`
 		case "handle":
 			return `handle/${domain.closed}`
-		case "contract":
-			return `contract/${domain.name}`
+		case "domain":
+			return `domain/${domain.name}`
 	}
 }
 
@@ -150,30 +150,30 @@ export const pool = (base: BaseSpec, domain: FieldDomain): Arr.NonEmptyReadonlyA
 			return [false, true]
 		case "handle":
 			return rosterMembers(base, domain.closed)
-		case "span":
-			return smallSpans
-		case "contract":
-			return contractPool(domain.min, domain.max)
+		case "range":
+			return smallRanges
+		case "domain":
+			return domainPool(domain.min, domain.max)
 	}
 }
 
-/** A contract's pool: its bounds and the values just inside them, every one within [min, max]. */
-const contractPool = (min: number, max: number): Arr.NonEmptyReadonlyArray<HostValue> =>
+/** A domain's pool: its bounds and the values just inside them, every one within [min, max]. */
+const domainPool = (min: number, max: number): Arr.NonEmptyReadonlyArray<HostValue> =>
 	knownNonEmpty(
 		[...new Set([min, Math.min(max, min + 1), Math.max(min, max - 1), max])],
-		"a contract's pool"
+		"a domain's pool"
 	)
 
-/** The values just outside a contract's bounds: what its DOMAIN's CHECK refuses. */
-export const outsideContract = (domain: FieldDomain): ReadonlyArray<HostValue> =>
-	domain.kind === "contract" ? [domain.min - 1, domain.max + 1] : []
+/** The values just outside a domain's bounds: what its DOMAIN's CHECK refuses. */
+export const outsideDomain = (domain: FieldDomain): ReadonlyArray<HostValue> =>
+	domain.kind === "domain" ? [domain.min - 1, domain.max + 1] : []
 
 /**
- * The value just past a 16- or 32-bit integer type's range, of an integer field or a contract over one: what grizzle's
+ * The value just past a 16- or 32-bit integer type's range, of an integer field or a domain over one: what grizzle's
  * encoder refuses before any SQL. A 64-bit type's range ends past every number a host value states exactly.
  */
 export const pastType = (domain: FieldDomain): ReadonlyArray<HostValue> =>
-	(domain.kind === "integer" || domain.kind === "contract") && domain.bits !== 64
+	(domain.kind === "integer" || domain.kind === "domain") && domain.bits !== 64
 		? [greatestOf(domain.bits) + 1]
 		: []
 

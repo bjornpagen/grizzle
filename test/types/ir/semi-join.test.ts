@@ -2,7 +2,7 @@
  * A semi-join's right side (test/types/ir/semi-join.ts): over every node kind of the IR's roster, built, and the
  * editor's cell, a node's constructor takes a semi-join over the right side semiJoinRight minted, refuses one over the
  * node as it is, and takes an anti-join over the node as it is. Each node kind is a cell of the box, and so is the
- * editor's cell; a batch's cells are one program, checked disarmed. Oracle: the representation's own contract (rel.ts
+ * editor's cell; a batch's cells are one program, checked disarmed. Oracle: the representation's own specification (rel.ts
  * SemiJoinRight), that only the mint, which reads the right side's subtree for a column of the left, makes a semi-join's
  * right side; the analysis reads a column the right side fixes as fixed per evaluation of the semi-join
  * (logical/props.ts), which a right side reading its left would break.

@@ -175,9 +175,9 @@ export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersB
 			{
 				file: "packages/engine/src/scalar/compute/types.ts",
 				original:
-					"\tif (spanOf(a)?.width !== spanOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {",
+					"\tif (rangeOf(a)?.width !== rangeOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {",
 				replacement:
-					"\tif (spanOf(a)?.width === spanOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {",
+					"\tif (rangeOf(a)?.width === rangeOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {",
 				why: "Operator mutant e3bc5ac29a at packages/engine/src/scalar/compute/types.ts:286 in sameMeaning: `!==` becomes `===`; the property fails (the census, lane TESTPOLICY2)."
 			}
 		]

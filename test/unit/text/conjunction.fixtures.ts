@@ -278,7 +278,7 @@ export const andBytes = utf8Length(" AND ")
 
 /**
  * The endpoints of XML's name ranges, NameStartChar without the colon and NameChar's others (XML 1.0 §2.3, Namespaces
- * in XML §3): the alphabet the size search's wide arm draws over, so its classes span planes as an NCName's do.
+ * in XML §3): the alphabet the size search's wide arm draws over, so its classes range planes as an NCName's do.
  */
 const xmlNameEndpoints: Arr.NonEmptyReadonlyArray<number> = [
 	0x41, 0x5a, 0x5f, 0x61, 0x7a, 0xc0, 0xd6, 0xd8, 0xf6, 0xf8, 0x2ff, 0x370, 0x37d, 0x37f, 0x1fff,
@@ -287,7 +287,7 @@ const xmlNameEndpoints: Arr.NonEmptyReadonlyArray<number> = [
 ]
 
 /**
- * One to eight patterns of a conjunction over the small alphabet, or over XML's name endpoints, whose classes span the
+ * One to eight patterns of a conjunction over the small alphabet, or over XML's name endpoints, whose classes range the
  * planes as an NCName's do, where an intersection's automaton prints largest.
  */
 export const sizeCaseGen: Gen<{ readonly patterns: Patterns }> = (source) => {

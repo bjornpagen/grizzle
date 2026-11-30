@@ -272,7 +272,7 @@ const deliveredAttachments = (root: RelNode): ReadonlyArray<DeliveredAttachment>
  * Approximate searches and attachments: one search per execution, and never one search per parent.
  *
  * An attachment is Nest: for each parent p, the child's facts for p. Two placements of a search under an
- * attachment break the contract that a shared approximate source evaluates once per execution and that its eligible
+ * attachment break the specification that a shared approximate source evaluates once per execution and that its eligible
  * universe is fixed before the bound, so both are refused, as UnsupportedOperation with an
  * `approximateNearest:` capability:
  *

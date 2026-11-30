@@ -709,10 +709,10 @@ export const printedSQLOnPostgreSQL19DeliversEveryTypedLiteralExactly = property
 					const others = yield* values(
 						Arr.appendAll(
 							Arr.map(sample.bools, (b) => textOf(lit.bool(b))),
-							Arr.map(sample.spans, (span) => textOf(lit.text(span, types.int4range)))
+							Arr.map(sample.ranges, (range) => textOf(lit.text(range, types.int4range)))
 						)
 					)
-					assert.deepEqual(others, Arr.appendAll(Arr.map(sample.bools, String), sample.spans))
+					assert.deepEqual(others, Arr.appendAll(Arr.map(sample.bools, String), sample.ranges))
 				}),
 		oracle: {
 			kind: "specification",

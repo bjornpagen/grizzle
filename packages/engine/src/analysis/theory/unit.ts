@@ -554,7 +554,7 @@ const literalOf = (value: TypedLiteral | undefined): string | bigint | boolean |
 		case "inet":
 		case "cidr":
 		case "handles":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return undefined
@@ -1699,7 +1699,7 @@ const covers = (
 }
 
 /** Every value of a type, where it has finitely many a selection's literals can list (`covers`): a boolean's true and
- * false, a closed id's every handle, a contract's its base's; none for any other type. */
+ * false, a closed id's every handle, a domain's its base's; none for any other type. */
 const finiteDomain = (t: ScalarType): ReadonlyArray<LiteralDesc> | undefined =>
 	t.carrier === "bool" ? [true, false] : t.carrier === "code" ? rosterOf(t)?.handles : undefined
 
@@ -2973,7 +2973,7 @@ export const unitKeyed = (
  * variables it binds, so its upkeep at a key a write touched reads the root's rows there and one row of every other
  * occurrence for each (analysis/derived/storage.ts deltaBounded): linear in the root's rows at the key, each read a
  * descent of a key's index. unitKeyed is the case where the unit's variables alone bind every key. A definition that
- * reads a holder at a prefix of the unit beside another's rows, ledger's presentedSpans (the least moment of a sitting
+ * reads a holder at a prefix of the unit beside another's rows, ledger's presentedRanges (the least moment of a sitting
  * after each presentation, each presentation's moments read at the sitting and a range), reads one holder's rows for
  * each row of the other at every write: no root, so a stored unit wider than the declared unit bounds nothing.
  */
@@ -3135,7 +3135,7 @@ const integerCarriers: ReadonlyMap<string, "int2" | "int4" | "int8"> = new Map([
 	["int8", "int8"]
 ] as const)
 
-/** The integer carrier a field holds and the least value its type admits: a nonnegative contract's 0, a nonzero one's 1. */
+/** The integer carrier a field holds and the least value its type admits: a nonnegative domain's 0, a nonzero one's 1. */
 const integerDomainOf = (desc: FieldDesc): IntegerDomain | undefined => {
 	if (desc.kind === "pg") {
 		const carrier = integerCarriers.get(desc.type)
@@ -3350,7 +3350,7 @@ const solvedOf = (e: InferredExpr, from: string): Solved | undefined => {
  * - a successor: an occurrence each field of a key of which is bound but one, `x`, that the head folds to its least
  *   (greatest) beside a conjunct holding `x` above (below) a bound value, nothing else of the rule reading x or another
  *   variable of the occurrence's own (analysis/theory/successor.ts successorOf), is one probe of that key's order, the
- *   next row after the value (ledger's presentedSpans, the least moment of a sitting after each presentation), the probe
+ *   next row after the value (ledger's presentedRanges, the least moment of a sitting after each presentation), the probe
  *   navigation reads it by (analysis/theory/navigate.ts #chain);
  * - a probe: occurrences whose variables the rule binds nowhere else and neither its head nor a negation or existence
  *   test of its conditions reads, joined to one another, are an existence test of the bound ones, one witness (metis's

@@ -29,7 +29,7 @@ import {
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
 import {
 	bareDesc,
-	type ContractFieldDesc,
+	type DomainFieldDesc,
 	type ExprDesc,
 	type FieldDesc,
 	type PgScalarName,
@@ -44,8 +44,8 @@ import {
 	capabilitySet,
 	capsOf,
 	type Carrier,
-	type ContractBase,
-	type ContractInfo,
+	type DomainBase,
+	type DomainInfo,
 	type DeclaredType,
 	type ExactValueCarrier,
 	isDateType,
@@ -63,7 +63,7 @@ import {
 	patternsText,
 	type Roster,
 	type ScalarType,
-	type SpanCarrier,
+	type RangeCarrier,
 	textInfoOf,
 	typeLabel,
 	type VariantArm,
@@ -129,8 +129,8 @@ export const searchedOnly = (t: ScalarType): boolean => capsOf(t).includes("text
 const capabilityError = (loc: SourceLoc, capability: Capability, detail: string): CompileError =>
 	unsupported(loc, `${capability}: ${detail}`)
 
-/** Why a type is not a span endpoint: integer, bigint and contracts over them only. */
-const spanEndpointDetail = (t: ScalarType): string => {
+/** Why a type is not a range endpoint: integer, bigint and domains over them only. */
+const rangeEndpointDetail = (t: ScalarType): string => {
 	const base = baseOf(t)
 	if (base.carrier === "money") {
 		return "is money, for which no range is admitted"
@@ -186,7 +186,7 @@ type DescriptorMembers = Readonly<Record<string, unknown>> & Columned<unknown>
 /**
  * The capability registry and the runtime descriptor protocol.
  *
- * Every field descriptor (pg.*, uuid, contract, span, closedId, vector and str.regex) is an
+ * Every field descriptor (pg.*, uuid, domain, range, closedId, vector and str.regex) is an
  * owned, frozen value that carries, beside its public members (its SQL name and its column, core/decoder.ts, whose
  * values are its host type), two internal ones:
  *
@@ -200,14 +200,14 @@ type DescriptorMembers = Readonly<Record<string, unknown>> & Columned<unknown>
  * and its kin, is Refused by the model's own message: grizzle mints no ids (scalar/minted.ts).
  *
  * The capability registry states, per native carrier, which operations grizzle admits on it: storage, equality,
- * ordering, hashing, the aggregate families, span endpoints, expression-index and GiST eligibility, and the vector
+ * ordering, hashing, the aggregate families, range endpoints, expression-index and GiST eligibility, and the vector
  * distance. Every native claim is one PostgreSQL 19's catalog makes: an
  * equality operator and default B-tree, hash and GiST operator classes (GiST over btree_gist for scalars, range_ops
- * for spans), and the sum, avg, min, max, bool_and and bool_or aggregates. The registry admits less than the catalog
+ * for ranges), and the sum, avg, min, max, bool_and and bool_or aggregates. The registry admits less than the catalog
  * offers where the language does: pgvector's sum(vector) and avg(vector) are no aggregates of the language
- * (aggregate.ts), and the only span endpoints are integer and bigint.
+ * (aggregate.ts), and the only range endpoints are integer and bigint.
  *
- * A contract keeps its base's capabilities: a domain has its base's operators, and arithmetic on it yields the base.
+ * A domain keeps its base's capabilities: a domain has its base's operators, and arithmetic on it yields the base.
  * Every vector has vectorDistance: its
  * operands share one dimension count, which the type tags.
  *
@@ -285,7 +285,7 @@ const defineDescriptor = <T extends object, M extends DescriptorMembers, Sql ext
 
 /**
  * Defines a descriptor from its Description, which its builder made from the parts it checked as it took them (a
- * numeric's typmod, a vector's dimensions, a contract's name, base, predicate and facts, a span's endpoint and width, a
+ * numeric's typmod, a vector's dimensions, a domain's name, base, predicate and facts, a range's endpoint and width, a
  * roster's name), frozen: the ScalarType is the registry's reading of `desc` (scalarTypeOf), so a descriptor's two
  * internal forms cannot disagree. Its column is one of its members, which its builder made from its
  * carrier's conversion (values/convert.ts), so the descriptor's host type is the column's. A refusal throws: builders
@@ -455,7 +455,7 @@ export const registerWrittenField = (value: object, type: unknown): void => {
 
 /**
  * Whether a descriptor states a law of its own wherever it types a stored field: a str.regex, str.and or str.bytes
- * text, its pattern law, or a contract, grizzle's own (natural) as any other, its contract's law.
+ * text, its pattern law, or a domain, grizzle's own (natural) as any other, its domain's law.
  */
 const statesLaw = (value: object): boolean =>
 	ownedText.has(value) || (isOwnedDescriptor(value) && value.desc.kind === "domain")
@@ -581,9 +581,9 @@ export type TextLookup = (patterns: Patterns) => Result.Result<PatternLanguage, 
  * What a FieldDesc does not say by itself, supplied by whoever resolves it (a text descriptor carries its pattern's
  * language, so none resolves a pattern):
  * - a builder's (a descriptor's own reading, a query's headings, a row check's typing): the rosters it holds. A
- *   contract is identity-only, which is all type identity needs: identity ignores the predicate.
- * - a schema's (the checker's and the law theory's reading of an owned schema): its rosters, and each contract
- *   predicate's expression table (the checker's lowering of the ExprDesc, contractPredicateTable: checked and owned as
+ *   domain is identity-only, which is all type identity needs: identity ignores the predicate.
+ * - a schema's (the checker's and the law theory's reading of an owned schema): its rosters, and each domain
+ *   predicate's expression table (the checker's lowering of the ExprDesc, domainPredicateTable: checked and owned as
  *   the decoder writes it, which the built descriptor holds as it is).
  */
 export type ScalarEnv =
@@ -591,10 +591,10 @@ export type ScalarEnv =
 	| {
 			readonly kind: "schema"
 			readonly roster: RosterLookup
-			readonly contractPredicate: (
+			readonly domainPredicate: (
 				predicate: ExprDesc,
 				base: ScalarType,
-				contract: string,
+				domain: string,
 				facts: ReadonlyArray<Fact>
 			) => Result.Result<ExprTable, CompileError>
 	  }
@@ -605,9 +605,9 @@ export const noRosters: RosterLookup = () => undefined
 /** The builder environment of a descriptor outside any schema: no rosters. */
 export const bareEnv: ScalarEnv = Object.freeze({ kind: "builder", roster: noRosters })
 
-/** A plain value type of `carrier`: no typmod, refinement or contract. */
-const plainType = (carrier: BareCarrier | IntegerCarrier | "uuid"): ContractBase =>
-	Object.freeze({ carrier, caps: capabilitiesOf(carrier), contract: undefined })
+/** A plain value type of `carrier`: no typmod, refinement or domain. */
+const plainType = (carrier: BareCarrier | IntegerCarrier | "uuid"): DomainBase =>
+	Object.freeze({ carrier, caps: capabilitiesOf(carrier), domain: undefined })
 
 /**
  * A computed numeric of `bound`, frozen (ir/scalar.ts NumericBound), its keys in the decoder's order: an operation's,
@@ -619,7 +619,7 @@ const numericOfBound = (bound: NumericBound): NumericValueType =>
 		carrier: "numeric",
 		caps: capabilitiesOf("numeric"),
 		typmod: undefined,
-		contract: undefined,
+		domain: undefined,
 		bound: Object.freeze({ digits: bound.digits, scale: bound.scale })
 	})
 
@@ -642,7 +642,7 @@ const exactAtOwnLimit = (carrier: ExactValueCarrier): DeclaredType =>
 	Object.freeze({
 		carrier,
 		caps: capabilitiesOf(carrier),
-		contract: undefined,
+		domain: undefined,
 		digits: numericMaxIntegerDigits
 	})
 
@@ -697,18 +697,18 @@ const scalarAt = (
 			return Result.ok(plainType("uuid"))
 		case "bytea":
 			return Result.ok(
-				Object.freeze({ carrier: "bytes", caps: capabilitiesOf("bytes"), contract: undefined })
+				Object.freeze({ carrier: "bytes", caps: capabilitiesOf("bytes"), domain: undefined })
 			)
 		case "sha256":
 			return Result.ok(
-				Object.freeze({ carrier: "sha256", caps: capabilitiesOf("sha256"), contract: undefined })
+				Object.freeze({ carrier: "sha256", caps: capabilitiesOf("sha256"), domain: undefined })
 			)
 		case "pattern":
 			return Result.ok(
 				Object.freeze({
 					carrier: "text",
 					caps: capabilitiesOf("text"),
-					contract: undefined,
+					domain: undefined,
 					text: "pattern"
 				})
 			)
@@ -717,7 +717,7 @@ const scalarAt = (
 				Object.freeze({
 					carrier: "text",
 					caps: capabilitiesOf("text"),
-					contract: undefined,
+					domain: undefined,
 					text: textInfoOf(desc.patterns, desc.language)
 				})
 			)
@@ -727,7 +727,7 @@ const scalarAt = (
 					Object.freeze({
 						carrier: "code",
 						caps: closedIdCapabilities(roster),
-						contract: undefined,
+						domain: undefined,
 						roster,
 						only
 					})
@@ -738,7 +738,7 @@ const scalarAt = (
 				Object.freeze({
 					carrier: "bits",
 					caps: capabilitiesOf("bits"),
-					contract: undefined,
+					domain: undefined,
 					roster
 				})
 			)
@@ -749,7 +749,7 @@ const scalarAt = (
 					carrier: "vector",
 					caps: capabilitiesOf("vector"),
 					typmod: Object.freeze({ dims }),
-					contract: undefined
+					domain: undefined
 				})
 			)
 		}
@@ -757,10 +757,10 @@ const scalarAt = (
 			return Result.ok(searchType(desc.configuration))
 		case "range":
 			return Result.flatMap(scalarAt(desc.endpoint, env, childLoc(loc, "endpoint")), (endpoint) =>
-				spanType(endpoint, desc.width, loc)
+				rangeType(endpoint, desc.width, loc)
 			)
 		case "domain":
-			return Result.map(contractInfoOf(desc, env, loc), withContract)
+			return Result.map(domainInfoOf(desc, env, loc), withDomain)
 		case "variant":
 			return variantAt(desc, env, loc)
 	}
@@ -889,7 +889,7 @@ const variantAt = (
 	if (env.kind === "builder" || desc.arms.every((arm) => arm.check === undefined)) {
 		return Result.ok(unchecked)
 	}
-	/** Each arm's check typed over the variant's VALUE, of the variant its fields make, as a contract's predicate is. */
+	/** Each arm's check typed over the variant's VALUE, of the variant its fields make, as a domain's predicate is. */
 	const checked: Array<VariantArm> = []
 	for (const [i, arm] of [first, ...rest].entries()) {
 		const check = desc.arms[i]?.check
@@ -897,7 +897,7 @@ const variantAt = (
 			checked.push(arm)
 			continue
 		}
-		const table = env.contractPredicate(check, unchecked, `${name.value}.${arm.handle}`, [])
+		const table = env.domainPredicate(check, unchecked, `${name.value}.${arm.handle}`, [])
 		if (!table.ok) {
 			return table
 		}
@@ -935,7 +935,7 @@ const variantType = (
 		caps: variantCapabilities(
 			arms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))
 		),
-		contract: undefined,
+		domain: undefined,
 		variant: Object.freeze({ name, roster, arms: Object.freeze(arms) })
 	})
 
@@ -948,7 +948,7 @@ export const variantTagType = (variant: VariantInfo): DeclaredType =>
 	Object.freeze({
 		carrier: "code",
 		caps: closedIdCapabilities(variant.roster),
-		contract: undefined,
+		domain: undefined,
 		roster: variant.roster,
 		only: variantOnly(variant)
 	})
@@ -1007,8 +1007,8 @@ const subsetIn = (
 }
 
 /**
- * The capability set of the type a FieldDesc declares, read off its carrier alone, before its rosters or a contract's
- * predicate are resolved: a contract's is its base's, as scalarAt gives it, and a span's its range carrier's. What a
+ * The capability set of the type a FieldDesc declares, read off its carrier alone, before its rosters or a domain's
+ * predicate are resolved: a domain's is its base's, as scalarAt gives it, and a range's its range carrier's. What a
  * declaration may take part in, a key or a law's side, is read here, off the capability set, never off a kind's name.
  */
 export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
@@ -1066,34 +1066,34 @@ export const searchType = (configuration: TextSearchConfiguration): DeclaredType
 	Object.freeze({
 		carrier: "tsvector",
 		caps: capabilitiesOf("tsvector"),
-		contract: undefined,
+		domain: undefined,
 		configuration
 	})
 
-const numericType = (typmod: NumericTypmod): ContractBase =>
+const numericType = (typmod: NumericTypmod): DomainBase =>
 	Object.freeze({
 		carrier: "numeric",
 		caps: capabilitiesOf("numeric"),
 		typmod,
-		contract: undefined
+		domain: undefined
 	})
 
 /**
- * A span over `endpoint`: range4 over integer, range8 over bigint and rangeDate over date, through contracts, refused
+ * A range over `endpoint`: range4 over integer, range8 over bigint and rangeDate over date, through domains, refused
  * with a capability diagnostic for any other endpoint.
  */
-export const spanType = (
+export const rangeType = (
 	endpoint: ScalarType,
 	width: bigint | undefined,
 	loc: SourceLoc
-): Result.Result<Extract<ScalarType, { readonly carrier: SpanCarrier }>, CompileError> => {
+): Result.Result<Extract<ScalarType, { readonly carrier: RangeCarrier }>, CompileError> => {
 	if (isDateType(endpoint)) {
 		return Result.ok(
 			Object.freeze({
 				carrier: "rangeDate",
 				caps: capabilitiesOf("rangeDate"),
-				contract: undefined,
-				span: Object.freeze({ endpoint, width })
+				domain: undefined,
+				range: Object.freeze({ endpoint, width })
 			})
 		)
 	}
@@ -1102,7 +1102,7 @@ export const spanType = (
 			capabilityError(
 				loc,
 				"rangeEndpoint",
-				`${typeLabel(endpoint)} ${spanEndpointDetail(endpoint)}`
+				`${typeLabel(endpoint)} ${rangeEndpointDetail(endpoint)}`
 			)
 		)
 	}
@@ -1111,49 +1111,49 @@ export const spanType = (
 		Object.freeze({
 			carrier,
 			caps: capabilitiesOf(carrier),
-			contract: undefined,
-			span: Object.freeze({ endpoint, width })
+			domain: undefined,
+			range: Object.freeze({ endpoint, width })
 		})
 	)
 }
 
 /**
- * The descriptor of a contract over its base: the base's carrier, by which every switch on carriers reads it, and the
- * contract, whose base holds the rest (ir/scalar.ts ContractType).
+ * The descriptor of a domain over its base: the base's carrier, by which every switch on carriers reads it, and the
+ * domain, whose base holds the rest (ir/scalar.ts DomainType).
  */
-const withContract = (contract: ContractInfo): ContractBase =>
-	Object.freeze({ carrier: contract.base.carrier, contract })
+const withDomain = (domain: DomainInfo): DomainBase =>
+	Object.freeze({ carrier: domain.base.carrier, domain })
 
 /**
- * A nominal contract over `base`: the base's carrier, typmod, refinements and capabilities, the contract's
+ * A nominal domain over `base`: the base's carrier, typmod, refinements and capabilities, the domain's
  * name, the facts it declares it proves, and the predicate table when the checker supplies one (undefined from a
- * builder, which needs none). A contract over a set over a roster is refused UnsupportedOperation.
+ * builder, which needs none). A domain over a set over a roster is refused UnsupportedOperation.
  */
-export const contractType = (
+export const domainType = (
 	name: DeclaredName,
 	base: DeclaredType,
 	loc: SourceLoc,
 	predicate: ExprTable | undefined,
 	facts: ReadonlyArray<Fact>
-): Result.Result<ContractBase, CompileError> =>
-	Result.map(contractOver(name, base, loc, predicate, facts), withContract)
+): Result.Result<DomainBase, CompileError> =>
+	Result.map(domainOver(name, base, loc, predicate, facts), withDomain)
 
 /**
- * The contract `name` over `base` with `predicate`'s table, frozen with a frozen copy of its facts, so it holds no
- * array its caller made: a contract over a set, bytes, a search document or an exact value is refused.
+ * The domain `name` over `base` with `predicate`'s table, frozen with a frozen copy of its facts, so it holds no
+ * array its caller made: a domain over a set, bytes, a search document or an exact value is refused.
  */
-const contractOver = (
+const domainOver = (
 	name: DeclaredName,
 	base: DeclaredType,
 	loc: SourceLoc,
 	predicate: ExprTable | undefined,
 	facts: ReadonlyArray<Fact>
-): Result.Result<ContractInfo, CompileError> => {
+): Result.Result<DomainInfo, CompileError> => {
 	if (base.carrier === "bits") {
 		return Result.err(
 			unsupported(
 				loc,
-				`contractBase: ${typeLabel(base)} is a set over a roster, whose hole and padding bits no predicate keeps apart; no domain is over one`
+				`domainBase: ${typeLabel(base)} is a set over a roster, whose hole and padding bits no predicate keeps apart; no domain is over one`
 			)
 		)
 	}
@@ -1170,7 +1170,7 @@ const contractOver = (
 		return Result.err(
 			unsupported(
 				loc,
-				`contractBase: ${typeLabel(base)} is a digest, whose one predicate is its length, which its domain holds; no domain is over one`
+				`domainBase: ${typeLabel(base)} is a digest, whose one predicate is its length, which its domain holds; no domain is over one`
 			)
 		)
 	}
@@ -1203,33 +1203,33 @@ const contractOver = (
 }
 
 /**
- * The contract a contract descriptor declares: its name, parsed as a declared name, its base's value type and, in a
+ * The domain a domain descriptor declares: its name, parsed as a declared name, its base's value type and, in a
  * schema, its predicate's table (`ScalarEnv`). A name the declared-name rule refuses is MalformedDescription; otherwise
- * refused as its base, its predicate or `contractType` refuses.
+ * refused as its base, its predicate or `domainType` refuses.
  */
-export const contractInfoOf = (
-	desc: ContractFieldDesc,
+export const domainInfoOf = (
+	desc: DomainFieldDesc,
 	env: ScalarEnv,
 	loc: SourceLoc
-): Result.Result<ContractInfo, CompileError> => {
+): Result.Result<DomainInfo, CompileError> => {
 	const name = admitDeclaredName(desc.name, `domain name ${JSON.stringify(desc.name)}`, loc)
 	if (!name.ok) {
 		return name
 	}
 	return Result.flatMap(scalarAt(desc.base, env, childLoc(loc, "base")), (base) =>
 		env.kind === "builder" || desc.predicate === undefined
-			? contractOver(name.value, base, loc, undefined, desc.facts)
+			? domainOver(name.value, base, loc, undefined, desc.facts)
 			: Result.flatMap(
-					env.contractPredicate(desc.predicate, base, desc.name, desc.facts),
-					(predicate) => contractOver(name.value, base, loc, predicate, desc.facts)
+					env.domainPredicate(desc.predicate, base, desc.name, desc.facts),
+					(predicate) => domainOver(name.value, base, loc, predicate, desc.facts)
 				)
 	)
 }
 
 /**
  * The declared type of a FieldDesc (ir/scalar.ts DeclaredType): carrier, typmod, bound, refinements and capability set,
- * a computed numeric's and an exact field's among them. A span over an endpoint without the
- * rangeEndpoint capability is a capability diagnostic and a contract over a set a refusal (both UnsupportedOperation); an unknown roster, and a contract name the declared-name rule refuses, is MalformedDescription.
+ * a computed numeric's and an exact field's among them. A range over an endpoint without the
+ * rangeEndpoint capability is a capability diagnostic and a domain over a set a refusal (both UnsupportedOperation); an unknown roster, and a domain name the declared-name rule refuses, is MalformedDescription.
  */
 export const scalarTypeOf = (
 	desc: FieldDesc,

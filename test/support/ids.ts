@@ -3,7 +3,7 @@ import { domain, type Marked, mintOf, uuid } from "#compiler/public/fields.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
 import { describedDesc } from "#compiler/schema/protocol.ts"
 
-/** The tests' id contract's name, its domain's. */
+/** The tests' id domain's name, its domain's. */
 export const idName = "Id"
 
 /**
@@ -20,7 +20,7 @@ export type IdValue = Marked<Uuid, IdKey>
 
 /**
  * A test's entity id: no column is a bare uuid (docs/schema.md "Identity: natural keys"), so a test relation keyed by a uuid
- * names it by this contract, one type every such test relation shares, its values `toId(uuid)`.
+ * names it by this domain, one type every such test relation shares, its values `toId(uuid)`.
  */
 export const Id = domain<typeof idKey>()(idName, uuid)
 

@@ -141,9 +141,9 @@ const comparing = (types: ReadonlyArray<ScalarType>): Justification =>
 export const nativeComparison = (heading: Heading, columns: ReadonlyArray<string>): Justification =>
 	comparing(columnTypes(heading, columns))
 
-/** A span a predicate holds to contain a point, and the expression the point is a function of. */
+/** A range a predicate holds to contain a point, and the expression the point is a function of. */
 interface HeldPoint {
-	readonly span: ScalarExpr
+	readonly range: ScalarExpr
 	readonly point: ScalarExpr
 }
 
@@ -159,10 +159,10 @@ const containedPoint = (e: ScalarExpr): HeldPoint | undefined => {
 	if (typeof e.op === "string") {
 		return undefined
 	}
-	return e.op.code === "range_contains_elem" ? { span: a, point: b } : undefined
+	return e.op.code === "range_contains_elem" ? { range: a, point: b } : undefined
 }
 
-/** Joins a predicate into a pair's when both are over one pair of spans; whether they were. */
+/** Joins a predicate into a pair's when both are over one pair of ranges; whether they were. */
 const joinInto = (q: { pair: PairPredicate }, p: PairPredicate): boolean => {
 	const joined = joinedPairs([q.pair, p], "and")
 	if (joined === undefined) {
@@ -173,10 +173,10 @@ const joinInto = (q: { pair: PairPredicate }, p: PairPredicate): boolean => {
 }
 
 /**
- * The points a filter's conjuncts hold, each at the conjunct it is learned at. A conjunct over two spans is read by its
- * mask (check/allen.ts): the conjuncts over one pair, under the intersection of their masks, hold a point of one span
+ * The points a filter's conjuncts hold, each at the conjunct it is learned at. A conjunct over two ranges is read by its
+ * mask (check/allen.ts): the conjuncts over one pair, under the intersection of their masks, hold a point of one range
  * in the other where every relation of it puts an endpoint of the one inside the other, as `s @> u`, `u <@ s` and
- * `s @> lower(u)` do (a span is never empty, so the endpoint is a point of each), learned at the first of them. Any
+ * `s @> lower(u)` do (a range is never empty, so the endpoint is a point of each), learned at the first of them. Any
  * other `s @> t` holds the point t.
  */
 const heldPoints = (
@@ -200,7 +200,7 @@ const heldPoints = (
 		}
 		const held = pairs.flatMap((q) => {
 			const holder = q.at === pred ? pointHolder(q.pair) : undefined
-			return holder === undefined ? [] : [{ span: holder.span.expr, point: holder.by.expr }]
+			return holder === undefined ? [] : [{ range: holder.range.expr, point: holder.by.expr }]
 		})
 		return { pred, held }
 	})
@@ -800,7 +800,7 @@ const closeFixed = (
 /**
  * A filter keeps its input's keys and can fix key components: a column it equates to a value, or to a column fixed to
  * one, is fixed to what that value is, each value it names, an outer row's column too, whatever order its conjuncts are
- * written in (closeFixed). A span held to contain a point the input's columns, or values fixed per evaluation, give has
+ * written in (closeFixed). A range held to contain a point the input's columns, or values fixed per evaluation, give has
  * that point known.
  */
 const filterProps = (node: NodeOf<"Filter">, cx: RuleContext): PhysicalProps => {
@@ -811,21 +811,21 @@ const filterProps = (node: NodeOf<"Filter">, cx: RuleContext): PhysicalProps => 
 	const locals = new Set([inputId])
 	const equalities: Array<ColumnEquality> = []
 	const pin = (held: HeldPoint): void => {
-		const span = valueRep(held.span, locals)
-		if (span.kind !== "column") {
+		const range = valueRep(held.range, locals)
+		if (range.kind !== "column") {
 			return
 		}
-		const just = nativeComparison(node.heading, [span.column])
+		const just = nativeComparison(node.heading, [range.column])
 		const point = valueRep(held.point, locals)
 		if (point.kind === "fixed") {
-			fds.pin([], span.column, joinJustifications([point.fact.just, just]))
+			fds.pin([], range.column, joinJustifications([point.fact.just, just]))
 		} else if (point.kind === "column") {
-			fds.pin([point.column], span.column, just)
+			fds.pin([point.column], range.column, just)
 		} else {
 			const outer = columnRefs(held.point).filter((r) => r.node !== inputId)
 			fds.pin(
 				readColumns(held.point, inputId),
-				span.column,
+				range.column,
 				joinJustifications([justify({ outer }), just])
 			)
 		}
@@ -1047,8 +1047,8 @@ const callProps = (node: NodeOf<"Call">, cx: RuleContext): PhysicalProps =>
  *   disjoint; as UNION it also establishes the whole heading.
  * - Take and the other bounded or ordered forms keep their input's keys; take(1) is at most one row.
  * - Group and OrderedSetAggregate: the complete grouping key. Window adds partition plus ordinal for
- *   row_number. Produce keeps its input's carried keys, a span difference or pack with its produced
- *   span. Recursive under UNION, and its SelfRef working table, are their whole state; the Recursive
+ *   row_number. Produce keeps its input's carried keys, a range difference or pack with its produced
+ *   range. Recursive under UNION, and its SelfRef working table, are their whole state; the Recursive
  *   only through its own UNION, which is therefore never proved redundant.
  * - A lateral source's keys and fixed columns hold per outer row: their justifications name the outer
  *   columns they vary with, and the region binding those columns turns them into dependencies on its variables.
@@ -1208,7 +1208,7 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
 /**
  * A scan's declared key, installed as `constraint` and justified by `just`, over the scan's `columns`: it identifies
  * the scan's row and determines its columns, and, for a nonoverlap key, its other columns and one point of each of its
- * spans determine the row's columns too, since at most one fact's spans hold them.
+ * ranges determine the row's columns too, since at most one fact's ranges hold them.
  */
 const declareKey = (
 	fds: DependencyDraft,
@@ -1219,10 +1219,10 @@ const declareKey = (
 	const k = constraint.columns
 	fds.imply(k, columns, just)
 	fds.identify(k, just)
-	if (constraint.spans.length > 0) {
+	if (constraint.ranges.length > 0) {
 		fds.implyAt(
-			k.filter((c) => !constraint.spans.includes(c)),
-			constraint.spans,
+			k.filter((c) => !constraint.ranges.includes(c)),
+			constraint.ranges,
 			columns,
 			just
 		)
@@ -1874,9 +1874,9 @@ const groupProps = (
 }
 
 /**
- * A producer of at most one span per input fact (ir/rel.ts piecesPerBinding), an intersection or a span from its ends,
+ * A producer of at most one range per input fact (ir/rel.ts piecesPerBinding), an intersection or a range from its ends,
  * keeps the input's carried keys: each of its rows is one of the input's. The pieces of a difference or a pack are
- * several per input fact, told apart by the produced span.
+ * several per input fact, told apart by the produced range.
  */
 const produceProps = (node: NodeOf<"Produce">, cx: RuleContext): PhysicalProps => {
 	const input = cx.props(node.input)

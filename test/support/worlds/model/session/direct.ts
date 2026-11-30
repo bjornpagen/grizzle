@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Record, String as Str } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
-import { type HostLaw, isSpan, sameValue, selected, valueText } from "#test/support/laws/model.ts"
+import { type HostLaw, isRange, sameValue, selected, valueText } from "#test/support/laws/model.ts"
 import {
 	entryRows,
 	evaluateRules,
@@ -273,7 +273,7 @@ const integerValue = (text: string): HostValue => {
 /**
  * A hand-set claim cast to its field's type (docs/access.md "Direct SQL access"): its base type's input first, 22P02 for a
  * text that is no value of it (not a uuid, not an integer, not a boolean) and 22003 for an integer past its range;
- * then its refinement, its law domain's CHECK for a value its contract or pattern refuses, a bare 23514 where that
+ * then its refinement, its law domain's CHECK for a value its domain or pattern refuses, a bare 23514 where that
  * CHECK states no law (a pattern only context fields carry, which types no stored field). A closed id's claim is its
  * handle's code, a smallint its roster's domain admits only where the installation's codes hold a live handle (23514
  * otherwise).
@@ -304,7 +304,7 @@ const claimCast = (
 			const fault = literalFault(base, domain, text)
 			return fault === undefined ? { kind: "value", value: integerValue(text) } : refused(fault)
 		}
-		case "contract": {
+		case "domain": {
 			const fault = literalFault(base, domain, text)
 			if (fault !== undefined) {
 				return refused(fault)
@@ -330,7 +330,7 @@ const claimCast = (
 				? refused("23514")
 				: { kind: "value", value: handle }
 		}
-		case "span":
+		case "range":
 			throw new Error(`a context field of a ${domain.kind}, which no context declares`)
 	}
 }
@@ -1105,7 +1105,7 @@ export const directBranches = (
 	 * A call's body once it executes, as it reads the claims: a filter function judges its arguments as its entry's policy
 	 * judges a row, in the membership's order (claimsOrder, planned wherever a filter function exists, since it joins a
 	 * stored relation); a key probe judges the membership of each row of its target at the key in the transaction's view
-	 * (physical/ddl/roles.ts: equal at each field, overlapping at a span field), so it reads no claim where no row is at
+	 * (physical/ddl/roles.ts: equal at each field, overlapping at a range field), so it reads no claim where no row is at
 	 * the key. A plan that reads none answers. No role executes a law's function.
 	 */
 	const executed = (
@@ -1131,7 +1131,7 @@ export const directBranches = (
 				Arr.every(probe.key, (k, i) => {
 					const arg = args[i]
 					return Option.getOrUndefined(Arr.findFirst(fields, (f) => f.name === k))?.domain.kind ===
-						"span"
+						"range"
 						? overlaps(fact[k], arg)
 						: sameValue(fact[k], arg)
 				})
@@ -1282,15 +1282,16 @@ export const directBranches = (
 				return [refused("other")]
 			}
 			/**
-			 * The primary key's span fields: a span key, WITHOUT OVERLAPS, which PostgreSQL arbitrates only as its constraint
+			 * The primary key's range fields: a range key, WITHOUT OVERLAPS, which PostgreSQL arbitrates only as its constraint
 			 * and only to do nothing, by overlap (execute/direct.ts onConflictSql). Its DO SELECT and DO UPDATE it refuses
 			 * at planning, before any privilege is checked.
 			 */
-			const spans = Arr.filter(
+			const ranges = Arr.filter(
 				key,
-				(k) => fieldDomain(base, { kind: "ordinary", name: statement.relation }, k)?.kind === "span"
+				(k) =>
+					fieldDomain(base, { kind: "ordinary", name: statement.relation }, k)?.kind === "range"
 			)
-			if (Arr.isReadonlyArrayNonEmpty(spans) && resolution.kind !== "nothing") {
+			if (Arr.isReadonlyArrayNonEmpty(ranges) && resolution.kind !== "nothing") {
 				return [refused("other")]
 			}
 			if (at === undefined) {
@@ -1326,7 +1327,7 @@ export const directBranches = (
 				const conflict = Option.getOrUndefined(
 					Arr.findFirst(stored, (f) =>
 						Arr.every(key, (k) =>
-							spans.includes(k) ? overlaps(f[k], fact[k]) : sameValue(f[k], fact[k])
+							ranges.includes(k) ? overlaps(f[k], fact[k]) : sameValue(f[k], fact[k])
 						)
 					)
 				)
@@ -1580,13 +1581,13 @@ const literalFault = (
 				? undefined
 				: "22P02"
 		case "integer":
-		case "contract":
+		case "domain":
 			return integer(domain.bits)
 		case "boolean":
 			return Arr.contains(BOOLEAN_SPELLINGS, caseFolded(trimmed)) ? undefined : "22P02"
 		case "handle":
 			return rosterMembers(base, domain.closed).includes(text) ? undefined : "22P02"
-		case "span": {
+		case "range": {
 			if (Str.toLowerCase(trimmed) === "empty") {
 				return undefined
 			}
@@ -1717,12 +1718,12 @@ const projected = (
 	return entries.length === from.length ? Record.fromEntries(entries) : undefined
 }
 
-/** Whether two span values overlap, as half-open ranges; an empty one overlaps none. */
+/** Whether two range values overlap, as half-open ranges; an empty one overlaps none. */
 const overlaps = (a: HostValue | undefined, b: HostValue | undefined): boolean =>
 	a !== undefined &&
 	b !== undefined &&
-	isSpan(a) &&
-	isSpan(b) &&
+	isRange(a) &&
+	isRange(b) &&
 	a.start < a.end &&
 	b.start < b.end &&
 	a.start < b.end &&
@@ -1736,7 +1737,7 @@ interface KeyOf {
 
 /**
  * The keys PostgreSQL's DETAIL may name for a native constraint a view breaks, each with the relation whose rows it
- * names: a key's (over the facts its selection reads) or a span key's fields of every fact sharing
+ * names: a key's (over the facts its selection reads) or a range key's fields of every fact sharing
  * them with another (`Key (...)=(...) already exists`, `conflicts with`); a containment's source fields of a source fact
  * no target fact holds (`is not present in table`), and the same values under the target's fields (`is still referenced
  * from table`, when a target fact went). A check names no key (`Failing row contains`).
@@ -1753,8 +1754,8 @@ const nativeKeys = (law: HostLaw, view: HostState): ReadonlyArray<KeyOf> => {
 					: []
 			})
 		}
-		case "spanKey": {
-			const fields = [...law.scalars, law.span]
+		case "rangeKey": {
+			const fields = [...law.scalars, law.range]
 			const facts = factsIn(view, law.relation)
 			return Arr.flatMap(facts, (f, i): ReadonlyArray<KeyOf> => {
 				const key = projected(f, fields, fields)
@@ -1764,7 +1765,7 @@ const nativeKeys = (law: HostLaw, view: HostState): ReadonlyArray<KeyOf> => {
 						(g, j) =>
 							j !== i &&
 							Arr.every(law.scalars, (k) => sameValue(f[k], g[k])) &&
-							overlaps(f[law.span], g[law.span])
+							overlaps(f[law.range], g[law.range])
 					)
 					? [{ relation: law.relation, key }]
 					: []

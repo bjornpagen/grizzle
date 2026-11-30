@@ -47,9 +47,9 @@ import {
 	type NonIdentityCarrier,
 	type NumericTypmod,
 	type ScalarType,
-	type SpanCarrier,
+	type RangeCarrier,
 	sameScalarType,
-	spanCarriers,
+	rangeCarriers,
 	subsumes,
 	typeLabel
 } from "#compiler/ir/scalar.ts"
@@ -96,13 +96,13 @@ export const rangeOpCodes = [
 ] as const
 export type RangeOpCode = (typeof rangeOpCodes)[number]
 
-export type RangeOpParts = { readonly code: RangeOpCode; readonly carrier: SpanCarrier }
+export type RangeOpParts = { readonly code: RangeOpCode; readonly carrier: RangeCarrier }
 export type RangeOpId = RangeOpParts & { readonly [rangeOpIdBrand]: true }
 declare const rangeOpIdBrand: unique symbol
 const rangeOpId = nominal<RangeOpParts, RangeOpId>()
 
 /** A code's overloads, one frozen instance per carrier. */
-const rangeOpsOf = (code: RangeOpCode): { readonly [C in SpanCarrier]: RangeOpId } =>
+const rangeOpsOf = (code: RangeOpCode): { readonly [C in RangeCarrier]: RangeOpId } =>
 	Object.freeze({
 		range4: rangeOpId(Object.freeze({ code, carrier: "range4" })),
 		range8: rangeOpId(Object.freeze({ code, carrier: "range8" })),
@@ -110,7 +110,7 @@ const rangeOpsOf = (code: RangeOpCode): { readonly [C in SpanCarrier]: RangeOpId
 	})
 
 /** Every code's overloads, made once at load, so two range overloads are the same exactly when they are one value. */
-const rangeOps: { readonly [K in RangeOpCode]: { readonly [C in SpanCarrier]: RangeOpId } } = {
+const rangeOps: { readonly [K in RangeOpCode]: { readonly [C in RangeCarrier]: RangeOpId } } = {
 	range_eq: rangeOpsOf("range_eq"),
 	range_ne: rangeOpsOf("range_ne"),
 	range_lt: rangeOpsOf("range_lt"),
@@ -130,14 +130,14 @@ const rangeOps: { readonly [K in RangeOpCode]: { readonly [C in SpanCarrier]: Ra
 	"upper(anyrange)": rangeOpsOf("upper(anyrange)")
 }
 
-export const rangeOp = (code: RangeOpCode, carrier: SpanCarrier): RangeOpId =>
+export const rangeOp = (code: RangeOpCode, carrier: RangeCarrier): RangeOpId =>
 	rangeOps[code][carrier]
 
 /** The range overload of `code` over `carrier` where both texts name one, none for any other: a range overload a served
  * file names, read back as its one instance (served/json.ts). */
 export const rangeOpNamed = (code: string, carrier: string): RangeOpId | undefined => {
 	const named = rangeOpCodes.find((c) => c === code)
-	const over = spanCarriers.find((c) => c === carrier)
+	const over = rangeCarriers.find((c) => c === carrier)
 	return named === undefined || over === undefined ? undefined : rangeOps[named][over]
 }
 
@@ -334,7 +334,7 @@ export type TypedLiteral =
 			 */
 			readonly handles: ReadonlyArray<string>
 	  }
-	| { readonly kind: "span"; readonly start: bigint; readonly end: bigint }
+	| { readonly kind: "range"; readonly start: bigint; readonly end: bigint }
 	| { readonly kind: "vector"; readonly value: VectorText }
 	| { readonly kind: "pattern"; readonly value: PatternValue }
 
@@ -368,7 +368,7 @@ export const identityValueOf = (value: TypedLiteral): IdentityValue => {
 		case "inet":
 		case "cidr":
 		case "handles":
-		case "span":
+		case "range":
 		case "vector":
 			return { part, stem: value.kind, display: part }
 		case "pattern":
@@ -645,7 +645,7 @@ export type ScalarExpr = ExprSpec &
 	Effects & { readonly id: ExprId; readonly deps: ExprDeps; readonly pgType: ScalarType }
 
 /**
- * The outside form of an expression, its arguments by identifier: an entry of a contract predicate's table (ExprTable),
+ * The outside form of an expression, its arguments by identifier: an entry of a domain predicate's table (ExprTable),
  * and of a DAG's table (dag.ts toTable).
  */
 export type TableExpr = ExprSpecOver<TableArgs> &
@@ -664,7 +664,7 @@ const pure: Effects = Object.freeze({ volatility: "immutable" })
 
 /**
  * What an expression of `spec` does of itself, before its arguments: the one classification of an operation's
- * volatility that every reader shares (exprEffects, a contract predicate's immutability, a query entry's definition).
+ * volatility that every reader shares (exprEffects, a domain predicate's immutability, a query entry's definition).
  */
 const ownEffects = <R extends ArgKinds>(spec: ExprSpecOver<R>): Effects => {
 	switch (spec.kind) {
@@ -688,7 +688,7 @@ const ownEffects = <R extends ArgKinds>(spec: ExprSpecOver<R>): Effects => {
 
 /**
  * The effects of an expression of `spec` over arguments of effects `args`: its own joined with theirs, so a stable
- * argument makes its reader stable. The one rule every expression derives effects by: builtExpr, a contract
+ * argument makes its reader stable. The one rule every expression derives effects by: builtExpr, a domain
  * predicate's table, the rewrite editors and the scalar lowering.
  */
 export const exprEffects = <R extends ArgKinds>(
@@ -783,7 +783,7 @@ export const builtExpr = (spec: ExprSpec, id: ExprId): ScalarExpr => {
  * only when every operand PostgreSQL resolves it from (a conditional's two branches, an operation's operands) has that
  * type in PostgreSQL, and are typed by its base otherwise: PostgreSQL's common type of CASE, GREATEST and LEAST keeps a
  * domain only when every input has it, and a native function or operator with a fixed result type, such as lower or
- * upper of a span over a contract (whose IR type keeps the endpoint's contract for the host), is typed by that result,
+ * upper of a range over a domain (whose IR type keeps the endpoint's domain for the host), is typed by that result,
  * never a domain. Every other operation the IR holds is typed by its plain registered result, its own base.
  */
 const pgTypeOf = (spec: ExprSpec): ScalarType => {
@@ -888,7 +888,7 @@ export const sameArgs = (before: ExprSpec, after: ExprSpec): boolean =>
 export const outsideSpec = ({ pgType: _lowered, ...expr }: ScalarExpr): ExprSpec => expr
 
 /**
- * A closed expression graph with one root, the stored form of a contract predicate: its entries keyed by identifier,
+ * A closed expression graph with one root, the stored form of a domain predicate: its entries keyed by identifier,
  * in normal form, numbered "e#0" from the root and then breadth-first through the arguments in operand order
  * (predicateTable). It lives inside a ScalarType, whose canonical text is its identity, so this form is what the
  * snapshot and every fingerprint spell; a reader that walks it parses it once into a tree (predicateTree).
@@ -924,10 +924,10 @@ const isUuidText = (text: string): boolean =>
 const isStorableText = (text: string): boolean => text.isWellFormed() && !text.includes("\u0000")
 
 /**
- * A span literal's range text, `[start,end)`, as its type's range input reads it: its integers, or over dates the
+ * A range literal's range text, `[start,end)`, as its type's range input reads it: its integers, or over dates the
  * dates its day numbers are.
  */
-export const spanLiteralText = (
+export const rangeLiteralText = (
 	literal: { readonly start: bigint; readonly end: bigint },
 	type: ScalarType
 ): string =>
@@ -936,7 +936,7 @@ export const spanLiteralText = (
 		: `[${literal.start.toString()},${literal.end.toString()})`
 
 /**
- * A date span literal's endpoints, day numbers from 0001-01-01's: a span's endpoints are dates a CalendarDate spells,
+ * A date range literal's endpoints, day numbers from 0001-01-01's: a range's endpoints are dates a CalendarDate spells,
  * its exclusive end among them.
  */
 const dayRange: readonly [bigint, bigint] = [0n, BigInt(dayNumber(lastCalendarDate))]
@@ -1066,7 +1066,7 @@ export const integerLiteral = (literal: TypedLiteral): bigint | undefined => {
 		case "cidr":
 		case "handle":
 		case "handles":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return undefined
@@ -1076,12 +1076,12 @@ export const integerLiteral = (literal: TypedLiteral): bigint | undefined => {
 /**
  * Why `literal` cannot be a value of `type`, or undefined when it can: a handle is one of its roster's, and one of the
  * subset a closed id of a subset holds, so a typed literal's type is a type its value is of. The type's refinements (a
- * contract predicate, a regex) are not evaluated here: checking a literal against them is the DomainLiteral check. A computed numeric,
+ * domain predicate, a regex) are not evaluated here: checking a literal against them is the DomainLiteral check. A computed numeric,
  * numeric of no typmod, holds every numeric value: its bound is what the node's making proves (scalar/compute/lower.ts
  * literalNode types a literal by its own value), never a domain a literal adopting it is checked against.
  */
 export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string | undefined => {
-	/** A contract's value is a value of its base: its typmod, roster and dimensions are the base's. */
+	/** A domain's value is a value of its base: its typmod, roster and dimensions are the base's. */
 	const type = baseOf(outer)
 	const { carrier } = type
 	switch (literal.kind) {
@@ -1179,7 +1179,7 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 				return `a set literal is not a ${carrier} value`
 			}
 			return handlesProblem(literal.handles, type.roster.handles, type.roster.closed)
-		case "span": {
+		case "range": {
 			const range =
 				carrier === "range4"
 					? integerRanges.int4

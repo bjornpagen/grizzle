@@ -41,49 +41,49 @@ export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionRe
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:400000000.22:0"
 				),
-				reason: "the span case live",
+				reason: "the range case live",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:400000000.22:1"
 				),
-				reason: "the span case broken at twoSpanProducers",
+				reason: "the range case broken at twoRangeProducers",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:100000000.20:1"
 				),
-				reason: "the span case broken at allenLiteralSpan",
+				reason: "the range case broken at allenLiteralRange",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:200000000.21:1"
 				),
-				reason: "the span case broken at allenParamSpan",
+				reason: "the range case broken at allenParamRange",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:80000000.1f:1"
 				),
-				reason: "the span case broken at allenEmptyMask",
+				reason: "the range case broken at allenEmptyMask",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:200.9:1"
 				),
-				reason: "the span case broken at compareOp",
+				reason: "the range case broken at compareOp",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:40000.12:1"
 				),
-				reason: "the span case broken at pageParentVar",
+				reason: "the range case broken at pageParentVar",
 				since: "2026-10-29"
 			}
 		],

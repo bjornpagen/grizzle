@@ -33,11 +33,11 @@ export interface KeyConstraint {
 	readonly relation: string
 	readonly columns: KeySet
 	/**
-	 * The key's span columns, compared WITHOUT OVERLAPS: a stored relation's key with span fields holds at most one
-	 * fact whose spans hold given points for each value of its other columns. None for an equality key, a derived
-	 * relation's unique index among them, which compares its spans as values.
+	 * The key's range columns, compared WITHOUT OVERLAPS: a stored relation's key with range fields holds at most one
+	 * fact whose ranges hold given points for each value of its other columns. None for an equality key, a derived
+	 * relation's unique index among them, which compares its ranges as values.
 	 */
-	readonly spans: KeySet
+	readonly ranges: KeySet
 	readonly constraint: ConstraintName
 	readonly kind: ConstraintKind
 }

@@ -316,9 +316,9 @@ export const theMutantSuitesCounterexampleShapes = family(
 					{
 						file: "packages/engine/src/schema/representability.ts",
 						original:
-							"\tconst gist = span === undefined ? Result.ok(undefined) : spanKeyGist(datums, span)",
+							"\tconst gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)",
 						replacement:
-							"\tconst gist = span !== undefined ? Result.ok(undefined) : spanKeyGist(datums, span)",
+							"\tconst gist = range !== undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)",
 						why: "Operator mutant a8c3c62e50 at packages/engine/src/schema/representability.ts:1063 in keyLayout: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
 					}
 				]

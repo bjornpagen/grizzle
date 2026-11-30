@@ -1,7 +1,7 @@
 /**
  * A region reads a fold it joins once per row before it only where one row comes before it, and otherwise once per
  * distinct key of those rows (lower/shapes/share/sites.ts sitesAtRows, oneRowBefore; share/keys.ts KeyAnalysis): the
- * global maximum main ruled on 2026-11-28, each relation read once (test/pg/contracts statement-size, C1) and the fold
+ * global maximum main ruled on 2026-11-28, each relation read once (test/pg/plan-bounds statement-size, C1) and the fold
  * derived once per distinct key. Where every step of the region's chain before the fold is of rank `key`, one row, the
  * fold is read once at that row's values, LATERAL, and no key set scans that row's relation a second time to find its
  * one key; where the rows before it may repeat a key, it is derived at the DISTINCT key set of those rows, once a key,

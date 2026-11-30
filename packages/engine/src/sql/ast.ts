@@ -291,7 +291,7 @@ export type BinaryOperator = (typeof binaryOperators)[number]
  * a double's parse reads its text by (lower/conservative/expr/parse-double.ts), the aggregates, window and ordered-set
  * functions of the compile-target catalog, a float's identity image (float8send, ops.ts floatBitsForm), a variant's
  * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), the exact value of a double's bits (float8send and
- * get_byte, build.ts exactNumericOfDouble), the span functions, the attachment transport, a bytes value's chunks
+ * get_byte, build.ts exactNumericOfDouble), the range functions, the attachment transport, a bytes value's chunks
  * (lower/delivery.ts), the runtime probes, the libraries a backend loaded (pg_get_loaded_modules, which the snapshot
  * guard reads pg_plan_advice among, physical/ddl/ledger.ts adviceLoaded), the rule judge's reads of its session tables in the catalog
  * (physical/ddl/rules.ts judged), the database default's
@@ -589,9 +589,9 @@ export type RangeUse = Extract<AccessUse, "range" | "prefix search">
 /**
  * An index order a lowering shape states where it builds its level (Expr `access`, on the level's LIMIT), the one fact
  * of an access the statement's structure does not hold, so nothing reads it back off a printed clause
- * (CARRY-CONTRACT.md §9): that the level's ORDER BY is read from an index, bounded by that LIMIT, a take's or a page's
+ * (CARRY-DOMAIN.md §9): that the level's ORDER BY is read from an index, bounded by that LIMIT, a take's or a page's
  * completed order (`ordered`, its use), or an approximate search's distance (`nearest`). Every other access, an
- * equality, a range, a span's, a network's or a search document's predicate, is a conjunct the binding pass classifies
+ * equality, a range, a range's, a network's or a search document's predicate, is a conjunct the binding pass classifies
  * from its operator and its column's kind (sql/bind.ts). The binding pass moves each tag into the read whose order its
  * level's ORDER BY is (LevelAccess `ordered`, `nearest`), and refuses one anywhere else as an internal compiler error.
  */
@@ -766,7 +766,7 @@ export interface ColumnDefinition {
  * What a relation input's array is checked by as its parameter is bound, beyond its element type: nothing, or a
  * refinement's domain, which the array is cast through before its element type, so PostgreSQL checks every element
  * against the domain's CHECK and the column keeps its base type: a declared relation parameter's refined column, whose
- * contract or pattern nothing on the host checks.
+ * domain or pattern nothing on the host checks.
  */
 export type ArrayCheck =
 	| { readonly kind: "base" }
@@ -850,8 +850,8 @@ export interface MetKey {
 
 /**
  * How a probe reaches a stored table's rows from its driving row: at a key, at most one row, its columns of the table,
- * none for a span key whose scalars are none, which its span's overlap in the probe's filter reaches (laws/model/uniques.ts
- * UniqueObject `span`); at its bound columns, every row there in no order (`rows`), fenced by OFFSET 0, never none; at
+ * none for a range key whose scalars are none, which its range's overlap in the probe's filter reaches (laws/model/uniques.ts
+ * UniqueObject `range`); at its bound columns, every row there in no order (`rows`), fenced by OFFSET 0, never none; at
  * a group, the group's rows in `order`, its columns of the table, never none; or at a group's last row in `order`, at
  * most one.
  */
@@ -887,10 +887,10 @@ export interface OrderedColumn {
  * `bound` columns bound to values its level fixes; at the tuple id `at` reads, a column of a probe of the same table
  * that found the row, the target of a write bound by another item of its statement (`tid`); or by an index order its
  * shape stated (AccessTag: `ordered`, `nearest`) or a predicate the binding pass classified by its operator and its
- * column's kind (`range`, `span`, `network`, `search`), after the equality prefix `bound` it adds:
+ * column's kind (`range`, `range`, `network`, `search`), after the equality prefix `bound` it adds:
  * - `ordered`: its level's ORDER BY read in the index's order, `order` the columns it orders by, bounded by its LIMIT;
  * - `range`: `column` bounded by `conditions`, fixed values on one side or both, or a text column's prefix;
- * - `span`: `column`, a span, in the Allen relation `condition` states, GiST, its scalar prefix through btree_gist;
+ * - `range`: `column`, a range, in the Allen relation `condition` states, GiST, its scalar prefix through btree_gist;
  * - `network`: `column`, an inet or cidr, in the containment `condition` states, GiST under inet_ops;
  * - `nearest`: `column`, a vector, read in the order of its distance from the query's, which its level's ORDER BY
  *   states, HNSW, no prefix;
@@ -928,7 +928,7 @@ export type LevelAccess =
 			readonly use: RangeUse
 	  }
 	| {
-			readonly kind: "span" | "network"
+			readonly kind: "allen" | "network"
 			readonly bound: ReadonlyArray<SeekBinding>
 			readonly column: string
 			readonly condition: Expr
@@ -1036,7 +1036,7 @@ export type FromSource =
 			 * The stored row an INSERT's arbitration met for a met row of `rows`, a `metRows` source in scope, at `key`, each
 			 * column of `table` bound to a column of `rows`: `LATERAL (SELECT "<inner>"."<column>", ... FROM <table> AS
 			 * "<inner>" WHERE "<inner>"."<key column>" = "<rows>"."<from>" AND ... AND <filter> LIMIT 1) AS
-			 * "<alias>"("<column>", ...)`, `filter` the object's own conditions over the stored row, a guard's or a span's
+			 * "<alias>"("<column>", ...)`, `filter` the object's own conditions over the stored row, a guard's or a range's
 			 * overlap. Under a transaction snapshot ON CONFLICT waits on a conflicting row in flight and raises 40001 on one
 			 * its snapshot cannot see (nodeModifyTable.c ExecCheckTupleVisible), so the row met is committed and visible to
 			 * the statement, and this read finds it. At READ COMMITTED the arbiter skips a row committed after the
@@ -1196,7 +1196,7 @@ export const readConditions = (source: FromSource): ReadonlyArray<Expr> => {
 		}
 		case "range":
 			return [...access.bound.map((b) => b.condition), ...access.conditions]
-		case "span":
+		case "allen":
 		case "network":
 			return [...access.bound.map((b) => b.condition), access.condition]
 		case "search":
@@ -1260,7 +1260,7 @@ export interface ContextSource {
 
 /**
  * One field of a context source: the key of its claim in the context's member; the column it is delivered as, of its
- * base type; and the type its claim is judged by where the source reads the member, its field's own: a contract's, a
+ * base type; and the type its claim is judged by where the source reads the member, its field's own: a domain's, a
  * pattern's or a roster's domain, else its base. Whoever set the claims, a Db or a direct writer by hand, a claim its
  * refinement refuses raises the domain's 23514 wherever the context is read, never reaching a reader as a base value.
  */
@@ -1698,13 +1698,13 @@ export interface ColumnDef {
 
 export interface KeyColumn {
 	readonly column: string
-	/** The span of a temporal key, last in the list. */
+	/** The range of a temporal key, last in the list. */
 	readonly withoutOverlaps: boolean
 }
 
 export interface ForeignKeyColumn {
 	readonly column: string
-	/** The span of a PERIOD foreign key, last in the list. */
+	/** The range of a PERIOD foreign key, last in the list. */
 	readonly period: boolean
 }
 
@@ -1755,7 +1755,7 @@ export type PrimaryKey = Extract<TableConstraint, { readonly kind: "primaryKey" 
 export type ForeignKey = Extract<TableConstraint, { readonly kind: "foreignKey" }>
 
 /**
- * A constraint a table declares inline beside its primary key: a candidate key, a span key's exclusion constraint, or a
+ * A constraint a table declares inline beside its primary key: a candidate key, a range key's exclusion constraint, or a
  * CHECK. A foreign key is never inline: it is its own ALTER TABLE ... ADD CONSTRAINT, after every table.
  */
 export type InlineConstraint = Extract<

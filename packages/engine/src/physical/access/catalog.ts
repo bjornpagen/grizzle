@@ -5,8 +5,8 @@
  * (`catalogOf`), serves every statement bound against the installation: its routines', which the installation binds
  * (`installCatalog`), and its served programs', which compile before it plans its indexes (`artifactsCatalog`).
  *
- * What a column is (`columnOf`): a span and a search document are no B-tree's key, so an equality on one is a filter
- * beside a read's binding, but GiST serves a span's Allen relations and GIN a document's match; of a B-tree's, a roster's
+ * What a column is (`columnOf`): a range and a search document are no B-tree's key, so an equality on one is a filter
+ * beside a read's binding, but GiST serves a range's Allen relations and GIN a document's match; of a B-tree's, a roster's
  * handle and a boolean hold few values, the share of the rows they pick bounded whatever the store holds, every other
  * many, a vector among them, which pgvector's B-tree class (vector_ops) keys, as a key of one does, by its own `=`, and
  * whose distance HNSW serves. A byte string and a text of no byte bound are columns like any other: a read that binds one
@@ -27,7 +27,7 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
 	fewValued,
-	isSpanCarrier,
+	isRangeCarrier,
 	nativeNames,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
@@ -56,15 +56,15 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /**
  * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds,
- * by its carrier: a span's, whose Allen relations GiST serves and whose equality and order a B-tree does, many-valued;
+ * by its carrier: a range's, whose Allen relations GiST serves and whose equality and order a B-tree does, many-valued;
  * a search document's, which GIN serves; a B-tree's for every other, of a network,
  * a vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
  * many, a byte string and a text of no byte bound among them.
  */
 const columnOf = (field: TargetField, column: IndexColumn, vectorSchema: string): BindColumn => {
 	const carrier = baseOf(field.type).carrier
-	if (isSpanCarrier(carrier)) {
-		return { kind: "span", column, holds: "many" }
+	if (isRangeCarrier(carrier)) {
+		return { kind: "allen", column, holds: "many" }
 	}
 	if (carrier === "tsvector") {
 		return { kind: "search", column }
@@ -141,7 +141,7 @@ type CatalogNames = Pick<PhysicalNames, "relation" | "column" | "vectorSchema" |
 
 /**
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
- * key: an ordinary relation's and a stored derived relation's, each column by its installed name, each key of no span by
+ * key: an ordinary relation's and a stored derived relation's, each column by its installed name, each key of no range by
  * its installed columns; each one's whole view (InstallNames `wholeView`), its table read under the alias its body names
  * it by (`wholeViewAliases`), each of its columns the table's column it reads, a closed id's decoded column its code's
  * (physical/access/world-views.ts viewColumns); each of `worlds`, a role's world views (BindView `world`); and which
@@ -201,7 +201,7 @@ const catalogOf = (
 			viewed.set(identifierOf(identity.decodedColumn(field.value)), installed)
 		}
 		const keys = r.keyNames.flatMap((k) =>
-			k.span === undefined ? [k.fields.map((f) => names.column(relation, f.name))] : []
+			k.range === undefined ? [k.fields.map((f) => names.column(relation, f.name))] : []
 		)
 		/** A stored derived relation's byte strings, bound together by equality, are read through the hash index the
 		 * installation makes of their row, cast to its type (physical/indexes/engine.ts hashedRow), named here as there. */

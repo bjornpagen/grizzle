@@ -28,7 +28,7 @@ import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest, AccessUse, WorkloadIndexMethod } from "#compiler/sql/requests.ts"
 
 /**
- * Codec contracts ("codec"). Codecs are straight-line closures with no eval.
+ * Codec products ("codec"). Codecs are straight-line closures with no eval.
  * Encoder: one host value to its text-form parameter.
  */
 export type Encoder = (value: unknown) => Result.Result<ParamText, EncodingFailure>
@@ -151,7 +151,7 @@ export type RelationParamEncoder = (
  *
  * The IR depends only on the kernel, so the products do not name the SQL AST (sql/) or the codecs (codec/): an emitted
  * statement is its text plus parameter slots, and the DDL of a physical object is a type parameter the physical
- * package instantiates with its SQL statements. Encoder is declared here, as the codecs' contract.
+ * package instantiates with its SQL statements. Encoder is declared here, as the codecs' specification.
  *
  * Canonical fields, closed facts, declarations, stable source locations.
  */
@@ -405,8 +405,8 @@ export interface AccessPath {
 	readonly keys: ReadonlyArray<AccessKey>
 	/**
 	 * How many of its keys, from the first, it binds by equality: a lookup's, a key lookup's and a write target's every
-	 * key; a range's and a prefix search's every key but its last; a seek's and a span predicate's the prefix its
-	 * equalities fix before the keys it orders or spans by; an approximate retrieval's and a text search's none. A key past them is read in
+	 * key; a range's and a prefix search's every key but its last; a seek's and a range predicate's the prefix its
+	 * equalities fix before the keys it orders or ranges by; an approximate retrieval's and a text search's none. A key past them is read in
 	 * its order or matched by a prefix (physical/indexes/engine.ts keyRoles), which an index holds as itself.
 	 */
 	readonly fixed: number

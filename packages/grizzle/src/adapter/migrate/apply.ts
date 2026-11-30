@@ -11,7 +11,7 @@ import {
 	proofRowsRead,
 	proofsExistRead,
 	proofsPresence,
-	type ReplaySpan
+	type ReplayRange
 } from "#adapter/admission/drift.ts"
 import {
 	blockSizeColumn,
@@ -1293,7 +1293,7 @@ const runPlan = Effect.fn("runPlan")(function* (
  */
 const driftFailure = (
 	session: MigrationSession,
-	replay: ReplaySpan,
+	replay: ReplayRange,
 	failure: BatchFailure
 ): Effect.Effect<ReplayRefused | StatementFailure> => {
 	switch (failure._tag) {

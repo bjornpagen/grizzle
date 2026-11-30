@@ -8,7 +8,7 @@ import { isRecord } from "#compiler/core/record.ts"
 import { MoneyText, moneyTag, VectorText, vectorTag } from "#compiler/ir/carriers.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
 import { decimalPayload, isDecimalLike } from "#compiler/ir/decimal.ts"
-import type { SpanCarrier } from "#compiler/ir/scalar.ts"
+import type { RangeCarrier } from "#compiler/ir/scalar.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import { isVector, Vector } from "#compiler/scalar/values/vector.ts"
@@ -84,29 +84,29 @@ const integerOf = (value: unknown): bigint | undefined => {
 const isReadable = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(value)
 
-const spanEndpoints = (
+const rangeEndpoints = (
 	value: unknown
 ): { readonly start: unknown; readonly end: unknown } | undefined => {
 	if (!isReadable(value) || Arr.isArray(value)) {
 		return undefined
 	}
-	const inner = Rec.has(value, "span") ? value["span"] : value
+	const inner = Rec.has(value, "range") ? value["range"] : value
 	if (!isReadable(inner) || !Rec.has(inner, "start") || !Rec.has(inner, "end")) {
 		return undefined
 	}
 	return { start: inner["start"], end: inner["end"] }
 }
 
-/** The range type of each span carrier. */
-const spanRangeNames = {
+/** The range type of each range carrier. */
+const rangeTypeNames = {
 	range4: "int4range",
 	range8: "int8range",
 	rangeDate: "daterange"
-} as const satisfies Readonly<Record<SpanCarrier, string>>
+} as const satisfies Readonly<Record<RangeCarrier, string>>
 
-/** A span's canonical `[start,end)` text: endpoints of its endpoint type with start before end, or none. */
-const spanText = (
-	carrier: SpanCarrier,
+/** A range's canonical `[start,end)` text: endpoints of its endpoint type with start before end, or none. */
+const rangeText = (
+	carrier: RangeCarrier,
 	endpoints: { readonly start: unknown; readonly end: unknown } | undefined
 ): string | undefined => {
 	switch (carrier) {
@@ -192,7 +192,7 @@ const spelledLiteral = (
 		case "bytes":
 		case "code":
 		case "bits":
-		case "span":
+		case "range":
 		case "variant":
 			return refuse(location, `${type.value.kind}, which has no twin spelling`, spelling.text)
 	}
@@ -205,8 +205,8 @@ const spelledLiteral = (
  * integer, real and double precision; a bigint for bigint; a Numeric, a bigint or an exact decimal string for numeric,
  * never a JavaScript number; a Money for money; a boolean; a string for text, uuid and a closed id's handle, which is
  * written as its code under the installation's codes; a Set of handles, or the Description's { handles }, for a set,
- * written as its bit(size) text; a span
- * { start, end } (or the Description's { span: { start, end } }); a Vector; and { float: "NaN" | ... } beside the
+ * written as its bit(size) text; a range
+ * { start, end } (or the Description's { range: { start, end } }); a Vector; and { float: "NaN" | ... } beside the
  * plain float specials. Each becomes one SQL AST literal typed by its column's type, so the printer casts it
  * and the statement audit checks it. Nothing is coerced on the host: a value outside its type is
  * refused with the column's location, and PostgreSQL's own input function decides everything else (numeric typmod
@@ -353,10 +353,10 @@ export const literalFor = (
 				)
 			)
 		}
-		case "span": {
-			const text = spanText(v.carrier, spanEndpoints(value))
+		case "range": {
+			const text = rangeText(v.carrier, rangeEndpoints(value))
 			if (text === undefined) {
-				return refuse(location, `a nonempty bounded ${spanRangeNames[v.carrier]} span`, value)
+				return refuse(location, `a nonempty bounded ${rangeTypeNames[v.carrier]} range`, value)
 			}
 			return Result.succeed(literal({ kind: "text", value: text }, type))
 		}

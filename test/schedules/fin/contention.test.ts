@@ -9,7 +9,7 @@
  * - **The interleaving model:** a run is allowed exactly when the grizzle write answers accepted, every
  *   TransientFailure it met a SerializationFailure, never a refusal by the family's (group, index) key both writers
  *   drew from their snapshots; the direct writer commits, or fails with 40001 where the grizzle write committed inside
- *   its span; and the state read back holds the families theorem (theorem.ts), owner 0's family holding its first
+ *   its range; and the state read back holds the families theorem (theorem.ts), owner 0's family holding its first
  *   member and then every committed append in commit order.
  * - **Every interleaving** of the direct writer's five moves and the grizzle write's one (the library's interleave,
  *   `every`, every move on the family's relations, so no two moves commute and every order runs), some of which block

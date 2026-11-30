@@ -62,13 +62,13 @@ export const codecTypes = {
 		"bits",
 		scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Manual", "Automatic", "Ünïcode"] })
 	),
-	range4: ofCarrier("range4", scalarOf(f.span(f.integer, undefined), {})),
-	range8: ofCarrier("range8", scalarOf(f.span(f.bigint, undefined), {})),
-	rangeDate: ofCarrier("rangeDate", scalarOf(f.span(f.pg("date"), undefined), {})),
+	range4: ofCarrier("range4", scalarOf(f.range(f.integer, undefined), {})),
+	range8: ofCarrier("range8", scalarOf(f.range(f.bigint, undefined), {})),
+	rangeDate: ofCarrier("rangeDate", scalarOf(f.range(f.pg("date"), undefined), {})),
 	vector3: ofCarrier("vector", scalarOf({ kind: "vector", dimensions: 3 }, {})),
 	embedding: ofCarrier("vector", scalarOf({ kind: "vector", dimensions: 4 }, {})),
 	search: ofCarrier("tsvector", scalarOf({ kind: "search", configuration: "english" }, {})),
-	cents: ofCarrier("int8", scalarOf(f.contract("Cents", f.bigint, undefined), {}))
+	cents: ofCarrier("int8", scalarOf(f.domain("Cents", f.bigint, undefined), {}))
 } as const satisfies Readonly<Record<string, ScalarType>>
 
 /** The codes a fresh installation gives the codec tests' one roster, Kind: Manual 0, Automatic 1, Ünïcode 2. */

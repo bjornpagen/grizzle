@@ -349,27 +349,27 @@ export interface TerminationCert {
 }
 
 /**
- * What a producer computes from its arguments: the packed components of one span per group, the intersection or
- * difference of two spans, or the span from a start to an end, two endpoints of one type.
+ * What a producer computes from its arguments: the packed components of one range per group, the intersection or
+ * difference of two ranges, or the range from a start to an end, two endpoints of one type.
  */
 export type ProducerCallOver<E> =
-	| { readonly producer: "spanPack"; readonly args: readonly [E] }
-	| { readonly producer: "spanIntersection" | "spanDifference"; readonly args: readonly [E, E] }
-	| { readonly producer: "spanFromEnds"; readonly args: readonly [E, E] }
+	| { readonly producer: "rangePack"; readonly args: readonly [E] }
+	| { readonly producer: "rangeIntersection" | "rangeDifference"; readonly args: readonly [E, E] }
+	| { readonly producer: "rangeFromEnds"; readonly args: readonly [E, E] }
 export type ProducerKind = ProducerCallOver<ScalarExpr>["producer"]
 export type ProducerNode<P extends ProducerKind> = NodeOf<"Produce"> & { readonly producer: P }
 
 /**
- * How many spans a producer yields per binding of its input: an intersection and a span from its ends at most one,
- * nothing where its spans share no point or its end is not after its start; a difference up to two and a pack any
+ * How many ranges a producer yields per binding of its input: an intersection and a range from its ends at most one,
+ * nothing where its ranges share no point or its end is not after its start; a difference up to two and a pack any
  * number. A producer of at most one keeps its input's keys among the carried columns; the pieces of any other are told
- * apart by the produced span (analysis/physical/rules.ts produceProps, logical/props.ts Produce).
+ * apart by the produced range (analysis/physical/rules.ts produceProps, logical/props.ts Produce).
  */
 export const piecesPerBinding = {
-	spanPack: "many",
-	spanIntersection: "atMostOne",
-	spanDifference: "many",
-	spanFromEnds: "atMostOne"
+	rangePack: "many",
+	rangeIntersection: "atMostOne",
+	rangeDifference: "many",
+	rangeFromEnds: "atMostOne"
 } as const satisfies Readonly<Record<ProducerKind, "atMostOne" | "many">>
 
 /**
@@ -615,7 +615,7 @@ const primitiveOf = (literal: TypedLiteral): bigint | number | boolean | string 
 		case "inet":
 		case "cidr":
 		case "handles":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return undefined
@@ -1507,7 +1507,7 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 		}
 		case "Produce": {
 			const input: S["node"] = yield n.input
-			return n.producer === "spanPack"
+			return n.producer === "rangePack"
 				? { ...n, input, args: [m.expr(n.args[0])], meta: m.meta(n.meta) }
 				: { ...n, input, args: [m.expr(n.args[0]), m.expr(n.args[1])], meta: m.meta(n.meta) }
 		}

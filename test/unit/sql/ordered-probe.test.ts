@@ -1,6 +1,6 @@
 /**
  * The ordered probe (sql/ordered-probe.ts): the one scalar subquery that reads the row of an index nearest past a cut of
- * its order, which a span run's straddler (sql/span-runs.ts) and an order statistic's successor and predecessor read.
+ * its order, which a range run's straddler (sql/range-runs.ts) and an order statistic's successor and predecessor read.
  *
  * - **Property:** over every cut, every set of ordered values and every bound, what the probe's statement reads, its
  *   WHERE, ORDER BY and LIMIT applied to the values, is the value nearest the bound past the cut, or none.

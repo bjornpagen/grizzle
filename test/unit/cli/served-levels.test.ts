@@ -9,7 +9,7 @@
  *
  * The box: the ChangeSet agreement's schemas (test/support/agreement/changeset-schema.ts), Reports configured over Work,
  * its level below. A login over Work runs, on Work's writer, a drawn nonempty set of ChangeSets from a menu that writes
- * every kind of field Work holds: a closed id, a set and texts of two patterns (Tag), a contract (Budget), a serial
+ * every kind of field Work holds: a closed id, a set and texts of two patterns (Tag), a domain (Budget), a serial
  * (Ticket), an immutable family owner (Order, Pool) and a tree (Node). A login over Reports runs, on a writer of
  * Reports, a drawn set of the same menu and a read of Reports' TaskCount. The oracle is the snapshot-only compile of
  * each login, under the snapshot.json text the draft lays out.
@@ -55,7 +55,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 		needs: {},
 		situations: [
 			"a closed id, a set and texts",
-			"a contract",
+			"a domain",
 			"a serial",
 			"an immutable owner",
 			"a counted family's owner",

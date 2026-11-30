@@ -11,7 +11,7 @@ import {
 	baseParams,
 	spelledExpr,
 	type TestField,
-	testContract,
+	testDomain,
 	testPg,
 	typeWith,
 	v
@@ -46,9 +46,9 @@ export const intervalBox: FiniteSpace<IntervalCase> = finite((source) => {
 	return { operation, a, b, c, d }
 })
 
-/** A bigint contract within [low, high], whose predicate's atoms are its bounds (typing.ts boundsOfType). */
+/** A bigint domain within [low, high], whose predicate's atoms are its bounds (typing.ts boundsOfType). */
 const within = (name: string, low: number, high: number): TestField =>
-	testContract(name, testPg.bigint, (x) =>
+	testDomain(name, testPg.bigint, (x) =>
 		computeCore.and([computeCore.ge(x, BigInt(low)), computeCore.le(x, BigInt(high))])
 	)
 
@@ -100,7 +100,7 @@ export const statedOf = (c: IntervalCase): Bounds => {
 }
 
 /** The integers from low to high, both included. */
-const span = (low: number, high: number): ReadonlyArray<number> =>
+const range = (low: number, high: number): ReadonlyArray<number> =>
 	Array.from({ length: Math.max(high - low + 1, 0) }, (_, i) => low + i)
 
 /** PostgreSQL's div: the quotient truncated toward zero. */
@@ -111,8 +111,8 @@ const truncated = (x: number, y: number): number => Number(BigInt(x) / BigInt(y)
  * y but zero, which its precondition excludes, and a series' every element of every (x, y), none where x lies above y.
  */
 export const valuesOf = (c: IntervalCase): ReadonlyArray<number> =>
-	Arr.flatMap(span(c.a, c.b), (x) =>
-		Arr.flatMap(span(c.c, c.d), (y): ReadonlyArray<number> => {
+	Arr.flatMap(range(c.a, c.b), (x) =>
+		Arr.flatMap(range(c.c, c.d), (y): ReadonlyArray<number> => {
 			switch (c.operation) {
 				case "base":
 					return [x]
@@ -123,7 +123,7 @@ export const valuesOf = (c: IntervalCase): ReadonlyArray<number> =>
 				case "quotient":
 					return y === 0 ? [] : [truncated(x, y)]
 				case "series":
-					return span(x, y)
+					return range(x, y)
 			}
 		})
 	)

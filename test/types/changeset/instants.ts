@@ -12,8 +12,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * (Instant), which a stored instant takes as it is, and a bigint never. A host row leaves every instant out, which an insert stamps, so the rows insertAll's
  * record types and factsDecoder decodes (InsertAllRowsOf) insert as they are, and a put or a delete of host rows names
  * none and is refused; a query's row states one from a stored instant, a variable of an instant field
- * or an aggregate over one; and no parameter, relation parameter's column, literal, typed constant, cast, contract or
- * span is of its type, nor is a literal compared with one. Each statement is a cell of the box.
+ * or an aggregate over one; and no parameter, relation parameter's column, literal, typed constant, cast, domain or
+ * range is of its type, nor is a literal compared with one. Each statement is a cell of the box.
  */
 
 /** A cell: what it writes, its statement, and the rule's verdict, a refusal its types name or one they name none of. */
@@ -128,7 +128,7 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 		}
 	},
 	{
-		what: "a contract over an instant",
+		what: "a domain over an instant",
 		statement: 'domain<typeof probeKey>()("Stamp", instant)',
 		verdict: { kind: "refusal", refusal: inputRefusal }
 	},

@@ -192,7 +192,7 @@ export const equivalent: ReadonlyArray<Equivalent> = [
 	{
 		file: "packages/engine/src/sql/print.ts",
 		mutant: "b2d0b154d4",
-		why: "A boolean literal typed by a named type called boolean (sql/print.ts printLiteral), printed bare instead of cast: the one named type a boolean literal takes is a contract's domain over boolean, whose predicate the host checks every literal against when it is built, so the cast adds no check, and PostgreSQL coerces a bare boolean into the domain wherever the literal is stored, compared or delivered, both readings of the same values."
+		why: "A boolean literal typed by a named type called boolean (sql/print.ts printLiteral), printed bare instead of cast: the one named type a boolean literal takes is a declared domain over boolean, whose predicate the host checks every literal against when it is built, so the cast adds no check, and PostgreSQL coerces a bare boolean into the domain wherever the literal is stored, compared or delivered, both readings of the same values."
 	},
 	{
 		file: "packages/engine/src/write/insert/input.ts",

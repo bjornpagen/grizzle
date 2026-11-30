@@ -85,8 +85,8 @@ export const theRawNFAPostgreSQLsParserBuildsHoldsTheStatesAndArcsItsFoldCountsN
 					assert.equal(colors.count, swept.count, `${label}: its colors`)
 					for (const [i, node] of printedSets(ir).entries()) {
 						assert.equal(
-							colors.spanned(node),
-							defined(swept.spans[i], `the sweep's set ${i}`),
+							colors.covered(node),
+							defined(swept.ranges[i], `the sweep's set ${i}`),
 							`${label}: the colors of set ${i}`
 						)
 					}

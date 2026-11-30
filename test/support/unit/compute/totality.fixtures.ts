@@ -11,7 +11,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	type LeafBinding,
 	lowerWith,
-	testDeclaringContract,
+	testDeclaringDomain,
 	type TestField,
 	testPg
 } from "#test/support/unit/compute/support.ts"
@@ -162,7 +162,7 @@ export const preconditionOf = (
 
 /**
  * Where the operand whose fact is needed comes from: a literal, a parameter of the operands' field, or a parameter of a
- * contract over it that declares the fact.
+ * domain over it that declares the fact.
  */
 type OperandSource = "literal" | "parameter" | "declaring parameter"
 
@@ -196,9 +196,9 @@ export const literalCaseGen: Gen<LiteralCase> = (source) => {
 	}
 }
 
-/** A contract over `field` whose predicate proves `fact`, which it declares. */
+/** A domain over `field` whose predicate proves `fact`, which it declares. */
 export const declaring = (field: OperandField, fact: Entry["needs"]): TestField =>
-	testDeclaringContract(
+	testDeclaringDomain(
 		`Declares_${fact}_${field.sql}`,
 		field,
 		(x) =>

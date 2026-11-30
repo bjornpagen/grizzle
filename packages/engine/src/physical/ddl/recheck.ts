@@ -138,7 +138,7 @@ const recheckBlock = (r: DataStepRecheck): PlBlock => {
  *     WHEN MATCHED AND record_image_ne(ROW(<S's other columns>), ROW(<the definition's>)) THEN UPDATE SET …
  *
  * The comparison past the key is the binary one, `*<>`'s, which the immutability guard decides a change by: a row is
- * written exactly where its stored bytes differ. A table its key spans whole has no clause of MATCHED.
+ * written exactly where its stored bytes differ. A table its key ranges whole has no clause of MATCHED.
  */
 const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge => {
 	/** The generated name the definition's derived table gives the column `column` of S's, c<i+1> at its place i. */

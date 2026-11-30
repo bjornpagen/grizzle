@@ -32,7 +32,7 @@ import type { LiteralExpr, OpenExpr } from "#compiler/ir/open.ts"
 import { pastRawSpace } from "#compiler/ir/pattern-space.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
-import { type ScalarType, baseOf, rosterOf, spanOf, typeLabel } from "#compiler/ir/scalar.ts"
+import { type ScalarType, baseOf, rosterOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchWeight,
 	type TextQueryParser,
@@ -54,7 +54,7 @@ import {
 	quotientSql,
 	remainderSql,
 	type SignedSql,
-	spanWidthSql
+	rangeWidthSql
 } from "#compiler/scalar/compute/tables.ts"
 
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
@@ -93,7 +93,7 @@ import {
 	type TypingEnv,
 	typePredicate
 } from "#compiler/scalar/compute/typing.ts"
-import { admitMintKey } from "#compiler/scalar/contract.ts"
+import { admitMintKey } from "#compiler/scalar/domain.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { admitMatch, matchRefusalAt } from "#compiler/scalar/regex/admit.ts"
@@ -338,7 +338,7 @@ class Call {
 	/**
 	 * A literal operand opposite a term of `anchor`, checked here at the type the lowering gives it (adoptedType, as an
 	 * operand, the more permissive role), since its placeholder, not the literal, is what the builder's lowering meets:
-	 * a value no role admits is refused when the term is built. A contract's predicate and a regex stay compilation's.
+	 * a value no role admits is refused when the term is built. A domain's predicate and a regex stay compilation's.
 	 */
 	literal(value: unknown, anchor: ScalarType): LiteralDesc {
 		const literal = literalDescFor(anchor, value)
@@ -448,7 +448,7 @@ class Call {
 	}
 
 	/**
-	 * finish of an expression whose value is plain: a closed id's, a set's, a span's, a vector's, a search document's,
+	 * finish of an expression whose value is plain: a closed id's, a set's, a range's, a vector's, a search document's,
 	 * bytes' and a variant's values are no plain value.
 	 */
 	finishPlain(real: OpenExpr, ph: ExprDesc): PlainChecked {
@@ -709,7 +709,7 @@ interface GuardParts {
  * A guard over one subject term: the predicate it tests of the subject's value (`<> 0`, `>= 0`, `> 0`, `> -Infinity
  * AND < Infinity`), usable wherever a predicate is, and the guard Logic.when reads to refine the subject inside its
  * branch. The comparison reads Type.base(subject), so its constant is a value of the subject's value type, never
- * of its contract: a guard tests any value its subject's SQL type holds, and a contract need hold no zero, and a
+ * of its domain: a guard tests any value its subject's SQL type holds, and a domain need hold no zero, and a
  * numeric typmod no infinity.
  */
 const factGuard =
@@ -1210,8 +1210,8 @@ const base = (x: unknown): PlainChecked => {
 }
 
 /**
- * A cast of `x` into `to`, a consumer's contract under its key, the one value `key` holds (scalar/contract.ts
- * admitMintKey), since the cast makes the contract's values in the database; into any other type under none.
+ * A cast of `x` into `to`, a consumer's domain under its key, the one value `key` holds (scalar/domain.ts
+ * admitMintKey), since the cast makes the domain's values in the database; into any other type under none.
  */
 const cast = (x: unknown, to: unknown, key: ReadonlyArray<unknown>): Checked => {
 	const call = new Call(spelling.cast)
@@ -1249,10 +1249,10 @@ const widthBucket = (x: unknown, low: unknown, high: unknown, count: unknown): P
 }
 
 /**
- * A span's endpoints and its width, over the endpoint descriptor the caller states: it is the span's own endpoint, or
+ * A range's endpoints and its width, over the endpoint descriptor the caller states: it is the range's own endpoint, or
  * the call is refused naming both, since the descriptor carries the column the result is read with.
  */
-const spanPart =
+const rangePart =
 	(fn: "lower" | "upper" | "width") =>
 	(s: unknown, endpoint: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
@@ -1261,8 +1261,8 @@ const spanPart =
 		}
 		const x = call.term(s, `${fn}'s range`)
 		const field = call.field(endpoint, `${fn}'s endpoint`)
-		const span = spanOf(x.type)
-		if (span !== undefined && !compatible(span.endpoint, field.scalar)) {
+		const range = rangeOf(x.type)
+		if (range !== undefined && !compatible(range.endpoint, field.scalar)) {
 			return malformed(
 				call.loc,
 				`the range's own endpoint descriptor: ${typeLabel(field.scalar)} is no endpoint of ${typeLabel(x.type)}`
@@ -1309,9 +1309,9 @@ const checks = Object.freeze({
 	positive: factGuard("positive"),
 	isFinite: factGuard("finite"),
 	within,
-	lower: spanPart("lower"),
-	upper: spanPart("upper"),
-	width: spanPart("width"),
+	lower: rangePart("lower"),
+	upper: rangePart("upper"),
+	width: rangePart("width"),
 	charLength: unary("charLength"),
 	octetLength: unary("octetLength"),
 	utf16Length: unary("utf16Length"),
@@ -1490,7 +1490,7 @@ interface OfSql<S extends SqlTag> {
  * (callbacks build descriptions, they never run per row). A builder types the term it builds with the same
  * overload resolution the checker uses (typing.ts typeOf, its text unanalyzed): it needs the result type to type the literal
  * operands the term meets later, and a builder diagnoses a malformed declaration synchronously. A
- * mistake the TypeScript signatures already forbid, such as a contract meeting its bare base or a JavaScript number as
+ * mistake the TypeScript signatures already forbid, such as a domain meeting its bare base or a JavaScript number as
  * a numeric literal, throws CompileError MalformedDescription from a JavaScript caller; an operation PostgreSQL does
  * not define over the operand types, such as % over double precision, throws UnsupportedOperation with the missing
  * capability. The DomainLiteral check, and the refusal of charLength, octetLength and utf16Length in a query, are compilation's.
@@ -1501,7 +1501,7 @@ interface OfSql<S extends SqlTag> {
  * wherever a term of that type stands, first included.
  *
  * Each member is checked once (`checks`), and its term is carried by a column: the column of the operand or descriptor
- * whose value it returns (LEAST, GREATEST, a conditional, a cast, a literal, a span's endpoints), or the plain column of
+ * whose value it returns (LEAST, GREATEST, a conditional, a cast, a literal, a range's endpoints), or the plain column of
  * its result's SQL type (tables.ts). The typed builders (`compute`), which public/compute.ts binds to the public
  * signature, read that SQL type off their operand's `sql`, so the column's host type is the result's by construction; the
  * untyped cores (`computeCore`), which take what a JavaScript caller may pass, read it off the checked result's carrier.
@@ -1581,7 +1581,7 @@ export const compute = Object.freeze({
 	upper: <T, S extends SqlTag>(s: unknown, endpoint: TermCarrier<T, S>): ScalarTerm<T, S> =>
 		carried(checks.upper(s, endpoint, []), endpoint),
 	width: <S extends EndpointSql>(s: unknown, endpoint: OfSql<S>) =>
-		plain(checks.width(s, endpoint, []), spanWidthSql[endpoint.sql]),
+		plain(checks.width(s, endpoint, []), rangeWidthSql[endpoint.sql]),
 	charLength: (s: unknown) => plain(checks.charLength(s, []), "int4"),
 	octetLength: (s: unknown) => plain(checks.octetLength(s, []), "int4"),
 	utf16Length: (s: unknown) => plain(checks.utf16Length(s, []), "int4"),

@@ -182,7 +182,7 @@ const drawnField = (r: TheoryRelation, f: LawField, role: string, loc: SourceLoc
 /**
  * An ordered family's index, refused unless it is of its count's identity (scalar/compute/types.ts compatible), a rule
  * the types name too: the family's law pairs them, its last member's index its owner's pred(n), and draws them as one
- * count from 0, so a contract over an integer counts and indexes alike, its CHECK bounding both.
+ * count from 0, so a domain over an integer counts and indexes alike, its CHECK bounding both.
  */
 const indexOfCount = (index: LawField, count: LawField, loc: SourceLoc): LawField =>
 	compatible(index.type, count.type)

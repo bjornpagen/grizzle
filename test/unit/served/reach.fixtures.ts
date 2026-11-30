@@ -37,7 +37,7 @@ export type Feature =
 	| "a domain shared with a relation the role does not write"
 	| "a law a write statement raises"
 	| "a write through a query entry reading a context"
-	| "a clocked member with a contract-typed param"
+	| "a clocked member with a domain-typed param"
 
 /** Whether the JSON value of a served file reads and loads as a layer loads it: no defect, no refusal. */
 const loads = (json: unknown, login: string): boolean => {
@@ -165,7 +165,7 @@ export const reach = (
 			const written = writtenBy(role.served)
 			const raised = raisedBy(artifacts, written, castBy(role.served, role.compiled))
 			if (shape.clocked) {
-				note("a clocked member with a contract-typed param")
+				note("a clocked member with a domain-typed param")
 			}
 			refusalsReach(role.served, raised, printed)
 			note(written.size > 0 ? "a role that writes" : "a role that writes nothing")

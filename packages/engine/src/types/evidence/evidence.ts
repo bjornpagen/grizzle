@@ -196,7 +196,7 @@ type BindsAt<M, R, F, Key> =
 /**
  * What determines a term, by origin key, once the rule's filters are read: nothing for an input (a literal, a
  * parameter, a parent variable, a handle) or a variable whose origin the rule fixes to an input (FixedFields); a
- * variable's own origin key; and what a computation's operands need (ComputedOrigin), a span producer's among them,
+ * variable's own origin key; and what a computation's operands need (ComputedOrigin), a range producer's among them,
  * but the fixed ones. Lost for a term of
  * unknown origin, which nothing the rule states determines, and for a binding that may be absent. The engine reads the
  * same (logical/props.ts): a scan's column bound to a computation follows from the variables it reads, a projection's
@@ -513,7 +513,7 @@ type ReadingPins<S, Os, H, St, Rd> =
 
 /**
  * A producer yields its facts per binding of its rule, the rule's whole region, which no projection onto the head
- * narrows (check/checker.ts #produceNode): an intersection and a span from its ends at most one per binding, so at most
+ * narrows (check/checker.ts #produceNode): an intersection and a range from its ends at most one per binding, so at most
  * one where every variable the rule binds is pinned (RegionHead); a difference up to two and a pack any number
  * (ir/rel.ts piecesPerBinding). A head that produces nothing reads no card here (EvidenceOf).
  */
@@ -1437,7 +1437,7 @@ type ShownName<Sh> = Sh extends NamedShown ? Sh["name"] : never
  * The containment row of the attach table: the child's only clause is a match keyed by the parent (KeyedByParent), and
  * S declares contained(on(Parent, ...from), on(R, ...to)) with `to` exactly the parent-bound fields and each `to` field
  * bound to the parent variable of origin Parent.from at the same position, every one of one scope, so of one fact of
- * Parent. The result is true where one proves the child, never otherwise. A span coverage law proves coverage, not
+ * Parent. The result is true where one proves the child, never otherwise. A range coverage law proves coverage, not
  * scalar existence, and a selected source needs the parent's selection, so neither proves.
  */
 export type ContainmentProof<S, Sole, H> =
@@ -1504,7 +1504,7 @@ type ContainmentsInto<C, RN, B> =
 				? NameOf<RRel> extends RN
 					? SameSet<RF extends ReadonlyArray<infer F> ? F : never, ParentFields<B, RN>> extends true
 						? ParentsAt<B, RF, NameOf<PRel>, LF, SharedScope<B, RF>> extends true
-							? true extends CoversSpan<PRel, LF>
+							? true extends CoversRange<PRel, LF>
 								? never
 								: true
 							: never
@@ -1514,8 +1514,8 @@ type ContainmentsInto<C, RN, B> =
 			: never
 		: never
 
-/** A span field among the parent fields the parent variables were matched at: a coverage law. */
-type CoversSpan<PRel, LF> =
+/** A range field among the parent fields the parent variables were matched at: a coverage law. */
+type CoversRange<PRel, LF> =
 	LF extends ReadonlyArray<infer G>
 		? HeadingFieldOf<PRel, G> extends { readonly sql: "range" }
 			? true

@@ -92,7 +92,7 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:3ffffffffffffff.7:0.4.0.1.0.1.0.0.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.0.1.0.0.1.0.1.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.2.0.0.0.0.1beo.0.0.0.0.1.0.18y7.0.0.0.1.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"lane PARKED's floor case 7, shrunk: r.not(Rel0x0, { field0: v5, span40: v6 }), equalities of a vector(3) and an int4 span, which asked a GiST index of the vector through btree_gist and was refused as UnrepresentableKey (no btree_gist class of vector), where a B-tree of the two columns serves it: a span's equality is a B-tree's (sql/bind.ts matchOperators)",
+					"lane PARKED's floor case 7, shrunk: r.not(Rel0x0, { field0: v5, range40: v6 }), equalities of a vector(3) and an int4 range, which asked a GiST index of the vector through btree_gist and was refused as UnrepresentableKey (no btree_gist class of vector), where a B-tree of the two columns serves it: a range's equality is a B-tree's (sql/bind.ts matchOperators)",
 				since: "2026-11-30"
 			}
 		],

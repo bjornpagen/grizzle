@@ -1,6 +1,6 @@
 /**
- * The scalar descriptors (scalar/pg.ts, scalar/registry.ts describeField, schema/relation.ts closedId, contracts and
- * spans), each held to its own definition:
+ * The scalar descriptors (scalar/pg.ts, scalar/registry.ts describeField, schema/relation.ts closedId, domains and
+ * ranges), each held to its own definition:
  *
  * - descriptor identity and distinct types: two spellings of the pg namespace are two descriptors of two types, and two
  *   descriptors one type exactly when their parts name one; a
@@ -9,8 +9,8 @@
  *   bounds and every wild argument, and refuse every other argument and arity as MalformedDescription. Oracle:
  *   PostgreSQL's published rules, restated from the published limits (vectorMaxDimensions, the integer carriers'
  *   ranges).
- * - spans: a span's width is admitted exactly when it is positive and of its endpoint's base type, and a span's
- *   endpoint is one of the span carriers' endpoints.
+ * - ranges: a range's width is admitted exactly when it is positive and of its endpoint's base type, and a range's
+ *   endpoint is one of the range carriers' endpoints.
  * - closed ids: closedId names the roster, keeps the closed relation and its declared handle order, one identity per
  *   roster and another per name; and every forgery of a closed relation, each named by the one rule it breaks, is
  *   refused.
@@ -31,7 +31,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { decodeDesc } from "#compiler/ir/desc.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
-import { capsOf, Roster, rosterOf, sameScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { capsOf, Roster, rosterOf, sameScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { admitNumericTypmod } from "#compiler/scalar/pg.ts"
 import { carrierSql, describeField } from "#compiler/scalar/registry.ts"
 import { checkNumericTypmod } from "#compiler/scalar/values/decimal.ts"
@@ -39,12 +39,12 @@ import { vector } from "#compiler/scalar/vector.ts"
 import { admitVectorDimensions } from "#compiler/scalar/vector.ts"
 import { admittedClosedId, closedBuilder } from "#compiler/schema/relation.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
-import { spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	descriptorGen,
 	descriptorOf,
-	spanCarrierOf,
+	rangeCarrierOf,
 	typeKeyOf
 } from "#test/support/unit/scalar/support.ts"
 import {
@@ -69,10 +69,10 @@ import {
 	admittedNumericTypmod,
 	plainPairGen,
 	precisionBounds,
-	type SpanWidthFeature,
+	type RangeWidthFeature,
 	scalarOf,
 	scaleBounds,
-	spanWidthSpace,
+	rangeWidthSpace,
 	type TypeFeature,
 	type TypmodFeature,
 	typePairGen,
@@ -327,11 +327,11 @@ export const typmodValidationAdmitsVectorDimensions116000AloneAndRefusesTheRest 
 /**
  * Typmod validation admits a positive range width of the endpoint's base type, and refuses the rest.
  *
- * Budget: its suite's count before the conversion (unit/scalar/span-width: 1000 independent cases and 0 steered,
+ * Budget: its suite's count before the conversion (unit/scalar/range-width: 1000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const typmodValidationAdmitsAPositiveSpanWidthOfTheEndpointsBaseTypeAndRefusesTheRest =
-	property.explore(spanWidthSpace, {
+export const typmodValidationAdmitsAPositiveRangeWidthOfTheEndpointsBaseTypeAndRefusesTheRest =
+	property.explore(rangeWidthSpace, {
 		needs: {},
 		situations: [
 			"admitted",
@@ -339,35 +339,35 @@ export const typmodValidationAdmitsAPositiveSpanWidthOfTheEndpointsBaseTypeAndRe
 			...Arr.map(WILD_KINDS, (kind): TypmodFeature => `wild ${kind}`),
 			"endpoint range4",
 			"endpoint range8"
-		] satisfies ReadonlyArray<Reached<SpanWidthFeature>>,
+		] satisfies ReadonlyArray<Reached<RangeWidthFeature>>,
 		check:
-			(_, c: Case<SpanWidthFeature>) =>
+			(_, c: Case<RangeWidthFeature>) =>
 			([sketch, d, arity]) =>
 				Effect.sync(() => {
-					const carrier = defined(spanCarrierOf(sketch), "an endpoint's span carrier")
+					const carrier = defined(rangeCarrierOf(sketch), "an endpoint's range carrier")
 					const endpoint = descriptorOf(sketch)
 					c.note(`endpoint ${carrier}`)
 					c.note(drawnFeature(d))
 					const width = passed(d)
 					if (arity === 3) {
 						c.note("refused")
-						throwsRefused(() => spanDescriptor(endpoint, width, 0), "MalformedDescription")
+						throwsRefused(() => rangeDescriptor(endpoint, width, 0), "MalformedDescription")
 						return
 					}
-					/** An undefined width is the optional width left out: span(endpoint). */
+					/** An undefined width is the optional width left out: range(endpoint). */
 					const given = arity === 2 ? width : undefined
 					if (given === undefined) {
 						c.note("admitted")
-						assert.equal(spanOf(scalarOf(spanDescriptor(endpoint, given)))?.width, undefined)
+						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.width, undefined)
 					} else if (
 						(typeof given === "number" || typeof given === "bigint") &&
 						admits[carrier](given)
 					) {
 						c.note("admitted")
-						assert.equal(spanOf(scalarOf(spanDescriptor(endpoint, given)))?.width, BigInt(given))
+						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.width, BigInt(given))
 					} else {
 						c.note("refused")
-						throwsRefused(() => spanDescriptor(endpoint, given), "MalformedDescription")
+						throwsRefused(() => rangeDescriptor(endpoint, given), "MalformedDescription")
 					}
 				}),
 		oracle: {
@@ -388,41 +388,41 @@ export const typmodValidationAdmitsAPositiveSpanWidthOfTheEndpointsBaseTypeAndRe
 	})
 
 /**
- * Span endpoint eligibility admits integer, bigint and contracts over them, as int4range and int8range, and refuses
+ * Range endpoint eligibility admits integer, bigint and domains over them, as int4range and int8range, and refuses
  * every other endpoint.
  *
- * Budget: its suite's count before the conversion (unit/scalar/span-endpoints: 1000 independent cases and 0 steered,
+ * Budget: its suite's count before the conversion (unit/scalar/range-endpoints: 1000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const spanEndpointEligibilityAdmitsIntegerBigintAndContractsOverThemAsInt4rangeAndInt8rangeAndRefusesEveryOtherEndpoint =
+export const rangeEndpointEligibilityAdmitsIntegerBigintAndDomainsOverThemAsInt4rangeAndInt8rangeAndRefusesEveryOtherEndpoint =
 	property.explore(descriptorGen(2), {
 		needs: {},
 		situations: ["range4", "range8", "refused"] satisfies ReadonlyArray<Reached<EndpointFeature>>,
 		check: (_, c: Case<EndpointFeature>) => (sketch) =>
 			Effect.sync(() => {
 				const endpoint = descriptorOf(sketch)
-				const expected = spanCarrierOf(sketch)
+				const expected = rangeCarrierOf(sketch)
 				if (expected === undefined) {
 					c.note("refused")
-					throwsRefused(() => spanDescriptor(endpoint), "UnsupportedOperation")
+					throwsRefused(() => rangeDescriptor(endpoint), "UnsupportedOperation")
 					return
 				}
 				c.note(expected)
-				const s = spanDescriptor(endpoint)
+				const s = rangeDescriptor(endpoint)
 				assert.equal(scalarOf(s).carrier, expected)
-				assert.ok(s.endpoint === endpoint, "the span keeps its endpoint descriptor")
+				assert.ok(s.endpoint === endpoint, "the range keeps its endpoint descriptor")
 				assert.deepEqual(descOf(s), {
 					kind: "range",
 					endpoint: descOf(endpoint),
 					width: undefined
 				})
 				assert.ok(capsOf(scalarOf(endpoint)).includes("rangeEndpoint"), "an endpoint")
-				const contracted = defined(spanOf(scalarOf(s)), "the span").endpoint.contract
-				assert.equal(contracted?.name, scalarOf(endpoint).contract?.name)
+				const domainTyped = defined(rangeOf(scalarOf(s)), "the range").endpoint.domain
+				assert.equal(domainTyped?.name, scalarOf(endpoint).domain?.name)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the README's range endpoints: integer or bigint, or a contract over one"
+			name: "the README's range endpoints: integer or bigint, or a domain over one"
 		},
 		budget: { runs: 1000, steered: 0 },
 		kept: [],
@@ -492,7 +492,7 @@ export const closedIdNamesTheRosterKeepsTheClosedRelationAndKeepsDeclaredHandleO
 			{
 				file: "packages/engine/src/ir/scalar.ts",
 				original:
-					"\ta === b ||\n\t(a.contract === undefined || b.contract === undefined\n\t\t? a.contract === undefined && b.contract === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.contract.name === b.contract.name &&\n\t\t\tsameScalarType(a.contract.base, b.contract.base))",
+					"\ta === b ||\n\t(a.domain === undefined || b.domain === undefined\n\t\t? a.domain === undefined && b.domain === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.domain.name === b.domain.name &&\n\t\t\tsameScalarType(a.domain.base, b.domain.base))",
 				replacement: "\ttrue",
 				why: "Operator mutant (boolean-return) at packages/engine/src/ir/scalar.ts:876 in sameScalarType: `a === b ||\n\t(a.carrier === b.carrier &&\n\t\tsameOrder(a.caps, b.caps) &&\n\t\tsameCon` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}

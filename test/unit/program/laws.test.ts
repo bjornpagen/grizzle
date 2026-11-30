@@ -4,15 +4,15 @@
  * Each case draws a schema of one or two levels: a family core as the family swarm draws it
  * (test/support/pg/write/swarm/spec.ts: ordered and counted families, trees, folds of every monoid, copies along every axis,
  * generated fields, plain sets and referrers, keys, checks, containments and selections over copies, mutable
- * relations), beside tables under names drawn apart from name order, each keyed by its id or by its id and a span of a
- * checked contract, with fields drawn apart from name order: texts of a palette pattern spelled plainly, with every
+ * relations), beside tables under names drawn apart from name order, each keyed by its id or by its id and a range of a
+ * checked domain, with fields drawn apart from name order: texts of a palette pattern spelled plainly, with every
  * atom grouped, or respelled as a longer run of the same language, so one domain comes in spellings whose CHECKs differ
- * and tautologies such as `^.*$` under `su` come up beside refined patterns; contracts over a palette pattern;
- * integers; two bigint contracts of one definition, which share a domain with the span's; a contract that refines
+ * and tautologies such as `^.*$` under `su` come up beside refined patterns; domains over a palette pattern;
+ * integers; two bigint domains of one definition, which share a domain with the range's; a domain that refines
  * nothing; and a variant of the field's own, whose arms hold a text of a palette pattern and one of the two bigint
- * contracts, so its arms' fields' domains are a stored field's too; and generated integers and refined texts read from
+ * domains, so its arms' fields' domains are a stored field's too; and generated integers and refined texts read from
  * those fields. Statements over the tables key an integer, key a selection, check a row, contain one table's ids in
- * another's, mirror two tables, cover one table's spans by another's and make a table mutable, a statement drawn twice
+ * another's, mirror two tables, cover one table's ranges by another's and make a table mutable, a statement drawn twice
  * standing twice; a tagged header whose arms each mirror the rows of their tag, a closed relation of a palette
  * pattern's payload and a sealed unit over two relations may stand beside them. On two levels the tables stand above
  * the core, which may restate core statements.
@@ -27,7 +27,7 @@
  * root texts, on its relation and on the members of a family it owns, among them: fill.ts rootTextFieldsOf), then the
  * variant law of every variant field, which its variant's domain and every domain of its arms' fields report at its
  * column, then the law of every generated field, each by relation name and each relation's fields in declared order, then the sealed unit's
- * seal law; between them every contract's law follows every statement's, by domain name; and the same schema declared in another order of its
+ * seal law; between them every domain's law follows every statement's, by domain name; and the same schema declared in another order of its
  * relations and statements lists the same laws in the same order. Planted in a scratch copy, lawsOf leaving out the
  * primary keys, the pattern laws or the generated laws, listing a law twice, or ordering the pattern laws by declaration
  * each fail it.
@@ -38,7 +38,7 @@
  * that holds one, as the installation describes the law its objects report. Every statement of the schema, and every
  * statement of its twin built again in another order, gives exactly those laws, in lawsOf's order, each one the
  * installation can report; every law lawsOf lists
- * is some statement's, a primary key's, a contract's, a pattern's, a variant field's or a generated field's, and every statement's law is
+ * is some statement's, a primary key's, a domain's, a pattern's, a variant field's or a generated field's, and every statement's law is
  * one lawsOf lists. A statement of another drawn schema gives the laws the installation's theory holds for it when this
  * schema states it, and is refused as MalformedDescription when it does not, as is a copy of a statement no builder
  * made. Planted in a scratch copy, a mirrors giving only its first containment fails it.
@@ -105,9 +105,9 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 			"a pattern grizzle erases",
 			"one domain over two fields",
 			"one domain spelled two ways",
-			"a contract over a pattern",
-			"two contracts of one domain",
-			"a contract that refines nothing",
+			"a domain over a pattern",
+			"two domains of one domain",
+			"a domain that refines nothing",
 			"a generated refined text",
 			"a key restating the primary key refused",
 			"a mirrors",
@@ -330,13 +330,13 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					[...primaryKeys, ...middle, ...patterns, ...variants, ...generated, ...seals],
 					"lawsOf opens with the primary keys and closes with the pattern laws, then the variant fields' laws, then the generated fields' laws, then the sealed units' seal laws, as the case declares them"
 				)
-				const contracts = Arr.flatMap(middle, (l) => (l.kind === "domain" ? [l.domain] : []))
+				const domains = Arr.flatMap(middle, (l) => (l.kind === "domain" ? [l.domain] : []))
 				assert.deepEqual(
-					Arr.drop(middle, middle.length - contracts.length),
-					Arr.map(Arr.sort(contracts, Order.String), (contract): OwnLaw =>
-						derivedLaw({ kind: "domain", domain: contract })
+					Arr.drop(middle, middle.length - domains.length),
+					Arr.map(Arr.sort(domains, Order.String), (domain): OwnLaw =>
+						derivedLaw({ kind: "domain", domain: domain })
 					),
-					"every contract's law follows every statement's, by domain name"
+					"every domain's law follows every statement's, by domain name"
 				)
 				const twin = subjectOf(c, (items) => reordered(items, c.reorder))
 				assert.deepEqual(
@@ -431,7 +431,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					const text = lawText(law)
 					assert.ok(
 						Arr.some(knownTexts, (l) => sameLawText(text, l)),
-						`lawsOf's ${law.kind} law is a statement's, a primary key's, a contract's, a pattern's, a variant field's or a generated field's: ${Formatter.format(law)}`
+						`lawsOf's ${law.kind} law is a statement's, a primary key's, a domain's, a pattern's, a variant field's or a generated field's: ${Formatter.format(law)}`
 					)
 				}
 				for (const law of fromStatements) {
@@ -470,11 +470,11 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 									k.note("a pattern grizzle erases")
 								}
 								break
-							case "textContract":
-								k.note("a contract over a pattern")
+							case "textDomain":
+								k.note("a domain over a pattern")
 								break
 							case "brand":
-								k.note("a contract that refines nothing")
+								k.note("a domain that refines nothing")
 								break
 							case "integer":
 							case "count":
@@ -511,7 +511,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 						(cl.kind === "domainConstraint" || cl.kind === "unstoredDomainConstraint") &&
 						Arr.filter(constraintLawsOf(cl), (l) => l.described.kind === "domain").length > 1
 					) {
-						k.note("two contracts of one domain")
+						k.note("two domains of one domain")
 					}
 					if (
 						cl.kind === "domainConstraint" &&

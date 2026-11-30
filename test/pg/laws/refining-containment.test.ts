@@ -4,8 +4,8 @@
  * foreign key between a domain and its base type compares natively, the judge's anti-join correlates, and a probe's
  * equality types at the carrier, either side standing for the other retyped where navigation substitutes it
  * (ir/desc.ts RetypeDesc). On PostgreSQL 19, over RefiningContainment (refining-containment.fixtures.ts): four types of
- * the base carrier int8, int8, natural, Low (a contract over int8 of the values at most 1, natural's sibling)
- * and Unit (a contract over natural of the values at most 1), each a target keyed by its unit g first and open in the
+ * the base carrier int8, int8, natural, Low (a domain over int8 of the values at most 1, natural's sibling)
+ * and Unit (a domain over natural of the values at most 1), each a target keyed by its unit g first and open in the
  * unit G, and for each ordered pair of two of them three containments of a field of the first into the second's: a
  * plain one, one whose source is selected by a literal, and one into the second's values at every unit, a derived
  * relation no unit holds, each held by the judge's probes, its target open (laws/model/plan.ts targetChanges), both the
@@ -23,7 +23,7 @@
  * a containment it breaks, through the installation's constraint map.
  *
  * Features: a committed state; a refusal at a plain, a selected and an every-unit containment; a refinement committed into its
- * base, a base into its refinement and a contract into a sibling; a row its selection leaves out committed outside its
+ * base, a base into its refinement and a domain into a sibling; a row its selection leaves out committed outside its
  * target; a probed value found at another unit; a target row dropped, and a lost one refused.
  */
 import type { Reached } from "@bjornpagen/testing/features"
@@ -56,7 +56,7 @@ export const containmentsAcrossRefiningTypesOfOneBaseCarrierAreInstalledAndCommi
 			"a probed value found at another unit",
 			"a refinement committed into its base",
 			"a base committed into its refinement",
-			"a contract committed into a sibling",
+			"a domain committed into a sibling",
 			"a row its selection leaves out committed outside its target",
 			"a target row dropped",
 			"a lost target row refused"

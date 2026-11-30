@@ -18,8 +18,8 @@ import {
 	variantDigest,
 	variantTag
 } from "#compiler/scalar/compute/builders.ts"
-import { admitContractCall, callerContractParts } from "#compiler/scalar/contract.ts"
 import { dateDescriptor } from "#compiler/scalar/date.ts"
+import { admitDomainCall, callerDomainParts } from "#compiler/scalar/domain.ts"
 import { exactIntegerDescriptor, exactMoneyDescriptor } from "#compiler/scalar/exact.ts"
 import { instantDescriptor } from "#compiler/scalar/instant.ts"
 import { minted, type mintedRefusal } from "#compiler/scalar/minted.ts"
@@ -36,11 +36,11 @@ import {
 	money as moneyDescriptor,
 	numeric as numericDescriptor
 } from "#compiler/scalar/pg.ts"
+import { rangeColumn, rangeParts } from "#compiler/scalar/range.ts"
 import { bareEnv, carrierSql, defineField } from "#compiler/scalar/registry.ts"
 import type { Described } from "#compiler/scalar/registry.ts"
 import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
-import { spanColumn, spanParts } from "#compiler/scalar/span.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
 import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
@@ -353,7 +353,7 @@ export const tsvector: <const C extends TextSearchConfiguration>(
  * every write; `proves` declares the facts the predicate implies.
  */
 export const domain: DomainConstructor = <K extends symbol>(...first: ReadonlyArray<never>) => {
-	admitContractCall(first)
+	admitDomainCall(first)
 	return <
 		const Name extends string,
 		B extends FieldBase,
@@ -375,7 +375,7 @@ export const domain: DomainConstructor = <K extends symbol>(...first: ReadonlyAr
 		declared: { readonly proves: Proved } | undefined,
 		...extra: ReadonlyArray<never>
 	): Domain<Name, B, K, Proved> => {
-		const parts = callerContractParts(name, base, [predicate, declared, ...extra])
+		const parts = callerDomainParts(name, base, [predicate, declared, ...extra])
 		const column: Column<Marked<Infer<B>, K>> = hostColumn(base.column)
 		const members =
 			parts.predicate === undefined
@@ -400,8 +400,8 @@ export const range: RangeConstructor = <E extends RangeEndpointLike>(
 	width: RangeWidthOf<Infer<E>> | undefined,
 	...extra: ReadonlyArray<never>
 ): RangeField<Infer<E>, DomainOf<E>> => {
-	const parts = spanParts(endpoint, [width, ...extra])
-	const column = spanColumn(endpoint.column)
+	const parts = rangeParts(endpoint, [width, ...extra])
+	const column = rangeColumn(endpoint.column)
 	return defineField(
 		{},
 		carrierSql.range4,

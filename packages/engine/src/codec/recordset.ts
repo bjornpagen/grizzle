@@ -695,7 +695,7 @@ export const memberArray = (
 /**
  * The normalizer of a relation parameter's input, a read's and a write's alike: the relation normalizer, each value
  * parsed exactly as its column's base carrier, and each fact's text row, its arrays' elements, every field's text its
- * value's canonical text, so equal inputs give equal rows whatever their order. A refined column's contract and pattern
+ * value's canonical text, so equal inputs give equal rows whatever their order. A refined column's domain and pattern
  * are PostgreSQL's: its array is cast through the refinement's domain (sql/ast.ts ArrayColumn `through`), which checks
  * every element as the parameter is bound. No parameter is of bytes, the one carrier of no parameter text, so the book
  * its admission holds bytes values in is its own and holds none (scalar/values/bytes.ts DigestBook).

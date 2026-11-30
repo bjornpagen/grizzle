@@ -84,7 +84,7 @@ const byRelation = <V>(
  * The declared keys of each relation by its declared name, each by its columns' texts (ir/law.ts columnKey): its
  * primary key's native and each UNIQUE native, a law column by its identifier, so a key a law adds over law columns (a
  * selected side's, a family's slot) is the key PostgreSQL enforces, which a check by those columns
- * finds one row of at most and no read of fields alone binds whole. A span key (WITHOUT OVERLAPS) is no key a read by its
+ * finds one row of at most and no read of fields alone binds whole. A range key (WITHOUT OVERLAPS) is no key a read by its
  * columns is a point read of.
  */
 const nativeKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
@@ -114,7 +114,7 @@ const countedGroups = (
  * The references of each relation by its declared name: every foreign key it holds, deferrable or not, a native one, a
  * lowered containment's and a PERIOD key's alike, by the relation it references, that relation's columns it references
  * by their texts in the order of its key, a law column by its identifier as the relation's keys name it, and its ON
- * UPDATE action. A PERIOD key's span is left out, which its check reads by overlap, and its action is NO ACTION.
+ * UPDATE action. A PERIOD key's range is left out, which its check reads by overlap, and its action is NO ACTION.
  */
 const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Reference>> =>
 	byRelation(

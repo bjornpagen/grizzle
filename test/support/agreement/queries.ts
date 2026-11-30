@@ -104,11 +104,11 @@ import { upTo } from "#test/support/up-to.ts"
  * binding of a name drawn from every relation's fields and a stranger; a match of Stray, which Agree does not hold; a
  * fold whose match keeps the keys it binds as drawn; a second arm of another heading whose fields are named as the
  * first's; a relation parameter of no field, or one taking its heading from Stray; Owned matched unbound; an Allen
- * predicate over a term that is no span; a head's cosine distance from Slot's embedding to a vector of other
+ * predicate over a term that is no range; a head's cosine distance from Slot's embedding to a vector of other
  * dimensions, or to an integer, beside the same vector; an Allen predicate, a point's test or a producer over Slot's
- * spans of two endpoint types, beside one of one; r.pack over a drawn variable; a span producer beside a second one
+ * ranges of two endpoint types, beside one of one; r.pack over a drawn variable; a range producer beside a second one
  * or an aggregate; an approximate search ranking by a name drawn among the head's, its distance drawn to a query
- * vector or to a column, or over a head that also counts or produces spans; and a take ordered by a name drawn among
+ * vector or to a column, or over a head that also counts or produces ranges; and a take ordered by a name drawn among
  * the heading's and others. The engine decides each: where it refuses, the program states the refusal its reason is,
  * at the fault's site (refusalOf), under the directive the type-test batch disarms; where it admits, the program
  * states every verdict as for a clean query. A name spelled through a `string` is the one fault no engine sees, since
@@ -131,12 +131,12 @@ import { upTo } from "#test/support/up-to.ts"
  * stands for a value of Item.cost: its type keeps its descriptor's whole host type, the one approximation of a typed
  * constant's value, so the evidence never reads it.
  *
- * Slot's spans are variables like any other, of a kind per endpoint type (integer, bigint, Cents and calendar dates),
- * which only a span parameter stands for. A rule's span and vector constructs are drawn where every rule visits, each
- * with the match of Slot it reads appended, its span of dates and its date where the swarm keeps dateSpan: an Allen
- * predicate under a drawn mask, and a point's test of a value of a span's endpoint type, each over a span variable and a
- * span variable or parameter; one producer in the head (r.intersection, r.difference over the same operands, r.pack
- * over a variable); a span's width (Range.width), a count of days over dates and an exact integer otherwise; a cosine
+ * Slot's ranges are variables like any other, of a kind per endpoint type (integer, bigint, Cents and calendar dates),
+ * which only a range parameter stands for. A rule's range and vector constructs are drawn where every rule visits, each
+ * with the match of Slot it reads appended, its range of dates and its date where the swarm keeps dateRange: an Allen
+ * predicate under a drawn mask, and a point's test of a value of a range's endpoint type, each over a range variable and a
+ * range variable or parameter; one producer in the head (r.intersection, r.difference over the same operands, r.pack
+ * over a variable); a range's width (Range.width), a count of days over dates and an exact integer otherwise; a cosine
  * distance from Slot's embedding to a vector parameter, a vector value or a column; and the embedding itself in the
  * head. The vectors are no binding's draw, so no filter reads them. A query whose swarm keeps nearest is drawn in the
  * shape an approximate search ranks, and searched (approximateNearest): one arm whose head holds no aggregate, no
@@ -215,8 +215,8 @@ const agreementFeatures = [
 	"namedTake",
 	"allen",
 	"pointIn",
-	"spanOperand",
-	"spanParam",
+	"rangeOperand",
+	"rangeParam",
 	"producer",
 	"intersection",
 	"difference",
@@ -228,7 +228,7 @@ const agreementFeatures = [
 	"vectorHead",
 	"nearest",
 	"reporterDb",
-	"dateSpan",
+	"dateRange",
 	"width"
 ] as const
 export type AgreementFeature = (typeof agreementFeatures)[number]
@@ -252,7 +252,7 @@ const agreementFaults = [
 	"cosineDims",
 	"cosineTerm",
 	"orderHidden",
-	"spanEndpoints",
+	"rangeEndpoints",
 	"packTerm",
 	"producerHead",
 	"nearestBy",
@@ -265,18 +265,18 @@ export type Fault = (typeof agreementFaults)[number]
 type Planted = "clean" | Fault
 
 /**
- * What a case's drawing is aimed at: nothing (`drawn`); for spanEndpoints, a contract's span against its base's, a span
+ * What a case's drawing is aimed at: nothing (`drawn`); for rangeEndpoints, a domain's range against its base's, a range
  * over Cents opposite one over bigint, the subtle pair whose carriers agree and whose brands do not, by an Allen
  * predicate or a producer (endpointOf), which the faulted space aims a case at while no witness has reached it
- * (faultCases), a pair one spanEndpoints case in about ten draws of itself; or a negation across refining types, a
- * variable of one contract over int8 negated at a field of the other (negationOver), an equality across
- * refining types, two such variables equated, or a variable of one such contract equated to a computed term of its base
+ * (faultCases), a pair one rangeEndpoints case in about ten draws of itself; or a negation across refining types, a
+ * variable of one domain over int8 negated at a field of the other (negationOver), an equality across
+ * refining types, two such variables equated, or a variable of one such domain equated to a computed term of its base
  * carrier, the other variable's Type.base (`computedRefining`, filtersOver), which the clean space aims a case at while
  * no witness has reached each (evidenceSpace).
  */
 type EndpointAim =
 	| "drawn"
-	| "contractAgainstBase"
+	| "domainAgainstBase"
 	| "refiningNegation"
 	| "refiningEquality"
 	| "computedRefining"
@@ -292,19 +292,19 @@ export type AgreementNote =
 	| "an equality across refining types"
 	| "an equality of a variable and a computed term of its base carrier"
 	| "a flag whose readings each prove more than both state"
-	| "a contract in the head"
+	| "a domain in the head"
 	| "an unordered page refused"
-	| "a span parameter opposite r.allen"
-	| "a span parameter opposite r.pointIn"
-	| "a producer over a span parameter"
+	| "a range parameter opposite r.allen"
+	| "a range parameter opposite r.pointIn"
+	| "a producer over a range parameter"
 	| "a distance to a vector parameter"
 	| "a search proves at most one row"
-	| "a contract's span refused against its base's"
+	| "a domain's range refused against its base's"
 	| "a closed relation matched"
-	| "r.allen over date spans"
+	| "r.allen over date ranges"
 	| "a date's point test"
-	| "a producer over date spans"
-	| "a date span parameter"
+	| "a producer over date ranges"
+	| "a date range parameter"
 	| "a width in days"
 	| "a width over integer endpoints"
 	| "a roster matched"
@@ -326,14 +326,14 @@ export type AgreementNote =
 export type FaultNote = `${Fault} refused` | `${Fault} admitted` | MisbindingNote
 
 /**
- * What a refiningBinding fault's binding is, each refused by the builder and the types alike: a variable of a contract
- * over int8 bound at a plain bigint field, a plain bigint one at a contract's field, and a variable of one contract
+ * What a refiningBinding fault's binding is, each refused by the builder and the types alike: a variable of a domain
+ * over int8 bound at a plain bigint field, a plain bigint one at a domain's field, and a variable of one domain
  * at another's field over the same base (misbindings).
  */
 const misbindingNotes = [
-	"a contract variable refused at a base field",
-	"a base variable refused at a contract field",
-	"a contract variable refused at another contract's field"
+	"a domain variable refused at a base field",
+	"a base variable refused at a domain field",
+	"a domain variable refused at another domain's field"
 ] as const
 type MisbindingNote = (typeof misbindingNotes)[number]
 
@@ -358,14 +358,14 @@ type Minted = Rel | "Rows" | "Owned" | "Stage" | "Stray" | "Cell"
 /** What a match reads: a source of variables, or Tones, the union of Item's facts by tone (./schema.ts). */
 type MatchSource = Minted | "Tones"
 /**
- * The kinds of value a JavaScript value or a contract's typed constant is written for: big is a plain bigint, nat a
+ * The kinds of value a JavaScript value or a domain's typed constant is written for: big is a plain bigint, nat a
  * natural, a count's, and date a calendar date, written as its ISO text.
  */
 type LiteralKind = "uuid" | "int" | "code" | "cents" | "big" | "nat" | "date"
-/** A span's kind, by its endpoint type: integer, bigint, Cents, or calendar dates. */
-type SpanKind = "span" | "bigSpan" | "centsSpan" | "dateSpan"
-/** A field's kind: a literal's, a span's or a vector's. */
-type Kind = LiteralKind | SpanKind | "vector"
+/** A range's kind, by its endpoint type: integer, bigint, Cents, or calendar dates. */
+type RangeKind = "range" | "bigRange" | "centsRange" | "dateRange"
+/** A field's kind: a literal's, a range's or a vector's. */
+type Kind = LiteralKind | RangeKind | "vector"
 
 interface Field {
 	readonly rel: Minted
@@ -390,18 +390,18 @@ const itemFields: Arr.NonEmptyReadonlyArray<Field> = [
 ]
 const slotFields: Arr.NonEmptyReadonlyArray<Field> = [
 	{ rel: "Slot", name: "item", kind: "uuid" },
-	{ rel: "Slot", name: "during", kind: "span" },
-	{ rel: "Slot", name: "budget", kind: "centsSpan" },
-	{ rel: "Slot", name: "raw", kind: "bigSpan" },
+	{ rel: "Slot", name: "during", kind: "range" },
+	{ rel: "Slot", name: "budget", kind: "centsRange" },
+	{ rel: "Slot", name: "raw", kind: "bigRange" },
 	{ rel: "Slot", name: "day", kind: "date" },
-	{ rel: "Slot", name: "when", kind: "dateSpan" }
+	{ rel: "Slot", name: "when", kind: "dateRange" }
 ]
 /** Slot's vectors, which no binding draws: a distance or a head reads them, through the match of Slot it appends. */
 const embeddingField: Field = { rel: "Slot", name: "embedding", kind: "vector" }
 const imageField: Field = { rel: "Slot", name: "image", kind: "vector" }
-/** Slot's span over integer ticks, its span of dates and its date, and its item. */
-const duringField: Field = { rel: "Slot", name: "during", kind: "span" }
-const whenField: Field = { rel: "Slot", name: "when", kind: "dateSpan" }
+/** Slot's range over integer ticks, its range of dates and its date, and its item. */
+const duringField: Field = { rel: "Slot", name: "during", kind: "range" }
+const whenField: Field = { rel: "Slot", name: "when", kind: "dateRange" }
 const dayField: Field = { rel: "Slot", name: "day", kind: "date" }
 const slotItemField: Field = { rel: "Slot", name: "item", kind: "uuid" }
 /** Item's Cents cost, and Cell's id and its fields over int8: plain, natural and Cents (./schema.ts). */
@@ -496,7 +496,7 @@ const declared: Arr.NonEmptyReadonlyArray<ParamField> = [
 	{ rel: "Cell", name: "natural", kind: "nat" }
 ]
 /**
- * The field a parameter of each kind is declared at, wherever it stands: Item's field of the kind, Slot's for a span or
+ * The field a parameter of each kind is declared at, wherever it stands: Item's field of the kind, Slot's for a range or
  * a vector, and Cell's for a plain bigint and a natural.
  */
 const paramField = (kind: Kind): ParamField =>
@@ -520,20 +520,20 @@ const itemField = (kind: Kind): Field =>
 const integerField: Field = itemField("int")
 /** Item.tone, the field a rule's first match binds when it draws a constant of Tone by construction (Anchor). */
 const toneField: Field = itemField("code")
-/** Whether a kind is a span's. */
-const isSpan = (kind: Kind): boolean =>
-	kind === "span" || kind === "bigSpan" || kind === "centsSpan" || kind === "dateSpan"
+/** Whether a kind is a range's. */
+const isRange = (kind: Kind): boolean =>
+	kind === "range" || kind === "bigRange" || kind === "centsRange" || kind === "dateRange"
 
-/** The kind of a range's endpoints, which a point it holds is of: none for a kind that is no span's. */
+/** The kind of a range's endpoints, which a point it holds is of: none for a kind that is no range's. */
 const pointKind = (kind: Kind): Kind | undefined => {
 	switch (kind) {
-		case "span":
+		case "range":
 			return "int"
-		case "bigSpan":
+		case "bigRange":
 			return "big"
-		case "centsSpan":
+		case "centsRange":
 			return "cents"
-		case "dateSpan":
+		case "dateRange":
 			return "date"
 		case "uuid":
 		case "int":
@@ -615,7 +615,7 @@ type Pred =
 	| { readonly kind: "and" | "or"; readonly ps: readonly [Pred, Pred]; readonly via: Via }
 	| { readonly kind: "not"; readonly rel: Rel; readonly field: string; readonly t: Term }
 	| { readonly kind: "allen"; readonly left: Term; readonly mask: Mask; readonly right: Term }
-	| { readonly kind: "pointIn"; readonly point: Term; readonly span: Term }
+	| { readonly kind: "pointIn"; readonly point: Term; readonly range: Term }
 
 /** One of ALLEN's named masks: a basic relation or a named union of them. */
 type MaskName = Exclude<keyof typeof ALLEN, "complement" | "converse">
@@ -654,7 +654,7 @@ type HeadTerm =
 	  }
 	| { readonly kind: "pack"; readonly of: Term }
 	| { readonly kind: "cosine"; readonly of: Term; readonly to: Term }
-	| { readonly kind: "width"; readonly of: Term; readonly span: SpanKind }
+	| { readonly kind: "width"; readonly of: Term; readonly range: RangeKind }
 
 interface Match {
 	readonly rel: MatchSource
@@ -842,7 +842,7 @@ const sameVar = (a: Var, b: Var): boolean =>
 
 const varTerm = (v: Var): Term => ({ kind: "var", v })
 
-/** A value of a literal kind written in the program: a JavaScript value, or a contract's typed constant. */
+/** A value of a literal kind written in the program: a JavaScript value, or a domain's typed constant. */
 const literalOf = (d: Drawing, kind: LiteralKind): Term =>
 	kind === "cents"
 		? { kind: "constant", of: "cents", value: d.from([0, 1, 2, 3]) }
@@ -861,7 +861,7 @@ const boundInputs = (d: Drawing, at: Field): Arr.NonEmptyReadonlyArray<Form<Term
 	...literalForms(d, at.kind)
 ]
 
-/** The literal a field of a kind may be written as: none for a span or a vector, which only a parameter stands for. */
+/** The literal a field of a kind may be written as: none for a range or a vector, which only a parameter stands for. */
 const literalForms = (d: Drawing, kind: Kind): ReadonlyArray<Form<Term>> => {
 	switch (kind) {
 		case "uuid":
@@ -872,10 +872,10 @@ const literalForms = (d: Drawing, kind: Kind): ReadonlyArray<Form<Term>> => {
 		case "nat":
 		case "date":
 			return [["literal", () => literalOf(d, kind)]]
-		case "span":
-		case "bigSpan":
-		case "centsSpan":
-		case "dateSpan":
+		case "range":
+		case "bigRange":
+		case "centsRange":
+		case "dateRange":
 		case "vector":
 			return []
 	}
@@ -905,10 +905,10 @@ const inputOf = (d: Drawing, at: Field): Term => {
 		case "big":
 		case "nat":
 		case "date":
-		case "span":
-		case "bigSpan":
-		case "centsSpan":
-		case "dateSpan":
+		case "range":
+		case "bigRange":
+		case "centsRange":
+		case "dateRange":
 		case "vector":
 			return d.choose(plain)
 	}
@@ -1244,7 +1244,7 @@ interface DrawnRule {
 /**
  * A rule: its matches, its filters and its head, over the variables its matches bind, its head fields named by
  * `prefix`. A second match may be a pinned self-join's (pinnedMatches), the rule's matches alone; any other rule's are
- * drawn, then its further matches (furtherMatches), then the match of Slot its span and vector constructs read
+ * drawn, then its further matches (furtherMatches), then the match of Slot its range and vector constructs read
  * (Planned), and its last, under constantAtUnionSource, is Tones with a constant bound at tone, a handle or its member's
  * JavaScript value, which selects the arm holding it. A rule an approximate search ranks (`search`) holds a distance
  * to a query vector and folds and produces nothing. A faulted case plants its fault here, but for unionTypes, which its
@@ -1265,13 +1265,13 @@ const drawRule = (d: Drawing, prefix: "h" | "g", rowsName: string, search: boole
 			? [{ rel: "Tones", copy: 0, bindings: [["tone", tonesConstant(d)]] }]
 			: []
 	const endpoint =
-		d.fault === "spanEndpoints" && Arr.isReadonlyArrayNonEmpty(slot.spans)
-			? endpointOf(d, slot.spans, slot.bound)
+		d.fault === "rangeEndpoints" && Arr.isReadonlyArrayNonEmpty(slot.ranges)
+			? endpointOf(d, slot.ranges, slot.bound)
 			: undefined
 	const filters = [
 		...anchorFilters(d, anchor),
 		...filtersOver(d, slot.bound),
-		...spanFilters(d, plan, slot.bound),
+		...rangeFilters(d, plan, slot.bound),
 		...(endpoint?.kind === "filter" ? [endpoint.p] : []),
 		...(d.fault === "allenTerm" && Arr.isReadonlyArrayNonEmpty(slot.bound)
 			? [allenOver(d.from(slot.bound))]
@@ -1324,10 +1324,10 @@ const drawRule = (d: Drawing, prefix: "h" | "g", rowsName: string, search: boole
 type CosineTo = "param" | "vector" | "image" | "self" | "short" | "integer"
 
 /**
- * The span and vector constructs a rule holds, drawn where every rule visits: whether its head folds; an Allen predicate
+ * The range and vector constructs a rule holds, drawn where every rule visits: whether its head folds; an Allen predicate
  * and a point's test; the one producer of its head; a cosine distance and what it is to; and the embedding in its head.
  * A rule an approximate search ranks holds a distance to a query vector, and neither folds nor produces; a rule
- * planting a cosine fault holds a distance to the fault's value, and one planting a fault of a producer or a span's
+ * planting a cosine fault holds a distance to the fault's value, and one planting a fault of a producer or a range's
  * endpoints folds nothing.
  */
 interface Plan {
@@ -1337,16 +1337,16 @@ interface Plan {
 	readonly producer: "intersection" | "difference" | "pack" | undefined
 	readonly cosine: CosineTo | undefined
 	readonly vectorHead: boolean
-	/** Whether the rule's match of Slot binds its span of dates and its date, so its span constructs may read them. */
+	/** Whether the rule's match of Slot binds its range of dates and its date, so its range constructs may read them. */
 	readonly dates: boolean
-	/** Whether the head holds a span's width, upper minus lower, in its endpoint type's unit. */
+	/** Whether the head holds a range's width, upper minus lower, in its endpoint type's unit. */
 	readonly width: boolean
 }
 
 const planOf = (d: Drawing, search: boolean): Plan => {
 	const cosineFault = d.fault === "cosineDims" || d.fault === "cosineTerm"
 	const producing =
-		d.fault === "producerHead" || d.fault === "packTerm" || d.fault === "spanEndpoints"
+		d.fault === "producerHead" || d.fault === "packTerm" || d.fault === "rangeEndpoints"
 	const fold =
 		!search && !cosineFault && !producing && (d.fault === "unkeyedFold" || d.keep("aggregate"))
 	const allen = d.keep("allen")
@@ -1355,7 +1355,7 @@ const planOf = (d: Drawing, search: boolean): Plan => {
 		!fold &&
 		!search &&
 		d.fault !== "packTerm" &&
-		d.fault !== "spanEndpoints" &&
+		d.fault !== "rangeEndpoints" &&
 		(d.fault === "producerHead" || d.keep("producer"))
 			? d.choose<"intersection" | "difference" | "pack">([
 					["intersection", () => "intersection"],
@@ -1384,7 +1384,7 @@ const planOf = (d: Drawing, search: boolean): Plan => {
 			case "unboundImport":
 			case "allenTerm":
 			case "orderHidden":
-			case "spanEndpoints":
+			case "rangeEndpoints":
 			case "packTerm":
 			case "producerHead":
 			case "nearestSource":
@@ -1410,26 +1410,26 @@ const planOf = (d: Drawing, search: boolean): Plan => {
 		producer,
 		cosine,
 		vectorHead: !fold && d.keep("vectorHead"),
-		dates: d.keep("dateSpan"),
+		dates: d.keep("dateRange"),
 		width: !fold && d.keep("width")
 	}
 }
 
 /**
- * A rule's match of Slot, if any: the matches, the variables bound once they are, the copy its vectors and spans are
- * of, and the spans it binds to variables of its own.
+ * A rule's match of Slot, if any: the matches, the variables bound once they are, the copy its vectors and ranges are
+ * of, and the ranges it binds to variables of its own.
  */
 interface Slotted {
 	readonly matches: ReadonlyArray<Match>
 	readonly bound: ReadonlyArray<Var>
 	readonly copy: number
-	readonly spans: ReadonlyArray<Var>
+	readonly ranges: ReadonlyArray<Var>
 }
 
 /**
- * The match of Slot a rule's span and vector constructs read, appended to `before` where its plan holds one: its item
- * bound as any field, its span over integer ticks to its own variable, its other spans too where the case plants
- * spanEndpoints, and its embedding, and its image where the distance is to it, to variables no other term reads, so no
+ * The match of Slot a rule's range and vector constructs read, appended to `before` where its plan holds one: its item
+ * bound as any field, its range over integer ticks to its own variable, its other ranges too where the case plants
+ * rangeEndpoints, and its embedding, and its image where the distance is to it, to variables no other term reads, so no
  * filter or second match reads a vector a search ranks by.
  */
 const slottedOf = (
@@ -1440,23 +1440,23 @@ const slottedOf = (
 ): Slotted => {
 	const copy = nextCopy(before, "Slot")
 	const vectors = plan.cosine !== undefined || plan.vectorHead
-	const spanned =
+	const ranged =
 		plan.allen ||
 		plan.pointIn ||
 		plan.producer !== undefined ||
 		plan.dates ||
 		plan.width ||
-		d.fault === "spanEndpoints" ||
+		d.fault === "rangeEndpoints" ||
 		d.fault === "packTerm" ||
 		d.fault === "nearestSource"
-	if (!vectors && !spanned) {
-		return { matches: [], bound, copy, spans: [] }
+	if (!vectors && !ranged) {
+		return { matches: [], bound, copy, ranges: [] }
 	}
 	const item = bindingsOf(d, [slotItemField], copy, bound, undefined, [])
 	const own = (f: Field): readonly [string, Term] => [f.name, varTerm({ field: f, copy })] as const
-	const spans = Arr.filter(slotFields, (f) =>
-		d.fault === "spanEndpoints"
-			? isSpan(f.kind)
+	const ranges = Arr.filter(slotFields, (f) =>
+		d.fault === "rangeEndpoints"
+			? isRange(f.kind)
 			: f.name === duringField.name ||
 				(plan.dates && (f.name === whenField.name || f.name === dayField.name))
 	)
@@ -1469,23 +1469,23 @@ const slottedOf = (
 			{
 				rel: "Slot",
 				copy,
-				bindings: [...item.bindings, ...Arr.map(spans, own), ...Arr.map(vectorFields, own)]
+				bindings: [...item.bindings, ...Arr.map(ranges, own), ...Arr.map(vectorFields, own)]
 			}
 		],
-		bound: Arr.reduce(spans, item.bound, (vs, f) => withVariable(vs, varTerm({ field: f, copy }))),
+		bound: Arr.reduce(ranges, item.bound, (vs, f) => withVariable(vs, varTerm({ field: f, copy }))),
 		copy,
-		spans: Arr.map(spans, (f) => ({ field: f, copy }))
+		ranges: Arr.map(ranges, (f) => ({ field: f, copy }))
 	}
 }
 
-/** A span variable or a span parameter of `left`'s type, opposite it. */
+/** A range variable or a range parameter of `left`'s type, opposite it. */
 const oppositeOf = (d: Drawing, left: Var, bound: ReadonlyArray<Var>): Term =>
 	d.choose([
 		[
-			"spanOperand",
+			"rangeOperand",
 			() => varTerm(d.from([left, ...Arr.filter(bound, (v) => v.field.kind === left.field.kind)]))
 		],
-		["spanParam", () => d.param(left.field)]
+		["rangeParam", () => d.param(left.field)]
 	])
 
 /** Each position of maskNames, from which a mask's first name is drawn. */
@@ -1523,27 +1523,27 @@ const allenOver = (v: Var): Pred => ({
 })
 
 /**
- * A rule's range predicates over its bound spans, as its plan holds them: an Allen predicate relating a span to a span
- * of its type or a span parameter under a drawn mask, and a point's test of a variable or parameter of a span's
- * endpoint type, an integer, a bigint, Cents or a date, in that span or a parameter of its type.
+ * A rule's range predicates over its bound ranges, as its plan holds them: an Allen predicate relating a range to a range
+ * of its type or a range parameter under a drawn mask, and a point's test of a variable or parameter of a range's
+ * endpoint type, an integer, a bigint, Cents or a date, in that range or a parameter of its type.
  */
-const spanFilters = (d: Drawing, plan: Plan, bound: ReadonlyArray<Var>): ReadonlyArray<Pred> => {
-	const spans = Arr.filter(bound, (v) => isSpan(v.field.kind))
+const rangeFilters = (d: Drawing, plan: Plan, bound: ReadonlyArray<Var>): ReadonlyArray<Pred> => {
+	const ranges = Arr.filter(bound, (v) => isRange(v.field.kind))
 	const allen = ((): ReadonlyArray<Pred> => {
-		if (!plan.allen || !Arr.isReadonlyArrayNonEmpty(spans)) {
+		if (!plan.allen || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 			return []
 		}
-		const left = d.from(spans)
+		const left = d.from(ranges)
 		return [
-			{ kind: "allen", left: varTerm(left), mask: maskOf(d), right: oppositeOf(d, left, spans) }
+			{ kind: "allen", left: varTerm(left), mask: maskOf(d), right: oppositeOf(d, left, ranges) }
 		]
 	})()
 	const pointIn = ((): ReadonlyArray<Pred> => {
-		if (!plan.pointIn || !Arr.isReadonlyArrayNonEmpty(spans)) {
+		if (!plan.pointIn || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 			return []
 		}
-		const span = d.from(spans)
-		const of = pointKind(span.field.kind)
+		const range = d.from(ranges)
+		const of = pointKind(range.field.kind)
 		if (of === undefined) {
 			return []
 		}
@@ -1552,21 +1552,21 @@ const spanFilters = (d: Drawing, plan: Plan, bound: ReadonlyArray<Var>): Readonl
 			Arr.isReadonlyArrayNonEmpty(points) && d.from([0, 1]) === 0
 				? varTerm(d.from(points))
 				: d.paramOfKind(of)
-		return [{ kind: "pointIn", point, span: oppositeOf(d, span, spans) }]
+		return [{ kind: "pointIn", point, range: oppositeOf(d, range, ranges) }]
 	})()
 	return [...allen, ...pointIn]
 }
 
-/** A producer over a drawn span: intersection and difference with a span or span parameter of its type, pack alone. */
+/** A producer over a drawn range: intersection and difference with a range or range parameter of its type, pack alone. */
 const producerOf = (
 	d: Drawing,
 	fn: "intersection" | "difference" | "pack",
-	spans: Arr.NonEmptyReadonlyArray<Var>
+	ranges: Arr.NonEmptyReadonlyArray<Var>
 ): HeadTerm => {
-	const left = d.from(spans)
+	const left = d.from(ranges)
 	return fn === "pack"
 		? { kind: "pack", of: varTerm(left) }
-		: { kind: "produce", fn, left: varTerm(left), right: oppositeOf(d, left, spans) }
+		: { kind: "produce", fn, left: varTerm(left), right: oppositeOf(d, left, ranges) }
 }
 
 /** What a cosine distance from the embedding of Slot's `copy`-th match is to. */
@@ -1587,23 +1587,23 @@ const cosineTerm = (d: Drawing, to: CosineTo, copy: number): Term => {
 	}
 }
 
-/** A span's width over a drawn bound span, where the plan holds one: in days over dates, an exact integer otherwise. */
-const widthOf = (d: Drawing, plan: Plan, spans: ReadonlyArray<Var>): ReadonlyArray<HeadTerm> => {
-	if (!plan.width || !Arr.isReadonlyArrayNonEmpty(spans)) {
+/** A range's width over a drawn bound range, where the plan holds one: in days over dates, an exact integer otherwise. */
+const widthOf = (d: Drawing, plan: Plan, ranges: ReadonlyArray<Var>): ReadonlyArray<HeadTerm> => {
+	if (!plan.width || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 		return []
 	}
-	const span = d.from(spans)
-	const kind = spanKindOf(span.field.kind)
-	return kind === undefined ? [] : [{ kind: "width", of: varTerm(span), span: kind }]
+	const range = d.from(ranges)
+	const kind = rangeKindOf(range.field.kind)
+	return kind === undefined ? [] : [{ kind: "width", of: varTerm(range), range: kind }]
 }
 
-/** A kind as a span's kind, where it is one. */
-const spanKindOf = (kind: Kind): SpanKind | undefined => {
+/** A kind as a range's kind, where it is one. */
+const rangeKindOf = (kind: Kind): RangeKind | undefined => {
 	switch (kind) {
-		case "span":
-		case "bigSpan":
-		case "centsSpan":
-		case "dateSpan":
+		case "range":
+		case "bigRange":
+		case "centsRange":
+		case "dateRange":
 			return kind
 		case "uuid":
 		case "int":
@@ -1617,12 +1617,12 @@ const spanKindOf = (kind: Kind): SpanKind | undefined => {
 	}
 }
 
-/** The endpoint descriptor of a span kind, which Range.width takes beside the span: its source and its value. */
-const endpointDescriptors: { readonly [K in SpanKind]: readonly [string, unknown] } = {
-	span: ["int4", int4],
-	bigSpan: ["int8", int8],
-	centsSpan: ["Cents", Cents],
-	dateSpan: ["date", date]
+/** The endpoint descriptor of a range kind, which Range.width takes beside the range: its source and its value. */
+const endpointDescriptors: { readonly [K in RangeKind]: readonly [string, unknown] } = {
+	range: ["int4", int4],
+	bigRange: ["int8", int8],
+	centsRange: ["Cents", Cents],
+	dateRange: ["date", date]
 }
 
 /**
@@ -1631,29 +1631,29 @@ const endpointDescriptors: { readonly [K in SpanKind]: readonly [string, unknown
  * the count, the producer or nothing nearestSource plants beside a search's distance.
  */
 const extrasOf = (d: Drawing, plan: Plan, slot: Slotted): ReadonlyArray<HeadTerm> => {
-	const spans = Arr.filter(slot.bound, (v) => isSpan(v.field.kind))
+	const ranges = Arr.filter(slot.bound, (v) => isRange(v.field.kind))
 	const embedding = varTerm({ field: embeddingField, copy: slot.copy })
 	const produced: ReadonlyArray<HeadTerm> =
-		plan.producer !== undefined && Arr.isReadonlyArrayNonEmpty(spans)
-			? [producerOf(d, plan.producer, spans)]
+		plan.producer !== undefined && Arr.isReadonlyArrayNonEmpty(ranges)
+			? [producerOf(d, plan.producer, ranges)]
 			: []
 	const planted = ((): ReadonlyArray<HeadTerm> => {
 		if (d.fault === "packTerm" && Arr.isReadonlyArrayNonEmpty(slot.bound)) {
 			return [{ kind: "pack", of: varTerm(d.from(slot.bound)) }]
 		}
-		if (d.fault === "producerHead" && Arr.isReadonlyArrayNonEmpty(spans)) {
+		if (d.fault === "producerHead" && Arr.isReadonlyArrayNonEmpty(ranges)) {
 			return [
 				d.from([0, 1]) === 0
 					? { kind: "count" }
-					: producerOf(d, d.from(["intersection", "difference", "pack"] as const), spans)
+					: producerOf(d, d.from(["intersection", "difference", "pack"] as const), ranges)
 			]
 		}
-		if (d.fault === "nearestSource" && Arr.isReadonlyArrayNonEmpty(spans)) {
+		if (d.fault === "nearestSource" && Arr.isReadonlyArrayNonEmpty(ranges)) {
 			switch (d.from(["count", "producer", "none"] as const)) {
 				case "count":
 					return [{ kind: "count" }]
 				case "producer":
-					return [producerOf(d, d.from(["intersection", "difference", "pack"] as const), spans)]
+					return [producerOf(d, d.from(["intersection", "difference", "pack"] as const), ranges)]
 				case "none":
 					return []
 			}
@@ -1662,7 +1662,7 @@ const extrasOf = (d: Drawing, plan: Plan, slot: Slotted): ReadonlyArray<HeadTerm
 	})()
 	return [
 		...produced,
-		...widthOf(d, plan, spans),
+		...widthOf(d, plan, ranges),
 		...(plan.cosine === undefined
 			? []
 			: [{ kind: "cosine", of: embedding, to: cosineTerm(d, plan.cosine, slot.copy) } as const]),
@@ -1672,9 +1672,9 @@ const extrasOf = (d: Drawing, plan: Plan, slot: Slotted): ReadonlyArray<HeadTerm
 }
 
 /**
- * The construct spanEndpoints plants over Slot's spans, of three endpoint types: an Allen predicate or a producer over
- * two, or a point's test of an integer in one, which the engine admits exactly where the types meet. The second span is
- * three times in four the first's partner, a span over Cents for one over its base bigint and back, the subtle pair, whose
+ * The construct rangeEndpoints plants over Slot's ranges, of three endpoint types: an Allen predicate or a producer over
+ * two, or a point's test of an integer in one, which the engine admits exactly where the types meet. The second range is
+ * three times in four the first's partner, a range over Cents for one over its base bigint and back, the subtle pair, whose
  * carriers agree and whose brands do not.
  */
 type Endpoint =
@@ -1683,22 +1683,22 @@ type Endpoint =
 
 const endpointOf = (
 	d: Drawing,
-	spans: Arr.NonEmptyReadonlyArray<Var>,
+	ranges: Arr.NonEmptyReadonlyArray<Var>,
 	bound: ReadonlyArray<Var>
 ): Endpoint => {
 	const ints = Arr.filter(bound, (v) => v.field.kind === "int")
 	const paired = Arr.filter(
-		spans,
-		(v) => v.field.kind === "centsSpan" || v.field.kind === "bigSpan"
+		ranges,
+		(v) => v.field.kind === "centsRange" || v.field.kind === "bigRange"
 	)
-	const atPair = d.aim === "contractAgainstBase" && Arr.isReadonlyArrayNonEmpty(paired)
-	const first = atPair ? d.from(paired) : d.from(spans)
-	const partner = Arr.filter(spans, (v) => v.field.kind === partnerKind(first.field.kind))
+	const atPair = d.aim === "domainAgainstBase" && Arr.isReadonlyArrayNonEmpty(paired)
+	const first = atPair ? d.from(paired) : d.from(ranges)
+	const partner = Arr.filter(ranges, (v) => v.field.kind === partnerKind(first.field.kind))
 	const left = varTerm(first)
 	const right = varTerm(
 		Arr.isReadonlyArrayNonEmpty(partner) && (atPair || d.from([0, 1, 2, 3]) !== 0)
 			? d.from(partner)
-			: d.from(spans)
+			: d.from(ranges)
 	)
 	switch (
 		atPair
@@ -1713,7 +1713,7 @@ const endpointOf = (
 				p: {
 					kind: "pointIn",
 					point: Arr.isReadonlyArrayNonEmpty(ints) ? varTerm(d.from(ints)) : d.param(integerField),
-					span: right
+					range: right
 				}
 			}
 		case "intersection":
@@ -1723,13 +1723,13 @@ const endpointOf = (
 	}
 }
 
-/** The kind of span a span's endpoint type is nearest to: a span over Cents and one over bigint each other's. */
+/** The kind of range a range's endpoint type is nearest to: a range over Cents and one over bigint each other's. */
 const partnerKind = (kind: Kind): Kind => {
 	switch (kind) {
-		case "centsSpan":
-			return "bigSpan"
-		case "bigSpan":
-			return "centsSpan"
+		case "centsRange":
+			return "bigRange"
+		case "bigRange":
+			return "centsRange"
 		case "uuid":
 		case "int":
 		case "code":
@@ -1737,8 +1737,8 @@ const partnerKind = (kind: Kind): Kind => {
 		case "big":
 		case "nat":
 		case "date":
-		case "span":
-		case "dateSpan":
+		case "range":
+		case "dateRange":
 		case "vector":
 			return kind
 	}
@@ -1809,10 +1809,10 @@ const misboundMatch = (d: Drawing, matches: ReadonlyArray<Match>): Match => {
 /** The note of a variable of kind `variable` bound at a field of kind `field`, another kind of its base carrier. */
 const misbindingNote = (variable: Kind, field: Kind): MisbindingNote =>
 	variable === "big"
-		? "a base variable refused at a contract field"
+		? "a base variable refused at a domain field"
 		: field === "big"
-			? "a contract variable refused at a base field"
-			: "a contract variable refused at another contract's field"
+			? "a domain variable refused at a base field"
+			: "a domain variable refused at another domain's field"
 
 /** The notes of an arm's variables bound at a field of another kind of their base carrier (carrierOf). */
 const misbound = (arm: RuleSpec): ReadonlyArray<MisbindingNote> =>
@@ -1879,7 +1879,7 @@ const spelled = (d: Drawing, rule: RuleSpec): RuleSpec => {
 			case "cosineDims":
 			case "cosineTerm":
 			case "orderHidden":
-			case "spanEndpoints":
+			case "rangeEndpoints":
 			case "packTerm":
 			case "producerHead":
 			case "nearestBy":
@@ -2014,7 +2014,7 @@ const flaggedOver = (d: Drawing, bound: ReadonlyArray<Var>): Flagged | undefined
 
 /**
  * A kind's base carrier, as a negation pairs a variable with a field (scalar/compute/types.ts sameCarrier): Cents and
- * natural, two contracts over int8, are int8's, int8, and every other kind its own.
+ * natural, two domains over int8, are int8's, int8, and every other kind its own.
  */
 const carrierOf = (kind: Kind): string =>
 	kind === "cents" || kind === "nat" || kind === "big" ? "int8" : kind
@@ -2114,7 +2114,7 @@ const groupsOver = (d: Drawing, bound: ReadonlyArray<Var>): ReadonlyArray<Var> =
 
 /**
  * The folds a grouped head may hold beside its count: a sum, a least or greatest value, a mean, each over a bound
- * integer or Item.cost, a contract's, whose brand min and max keep.
+ * integer or Item.cost, a domain's, whose brand min and max keep.
  */
 const foldsOver = (d: Drawing, bound: ReadonlyArray<Var>): ReadonlyArray<HeadTerm> => {
 	const folded = Arr.filter(bound, (b) => b.field.kind === "int" || b.field.kind === "cents")
@@ -2224,7 +2224,7 @@ const renamed = (
 			case "allen":
 				return { ...p, left: term(p.left), right: term(p.right) }
 			case "pointIn":
-				return { ...p, point: term(p.point), span: term(p.span) }
+				return { ...p, point: term(p.point), range: term(p.range) }
 		}
 	}
 	const head = (h: HeadTerm): HeadTerm => {
@@ -2548,7 +2548,7 @@ class Rendering {
 			case "allen":
 				return `r.allen(${this.term(p.left)}, ${maskText(p.mask)}, ${this.term(p.right)})`
 			case "pointIn":
-				return `r.pointIn(${this.term(p.point)}, ${this.term(p.span)})`
+				return `r.pointIn(${this.term(p.point)}, ${this.term(p.range)})`
 			case "cmp":
 				return `${p.via === "rule" ? `r.${p.op}` : spelling[p.op]}(${this.term(p.a)}, ${this.term(p.b)})`
 			case "and":
@@ -2574,7 +2574,7 @@ class Rendering {
 			case "cosine":
 				return `Distance.cosine(${this.term(h.of)}, ${this.term(h.to)})`
 			case "width":
-				return `Range.width(${this.term(h.of)}, ${endpointDescriptors[h.span][0]})`
+				return `Range.width(${this.term(h.of)}, ${endpointDescriptors[h.range][0]})`
 		}
 	}
 
@@ -2681,10 +2681,10 @@ class Rendering {
 				case "big":
 				case "nat":
 				case "date":
-				case "span":
-				case "bigSpan":
-				case "centsSpan":
-				case "dateSpan":
+				case "range":
+				case "bigRange":
+				case "centsRange":
+				case "dateRange":
 				case "vector": {
 					const at = paramField(f.kind)
 					return `${f.name}: ${at.rel}.fields.${at.name}`
@@ -2787,7 +2787,7 @@ const returnFaults: ReadonlySet<Planted> = new Set<Planted>([
 	"allenTerm",
 	"cosineDims",
 	"cosineTerm",
-	"spanEndpoints",
+	"rangeEndpoints",
 	"packTerm",
 	"producerHead",
 	"refiningBinding"
@@ -2863,7 +2863,7 @@ const variablesOf = (arm: RuleSpec): ReadonlyArray<Var> => {
 				return
 			case "pointIn":
 				term(p.point)
-				term(p.span)
+				term(p.range)
 				return
 		}
 	}
@@ -3115,7 +3115,7 @@ const builtArm =
 				return r.allen(term(p.left), maskValue(p.mask), term(p.right))
 			}
 			if (p.kind === "pointIn") {
-				return r.pointIn(term(p.point), term(p.span))
+				return r.pointIn(term(p.point), term(p.range))
 			}
 			if (p.kind !== "cmp") {
 				const [x, y] = [pred(p.ps[0]), pred(p.ps[1])]
@@ -3160,7 +3160,7 @@ const builtArm =
 				case "cosine":
 					return computeCore.cosineDistance(term(h.of), term(h.to))
 				case "width":
-					return computeCore.width(term(h.of), endpointDescriptors[h.span][1])
+					return computeCore.width(term(h.of), endpointDescriptors[h.range][1])
 			}
 		}
 		for (const [copy, bind] of arm.owned.entries()) {
@@ -3213,10 +3213,10 @@ const rowsDescriptor = (f: Field): unknown => {
 		case "big":
 		case "nat":
 		case "date":
-		case "span":
-		case "bigSpan":
-		case "centsSpan":
-		case "dateSpan":
+		case "range":
+		case "bigRange":
+		case "centsRange":
+		case "dateRange":
 		case "vector":
 			return descriptorOf(paramField(f.kind))
 	}
@@ -3445,16 +3445,16 @@ const refusalOf = (spec: QuerySpec, reason: CompileReason): RefusedQuery | undef
 			return malformed && label === "Query.orderBy"
 				? prose("the order names no field of the heading")
 				: undefined
-		case "spanEndpoints":
-			return malformed && Arr.contains(spanLabels, label)
+		case "rangeEndpoints":
+			return malformed && Arr.contains(rangeLabels, label)
 				? prose(
 						label === "r.pointIn"
 							? "a point of the range's endpoint type"
-							: "two spans over one endpoint type"
+							: "two ranges over one endpoint type"
 					)
 				: undefined
 		case "packTerm":
-			return malformed && label === "r.pack" ? prose("r.pack needs a span term") : undefined
+			return malformed && label === "r.pack" ? prose("r.pack needs a range term") : undefined
 		case "producerHead":
 			return unsupported && label === "rule"
 				? named(
@@ -3506,8 +3506,13 @@ const strangerAlone = (m: Match): boolean => {
 /** A structural refusal the types state, its prose naming what the program breaks. */
 const prose = (reason: string): RefusedQuery => ({ claim: { kind: "prose", reason } })
 
-/** The builder calls that take two spans, or a point and a span, of one endpoint type. */
-const spanLabels: ReadonlyArray<string> = ["r.allen", "r.pointIn", "r.intersection", "r.difference"]
+/** The builder calls that take two ranges, or a point and a range, of one endpoint type. */
+const rangeLabels: ReadonlyArray<string> = [
+	"r.allen",
+	"r.pointIn",
+	"r.intersection",
+	"r.difference"
+]
 
 /** The refusal of a scope's name spelled through a `string`, which no engine sees (see the header). */
 const widened: RefusedQuery = named("one literal name")
@@ -3769,7 +3774,7 @@ const keyValues: { readonly [K in KeyTarget]: unknown } = {
 	byOwner
 }
 
-/** A value of a key field's type, written in the program: a uuid, an integer, Tone's first member, a span of ticks. */
+/** A value of a key field's type, written in the program: a uuid, an integer, Tone's first member, a range of ticks. */
 const keyValueText = (type: ScalarType): string => {
 	switch (type.carrier) {
 		case "uuid":
@@ -4042,11 +4047,11 @@ const caseOf = ({ spec, reached }: Drawn): AgreementCase => {
 		notes.add(verdict.kind === "refused" ? `${spec.fault} refused` : `${spec.fault} admitted`)
 	}
 	if (
-		spec.fault === "spanEndpoints" &&
+		spec.fault === "rangeEndpoints" &&
 		verdict.kind === "refused" &&
-		Arr.some(spec.arms, contractAgainstBase)
+		Arr.some(spec.arms, domainAgainstBase)
 	) {
-		notes.add("a contract's span refused against its base's")
+		notes.add("a domain's range refused against its base's")
 	}
 	if (verdict.kind === "admitted") {
 		const heading = Arr.length(spec.arms[0].head)
@@ -4058,7 +4063,7 @@ const caseOf = ({ spec, reached }: Drawn): AgreementCase => {
 			notes.add("a key below the heading")
 		}
 		if (Str.includes("Marked<")(verdict.proved.head)) {
-			notes.add("a contract in the head")
+			notes.add("a domain in the head")
 		}
 		const page = verdict.proved.page
 		if (page !== undefined) {
@@ -4066,7 +4071,7 @@ const caseOf = ({ spec, reached }: Drawn): AgreementCase => {
 				notes.add("an unordered page refused")
 			}
 		}
-		for (const note of spanNotes(spec)) {
+		for (const note of rangeNotes(spec)) {
 			notes.add(note)
 		}
 		if (spec.nearest !== undefined && verdict.proved.card !== "many") {
@@ -4172,13 +4177,13 @@ const keyedNotes = (k: KeyedVerdict): ReadonlyArray<AgreementNote> => {
 	}
 }
 
-/** Whether a range predicate or producer of an arm relates a span over Cents to a span over its base, bigint. */
-const contractAgainstBase = (arm: RuleSpec): boolean => {
+/** Whether a range predicate or producer of an arm relates a range over Cents to a range over its base, bigint. */
+const domainAgainstBase = (arm: RuleSpec): boolean => {
 	const kinds = (a: Term, b: Term): boolean =>
 		a.kind === "var" &&
 		b.kind === "var" &&
 		new Set([a.v.field.kind, b.v.field.kind]).size === 2 &&
-		Arr.every([a.v.field.kind, b.v.field.kind], (k) => k === "centsSpan" || k === "bigSpan")
+		Arr.every([a.v.field.kind, b.v.field.kind], (k) => k === "centsRange" || k === "bigRange")
 	return (
 		Arr.some(arm.filters, (p) => p.kind === "allen" && kinds(p.left, p.right)) ||
 		Arr.some(arm.head, ([, h]) => h.kind === "produce" && kinds(h.left, h.right))
@@ -4186,27 +4191,27 @@ const contractAgainstBase = (arm: RuleSpec): boolean => {
 }
 
 /**
- * What an admitted query's span and vector terms take a parameter at: opposite an Allen predicate or a point's test, as
+ * What an admitted query's range and vector terms take a parameter at: opposite an Allen predicate or a point's test, as
  * a producer's operand, and as a distance's query vector.
  */
-const spanNotes = (spec: QuerySpec): ReadonlyArray<AgreementNote> =>
+const rangeNotes = (spec: QuerySpec): ReadonlyArray<AgreementNote> =>
 	Arr.flatMap(spec.arms, (arm) => [
 		...Arr.flatMap(arm.filters, (p): ReadonlyArray<AgreementNote> => {
 			switch (p.kind) {
 				case "allen":
 					return [
-						...(p.right.kind === "param" ? ["a span parameter opposite r.allen" as const] : []),
-						...(isDates(p.left) ? ["r.allen over date spans" as const] : []),
+						...(p.right.kind === "param" ? ["a range parameter opposite r.allen" as const] : []),
+						...(isDates(p.left) ? ["r.allen over date ranges" as const] : []),
 						...(isDates(p.right) && p.right.kind === "param"
-							? ["a date span parameter" as const]
+							? ["a date range parameter" as const]
 							: [])
 					]
 				case "pointIn":
 					return [
-						...(p.span.kind === "param" ? ["a span parameter opposite r.pointIn" as const] : []),
-						...(isDates(p.span) ? ["a date's point test" as const] : []),
-						...(isDates(p.span) && p.span.kind === "param"
-							? ["a date span parameter" as const]
+						...(p.range.kind === "param" ? ["a range parameter opposite r.pointIn" as const] : []),
+						...(isDates(p.range) ? ["a date's point test" as const] : []),
+						...(isDates(p.range) && p.range.kind === "param"
+							? ["a date range parameter" as const]
 							: [])
 					]
 				case "cmp":
@@ -4220,18 +4225,18 @@ const spanNotes = (spec: QuerySpec): ReadonlyArray<AgreementNote> =>
 			switch (h.kind) {
 				case "produce":
 					return [
-						...(h.right.kind === "param" ? ["a producer over a span parameter" as const] : []),
-						...(isDates(h.left) ? ["a producer over date spans" as const] : []),
+						...(h.right.kind === "param" ? ["a producer over a range parameter" as const] : []),
+						...(isDates(h.left) ? ["a producer over date ranges" as const] : []),
 						...(isDates(h.right) && h.right.kind === "param"
-							? ["a date span parameter" as const]
+							? ["a date range parameter" as const]
 							: [])
 					]
 				case "pack":
-					return isDates(h.of) ? ["a producer over date spans"] : []
+					return isDates(h.of) ? ["a producer over date ranges"] : []
 				case "cosine":
 					return h.to.kind === "param" ? ["a distance to a vector parameter"] : []
 				case "width":
-					return [h.span === "dateSpan" ? "a width in days" : "a width over integer endpoints"]
+					return [h.range === "dateRange" ? "a width in days" : "a width over integer endpoints"]
 				case "term":
 				case "literal":
 				case "count":
@@ -4241,10 +4246,10 @@ const spanNotes = (spec: QuerySpec): ReadonlyArray<AgreementNote> =>
 		})
 	])
 
-/** Whether a term is a span of dates: a variable of one, or a parameter declared at one. */
+/** Whether a term is a range of dates: a variable of one, or a parameter declared at one. */
 const isDates = (t: Term): boolean =>
-	(t.kind === "var" && t.v.field.kind === "dateSpan") ||
-	(t.kind === "param" && t.at.kind === "dateSpan")
+	(t.kind === "var" && t.v.field.kind === "dateRange") ||
+	(t.kind === "param" && t.at.kind === "dateRange")
 
 /**
  * The variables a filter fixes: one an equality compares with a value fixed per binding, a parameter or a constant, and
@@ -4339,8 +4344,8 @@ export const faultCases: Gen<AgreementCase> = (source) =>
 
 /**
  * The faults whose site may hold a value the engine admits: a valid name, a field of the source, a key, one type, a
- * cosine distance to a vector of the same dimensions, an order by a field of the heading, spans of one endpoint type,
- * a pack of a span, a search by its distance to a query vector over a head that neither counts nor produces spans.
+ * cosine distance to a vector of the same dimensions, an order by a field of the heading, ranges of one endpoint type,
+ * a pack of a range, a search by its distance to a query vector over a head that neither counts nor produces ranges.
  */
 const admissibleFaults = [
 	"scopeName",
@@ -4350,7 +4355,7 @@ const admissibleFaults = [
 	"cosineDims",
 	"cosineTerm",
 	"orderHidden",
-	"spanEndpoints",
+	"rangeEndpoints",
 	"packTerm",
 	"nearestBy",
 	"nearestSource"
@@ -4364,13 +4369,13 @@ const planting =
 
 /**
  * The faulted space the faults agreement draws: faultCases, and while no witness has reached a situation it requires
- * (faultsRequired), a case aimed at it: a spanEndpoints query over a contract's span and its base's (EndpointAim), a
+ * (faultsRequired), a case aimed at it: a rangeEndpoints query over a domain's range and its base's (EndpointAim), a
  * case planting the fault a refusal or an admission of it names, and a refiningBinding case for each misbinding.
  */
 export const faultSpace: Aimed<AgreementCase, AgreementNote | FaultNote> = aimed(faultCases, [
 	[
-		"a contract's span refused against its base's",
-		(source) => caseOf(drawnGen("spanEndpoints", "contractAgainstBase")(source))
+		"a domain's range refused against its base's",
+		(source) => caseOf(drawnGen("rangeEndpoints", "domainAgainstBase")(source))
 	],
 	...Arr.map(agreementFaults, (fault) => [`${fault} refused`, planting(fault)] as const),
 	...Arr.map(admissibleFaults, (fault) => [`${fault} admitted`, planting(fault)] as const),
@@ -4387,10 +4392,10 @@ export const agreementReached = (
 
 /**
  * What the clean space's witnesses must reach: every construct the evidence types reason about, a constant in each
- * position, both cardinalities, a variable two filters fix, a contract in a head, a self-join the engine proves at
- * most one row, a span parameter opposite each range predicate and in a producer, a distance to a vector parameter, a
- * search the engine proves at most one row, a closed relation, a roster and a derived relation matched, each span
- * construct over a span of dates, its parameter and its width in days beside an integer span's width, an extension's
+ * position, both cardinalities, a variable two filters fix, a domain in a head, a self-join the engine proves at
+ * most one row, a range parameter opposite each range predicate and in a producer, a distance to a vector parameter, a
+ * search the engine proves at most one row, a closed relation, a roster and a derived relation matched, each range
+ * construct over a range of dates, its parameter and its width in days beside an integer range's width, an extension's
  * Db reading a base query and a base Db refused an extension's, a keyed get admitted through each kind of key position
  * and with a name beside its key, and refused for a key field missing, alone or with a name in its place, and a union
  * looked up by each field its rules fix to a constant, pinned by one of them and not by another. A case of the declared
@@ -4405,18 +4410,18 @@ export const evidenceRequired: ReadonlyArray<Reached<AgreementNote>> = [
 	"a negation across refining types",
 	"an equality across refining types",
 	"an equality of a variable and a computed term of its base carrier",
-	"a contract in the head",
+	"a domain in the head",
 	"an unordered page refused",
-	"a span parameter opposite r.allen",
-	"a span parameter opposite r.pointIn",
-	"a producer over a span parameter",
+	"a range parameter opposite r.allen",
+	"a range parameter opposite r.pointIn",
+	"a producer over a range parameter",
 	"a distance to a vector parameter",
 	"a search proves at most one row",
 	"a closed relation matched",
-	"r.allen over date spans",
+	"r.allen over date ranges",
 	"a date's point test",
-	"a producer over date spans",
-	"a date span parameter",
+	"a producer over date ranges",
+	"a date range parameter",
 	"a width in days",
 	"a width over integer endpoints",
 	"a roster matched",
@@ -4437,13 +4442,13 @@ export const evidenceRequired: ReadonlyArray<Reached<AgreementNote>> = [
 
 /**
  * What the faulted space's witnesses must reach: every fault refused, each whose site may hold a valid value admitted
- * too, and a contract's span refused against its base's.
+ * too, and a domain's range refused against its base's.
  */
 export const faultsRequired: ReadonlyArray<Reached<AgreementNote | FaultNote>> = [
 	...Arr.map(agreementFaults, (fault): FaultNote => `${fault} refused`),
 	...Arr.map(admissibleFaults, (fault): FaultNote => `${fault} admitted`),
 	...misbindingNotes,
-	"a contract's span refused against its base's"
+	"a domain's range refused against its base's"
 ]
 
 /**

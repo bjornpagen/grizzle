@@ -15,7 +15,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import type { TableRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
-import { baseOf, type ScalarType, spanCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import {
 	lowerLiteral,
 	lowerScalar,
@@ -77,7 +77,7 @@ export const persistentText = (
 	}
 }
 
-/** What a persistent expression reads: a row, a table CHECK's, a span endpoint check's or a backfill's, whose column
+/** What a persistent expression reads: a row, a table CHECK's, a range endpoint check's or a backfill's, whose column
  * references are each the row's value at it (`column` answers undefined for one outside the row); or a domain CHECK's
  * VALUE, where no column is in scope. */
 type PersistentReading =
@@ -373,7 +373,7 @@ const isConstantBetween = (
 		nativeOp(expr.op)?.fn === "between" &&
 		x !== undefined &&
 		readsNoRow(x, constants) &&
-		!all.some((t) => spanCarrierOf(t) !== undefined || t.carrier === "vector")
+		!all.some((t) => rangeCarrierOf(t) !== undefined || t.carrier === "vector")
 	)
 }
 

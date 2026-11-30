@@ -163,7 +163,7 @@ export const aValuesTextIsOnePerValueAndReadsBackInEveryInstallation = property.
 				file: "packages/engine/src/codec/scalar.ts",
 				original: "\treturn scalarCodec(type, emptyCodebook).encode",
 				replacement: "\treturn (value: unknown) => Result.ok(paramText(String(value)))",
-				why: "A value's text is String() of its host value: every vector, span and money value writes [object Object], so unequal ones share a text; the classes fail."
+				why: "A value's text is String() of its host value: every vector, range and money value writes [object Object], so unequal ones share a text; the classes fail."
 			},
 			{
 				file: "packages/engine/src/schema/relation.ts",

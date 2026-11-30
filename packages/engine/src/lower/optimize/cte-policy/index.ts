@@ -1609,7 +1609,7 @@ export const semiJoinDriven = (
  * condition bound read again in the join's. A semi-join's right side no value bounds on a declared-key prefix (no lead)
  * is the loosest of all, its rows however many the store holds at the values it is read at, so a left side bound at any
  * rank leads it: an Owner read by its id, one row, before a stored relation read at a column no key of it leads with,
- * which the Owner's document then binds to a whole key (C3, test/pg/contracts/key-reach, keyed-reach and where-reach),
+ * which the Owner's document then binds to a whole key (C3, test/pg/plan-bounds/key-reach, keyed-reach and where-reach),
  * where the right side drove and the Owner was read per DISTINCT document of every row at that column.
  */
 const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
@@ -2316,7 +2316,7 @@ const holderOf = (
  *    level, each row's read a seek, else a set derived once and joined, so no plan re-derives it for each row by an
  *    estimate (2026-11-18, edullm's `sets`: Current derived once per classification term row, 579 times, before the
  *    binding fixed every plan), and a derived table a region reads once is no CTE of the statement, which would derive
- *    it whole where the region reads it at a key (test/pg/contracts key-reach and where-reach: a live derivation read
+ *    it whole where the region reads it at a key (test/pg/plan-bounds key-reach and where-reach: a live derivation read
  *    at the document a row of Owner names, derived for every document). A rule's probe and every other compilation keep
  *    rule 1: they read a unit's rows, which a once-derived relation would read all of.
  * 5c. Magic sets: a union, a fold or a join a statement reads is computed at its reads' keys alone

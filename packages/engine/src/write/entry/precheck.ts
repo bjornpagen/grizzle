@@ -81,7 +81,7 @@ export type WriteWorld =
 
 /** What a check reads of a requested fact for one probe, and what it refuses: the fields the probe's arguments are,
  * each once, in its argument order, and its function at their types; the law a fact outside the entry conflicting
- * there breaks; and the fields the refusal's witness names, the object's compared fields and its span. */
+ * there breaks; and the fields the refusal's witness names, the object's compared fields and its range. */
 interface ProbeCall {
 	readonly args: ReadonlyArray<LawField>
 	readonly fn: (argTypes: ReadonlyArray<TypeRef>) => FunctionName
@@ -212,7 +212,7 @@ const membershipOf = (
  *
  * The verdicts are refusal arms over the rows, raised through the refusal function: a fact outside
  * the entry first, as the entry's `outside-world` refusal, which names the entry and carries no value; then a conflict
- * with a fact outside, on that object's law, the row's submitted values at the object's compared fields and span as its
+ * with a fact outside, on that object's law, the row's submitted values at the object's compared fields and range as its
  * DETAIL, the least first, in T's terms, which the adapter names in the entry's. The probe answers no more than the
  * collision itself reveals, and the witness carries only the role's own submitted values.
  *

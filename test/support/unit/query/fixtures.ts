@@ -16,7 +16,7 @@ import { Id } from "#test/support/ids.ts"
 export const Preference = relation("Preference", { account: Id, enabled: bool }, ["account"])
 export const Settings = schema("Settings", [Preference], [])
 
-/** The span example. */
+/** The range example. */
 const RoomOpen = relation("RoomOpen", { room: Id, during: range(int8) }, ["room", "during"])
 export const Booking = relation("Booking", { room: Id, during: range(int8), guest: Id }, [
 	"room",

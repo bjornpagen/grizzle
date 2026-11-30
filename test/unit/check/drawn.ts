@@ -27,7 +27,7 @@ export type Handle = (typeof handles)[number]
 
 /**
  * The kinds of field: integer, bigint, uuid, numeric at two typmods, text of two languages and the wildcard, Kind's
- * closed id, and Qty, a contract over integer of the values at least 0.
+ * closed id, and Qty, a domain over integer of the values at least 0.
  */
 export const columnKinds = [
 	"int4",
@@ -48,7 +48,7 @@ const keyColumnKinds = ["int4", "int8", "uuid", "num10", "num12", "code", "kind"
 
 /**
  * What a kind is compatible with: its family, whose members differ at most in a numeric typmod or a text refinement. A
- * contract is compatible with itself alone.
+ * domain is compatible with itself alone.
  */
 export type Family = "int4" | "int8" | "uuid" | "numeric" | "text" | "kind" | "qty"
 
@@ -70,8 +70,8 @@ export const familyOf = (kind: ColumnKind): Family => {
 	}
 }
 
-/** Qty: a contract over integer whose values are at least 0. */
-export const qtyDesc: FieldDesc = f.contract("Qty", f.integer, ge(value, literal(0)))
+/** Qty: a domain over integer whose values are at least 0. */
+export const qtyDesc: FieldDesc = f.domain("Qty", f.integer, ge(value, literal(0)))
 
 export const descriptorOf = (kind: ColumnKind): FieldDesc => {
 	switch (kind) {
@@ -256,9 +256,9 @@ export const valueOf = (kind: ColumnKind): LiteralDesc => {
 export const kindOfType = (t: ScalarType): ColumnKind | "hull" | undefined => {
 	switch (t.carrier) {
 		case "int4":
-			return t.contract?.name === "Qty" ? "qty" : t.contract === undefined ? "int4" : undefined
+			return t.domain?.name === "Qty" ? "qty" : t.domain === undefined ? "int4" : undefined
 		case "int8":
-			return t.contract === undefined ? "int8" : undefined
+			return t.domain === undefined ? "int8" : undefined
 		case "uuid":
 			return "uuid"
 		case "numeric": {

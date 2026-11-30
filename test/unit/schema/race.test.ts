@@ -2,9 +2,9 @@
  * race(R) at the schema door (schema/own.ts): a race over an ordinary relation's primary key owns exactly where an
  * insertion at that key can meet a row that differs from it and deliver that row, and is refused with
  * MalformedDescription everywhere else. The box is every race of a space: over an ordinary relation whose primary key
- * has a payload beside it, is its whole heading, holds a span or holds a field the database draws, mutable or not; over
+ * has a payload beside it, is its whole heading, holds a range or holds a field the database draws, mutable or not; over
  * a family's member or owner, mutable or not; and over a roster. The oracle restates the rule per case: it owns iff the
- * relation is ordinary, its key has a payload, holds no span and no drawn field, the relation is not mutable and no
+ * relation is ordinary, its key has a payload, holds no range and no drawn field, the relation is not mutable and no
  * family holds it; an owned race makes the raced relation's insertions race and leaves every other relation's
  * repeatable.
  *
@@ -29,8 +29,8 @@ import {
 	schemaOf
 } from "#test/unit/schema/race.fixtures.ts"
 
-/** Race(R) owns over an ordinary relation whose primary key has a payload, holds no span and no drawn field, neither mutable nor a family's, raced alone, and is refused as MalformedDescription over every other. */
-export const raceROwnsOverAnOrdinaryRelationWhosePrimaryKeyHasAPayloadHoldsNoSpanAndNoDrawnFieldNeitherMutableNorAFamilysRacedAloneAndIsRefusedAsMalformedDescriptionOverEveryOther =
+/** Race(R) owns over an ordinary relation whose primary key has a payload, holds no range and no drawn field, neither mutable nor a family's, raced alone, and is refused as MalformedDescription over every other. */
+export const raceROwnsOverAnOrdinaryRelationWhosePrimaryKeyHasAPayloadHoldsNoRangeAndNoDrawnFieldNeitherMutableNorAFamilysRacedAloneAndIsRefusedAsMalformedDescriptionOverEveryOther =
 	property.exhaust(finite(raceCaseGen), {
 		needs: {},
 		situations: [
@@ -59,16 +59,16 @@ export const raceROwnsOverAnOrdinaryRelationWhosePrimaryKeyHasAPayloadHoldsNoSpa
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the race's rule restated per case: an ordinary relation, its key with a payload, of no span or drawn field, neither mutable nor a family's"
+			name: "the race's rule restated per case: an ordinary relation, its key with a payload, of no range or drawn field, neither mutable nor a family's"
 		},
-		box: "a race over a relation keyed beside a payload, by its whole heading, over a span or by a drawn field, mutable or not; over a family's member or owner, mutable or not; and over a roster",
+		box: "a race over a relation keyed beside a payload, by its whole heading, over a range or by a drawn field, mutable or not; over a family's member or owner, mutable or not; and over a roster",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: `\t\tconst spans = key.filter((f) => spanned(r.fields[f]?.type))\n\t\tif (spans.length > 0) {\n\t\t\trefuse(\n\t\t\t\t"MalformedDescription",\n\t\t\t\ts.desc.loc,\n\t\t\t\t\`\${statementLabel(s.desc)} over a primary key of no range; \${r.name}.\${spans.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met\`\n\t\t\t)\n\t\t}`,
+				original: `\t\tconst ranges = key.filter((f) => ranged(r.fields[f]?.type))\n\t\tif (ranges.length > 0) {\n\t\t\trefuse(\n\t\t\t\t"MalformedDescription",\n\t\t\t\ts.desc.loc,\n\t\t\t\t\`\${statementLabel(s.desc)} over a primary key of no range; \${r.name}.\${ranges.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met\`\n\t\t\t)\n\t\t}`,
 				replacement: "",
-				why: "The span key's refusal dropped (schema/own.ts checkRacedKey)."
+				why: "The range key's refusal dropped (schema/own.ts checkRacedKey)."
 			}
 		]
 	})

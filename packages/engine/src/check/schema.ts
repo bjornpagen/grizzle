@@ -85,7 +85,7 @@ type ReadWorld = { readonly kind: "reality" } | { readonly kind: "role"; readonl
  * above the checker because it checks its views' definitions with it.
  */
 export interface SchemaReading {
-	/** The owned schema whose rosters and contracts types resolve against: a role's base. */
+	/** The owned schema whose rosters and domains types resolve against: a role's base. */
 	readonly owned: Owned
 	readonly world: ReadWorld
 	/**
@@ -104,7 +104,7 @@ export interface SchemaReading {
 	/** A relation by name, refused when the schema or role holds none of that name. */
 	relation(name: string, loc: SourceLoc): ReadRelation
 	/**
-	 * A literal of a declared value as it meets its type (LiteralMeeting), checked against the type's contract and regex
+	 * A literal of a declared value as it meets its type (LiteralMeeting), checked against the type's domain and regex
 	 * (DomainLiteral), by the admitted patterns of the caller's compile.
 	 */
 	literal(
@@ -122,7 +122,7 @@ export interface SchemaReading {
 		meeting: LiteralMeeting
 	): boolean
 	/**
-	 * A descriptor a query carries, its contracts the schema's or declared once by the same query (`declarations`),
+	 * A descriptor a query carries, its domains the schema's or declared once by the same query (`declarations`),
 	 * typed by the admitted patterns of the caller's compile.
 	 */
 	queryFieldType(

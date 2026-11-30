@@ -113,7 +113,7 @@ const scoredDocuments = () =>
 	})
 
 /**
- * Two bookings of one room, the second's span the first's partner: the rule an Allen operand and a pointIn point sit
+ * Two bookings of one room, the second's range the first's partner: the rule an Allen operand and a pointIn point sit
  * in, `arg` given the second booking's variables.
  */
 const bookings = (predicate: (r: RuleValue, a: Vars, b: Vars) => unknown) =>

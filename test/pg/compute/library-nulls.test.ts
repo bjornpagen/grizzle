@@ -8,7 +8,7 @@
  * turn, none and every one among them: PostgreSQL's value of the term, its library function created in the session's
  * pg_temp, and the host evaluator's (scalar/compute/evaluate.ts) are one, NULL or a value, in one round trip per call.
  *
- * Oracle: the host evaluator, the semantics a check, a contract and a generated field are judged by.
+ * Oracle: the host evaluator, the semantics a check, a domain and a generated field are judged by.
  *
  * Features: each library function with no argument NULL, each argument NULL alone, and every argument NULL.
  */

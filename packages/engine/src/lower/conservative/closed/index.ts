@@ -72,7 +72,7 @@ const placeholderValue = (cx: LowerContext, type: ScalarType): Expr => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return lowerLiteral(cx.names, { kind: "span", start: 0n, end: 1n }, base)
+			return lowerLiteral(cx.names, { kind: "range", start: 0n, end: 1n }, base)
 		case "vector":
 			return lit.text(
 				`[${Array.from({ length: base.typmod.dims }, () => "0").join(",")}]`,
@@ -98,7 +98,7 @@ const placeholderValue = (cx: LowerContext, type: ScalarType): Expr => {
  *   SELECT DISTINCT r2.c1, r2.c2 FROM (VALUES (0::smallint, 1), ...) AS r2(c1, c2)
  *
  * Every value is a typed literal of its column's base type: a handle is its code under the installation's codebook, a
- * smallint, and a contract payload is typed by its base, because a declared fact was checked against its contract at
+ * smallint, and a domain payload is typed by its base, because a declared fact was checked against its domain at
  * compile time and a VALUES source is never a refined write. The rows are the node's own, which the optimizer may have
  * narrowed from a declared closed relation's (simplify/rules.ts finiteFold), so no installed constant need stand for
  * them. A membership of a declared relation's every fact is no source at all: the optimizer's R07 reads it as one
@@ -110,7 +110,7 @@ const placeholderValue = (cx: LowerContext, type: ScalarType): Expr => {
  * The placeholder is two equal rows, never one. PostgreSQL flattens a one-row VALUES list into constants once its query
  * is pulled up into the one that reads it (an optimized artifact elides the DISTINCT that would prevent that), and then
  * folds every expression over those constants at plan time, before WHERE false discards the row: a placeholder need
- * not have its column type's facts, so `x / c` over a placeholder 0 of a contract proved nonzero would raise although
+ * not have its column type's facts, so `x / c` over a placeholder 0 of a domain proved nonzero would raise although
  * the relation is empty. A list of two rows stays a VALUES scan whose columns are never constants.
  */
 const lowerClosed: NodeLowerer<"Closed"> = (node, cx) => {

@@ -92,8 +92,8 @@ export const orderingTemplate: SeatTemplate = seatTemplate(
 	"ordering_in"
 )
 
-/** A visit of a sitting, its span [start, end). */
-interface VisitSpan {
+/** A visit of a sitting, its range [start, end). */
+interface VisitRange {
 	readonly start: number
 	readonly end: number
 }
@@ -102,7 +102,7 @@ interface VisitSpan {
 interface State {
 	readonly began: ReadonlyMap<number, number>
 	readonly ended: ReadonlyMap<number, number>
-	readonly visits: ReadonlyArray<{ readonly sitting: number; readonly during: VisitSpan }>
+	readonly visits: ReadonlyArray<{ readonly sitting: number; readonly during: VisitRange }>
 }
 
 const emptyState: State = { began: new Map(), ended: new Map(), visits: [] }
@@ -251,8 +251,8 @@ export const required: NonEmptyReadonlyArray<Feature> = [
 	"committed at a bound"
 ]
 
-/** Whether two spans of one sitting share a point. */
-const overlaps = (a: VisitSpan, b: VisitSpan): boolean => a.start < b.end && b.start < a.end
+/** Whether two ranges of one sitting share a point. */
+const overlaps = (a: VisitRange, b: VisitRange): boolean => a.start < b.end && b.start < a.end
 
 /** The visits of `sitting` in `s`, in the order they were written. */
 const visitsOf = (s: State, sitting: number) => Arr.filter(s.visits, (v) => v.sitting === sitting)
@@ -271,7 +271,7 @@ interface Resolved {
 const resolve = (seat: Seat, s: State, op: Op): Resolved | undefined => {
 	const t = (r: Table) => seat.table(r)
 	const c = (r: Table, f: string) => seat.column(r, f)
-	const range = (d: VisitSpan) => `int8range(${d.start}, ${d.end})`
+	const range = (d: VisitRange) => `int8range(${d.start}, ${d.end})`
 	const point = (r: "Began" | "EndedAt", kind: "began" | "ended", sitting: number, at: number) =>
 		s[kind].has(sitting)
 			? undefined
@@ -336,7 +336,7 @@ const resolve = (seat: Seat, s: State, op: Op): Resolved | undefined => {
 /** A fact of AfterStart or BeforeEnd: a visit and the point beside it, and whether its check holds of it. */
 interface Joined {
 	readonly sitting: number
-	readonly during: VisitSpan
+	readonly during: VisitRange
 	readonly at: number
 }
 

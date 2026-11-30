@@ -2,7 +2,7 @@
  * The world builders' admission (context, role, login) and ownership of their decoded descriptions (ownRole,
  * ownLogin), against the rules of roles restated as the oracle:
  *
- * - a context's fields are claims of scalar types: text, uuid, boolean, the integer types, inet, cidr, a contract over
+ * - a context's fields are claims of scalar types: text, uuid, boolean, the integer types, inet, cidr, a domain over
  *   one of them, or a closed handle, which its caller writes. Each case draws a context of one to three fields of any drawn type
  *   (field-sketch.ts), or drawn(natural), which grizzle writes though its type, natural, is a claim's: the builder
  *   refuses it at the first field no claim is, a description at any field whose type no claim's is;
@@ -82,7 +82,7 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 		situations: [
 			"admitted",
 			"refused",
-			"a contract over a claim",
+			"a domain over a claim",
 			"a later field refused",
 			"a field grizzle writes, whose type a claim's is"
 		] satisfies ReadonlyArray<Reached<ContextFeature>>,
@@ -117,8 +117,8 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 				for (const f of c.fields) {
 					if (f.field.kind === "drawn") {
 						k.note("a field grizzle writes, whose type a claim's is")
-					} else if (f.field.type.kind === "contract" && claimDescribed(f.field.type)) {
-						k.note("a contract over a claim")
+					} else if (f.field.type.kind === "domain" && claimDescribed(f.field.type)) {
+						k.note("a domain over a claim")
 					}
 				}
 				if (Option.isNone(refusedAt)) {
@@ -161,7 +161,7 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a claim is text, uuid, boolean, an integer type, inet, cidr, a contract over one or a closed handle, and its caller writes it"
+			name: "a claim is text, uuid, boolean, an integer type, inet, cidr, a domain over one or a closed handle, and its caller writes it"
 		},
 		kept: [],
 		kills: [

@@ -1,7 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { NodeOf, ProducerNode } from "#compiler/ir/rel.ts"
-import { baseOf, isSpanCarrier, type SpanCarrier } from "#compiler/ir/scalar.ts"
+import { baseOf, isRangeCarrier, type RangeCarrier } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
 	type ColumnMap,
@@ -36,9 +36,9 @@ import {
 export type ProducedRows = "distinct" | "keyed" | "certified" | "operand"
 
 /**
- * How a pack's contributions, the carried columns and the span range_agg folds, are a set: SELECT DISTINCT over its
+ * How a pack's contributions, the carried columns and the range range_agg folds, are a set: SELECT DISTINCT over its
  * input, or a plain read of an input that is a set, keyed by them (`keyed`), as the physical analysis proves where it
- * keys that input by the carried columns and the span. range_agg folds keyed rows, never a projection's repeats.
+ * keys that input by the carried columns and the range. range_agg folds keyed rows, never a projection's repeats.
  */
 export type Contributions = "distinct" | "keyed"
 
@@ -51,12 +51,12 @@ export interface ProducerForm {
 /**
  * The conservative baseline: every boundary.
  *
- * What the span producers share: the form a lowering takes, the span arguments, and the carried columns.
+ * What the range producers share: the form a lowering takes, the range arguments, and the carried columns.
  *
  * A producer is evaluated once per binding of its input, the complete bound tuple of the rule, and yields zero or more
- * facts of its carried columns and the produced span. The conservative lowering closes every producer with SELECT
+ * facts of its carried columns and the produced range. The conservative lowering closes every producer with SELECT
  * DISTINCT over the produced heading: different bindings can yield the same piece. The optimized lowering
- * (lower/shapes/spans) reuses the same builders and drops a boundary only where the physical facts prove its rows a set
+ * (lower/shapes/ranges) reuses the same builders and drops a boundary only where the physical facts prove its rows a set
  * without it, or where the node's consumers make them one, so both artifacts spell every producer alike apart from
  * their DISTINCTs.
  */
@@ -85,12 +85,12 @@ export const producedQuery = (
 }
 
 /**
- * The range carrier of the span expression `e`, or MalformedDescription: the checker builds every producer argument as
- * a span, and validation checks only that it reads the producer's input.
+ * The range carrier of the range expression `e`, or MalformedDescription: the checker builds every producer argument as
+ * a range, and validation checks only that it reads the producer's input.
  */
-const spanCarrierOf = (e: ScalarExpr, at: string): SpanCarrier => {
+const rangeCarrierOf = (e: ScalarExpr, at: string): RangeCarrier => {
 	const carrier = e.type.carrier
-	if (!isSpanCarrier(carrier)) {
+	if (!isRangeCarrier(carrier)) {
 		return refuseStep(
 			"MalformedDescription",
 			at,
@@ -100,28 +100,28 @@ const spanCarrierOf = (e: ScalarExpr, at: string): SpanCarrier => {
 	return carrier
 }
 
-/** A unary producer's span argument lowered where `scope` is in scope. */
-export const spanArgument = (
+/** A unary producer's range argument lowered where `scope` is in scope. */
+export const rangeArgument = (
 	cx: LowerContext,
-	node: ProducerNode<"spanPack">,
+	node: ProducerNode<"rangePack">,
 	scope: Env,
 	at: string
-): { readonly arg: Expr; readonly carrier: SpanCarrier } => {
+): { readonly arg: Expr; readonly carrier: RangeCarrier } => {
 	const [a] = node.args
-	const carrier = spanCarrierOf(a, at)
+	const carrier = rangeCarrierOf(a, at)
 	return { arg: lowerExpr(cx, a, scope), carrier }
 }
 
-/** A binary producer's span arguments lowered where `scope` is in scope, both of one range carrier. */
-export const spanArguments = (
+/** A binary producer's range arguments lowered where `scope` is in scope, both of one range carrier. */
+export const rangeArguments = (
 	cx: LowerContext,
-	node: ProducerNode<"spanIntersection" | "spanDifference">,
+	node: ProducerNode<"rangeIntersection" | "rangeDifference">,
 	scope: Env,
 	at: string
-): { readonly args: readonly [Expr, Expr]; readonly carrier: SpanCarrier } => {
+): { readonly args: readonly [Expr, Expr]; readonly carrier: RangeCarrier } => {
 	const [a, b] = node.args
-	const carrier = spanCarrierOf(a, at)
-	if (spanCarrierOf(b, at) !== carrier) {
+	const carrier = rangeCarrierOf(a, at)
+	if (rangeCarrierOf(b, at) !== carrier) {
 		return refuseStep("MalformedDescription", at, `ranges of one range type for ${node.producer}`)
 	}
 	const left = lowerExpr(cx, a, scope)
@@ -137,12 +137,12 @@ const rangeConstructors = {
 } as const satisfies Readonly<Record<string, BuiltinFunctionName>>
 
 /**
- * A span from its ends' arguments lowered where `scope` is in scope, two endpoints of one carrier, and the range
- * constructor of that carrier, or MalformedDescription: the checker builds both as endpoints of one span type.
+ * A range from its ends' arguments lowered where `scope` is in scope, two endpoints of one carrier, and the range
+ * constructor of that carrier, or MalformedDescription: the checker builds both as endpoints of one range type.
  */
 export const endpointArguments = (
 	cx: LowerContext,
-	node: ProducerNode<"spanFromEnds">,
+	node: ProducerNode<"rangeFromEnds">,
 	scope: Env,
 	at: string
 ): {
@@ -169,7 +169,7 @@ export const endpointArguments = (
 
 /**
  * The targets of the carried columns, columns of the input, read from `map`: the produced heading is the carried
- * columns, then the produced span (valid DAG).
+ * columns, then the produced range (valid DAG).
  */
 export const carriedTargets = (node: NodeOf<"Produce">, map: ColumnMap): ReadonlyArray<Target> =>
 	node.carried.map((name) => target(columnIn(map, name)))

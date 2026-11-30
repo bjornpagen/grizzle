@@ -12,7 +12,7 @@ const defined = new WeakMap<object, GrizzleConfig>()
 /**
  * Each key of `C` that no configuration has, a setting the command line's loader refuses (cli/config.ts onlyKeys,
  * cli/errors.ts configSettings), as a setting of no value: a configuration that names one is refused at it, where a type
- * parameter alone, which takes every subtype, admitted it (qti-pie's configurations of the deleted `contracts`
+ * parameter alone, which takes every subtype, admitted it (qti-pie's configurations of a deleted setting
  * typechecked, and generate refused them at its configuration stage).
  */
 type NoOtherSettings<C> = { readonly [K in Exclude<keyof C, keyof GrizzleConfig>]: never }

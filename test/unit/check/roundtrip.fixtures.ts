@@ -9,7 +9,7 @@
  *   refused for that rule's reason by the boundary that reads it, at a place.
  *
  * Oracles: decode after encode is the identity (universal); the reason each corruption's rule names (specification).
- * A planted span case keeps the rare span, Allen, comparison and ordered-root sites reached.
+ * A planted range case keeps the rare range, Allen, comparison and ordered-root sites reached.
  *
  * Features: the live case, each faithful rewrite, and each corruption, stale or wild.
  */
@@ -81,7 +81,7 @@ import {
 import { checking, checkMemberOf, checkOptions } from "#test/support/policy.ts"
 import { sitesRead } from "#test/support/sites.ts"
 
-/** The Description of the test Id contract (test/support/ids.ts), the type every uuid field of the live schemas is. */
+/** The Description of the test Id domain (test/support/ids.ts), the type every uuid field of the live schemas is. */
 const idDesc: JsonRecord = { kind: "domain", name: "Id", base: { kind: "uuid" }, facts: [] }
 
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
@@ -323,7 +323,7 @@ const inputsOf = (stage: Site): ReadonlyArray<Site> => {
 const belowUnions = (q: Json | undefined): ReadonlyArray<Site> =>
 	Arr.flatMap(stagesOf(q, "union"), inputsOf)
 
-/** A head with no aggregate and no span producer: one whose terms are each a column of the rule's bindings. */
+/** A head with no aggregate and no range producer: one whose terms are each a column of the rule's bindings. */
 const plainHead = (rule: JsonRecord): boolean =>
 	isRecord(rule["head"]) &&
 	Arr.every(
@@ -492,9 +492,9 @@ type RuleName =
 	| "paramWithoutType"
 	| "missingDiscriminant"
 	| "allenEmptyMask"
-	| "allenLiteralSpan"
-	| "allenParamSpan"
-	| "twoSpanProducers"
+	| "allenLiteralRange"
+	| "allenParamRange"
+	| "twoRangeProducers"
 	| "attachedLikeParent"
 	| "attachedTwice"
 	| "negationInDisjunction"
@@ -715,8 +715,8 @@ const declaredVars = (rule: JsonRecord): ReadonlyArray<string> => {
 		: []
 }
 
-/** Whether a stored relation's field holds a span. */
-const isSpanField = (
+/** Whether a stored relation's field holds a range. */
+const isRangeField = (
 	stored: ReadonlyArray<Stored>,
 	relation: Json | undefined,
 	field: Json | undefined
@@ -725,11 +725,11 @@ const isSpanField = (
 		stored,
 		(r) =>
 			r.name === relation &&
-			Arr.some(r.fields, (f) => f.name === field && (f.kind === "span4" || f.kind === "span8"))
+			Arr.some(r.fields, (f) => f.name === field && (f.kind === "range4" || f.kind === "range8"))
 	)
 
-/** The first variable a rule declares over a stored span field. */
-const spanVar = (rule: JsonRecord, stored: ReadonlyArray<Stored>): string | undefined => {
+/** The first variable a rule declares over a stored range field. */
+const rangeVar = (rule: JsonRecord, stored: ReadonlyArray<Stored>): string | undefined => {
 	const vars = rule["vars"]
 	for (const v of isJsonArray(vars) ? vars : []) {
 		const origin = isRecord(v) ? v["origin"] : undefined
@@ -737,7 +737,7 @@ const spanVar = (rule: JsonRecord, stored: ReadonlyArray<Stored>): string | unde
 			isRecord(v) &&
 			typeof v["id"] === "string" &&
 			isRecord(origin) &&
-			isSpanField(stored, origin["relation"], origin["field"])
+			isRangeField(stored, origin["relation"], origin["field"])
 		) {
 			return v["id"]
 		}
@@ -1012,7 +1012,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		malformed
 	),
 	atSites(
-		"allenLiteralSpan",
+		"allenLiteralRange",
 		"wild",
 		(q) => collect(q, (v) => v["kind"] === "allen"),
 		(allen) => ({ ...allen, left: { kind: "literal", value: 1 } }),
@@ -1020,7 +1020,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		malformed
 	),
 	atSites(
-		"allenParamSpan",
+		"allenParamRange",
 		"wild",
 		(q) => collect(q, (v) => v["kind"] === "allen"),
 		(allen) => ({ ...allen, left: { kind: "param", name: "w", type: idDesc } }),
@@ -1028,12 +1028,12 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		malformed
 	),
 	{
-		rule: "twoSpanProducers",
+		rule: "twoRangeProducers",
 		from: "wild",
 		weight: 1,
 		sites: (live) =>
 			Arr.flatMap(singlePlainArms(live.description), (arm, i): ReadonlyArray<Broken<Refusal>> => {
-				const v = spanVar(arm.record, live.stored)
+				const v = rangeVar(arm.record, live.stored)
 				if (v === undefined) {
 					return []
 				}
@@ -1127,7 +1127,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		 * checkMemberHeading): an untyped literal the head writes takes its field's type (check/member.ts), and
 		 * CheckedSchema.literal (analysis/schema.ts) refuses it there as MalformedDescription (no value of the base, as a
 		 * bigint for int4), UnsupportedOperation (membership not evaluable) or DomainLiteral (the field's regex or
-		 * contract refuses it). A member none of whose head literals is refused reaches the heading.
+		 * domain refuses it). A member none of whose head literals is refused reaches the heading.
 		 */
 		sites: (live) => {
 			const q = live.read.query
@@ -1147,7 +1147,7 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 			 * The first refusal the member's head literals meet, in the checker's order (arms below unions first, then
 			 * head keys in order): CheckedSchema.literal (analysis/schema.ts) types an untyped head literal by its target
 			 * field and refuses it MalformedDescription (no value of the base), UnsupportedOperation (membership not
-			 * evaluable) or DomainLiteral (the field's regex or contract refuses it), all before the heading comparison.
+			 * evaluable) or DomainLiteral (the field's regex or domain refuses it), all before the heading comparison.
 			 */
 			const checkedSchema = checking(live.schema)
 			const headTerms = Arr.flatMap(headArms(desc.stage), (arm) => Record.toEntries(arm.head))
@@ -1419,14 +1419,14 @@ const makeField = (
 })
 
 /**
- * A schema of one relation, Slot(k integer, during span over integer) keyed by k, and one ordered read over it: Slot{k,
- * during} and Slot{during}, k equal to a literal and the two spans in an Allen relation, finding k. The generated cases
- * hold a span field, an Allen relation and a single plain arm over a span variable together a few times a run, so the
+ * A schema of one relation, Slot(k integer, during range over integer) keyed by k, and one ordered read over it: Slot{k,
+ * during} and Slot{during}, k equal to a literal and the two ranges in an Allen relation, finding k. The generated cases
+ * hold a range field, an Allen relation and a single plain arm over a range variable together a few times a run, so the
  * corruptions of those sites are rare there.
  */
-const spanCase: ProgramCase = (() => {
+const rangeCase: ProgramCase = (() => {
 	const k = makeField("k", "int4", scalarOfSpec({ carrier: "int4" }))
-	const during = makeField("during", "span4", scalarOfSpec({ carrier: "range4" }))
+	const during = makeField("during", "range4", scalarOfSpec({ carrier: "range4" }))
 	const slot: Stored = {
 		kind: "stored",
 		name: "Slot",
@@ -1502,31 +1502,31 @@ const drawnCase: Gen<CaseSource> = (source) => ({
 })
 
 /**
- * The rules whose sites the generated cases hold together only a few times a run: two span producers, an Allen
- * relation's literal or parameter span and its empty mask, a comparison's operator, and an ordered root's page over a
- * parent's variable, each with a site in the span case.
+ * The rules whose sites the generated cases hold together only a few times a run: two range producers, an Allen
+ * relation's literal or parameter range and its empty mask, a comparison's operator, and an ordered root's page over a
+ * parent's variable, each with a site in the range case.
  */
-const spanRules: Arr.NonEmptyReadonlyArray<RuleName> = [
-	"twoSpanProducers",
-	"allenLiteralSpan",
-	"allenParamSpan",
+const rangeRules: Arr.NonEmptyReadonlyArray<RuleName> = [
+	"twoRangeProducers",
+	"allenLiteralRange",
+	"allenParamRange",
 	"allenEmptyMask",
 	"compareOp",
 	"pageParentVar"
 ]
 
 /**
- * The drawn cases, each rare span rule still pending aimed at the span case planted and broken by that rule alone, or
+ * The drawn cases, each rare range rule still pending aimed at the range case planted and broken by that rule alone, or
  * live one draw in six, as the library's corrupted draws it.
  */
 export const caseSpace: Aimed<CaseSource, Feature> = aimed(
 	drawnCase,
 	Arr.map(
-		Arr.filter(corruptions, (k) => Arr.contains(spanRules, k.rule)),
+		Arr.filter(corruptions, (k) => Arr.contains(rangeRules, k.rule)),
 		(k) =>
 			[
 				`${k.from} ${k.rule}` as const,
-				constant<CaseSource>({ kind: "planted", case: spanCase, breaking: k })
+				constant<CaseSource>({ kind: "planted", case: rangeCase, breaking: k })
 			] as const
 	)
 )

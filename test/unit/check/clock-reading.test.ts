@@ -1,11 +1,11 @@
 /**
  * A reading of the database's clock lies in the clock's range: a parameter a clocked member binds to the clock in a unit
  * is a value of PostgreSQL's timestamptz range in that unit (core/clock.ts clockReadingRange) beside its declared type's
- * bounds (scalar/compute/typing.ts param, readingProof), so a deadline of the reading and a contract-bounded delay types
+ * bounds (scalar/compute/typing.ts param, readingProof), so a deadline of the reading and a domain-bounded delay types
  * with no guard exactly where those bounds prove it fits its field, and a guard is asked of every other.
  *
  * The box, exhausted: the clock in millis or micros, the delay bounded within [0, 10^0] to [0, 10^18], and the field
- * an unbounded contract over bigint or one at most 10^16 (clock-reading.fixtures.ts). Each case compiles its write
+ * an unbounded domain over bigint or one at most 10^16 (clock-reading.fixtures.ts). Each case compiles its write
  * (write/program/compile.ts compileWrite) with `now` bound to the clock in its unit; the verdict is the rule restated
  * over the published range (fits): compiled, or refused as PartialOperation at the deadline's cast.
  */
@@ -58,7 +58,7 @@ export const aDeadlineOfAClockReadingAndABoundedDelayTypesWithNoGuardExactlyWher
 			kind: "specification",
 			name: "PostgreSQL's timestamptz range, MIN_TIMESTAMP to END_TIMESTAMP, in the clock's unit, plus the delay's bounds, within the field's (clock-reading.fixtures.ts fits)"
 		},
-		box: "the clock in millis or micros, the delay within [0, 10^0] to [0, 10^18] by threes, the field an unbounded contract over bigint or one at most 10^16",
+		box: "the clock in millis or micros, the delay within [0, 10^0] to [0, 10^18] by threes, the field an unbounded domain over bigint or one at most 10^16",
 		kept: [],
 		kills: [
 			{

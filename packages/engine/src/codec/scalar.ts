@@ -47,7 +47,7 @@ import {
  * sends and nothing in grizzle reads back; PostgreSQL's output texts are read by codec/read.ts alone:
  *
  * - `encode` parses a host value exactly as its carrier's (values/identity.ts parseValue: integer range, numeric
- *   precision and scale with no rounding, a real a binary32 value as it is, -0 as +0, uuid case, span order and fixed
+ *   precision and scale with no rounding, a real a binary32 value as it is, -0 as +0, uuid case, range order and fixed
  *   width, vector dimensions, finite components and cosine domain) and writes the value's canonical text. That text is the
  *   parameter text (bound untyped and cast by the statement, $n::type), the element of an input's array (recordset.ts)
  *   and the fact identity's part. Every value is a quoted array element, so NaN and the infinities travel as text and
@@ -77,8 +77,8 @@ import {
  * | variant | its composite's record literal: the tag's code, then its arm's fields' texts at their attributes, every attribute quoted, every other arm's left NULL |
  *
  * Money never travels as its own locale-formatted text: it is written as numeric text and converted by the
- * statement. A contract column uses its base's codec: the brand has no runtime form, and the library evaluates no
- * contract predicate or regex on the host, a parameter's included: its placeholder is cast to its refinement's domain,
+ * statement. A domain column uses its base's codec: the brand has no runtime form, and the library evaluates no
+ * domain predicate or regex on the host, a parameter's included: its placeholder is cast to its refinement's domain,
  * so PostgreSQL checks it.
  */
 export interface ScalarCodec {
@@ -107,7 +107,7 @@ const subsetHandlesOf = (type: ScalarType): ReadonlySet<string> | undefined => {
 
 /**
  * The carrier admission spec of a descriptor, read off its base (ir/scalar.ts baseOf), which holds its typmod, roster
- * and span, a contract's carrier being its base's: everything the spec needs but a roster's codes, which the
+ * and range, a domain's carrier being its base's: everything the spec needs but a roster's codes, which the
  * installation's codebook holds. An integer numeric's, numeric(p, 0), is the exact integer's of its typmod, its host
  * value a bigint (values/identity.ts CarrierSpec).
  */
@@ -135,7 +135,7 @@ export const carrierSpecOf = (descriptor: ScalarType, codes: Codebook): CarrierS
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return { carrier: type.carrier, width: type.span.width }
+			return { carrier: type.carrier, width: type.range.width }
 		case "variant":
 			return variantSpecOf(type.variant, codes)
 		case "int2":
@@ -192,7 +192,7 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
 
 /**
  * Every roster a type reads codes of: a closed id's and a set's own, a variant's tag's and those of each of its arms'
- * fields, through contracts.
+ * fields, through domains.
  */
 const rostersIn = (type: ScalarType): ReadonlyArray<Roster> => {
 	const base = baseOf(type)
@@ -353,7 +353,7 @@ export const hostText = (
 
 /**
  * The parameter encoder of a template slot (ir/products.ts Encoder, ParamSlot.encode): the codec's encode, the exact
- * parse of the value as its base carrier's, with a refusal as EncodingFailure naming the slot. A refined type's contract
+ * parse of the value as its base carrier's, with a refusal as EncodingFailure naming the slot. A refined type's domain
  * and pattern are PostgreSQL's: the placeholder is cast to the refinement's domain, which checks the value as it is
  * bound, and its refusal is classified into the law (errors/execution.ts LawRejected, witness/classify.ts).
  */

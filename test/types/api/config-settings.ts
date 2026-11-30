@@ -9,7 +9,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *
  * The oracle is the command line's loader as its roster states it (cli/errors.ts configSettings, cli/config.ts
  * onlyKeys): a configuration holds every setting of the roster, each required, and none else. A call the loader would
- * refuse is refused at its line, a setting left out or a setting it has no name for, qti-pie's `contracts` (deleted at
+ * refuse is refused at its line, a setting left out or a setting it has no name for, qti-pie's `domains` (deleted at
  * PIN 3) among them.
  */
 
@@ -24,8 +24,8 @@ const valueOf: { readonly [S in Setting]: string } = {
 	connection: "() => connection"
 }
 
-/** A setting no configuration has, and its value: the setting the deleted contracts were declared under. */
-const stranger = ["contracts", "[]"] as const
+/** A setting no configuration has, and its value: the setting the deleted domains were declared under. */
+const stranger = ["domains", "[]"] as const
 
 /** A cell: the configuration with every setting, one left out, or every setting and the stranger beside them. */
 type Cell = "every setting" | `without ${Setting}` | "every setting and a stranger"

@@ -38,7 +38,7 @@
  * with its code inside Code, and accepted; scanned answered.
  *
  * One variant a write cannot state, which the admission checks all the same: a refined take bound, since a bound is an
- * integer the checker refuses to type by a contract or a pattern beside it (check/params.ts ParamCell.use).
+ * integer the checker refuses to type by a domain or a pattern beside it (check/params.ts ParamCell.use).
  */
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"

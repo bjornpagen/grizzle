@@ -99,7 +99,7 @@ const installed = (live: number) => {
 	const codeOf = (only: NonEmptyReadonlyArray<string> | undefined): ScalarType => ({
 		carrier: "code",
 		caps: capabilitiesOf("code"),
-		contract: undefined,
+		domain: undefined,
 		roster,
 		only
 	})
@@ -107,7 +107,7 @@ const installed = (live: number) => {
 	const bits: ScalarType = {
 		carrier: "bits",
 		caps: capabilitiesOf("bits"),
-		contract: undefined,
+		domain: undefined,
 		roster
 	}
 	return { roster, book, code, codeOf, bits }

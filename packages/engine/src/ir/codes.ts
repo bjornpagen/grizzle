@@ -37,7 +37,7 @@ const noHandleRenames: HandleRenames = new Map()
  *   stored values, which must meet SQL's ORDER BY over the code column, reads it: a reader's merge and a page's fetch
  *   order, whose ties a closed id of any roster breaks by its code (scalar/registry.ts breaksTies), and a fold's max.
  * - a roster's declaration (declaredOrder), which a schema states before any installation holds its codes, and which
- *   the evaluator reads (scalar/compute/evaluate.ts), a contract literal's check and the optimizer's folding among its
+ *   the evaluator reads (scalar/compute/evaluate.ts), a domain literal's check and the optimizer's folding among its
  *   callers. An ordered roster's declared order is its codes' order, since a declaration out of it is refused
  *   (ir/cells.ts rosterCodes); an unordered roster's closed ids have no order of the language (scalar/native.ts
  *   unorderedCodeCapabilities), so the evaluator reads only equality of them, which every rank gives alike.

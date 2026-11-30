@@ -1,9 +1,9 @@
 /**
- * Spans and vectors against PostgreSQL 19 and the pinned pgvector: the host's carriers (scalar/values/span.ts,
+ * Ranges and vectors against PostgreSQL 19 and the pinned pgvector: the host's carriers (scalar/values/range.ts,
  * scalar/values/vector.ts) are PostgreSQL's, value for value.
  *
- * - Span order: PostgreSQL's positions of a batch of int4 spans, every span of bounds within -5..5, under
- *   ORDER BY v::int4range (ties by position) are the host's under compareSpan.
+ * - Range order: PostgreSQL's positions of a batch of int4 ranges, every range of bounds within -5..5, under
+ *   ORDER BY v::int4range (ties by position) are the host's under compareRange.
  * - Vector rounding: every binary64 component strictly inside binary32's range, rounding edges among them, rounds as
  *   PostgreSQL's float8-to-real cast rounds it (Float32Array's rounding is the cast's), and pgvector reads the text the
  *   codec writes (Vector.componentText) as exactly those binary32 components.
@@ -26,7 +26,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
-import { compareSpan, spanText } from "#compiler/scalar/values/span.ts"
+import { compareRange, rangeText } from "#compiler/scalar/values/range.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import {
 	batchOf,
@@ -40,7 +40,7 @@ import {
 	oneCellOf,
 	pgFloatArray,
 	sameComponents,
-	span,
+	range,
 	vector,
 	vectorTypeOf
 } from "#test/pg/values/carriers.fixtures.ts"
@@ -50,7 +50,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { orderOf } from "#test/support/unit/values/support.ts"
 
 /**
- * Span and vector agreement with PostgreSQL orders spans as range_cmp does.
+ * Range and vector agreement with PostgreSQL orders ranges as range_cmp does.
  *
  * Its budget, measured (fastcycle's cull):
  *
@@ -75,24 +75,24 @@ import { orderOf } from "#test/support/unit/values/support.ts"
  * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
  *   runner's floor rule
  */
-export const spanAndVectorAgreementWithPostgreSQLOrdersSpansAsRangeCmpDoes = property.explore(
-	batchOf(span, 600),
+export const rangeAndVectorAgreementWithPostgreSQLOrdersRangesAsRangeCmpDoes = property.explore(
+	batchOf(range, 600),
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
 		budget: { runs: 1, steered: 0 },
 		check:
 			({ tx }) =>
-			(spans) =>
+			(ranges) =>
 				Effect.gen(function* () {
 					const { session: db } = yield* tx
 
-					const payload = jsonText(Arr.map(spans, (s, ord) => ({ ord, v: spanText(s) })))
+					const payload = jsonText(Arr.map(ranges, (s, ord) => ({ ord, v: rangeText(s) })))
 					const rows = yield* db.values(
 						"SELECT c.ord::text FROM jsonb_to_recordset($1::text::jsonb) AS c(ord int4, v text) ORDER BY c.v::int4range, c.ord",
 						[payload]
 					)
-					const host = orderOf(spans, compareSpan)
+					const host = orderOf(ranges, compareRange)
 					const rowsOrder: ReadonlyArray<number> = Arr.map(rows, (r) => Number(r[0]))
 					assert.deepEqual(rowsOrder, host)
 				}),
@@ -100,19 +100,19 @@ export const spanAndVectorAgreementWithPostgreSQLOrdersSpansAsRangeCmpDoes = pro
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/values/span.ts",
+				file: "packages/engine/src/scalar/values/range.ts",
 				original:
 					"\tif (a.start !== b.start) {\n\t\treturn a.start < b.start ? -1 : 1\n\t}\n\tif (a.end !== b.end) {\n\t\treturn a.end < b.end ? -1 : 1",
 				replacement:
 					"\tif (a.end !== b.end) {\n\t\treturn a.end < b.end ? -1 : 1\n\t}\n\tif (a.start !== b.start) {\n\t\treturn a.start < b.start ? -1 : 1",
-				why: "compareSpan compares the upper bounds first; the span order property fails."
+				why: "compareRange compares the upper bounds first; the range order property fails."
 			}
 		]
 	}
 )
 
 /**
- * Span and vector agreement with PostgreSQL rounds binary64 components as PostgreSQL's float8-to-real cast does, and pgvector reads the codec text exactly.
+ * Range and vector agreement with PostgreSQL rounds binary64 components as PostgreSQL's float8-to-real cast does, and pgvector reads the codec text exactly.
  *
  * Its budget, measured (fastcycle's cull):
  *
@@ -137,7 +137,7 @@ export const spanAndVectorAgreementWithPostgreSQLOrdersSpansAsRangeCmpDoes = pro
  * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
  *   runner's floor rule
  */
-export const spanAndVectorAgreementWithPostgreSQLRoundsBinary64ComponentsAsPostgreSQLsFloat8ToRealCastDoesAndPgvectorReadsTheCodecTextExactly =
+export const rangeAndVectorAgreementWithPostgreSQLRoundsBinary64ComponentsAsPostgreSQLsFloat8ToRealCastDoesAndPgvectorReadsTheCodecTextExactly =
 	property.explore(batchOf(components, 1000), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
@@ -199,7 +199,7 @@ export const spanAndVectorAgreementWithPostgreSQLRoundsBinary64ComponentsAsPostg
 	})
 
 /**
- * Span and vector agreement with PostgreSQL refuses what pgvector refuses, by text and through real, reads every admitted component as its binary32 rounding, and the host refuses alike.
+ * Range and vector agreement with PostgreSQL refuses what pgvector refuses, by text and through real, reads every admitted component as its binary32 rounding, and the host refuses alike.
  *
  * Its budget, measured (fastcycle's cull):
  *
@@ -224,7 +224,7 @@ export const spanAndVectorAgreementWithPostgreSQLRoundsBinary64ComponentsAsPostg
  * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
  *   runner's floor rule
  */
-export const spanAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTextAndThroughRealReadsEveryAdmittedComponentAsItsBinary32RoundingAndTheHostRefusesAlike =
+export const rangeAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTextAndThroughRealReadsEveryAdmittedComponentAsItsBinary32RoundingAndTheHostRefusesAlike =
 	property.explore(inputGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [
@@ -314,7 +314,7 @@ export const spanAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTex
 	})
 
 /**
- * Span and vector agreement with PostgreSQL orders vectors as vector_cmp does.
+ * Range and vector agreement with PostgreSQL orders vectors as vector_cmp does.
  *
  * Its budget, measured (fastcycle's cull):
  *
@@ -339,7 +339,7 @@ export const spanAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTex
  * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
  *   runner's floor rule
  */
-export const spanAndVectorAgreementWithPostgreSQLOrdersVectorsAsVectorCmpDoes = property.explore(
+export const rangeAndVectorAgreementWithPostgreSQLOrdersVectorsAsVectorCmpDoes = property.explore(
 	batchOf(vector, 400),
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },

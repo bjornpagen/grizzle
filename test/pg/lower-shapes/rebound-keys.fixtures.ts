@@ -59,8 +59,8 @@ const Member = relation("Member", { package: Name, path: Name, item: Name }, [
 
 const Ledger = schema("ReboundKeys", [Claim, Session, Presented, Moment, Member], [])
 
-/** Each presentation with the sitting's next moment after it, as metis's presentedSpans. */
-const spans = query(Ledger).rule((r) => {
+/** Each presentation with the sitting's next moment after it, as metis's presentedRanges. */
+const ranges = query(Ledger).rule((r) => {
 	const { child, stage, at, k, package: pkg, path } = v(Presented, "presented")
 	const { at: next } = v(Moment, "next")
 	return r
@@ -70,16 +70,16 @@ const spans = query(Ledger).rule((r) => {
 		.find({ at, child, end: r.min(next), k, package: pkg, path, stage })
 })
 
-/** Each learner's item's last span end, as metis's ItemDuration over presentedSpans. */
+/** Each learner's item's last range end, as metis's ItemDuration over presentedRanges. */
 const until = query(Ledger).rule((r) => {
-	const { child, stage, at, k, package: pkg, path, end } = v(spans, "span")
+	const { child, stage, at, k, package: pkg, path, end } = v(ranges, "range")
 	return r
-		.match(spans, { at, child, end, k, package: pkg, path, stage })
+		.match(ranges, { at, child, end, k, package: pkg, path, stage })
 		.find({ child, package: pkg, path, stage, until: r.max(end) })
 })
 
 /**
- * The claimed sitting's items' last span ends: the learner and stage of claim `claim` (the learner first bound at the
+ * The claimed sitting's items' last range ends: the learner and stage of claim `claim` (the learner first bound at the
  * claim's refinement, as metis's guards bind a sitting's child by the signed-in person), its test's items, and each
  * item's fold read at them, as metis's submit reads ItemDuration at the sitting its call names.
  */

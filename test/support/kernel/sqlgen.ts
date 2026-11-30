@@ -817,7 +817,7 @@ const formsOf = (env: Env, type: SqlColumnType, depth: number): Forms => {
 }
 
 /**
- * An expression of a type over what `env` makes visible, its decisions one span. A boolean's floor is a comparison
+ * An expression of a type over what `env` makes visible, its decisions one region. A boolean's floor is a comparison
  * while it may nest, every other floor a leaf, so the recursion ends at the depth bound.
  */
 const exprOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr =>
@@ -1036,11 +1036,11 @@ const unitDerivedEntry = (d: Draw, env: Env, outer: ReadonlyArray<Rel>): Entry =
 
 /**
  * A set-returning call under an alias of no column, `range_minus_multi(int4range(a, b), int4range(c, d)) AS r`: one row
- * per piece, its column named by the alias alone and read by nothing. Each span's bounds are ordered, so PostgreSQL
+ * per piece, its column named by the alias alone and read by nothing. Each range's bounds are ordered, so PostgreSQL
  * folds it at plan time without an error.
  */
 const unitFunctionEntry = (d: Draw): Entry => {
-	const span = (): Expr => {
+	const int4Range = (): Expr => {
 		const lower = d.count(0, 3)
 		return call("int4range", [
 			lit.int(lower, types.integer),
@@ -1050,7 +1050,7 @@ const unitFunctionEntry = (d: Draw): Entry => {
 	const alias = d.relation()
 	const pieces: FromSource = {
 		kind: "function",
-		call: call("range_minus_multi", [span(), span()]),
+		call: call("range_minus_multi", [int4Range(), int4Range()]),
 		alias,
 		columns: { kind: "named", names: [], ordinality: false },
 		lateral: false
@@ -1334,7 +1334,7 @@ const projected = (
 			? distinctCore(targets, from, where)
 			: provedCore("certified", targets, from, where)
 
-/** A query core with outputs of `outputs` when given, its decisions one span. */
+/** A query core with outputs of `outputs` when given, its decisions one region. */
 const coreOf = (
 	d: Draw,
 	env: Env,

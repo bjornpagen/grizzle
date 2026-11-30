@@ -19,9 +19,9 @@
  *   analysis). Oracle: the reference evaluator, a second implementation; the kernel; and the scope, universal. A
  *   column a node binds holds one value per row, not per evaluation, so it is no value the kernel reads off a
  *   derivation (a kept case) and no name of a fixed column (a kept case). The
- *   bare children's schemas may key a relation by a span key, so a containment into one is a span coverage (a PERIOD
+ *   bare children's schemas may key a relation by a range key, so a containment into one is a range coverage (a PERIOD
  *   foreign key, coverage in the analysis's evidence), and the proving shapes may narrow its source facts inside their
- *   target's spans, where a bare child would find none (a kept case).
+ *   target's ranges, where a bare child would find none (a kept case).
  * - Idempotence (generated cases, and the proving shapes' bare children): annotating an annotated DAG states what the
  *   first annotation did, node for node. Oracle: universal.
  * - Shared analyses (generated cases): a compile's analyses under one environment reading the annotations of the
@@ -29,7 +29,7 @@
  *   annotate every node as an analysis of its DAG alone does. Oracle: that analysis, a second implementation.
  *
  * Features: each claim checked (EvidenceFeature), each execution and containment context, an orphaned containment and
- * a span coverage's fact covered apart from its target's spans; each claim and delivered type for idempotence.
+ * a range coverage's fact covered apart from its target's ranges; each claim and delivered type for idempotence.
  */
 import { ReplayToken } from "@bjornpagen/testing/property"
 import { defaultGenConfig, soundnessGenConfig } from "#test/support/oracle/gen/case.ts"
@@ -183,9 +183,11 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 			"delivered one",
 			"a filter over one row",
 			"an orphaned containment inside a transaction",
-			"a span coverage's fact covered apart from its target's spans"
+			"a range coverage's fact covered apart from its target's ranges"
 		],
-		aims: [["a span coverage's fact covered apart from its target's spans", narrowedProvingCases]],
+		aims: [
+			["a range coverage's fact covered apart from its target's ranges", narrowedProvingCases]
+		],
 		kept: [
 			{
 				token: ReplayToken(
@@ -216,7 +218,7 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 					"test/unit/analysis/logical/evidence.test.ts#theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredContainmentsAndFiltersOverOneFact:-:1.d.0.2.2.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.2.2.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.8.5.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.pa8.0.0.1"
 				),
 				reason:
-					"a span coverage typed a bare child, and a parent covered apart from its target's span had none",
+					"a range coverage typed a bare child, and a parent covered apart from its target's range had none",
 				since: "2026-11-14"
 			},
 			{
@@ -260,7 +262,7 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 					"\t\tif (fact.coverage || fact.to.relation !== scan.relation || fact.to.selection.length > 0) {",
 				replacement:
 					"\t\tif (fact.to.relation !== scan.relation || fact.to.selection.length > 0) {",
-				why: "A span coverage proves a bare child (logical/attach.ts containmentOne), which a parent covered apart from its target's span refutes; the bare-children property fails on spanCoverageNarrowed."
+				why: "A range coverage proves a bare child (logical/attach.ts containmentOne), which a parent covered apart from its target's range refutes; the bare-children property fails on rangeCoverageNarrowed."
 			}
 		]
 	})

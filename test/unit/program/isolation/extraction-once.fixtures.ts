@@ -15,7 +15,7 @@ const Gate = relation("Gate", { v: int4 }, ["v"])
 const Pub = relation("Pub", { v: int4, s: int4 }, ["v"])
 const Seen = relation("Seen", { k: int4, v: int4 }, ["k"])
 
-/** A span primary key: its insert has no READ COMMITTED form (write/schedule/plan.ts formedAt). */
+/** A range primary key: its insert has no READ COMMITTED form (write/schedule/plan.ts formedAt). */
 const Room = relation("Room", { room: int4, during: range(int8) }, ["room", "during"])
 
 const stored = { Gate, Pub, Seen, Room } as const

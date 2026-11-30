@@ -397,7 +397,7 @@ export const regionParts = (
 	 * the row's other columns, and PostgreSQL parameterizes the probe's key path by the row alone, as it does any other
 	 * index's. metis's submit probed processed_attempt's key at its unit from the carrier and its coordinates from the row
 	 * of the table it joins (x.doc = c.doc AND x.f0 = s.f0 AND x.f1 = s.f1), which PostgreSQL inside the anti join derives
-	 * no x.doc = s.doc from, so the key's path needed both and lost, at ten loops, to a spanning index of the coordinates
+	 * no x.doc = s.doc from, so the key's path needed both and lost, at ten loops, to an index across the coordinates
 	 * parameterized by the row alone.
 	 */
 	const bindValue = (v: VarDecl, e: Expr, row: boolean): void => {

@@ -37,7 +37,7 @@ interface Member {
 
 export type Feature =
 	| "a closed id, a set and texts"
-	| "a contract"
+	| "a domain"
 	| "a serial"
 	| "an immutable owner"
 	| "a counted family's owner"
@@ -53,7 +53,7 @@ const menu: Arr.NonEmptyReadonlyArray<Member> = [
 		kind: "a closed id, a set and texts",
 		over: (w) => ChangeSet.empty(w).insert(Tag, [])
 	},
-	{ name: "putBudget", kind: "a contract", over: (w) => ChangeSet.empty(w).put(Budget, []) },
+	{ name: "putBudget", kind: "a domain", over: (w) => ChangeSet.empty(w).put(Budget, []) },
 	{ name: "addTicket", kind: "a serial", over: (w) => ChangeSet.empty(w).insert(Ticket, []) },
 	{
 		name: "addOrder",

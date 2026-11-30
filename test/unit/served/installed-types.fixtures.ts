@@ -32,10 +32,10 @@ import { declaredBy } from "#test/support/served-reach.ts"
 
 export type Feature =
 	| "an uninstalled pattern domain refused"
-	| "an uninstalled contract refused"
+	| "an uninstalled domain refused"
 	| "a dropped program whose parameter types the installation installs, compiled"
 	| "a pattern parameter installed, compiled"
-	| "a contract parameter outside the base installed, compiled"
+	| "a domain parameter outside the base installed, compiled"
 	| "a parameter's pattern domain over a field's structural domain"
 
 /** Which of a role's programs the dropped installation keeps (see the header). */
@@ -53,16 +53,16 @@ const keptGen: Gen<Kept> = (source) => ({
 
 /**
  * What a case aimed at a pending feature keeps of every role: every program, for a parameter type installed and
- * compiled; all but the clocked reads, whose `now` is the one contract outside the base, for an uninstalled contract;
+ * compiled; all but the clocked reads, whose `now` is the one domain outside the base, for an uninstalled domain;
  * the clocked reads alone, for an uninstalled pattern domain, a pattern parameter being a read's.
  */
 const aims: ReadonlyArray<readonly [Feature, Kept]> = [
 	["a pattern parameter installed, compiled", { clocked: true, reads: true, world: true }],
 	[
-		"a contract parameter outside the base installed, compiled",
+		"a domain parameter outside the base installed, compiled",
 		{ clocked: true, reads: true, world: true }
 	],
-	["an uninstalled contract refused", { clocked: false, reads: true, world: true }],
+	["an uninstalled domain refused", { clocked: false, reads: true, world: true }],
 	["an uninstalled pattern domain refused", { clocked: true, reads: false, world: false }]
 ]
 
@@ -113,31 +113,31 @@ const drops = ({ shape, kept }: DrawnRole): boolean =>
 	(!kept.reads && shape.reads.length > 0) ||
 	(!kept.world && shape.worldReads.length > 0)
 
-/** The contracts a value of `type` is checked under, outermost first. */
-const contractsOf = (type: ScalarType): ReadonlyArray<string> => {
-	const { contract } = type
-	return contract === undefined ? [] : [contract.name, ...contractsOf(contract.base)]
+/** The domains a value of `type` is checked under, outermost first. */
+const domainsOf = (type: ScalarType): ReadonlyArray<string> => {
+	const { domain } = type
+	return domain === undefined ? [] : [domain.name, ...domainsOf(domain.base)]
 }
 
 /** The types of the columns a parameter binds: a relation's heading's, a scalar's or a clock reading's one. */
 const paramTypes = (param: ParamDecl): ReadonlyArray<ScalarType> =>
 	param.kind === "relation" ? Arr.map(param.heading, (c) => c.type) : [param.type]
 
-/** The parameter types a set of declarations casts to, in installed terms: pattern domains and outside contracts. */
+/** The parameter types a set of declarations casts to, in installed terms: pattern domains and outside domains. */
 interface Needed {
+	readonly patternDomains: ReadonlySet<string>
 	readonly domains: ReadonlySet<string>
-	readonly contracts: ReadonlySet<string>
 }
 
-/** What the parameters `params` are cast to (Needed), the contracts outside the base `declared` names. */
+/** What the parameters `params` are cast to (Needed), the domains outside the base `declared` names. */
 const neededBy = (params: ReadonlyArray<ParamDecl>, declared: ReadonlySet<string>): Needed => ({
-	domains: new Set(
+	patternDomains: new Set(
 		Arr.map(paramDomainUses(params), (use) =>
 			identifierOf(paramDomainIdentity(use.place, use.regex))
 		)
 	),
-	contracts: new Set(
-		Arr.filter(Arr.flatMap(Arr.flatMap(params, paramTypes), contractsOf), (c) => !declared.has(c))
+	domains: new Set(
+		Arr.filter(Arr.flatMap(Arr.flatMap(params, paramTypes), domainsOf), (c) => !declared.has(c))
 	)
 })
 
@@ -190,7 +190,7 @@ export const castsInstalled = (
 		const owned = succeeded(ownLoginOver(built, base), "the login over its base")
 		const needed = neededBy(
 			Arr.flatMap(rolesOf(full.success), (r) => declaredBy(r.served, r.compiled)),
-			new Set(Rec.keys(base.contracts))
+			new Set(Rec.keys(base.domains))
 		)
 		const { installation } = yield* compiledInstallation(built, base, schema.laws.codes(base))
 		const checked = Arr.filter(
@@ -211,7 +211,7 @@ export const castsInstalled = (
 				installation.statements,
 				(st) =>
 					st.kind === "createDomain" &&
-					needed.domains.has(st.name.name) &&
+					needed.patternDomains.has(st.name.name) &&
 					st.constraints.length === 0
 			)
 		) {
@@ -229,25 +229,28 @@ export const castsInstalled = (
 			servedSnapshot(snapshot.success, levelChain(built.base.desc).length - 1),
 			"the dropped installation's snapshot"
 		).derived.params
-		const installedDomains = new Set(installed.domains)
-		const installedContracts = new Set<string>(Arr.map(installed.contracts, (c) => c.name))
-		const missingDomains = Arr.filter([...needed.domains], (d) => !installedDomains.has(d))
-		const missingContracts = Arr.filter([...needed.contracts], (c) => !installedContracts.has(c))
+		const installedPatternDomains = new Set(installed.patternDomains)
+		const installedDomains = new Set<string>(Arr.map(installed.domains, (c) => c.name))
+		const missingPatternDomains = Arr.filter(
+			[...needed.patternDomains],
+			(d) => !installedPatternDomains.has(d)
+		)
+		const missingDomains = Arr.filter([...needed.domains], (c) => !installedDomains.has(c))
 		const compiled = yield* Effect.result(
 			snapshotCompiled({ login: built, owned }, snapshot.success, transactionClock)
 		)
-		if (missingDomains.length > 0 || missingContracts.length > 0) {
+		if (missingPatternDomains.length > 0 || missingDomains.length > 0) {
 			assert.ok(
 				Answered.isFailure(compiled) &&
 					(uninstalled(compiled.failure) || unheldIndex(compiled.failure)),
-				`a login casting a parameter to ${Formatter.format([...missingDomains, ...missingContracts])}, which the installation does not install, is refused as UninstalledDomain, or as UninstalledIndex where a program it compiles first reads through an index the installation does not hold\n${printed()}`
+				`a login casting a parameter to ${Formatter.format([...missingPatternDomains, ...missingDomains])}, which the installation does not install, is refused as UninstalledDomain, or as UninstalledIndex where a program it compiles first reads through an index the installation does not hold\n${printed()}`
 			)
 			if (Answered.isFailure(compiled) && uninstalled(compiled.failure)) {
-				if (missingContracts.length === 0) {
+				if (missingDomains.length === 0) {
 					note("an uninstalled pattern domain refused")
 				}
-				if (missingDomains.length === 0) {
-					note("an uninstalled contract refused")
+				if (missingPatternDomains.length === 0) {
+					note("an uninstalled domain refused")
 				}
 			}
 			return
@@ -262,10 +265,10 @@ export const castsInstalled = (
 		if (Arr.some(roles, drops)) {
 			note("a dropped program whose parameter types the installation installs, compiled")
 		}
-		if (needed.domains.size > 0) {
+		if (needed.patternDomains.size > 0) {
 			note("a pattern parameter installed, compiled")
 		}
-		if (needed.contracts.size > 0) {
-			note("a contract parameter outside the base installed, compiled")
+		if (needed.domains.size > 0) {
+			note("a domain parameter outside the base installed, compiled")
 		}
 	})

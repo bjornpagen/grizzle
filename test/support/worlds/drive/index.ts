@@ -189,9 +189,9 @@ export const serial = (state: ModelState, action: Action): boolean =>
 
 /**
  * Whether a program may go on with `action` in `state`: a serial driver can perform it (`serial`), and the catalog's
- * contract admits it (generate/offered.ts withinTamper). A tamper that changed what a world can do (a policy, a grant,
+ * domain admits it (generate/offered.ts withinTamper). A tamper that changed what a world can do (a policy, a grant,
  * row security, a membership, an attribute, a setting: one drift reports) puts every later call outside grizzle's
- * contract, so a program goes on only by opening a Db, whose calls it then draws none of, by asking drift, or by
+ * domain, so a program goes on only by opening a Db, whose calls it then draws none of, by asking drift, or by
  * migrating, which rewrites what was tampered with or ends refusing the drift it leaves.
  */
 const drivable = (state: ModelState, action: Action): boolean =>
@@ -698,7 +698,7 @@ export type Noting = Pick<Case<WorldFeature>, "noteAll">
  * case notes the action's invalid kinds and its features in the state it ran in.
  *
  * The action must be drivable in the state (`drivable`): a serial driver performing an action that waits on a direct
- * session's transaction would hang, and an action after a tamper outside the contract has no meaning the model gives,
+ * session's transaction would hang, and an action after a tamper outside the specification has no meaning the model gives,
  * so either is the caller's defect.
  */
 export const runStep = (
@@ -713,7 +713,7 @@ export const runStep = (
 		if (!drivable(state, action)) {
 			return yield* Effect.die(
 				new Error(
-					`${whereText(where)} is no action a program may go on with: it waits on the open direct transaction, or follows a tamper outside the contract`
+					`${whereText(where)} is no action a program may go on with: it waits on the open direct transaction, or follows a tamper outside the specification`
 				)
 			)
 		}

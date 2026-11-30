@@ -267,22 +267,22 @@ const Shown = relation("Shown", { child: int4, s: int4, at: int4 }, ["child", "s
 const Moment = relation("Moment", { child: int4, s: int4, at: int4 }, ["child", "s", "at"])
 
 /** The two relations, closed, each in the learner's unit. */
-const SpanBase = schema("SpanBound", [Shown, Moment], [unit("Learner", { child: int4 })])
+const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 })])
 
-/** Whether a span's rule matches the item shown first, as ledger's presentedSpans does, or the moment. */
-export type SpanOrder = "shown first" | "moment first"
+/** Whether a range's rule matches the item shown first, as ledger's presentedRanges does, or the moment. */
+export type RangeOrder = "shown first" | "moment first"
 
 /**
  * Each item shown with its session's least moment after it, the instant it stopped interacting: ledger's
- * presentedSpans. Stored at (child, s), wider than the learner's unit, rooted at the item by a successor
+ * presentedRanges. Stored at (child, s), wider than the learner's unit, rooted at the item by a successor
  * (analysis/theory/successor.ts): of the session's moments its fold reads only the least past the item's instant, one
  * descent of Moment's key order, which navigation reads it by (analysis/theory/navigate.ts #chain), the rule matching
  * the moment first or second.
  */
-const spanOf = (order: SpanOrder) =>
+const rangeOf = (order: RangeOrder) =>
 	derived(
-		"Span",
-		query(SpanBase).rule((r) => {
+		"Range",
+		query(RangeBase).rule((r) => {
 			const { child, s, at } = v(Shown, "shown")
 			const { at: later } = v(Moment, "next")
 			const matched =
@@ -293,26 +293,26 @@ const spanOf = (order: SpanOrder) =>
 		})
 	)
 
-/** Span by the match its rule states first. */
-const spans = {
-	"shown first": spanOf("shown first"),
-	"moment first": spanOf("moment first")
+/** Range by the match its rule states first. */
+const ranges = {
+	"shown first": rangeOf("shown first"),
+	"moment first": rangeOf("moment first")
 } as const
 
-/** SpanBound installed through its first migration, with no login, its rule matching as `order` says. */
-const spanBoundTemplate = (order: SpanOrder) =>
+/** RangeBound installed through its first migration, with no login, its rule matching as `order` says. */
+const rangeBoundTemplate = (order: RangeOrder) =>
 	migratedTemplate({
 		declaredIn: import.meta,
-		name: `span bound, ${order}`,
-		content: { schema: "SpanBound", logins: [] },
+		name: `range bound, ${order}`,
+		content: { schema: "RangeBound", logins: [] },
 		versions: [
 			{
-				schema: schema.extend([SpanBase], "SpanBound_1", [spans[order]], []),
+				schema: schema.extend([RangeBase], "RangeBound_1", [ranges[order]], []),
 				declarations: noDeclarations
 			}
 		],
 		options: {
-			label: order === "shown first" ? "span_bound_shown" : "span_bound_moment",
+			label: order === "shown first" ? "range_bound_shown" : "range_bound_moment",
 			extensions: [],
 			compile: compileInstallation,
 			ambient: ordinarySession,
@@ -320,32 +320,32 @@ const spanBoundTemplate = (order: SpanOrder) =>
 		}
 	})
 
-/** SpanBound with its rule matching the item first, and with it matching the moment first. */
-export const spanShownFirst = spanBoundTemplate("shown first")
-export const spanMomentFirst = spanBoundTemplate("moment first")
+/** RangeBound with its rule matching the item first, and with it matching the moment first. */
+export const rangeShownFirst = rangeBoundTemplate("shown first")
+export const rangeMomentFirst = rangeBoundTemplate("moment first")
 
 /**
- * A case: which match the span's rule states first; the items session 1 of learner 1 shows, `shown`, at instants 10 to
+ * A case: which match the range's rule states first; the items session 1 of learner 1 shows, `shown`, at instants 10 to
  * 10·shown; its moments before the first measure, four, at 15 to 45, each five after an item's; and those added before
  * the second, `added`, after every item's end, at 105 and later.
  */
-export interface SpanCase {
-	readonly order: SpanOrder
+export interface RangeCase {
+	readonly order: RangeOrder
 	readonly shown: 1 | 4
 	readonly added: 16 | 64
 }
 
-export const spanGen: Gen<SpanCase> = (s) => ({
-	order: s.draw(element<SpanOrder>(["shown first", "moment first"])),
+export const rangeGen: Gen<RangeCase> = (s) => ({
+	order: s.draw(element<RangeOrder>(["shown first", "moment first"])),
 	shown: s.draw(element([1, 4] as const)),
 	added: s.draw(element([16, 64] as const))
 })
 
-export type SpanFeature = `the successor's upkeep ran, ${SpanOrder}`
+export type RangeFeature = `the successor's upkeep ran, ${RangeOrder}`
 
 /** The statements that store the other learners' sessions, each one item shown and one moment after it, beside learner
  * 1's (`background`). */
-const spanBackgroundSql = (installed: Installed): ReadonlyArray<string> => {
+const rangeBackgroundSql = (installed: Installed): ReadonlyArray<string> => {
 	const others = `FROM generate_series(2, ${background + 1}) AS g(child)`
 	return [
 		`INSERT INTO ${namesOf(installed).table(Shown)} (child, s, at) SELECT child, 1, 10 ${others}`,
@@ -358,25 +358,25 @@ const momentsSql = (installed: Installed, from: number, to: number, instant: str
 	`INSERT INTO ${namesOf(installed).table(Moment)} (child, s, at) SELECT 1, 1, ${instant} FROM generate_series(${from}, ${to}) AS g(i)`
 
 /**
- * Session 1's spans as Span's table holds them, each item's instant and end, by instant: each item's end the moment five
+ * Session 1's ranges as Range's table holds them, each item's instant and end, by instant: each item's end the moment five
  * after it, whatever moments after every end are added.
  */
-const spansHeld = (installed: Installed, session: RawSession, d: SpanCase) =>
+const rangesHeld = (installed: Installed, session: RawSession, d: RangeCase) =>
 	Effect.gen(function* () {
 		const rows = yield* session.values(
-			`SELECT at, "end" FROM ${namesOf(installed).table(spans[d.order])} WHERE child = 1 AND s = 1 ORDER BY at`,
+			`SELECT at, "end" FROM ${namesOf(installed).table(ranges[d.order])} WHERE child = 1 AND s = 1 ORDER BY at`,
 			[]
 		)
 		assert.deepEqual(
 			Arr.map(rows, (row) => Arr.map(row, String)),
 			Array.from({ length: d.shown }, (_, i) => [String(10 * (i + 1)), String(10 * (i + 1) + 5)]),
-			`${Formatter.format(d)}: each item's span ends at the least moment after it`
+			`${Formatter.format(d)}: each item's range ends at the least moment after it`
 		)
 	})
 
 /**
  * The judge's work at COMMIT of a write of one moment of session 1, after every other, measured on `session` in a
- * transaction rolled back (test/support/judge.ts judgeRun): Span's upkeep's DELETE and INSERT, each statement's work
+ * transaction rolled back (test/support/judge.ts judgeRun): Range's upkeep's DELETE and INSERT, each statement's work
  * (`scannedWork`).
  */
 const momentWork = (installed: Installed, session: RawSession) =>
@@ -403,33 +403,33 @@ const momentWork = (installed: Installed, session: RawSession) =>
 /**
  * One case on a fresh clone, in one session: session 1 of learner 1 with `shown` items and four moments after them,
  * committed, and the judge's work at a later moment's COMMIT measured (`momentWork`); then `added` moments more,
- * committed, and the work measured again. Each statement reads the same rows both times: Span's upkeep re-derives the
+ * committed, and the work measured again. Each statement reads the same rows both times: Range's upkeep re-derives the
  * session the moment touched, reading each item and, for each, the one moment past it, where a fold over every moment
  * past each item reads the `added` moments too, for every item.
  */
-export const runSpan = (
+export const runRange = (
 	installed: Installed,
 	session: RawSession,
-	d: SpanCase,
-	c: Case<SpanFeature>
+	d: RangeCase,
+	c: Case<RangeFeature>
 ) =>
 	Effect.gen(function* () {
 		yield* committedJudged(session, [
-			...spanBackgroundSql(installed),
+			...rangeBackgroundSql(installed),
 			`INSERT INTO ${namesOf(installed).table(Shown)} (child, s, at) SELECT 1, 1, 10 * k FROM generate_series(1, ${d.shown}) AS g(k)`,
 			momentsSql(installed, 1, 4, "10 * i + 5")
 		])
-		yield* spansHeld(installed, session, d)
+		yield* rangesHeld(installed, session, d)
 		const few = yield* momentWork(installed, session)
 		yield* committedJudged(session, [momentsSql(installed, 5, 4 + d.added, "100 + i")])
-		yield* spansHeld(installed, session, d)
+		yield* rangesHeld(installed, session, d)
 		const many = yield* momentWork(installed, session)
 		heldToTheBound(
 			few,
 			many,
 			`${Formatter.format(d)}: each statement the judge runs at a moment's COMMIT does the same work beside 4 moments of the session and beside ${4 + d.added}, beside ${background} other learners`
 		)
-		if (Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "Span")) {
+		if (Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "Range")) {
 			c.note(`the successor's upkeep ran, ${d.order}`)
 		}
 	})
@@ -441,7 +441,7 @@ export const runSpan = (
  */
 const Latest = derived(
 	"Latest",
-	query(SpanBase).rule((r) => {
+	query(RangeBase).rule((r) => {
 		const { child, s, at } = v(Moment, "moment")
 		return r.match(Moment, { child, s, at }).find({ child, s, last: r.max(at) })
 	})
@@ -454,7 +454,7 @@ const Latest = derived(
  */
 const Unmoved = derived(
 	"Unmoved",
-	query(SpanBase).rule((r) => {
+	query(RangeBase).rule((r) => {
 		const { child, s, at } = v(Shown, "shown")
 		return r
 			.match(Shown, { child, s, at })
@@ -466,17 +466,17 @@ const Unmoved = derived(
 /** A fold whose upkeep reads one row at the unit: the latest moment, or a session with an unmoved item. */
 export type FoldShape = "latest" | "unmoved"
 
-/** SpanBase with `shape`'s relation above it, installed through its first migration, with no login. */
+/** RangeBase with `shape`'s relation above it, installed through its first migration, with no login. */
 const foldBoundTemplate = (shape: FoldShape) =>
 	migratedTemplate({
 		declaredIn: import.meta,
 		name: `fold bound, ${shape}`,
-		content: { schema: "SpanBound", logins: [] },
+		content: { schema: "RangeBound", logins: [] },
 		versions: [
 			{
 				schema: schema.extend(
-					[SpanBase],
-					"SpanBound_1",
+					[RangeBase],
+					"RangeBound_1",
 					[shape === "latest" ? Latest : Unmoved],
 					[]
 				),
@@ -551,7 +551,7 @@ export const runFold = (
 		const shown = (from: number, to: number, instant: string) =>
 			`INSERT INTO ${names.table(Shown)} (child, s, at) SELECT 1, 1, ${instant} FROM generate_series(${from}, ${to}) AS g(i)`
 		yield* committedJudged(session, [
-			...spanBackgroundSql(installed),
+			...rangeBackgroundSql(installed),
 			shown(1, 4, "10 * i"),
 			momentsSql(installed, 1, 4, "100 + i")
 		])

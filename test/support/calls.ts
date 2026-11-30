@@ -8,7 +8,7 @@ import { defect } from "#compiler/plan/runtime.ts"
 /**
  * The tests' readings of a member's calls (adapter/db/handles.ts): a read's value as its rows in order, its at most one
  * row, and a write's answer with the refusals a test expects as values beside its outcome. Each reads the public
- * contract alone: a value at `ready`, an outcome after COMMIT, every failure one CallError.
+ * domain alone: a value at `ready`, an outcome after COMMIT, every failure one CallError.
  *
  * The rows of a read's value, in its order (a set's in the order its keys arrived, a list's the program's).
  */

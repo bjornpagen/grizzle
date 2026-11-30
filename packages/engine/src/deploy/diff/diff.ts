@@ -447,7 +447,7 @@ const replacing = (
 ): NonEmptyReadonlyArray<AlterTableAction> =>
 	replace ? [{ kind: "dropConstraint", name }, add] : [add]
 
-/** A primary key or candidate key a B-tree index implements, one with no span; none for any other constraint. */
+/** A primary key or candidate key a B-tree index implements, one with no range; none for any other constraint. */
 const btreeKeyOf = (
 	c: TableConstraint
 ): Extract<TableConstraint, { readonly kind: "primaryKey" | "unique" }> | undefined =>
@@ -4085,7 +4085,7 @@ const typeChanged = (a: ColumnDef, b: ColumnDef): boolean =>
 	canonicalTextOf({ t: a.type, c: a.collation }) !== canonicalTextOf({ t: b.type, c: b.collation })
 
 /**
- * A domain as a column's values are read through it: a law's, a pattern's or a contract's, which is its base type with
+ * A domain as a column's values are read through it: a law's, a pattern's or a domain's, which is its base type with
  * a CHECK, so it holds its base's values; or a roster's, its codes' domain or its sets', whose values are handles of the
  * roster its fate names (ir/codes.ts RosterFate), the codes it stores meaning them only under that roster's
  * codes.
@@ -4201,7 +4201,7 @@ const sameRoster = (before: RosterFate | undefined, after: RosterFate | undefine
 /** What a column of `type` holds, as canonical text: the type read through each domain of `domains` to its base type,
  * under the collation that applies (the column's own, else its domain's), each roster's domain on the way with its
  * roster (DomainReading). A law's domain is its base type with a CHECK, so two types of one representation hold the
- * same values: a pattern's domain and another pattern's, a contract's and its base, two contracts over one base. A
+ * same values: a pattern's domain and another pattern's, a domain's and its base, two domains over one base. A
  * roster's domain holds the handles of its roster alone: two hold the same values only when the previous one's roster
  * continues as the target's (continuesAs), so a code is never cast to another roster's, nor to or from an integer. */
 const representationOf = (
@@ -4978,7 +4978,7 @@ const worldChangesOf = (
  *   of its values, which the reviewer decides.
  * - Changing a field's type: the column is set aside (plan.ts SetAside), its new value the SQL the reviewer writes at a
  *   marked placeholder in its table's fill (structure.fill), or converted in place by its cast when the new type
- *   holds the old one's values (keepsValues: a pattern's domain for another pattern's, a contract added, removed or
+ *   holds the old one's values (keepsValues: a pattern's domain for another pattern's, a domain added, removed or
  *   swapped for another over one base type), since a law's domain is its base type with a law: the cast keeps every
  *   value, and the new type's CHECK judges each as it runs, refusing a stored value with 23514. A roster's domain holds
  *   only its roster's handles, so a closed id or a set keeps its values only on the roster its own continues as
@@ -5008,13 +5008,13 @@ const worldChangesOf = (
  *   CHECK that reads it is re-pointed, NOT VALID (structure) then validated (validate), the old one dropped RESTRICT. A
  *   law that reads closed relations alone is discharged by the migration that states them: its violation query runs
  *   first in Setup, raising with the law's identity when the rows break it (migrationChecks).
- * - Changing a contract predicate: the domain's one constraint replaced in place under its name, dropped and added NOT
+ * - Changing a domain predicate: the domain's one constraint replaced in place under its name, dropped and added NOT
  *   VALID (structure), then validated (validate). A text pattern's domain is named by its pattern, so changing a
  *   field's pattern changes its type to the new pattern's domain, which holds the old one's values: a conversion by
  *   its cast.
  * - Adding a key to a relation that may hold rows: its unique index built concurrently (indexes), which enforces it
  *   from then, then the constraint attached USING INDEX (publish), whose ACCESS EXCLUSIVE no long read runs under; a
- *   key with a span field is added directly in Publish, since PostgreSQL attaches only B-tree indexes. Changing a key
+ *   key with a range field is added directly in Publish, since PostgreSQL attaches only B-tree indexes. Changing a key
  *   builds the new index under a temporary name and swaps it in one statement.
  * - A key of a table both snapshots install that the migration removes or replaces under its name, over columns that
  *   are those of a key the target declares there: PostgreSQL binds a foreign key to the first unique index over its
@@ -5027,7 +5027,7 @@ const worldChangesOf = (
  *   revalidate, enforced on every write from its addition.
  * - An installation's validation statements, the refined constants' casts to their domains: run in Publish when they
  *   are new or changed, as a pattern change changes the domain they cast to, or when a domain they cast to takes a new
- *   constraint, as a contract's predicate change does, so either validates the closed facts as well as the existing
+ *   constraint, as a domain's predicate change does, so either validates the closed facts as well as the existing
  *   rows; removing them drops nothing.
  * - Adding a stored derived relation: its table WITH NO DATA, its primary key and its unique indexes (structure.views),
  *   filled by an INSERT of its definition's rows once every row it reads is written (structure.stored). Changing what a

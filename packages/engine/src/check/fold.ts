@@ -137,8 +137,8 @@ export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | und
 
 /**
  * An operand of a combine's CHECK as its typing reads it: a before, the after or the step value, each a column of the
- * plane's type, compared by its value (Type.base), since natural's count is a contract over bigint and its `+` an
- * exact integer, which meets the contract only through its base.
+ * plane's type, compared by its value (Type.base), since natural's count is a domain over bigint and its `+` an
+ * exact integer, which meets the domain only through its base.
  */
 const operand: ExprDesc = { kind: "base", arg: { kind: "field", field: "plane" } }
 
@@ -154,7 +154,7 @@ const one: ExprDesc = { kind: "literal", value: 1n }
  * there (count's and sum's `+`), so nothing narrows; the combine applies the scalar operations (ir/monoid.ts CombineFn),
  * each of which a check admits only where the host evaluates it, as it must to fill the after. It reads `patterns`,
  * its compile's table, and types a descriptor the typing derives as the registry does outside any schema (bareEnv): a
- * concatenation of a contract's bounded text, whose base the operand reads, is a text within the bytes its parts take
+ * concatenation of a domain's bounded text, whose base the operand reads, is a text within the bytes its parts take
  * together (scalar/compute/typing.ts textWithinBytes), which the equation is judged at.
  */
 export const combineRule = (

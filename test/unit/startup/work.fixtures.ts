@@ -289,7 +289,7 @@ export const stepsAt = (dir: ScratchDir) => (size: Size) =>
  * draftInput), since each is planned from what the one before it compiled: the workload's check pass, which no
  * installation stands behind (ParamSource unserved) because the workload's parameter types are its output; the
  * artifacts every served file compiles over, planned from those types, which name the parameters' domains and join
- * their contracts' laws (98340dcf), and which an executor's compile requires (an installation stands behind it); and
+ * their domains' laws (98340dcf), and which an executor's compile requires (an installation stands behind it); and
  * the draft's installation, under its settings and extensions, among them the served workload compiled over the
  * second.
  */

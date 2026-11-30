@@ -1,10 +1,10 @@
 /**
- * A range overload in a served file reads back as itself. An overload over a span (ir/expr.ts rangeOp) is one instance
+ * A range overload in a served file reads back as itself. An overload over a range (ir/expr.ts rangeOp) is one instance
  * per code and carrier, which the registry and the host evaluator know it by (scalar/compute/registry.ts nativeOp), so
- * a served write whose expressions read one, a CHECK's upper(span) among them, is judged on the host as the compile
+ * a served write whose expressions read one, a CHECK's upper(range) among them, is judged on the host as the compile
  * judges it only where the file's reader answers that instance (served/json.ts `~op:`).
  *
- * Over every overload, each code over each span carrier, a box of 17 × 3: a served file holding it, written by
+ * Over every overload, each code over each range carrier, a box of 17 × 3: a served file holding it, written by
  * servedText, spells it `~op:<code>:<carrier>`; the JSON value an import of that file yields, read by servedFile, holds
  * that very instance; and the file read back writes as the same text again.
  */
@@ -15,7 +15,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { rangeOp } from "#compiler/ir/expr.ts"
-import { spanCarriers } from "#compiler/ir/scalar.ts"
+import { rangeCarriers } from "#compiler/ir/scalar.ts"
 import { servedFile, servedText } from "#compiler/served/json.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
@@ -30,7 +30,7 @@ import {
 export const aRangeOverloadInAServedFileReadsBackAsItsOneInstanceWhichTheRegistryKnowsItByAndWritesAsItselfAgain =
 	property.exhaust(finite(overloadGen), {
 		needs: {},
-		situations: Arr.map(spanCarriers, (c): Feature => `over ${c}`) satisfies ReadonlyArray<
+		situations: Arr.map(rangeCarriers, (c): Feature => `over ${c}`) satisfies ReadonlyArray<
 			Reached<Feature>
 		>,
 		check:
@@ -55,7 +55,7 @@ export const aRangeOverloadInAServedFileReadsBackAsItsOneInstanceWhichTheRegistr
 			kind: "specification",
 			name: "ir/expr.ts rangeOp, the overload's one instance"
 		},
-		box: "every range overload, each code over each span carrier",
+		box: "every range overload, each code over each range carrier",
 		kept: [],
 		kills: [
 			{

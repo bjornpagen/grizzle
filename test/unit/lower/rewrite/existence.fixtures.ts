@@ -538,7 +538,7 @@ export type RegionShapeFeature = "a region an edit reached" | "a region an edit 
  *
  * - Owned bound at the item's owner, matched at its n, beside Slot at an item `item.owner = slot.item` equates to it: the
  *   agreement's shrunk #reordered counterexample (test/types/evidence/agreement.test.ts kept, seed 0x437f2318), Tone's
- *   match and the span filter dropped. Slot binds the owner's class without reading it, so the item's match is an
+ *   match and the range filter dropped. Slot binds the owner's class without reading it, so the item's match is an
  *   existence test, and Owned, which read the item's owner, reads Slot's item, the class's kept member.
  * - Owned bound at the item's id and matched at a variable `item.id = owned.id` equates to it: the agreement's shrunk
  *   #faults counterexample (seed 0xc0714ea1). Owned reads the class it binds, so the item's match is its one binder,

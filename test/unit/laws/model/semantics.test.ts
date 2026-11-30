@@ -1,6 +1,6 @@
 /**
  * A schema of rosters and closed relations states no law of its own: it compiles to the law model of natural alone,
- * the contract every schema holds (schema/own.ts #collectFields), its one law natural's contract, which no column of
+ * the domain every schema holds (schema/own.ts #collectFields), its one law natural's domain, which no column of
  * the schema stores, and its one native object natural's domain, with no constraint or law the migration discharges,
  * and installs.
  *
@@ -91,11 +91,11 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 						assert.deepEqual(
 							Arr.map(m.theory.laws, (l) =>
 								l.detail.kind === "domain"
-									? { contract: l.detail.domain, uses: l.detail.uses.length }
-									: { contract: undefined, uses: 0 }
+									? { domain: l.detail.domain, uses: l.detail.uses.length }
+									: { domain: undefined, uses: 0 }
 							),
-							[{ contract: "natural", uses: 0 }],
-							"the one law is natural's contract, which no column of the schema stores"
+							[{ domain: "natural", uses: 0 }],
+							"the one law is natural's domain, which no column of the schema stores"
 						)
 						assert.deepEqual(
 							Arr.map(m.natives, (n) => n.namespace),

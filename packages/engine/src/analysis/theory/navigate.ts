@@ -1364,7 +1364,7 @@ class Navigator {
 	 * stays a condition of that term. Defined by the first equality of it instead, one with a term of another refinement
 	 * of the column's base carrier, `r.eq(stage, Type.base(number))`, or the value a reader restricted the import to
 	 * (`boundInside`), it took that term's type, and a read of the import delivered its column at the base where it
-	 * states the contract: metis's judge of a first budget met the timing limits' stage as a bigint at TestBudget's step,
+	 * states the domain: metis's judge of a first budget met the timing limits' stage as a bigint at TestBudget's step,
 	 * refused as operands of two types. A variable no inlined import binds, one a probe's region or another condition
 	 * of the rule equates with a term, is defined by the first equality that does. A bare literal, which has no type of
 	 * its own and takes the type of the term it meets, defines no variable, so a condition the rule states of a variable

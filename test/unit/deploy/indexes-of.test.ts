@@ -14,7 +14,7 @@
  * reader of an identity), with the reasons it records, under the relation the snapshot's theory records for that table
  * (an ordinary one at its level's schema, a stored derived one by its table's identifier); each key column a field where the theory records one at that column, the fixture's derived
  * relation's table columns being its fields' own names, and otherwise a law column with the laws its manifest object
- * records; each with a B-tree's direction, or none for a span key's GiST.
+ * records; each with a B-tree's direction, or none for a range key's GiST.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"

@@ -17,13 +17,13 @@ import { succeeded, throwsDefect } from "#test/support/assert.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { declaredTypeGen, setTypeGen } from "#test/support/unit/ir/types.ts"
 
-/** The int8 carrier, no contract. */
-const int8: ScalarType = { carrier: "int8", caps: capabilitiesOf("int8"), contract: undefined }
+/** The int8 carrier, no domain. */
+const int8: ScalarType = { carrier: "int8", caps: capabilitiesOf("int8"), domain: undefined }
 
-/** natural: the builtin contract over int8. */
+/** natural: the builtin domain over int8. */
 const natural: ScalarType = {
 	carrier: "int8",
-	contract: {
+	domain: {
 		name: succeeded(parseDeclaredName("natural")),
 		base: int8,
 		predicate: undefined,
@@ -42,7 +42,7 @@ const roster = Roster.of(
 const set: ScalarType = {
 	carrier: "bits",
 	caps: capabilitiesOf("bits"),
-	contract: undefined,
+	domain: undefined,
 	roster
 }
 
@@ -50,7 +50,7 @@ const set: ScalarType = {
 const code: ScalarType = {
 	carrier: "code",
 	caps: capabilitiesOf("code"),
-	contract: undefined,
+	domain: undefined,
 	roster,
 	only: undefined
 }
@@ -116,7 +116,7 @@ const hostOf = (literal: TypedLiteral): Value => {
 		case "date":
 		case "inet":
 		case "cidr":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return assert.fail(`no host value of the box for ${literal.kind}`)
@@ -264,7 +264,7 @@ export const laws = (
 const text: ScalarType = {
 	carrier: "text",
 	caps: capabilitiesOf("text"),
-	contract: undefined,
+	domain: undefined,
 	text: "wildcard"
 }
 
@@ -300,17 +300,17 @@ export const constructs = (spec: MonoidSpec, carrier: ScalarType): boolean =>
 			combineRule(spec, carrier, new AnalyzedPatterns()) === undefined
 	})
 
-/** Whether a type is natural, the builtin contract count's plane is: its declared descriptor's own type. */
+/** Whether a type is natural, the builtin domain count's plane is: its declared descriptor's own type. */
 export const isNatural = (t: ScalarType): boolean =>
 	sameScalarType(t, scalarOf(naturalDescriptor.desc, {}))
 
 /**
  * What admits answered of a monoid at a carrier, and sum admitting numeric of no typmod, numeric's, as a field or a
- * contract's base declares it.
+ * domain's base declares it.
  */
 export type AdmitsFeature = `${MonoidName} admits` | `${MonoidName} refuses` | "sum admits numeric"
 
-/** Whether a carrier is numeric of no typmod, numeric or a contract over it (ir/scalar.ts numericBoundOf). */
+/** Whether a carrier is numeric of no typmod, numeric or a domain over it (ir/scalar.ts numericBoundOf). */
 export const isPgNumeric = (t: ScalarType): boolean => numericBoundOf(t) !== undefined
 
 /** A monoid, and a declared type it may admit. */
@@ -320,7 +320,7 @@ export type AdmitsCase = readonly [MonoidName, ScalarType]
 export const admitsCaseGen: Gen<AdmitsCase> = (source) =>
 	[source.draw(element(monoidNames)), source.draw(declaredTypeGen)] as const
 
-/** numeric, bare and as a contract's base: numeric of no typmod at numeric's own limits. */
+/** numeric, bare and as a domain's base: numeric of no typmod at numeric's own limits. */
 const pgNumericTypes: Arr.NonEmptyReadonlyArray<ScalarType> = [
 	scalarOf({ kind: "pg", type: "numeric" }, {}),
 	scalarOf(
@@ -341,7 +341,7 @@ const atSet =
 	(source) =>
 		[name, source.draw(setTypeGen)] as const
 
-/** sum at numeric, bare or a contract's base. */
+/** sum at numeric, bare or a domain's base. */
 const sumAtPgNumeric: Gen<AdmitsCase> = (source) =>
 	["sum", source.draw(element(pgNumericTypes))] as const
 

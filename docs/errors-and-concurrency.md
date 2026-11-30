@@ -151,7 +151,7 @@ stored members.
 | `family`     | `order` (`"ordered"` or `"counted"`), `member` (a side), `slots` (`{ owner, count }`)                           |
 | `tree`       | `member`, `slots`, `root` (the root fields, a list)                                                             |
 | `fold`       | `family` (its slots), `monoid`, `step` and `end` (sides)                                                        |
-| `contract`   | `contract`                                                                                                      |
+| `domain`     | `domain`                                                                                                        |
 | `pattern`    | `relation`, `field`, `patterns`: each `{ source, flags }` as that field spells it, one rule per field           |
 | `variant`    | `relation`, `field`, `variant`: a variant field's value is of one arm, each field of its type and its arm's check holding, one rule per field |
 | `generated`  | `relation`, `field`: a generated field whose term has no value at a row, a closed read at a key its relation lacks |
@@ -333,7 +333,7 @@ fails with its `CallError`, by its `_tag`:
   other, and over HTTP the call's error is `unavailable`, reason `verifierUnavailable`, retried safely, so an outage of
   your verifier never reads as a refused token.
 - **`transient`**: its `reason` is `SerializationFailure` (40001), `Deadlock` (40P01), or a concurrent transaction's
-  work the statement met (`PutTargetConflict`, `SpanKeyChange`, `UnseenOccupant`). grizzle never
+  work the statement met (`PutTargetConflict`, `RangeKeyChange`, `UnseenOccupant`). grizzle never
   runs a call again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing
   and came of another transaction's committed work, and PostgreSQL's serializable implementation cancels an attempt
   only once a transaction it conflicts with has committed, "such that an immediate retry will not fail again on

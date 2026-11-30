@@ -204,8 +204,8 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				retried += 1
 			}
 			const result = defined(run.results["direct"], "the direct writer's result")
-			const span = (w: string) => defined(run.spans[w], `${w}'s span`)
-			const [d, a] = [span("direct"), span("app")]
+			const range = (w: string) => defined(run.ranges[w], `${w}'s range`)
+			const [d, a] = [range("direct"), range("app")]
 			if (result._tag === "Failed") {
 				const inside = d.start < a.end && a.end < d.end
 				if (
@@ -214,7 +214,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 					!inside
 				) {
 					return refusedJudgment(
-						`the direct writer failed with ${describeStepOutcome(result.failure)}, where only 40001 inside a grizzle commit's span is allowed`
+						`the direct writer failed with ${describeStepOutcome(result.failure)}, where only 40001 inside a grizzle commit's range is allowed`
 					)
 				}
 			} else if (result._tag !== "Committed") {

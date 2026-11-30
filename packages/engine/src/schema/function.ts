@@ -28,7 +28,7 @@ import {
 	type NamedDesc,
 	type VariantSpellingDesc
 } from "#compiler/ir/desc.ts"
-import { ownedContractNames } from "#compiler/scalar/contract.ts"
+import { ownedDomainNames } from "#compiler/scalar/domain.ts"
 import {
 	builderLoc,
 	frozenCopy,
@@ -114,14 +114,14 @@ const functionTypeOf = (value: unknown, label: string): FunctionTypeDesc => {
 }
 
 /**
- * The names of the consumers' contracts a function type holds a value of at any depth (scalar/contract.ts
- * ownedContractNames): its value's type's, or each field's of the heading of its rows or its row; each once, in code
+ * The names of the consumers' domains a function type holds a value of at any depth (scalar/domain.ts
+ * ownedDomainNames): its value's type's, or each field's of the heading of its rows or its row; each once, in code
  * point order.
  */
 const ownedNames = (t: FunctionTypeDesc): ReadonlyArray<string> => {
 	switch (t.kind) {
 		case "value":
-			return ownedContractNames(t.type).toSorted(compareCodePoints)
+			return ownedDomainNames(t.type).toSorted(compareCodePoints)
 		case "rows":
 		case "row":
 			return [...new Set(t.heading.flatMap((field) => ownedNames(field.type)))].toSorted(
@@ -132,8 +132,8 @@ const ownedNames = (t: FunctionTypeDesc): ReadonlyArray<string> => {
 
 /**
  * What a declared function takes after its definition, `mints`, as a JavaScript caller passes it (types/schema MintsOf):
- * where its result holds a value of a consumer's contract, a record of each such contract's key by the contract's name,
- * each a value mintOf would take (core/brand.ts admitHostKey), since its body makes the contract's values; nothing
+ * where its result holds a value of a consumer's domain, a record of each such domain's key by the domain's name,
+ * each a value mintOf would take (core/brand.ts admitHostKey), since its body makes the domain's values; nothing
  * otherwise. Whose each key is, the types judge.
  */
 const admitMints = (
@@ -363,7 +363,7 @@ const admitFunction = (
 
 /**
  * fn(name, definition, mints): a declared function, which a level lists among its relations, `schema("App",
- * [...relations, f], statements)`, and the keys of the consumers' contracts its result holds (admitMints). Its value
+ * [...relations, f], statements)`, and the keys of the consumers' domains its result holds (admitMints). Its value
  * holds its name, its argument types by name, its result type, its volatility and its null input; its Description holds
  * its arguments in code point order of their names (byName), its parameters' order, the functions its body calls and
  * its body too.

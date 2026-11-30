@@ -1,7 +1,7 @@
 /**
  * The builder and the checker give every generated query read the meaning its program states
  * (test/support/oracle/public): each read built, checked, and evaluated by the reference over the checked IR answers
- * as the program's own meaning does, compared by the answer's contract (a set, or ordered where the read delivers in
+ * as the program's own meaning does, compared by the answer's specification (a set, or ordered where the read delivers in
  * order), and each heading group of a heterogeneous union's root likewise.
  *
  * Oracle: a second implementation, the program's meaning evaluated straight from the generated program against the

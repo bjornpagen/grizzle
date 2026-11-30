@@ -1,5 +1,5 @@
 /** What the property of advice.test.ts reads: its space of plans, PostgreSQL's reading of an advice string, and the
- * advice a plan states by the contract (CARRY-CONTRACT.md §5), each its own implementation. */
+ * advice a plan states, each its own implementation. */
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
@@ -378,7 +378,7 @@ export const parsedAtoms = (advice: string): ReadonlyArray<Atom> => {
 }
 
 /**
- * The atoms a plan states (CARRY-CONTRACT.md §5), the specification the printer is held to: for each level, its join
+ * The atoms a plan states (CARRY-DOMAIN.md §5), the specification the printer is held to: for each level, its join
  * order where its problem joins two items or more, each join's members in order, a member joining several items its
  * own order bracketed by parentheses; for each member after a join's first, the method that puts it inner, a nested
  * loop's plain one or a hash join, named as its item or, joining several, as the set of them in its range-table order,

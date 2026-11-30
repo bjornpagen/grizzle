@@ -4217,7 +4217,7 @@ export const unmaskedKey = (r: IsolationReason): string =>
 
 /**
  * The reasons the writes of role `i`'s members give where they are joined with none of some outside reads of their
- * statement, as the contract restates them over the statements' expansions (test/support/expanded.ts), among `c`'s roles
+ * statement, as the specification restates them over the statements' expansions (test/support/expanded.ts), among `c`'s roles
  * at READ COMMITTED alone, so every round reads the same installation: for each write of a member with an outside read
  * and a write, the outside reads of its statement whose group none of its `from` reads, in their order, the first
  * named and the others counted each once, a read again at another site or arrival of its query CTE the same read
@@ -4378,7 +4378,7 @@ export const sharedFeatures = (st: StatementFacts): ReadonlyArray<SharedFeature>
 /**
  * A case of the form search: a drawn installation (caseGen's), and the roles with a change member that has no READ
  * COMMITTED form (analysis/isolation/facts.ts Unformed), each with the sites it has none at, by member and relation, an
- * insert into a span primary key. Such a role has no member at READ COMMITTED, so its sketch's READ COMMITTED members
+ * insert into a range primary key. Such a role has no member at READ COMMITTED, so its sketch's READ COMMITTED members
  * are none (`formOf`).
  */
 interface FormCase {

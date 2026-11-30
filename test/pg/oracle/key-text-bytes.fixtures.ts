@@ -114,8 +114,8 @@ const startOf = (c: CompanionType): unknown => {
 }
 
 /**
- * The keys a field grizzle fills with a companion's values takes (scalar/contract.ts admitMintKey): Id's, the tests' id
- * key, since Id is a consumer's contract; none for any other type, natural grizzle's own among them.
+ * The keys a field grizzle fills with a companion's values takes (scalar/domain.ts admitMintKey): Id's, the tests' id
+ * key, since Id is a consumer's domain; none for any other type, natural grizzle's own among them.
  */
 const mintOf = (c: CompanionType): ReadonlyArray<symbol> => {
 	switch (c) {

@@ -166,7 +166,7 @@ export const generatedVolatilityRule = (volatility: Volatility): GeneratedRule |
  * caller's value: an outcome on the pattern's rule. That holds where some value of the expression's type is one of the
  * declared type's; where the text analysis proves none is (disjointTexts), every row's value breaks the domain and no row
  * is ever written, so the field is refused. Any other difference is a cast grizzle never makes implicitly: a typmod
- * rounds, and a contract, natural among them, is a type of its own.
+ * rounds, and a domain, natural among them, is a type of its own.
  */
 export const generatedTypeRule = (
 	declared: ScalarType,

@@ -23,7 +23,7 @@
  * its typmod, a bytes value that is no Uint8Array, is refused by its type's input function (ValueRefused, the codec's
  * fault, as a write's fact is refused: scalar/values/identity.ts readField), a field the row lacks factShape as a fact
  * lacking it is, so a write's fact, which states no field grizzle draws or the call computes, is no row of R; and a
- * value outside its type's contract or pattern by its domain (DomainRefused), which a brand, unchecked, does not
+ * value outside its type's domain or pattern by its domain (DomainRefused), which a brand, unchecked, does not
  * exclude. Each refusal names the field of R it is about, as R's reading names it. That is admit's, once a row
  * (`evaluate.admit(R, row)`, `admission`), every refusal of it a Result, none thrown: an admitted row is evaluated as a
  * row of any source of R with no domain judged again, over one reading of its admitted values, each column read once

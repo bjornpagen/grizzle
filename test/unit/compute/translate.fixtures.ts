@@ -315,14 +315,14 @@ type Operand =
 	  }
 
 /**
- * What it is cast to: a text type, a contract over one whose predicate bounds the length below the image's longest
+ * What it is cast to: a text type, a domain over one whose predicate bounds the length below the image's longest
  * member, so nothing proves it, the collapsed texts, every text with no tab, LF or CR and a space only between two
  * other characters, or a numeric, whose lexical form the operand is parsed into.
  */
 type Target =
 	| { readonly kind: "a text type"; readonly source: string }
 	| {
-			readonly kind: "a contract over a text type"
+			readonly kind: "a domain over a text type"
 			readonly source: string
 			readonly below: number
 	  }
@@ -432,7 +432,7 @@ export const castGen: Gen<readonly [Operand, Target]> = (source) => {
 			[
 				1,
 				(s) => ({
-					kind: "a contract over a text type",
+					kind: "a domain over a text type",
 					source: s.draw(textTarget(image)),
 					below: longest - 1
 				})
@@ -447,7 +447,7 @@ export const castGen: Gen<readonly [Operand, Target]> = (source) => {
 export type TranslatedInclusion =
 	| "an image inside the target"
 	| "an image outside the target"
-	| "a contract's predicate unproved"
+	| "a domain's predicate unproved"
 	| "any text outside the target"
 	| "a collapse inside the collapsed texts"
 	| "a refinement past the analysis bounds"

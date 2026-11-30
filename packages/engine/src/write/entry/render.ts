@@ -209,10 +209,10 @@ const probeRow = "r0"
  * The body of each probe of a writable entry (physical/ddl/roles.ts installs one per unique object of T its precheck
  * calls, write/entry/precheck.ts), at the values `given` names for the fields it compares (write/insert/unique.ts
  * probeParams): true where a fact of T outside the entry meets them at the probed object, within its guards on both
- * sides, equal at its compared fields, overlapping at its span, the entry's membership at that fact false:
+ * sides, equal at its compared fields, overlapping at its range, the entry's membership at that fact false:
  *
  *   EXISTS (SELECT true FROM T AS r0 WHERE <guards at r0> AND <guards at given> AND r0.f = <f given> ...
- *     [AND r0.span && <span given>] AND NOT (<membership at r0>) IS TRUE)
+ *     [AND r0.range && <range given>] AND NOT (<membership at r0>) IS TRUE)
  *
  * The membership is rendered once for every probe of the entry. One rendering serves both readers: the probe function
  * the installation creates, over its parameters, and the certifier's read of a call of it, over the call's arguments
@@ -256,7 +256,7 @@ export const renderProbes = (
 							...within(probed, stored),
 							...within(probed, given),
 							...u.equal.map((f) => typedEq(f.type, stored(f), given(f), options.names)),
-							...(u.kind === "span" ? [binary("&&", stored(u.span), given(u.span))] : [])
+							...(u.kind === "range" ? [binary("&&", stored(u.range), given(u.range))] : [])
 						],
 						outside
 					)

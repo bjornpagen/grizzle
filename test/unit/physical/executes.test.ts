@@ -1,6 +1,6 @@
 /**
  * EXECUTE follows what a role's statements evaluate (physical/ddl/roles.ts roleExecutes, InstallBuilder.evaluated),
- * over generated worlds (test/support/executes.ts): rosters, sets, a contract, laws whose CHECKs and generated columns
+ * over generated worlds (test/support/executes.ts): rosters, sets, a domain, laws whose CHECKs and generated columns
  * cast into their domains, and roles writing drawn relations.
  *
  * The property: for every role, the constants it is granted EXECUTE on are exactly those its statements evaluate,

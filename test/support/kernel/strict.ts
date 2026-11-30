@@ -29,13 +29,13 @@ import type {
 } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
-import { recordAttributes } from "#compiler/scalar/values/record.ts"
 import {
-	makeSpan,
-	type Span,
-	type SpanEndpointCarrier,
-	type SpanEndpointHost
-} from "#compiler/scalar/values/span.ts"
+	makeRange,
+	type RangeValue,
+	type RangeEndpointCarrier,
+	type RangeEndpointHost
+} from "#compiler/scalar/values/range.ts"
+import { recordAttributes } from "#compiler/scalar/values/record.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { setWidth } from "#test/support/closed/bit-text.ts"
@@ -55,7 +55,7 @@ const strictFaults = [
 	"floatRange",
 	"boolSyntax",
 	"moneyShape",
-	"spanSyntax",
+	"rangeSyntax",
 	"bitsSyntax",
 	"bytesSyntax",
 	"vectorSyntax",
@@ -360,7 +360,7 @@ export const strictComponent = (text: string): Result.Result<number, StrictFault
  * range_out of a nonempty bounded half-open range, "[start,end)": its two endpoint texts, the text between "[" and its
  * one comma and between that comma and ")", which the endpoint's own strict reader reads (endpointReaders).
  */
-const spanEndpoints = (text: string): readonly [string, string] | undefined => {
+const rangeEndpoints = (text: string): readonly [string, string] | undefined => {
 	const n = text.length
 	if (n < 5 || !codeIs(text, 0, 0x5b) || !codeIs(text, n - 1, 0x29)) {
 		return undefined
@@ -373,31 +373,31 @@ const spanEndpoints = (text: string): readonly [string, string] | undefined => {
 }
 
 const endpointReaders: {
-	readonly [P in SpanEndpointCarrier]: (
+	readonly [P in RangeEndpointCarrier]: (
 		text: string
-	) => Result.Result<SpanEndpointHost[P], StrictFault>
+	) => Result.Result<RangeEndpointHost[P], StrictFault>
 } = {
 	int4: readNumber("int4"),
 	int8: strictIntegers.int8,
 	date: (text) => toResult(toCalendarDate(text))
 }
 
-const readSpan =
-	<P extends SpanEndpointCarrier>(endpoint: P) =>
-	(text: string): Result.Result<Span<SpanEndpointHost[P]>, StrictFault> => {
-		const endpoints = spanEndpoints(text)
+const readRange =
+	<P extends RangeEndpointCarrier>(endpoint: P) =>
+	(text: string): Result.Result<RangeValue<RangeEndpointHost[P]>, StrictFault> => {
+		const endpoints = rangeEndpoints(text)
 		if (endpoints === undefined) {
-			return Result.fail("spanSyntax")
+			return Result.fail("rangeSyntax")
 		}
-		const read: (text: string) => Result.Result<SpanEndpointHost[P], StrictFault> =
+		const read: (text: string) => Result.Result<RangeEndpointHost[P], StrictFault> =
 			endpointReaders[endpoint]
 		const s = read(endpoints[0])
 		const e = read(endpoints[1])
 		if (Result.isFailure(s) || Result.isFailure(e)) {
-			return Result.fail("spanSyntax")
+			return Result.fail("rangeSyntax")
 		}
-		const span = makeSpan(endpoint, s.success, e.success)
-		return span.ok ? Result.succeed(span.value) : Result.fail("spanSyntax")
+		const range = makeRange(endpoint, s.success, e.success)
+		return range.ok ? Result.succeed(range.value) : Result.fail("rangeSyntax")
 	}
 
 /** vector_out text: "[c1,...,cn]" of exactly the column's dimensions, each component read exactly as binary32. */
@@ -568,9 +568,9 @@ const readers: {
 	sha256: () => readDigest,
 	code: (spec) => readCode(spec.roster),
 	bits: (spec) => readBits(spec.roster),
-	range4: () => readSpan("int4"),
-	range8: () => readSpan("int8"),
-	rangeDate: () => readSpan("date"),
+	range4: () => readRange("int4"),
+	range8: () => readRange("int8"),
+	rangeDate: () => readRange("date"),
 	vector: (spec) => readVector(spec),
 	tsvector: () => (text) => toResult(validateText(text)),
 	exactInteger: () => strictIntegers.exactInteger,

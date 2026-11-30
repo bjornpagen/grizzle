@@ -7,7 +7,7 @@
  * takes the callback as a JavaScript caller passes it, so the refusals below reach it at run time.
  *
  * Oracle: ownership's own acceptance of each composed check, and its refusal of a literal of another host kind or
- * roster and of two contracts of different identity.
+ * roster and of two domains of different identity.
  *
  * Features: arithmetic, a cast, charLength and a handle; each refusal.
  */
@@ -91,15 +91,15 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 	)
 
 const otherKey = Symbol("Other")
-/** Row checks over the field registry and the scalar catalogue refuses a row field's literal of another host kind or roster, and two contracts of different identity. Its budget is its suite's before it was a property (test/unit/schema/integration.test.ts at 4ca3036a): 60 runs and 60 steered cases. */
-export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAnotherHostKindOrRosterAndTwoContractsOfDifferentIdentity =
+/** Row checks over the field registry and the scalar catalogue refuses a row field's literal of another host kind or roster, and two domains of different identity. Its budget is its suite's before it was a property (test/unit/schema/integration.test.ts at 4ca3036a): 60 runs and 60 steered cases. */
+export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAnotherHostKindOrRosterAndTwoDomainsOfDifferentIdentity =
 	property.explore(
 		(source) => ({
 			refused: source.draw(
 				element<Refused>([
 					"a number for a bigint",
 					"a handle off the roster",
-					"two contracts meeting"
+					"two domains meeting"
 				])
 			),
 			n: source.draw(int(-1000, 1000))
@@ -110,7 +110,7 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 			situations: [
 				"a number for a bigint",
 				"a handle off the roster",
-				"two contracts meeting"
+				"two domains meeting"
 			] satisfies ReadonlyArray<Reached<Refused>>,
 			check:
 				(_, c: Case<Refused>) =>
@@ -125,8 +125,8 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 									)
 								case "a handle off the roster":
 									return checkBuilder("bad", Account, (r: LooseRow) => r.eq(r.kind, "c"))
-								case "two contracts meeting": {
-									/** A contract's name is one literal by its type: the other identity is written here. */
+								case "two domains meeting": {
+									/** A domain's name is one literal by its type: the other identity is written here. */
 									const Pair = relation(
 										"Pair",
 										{ a: Cents, b: domain<typeof otherKey>()("Other", int8) },
@@ -142,7 +142,7 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 					}),
 			oracle: {
 				kind: "specification",
-				name: "a literal of another host kind or roster, and two contracts of different identity, refused"
+				name: "a literal of another host kind or roster, and two domains of different identity, refused"
 			},
 			kept: [],
 			kills: [

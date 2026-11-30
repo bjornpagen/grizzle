@@ -17,7 +17,7 @@ export type Feature =
 	| "an id the snapshot sees"
 	| "an id in another epoch than the horizon's"
 
-export const span = 2 ** 32
+export const range = 2 ** 32
 
 const half = 2 ** 31
 
@@ -26,17 +26,17 @@ const firstNormal = 3
 
 /** The full horizon of `placed`. */
 export const horizonOf = (placed: Pick<Placed, "epoch" | "low">): bigint =>
-	BigInt(placed.epoch) * BigInt(span) + BigInt(placed.low)
+	BigInt(placed.epoch) * BigInt(range) + BigInt(placed.low)
 
 /** The least offset from `horizon` an id may stand at: within 2^31 of it, and no lower than the first normal id. */
 const leastOffset = (horizon: bigint): number =>
 	horizon - BigInt(half - 1) < BigInt(firstNormal) ? firstNormal - Number(horizon) : -(half - 1)
 
 export const placedGen: Gen<Placed> = (source) => {
-	const epoch = source.draw(element([0, 1, 7, span - 2]))
+	const epoch = source.draw(element([0, 1, 7, range - 2]))
 	const least = epoch === 0 ? firstNormal + 1 : 0
 	const low = source.draw(
-		oneOf([element([least, half - 1, half, half + 1, span - 1]), int(least, span - 1)])
+		oneOf([element([least, half - 1, half, half + 1, range - 1]), int(least, range - 1)])
 	)
 	const below = leastOffset(horizonOf({ epoch, low }))
 	const running = source.draw(

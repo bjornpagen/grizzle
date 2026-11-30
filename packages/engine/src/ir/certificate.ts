@@ -8,7 +8,7 @@ import type { Carrier } from "#compiler/ir/scalar.ts"
 
 /**
  * A type, collation or coercion identity a proof depends on: a type by its label (scalar.ts typeLabel), a collation by
- * its qualified name, a native cast by its carriers, a coercion into a contract domain by the domain type's label, and an
+ * its qualified name, a native cast by its carriers, a coercion into a declared domain by the domain type's label, and an
  * index access method and operator class an approximate shape rests on.
  */
 export type CoercionIdentity =

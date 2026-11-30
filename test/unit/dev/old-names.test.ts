@@ -1,11 +1,14 @@
 /**
  * Nothing in grizzle's tree spells its API as it was spelt before PostgreSQL's names (old-names.fixtures.ts): no
  * member of the pg namespace, no name gone from every entry, no old name read off an entry's namespace or imported from
- * a public module, no contract entry, in a document no code span of an old name and no word of a name's history, and in
- * a package's source no old word in a text it shows its user.
- * The documents (README, CONTRIBUTING, SKILL and docs/), the tests and the benchmarks are read whole, so a program a
- * test builds as a string is held as a module is; the codemod that rewrites a consumer's old spellings
- * (scripts/dev/star-imports.sh and its plugin) is no file of the scan, since spelling them is its job.
+ * a public module, no contract entry, in a document no code span of an old name and no word of a name's history, in
+ * a package's source no old word in a text it shows its user, and nowhere, a path, an identifier, a key, a literal, a
+ * comment or a word, a range's or a domain's retired name, the engine's internals included, but where another owner
+ * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
+ * The documents (README, CONTRIBUTING, TODO, SKILL and docs/), the root's configurations, the tests, the benchmarks,
+ * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
+ * is; the codemod that rewrites a consumer's old spellings (scripts/dev/star-imports.sh and its plugin) is no file of
+ * the scan, since spelling them is its job.
  *
  * Oracle: the specification, the old spellings Bjorn's cutover deletes, read over the checkout's files.
  */
@@ -16,9 +19,9 @@ import { Effect } from "effect"
 import { oldNameFiles } from "#test/unit/dev/old-names.dictionary.ts"
 import { oldSpellingsOf } from "#test/unit/dev/old-names.fixtures.ts"
 
-/** No file of the documents, the tests or the benchmarks holds an old spelling of grizzle's API. */
+/** No file of the documents, the configurations, the tests, the benchmarks, the scripts or the sources holds an old spelling of grizzle's API or a retired word. */
 export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNameFiles, {
-	box: "every document, test module and benchmark module of the checkout, the scan's own modules apart",
+	box: "every document, configuration, test, benchmark, script and source module of the checkout, the scan's own modules and the codemod apart",
 	needs: { checkout: Checkout.dir },
 	situations: [],
 	check: (resources) => (file) =>
@@ -45,6 +48,12 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			original: "the installation installs no domain ",
 			replacement: "the installation installs no contract ",
 			why: "A refusal names a domain by its old name, contract: grizzle's voice teaches the vocabulary the cutover deleted to every user who reads it."
+		},
+		{
+			file: "packages/engine/src/check/allen.ts",
+			original: "export interface Range {",
+			replacement: "export interface Span {",
+			why: "An engine-internal type keeps a range's old name: no user reads it, but the engine half speaks the vocabulary the cutover retired, which every reader of the source relearns."
 		},
 		{
 			file: "test/support/agreement/changesets.ts",

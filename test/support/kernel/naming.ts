@@ -54,7 +54,7 @@ import {
 	type ConstraintOwner,
 	lawsOfConstraint
 } from "#compiler/ir/products.ts"
-import type { ContractInfo } from "#compiler/ir/scalar.ts"
+import type { DomainInfo } from "#compiler/ir/scalar.ts"
 import {
 	type ConstraintLaw,
 	compileLaws,
@@ -66,7 +66,7 @@ import {
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { rosterConstants } from "#compiler/physical/ddl/constants.ts"
 import {
-	contractDigest,
+	declaredDomainDigest,
 	paramDomainIdentity,
 	type TextDomain,
 	textDomainIdentity
@@ -165,8 +165,8 @@ export const localVectorSchema = "vector_ext"
  * vector extension in `vectorSchema` and the installation's codes `codes` (a fresh one's: ir/codes.ts firstCodebook):
  * each name minted at the naming door (core/identity.ts), a relation's as a stored relation's table. A structural text
  * domain exists only where an installation types a column by it, so these names name none; and they name no closed
- * relation's constant or rows, no contract's domain but natural's and the tests' Id's, and no column a lookup index
- * holds by its image, which only an installation holds, since a contract's domain is named by its definition's digest
+ * relation's constant or rows, no declared domain but natural's and the tests' Id's, and no column a lookup index
+ * holds by its image, which only an installation holds, since a declared domain is named by its definition's digest
  * and an index is its installation's: natural's definition is the one every installation holds, a count's type, and
  * Id's the one every test relation keyed by a uuid declares (test/support/ids.ts), so their digests are known without
  * one. A declared function is named as a root level's, in `at`'s schema. They install no pattern, so each is spelled
@@ -214,18 +214,18 @@ export const productionNames = (
 				volatility: "IMMUTABLE"
 			}
 		},
-		contractDomain: (contract) => {
-			const info = knownContracts.get(contract)
+		domain: (domain) => {
+			const info = knownDomains.get(domain)
 			if (info === undefined) {
 				throw new Error(
-					`productionNames names no contract's domain but natural's and Id's, so none of contract ${contract}: a contract's domain is named by its definition's digest, which only an installation holds, so a test that names one reads installationOf(subject, at).names`
+					`productionNames names no declared domain but natural's and Id's, so none of domain ${domain}: a declared domain is named by its definition's digest, which only an installation holds, so a test that names one reads installationOf(subject, at).names`
 				)
 			}
 			return {
 				schema: types,
 				name: identifierOf(
-					identity.contractDomain(
-						contractDigest(names, contract, { base: info.base, check: domainCheck(info) })
+					identity.domain(
+						declaredDomainDigest(names, domain, { base: info.base, check: domainCheck(info) })
 					)
 				)
 			}
@@ -264,36 +264,36 @@ export const productionNames = (
 }
 
 /**
- * A schema holding the contracts productionNames knows: natural, which every schema holds, and the tests' Id, which its
+ * A schema holding the domains productionNames knows: natural, which every schema holds, and the tests' Id, which its
  * one relation's key is: what types each as an installation's checked schema does, its predicate lowered into the table
  * its domain's CHECK is drawn from (analysis/schema.ts CheckedSchema fieldType). A descriptor read alone is typed for
  * its identity, its predicate left out, and named natural's domain as one of no CHECK, which no installation holds.
  */
 const knownSchema = checking(schema("Known", [relation("Known", { id: Id }, ["id"])], []))
 
-/** The contract a contract descriptor describes, as knownSchema types it. */
-const contractInfoOf = (desc: FieldDesc, name: string): ContractInfo => {
-	const info = knownSchema.fieldType(desc, SourceLoc(name, [])).contract
+/** The domain a domain descriptor describes, as knownSchema types it. */
+const domainInfoOf = (desc: FieldDesc, name: string): DomainInfo => {
+	const info = knownSchema.fieldType(desc, SourceLoc(name, [])).domain
 	if (info === undefined) {
-		throw new Error(`${name} is a contract`)
+		throw new Error(`${name} is a domain`)
 	}
 	return info
 }
 
 /**
- * The contracts whose definitions productionNames knows without an installation, by name: natural's, the one contract
+ * The domains whose definitions productionNames knows without an installation, by name: natural's, the one domain
  * every installation holds (schema/own.ts), and the tests' Id (test/support/ids.ts).
  */
-const knownContracts: ReadonlyMap<string, ContractInfo> = new Map(
-	Arr.map(
-		[contractInfoOf(naturalDescriptor.desc, "natural"), contractInfoOf(idDesc, "Id")],
-		(info) => [info.name, info]
-	)
+const knownDomains: ReadonlyMap<string, DomainInfo> = new Map(
+	Arr.map([domainInfoOf(naturalDescriptor.desc, "natural"), domainInfoOf(idDesc, "Id")], (info) => [
+		info.name,
+		info
+	])
 )
 
 /**
  * The kinds of constraint a test names by its fields: a primary key, a foreign key, a key (a unique constraint or
- * index, or a span key), and a finite check.
+ * index, or a range key), and a finite check.
  */
 type ConstraintKind = "pk" | "fk" | "key" | "check"
 
@@ -314,7 +314,7 @@ export interface LawNames {
 	/** The law a relation's primary key reports. */
 	readonly primaryKeyLaw: (relation: NamedRelation) => LawId
 	/**
-	 * The constraint of `relation` of `kind` over `fields` (as a set): a primary key, a key or span key, a foreign key,
+	 * The constraint of `relation` of `kind` over `fields` (as a set): a primary key, a key or range key, a foreign key,
 	 * or a finite check. A constraint over a law column is named among its columns by the column's minted identifier,
 	 * which no test spells: a test names it by its law (`constraintOf`).
 	 */
@@ -342,11 +342,11 @@ export interface LawNames {
 		owner: ConstraintOwner,
 		constraint: ConstraintName
 	) => Arr.NonEmptyReadonlyArray<LawId>
-	/** A contract's domain, its CHECK, and its law. */
-	readonly contract: (contract: string) => ContractNames
+	/** A declared domain, its CHECK, and its law. */
+	readonly domain: (domain: string) => DomainNames
 }
 
-export type ContractNames =
+export type DomainNames =
 	| {
 			readonly kind: "checked"
 			readonly domain: DomainName
@@ -361,10 +361,10 @@ export interface ColumnTextDomain {
 	readonly constraint: ConstraintName
 }
 
-export type SpanCheck =
+export type RangeCheck =
 	| { readonly kind: "shape" }
 	| { readonly kind: "width" }
-	| { readonly kind: "endpoint"; readonly contract: string }
+	| { readonly kind: "endpoint"; readonly domain: string }
 
 export interface Names extends LawNames {
 	readonly installation: Installation
@@ -420,8 +420,8 @@ export interface Names extends LawNames {
 	 * column, never read back from the installation's constraint records, which a test holds to it.
 	 */
 	readonly patternLaw: (relation: NamedRelation, field: string) => LawId
-	/** A span column's installed CHECK. */
-	readonly spanCheck: (relation: NamedRelation, field: string, check: SpanCheck) => ConstraintName
+	/** A range column's installed CHECK. */
+	readonly rangeCheck: (relation: NamedRelation, field: string, check: RangeCheck) => ConstraintName
 	/** A vector column's cosine-domain CHECK. */
 	readonly normCheck: (relation: NamedRelation, field: string) => ConstraintName
 	/** A closed id column's subset CHECK, of the codes of the handles its subset holds. */
@@ -467,7 +467,7 @@ const indexedName = (c: NativeColumn): string => (c.kind === "field" ? c.field.n
 
 /**
  * A foreign key as its constraint states it: the relation it lives on and its columns, the target and its columns, each
- * column named as its index names it (indexedName), a PERIOD one's spans last; and whether
+ * column named as its index names it (indexedName), a PERIOD one's ranges last; and whether
  * PostgreSQL checks it at COMMIT, as a PERIOD one's always is.
  */
 export interface ForeignKeyColumns {
@@ -493,9 +493,9 @@ export const foreignKeyColumns = (o: ForeignKeyObject): ForeignKeyColumns => {
 		case "PeriodForeignKey":
 			return {
 				relation: o.relation.name,
-				columns: [...Arr.map(o.columns, indexedName), indexedName(o.span)],
+				columns: [...Arr.map(o.columns, indexedName), indexedName(o.range)],
 				target: o.target.name,
-				targetColumns: [...Arr.map(o.targetColumns, indexedName), indexedName(o.targetSpan)],
+				targetColumns: [...Arr.map(o.targetColumns, indexedName), indexedName(o.targetRange)],
 				period: true,
 				deferrable: true
 			}
@@ -503,8 +503,8 @@ export const foreignKeyColumns = (o: ForeignKeyObject): ForeignKeyColumns => {
 }
 
 /**
- * The named constraint a native object installs, if it installs one a ConstraintKind names. A span key's columns
- * already hold its span; a PERIOD foreign key names its spans beside the columns; a native column is named as its index
+ * The named constraint a native object installs, if it installs one a ConstraintKind names. A range key's columns
+ * already hold its range; a PERIOD foreign key names its ranges beside the columns; a native column is named as its index
  * names it, a field by its name and a law column by its identifier (indexedName).
  */
 const constraintsOf = (
@@ -527,7 +527,7 @@ const constraintsOf = (
 			return named(
 				object.key.kind === "primary" ? "pk" : "key",
 				object.relation.name,
-				Arr.map(appendNonEmpty(object.key.scalars, object.span), indexedName)
+				Arr.map(appendNonEmpty(object.key.scalars, object.range), indexedName)
 			)
 		case "Unique":
 			return named("key", object.relation.name, Arr.map(object.columns, indexedName))
@@ -711,12 +711,12 @@ const descOf = (statement: Statement): StatementDesc => {
 
 /**
  * The law names of a law model, a constraint's law read from `constraintToLaw`: the model's own, or an installation's
- * (which adds its text domains' and span columns' CHECKs).
+ * (which adds its text domains' and range columns' CHECKs).
  */
 const lawNamesOver = (
 	model: LawModel,
 	constraintToLaw: ConstraintLaws,
-	contractNamed: (contract: DeclaredName) => Identity<"contractDomain">
+	domainNamed: (domain: DeclaredName) => Identity<"domain">
 ): LawNames => {
 	const holding = holdingOf(model)
 	/** What installs a table constraint the law model maps: the one native of its owner that names it. */
@@ -813,23 +813,22 @@ const lawNamesOver = (
 			return laws
 		},
 
-		contract: (name) => {
-			const owned = model.owned.contracts[name]
+		domain: (name) => {
+			const owned = model.owned.domains[name]
 			if (owned === undefined) {
 				throw new Error(
-					`the test names the contract ${name}, which ${model.owned.name} does not declare: ${Arr.join(Rec.keys(model.owned.contracts), ", ")}`
+					`the test names the domain ${name}, which ${model.owned.name} does not declare: ${Arr.join(Rec.keys(model.owned.domains), ", ")}`
 				)
 			}
 			const native = single(
 				Arr.flatMap(model.natives, (n) =>
 					n.namespace === "domain" && n.object.name === name ? [n] : []
 				),
-				(count) =>
-					`the test names the domain of the contract ${name}, which ${count} natives install`
+				(count) => `the test names the domain ${name}, which ${count} natives install`
 			)
-			/** The domain its definition's digest names (physical/ddl/names.ts contractNamed), shared by contracts of one
+			/** The domain its definition's digest names (physical/ddl/names.ts domainNamed), shared by domains of one
 			 * definition, and its CHECK. */
-			const named = contractNamed(owned.name)
+			const named = domainNamed(owned.name)
 			const domain: DomainName = identifierOf(named)
 			switch (native.object.check.kind) {
 				case "checked":
@@ -847,7 +846,7 @@ const lawNamesOver = (
 }
 
 /**
- * The law names of a subject: own and compileLaws. A contract's domain is named by its definition, which only an
+ * The law names of a subject: own and compileLaws. A declared domain is named by its definition, which only an
  * installation holds, so it is read off the subject's installation under its declared name (installationOf), compiled
  * only when a test names one.
  */
@@ -861,9 +860,9 @@ export const lawNamesOf = (subject: NamingSubject): LawNames => {
 		throw refused(model.error)
 	}
 	let installed: Installation | undefined
-	return lawNamesOver(model.value, constraintLawMap(model.value.constraints), (contract) => {
+	return lawNamesOver(model.value, constraintLawMap(model.value.constraints), (domain) => {
 		installed ??= installationOf(subject, atDeclaredName)
-		return installed.names.contractNamed(contract)
+		return installed.names.domainNamed(domain)
 	})
 }
 
@@ -883,7 +882,7 @@ export const installationOf = (subject: NamingSubject, at: InstalledAt): Install
 /**
  * A subject's whole installation compiled under `codes` with `logins`, as installationOf compiles it: the installation
  * a history whose rosters hold holes reaches, which a fresh installation's codes would number otherwise, holding what
- * its logins' roles install beside the base (each role's views, and the text and contract domains of the context
+ * its logins' roles install beside the base (each role's views, and the text and declared domains of the context
  * fields they read).
  */
 export const installationWith = (
@@ -905,15 +904,15 @@ export const installationWith = (
 	return installation.value
 }
 
-/** The span CHECK a SpanCheck names, as the naming door takes it. */
-const suffixOf = (check: SpanCheck): Parameters<typeof identity.spanCheck>[2] => {
+/** The range CHECK a RangeCheck names, as the naming door takes it. */
+const suffixOf = (check: RangeCheck): Parameters<typeof identity.rangeCheck>[2] => {
 	switch (check.kind) {
 		case "shape":
 			return { kind: "shape" }
 		case "width":
 			return { kind: "width" }
 		case "endpoint":
-			return { kind: "endpoint", contract: check.contract }
+			return { kind: "endpoint", domain: check.domain }
 	}
 }
 
@@ -984,7 +983,7 @@ const namesOver = (installation: Installation, schema: string): Names => {
 	const laws = lawNamesOver(
 		installation.laws,
 		installation.constraintToLaw,
-		installation.names.contractNamed
+		installation.names.domainNamed
 	)
 	const names = installation.names
 	const tableIdent = (relation: NamedRelation): RelationIdent => names.relation(relation.name).name
@@ -1086,11 +1085,11 @@ const namesOver = (installation: Installation, schema: string): Names => {
 					field
 				)
 			),
-		spanCheck: (relation, field, check) =>
+		rangeCheck: (relation, field, check) =>
 			created(
 				relation,
-				identifierOf(identity.spanCheck(relation.name, field, suffixOf(check))),
-				`${check.kind} CHECK of the span ${field}`
+				identifierOf(identity.rangeCheck(relation.name, field, suffixOf(check))),
+				`${check.kind} CHECK of the range ${field}`
 			),
 		normCheck: (relation, field) =>
 			created(

@@ -1558,7 +1558,7 @@ const unrequiredBreakTable = breakTable([
 		}
 	},
 	{
-		name: "a span that is not its key's last column",
+		name: "a range that is not its key's last column",
 		rule: "columnList",
 		holes: {
 			...noHoles,
@@ -1566,11 +1566,11 @@ const unrequiredBreakTable = breakTable([
 				if (c.kind !== "primaryKey" && c.kind !== "unique") {
 					return []
 				}
-				const span = c.columns.at(-1)
-				if (span?.withoutOverlaps !== true || c.columns.length < 2) {
+				const range = c.columns.at(-1)
+				if (range?.withoutOverlaps !== true || c.columns.length < 2) {
 					return []
 				}
-				return [{ ...c, columns: [span, ...c.columns.slice(0, -1)] }]
+				return [{ ...c, columns: [range, ...c.columns.slice(0, -1)] }]
 			})
 		}
 	},
@@ -2128,7 +2128,7 @@ const appended =
 		applies(tokensOf(text)) ? [`${text}\n${suffix}`] : []
 
 /** Where a part of a text lies: from its first character up to, not including, `end`. */
-interface Span {
+interface Range {
 	readonly start: number
 	readonly end: number
 }
@@ -2146,8 +2146,8 @@ const isCatalogName = (tokens: ReadonlyArray<Token>, at: number, name: string): 
 	)
 }
 
-const replaceSpan = (text: string, span: Span, by: string): string =>
-	`${Str.slice(0, span.start)(text)}${by}${Str.slice(span.end)(text)}`
+const replaceRange = (text: string, range: Range, by: string): string =>
+	`${Str.slice(0, range.start)(text)}${by}${Str.slice(range.end)(text)}`
 
 /** The index of the ")" closing the "(" at `open`. */
 const closing = (tokens: ReadonlyArray<Token>, open: number): number => {
@@ -2304,7 +2304,7 @@ export const textBreaks: Arr.NonEmptyReadonlyArray<TextBreak> = [
 					isPunct(open, "(") &&
 					star?.kind === "operator" &&
 					star.text === "*"
-					? [replaceSpan(text, { start: t.start, end: open.start }, '"sum"')]
+					? [replaceRange(text, { start: t.start, end: open.start }, '"sum"')]
 					: []
 			})
 		}

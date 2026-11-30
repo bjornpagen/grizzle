@@ -54,7 +54,7 @@ import {
 	type HostValue
 } from "#test/support/laws/model.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { pickFrom, pickGen, pickOf, pickSpan } from "#test/support/pick.ts"
+import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
 import {
 	applicationOf,
 	openServedDbOf,
@@ -422,7 +422,7 @@ type LaterMode = (typeof laterModes)[number]
  * A step's sketch, resolved against the state before it: for each member a relation, a kind and its facts. A member's
  * first fact is drawn from the domains, a stored fact (with a fresh payload for a put), or a linked fact: drawn, but
  * referring to a fact a law of the relation refers to (a containment's or a coverage's target), stored or added by an earlier member of the step, with the law's selector values and, for a
- * coverage, the target's span. Each later fact is one of those, or a sibling of the member's previous fact: its values
+ * coverage, the target's range. Each later fact is one of those, or a sibling of the member's previous fact: its values
  * at a key redrawn outside the fields its laws refer through, so a member adds several facts to one group, as a batch
  * of children of one parent does. A choice among options the resolver computes (a relation, a stored fact, a link, a
  * domain value) is a pick (pick.ts), which selects without modulo skew and shrinks toward the first option; the fact's
@@ -532,7 +532,7 @@ const pickIn = <A>(list: ReadonlyArray<A>, pick: number, what: string): A => {
 
 /**
  * A reference a fact of a relation makes through one of the laws: its side, and the side it refers to, a coverage's
- * span fields paired last.
+ * range fields paired last.
  */
 interface Link {
 	readonly from: HostSide
@@ -547,8 +547,8 @@ const linksOf = (host: HostSchema, relation: string): ReadonlyArray<Link> =>
 		if (l.kind === "covered" && l.source.relation === relation) {
 			return [
 				{
-					from: { ...l.source, fields: [...l.source.fields, l.span.source] },
-					to: { ...l.target, fields: [...l.target.fields, l.span.target] }
+					from: { ...l.source, fields: [...l.source.fields, l.range.source] },
+					to: { ...l.target, fields: [...l.target.fields, l.range.target] }
 				}
 			]
 		}
@@ -836,7 +836,7 @@ const resolveSupported = (
 	}
 	const need = pickFrom([first, ...rest], sketch.need)
 	const values = (k: number) =>
-		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickSpan)
+		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickRange)
 	const fact = {
 		...drawnFact(host, domains, need.from.relation, values(0)),
 		...pinned(need.from.selection)
@@ -888,7 +888,7 @@ const resolveUnselected = (
 		return []
 	}
 	const values = (k: number) =>
-		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickSpan)
+		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickRange)
 	return insertsOf(
 		withSupports(
 			host,
@@ -967,7 +967,7 @@ const resolveNear = (
 	const { from, to } = pickFrom([first, ...rest], sketch.need)
 	const before = transition(host, state, ops)
 	const values = (k: number) =>
-		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickSpan)
+		Arr.map(sketch.values, (p, i) => (p + k * (i + 1) * redrawStride) % pickRange)
 	const [stored, ...more] = Arr.filter(
 		defined(before.get(to.relation), `the state's ${to.relation} facts`),
 		(t) => selected(t, to.selection)

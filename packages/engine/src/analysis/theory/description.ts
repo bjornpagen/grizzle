@@ -69,7 +69,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 			return Object.freeze({ kind: "key", side: side(d.side) })
 		case "containment":
 			return Object.freeze({
-				kind: d.pairing.kind === "span" ? "coverage" : "contained",
+				kind: d.pairing.kind === "range" ? "coverage" : "contained",
 				from: side(d.from),
 				to: side(d.to)
 			})

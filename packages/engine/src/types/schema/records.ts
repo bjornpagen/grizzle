@@ -78,7 +78,7 @@ type IsOneValue<A> = [A] extends [never]
 
 /**
  * The stored field of a head column: a field of the column's host type, SQL type, domain, facts and language, so a
- * contract's brand, a closed id's handles and a refined text's language are the column's own.
+ * domain's brand, a closed id's handles and a refined text's language are the column's own.
  */
 export type StoredField<C> =
 	C extends Carrier<infer A, infer S, infer D, infer F, infer L> ? Field<A, S, D, F, L> : never

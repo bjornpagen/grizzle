@@ -142,7 +142,7 @@ interface Lit {
 
 /**
  * The nth uuid as the tests' Id, its key's mint's (test/support/ids.ts toId): a domain's value is wider than one
- * literal (types/fields/field.ts contract), so no Id value claims a key the types read; a key the types judge is a
+ * literal (types/fields/field.ts domain), so no Id value claims a key the types read; a key the types judge is a
  * bigint's.
  */
 const uuidLit = (n: number): Lit => {
@@ -2465,7 +2465,7 @@ type Verdict =
  * source, as its field's host type is (text/field.ts str.regex); natural's, a count's, the bigint it is unbranded.
  */
 const hostText = (t: ScalarType): string => {
-	const named = t.contract
+	const named = t.domain
 	if (named !== undefined) {
 		return named.name === "Cents" || named.name === "Id"
 			? `Infer<typeof ${named.name}>`
@@ -2529,12 +2529,12 @@ const hostText = (t: ScalarType): string => {
 
 /**
  * The ParamType a parameter of the engine's type has, as the program spells it: a closed id's domain is its handles,
- * each branded by its roster, and its language the handles alone; a contract's domain is its base's under its name and
+ * each branded by its roster, and its language the handles alone; a declared domain is its base's under its name and
  * its language its host type, its key's mint's (types/fields/field.ts Domain); any other's language is its domain.
  */
 const paramText = (t: ScalarType): string => {
 	const b = baseOf(t)
-	const named = t.contract
+	const named = t.domain
 	if (named !== undefined && (named.name === "Cents" || named.name === "Id")) {
 		return `ParamType<DomainOf<typeof ${named.name}>, ${jsonText(carrierSql[t.carrier])}, ${hostText(t)}>`
 	}

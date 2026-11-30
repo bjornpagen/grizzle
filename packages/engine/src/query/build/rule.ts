@@ -446,11 +446,11 @@ export interface RuleValue {
 	readonly or: (predicates: unknown) => PredicateValue
 	readonly not: (source: unknown, bindings: unknown) => PredicateValue
 	readonly allen: (left: unknown, mask: unknown, right: unknown) => PredicateValue
-	readonly pointIn: (point: unknown, span: unknown) => PredicateValue
+	readonly pointIn: (point: unknown, range: unknown) => PredicateValue
 	readonly intersection: (left: unknown, right: unknown) => Built
 	readonly difference: (left: unknown, right: unknown) => Built
-	readonly pack: (spans: unknown) => Built
-	readonly span: (start: unknown, end: unknown) => Built
+	readonly pack: (ranges: unknown) => Built
+	readonly range: (start: unknown, end: unknown) => Built
 	readonly count: (...extra: ReadonlyArray<unknown>) => Built
 	readonly sum: (term: unknown) => Built
 	readonly mean: (term: unknown) => Built
@@ -620,13 +620,13 @@ const ruleValue = <S, Params, Sole, Facts, Cx>(
 		},
 		allen: (left, mask, right) =>
 			guarded("r.allen", [left, mask, right], () => T.allen(left, mask, right)),
-		pointIn: (point, span) => guarded("r.pointIn", [point, span], () => T.pointIn(point, span)),
+		pointIn: (point, range) => guarded("r.pointIn", [point, range], () => T.pointIn(point, range)),
 		intersection: (left, right) =>
 			guarded("r.intersection", [left, right], () => T.intersection(left, right)),
 		difference: (left, right) =>
 			guarded("r.difference", [left, right], () => T.difference(left, right)),
-		pack: (spans) => guarded("r.pack", [spans], () => T.pack(spans)),
-		range: (start, end) => guarded("r.range", [start, end], () => T.spanFromEnds(start, end)),
+		pack: (ranges) => guarded("r.pack", [ranges], () => T.pack(ranges)),
+		range: (start, end) => guarded("r.range", [start, end], () => T.rangeFromEnds(start, end)),
 		count: (...extra: ReadonlyArray<unknown>) => guarded("r.count", extra, () => T.count(extra)),
 		sum: (term) => guarded("r.sum", [term], () => T.sum(term)),
 		mean: (term) => guarded("r.mean", [term], () => T.mean(term)),

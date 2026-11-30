@@ -93,7 +93,7 @@ export interface Clocked<X, B> {
 	readonly clock: B
 }
 
-/** Whether a union of keys is of two members or more, a contract over another's host keys: none or one is not. */
+/** Whether a union of keys is of two members or more, a domain over another's host keys: none or one is not. */
 type ManyKeys<K, All = K> = [K] extends [never]
 	? false
 	: K extends unknown
@@ -111,8 +111,8 @@ type LanguageOf<X, N> = N extends keyof ParamsOf<X>
 
 /**
  * The parameters of X a clock reading may bind: each scalar parameter whose values are bigints, by the language its
- * entry states (types/core ParamType): bigint, natural, or one consumer's contract over either, whose language holds
- * its one key (core/brand.ts HostKeysOf), never a contract over another's, whose two a binding's one key would not make.
+ * entry states (types/core ParamType): bigint, natural, or one consumer's domain over either, whose language holds
+ * its one key (core/brand.ts HostKeysOf), never a domain over another's, whose two a binding's one key would not make.
  */
 type ClockableOf<X> = {
 	readonly [N in keyof ParamsOf<X>]: ParamsOf<X>[N] extends {
@@ -124,14 +124,14 @@ type ClockableOf<X> = {
 		: never
 }[keyof ParamsOf<X>]
 
-/** The parameters B binds whose type is a consumer's contract: each holds its key in the language its entry states. */
+/** The parameters B binds whose type is a consumer's domain: each holds its key in the language its entry states. */
 type KeyedOf<X, B> = {
 	readonly [N in keyof B]: [HostKeysOf<LanguageOf<X, N>>] extends [never] ? never : N
 }[keyof B]
 
 /**
- * What clocked(X, B) takes after its binding: where B binds a parameter of a consumer's contract, the reading is cast to
- * the contract's domain at bind, a value of it the clock makes, so it takes the contract's key by the parameter's name,
+ * What clocked(X, B) takes after its binding: where B binds a parameter of a consumer's domain, the reading is cast to
+ * the declared domain at bind, a value of it the clock makes, so it takes the domain's key by the parameter's name,
  * `{ now: millisKey }`, as mintOf takes it on the host; nothing otherwise.
  */
 type ClockKeysOf<X, B> = [KeyedOf<X, B>] extends [never]
@@ -150,7 +150,7 @@ type ClockBindingOf<X, B> = [keyof B] extends [never]
 
 /**
  * clocked(program, binding, keys): the workload member that binds `program`'s parameters to the database's clock
- * (Clocked), under the keys of the consumers' contracts it binds (ClockKeysOf).
+ * (Clocked), under the keys of the consumers' domains it binds (ClockKeysOf).
  */
 export type ClockedConstructor = <
 	const X extends QueryBase | OrderedBase | AnyChangeSet,

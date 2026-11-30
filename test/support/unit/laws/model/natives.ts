@@ -108,7 +108,7 @@ export const columnText = (
 		: `‹generated ${generatedText(model, relation.name, c.column)}›`
 }
 
-/** A foreign key as its contract reads it: its relations, its pairs of referencing and referenced columns as a set,
+/** A foreign key as its domain reads it: its relations, its pairs of referencing and referenced columns as a set,
  * its update action and its deferral. */
 export interface ForeignKeyShape {
 	readonly from: string
@@ -118,7 +118,7 @@ export interface ForeignKeyShape {
 	readonly deferrable: boolean
 }
 
-/** Each pair of a foreign key's columns, `from → to`, in sorted order: its order is no part of its contract. */
+/** Each pair of a foreign key's columns, `from → to`, in sorted order: its order is no part of its domain. */
 const pairsOf = (model: LawModel, fk: NativeOf<"ForeignKey">): ReadonlyArray<string> =>
 	Arr.sort(
 		Arr.map(
@@ -142,7 +142,7 @@ export const foreignKeyOrder: Order.Order<ForeignKeyShape> = Order.mapInput(
 	(fk: ForeignKeyShape) => `${fk.from} ${fk.to} ${Arr.join(fk.pairs, ";")}`
 )
 
-/** Every foreign key of the model as its contract reads it, sorted. */
+/** Every foreign key of the model as its domain reads it, sorted. */
 export const foreignKeyShapes = (model: LawModel): ReadonlyArray<ForeignKeyShape> =>
 	Arr.sort(
 		Arr.map(
@@ -369,7 +369,7 @@ export const generatedColumn = (
 
 /**
  * The installation's natives are well formed, as PostgreSQL would create them: every law column a constraint reads, a
- * span key's and a PERIOD reference's included, is a native of its table; every foreign key pairs as many columns on
+ * range key's and a PERIOD reference's included, is a native of its table; every foreign key pairs as many columns on
  * each side, references no column twice, and references a PRIMARY KEY or UNIQUE whose column set is exactly its
  * referenced columns; and every key names each column once.
  */
@@ -406,15 +406,15 @@ export const assertWellFormed = (model: LawModel): void => {
 				break
 			}
 			case "WithoutOverlaps":
-				for (const c of [o.span, ...o.key.scalars]) {
+				for (const c of [o.range, ...o.key.scalars]) {
 					columnText(model, o.relation, c)
 				}
 				break
 			case "PeriodForeignKey":
-				for (const c of [o.span, ...o.columns]) {
+				for (const c of [o.range, ...o.columns]) {
 					columnText(model, o.relation, c)
 				}
-				for (const c of [o.targetSpan, ...o.targetColumns]) {
+				for (const c of [o.targetRange, ...o.targetColumns]) {
 					columnText(model, o.target, c)
 				}
 				break
@@ -479,7 +479,7 @@ const sameTuple = (a: ReadonlyArray<ModelValue>, b: ReadonlyArray<ModelValue>): 
 /**
  * The natives a state breaks, by PostgreSQL's semantics: a PRIMARY KEY or UNIQUE NULLS DISTINCT, two rows equal at
  * every column, none NULL; a FOREIGN KEY MATCH SIMPLE, a row with no NULL column whose tuple no target row holds; a
- * CHECK, a row its predicate is false of. A native kind with no semantics here (a span key, a PERIOD reference, a
+ * CHECK, a row its predicate is false of. A native kind with no semantics here (a range key, a PERIOD reference, a
  * closed CHECK) refuses the state, so no test mistakes an unmodelled native for one that holds.
  */
 export const brokenBy = (model: LawModel, state: State): ReadonlyArray<NativeObject> =>

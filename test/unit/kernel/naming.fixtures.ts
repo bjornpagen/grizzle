@@ -42,13 +42,13 @@ import {
 	compositeTaggedArms,
 	type Family,
 	queueFamily,
-	spanCoverage,
+	rangeCoverage,
 	taggedArmsBox,
 	timekeepingFamily
 } from "#test/support/laws/boxes.ts"
 import { lawBox } from "#test/support/laws/generated.ts"
 import { pickFrom, pickGen, pickIndex } from "#test/support/pick.ts"
-import { rawContract } from "#test/support/unit/schema/support.ts"
+import { rawDomain } from "#test/support/unit/schema/support.ts"
 
 /** Every statement of a schema description, at every level. */
 export const levelStatements = (desc: SchemaDesc): ReadonlyArray<StatementDesc> => [
@@ -73,8 +73,8 @@ export const selectedContainments = (
 	)
 
 /**
- * The native kinds a containment's own reference takes: a FOREIGN KEY, or a PERIOD FOREIGN KEY where it covers a span
- * (laws/model/plan.ts, fin.md §7), as the coverage of a rota's spans by a selected visit's does.
+ * The native kinds a containment's own reference takes: a FOREIGN KEY, or a PERIOD FOREIGN KEY where it covers a range
+ * (laws/model/plan.ts, fin.md §7), as the coverage of a rota's ranges by a selected visit's does.
  */
 export const referenceKinds = ["ForeignKey", "PeriodForeignKey"] as const
 
@@ -122,7 +122,7 @@ export const declaredColumn = (
 type CrossCheck =
 	| "named native"
 	| "a containment over a selected side"
-	| "checked contract"
+	| "checked domain"
 	| "text domain"
 
 /**
@@ -193,21 +193,21 @@ const spaceOf = <P>(family: Family<P>): Space => ({
 		family.schema(defined(family.variants[variant], `${family.label} ${variant}`))("Naming")
 })
 
-/** The law families (test/support/laws), whose boxes span keys over selected sides, checks, tagged arms and spans. */
+/** The law families (test/support/laws), whose boxes range keys over selected sides, checks, tagged arms and ranges. */
 const spaces: Arr.NonEmptyReadonlyArray<Space> = [
 	spaceOf(lawBox),
 	spaceOf(taggedArmsBox),
 	spaceOf(compositeTaggedArms),
-	spaceOf(spanCoverage),
+	spaceOf(rangeCoverage),
 	spaceOf(queueFamily),
 	spaceOf(timekeepingFamily)
 ]
 
 /**
- * The contracts a case declares beside: each under a drawn name, over bigint, its predicate one of two definitions, so
- * contracts of one definition share one domain.
+ * The domains a case declares beside: each under a drawn name, over bigint, its predicate one of two definitions, so
+ * domains of one definition share one domain.
  */
-interface ContractSketch {
+interface DomainSketch {
 	readonly name: string
 	readonly atLeastZero: boolean
 }
@@ -216,18 +216,18 @@ interface ContractSketch {
 type RuleStatement = "check" | "key"
 
 /**
- * A case: a schema of a law family's box by its picks, a relation of drawn contracts, or a rule over a derived relation,
+ * A case: a schema of a law family's box by its picks, a relation of drawn domains, or a rule over a derived relation,
  * read at its own level or at an empty level above it.
  */
 interface NamingCase {
 	readonly subject:
 		| { readonly kind: "family"; readonly space: number; readonly variant: number }
-		| { readonly kind: "contracts"; readonly contracts: Arr.NonEmptyReadonlyArray<ContractSketch> }
+		| { readonly kind: "domains"; readonly domains: Arr.NonEmptyReadonlyArray<DomainSketch> }
 		| { readonly kind: "rule"; readonly statement: RuleStatement }
 	readonly extended: boolean
 }
 
-const contractNameGen: Gen<string> = map(
+const domainNameGen: Gen<string> = map(
 	string(codePoint(0x61, 0x63), { min: 0, max: 2 }),
 	(rest) => `C${rest}`
 )
@@ -239,13 +239,13 @@ export const namingCaseGen: Gen<NamingCase> = (source) => ({
 			[
 				1,
 				(s) => ({
-					kind: "contracts",
-					contracts: nonEmpty(
-						Arr.map(s.draw(uniqueKeys(contractNameGen, { min: 1, max: 3 })), (name) => ({
+					kind: "domains",
+					domains: nonEmpty(
+						Arr.map(s.draw(uniqueKeys(domainNameGen, { min: 1, max: 3 })), (name) => ({
 							name,
 							atLeastZero: s.draw(boolean)
 						})),
-						"the contracts"
+						"the domains"
 					)
 				})
 			],
@@ -296,7 +296,7 @@ const ruleSchema = (statement: RuleStatement): AnySchema =>
 	)
 
 /**
- * The schema a case reads: the family's schema, the contracts', or the rule's level, and its subject, it or an empty
+ * The schema a case reads: the family's schema, the domains', or the rule's level, and its subject, it or an empty
  * level over it.
  */
 export const subjectOf = (
@@ -309,7 +309,7 @@ export const subjectOf = (
 			: sub.kind === "rule"
 				? ruleSchema(sub.statement)
 				: schema(
-						"Contracts",
+						"Domains",
 						[
 							relation(
 								"Line",
@@ -317,9 +317,8 @@ export const subjectOf = (
 									id: int4,
 									...Rec.fromEntries(
 										Arr.map(
-											sub.contracts,
-											(k, i) =>
-												[`f${i}`, rawContract(k.name, int8, boundOf(k.atLeastZero))] as const
+											sub.domains,
+											(k, i) => [`f${i}`, rawDomain(k.name, int8, boundOf(k.atLeastZero))] as const
 										)
 									)
 								},

@@ -130,17 +130,17 @@ export const claimedBy = (carrier: Carrier): ReadonlyArray<Capability> =>
 	nativeCapabilities[carrier]
 
 /**
- * The carriers PostgreSQL has a discrete range over that grizzle declares no span over, each with the README's named
- * limit (Limits, "A span is over integer or bigint"). Nothing else may differ from the catalog.
+ * The carriers PostgreSQL has a discrete range over that grizzle declares no range over, each with the README's named
+ * limit (Limits, "A range is over integer or bigint"). Nothing else may differ from the catalog.
  */
-export const unspanned: Readonly<Partial<Record<Carrier, string>>> = {
-	date: "daterange: grizzle declares no span carrier over a date yet"
+export const rangeless: Readonly<Partial<Record<Carrier, string>>> = {
+	date: "daterange: grizzle declares no range carrier over a date yet"
 }
 
 /** What a carrier reached: an excluded native capability, and its range endpoints against the discrete ranges. */
 export type CarrierFeature =
 	| "a native capability excluded"
-	| "a spannable carrier"
+	| "a rangeable carrier"
 	| "a discrete range named as a limit"
 	| "no discrete range"
 

@@ -65,7 +65,7 @@ import {
 	swarmSpecGen
 } from "#test/support/pg/write/swarm/spec.ts"
 import { jsMatcher } from "#test/support/regex.ts"
-import { bareContract } from "#test/support/unit/schema/support.ts"
+import { bareDomain } from "#test/support/unit/schema/support.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 type Flags = "u" | "su"
@@ -90,28 +90,28 @@ export interface Spelled {
 	readonly flags: Flags
 }
 
-/** The bigint contracts of one definition, `>= 0`, which share a domain with each other and with the span's endpoint. */
+/** The bigint domains of one definition, `>= 0`, which share a domain with each other and with the range's endpoint. */
 type Count = "Pos" | "Nonneg"
 
-/** A table's field: a text of a pattern, a contract over a pattern, an integer, a count, a contract that refines
+/** A table's field: a text of a pattern, a domain over a pattern, an integer, a count, a domain that refines
  * nothing, or a variant of its own whose arms hold a text of a pattern and a count. */
 type FieldCase =
 	| { readonly kind: "text"; readonly pattern: Spelled }
-	| { readonly kind: "textContract"; readonly pattern: Spelled }
+	| { readonly kind: "textDomain"; readonly pattern: Spelled }
 	| { readonly kind: "integer" }
-	| { readonly kind: "count"; readonly contract: Count }
+	| { readonly kind: "count"; readonly domain: Count }
 	| { readonly kind: "brand" }
-	| { readonly kind: "variant"; readonly pattern: Spelled; readonly contract: Count }
+	| { readonly kind: "variant"; readonly pattern: Spelled; readonly domain: Count }
 
 /** A generated field: an integer read from an integer field, or a refined text read from a text field. */
 type GeneratedCase =
 	| { readonly kind: "integer"; readonly from: string }
 	| { readonly kind: "text"; readonly from: string; readonly pattern: Spelled }
 
-/** A table: keyed by its id, or by its id and its span `w` of minutes, a no-overlap key. */
+/** A table: keyed by its id, or by its id and its range `w` of minutes, a no-overlap key. */
 interface TableCase {
 	readonly name: string
-	readonly keyed: "id" | "span"
+	readonly keyed: "id" | "range"
 	readonly fields: ReadonlyArray<readonly [name: string, field: FieldCase]>
 	readonly generated: ReadonlyArray<readonly [name: string, field: GeneratedCase]>
 }
@@ -222,16 +222,16 @@ const fieldGen =
 		source.draw(
 			weighted<FieldCase>([
 				[5, (s) => ({ kind: "text", pattern: s.draw(spelledGen(palette)) })],
-				[2, (s) => ({ kind: "textContract", pattern: s.draw(spelledGen(palette)) })],
+				[2, (s) => ({ kind: "textDomain", pattern: s.draw(spelledGen(palette)) })],
 				[3, () => ({ kind: "integer" })],
-				[2, (s) => ({ kind: "count", contract: s.draw(element<Count>(["Pos", "Nonneg"])) })],
+				[2, (s) => ({ kind: "count", domain: s.draw(element<Count>(["Pos", "Nonneg"])) })],
 				[1, () => ({ kind: "brand" })],
 				[
 					1,
 					(s) => ({
 						kind: "variant",
 						pattern: s.draw(spelledGen(palette)),
-						contract: s.draw(element<Count>(["Pos", "Nonneg"]))
+						domain: s.draw(element<Count>(["Pos", "Nonneg"]))
 					})
 				]
 			])
@@ -298,7 +298,7 @@ const tableGen =
 		)
 		const drawnTable: TableCase = {
 			name,
-			keyed: source.draw(element<TableCase["keyed"]>(["id", "span"])),
+			keyed: source.draw(element<TableCase["keyed"]>(["id", "range"])),
 			fields,
 			generated: []
 		}
@@ -335,7 +335,7 @@ const tableGen =
 	}
 
 /** The statements a case's tables admit: a key, a selected key and a check over an integer, a containment and a
- * mirrors between two tables keyed by their ids, a coverage between two keyed by their spans. */
+ * mirrors between two tables keyed by their ids, a coverage between two keyed by their ranges. */
 const statementGens = (
 	tables: ReadonlyArray<TableCase>
 ): Arr.NonEmptyReadonlyArray<Gen<StatementCase>> => {
@@ -348,7 +348,7 @@ const statementGens = (
 		return Arr.flatMap(of, (a) => Arr.flatMap(of, (b) => (a === b ? [] : [{ a, b }])))
 	}
 	const ids = pairs("id")
-	const spans = pairs("span")
+	const ranges = pairs("range")
 	const tableIndices = Arr.map(indexed, ({ i }) => i)
 	return nonEmpty(
 		[
@@ -379,10 +379,10 @@ const statementGens = (
 						}
 					]
 				: []),
-			...(Arr.isReadonlyArrayNonEmpty(spans)
+			...(Arr.isReadonlyArrayNonEmpty(ranges)
 				? [
 						(s: Source): StatementCase => {
-							const { a, b } = s.draw(element(spans))
+							const { a, b } = s.draw(element(ranges))
 							return { kind: "coverage", from: a, to: b }
 						}
 					]
@@ -443,7 +443,7 @@ const textOf = (pattern: Spelled): FieldBase =>
 
 const nonnegKey = Symbol("Nonneg")
 const posKey = Symbol("Pos")
-/** The contracts of one definition, `>= 0` over a bigint: the counts and the span's endpoint. */
+/** The domains of one definition, `>= 0` over a bigint: the counts and the range's endpoint. */
 const counts: Readonly<Record<Count, FieldBase>> = {
 	Pos: domain<typeof posKey>()("Pos", int8, (c) => Logic.ge(c, 0n)),
 	Nonneg: domain<typeof nonnegKey>()("Nonneg", int8, (c) => Logic.ge(c, 0n))
@@ -465,18 +465,18 @@ const fieldOf = (t: TableCase, name: string, f: FieldCase): FieldBase => {
 	switch (f.kind) {
 		case "text":
 			return textOf(f.pattern)
-		case "textContract":
-			return bareContract(`${t.name}_${name}`, textOf(f.pattern))
+		case "textDomain":
+			return bareDomain(`${t.name}_${name}`, textOf(f.pattern))
 		case "integer":
 			return int4
 		case "count":
-			return counts[f.contract]
+			return counts[f.domain]
 		case "brand":
 			return Brand
 		case "variant":
 			return variant(variantName(t, name), Arm, {
 				word: { word: textOf(f.pattern) },
-				count: { count: counts[f.contract] }
+				count: { count: counts[f.domain] }
 			})
 	}
 }
@@ -498,7 +498,7 @@ const keyOf = (t: TableCase): readonly [string, ...Array<string>] =>
 const tableOf = (t: TableCase): BuiltRelation => {
 	const written: Record<string, FieldBase> = {
 		id: Id,
-		...(t.keyed === "span" ? { w: range(Minute) } : {}),
+		...(t.keyed === "range" ? { w: range(Minute) } : {}),
 		...Rec.fromEntries(Arr.map(t.fields, ([name, f]) => [name, fieldOf(t, name, f)] as const))
 	}
 	return Arr.isReadonlyArrayNonEmpty(t.generated)
@@ -949,9 +949,9 @@ export type LawsFeature =
 	| "a pattern grizzle erases"
 	| "one domain over two fields"
 	| "one domain spelled two ways"
-	| "a contract over a pattern"
-	| "two contracts of one domain"
-	| "a contract that refines nothing"
+	| "a domain over a pattern"
+	| "two domains of one domain"
+	| "a domain that refines nothing"
 	| "a generated refined text"
 	| "a key restating the primary key refused"
 	| "a mirrors"

@@ -154,7 +154,7 @@ const kept_numericKey = Symbol("Kept_numeric")
 const kept_realKey = Symbol("Kept_real")
 const kept_smallintKey = Symbol("Kept_smallint")
 const kept_textKey = Symbol("Kept_text")
-/** A contract over each type min, max, LEAST and GREATEST are defined on. */
+/** A domain over each type min, max, LEAST and GREATEST are defined on. */
 export const kept = [
 	domain<typeof kept_smallintKey>()("Kept_smallint", int2),
 	domain<typeof kept_integerKey>()("Kept_integer", int4),
@@ -172,14 +172,14 @@ type Kept = (typeof kept)[number]
 /** What returns its input: an aggregate or a function of two operands. */
 export type Returning = "min" | "max" | "least" | "greatest"
 
-/** How the head reads the contract's term: its column, a parameter of it, or the column's plain value. */
+/** How the head reads the domain's term: its column, a parameter of it, or the column's plain value. */
 export type Reading = "column" | "parameter" | "base"
 
 export const returnings: Arr.NonEmptyReadonlyArray<Returning> = ["min", "max", "least", "greatest"]
 
 export const readings: Arr.NonEmptyReadonlyArray<Reading> = ["column", "parameter", "base"]
 
-/** The head over `x`, Held's variables, reading the contract's term as `reading` says. */
+/** The head over `x`, Held's variables, reading the domain's term as `reading` says. */
 export const headOf = (
 	r: RuleValue,
 	x: Readonly<Record<string, unknown>>,

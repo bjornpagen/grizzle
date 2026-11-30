@@ -60,11 +60,11 @@ import {
 	type PlatformRow,
 	rowsIn,
 	type State,
-	spanValue,
+	rangeValue,
 	stateOf,
 	keyAtoms
 } from "#test/support/platform/laws.ts"
-import type { SpanV } from "#test/support/platform/model.ts"
+import type { RangeV } from "#test/support/platform/model.ts"
 import {
 	type Actors,
 	type DirectActor,
@@ -132,7 +132,7 @@ import { beginSerializableAction } from "#test/support/schedules/types.ts"
  *   commits nothing, so no order need place two of them;
  * - every grizzle write converges: run again after each transient refusal, it answers accepted, unchanged or
  *   refused, and one that never answers hangs its case (runGrizzle);
- * - the race's own contract holds of the explained order, stated in billing terms (each race's judge);
+ * - the race's own specification holds of the explained order, stated in billing terms (each race's judge);
  * - the first accepted grizzle write the model says the committed state already reflects is applied again by two
  *   grizzle writers at once, and both are unchanged and leave the state as it was: a write's keys make its retry
  *   idempotent.
@@ -407,7 +407,7 @@ export const explainedIds = (e: ExplainedRun): ReadonlyArray<number> =>
 	)
 
 /**
- * A race: the initial state, its transactions, and its contract on every explained run, which names why the run departs
+ * A race: the initial state, its transactions, and its specification on every explained run, which names why the run departs
  * from it (or none) and what the run reached.
  */
 export interface Race {
@@ -423,7 +423,7 @@ export interface Race {
  * What a race case notes: the strategy; each program kind raced; each outcome by writer kind; the family of each law
  * that refused (the law family hit); each abort's SQLSTATE and each retry's reason; how a direct writer's laws were
  * checked; two transactions that overlapped in real time, a deadlock PostgreSQL broke, a lock wait; exact repeats run;
- * and what the race's own contract reached.
+ * and what the race's own specification reached.
  */
 export type RaceFeature =
 	| "every interleaving"
@@ -600,7 +600,7 @@ const connect = (
 		}
 	})
 
-/** A host value as the text PostgreSQL's input and output functions spell it: a span as its half-open range. */
+/** A host value as the text PostgreSQL's input and output functions spell it: a range as its half-open range. */
 const valueText = (v: unknown): string => {
 	if (typeof v === "string") {
 		return v
@@ -608,7 +608,7 @@ const valueText = (v: unknown): string => {
 	if (typeof v === "bigint" || typeof v === "number" || typeof v === "boolean") {
 		return String(v)
 	}
-	const s = spanValue(v)
+	const s = rangeValue(v)
 	return `[${s.start},${s.end})`
 }
 
@@ -1314,11 +1314,11 @@ const rollbackClass: { readonly [T in TransientTag]: boolean } = {
 	SerializationFailure: true,
 	Deadlock: true,
 	PutTargetConflict: true,
-	SpanKeyChange: true,
+	RangeKeyChange: true,
 	UnseenOccupant: false
 }
 
-/** How a grizzle write ended, as the oracle reads it, or why its outcome breaks the contract. */
+/** How a grizzle write ended, as the oracle reads it, or why its outcome breaks the specification. */
 const grizzleObserved = (i: RaceInstall, r: GrizzleRan): Observed | string => {
 	for (const reason of r.transients) {
 		if (!rollbackClass[reason]) {
@@ -1583,8 +1583,8 @@ const runRace = (i: RaceInstall, race: Race, c: Case<RaceFeature>) =>
 			const out: Array<Ran> = []
 			for (const p of placed) {
 				const result = run.results[p.session]
-				const span = run.spans[p.session]
-				if (result === undefined || span === undefined) {
+				const range = run.ranges[p.session]
+				if (result === undefined || range === undefined) {
 					return `${p.session} never ran`
 				}
 				if (p.kind === "direct") {
@@ -1597,8 +1597,8 @@ const runRace = (i: RaceInstall, race: Race, c: Case<RaceFeature>) =>
 						id: p.id,
 						writer: "direct",
 						observed,
-						start: span.start,
-						end: span.end,
+						start: range.start,
+						end: range.end,
 						decide: (s) => decideStatements(s, statements),
 						ops: () => []
 					})
@@ -1623,8 +1623,8 @@ const runRace = (i: RaceInstall, race: Race, c: Case<RaceFeature>) =>
 					id: p.id,
 					writer: "grizzle",
 					observed,
-					start: span.start,
-					end: span.end,
+					start: range.start,
+					end: range.end,
 					decide: (s) => decideSet(s, ops(s)),
 					ops
 				})
@@ -1758,4 +1758,4 @@ export const textOf = (row: PlatformRow, field: string): string => {
 	return v
 }
 
-export const spanField = (row: PlatformRow, field: string): SpanV => spanValue(row[field])
+export const rangeField = (row: PlatformRow, field: string): RangeV => rangeValue(row[field])

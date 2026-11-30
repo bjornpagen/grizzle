@@ -43,11 +43,7 @@ import { rowLayout } from "#compiler/write/family/statements.ts"
 import { hostFillOf } from "#compiler/write/program/decide.ts"
 import { cellsOf } from "#test/support/cells.ts"
 import { Identities, type Interned } from "#test/support/kernel/identity.ts"
-import {
-	type ColumnType,
-	type InstallPlan,
-	uncontracted
-} from "#test/support/oracle/install/model.ts"
+import { type ColumnType, type InstallPlan, bare } from "#test/support/oracle/install/model.ts"
 
 /** A column a family relation's INSERT writes: a field, by its name, or a drawn law column, by its name and type. */
 type FilledColumn =
@@ -75,7 +71,7 @@ const writtenFields = (relation: LawRelation): ReadonlyArray<LawField> =>
 
 /**
  * A drawn law column's type as the loader spells its values: an integer, numeric, float, money or boolean carrier, each
- * its builtin type, a law column being typed by no contract; none for another carrier, which no fold accumulates.
+ * its builtin type, a law column being typed by no domain; none for another carrier, which no fold accumulates.
  */
 const lawColumnType = (type: ScalarType): ColumnType | undefined => {
 	switch (type.carrier) {
@@ -83,38 +79,38 @@ const lawColumnType = (type: ScalarType): ColumnType | undefined => {
 			return {
 				sql: builtinType("smallint"),
 				value: { kind: "integer", carrier: "int2" },
-				contract: uncontracted
+				domain: bare
 			}
 		case "int4":
 			return {
 				sql: builtinType("integer"),
 				value: { kind: "integer", carrier: "int4" },
-				contract: uncontracted
+				domain: bare
 			}
 		case "int8":
 			return {
 				sql: builtinType("bigint"),
 				value: { kind: "integer", carrier: "int8" },
-				contract: uncontracted
+				domain: bare
 			}
 		case "numeric":
-			return { sql: builtinType("numeric"), value: { kind: "numeric" }, contract: uncontracted }
+			return { sql: builtinType("numeric"), value: { kind: "numeric" }, domain: bare }
 		case "float4":
 			return {
 				sql: builtinType("real"),
 				value: { kind: "float", carrier: "float4" },
-				contract: uncontracted
+				domain: bare
 			}
 		case "float8":
 			return {
 				sql: builtinType("double precision"),
 				value: { kind: "float", carrier: "float8" },
-				contract: uncontracted
+				domain: bare
 			}
 		case "money":
-			return { sql: builtinType("money"), value: { kind: "money" }, contract: uncontracted }
+			return { sql: builtinType("money"), value: { kind: "money" }, domain: bare }
 		case "bool":
-			return { sql: builtinType("boolean"), value: { kind: "bool" }, contract: uncontracted }
+			return { sql: builtinType("boolean"), value: { kind: "bool" }, domain: bare }
 		case "variant":
 		case "uuid":
 		case "date":

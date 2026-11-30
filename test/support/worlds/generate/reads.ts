@@ -62,9 +62,9 @@ const poolOffset = int(0, 0xffff)
 
 /**
  * Whether a read may equate two fields of a domain, as an attachment's child does with its parent: every domain but a
- * span, whose values a read compares by their points.
+ * range, whose values a read compares by their points.
  */
-const attachable = (domain: FieldDomain): boolean => domain.kind !== "span"
+const attachable = (domain: FieldDomain): boolean => domain.kind !== "range"
 
 /**
  * Whether a recursive read may chain two fields of a domain: a uuid, a text or an integer, whose type the recursive

@@ -25,7 +25,7 @@ import {
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
 
 /**
- * A call's admission: every caller parameter whose type PostgreSQL checks beyond its base (a contract's domain, a
+ * A call's admission: every caller parameter whose type PostgreSQL checks beyond its base (a declared domain, a
  * pattern's parameter domain), each read through a placeholder cast as its statements cast it, and each relation
  * parameter's refined columns, read through their arrays as a statement reads them and counted, as an entry of the
  * statement that carries it, which nothing reads:

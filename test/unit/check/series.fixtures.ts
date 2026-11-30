@@ -8,7 +8,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 
-/** A case: a series from lo within [a, b] to hi within [c, d], its element cast into a contract within [l, h]. */
+/** A case: a series from lo within [a, b] to hi within [c, d], its element cast into a domain within [l, h]. */
 export interface ElementCase {
 	readonly a: number
 	readonly b: number
@@ -40,7 +40,7 @@ const loKey = Symbol("Lo")
 const targetKey = Symbol("Target")
 /**
  * Whether the engine compiles a rule over a row of lo within [a, b] and hi within [c, d] that matches the series from
- * lo to hi and delivers each element cast into the contract within [l, h], which the row's `target` installs: no guard,
+ * lo to hi and delivers each element cast into the domain within [l, h], which the row's `target` installs: no guard,
  * so the cast stands only on the element's interval.
  */
 export const compilesCast = (k: ElementCase): boolean => {
@@ -72,10 +72,10 @@ export const compilesCast = (k: ElementCase): boolean => {
  * each lo and hi, and each integer from lo to hi.
  */
 export const everyElementWithin = (k: ElementCase): boolean => {
-	const span = (low: number, high: number): ReadonlyArray<number> =>
+	const range = (low: number, high: number): ReadonlyArray<number> =>
 		Array.from({ length: Math.max(high - low + 1, 0) }, (_, i) => low + i)
-	return Arr.every(span(k.a, k.b), (lo) =>
-		Arr.every(span(k.c, k.d), (hi) => Arr.every(span(lo, hi), (x) => x >= k.l && x <= k.h))
+	return Arr.every(range(k.a, k.b), (lo) =>
+		Arr.every(range(k.c, k.d), (hi) => Arr.every(range(lo, hi), (x) => x >= k.l && x <= k.h))
 	)
 }
 
@@ -94,7 +94,7 @@ const Stamp = domain<typeof stampKey>()("Stamp", int8, (t) => Num.within(t, 0n, 
 
 /**
  * The ledger's piece of presence (qti-pie ledger delivery.ts presentPieces and PresentTime): a window's credit, from
- * its first beacon to its last, cut to a presentation's span, `from` the later of the window's start and the
+ * its first beacon to its last, cut to a presentation's range, `from` the later of the window's start and the
  * presentation's instant, `to` the earlier of the window's end less 1 µs and the next moment.
  */
 const Piece = relation("Piece", { id: int4, start: Moment, end: Moment, at: Stamp, next: Stamp }, [

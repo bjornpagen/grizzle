@@ -138,7 +138,7 @@ export interface WriteCarrier extends CarrierDecl {
  * `held`, the call's own rows, its input's, each led at a key; `unit`, one unit's rows, or a unit's per row of the
  * call's own; `prefix`, `cross` or `none`, rows that grow with the store. A setting holds a carrier's column whole, at
  * most MaxAllocSize, 1 GB, so the last three are a population-scaling read held whole in a backend's memory (plan
- * contract 3).
+ * domain 3).
  */
 export type CarrierBound = Rank | "none"
 

@@ -41,7 +41,7 @@ import {
 	type IndexRequest,
 	type PhysicalReason
 } from "#compiler/ir/products.ts"
-import { baseOf, fewValued, type ScalarType, spanCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, fewValued, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
@@ -113,7 +113,7 @@ import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 const holdsOf = (type: ScalarType): Holds =>
-	spanCarrierOf(type) !== undefined ? "span" : fewValued[baseOf(type).carrier] ? "few" : "many"
+	rangeCarrierOf(type) !== undefined ? "range" : fewValued[baseOf(type).carrier] ? "few" : "many"
 
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is
@@ -437,9 +437,9 @@ const refined = (draft: Draft, ahead: Planned): Draft | undefined => {
  * picksplit halves a page in that column's order, so the halves of a split on a column of few values share its middle
  * value and each keeps every value of the columns after it, and a probe follows more of them down. On PostgreSQL 19.0,
  * over the 20,000 rows of serving-workload's kept case (test/pg/physical/serving.test.ts), whose load writes two closed
- * handles of 3 values and a numeric and a span of 141, a probe binding every column touches 7 to 10 buffers of a GiST
- * index on (handle, handle, numeric, span) over twenty builds of the same rows, which differ as gistchoose breaks ties
- * between equally good subtrees at random, and 4 or 5 over twenty builds of one on (numeric, span, handle, handle), this
+ * handles of 3 values and a numeric and a range of 141, a probe binding every column touches 7 to 10 buffers of a GiST
+ * index on (handle, handle, numeric, range) over twenty builds of the same rows, which differ as gistchoose breaks ties
+ * between equally good subtrees at random, and 4 or 5 over twenty builds of one on (numeric, range, handle, handle), this
  * order. It was measured on 19rc2, whose GiST code 19.0 keeps (git diff REL_19_RC2 REL_19_0 -- src/backend/access/gist
  * contrib/btree_gist src/backend/utils/adt/rangetypes_gist.c is empty), with the pin's btree_gist patch then, which
  * priced only multibyte text keys and so none of these: the handles are int2 codes. The first column of many values,
@@ -544,7 +544,7 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * Coverage, one rule (`serves`), over where a request's columns may sit in a serving index, each place owned by the
  * access method whose scan it narrows (Placements), read once from the request's access method, role and use. A B-tree
  * narrows its scan by its leading columns in order, whatever values they hold. A GiST index narrows it by its first
- * column of many values, a scalar's or a span's (Holds): PostgreSQL
+ * column of many values, a scalar's or a range's (Holds): PostgreSQL
  * documents that a multicolumn GiST index can be used with conditions on any subset of its columns, but that the
  * condition on the first column decides how much of the index is scanned, and that the index is relatively ineffective
  * when its first column has few distinct values. GiST places an entry, and splits a page, by the first column whose
@@ -554,7 +554,7 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * entries of each of its values. On PostgreSQL 19, over 20,000 rows, a probe binding an int4 of 20,000 values touches 4
  * buffers of an index on `(enum, int4, ...)` when it binds the three-valued enum too and 6 when it does not, and 126 of
  * one on `(enum, numeric, int4, ...)` whose numeric of 141 values it leaves unbound; a lookup on a uuid of 141 values
- * touches 7 buffers of one on `(c, uuid, span)` when c, unbound, holds two or three values evenly, and 11 to 18, past
+ * touches 7 buffers of one on `(c, uuid, range)` when c, unbound, holds two or three values evenly, and 11 to 18, past
  * the 10 of one descent, when it holds four to eight, but 7 to 9, within 11, at each count when nine rows in ten hold
  * one value of c. The descents grow with the values of the columns left unbound and with how evenly the rows hold them,
  * which a plan made before any row cannot price, so a GiST index serves only in one descent, as a B-tree serves no
@@ -572,18 +572,18 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  *   columns hold one of many values, which places its entries, each a scalar under the default class, which btree_gist
  *   searches by its equality and comparison operators (`gistLed`), a range below likewise. So a constraint-created
  *   index can satisfy a request when
- *   its native behavior fits (the reverse probes on `employment` and `shift` are served by the GiST index of a span key,
+ *   its native behavior fits (the reverse probes on `employment` and `shift` are served by the GiST index of a range key,
  *   whose leading `employee` column btree_gist serves; a workload lookup of a key's usage by `key` is served by the GiST
- *   index the coverage law of its spans needs on `(key, during)`), and no GiST index serves a lookup on closed handles
+ *   index the coverage law of its ranges needs on `(key, during)`), and no GiST index serves a lookup on closed handles
  *   and booleans alone. A B-tree index of the same relation is preferred when one serves;
  * - a workload range or prefix-search request is an equality prefix followed by one range column: a B-tree whose leading
  *   columns before the last are exactly the prefix's set in any order, and the next the range column in either
  *   direction, because a B-tree scans an interval forward or backward; or a GiST index that leads the same way, its
  *   requested columns scalars under the default class and its leading prefix, or the range column where the prefix is
- *   empty, holding one of many values (the span key's GiST index on `(room, during)` serves a range on room). A prefix
+ *   empty, holding one of many values (the range key's GiST index on `(room, during)` serves a range on room). A prefix
  *   of closed handles and booleans alone leaves a GiST index's placement to the range column, so its scan reads the
  *   range across every value of the prefix: on PostgreSQL 19, over 20,000 rows, a range on the half of a numeric of 141
- *   values after a three-valued handle touches 92 buffers of a GiST index on `(handle, numeric, handle, span)` for its
+ *   values after a three-valued handle touches 92 buffers of a GiST index on `(handle, numeric, handle, range)` for its
  *   3,334 rows, three times their share;
  * - an ordered request, a take or page seek, is served only by a B-tree whose leading columns are the ones its
  *   equalities fix, in any order and any direction, since one value holds each within the seek, then the keys it orders
@@ -591,15 +591,15 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  *   yields the exact reverse of its order; GiST has no order. A superkey seek, whose equalities bind every key of a
  *   unique B-tree, is served by that index too: at most one row answers it, which is in every order, so it asks for no
  *   index of its own beside the key's;
- * - a GiST request (a workload span predicate, GiST key lookup or GiST write target, a law's GiST probe) binds every
- *   requested column, a scalar by equality through btree_gist and a span by overlap or equality, a span among them, and
+ * - a GiST request (a workload range predicate, GiST key lookup or GiST write target, a law's GiST probe) binds every
+ *   requested column, a scalar by equality through btree_gist and a range by overlap or equality, a range among them, and
  *   is served by a GiST index that holds every column it binds and whose first column of many values, and every column
  *   before it, is one of them. It
  *   is also served by a unique index, a key's of any access method that applies the probe to its keys (a GiST index any,
  *   another its scalars), all of whose keys the request binds: the index finds the rows of one key, on which PostgreSQL
- *   rechecks the rest. So the GiST index of a span key on `(room, during)` serves a span predicate on `(room, id,
+ *   rechecks the rest. So the GiST index of a range key on `(room, during)` serves a range predicate on `(room, id,
  *   during)`, and never one on `during` alone, which reads most of it, and a GiST index on `(during)` serves the one on
- *   `during` alone, while a primary key on `(id)` serves a span predicate on `(id, during)`. Extraction states a span
+ *   `during` alone, while a primary key on `(id)` serves a range predicate on `(id, during)`. Extraction states a range
  *   predicate with every column its fixed values and join partners bind, so a request on `during` alone is one where
  *   nothing binds a scalar beside it;
  * - an equality lookup, or a range whose prefix fixes them, is also served by a key's unique B-tree all of whose keys
@@ -626,7 +626,7 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * reads them to judge an index, and the engine reads them to draft an index it creates.
  *
  * A served request adds its justification to the serving object's reasons; a constraint index can serve it (a primary
- * key serves the reverse lookup of a self-reference, a span key's GiST index the reverse probe of a PERIOD foreign
+ * key serves the reverse lookup of a self-reference, a range key's GiST index the reverse probe of a PERIOD foreign
  * key). Of the indexes that serve a request, it lands on a key or enforcement index before a created one, then on one
  * of its own access method before one standing in for it, then on its relation's primary key before another key, then
  * on the key of fewest keys, then by its keys and name, what it is and not where its statement stands, and of created
@@ -648,10 +648,10 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * all: placements of its method, in one order. So an equality lookup on `{account, created}` planned before a range on
  * `created` then `account` creates `(created, account)`, which serves both, a wider equality lookup takes the order a
  * narrower range or order over its columns fixes, and a GiST index leads with a column of many values a later request
- * fixes (a span predicate on `(fixed, span)` beside one on `(span)` creates `(span, fixed)`, which serves both). A
+ * fixes (a range predicate on `(fixed, range)` beside one on `(range)` creates `(range, fixed)`, which serves both). A
  * placed placement narrows the columns that may lead the draft to those among its leads, never to one of them (Draft
  * `leaders`), so a column stays one a later request may lead with until a request refuses it, and the one the request
- * states first among those left leads: a span predicate on `(a, b, c, span)` beside one on `(b, c, span)` and an
+ * states first among those left leads: a range predicate on `(a, b, c, range)` beside one on `(b, c, range)` and an
  * equality lookup on `(c)` creates `(c, ...)`, which serves all three, where choosing `b` at the second would have
  * refused the third. Within a block the columns take the heading's order (`withinBlock`). Since the draft looks ahead,
  * the plan's order only fixes the outcome: it is canonical, so the plan does not depend on the order requests arrive
@@ -1298,7 +1298,7 @@ const createIndex = (
 		[
 			...o.after(keys.map((k) => readColumn(k.column))),
 			...(rowed === undefined ? [] : [rowed.node]),
-			...(method === "gist" && keys.some((k) => planned.columns.holds(k.column) !== "span")
+			...(method === "gist" && keys.some((k) => planned.columns.holds(k.column) !== "range")
 				? [b.provider("btree_gist")]
 				: [])
 		]

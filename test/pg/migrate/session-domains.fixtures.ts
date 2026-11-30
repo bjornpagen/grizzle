@@ -36,7 +36,7 @@ import { apply, noFurther, openMigrator, refusal } from "#test/support/pg/migrat
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * How the second version changes Words, the contract the notes' count `n` is typed by: its least value raised, its
+ * How the second version changes Words, the domain the notes' count `n` is typed by: its least value raised, its
  * base widened from integer to bigint, or the field dropped with it.
  */
 export type Change = "tightened" | "retyped" | "dropped"

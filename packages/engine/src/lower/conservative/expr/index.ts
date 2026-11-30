@@ -10,7 +10,7 @@ import {
 	describeOp,
 	type ExprOf,
 	type ScalarExpr,
-	spanLiteralText,
+	rangeLiteralText,
 	type TypedLiteral
 } from "#compiler/ir/expr.ts"
 import {
@@ -19,7 +19,7 @@ import {
 	baseTypeRef as physicalBaseType,
 	type PhysicalNames
 } from "#compiler/ir/physical.ts"
-import { baseOf, rosterOf, type ScalarType, spanCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, rosterOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import {
 	type Env,
 	type LowerContext,
@@ -30,8 +30,8 @@ import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import { equalityChain, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { ieeeForm } from "#compiler/lower/conservative/expr/total.ts"
 import { lowerVariant } from "#compiler/lower/conservative/expr/variant.ts"
+import { lowerRangeOp } from "#compiler/lower/conservative/range/index.ts"
 import { lowerSearchOp } from "#compiler/lower/conservative/search/index.ts"
-import { lowerSpanOp } from "#compiler/lower/conservative/span/index.ts"
 import { lowerVectorOp } from "#compiler/lower/conservative/vector/index.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { isDateParse, nativeOp } from "#compiler/scalar/compute/registry.ts"
@@ -131,8 +131,8 @@ export const lowerLiteral = (
 			return lit.int(BigInt(codeOf(literalCodec(names, type), literal.handle)), sqlType)
 		case "handles":
 			return lit.bits(handlesHex(literalCodec(names, type), literal.handles), sqlType)
-		case "span":
-			return lit.text(spanLiteralText(literal, type), sqlType)
+		case "range":
+			return lit.text(rangeLiteralText(literal, type), sqlType)
 		case "vector":
 			return lit.text(vectorPayload(literal.value), sqlType)
 		case "pattern":
@@ -246,8 +246,8 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 				return zoneCall(site, expr, zoned.fn, args)
 			}
 			const operandTypes = [expr.type, ...expr.args.map((a) => a.type)]
-			if (operandTypes.some((t) => spanCarrierOf(t) !== undefined)) {
-				return lowerSpanOp(expr, args, site.at(expr), site.names.library)
+			if (operandTypes.some((t) => rangeCarrierOf(t) !== undefined)) {
+				return lowerRangeOp(expr, args, site.at(expr), site.names.library)
 			}
 			if (operandTypes.some((t) => t.carrier === "vector")) {
 				return lowerVectorOp(expr, args, site.at(expr), site.names.vectorSchema)

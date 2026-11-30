@@ -158,7 +158,7 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
  *
  * In the schema's canonical order of laws, whatever order the schema declares its relations and statements in: the
  * theory's laws in theory order (each ordinary relation's primary key by relation name, then the statements' laws in
- * canonical statement order, then each contract's by contract name), each described as an outcome describes it
+ * canonical statement order, then each domain's by domain name), each described as an outcome describes it
  * (analysis/theory/description.ts lawDescription); then each stored field's pattern law (physical/ddl/domains.ts
  * fieldPatternLaws); then each stored field's variant law (fieldVariantLaws); then each generated field's law
  * (generatedFieldLaws); the last three by relation name and each relation's fields in declared order; then each sealed
@@ -203,7 +203,7 @@ const placedOf = (
  * once, as a lookup: `lawsByStatement(schema)(statement)` is the laws `statement` states, each one lawsOf(schema) lists,
  * in lawsOf's order, read from the same derivation: a key's, a check's, a containment's, a family's, a tree's and a
  * fold's one law, a mirrors' two containments, a sealed unit's seal law, and none
- * for a mutable or an unsealed unit. A law two statements state is each one's, such as a span primary key's law and a
+ * for a mutable or an unsealed unit. A law two statements state is each one's, such as a range primary key's law and a
  * key over its fields.
  *
  * A statement is its canonical form, as the schema keeps it, so an equal statement built again is the same statement,

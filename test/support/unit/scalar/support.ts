@@ -39,12 +39,12 @@ import {
 } from "#compiler/scalar/values/fault.ts"
 import { vector } from "#compiler/scalar/vector.ts"
 import { admittedClosedId, closedBuilder } from "#compiler/schema/relation.ts"
-import { contractDescriptor, spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { domainDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 
 /**
  * Field descriptors as a JavaScript caller writes them, drawn as sketches over PostgreSQL's plain types: every one that
  * is a descriptor itself, numeric(p, s), vector(n), uuid, a closed id over a drawn
- * roster, a span over a drawn endpoint with or without a width, and a contract over a drawn base. A sketch is what a
+ * roster, a range over a drawn endpoint with or without a width, and a domain over a drawn base. A sketch is what a
  * search prints and shrinks; `descriptorOf` builds the descriptor it names.
  */
 export type DescriptorSketch =
@@ -59,11 +59,11 @@ export type DescriptorSketch =
 			readonly handles: Arr.NonEmptyReadonlyArray<string>
 	  }
 	| {
-			readonly kind: "span"
+			readonly kind: "range"
 			readonly endpoint: DescriptorSketch
 			readonly width: Option.Option<number | bigint>
 	  }
-	| { readonly kind: "contract"; readonly name: string; readonly base: DescriptorSketch }
+	| { readonly kind: "domain"; readonly name: string; readonly base: DescriptorSketch }
 
 /**
  * PostgreSQL's plain types as the package root exports them, each under its pg_type name, with the constructors
@@ -117,33 +117,33 @@ export const descriptorOf = (sketch: DescriptorSketch): unknown => {
 			return uuidDescriptor
 		case "closedId":
 			return admittedClosedId(closedBuilder(sketch.name, sketch.handles, sketch.order, []))
-		case "span":
+		case "range":
 			return Option.match(sketch.width, {
-				onNone: () => spanDescriptor(descriptorOf(sketch.endpoint)),
-				onSome: (width) => spanDescriptor(descriptorOf(sketch.endpoint), width)
+				onNone: () => rangeDescriptor(descriptorOf(sketch.endpoint)),
+				onSome: (width) => rangeDescriptor(descriptorOf(sketch.endpoint), width)
 			})
-		case "contract":
-			return contractDescriptor(sketch.name, descriptorOf(sketch.base))
+		case "domain":
+			return domainDescriptor(sketch.name, descriptorOf(sketch.base))
 	}
 }
 
 /**
- * The span carrier a sketch is an endpoint of, by the rule the README states: integer or bigint, or a contract over
+ * The range carrier a sketch is an endpoint of, by the rule the README states: integer or bigint, or a domain over
  * one, as int4range or int8range, and nothing else is one.
  */
-export const spanCarrierOf = (sketch: DescriptorSketch): "range4" | "range8" | undefined => {
+export const rangeCarrierOf = (sketch: DescriptorSketch): "range4" | "range8" | undefined => {
 	switch (sketch.kind) {
 		case "spelling": {
 			const sql = spelled(sketch.name).sql
 			return sql === "int4" ? "range4" : sql === "int8" ? "range8" : undefined
 		}
-		case "contract":
-			return spanCarrierOf(sketch.base)
+		case "domain":
+			return rangeCarrierOf(sketch.base)
 		case "numeric":
 		case "vector":
 		case "uuid":
 		case "closedId":
-		case "span":
+		case "range":
 			return undefined
 	}
 }
@@ -152,7 +152,7 @@ export const spanCarrierOf = (sketch: DescriptorSketch): "range4" | "range8" | u
  * The type a sketch names, by its parts alone: two descriptors are one type exactly when their keys are equal. A
  * spelling names the SQL type PostgreSQL stores it as (which the catalog suite holds each spelling to), whatever its
  * writing; a typmod, a roster, a width and
- * a contract's name are each part of the type, a roster by its name, its order and its handles in that order, an
+ * a domain's name are each part of the type, a roster by its name, its order and its handles in that order, an
  * unordered roster's a set, sorted.
  */
 export const typeKeyOf = (sketch: DescriptorSketch): string => {
@@ -170,13 +170,13 @@ export const typeKeyOf = (sketch: DescriptorSketch): string => {
 				sketch.order === "ordered" ? sketch.handles : Arr.sort(sketch.handles, Order.String),
 				","
 			)}]`
-		case "span":
-			return `span ${typeKeyOf(sketch.endpoint)} ${Option.match(sketch.width, {
+		case "range":
+			return `range ${typeKeyOf(sketch.endpoint)} ${Option.match(sketch.width, {
 				onNone: () => "unbounded",
 				onSome: (width) => String(BigInt(width))
 			})}`
-		case "contract":
-			return `contract ${sketch.name} over ${typeKeyOf(sketch.base)}`
+		case "domain":
+			return `domain ${sketch.name} over ${typeKeyOf(sketch.base)}`
 	}
 }
 
@@ -187,7 +187,7 @@ const handlesGen: Gen<Arr.NonEmptyReadonlyArray<string>> = map(
 	(handles) => nonEmpty(handles, "a roster's handles")
 )
 
-/** A span's width for an endpoint of `carrier`: a number for int4range, a bigint for int8range, near 1 and the end. */
+/** A range's width for an endpoint of `carrier`: a number for int4range, a bigint for int8range, near 1 and the end. */
 const widthGen = (carrier: "range4" | "range8"): Gen<Option.Option<number | bigint>> => {
 	const [, int4Greatest] = integerRanges.int4
 	const [, int8Greatest] = integerRanges.int8
@@ -204,30 +204,30 @@ const widthGen = (carrier: "range4" | "range8"): Gen<Option.Option<number | bigi
 	)
 }
 
-/** The spellings an endpoint may be: those spanCarrierOf admits. */
+/** The spellings an endpoint may be: those rangeCarrierOf admits. */
 const endpointSpellings = nonEmpty(
-	Arr.filter(spellings, (name) => spanCarrierOf({ kind: "spelling", name }) !== undefined),
-	"the spellings a span is over"
+	Arr.filter(spellings, (name) => rangeCarrierOf({ kind: "spelling", name }) !== undefined),
+	"the spellings a range is over"
 )
 
 const spellingOf = (names: Arr.NonEmptyReadonlyArray<Spelling>): Gen<DescriptorSketch> =>
 	map(element(names), (name): DescriptorSketch => ({ kind: "spelling", name }))
 
 /** A domain named by a drawn name over a base `base` draws. */
-const contractOf =
+const domainOf =
 	(base: Gen<DescriptorSketch>): Gen<DescriptorSketch> =>
 	(source) => ({
-		kind: "contract",
+		kind: "domain",
 		name: source.draw(nameGen),
 		base: source.draw(base)
 	})
 
-/** An endpoint a span admits: an integer or bigint spelling, or a contract over one. */
+/** An endpoint a range admits: an integer or bigint spelling, or a domain over one. */
 export const endpointGen = (depth: number): Gen<DescriptorSketch> =>
 	depth > 0
 		? weighted<DescriptorSketch>([
 				[3, spellingOf(endpointSpellings)],
-				[1, contractOf(endpointGen(depth - 1))]
+				[1, domainOf(endpointGen(depth - 1))]
 			])
 		: spellingOf(endpointSpellings)
 
@@ -272,16 +272,16 @@ const closedIdGen: Gen<DescriptorSketch> = (source) => {
 	}
 }
 
-const spanGen =
+const rangeGen =
 	(depth: number): Gen<DescriptorSketch> =>
 	(source) => {
 		const endpoint = source.draw(endpointGen(depth))
-		const carrier = defined(spanCarrierOf(endpoint), "an endpoint's span carrier")
-		return { kind: "span", endpoint, width: source.draw(widthGen(carrier)) }
+		const carrier = defined(rangeCarrierOf(endpoint), "an endpoint's range carrier")
+		return { kind: "range", endpoint, width: source.draw(widthGen(carrier)) }
 	}
 
 /**
- * A descriptor the namespace admits over the spellings `names`, its contracts nested `depth` deep at most.
+ * A descriptor the namespace admits over the spellings `names`, its domains nested `depth` deep at most.
  */
 const descriptorOver = (
 	names: Arr.NonEmptyReadonlyArray<Spelling>,
@@ -293,13 +293,13 @@ const descriptorOver = (
 		[2, vectorGen],
 		[1, constant<DescriptorSketch>({ kind: "uuid" })],
 		[1, closedIdGen],
-		[2, spanGen(depth)]
+		[2, rangeGen(depth)]
 	]
 	return depth > 0
-		? weighted<DescriptorSketch>([...leaves, [2, contractOf(descriptorOver(spellings, depth - 1))]])
+		? weighted<DescriptorSketch>([...leaves, [2, domainOf(descriptorOver(spellings, depth - 1))]])
 		: weighted<DescriptorSketch>(leaves)
 }
 
-/** A descriptor the namespace admits, contracts nested `depth` deep at most. */
+/** A descriptor the namespace admits, domains nested `depth` deep at most. */
 export const descriptorGen = (depth: number): Gen<DescriptorSketch> =>
 	descriptorOver(spellings, depth)

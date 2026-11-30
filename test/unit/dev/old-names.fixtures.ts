@@ -11,8 +11,14 @@
  * an old name, and no line says a public name was renamed, formerly or previously something else, since the reference
  * reads as if each name had always been its own. A package's source is held in what it shows its user, the text of its
  * refusals, errors, labels and diagnostics, its string literals but identifiers and module specifiers: no range by its
- * old name (span), no domain by its (contract), no set namespace or descriptor by theirs (`Bits.of`, `bits(R)`), and no
- * member of the pg namespace.
+ * set namespace or descriptor by its old name (`Bits.of`, `bits(R)`), and no member of the pg namespace.
+ *
+ * The two words a range and a domain were spelt by, span and contract, are retired everywhere grizzle spells anything,
+ * the engine's own internals included: no file of the scan, its sources and scripts among them, holds either as any
+ * part of any identifier, key, literal, comment or word, nor in its path (retiredWords). A spelling of one that grizzle
+ * does not own is no spelling of grizzle's, each by its owner (foreignSpellings): PostgreSQL's spanish text search
+ * configuration, Effect's tracer API, and the testing library's labelled region; and the command-line generator's
+ * package, whose contract is an OpenAPI document's, holds its own word.
  */
 import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -123,14 +129,87 @@ const isSource = (file: string): boolean =>
 	regex("^packages/[^/]+/src/.+\\.ts$").test(file) && !Str.endsWith(".d.ts")(file)
 
 /**
- * The old words a text grizzle shows its user may not hold: a range by its old name (span), a domain by its old name
- * (contract), the set namespace and its descriptor by theirs (`Bits.of`, `bits(R)`), and a member of the pg namespace;
- * bits alone stays a word, as a cidr's host bits are.
+ * The old words a text grizzle shows its user may not hold: the set namespace and its descriptor by their old names
+ * (`Bits.of`, `bits(R)`), and a member of the pg namespace; bits alone stays a word, as a cidr's host bits are. A range's
+ * and a domain's old names are retired from every text, shown or not (retiredWords).
  */
-const oldWords = regex(
-	`\\b(?:[Ss]pans?|[Cc]ontracts?|Bits)\\b|\\bbits\\(|\\bpg\\.(?:${PG_MEMBERS})\\b`,
+const oldWords = regex(`\\bBits\\b|\\bbits\\(|\\bpg\\.(?:${PG_MEMBERS})\\b`, "g")
+
+/**
+ * The old names of a range and a domain, as any part of a name or a word, in any case: `span`, `spanKey`, `Contract`,
+ * `ContractInfo`, `uncontracted` and `SPAN_RELATIONS` are each one.
+ */
+const retiredWords = regex("span|contract", "gi")
+
+/** PostgreSQL's text search configuration `spanish`. */
+const postgresSpellings = regex("\\b[Ss]panish\\b", "g")
+
+/** Effect's tracer API: its span types read off Tracer, `withSpan`, and a traced span's tag. */
+const tracerSpellings = regex(
+	'\\bTracer\\.(?:AnySpan|ParentSpan|Span)\\b|\\bwithSpan\\b|_tag === "Span"',
 	"g"
 )
+
+/** The same words in a path, which a match tests once. */
+const retiredInPath = regex("span|contract", "i")
+
+/**
+ * The spellings of a retired word that grizzle does not own, which retiredWords passes over: each other owner's, and
+ * the testing library's labelled region in a module that imports it (labelledRegion).
+ */
+const foreignSpellings: ReadonlyArray<RegExp> = [postgresSpellings, tracerSpellings]
+
+/** Whether a module imports the testing library's labelled region: `span` among its generators' module's specifiers. */
+const importsLabelledRegion = (text: string): boolean =>
+	Arr.some(
+		Arr.fromIterable(Str.matchAll(imports)(text)),
+		(match) =>
+			match[2] === "@bjornpagen/testing/gen" &&
+			Arr.some(Str.split(match[1] ?? "", ","), (specifier) => Str.trim(specifier) === "span")
+	)
+
+/**
+ * The testing library's labelled region, @bjornpagen/testing/gen's `span`, as a module that imports it spells it: the
+ * specifier, its calls, and the draw's method of the name the module calls or implements.
+ */
+const labelledRegion = regex("\\bspan(?=[(<])|(?<=, )span(?= \\})|^\tspan,$", "gm")
+
+/** The package whose contract is an OpenAPI document's, its own word (the command-line generator). */
+const ownsContract = (file: string): boolean => Str.startsWith("packages/cli-generator/")(file)
+
+/** Where `pattern` matches in `text`: each match's start and end, half-open. */
+const extents = (pattern: RegExp, text: string): ReadonlyArray<readonly [number, number]> =>
+	Arr.map(Arr.fromIterable(Str.matchAll(pattern)(text)), (match) => {
+		const start = match.index ?? 0
+		return [start, start + match[0].length] as const
+	})
+
+/** The extents of `text` that spell a retired word grizzle does not own (foreignSpellings, labelledRegion). */
+const foreignExtents = (text: string): ReadonlyArray<readonly [number, number]> => [
+	...Arr.flatMap(foreignSpellings, (pattern) => extents(pattern, text)),
+	...(importsLabelledRegion(text) ? extents(labelledRegion, text) : [])
+]
+
+/** The retired words `file` holds in its path and in its text, each by its line. */
+const retiredWordsOf = (file: string, text: string): ReadonlyArray<string> => {
+	if (ownsContract(file)) {
+		return []
+	}
+	const foreign = foreignExtents(text)
+	const inPath = retiredInPath.test(file)
+		? [`${file}: its path holds a retired word, a range's or a domain's old name`]
+		: []
+	return [
+		...inPath,
+		...Arr.flatMap(extents(retiredWords, text), ([start, end]) =>
+			Arr.some(foreign, ([from, to]) => from <= start && end <= to)
+				? []
+				: [
+						`${file}:${lineAt(text, start)}: "${Str.slice(start, end)(text)}" is a retired word, a range's old name (span) or a domain's (contract)`
+					]
+		)
+	]
+}
 
 /** A literal that is one identifier, a discriminant or a key, which names nothing to a user. */
 const identifierText = regex("^[A-Za-z_$][\\w$]*$")
@@ -246,32 +325,46 @@ const oldWordsOf = (file: string, text: string): ReadonlyArray<string> => {
 	)
 }
 
-/** The files the scan reads: the documents, the tests, the benchmarks and the packages' sources, the scan's own modules
- * apart. */
+/** The files of the repository's root the scan reads: its documents, its configurations and its manifest. */
+const rootFiles = [
+	"README.md",
+	"CONTRIBUTING.md",
+	"TODO.md",
+	"package.json",
+	".fallowrc.json",
+	"oxlint.config.ts",
+	"oxlint.ast.config.ts",
+	"toolchain.config.ts",
+	"test.config.ts",
+	"pg.config.ts",
+	"turbo.json"
+] as const
+
+/**
+ * The files the scan reads: the documents, the root's configurations and manifest, the tests, the benchmarks, the
+ * scripts and the packages' sources and manifests; the scan's own modules apart, and the codemod that rewrites a
+ * consumer's old spellings (scripts/dev/star-imports.sh and its plugin), since spelling them is its job.
+ */
 const scanned = (file: string): boolean =>
-	!Arr.some(Str.split(file, "/"), (segment) => Str.startsWith(".")(segment)) &&
-	!Str.startsWith("test/unit/dev/old-names.")(file) &&
-	(regex("^(?:test|bench|packages/cli-generator/test)/.+\\.tsx?$").test(file) ||
-		isSource(file) ||
-		regex("^docs/[^/]+\\.md$").test(file) ||
-		Arr.contains(
-			["README.md", "CONTRIBUTING.md", "packages/grizzle/skills/grizzle/SKILL.md"],
-			file
-		))
+	Arr.contains<string>(rootFiles, file) ||
+	(!Arr.some(Str.split(file, "/"), (segment) => Str.startsWith(".")(segment)) &&
+		!Str.startsWith("test/unit/dev/old-names.")(file) &&
+		!Str.startsWith("scripts/dev/star-imports")(file) &&
+		(regex("^(?:test|bench|scripts|packages/cli-generator/test)/.+\\.(?:tsx?|sh)$").test(file) ||
+			isSource(file) ||
+			regex("^packages/[^/]+/package\\.json$").test(file) ||
+			regex("^docs/[^/]+\\.md$").test(file) ||
+			file === "packages/grizzle/skills/grizzle/SKILL.md"))
 
 /** The cells of oldNameFiles, minted as a dictionary in its door (test/unit/dev/old-names.dictionary.ts). */
 export const oldNameFilesItems = await Effect.runPromise(
 	Effect.map(
-		Effect.forEach(["test", "bench", "docs", "packages"], (dir) =>
+		Effect.forEach(["test", "bench", "docs", "packages", "scripts"], (dir) =>
 			Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
 				Arr.map(entries, (entry) => `${dir}/${entry}`)
 			)
 		),
-		(listed) =>
-			Arr.sort(
-				Arr.filter([...Arr.flatten(listed), "README.md", "CONTRIBUTING.md"], scanned),
-				Str.Order
-			)
+		(listed) => Arr.sort(Arr.filter([...Arr.flatten(listed), ...rootFiles], scanned), Str.Order)
 	)
 )
 
@@ -296,8 +389,9 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const text = yield* fs.readFileString(path.join(checkout, file))
+		const retired = retiredWordsOf(file, text)
 		if (isSource(file)) {
-			return oldWordsOf(file, text)
+			return [...oldWordsOf(file, text), ...retired]
 		}
 		const at = (index: number | undefined, what: string, found: string): string =>
 			`${file}:${lineAt(text, index ?? 0)}: "${found}" is ${what}`
@@ -332,5 +426,5 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 					)
 				]
 			: []
-		return [...spelt, ...imported, ...documented]
+		return [...spelt, ...imported, ...documented, ...retired]
 	})

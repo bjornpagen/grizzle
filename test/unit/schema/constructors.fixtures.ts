@@ -46,7 +46,7 @@ import { Id } from "#test/support/ids.ts"
 import {
 	patternOnly,
 	rawClosedId,
-	rawContract,
+	rawDomain,
 	rawPg,
 	regex,
 	type Row,
@@ -163,7 +163,7 @@ export type Mutation = "add a field" | "extend the key" | "drop a field" | "reve
 /** A payload field of a closed relation as drawn: its type, and a value of each fact a builder admits for it. */
 export type PayloadType = "bigint" | "cents" | "rate" | "money" | "ratio" | "flag"
 
-const Cents = rawContract("Cents", rawPg.bigint, {
+const Cents = rawDomain("Cents", rawPg.bigint, {
 	kind: "compare",
 	op: "ge",
 	left: { kind: "value" },
@@ -188,7 +188,7 @@ export const payloadDescriptor = (type: PayloadType): FieldBase => {
 }
 
 /**
- * A value of each payload type: a contract's literal is its base's, whether or not it satisfies the predicate (that is
+ * A value of each payload type: a domain's literal is its base's, whether or not it satisfies the predicate (that is
  * the checker's judgment at compilation).
  */
 const payloadValueGen = (type: PayloadType): Gen<unknown> => {

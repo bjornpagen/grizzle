@@ -1,5 +1,5 @@
 /**
- * The assertion door (test/support/assert.ts): each assertion holds exactly where its contract says, and fails as an
+ * The assertion door (test/support/assert.ts): each assertion holds exactly where its specification says, and fails as an
  * AssertionError everywhere else.
  *
  * - refused and succeeded hold exactly for a failure of the named reason and for a success. Oracle: the planted

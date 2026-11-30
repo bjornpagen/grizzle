@@ -8,7 +8,7 @@ import {
 	type AllenMask,
 	allenMaskOf,
 	type AllenPlace,
-	type SpanEndpoint
+	type RangeEndpoint
 } from "#compiler/allen/mask.ts"
 import { type AllenRelation } from "#compiler/core/allen.ts"
 import {
@@ -20,7 +20,7 @@ import {
 	universePairs
 } from "#test/support/oracle/allen.ts"
 
-export const ends: Arr.NonEmptyReadonlyArray<SpanEndpoint> = ["lower", "upper"]
+export const ends: Arr.NonEmptyReadonlyArray<RangeEndpoint> = ["lower", "upper"]
 
 const comparisons: Arr.NonEmptyReadonlyArray<EndpointComparison> = [
 	"eq",
@@ -48,9 +48,9 @@ export const typedPairs: Gen<{ readonly type: RangeType; readonly pair: PairFact
 	)
 )
 
-/** A span's endpoint, its bound as PostgreSQL's lower() and upper() return it for the stored half-open value. */
-export const bound = (span: HalfOpen, endpoint: SpanEndpoint): bigint =>
-	endpoint === "lower" ? span.lo : span.hi
+/** A range's endpoint, its bound as PostgreSQL's lower() and upper() return it for the stored half-open value. */
+export const bound = (range: HalfOpen, endpoint: RangeEndpoint): bigint =>
+	endpoint === "lower" ? range.lo : range.hi
 
 export const compares: { readonly [C in EndpointComparison]: (x: bigint, y: bigint) => boolean } = {
 	eq: (x, y) => x === y,
@@ -61,9 +61,9 @@ export const compares: { readonly [C in EndpointComparison]: (x: bigint, y: bigi
 	ge: (x, y) => x >= y
 }
 
-/** Where a point lies among a span's bounds, by arithmetic: before, at, inside, at the end of, or after [lo, hi). */
-export const pointPlaceOf = (point: bigint, span: HalfOpen): AllenPlace =>
-	point < span.lo ? 0 : point === span.lo ? 1 : point < span.hi ? 2 : point === span.hi ? 3 : 4
+/** Where a point lies among a range's bounds, by arithmetic: before, at, inside, at the end of, or after [lo, hi). */
+export const pointPlaceOf = (point: bigint, range: HalfOpen): AllenPlace =>
+	point < range.lo ? 0 : point === range.lo ? 1 : point < range.hi ? 2 : point === range.hi ? 3 : 4
 
 export const holds = (mask: AllenMask, relation: AllenRelation): boolean =>
 	(mask & allenMaskOf([relation])) !== 0
@@ -71,8 +71,8 @@ export const holds = (mask: AllenMask, relation: AllenRelation): boolean =>
 export type PlaceFeature = `${RangeType} ${AllenRelation}`
 
 export type PredicateFeature =
-	| `${SpanEndpoint} ${EndpointComparison} ${SpanEndpoint} ${"held" | "failed"}`
-	| `point ${SpanEndpoint} ${"held" | "failed"}`
+	| `${RangeEndpoint} ${EndpointComparison} ${RangeEndpoint} ${"held" | "failed"}`
+	| `point ${RangeEndpoint} ${"held" | "failed"}`
 
 /** Every endpoint predicate held and failed, and every endpoint's membership in B held and failed. */
 export const predicateSituations: Arr.NonEmptyReadonlyArray<PredicateFeature> = [

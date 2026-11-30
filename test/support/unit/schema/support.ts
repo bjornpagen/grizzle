@@ -10,7 +10,7 @@ import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyClosed } from "#compiler/types/schema/relation.ts"
-import { admitContract, spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { admitDomain, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 
 /**
  * Typed Live builders for the schema tests over the real descriptors of packages/engine/src/scalar and str.regex, each taking
@@ -58,20 +58,20 @@ export const patternOnly = (source: string, flags: "u" | "su") =>
 
 export const wildcard = regex("^.*$", "su")
 
-/** A contract whose predicate is the expression `predicate`, as a predicate callback records it. */
-export const rawContract = (
+/** A domain whose predicate is the expression `predicate`, as a predicate callback records it. */
+export const rawDomain = (
 	name: string,
 	base: FieldBase,
 	predicate: OpenExpr
-): ReturnType<typeof admitContract> => admitContract(name, base, [() => predicateValue(predicate)])
+): ReturnType<typeof admitDomain> => admitDomain(name, base, [() => predicateValue(predicate)])
 
-/** A contract with no predicate: a name over its base. */
-export const bareContract = (name: string, base: FieldBase): ReturnType<typeof admitContract> =>
-	admitContract(name, base, [])
+/** A domain with no predicate: a name over its base. */
+export const bareDomain = (name: string, base: FieldBase): ReturnType<typeof admitDomain> =>
+	admitDomain(name, base, [])
 
 export const rawClosedId = (roster: AnyClosed) => admittedClosedId(roster)
 
-export const rawSpan = spanDescriptor
+export const rawRange = rangeDescriptor
 
 /** A domain predicate bounding char_length(VALUE) above, as Text.charLength(v).le(n) records it. */
 export const charLengthAtMost = (n: number): OpenExpr => ({

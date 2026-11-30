@@ -24,7 +24,7 @@ import { upTo } from "#test/support/up-to.ts"
  * - Next: each flag's completions, empty for a flag it completes nowhere;
  * - Allowed: the flags each kind admits, the target of a selection's containment.
  *
- * No closed relation holds a span (closed.relation refuses a span field), so a span never reads NULL: a span's endpoint
+ * No closed relation holds a range (closed.relation refuses a range field), so a range never reads NULL: a range's endpoint
  * meets a NULL only beside a NULL operand of its parent.
  */
 export interface World {
@@ -50,7 +50,7 @@ interface Payload {
 
 /**
  * A row of every open relation: its kind's and flag's codes, a set of flags, two integers, a numeric in tenths, a
- * text, a boolean, a double precision, a real and a span of integers [start, end).
+ * text, a boolean, a double precision, a real and a range of integers [start, end).
  */
 export interface Item {
 	readonly kind: number
@@ -332,7 +332,7 @@ const predReadsClosed = (pred: Pred): boolean => {
  * field, a fold's step), whose operations are those the host evaluates, or a query's, which also admits least; or a
  * rule's over a derived relation, which both a check and a query admit, as its predicate is a check's and its
  * violation a query's filter: neither one's own operations; or a selection's over Pick's row, a check's over a closed
- * relation's row, which holds every field of the row's but the set and the span, as closed.relation refuses both.
+ * relation's row, which holds every field of the row's but the set and the range, as closed.relation refuses both.
  */
 type Vocabulary = "check" | "query" | "rule" | "closed"
 
@@ -342,7 +342,7 @@ type OpenVocabulary = Exclude<Vocabulary, "closed">
 /** Whether a vocabulary admits a check's own operations, a character length and a concatenation: a check's, over either row. */
 const checkOwn = (v: Vocabulary): boolean => v === "check" || v === "closed"
 
-/** Whether a vocabulary's row holds the set field `flags` and the span `s`: an open relation's, never a closed one's. */
+/** Whether a vocabulary's row holds the set field `flags` and the range `s`: an open relation's, never a closed one's. */
 const openRow = (v: Vocabulary): boolean => v !== "closed"
 
 /** The text at index i over {a, b} in bijective base 2: "", "a", "b", "aa", "ab", "ba", "bb", … */
@@ -734,7 +734,7 @@ export const termGen = (w: World, sort: Sort, depth: number, v: Vocabulary): Gen
 
 /**
  * A term of the exact sort itself, never an integer that meets it: what a narrowing's guard bounds. Its leaf is the
- * span's width where the row holds the span, and otherwise an integer leaf negated or made absolute.
+ * range's width where the row holds the range, and otherwise an integer leaf negated or made absolute.
  */
 const exactGen = (w: World, depth: number, v: Vocabulary): Gen<NullTerm> =>
 	depth > 0
@@ -977,7 +977,7 @@ export const families = [
 	"cast",
 	"text",
 	"set",
-	"span",
+	"range",
 	"cond",
 	"guard",
 	"presence"
@@ -1169,9 +1169,9 @@ const singletonOfNull = (w: World, item: Item, id: NullTerm): Decision =>
 /** The model's value of a term over a row: SQL's, NULL included, each node noting what it reached. */
 export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Val | null => {
 	const ev = (t: NullTerm): Val | null => evalTerm(w, item, t, trace)
-	const spanned = (operands: ReadonlyArray<NullTerm>): void => {
+	const ranged = (operands: ReadonlyArray<NullTerm>): void => {
 		if (Arr.some(operands, (o) => o.t === "endpoint")) {
-			trace.reached("span")
+			trace.reached("range")
 		}
 	}
 	switch (term.t) {
@@ -1239,7 +1239,7 @@ export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Va
 			const b = ev(term.b)
 			if (a === null || b === null) {
 				trace.reached("arith")
-				spanned([term.a, term.b])
+				ranged([term.a, term.b])
 				return null
 			}
 			const x = asBig(a)
@@ -1294,7 +1294,7 @@ export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Va
 			const b = ev(term.b)
 			if (a === null || b === null) {
 				trace.reached("extremum")
-				spanned([term.a, term.b])
+				ranged([term.a, term.b])
 				if (a !== b) {
 					trace.decided("greatest or least skips a NULL")
 				}
@@ -1463,7 +1463,7 @@ export const evalPred = (w: World, item: Item, pred: Pred, trace: Trace): Truth 
 			if (a === null || b === null) {
 				trace.reached("compare")
 				if (pred.a.t === "endpoint" || pred.b.t === "endpoint") {
-					trace.reached("span")
+					trace.reached("range")
 				}
 				return null
 			}
@@ -2032,7 +2032,7 @@ export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<P
 		case "cast":
 		case "text":
 		case "set":
-		case "span":
+		case "range":
 		case "cond":
 		case "guard":
 			return (s) => s.draw(comparedWith(w, s.draw(aimedTermGen(w, family, v)), v))
@@ -2110,7 +2110,7 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 					b: s.draw(termGen(w, "set", 1, v))
 				})
 			])
-		case "span":
+		case "range":
 			return (s) => ({
 				t: "extremum",
 				op: "greatest",

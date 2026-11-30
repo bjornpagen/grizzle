@@ -13,7 +13,7 @@ import {
  * The counts of `effect` alone, with its exit: one synchronous block from the counts' restart to their take, in which
  * the effect runs to its end (Effect.runSyncExitWith), so no other work of the process, which takes turns of its event
  * loop, runs inside it: a worker's next unit evaluating its module, a stopped case's cleanup or any other fiber. The
- * counts are V8's, process-wide, so a window that spanned a turn counted whatever ran in it, which load moved
+ * counts are V8's, process-wide, so a window that crossed a turn counted whatever ran in it, which load moved
  * (test/unit/sql/scope's affinity, red once under load and green alone). An effect that waits on anything, which no
  * synchronous block can run, dies a defect here: work that waits on I/O is counted in a process of its own
  * (kernel/child-counts.ts).

@@ -215,7 +215,7 @@ export interface JoinedOccurrence {
 }
 
 /** The one empty list every dependency's empty attributes and joins share: a table holds millions of dependencies, most
- * with no span `at` and no region `join`, where each held an empty list of its own (qti's write compile at hub
+ * with no range `at` and no region `join`, where each held an empty list of its own (qti's write compile at hub
  * a8dbf06b8: 2.85M dependencies, about 91 MB of empty lists over its two placement analyses). */
 const nothing: ReadonlyArray<never> = Object.freeze([])
 
@@ -225,7 +225,7 @@ const shared = <A>(xs: ReadonlyArray<A>): ReadonlyArray<A> => (xs.length === 0 ?
 export interface Implication {
 	readonly from: ReadonlyArray<string>
 	/**
-	 * The span columns of which one known point serves in place of the value (a nonoverlap key's spans); none for an
+	 * The range columns of which one known point serves in place of the value (a nonoverlap key's ranges); none for an
 	 * ordinary dependency.
 	 */
 	readonly at: ReadonlyArray<string>
@@ -239,10 +239,10 @@ export interface Implication {
 	readonly join: ReadonlyArray<JoinedOccurrence>
 }
 
-/** A span column one of whose points `from` determines. */
+/** A range column one of whose points `from` determines. */
 export interface PointRule {
 	readonly from: ReadonlyArray<string>
-	readonly span: string
+	readonly range: string
 	readonly just: Justification
 	readonly origin: Origin
 }
@@ -259,7 +259,7 @@ type Step =
 const fromStart: Step = Object.freeze({ kind: "start" })
 
 /**
- * What a start determines: each attribute whose value is known, and each span with a point known only by a point
+ * What a start determines: each attribute whose value is known, and each range with a point known only by a point
  * rule, with the step that reached it.
  */
 export interface FactClosure {
@@ -276,10 +276,10 @@ interface Staged {
 	readonly closure: FactClosure
 }
 
-/** A fact a derivation reads: an attribute's value, or a point of a span. */
+/** A fact a derivation reads: an attribute's value, or a point of a range. */
 type Fact =
 	| { readonly kind: "column"; readonly column: string }
-	| { readonly kind: "point"; readonly span: string }
+	| { readonly kind: "point"; readonly range: string }
 
 /**
  * A physical key of a lowered fragment with the justification of its proof. It is not a KeyProof (ir/keys.ts says why
@@ -361,7 +361,7 @@ const directly = (closure: FactClosure, occurrence: JoinedOccurrence): boolean =
 /**
  * Whether the derivation of `targets` in `closure`, followed back through each step once, is every step `admit` holds
  * of: a column by the step that learned it; a pinned point by the rule that pinned it, which the closure learned before
- * anything derived from the point, its span's column among them; and a point of a span known by its value before any
+ * anything derived from the point, its range's column among them; and a point of a range known by its value before any
  * rule pinned it, which has every point known, as its column is. False at the first step `admit` refuses, or a fact
  * the closure never learned.
  */
@@ -373,8 +373,8 @@ const derivation = (
 	const seen = new Set<string>()
 	const stack: Array<Fact> = [...targets]
 	for (let fact = stack.pop(); fact !== undefined; fact = stack.pop()) {
-		const column = fact.kind === "column" || !closure.points.has(fact.span)
-		const key = fact.kind === "column" ? fact.column : fact.span
+		const column = fact.kind === "column" || !closure.points.has(fact.range)
+		const key = fact.kind === "column" ? fact.column : fact.range
 		const name = `${column ? "c" : "p"}${rowAttribute}${key}`
 		if (seen.has(name)) {
 			continue
@@ -390,7 +390,7 @@ const derivation = (
 			case "implication":
 				appendAll(stack, [
 					...how.implication.from.map((c): Fact => ({ kind: "column", column: c })),
-					...how.implication.at.map((s): Fact => ({ kind: "point", span: s }))
+					...how.implication.at.map((s): Fact => ({ kind: "point", range: s }))
 				])
 				continue
 			case "point":
@@ -442,7 +442,7 @@ interface Counts {
 /** The implications and point rules waiting on a fact, by index. */
 interface Waiting {
 	readonly fromColumn: ReadonlyMap<string, ReadonlyArray<number>>
-	readonly atSpan: ReadonlyMap<string, ReadonlyArray<number>>
+	readonly atRange: ReadonlyMap<string, ReadonlyArray<number>>
 	readonly pointFrom: ReadonlyMap<string, ReadonlyArray<number>>
 }
 
@@ -454,7 +454,7 @@ const indexedPoint = "the waiting index names a point rule of its table"
 
 const indexed = (imps: ReadonlyArray<Implication>, points: ReadonlyArray<PointRule>): Waiting => {
 	const fromColumn = new Map<string, Array<number>>()
-	const atSpan = new Map<string, Array<number>>()
+	const atRange = new Map<string, Array<number>>()
 	const pointFrom = new Map<string, Array<number>>()
 	const enter = (map: Map<string, Array<number>>, key: string, i: number): void => {
 		const list = map.get(key)
@@ -469,7 +469,7 @@ const indexed = (imps: ReadonlyArray<Implication>, points: ReadonlyArray<PointRu
 			enter(fromColumn, c, i)
 		}
 		for (const s of imp.at) {
-			enter(atSpan, s, i)
+			enter(atRange, s, i)
 		}
 	}
 	for (const [i, rule] of points.entries()) {
@@ -477,7 +477,7 @@ const indexed = (imps: ReadonlyArray<Implication>, points: ReadonlyArray<PointRu
 			enter(pointFrom, c, i)
 		}
 	}
-	return { fromColumn, atSpan, pointFrom }
+	return { fromColumn, atRange, pointFrom }
 }
 
 /**
@@ -493,9 +493,9 @@ class FactClosing {
 	readonly #points = new Map<string, Step>()
 	readonly #waiting: Int32Array
 	readonly #pointWaiting: Int32Array
-	/** The spans of `at` each implication has already counted as pointed, once one has been. */
+	/** The ranges of `at` each implication has already counted as pointed, once one has been. */
 	#pointedAt: Map<number, Set<string>> | undefined
-	/** The facts learned, in the order learned: each one's name, a column or a span, and whether it is a point. */
+	/** The facts learned, in the order learned: each one's name, a column or a range, and whether it is a point. */
 	readonly #queue: Array<string> = []
 	readonly #queuedPoints: Array<boolean> = []
 
@@ -544,7 +544,7 @@ class FactClosing {
 					}
 				}
 			}
-			for (const i of this.#waitingOn.atSpan.get(name) ?? []) {
+			for (const i of this.#waitingOn.atRange.get(name) ?? []) {
 				this.#countAt(i, name)
 			}
 		}
@@ -560,12 +560,12 @@ class FactClosing {
 		this.#queuedPoints.push(false)
 	}
 
-	#learnPoint(span: string, step: Step): void {
-		if (this.#columns.has(span) || this.#points.has(span)) {
+	#learnPoint(range: string, step: Step): void {
+		if (this.#columns.has(range) || this.#points.has(range)) {
 			return
 		}
-		this.#points.set(span, step)
-		this.#queue.push(span)
+		this.#points.set(range, step)
+		this.#queue.push(range)
 		this.#queuedPoints.push(true)
 	}
 
@@ -579,7 +579,7 @@ class FactClosing {
 
 	#firePoint(i: number): void {
 		const rule = defined(this.#rules[i], indexedPoint)
-		this.#learnPoint(rule.span, { kind: "point", index: i, rule })
+		this.#learnPoint(rule.range, { kind: "point", index: i, rule })
 	}
 
 	#waitingFor(i: number): number {
@@ -594,16 +594,16 @@ class FactClosing {
 		}
 	}
 
-	#countAt(i: number, span: string): void {
+	#countAt(i: number, range: string): void {
 		if (this.#waitingFor(i) < 0) {
 			return
 		}
 		this.#pointedAt ??= new Map()
 		const seen = this.#pointedAt.get(i) ?? new Set<string>()
-		if (seen.has(span)) {
+		if (seen.has(range)) {
 			return
 		}
-		seen.add(span)
+		seen.add(range)
 		this.#pointedAt.set(i, seen)
 		this.#count(i)
 	}
@@ -682,17 +682,17 @@ export class Dependencies {
 				}
 			}
 		}
-		const pinningSpan = new Map<string, Array<PointRule>>()
+		const pinningRange = new Map<string, Array<PointRule>>()
 		for (const rule of pinning) {
-			const list = pinningSpan.get(rule.span)
+			const list = pinningRange.get(rule.range)
 			if (list === undefined) {
-				pinningSpan.set(rule.span, [rule])
+				pinningRange.set(rule.range, [rule])
 			} else {
 				list.push(rule)
 			}
 		}
 		const useful = new Set<string>()
-		const usefulSpans = new Set<string>()
+		const usefulRanges = new Set<string>()
 		const keptImps = new Set<Implication>()
 		const keptPoints = new Set<PointRule>()
 		const queue: Array<string> = []
@@ -702,12 +702,12 @@ export class Dependencies {
 				queue.push(a)
 			}
 		}
-		const needPoint = (span: string): void => {
-			if (usefulSpans.has(span)) {
+		const needPoint = (range: string): void => {
+			if (usefulRanges.has(range)) {
 				return
 			}
-			usefulSpans.add(span)
-			for (const rule of pinningSpan.get(span) ?? []) {
+			usefulRanges.add(range)
+			for (const rule of pinningRange.get(range) ?? []) {
 				if (!keptPoints.has(rule)) {
 					keptPoints.add(rule)
 					for (const c of rule.from) {
@@ -728,8 +728,8 @@ export class Dependencies {
 				for (const c of [...imp.from, ...imp.at]) {
 					need(c)
 				}
-				for (const span of imp.at) {
-					needPoint(span)
+				for (const range of imp.at) {
+					needPoint(range)
 				}
 			}
 		}
@@ -928,7 +928,7 @@ class Questioning {
 	#reads(column: string): boolean {
 		const waiting = this.#index()
 		return (
-			waiting.fromColumn.has(column) || waiting.atSpan.has(column) || waiting.pointFrom.has(column)
+			waiting.fromColumn.has(column) || waiting.atRange.has(column) || waiting.pointFrom.has(column)
 		)
 	}
 
@@ -1055,10 +1055,10 @@ class Questioning {
  * columns (each from the other), a key of a scan determining the variables the scan binds, and a computed output
  * determined by the columns it reads.
  *
- * A fact is an attribute's value known, or, for a span, one point inside its value known (a span known has every point
- * known). A nonoverlap key, a stored relation's key with span fields (theory/laws.ts), holds at most one fact whose
- * spans hold given points for each value of its scalar fields, so its dependency reads its spans `at` a point. A point
- * rule derives a span's point from columns: a predicate holding the span to contain a value, or a nonempty span, those
+ * A fact is an attribute's value known, or, for a range, one point inside its value known (a range known has every point
+ * known). A nonoverlap key, a stored relation's key with range fields (theory/laws.ts), holds at most one fact whose
+ * ranges hold given points for each value of its scalar fields, so its dependency reads its ranges `at` a point. A point
+ * rule derives a range's point from columns: a predicate holding the range to contain a value, or a nonempty range, those
  * columns compute.
  *
  * A draft is built by a node's rule and frozen once (freeze) into the table every question reads.
@@ -1088,7 +1088,7 @@ export class DependencyDraft {
 		this.#add(from, [], to, just, ownOrigin, [])
 	}
 
-	/** `from` with one known point of each span of `at` determines `to`. */
+	/** `from` with one known point of each range of `at` determines `to`. */
 	implyAt(
 		from: ReadonlyArray<string>,
 		at: ReadonlyArray<string>,
@@ -1125,9 +1125,9 @@ export class DependencyDraft {
 		)
 	}
 
-	/** `from` determines a point of the span `span`. */
-	pin(from: ReadonlyArray<string>, span: string, just: Justification): void {
-		this.#pin(from, span, just, ownOrigin)
+	/** `from` determines a point of the range `range`. */
+	pin(from: ReadonlyArray<string>, range: string, just: Justification): void {
+		this.#pin(from, range, just, ownOrigin)
 	}
 
 	fix(column: string, just: Justification): void {
@@ -1211,7 +1211,7 @@ export class DependencyDraft {
 			const from = rule.from.map(read)
 			this.#pin(
 				[...from.map((r) => r.column), ...local.from],
-				read(rule.span).column,
+				read(rule.range).column,
 				joinJustifications([local.just, ...from.map((r) => r.just)]),
 				originOf(rule.origin)
 			)
@@ -1287,11 +1287,11 @@ export class DependencyDraft {
 		this.#imps.push({ from: f, at: a, to: t, just, origin, join: shared(join) })
 	}
 
-	#pin(from: ReadonlyArray<string>, span: string, just: Justification, origin: Origin): void {
+	#pin(from: ReadonlyArray<string>, range: string, just: Justification, origin: Origin): void {
 		const f = shared([...new Set(from)])
-		if (!this.has(span) || f.includes(span) || !f.every((c) => this.has(c))) {
+		if (!this.has(range) || f.includes(range) || !f.every((c) => this.has(c))) {
 			return
 		}
-		this.#points.push({ from: f, span, just, origin })
+		this.#points.push({ from: f, range, just, origin })
 	}
 }

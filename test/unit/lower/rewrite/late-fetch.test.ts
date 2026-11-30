@@ -97,7 +97,7 @@ export const latePayloadFetchSelectsTheNarrowKeyUnderTheBoundThenJoinsThePayload
 				file: "packages/engine/src/ir/scalar.ts",
 				original: '\t\tcase "sha256":\n\t\t\treturn true',
 				replacement: '\t\tcase "sha256":\n\t\t\treturn false',
-				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:867 in sameSpan: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:867 in sameRange: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

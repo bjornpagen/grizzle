@@ -13,7 +13,7 @@
  *   set, the generated rows themselves, which are distinct by construction until the case plants a repeat.
  * - A window's rows (page/execute.ts windowIntake): the rows a window fetches strictly increase under its fetch order;
  *   an equal tuple, a step back, or a row past the statement's LIMIT, the window's size, is UnreadableAnswer at the rows
- *   statement. Oracle: the window's contract, the first min(size, n) of n increasing rows.
+ *   statement. Oracle: the window's specification, the first min(size, n) of n increasing rows.
  *
  * Features: each delivery, a defect, a proof that does not license the reader; each statement kind with a repeat
  * planted or none; each way a window's rows fail.

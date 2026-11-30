@@ -1,5 +1,5 @@
 /**
- * The fresh installation as a whole (physical/install/compile.ts), over generated schemas, extended types and span keys
+ * The fresh installation as a whole (physical/install/compile.ts), over generated schemas, extended types and range keys
  * included, with the one login whose full role writes every relation (`oracleLogin`):
  *
  * - **Install order:** the manifest is the install order: phases in order, every edge from an earlier object to a later
@@ -7,7 +7,7 @@
  *   namespace before what it holds, types before tables, tables before what refers to or is built on them, a role
  *   before its memberships, its policies and its privileges, a schema of views before its views); every
  *   object needed and justified, and every constraint or index justified by a law or a program, but for the CHECKs
- *   that enforce a span or vector column's own type. The model is total over src's PhysicalKind by the union itself, so
+ *   that enforce a range or vector column's own type. The model is total over src's PhysicalKind by the union itself, so
  *   a new kind is a compile error here until its place is stated.
  * - **No function, nothing of one:** a schema that declares no function (fn) installs no function owner, row type or
  *   declared function, so what it drafts is what it drafted before a level could declare one.

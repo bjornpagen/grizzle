@@ -60,8 +60,8 @@ const dateGen: Gen<CalendarDate> = (source) =>
 		BigInt(source.draw(oneOf([int(0, lastDay), element([0, 1, lastDay - 1, lastDay])])))
 	)
 
-/** A date span: two distinct dates, the earlier its start. */
-const dateSpanGen: Gen<Readonly<{ start: CalendarDate; end: CalendarDate }>> = (source) => {
+/** A date range: two distinct dates, the earlier its start. */
+const dateRangeGen: Gen<Readonly<{ start: CalendarDate; end: CalendarDate }>> = (source) => {
 	const a = dayNumber(source.draw(dateGen))
 	const drawn = dayNumber(source.draw(dateGen))
 	const b = drawn === a ? (a === lastDay ? a - 1 : a + 1) : drawn
@@ -99,7 +99,7 @@ interface OrderCase {
 
 /**
  * The cases: every carrier the codec round trip sends (scalar.fixtures.ts cases), a closed id of an ordered roster
- * with holes among them, and a date, a date span, a bytes value and a closed id of the unordered Mark.
+ * with holes among them, and a date, a date range, a bytes value and a closed id of the unordered Mark.
  */
 export const orderCases: Arr.NonEmptyReadonlyArray<OrderCase> = [
 	...Arr.map(codecCases, (c): OrderCase => ({ ...c, ordered: "ordered" })),
@@ -107,7 +107,7 @@ export const orderCases: Arr.NonEmptyReadonlyArray<OrderCase> = [
 	{
 		label: "daterange",
 		type: scalarOf({ kind: "range", endpoint: { kind: "pg", type: "date" }, width: undefined }, {}),
-		values: dateSpanGen,
+		values: dateRangeGen,
 		ordered: "ordered"
 	},
 	{ label: "bytea", type: scalarOf({ kind: "bytea" }, {}), values: bytesGen, ordered: "ordered" },

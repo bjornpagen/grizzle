@@ -41,7 +41,7 @@ import {
 	type State,
 	sameHostValue
 } from "#test/support/platform/laws.ts"
-import { pricedAt, type SpanV, platformSpan } from "#test/support/platform/model.ts"
+import { pricedAt, type RangeV, platformRange } from "#test/support/platform/model.ts"
 
 /**
  * The platform the races run on, and the application's writes they race (Write), each with its meaning on
@@ -79,7 +79,7 @@ const monthNo = P.toMonthNo(month.month)
 /** A micro-dollar a token, per million tokens. */
 export const flatRate = 1_000_000n
 
-export const instants = (s: SpanV) => ({ start: P.toInstant(s.start), end: P.toInstant(s.end) })
+export const instants = (s: RangeV) => ({ start: P.toInstant(s.start), end: P.toInstant(s.end) })
 
 /** The workspace's cap for a calendar month, and for the race's month. */
 export const limitIn = (of: typeof month, cap: bigint): Addition<typeof P.WorkspaceLimit> => ({
@@ -89,12 +89,12 @@ export const limitIn = (of: typeof month, cap: bigint): Addition<typeof P.Worksp
 })
 export const limitOf = (cap: bigint): Addition<typeof P.WorkspaceLimit> => limitIn(month, cap)
 
-const activeOf = (during: SpanV): Fact<typeof P.ApiKeyActive> => ({
+const activeOf = (during: RangeV): Fact<typeof P.ApiKeyActive> => ({
 	key: ids.key,
 	during: instants(during)
 })
 
-const cardOf = (id: IdValue, during: SpanV): Fact<typeof P.RateCard> => ({
+const cardOf = (id: IdValue, during: RangeV): Fact<typeof P.RateCard> => ({
 	id,
 	model: ids.model,
 	kind: "input",
@@ -114,11 +114,11 @@ export const world = (cap: bigint): PlatformFacts => ({
 	Org: [{ id: ids.org }],
 	Workspace: [{ id: ids.workspace, org: ids.org }],
 	ApiKey: [{ id: ids.key, workspace: ids.workspace, state: "active" }],
-	ApiKeyActive: [activeOf(platformSpan(JAN, FAR))],
+	ApiKeyActive: [activeOf(platformRange(JAN, FAR))],
 	Provider: [{ id: ids.provider }],
 	Model: [{ id: ids.model }],
 	Route: [{ model: ids.model, provider: ids.provider }],
-	RateCard: [cardOf(ids.card, platformSpan(JAN, FAR))],
+	RateCard: [cardOf(ids.card, platformRange(JAN, FAR))],
 	RateTier: [flatTier(ids.card, flatRate)],
 	WorkspaceLimit: [limitOf(cap)]
 })
@@ -134,7 +134,7 @@ export const withNextMonth = (facts: PlatformFacts, cap: bigint): PlatformFacts 
 })
 
 /** A request of the key over `during` for `tokens` input tokens. */
-export const request = (n: number, during: SpanV, tokens: bigint): UsageRequest => ({
+export const request = (n: number, during: RangeV, tokens: bigint): UsageRequest => ({
 	id: eventId(n),
 	key: ids.key,
 	model: ids.model,
@@ -228,7 +228,7 @@ export const usageWrite = (
  * request priced before the race, without credit; a direct writer records it as that.
  */
 export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: string): Write => {
-	const window = platformSpan(priced.event.during.start, priced.event.during.end)
+	const window = platformRange(priced.event.during.start, priced.event.during.end)
 	return {
 		kind: "quoted usage",
 		label,
@@ -301,10 +301,10 @@ const rateChangeWrite = (kind: string, label: string, change: P.RateChange): Wri
 export const splitWrite = (kind: string, at: bigint, card: IdValue, rate: bigint): Write =>
 	rateChangeWrite(kind, `the rate split at ${at} to ${rate}`, {
 		retired: {
-			card: cardOf(ids.card, platformSpan(JAN, FAR)),
+			card: cardOf(ids.card, platformRange(JAN, FAR)),
 			tiers: [flatTier(ids.card, flatRate)]
 		},
-		cards: [cardOf(ids.card, platformSpan(JAN, at)), cardOf(card, platformSpan(at, FAR))],
+		cards: [cardOf(ids.card, platformRange(JAN, at)), cardOf(card, platformRange(at, FAR))],
 		tiers: [flatTier(ids.card, flatRate), flatTier(card, rate)]
 	})
 
@@ -312,10 +312,10 @@ export const splitWrite = (kind: string, at: bigint, card: IdValue, rate: bigint
 export const retireWrite = (at: bigint): Write =>
 	rateChangeWrite("card retired", `the card retired at ${at}`, {
 		retired: {
-			card: cardOf(ids.card, platformSpan(JAN, FAR)),
+			card: cardOf(ids.card, platformRange(JAN, FAR)),
 			tiers: [flatTier(ids.card, flatRate)]
 		},
-		cards: [cardOf(ids.card, platformSpan(JAN, at))],
+		cards: [cardOf(ids.card, platformRange(JAN, at))],
 		tiers: [flatTier(ids.card, flatRate)]
 	})
 
@@ -529,14 +529,14 @@ export const voidWrite = (amount: bigint): Write =>
 
 /**
  * The key revoked at `at`: the fixture's revokeKey, its state and revocation by query members that read the key active,
- * and its active span cut at the instant, enumerated, so on the host the cut applies whatever the key's state and the
- * state and revocation only while it is active. A direct writer replaces the key and its active span.
+ * and its active range cut at the instant, enumerated, so on the host the cut applies whatever the key's state and the
+ * state and revocation only while it is active. A direct writer replaces the key and its active range.
  */
-export const revokeWrite = (at: bigint, active: SpanV): Write => {
+export const revokeWrite = (at: bigint, active: RangeV): Write => {
 	const revoked: Fact<typeof P.ApiKey> = { id: ids.key, workspace: ids.workspace, state: "revoked" }
 	const revocation: Fact<typeof P.Revocation> = { key: ids.key, at: P.toInstant(at) }
-	const cut = active.start < at ? [activeOf(platformSpan(active.start, at))] : []
-	const spans = [deleteOp("ApiKeyActive", [activeOf(active)]), insertOp("ApiKeyActive", cut)]
+	const cut = active.start < at ? [activeOf(platformRange(active.start, at))] : []
+	const ranges = [deleteOp("ApiKeyActive", [activeOf(active)]), insertOp("ApiKeyActive", cut)]
 	return {
 		kind: "revoke",
 		label: `the key revoked at ${at}`,
@@ -560,15 +560,15 @@ export const revokeWrite = (at: bigint, active: SpanV): Write => {
 					(row) => row["id"] === ids.key && row["state"] === "active"
 				)
 				return keyActive
-					? [putOp("ApiKey", [revoked]), insertOp("Revocation", [revocation]), ...spans]
-					: spans
+					? [putOp("ApiKey", [revoked]), insertOp("Revocation", [revocation]), ...ranges]
+					: ranges
 			}
 		),
 		direct: statementsOf([
 			deleteOp("ApiKey", [{ id: ids.key, workspace: ids.workspace, state: "active" }]),
 			insertOp("ApiKey", [revoked]),
 			insertOp("Revocation", [revocation]),
-			...spans
+			...ranges
 		])
 	}
 }

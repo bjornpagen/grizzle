@@ -36,8 +36,8 @@ import * as graphApi from "#test/support/fixtures/api/graph.ts"
 import * as ledgerApi from "#test/support/fixtures/api/ledger.ts"
 import * as payrollApi from "#test/support/fixtures/api/payroll.ts"
 import * as queueApi from "#test/support/fixtures/api/queue.ts"
+import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
-import * as spansApi from "#test/support/fixtures/api/spans.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
 import { switchToManualDescribed, workPrograms } from "#test/support/unit/workload/fixtures.ts"
 
@@ -45,7 +45,7 @@ import { switchToManualDescribed, workPrograms } from "#test/support/unit/worklo
  * The compile phases of a fixture's install path, with no database: what scripts/dev/profile/compile.ts times.
  *
  * Each worked example (Work with its Reports level and Plans, the payroll ledger with its Reporting level, the queue,
- * spans and calendar, the graph, vector search, and the ledger) is compiled with its native laws, derived relations and
+ * ranges and calendar, the graph, vector search, and the ledger) is compiled with its native laws, derived relations and
  * its workload where the fixtures give one: own, the law model, the workload, the full installation (the law model again,
  * the physical DDL, the closed constants, the derived-relation and workload extensions, the index plan, the
  * grants and the emitted script), the first migration with its snapshot, the lowered statements of every query and
@@ -91,12 +91,12 @@ export const fixtures: ReadonlyArray<Fixture> = [
 	{ label: "queue", schema: queueApi.Queue, module: queueApi, queries: true },
 	{
 		label: "schedule",
-		schema: spansApi.Schedule,
-		module: spansApi,
+		schema: rangesApi.Schedule,
+		module: rangesApi,
 		queries: true,
-		programs: { intersecting: spansApi.intersecting, strictlyInside: spansApi.strictlyInside }
+		programs: { intersecting: rangesApi.intersecting, strictlyInside: rangesApi.strictlyInside }
 	},
-	{ label: "calendars", schema: spansApi.Calendars, module: spansApi, queries: false },
+	{ label: "calendars", schema: rangesApi.Calendars, module: rangesApi, queries: false },
 	{ label: "network", schema: graphApi.Network, module: graphApi, queries: true },
 	{
 		label: "search",

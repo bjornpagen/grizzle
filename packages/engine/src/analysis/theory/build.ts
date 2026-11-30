@@ -30,7 +30,7 @@ import {
 import {
 	type NumericBound,
 	type ScalarType,
-	type SpanCarrier,
+	type RangeCarrier,
 	baseOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
@@ -148,7 +148,7 @@ const scannedFacts = (input: RelNode, columns: ReadonlyArray<string>): FoldInput
  * over the owned schema's relations: one Base or Closed source per scan, one MatchRegion per rule, typed literals and
  * native operators resolved through the scalar catalogue (scalar/compute/registry.ts), so a violation query never
  * invents an OpId and is validated by DagBuilder.build like any other DAG. Two operand columns of compatible but not
- * identical types (a numeric typmod, a regex refinement, a contract) meet as the common value
+ * identical types (a numeric typmod, a regex refinement, a domain) meet as the common value
  * type through an unchecked, identity-preserving cast, because the compiler never adds a cast that could
  * change a value and two incompatible fields never meet at all (theory/classes.ts).
  *
@@ -232,12 +232,12 @@ export class ViolationBuilder {
 	}
 
 	/**
-	 * A range operator by its pg_operator.oprcode at the left span's carrier, the identity the span plug-ins lower: the
-	 * carrier the caller resolved when it found the span.
+	 * A range operator by its pg_operator.oprcode at the left range's carrier, the identity the range plug-ins lower: the
+	 * carrier the caller resolved when it found the range.
 	 */
 	rangeOp(
 		code: "range_overlaps" | "range_contains",
-		carrier: SpanCarrier,
+		carrier: RangeCarrier,
 		left: ScalarExpr,
 		right: ScalarExpr
 	): ScalarExpr {
@@ -568,21 +568,21 @@ export class ViolationBuilder {
 	}
 
 	/**
-	 * spanPack: the maximal covered segments of the input's `span` column per group of its `carried` columns, each
-	 * segment its column `out` of the span's type.
+	 * rangePack: the maximal covered segments of the input's `range` column per group of its `carried` columns, each
+	 * segment its column `out` of the range's type.
 	 */
 	pack(
 		input: RelNode,
-		span: HeadingColumn,
+		range: HeadingColumn,
 		carried: ReadonlyArray<HeadingColumn>,
 		out: string
 	): { readonly node: RelNode; readonly out: HeadingColumn } {
-		const segment = { name: out, type: span.type }
+		const segment = { name: out, type: range.type }
 		const node = this.node({
 			kind: "Produce",
 			input,
-			producer: "spanPack",
-			args: [this.col(input, span)],
+			producer: "rangePack",
+			args: [this.col(input, range)],
 			carried: carried.map((c) => c.name),
 			out,
 			heading: [...carried.map((c) => ({ name: c.name, type: c.type })), segment],
@@ -646,7 +646,7 @@ export class ViolationBuilder {
 }
 
 /**
- * The type two compatible operand columns meet as: their common value type, every contract dropped, with a numeric typmod or a regex refinement widened when they differ.
+ * The type two compatible operand columns meet as: their common value type, every domain dropped, with a numeric typmod or a regex refinement widened when they differ.
  */
 export const meetType = (a: ScalarType, b: ScalarType): ScalarType =>
 	commonType(baseOf(a), baseOf(b))

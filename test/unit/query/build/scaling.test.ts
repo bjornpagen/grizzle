@@ -6,7 +6,7 @@
  * whole decode gives, the old path, kept here as the oracle.
  *
  * The chains here are the builder's own steps (rules, named stages, attachments, imports, an order and a take) drawn by
- * kind and length; test/unit/query/desc-order.test.ts holds the same Description contract over generated public
+ * kind and length; test/unit/query/desc-order.test.ts holds the same Description domain over generated public
  * programs, a family these chains do not reach, and these chains reach depths and attachments it does not.
  *
  * Oracles: the first step's count, which every later step must equal, a specification of a step's cost; the whole

@@ -70,8 +70,8 @@ import {
 	isRefined,
 	type ScalarType,
 	sameScalarType,
-	spanCarrierOf,
-	spanOf
+	rangeCarrierOf,
+	rangeOf
 } from "#compiler/ir/scalar.ts"
 import { canonicalSpec, definedRangeOp } from "#compiler/scalar/compute/registry.ts"
 import { compatible } from "#compiler/scalar/compute/types.ts"
@@ -461,12 +461,12 @@ export interface QueryConfig {
 	 */
 	readonly castChains: boolean
 	/**
-	 * Relative frequency of r.allen predicates in filters (a filter with no span column in scope degrades to a
+	 * Relative frequency of r.allen predicates in filters (a filter with no range column in scope degrades to a
 	 * constant); 0 leaves them out.
 	 */
 	readonly allen: number
 	/**
-	 * Relative frequency of endpoint predicates between span columns in filters (a filter with no span column in scope
+	 * Relative frequency of endpoint predicates between range columns in filters (a filter with no range column in scope
 	 * degrades to a constant); 0 leaves them out.
 	 */
 	readonly endpoints: number
@@ -734,7 +734,7 @@ const comparedValueGen: Gen<ValueSketch> = weighted([
 
 /**
  * A query sketch's generators: `query(depth)`, for a depth up to the config's maxDepth, draws an operator tree at most
- * `depth` operators above its leaf regions, every tree drawn at one depth labelled as one span of that depth, so a
+ * `depth` operators above its leaf regions, every tree drawn at one depth labelled as one region of that depth, so a
  * steered search splices a subtree only where a subtree of its depth was drawn, and `root` draws a whole root.
  */
 export interface QueryGenerators {
@@ -1113,7 +1113,7 @@ const untagged: ArmTag = { kind: "untagged" }
  * A text value outside the generated refinements ^.{0,2}$ and ^[a-c]{1,2}$ (domain.ts), which only a parameter can
  * carry.
  */
-const outOfContract: TypedLiteral = { kind: "text", value: "abc" }
+const outOfDomain: TypedLiteral = { kind: "text", value: "abc" }
 
 const freshName = (base: string, taken: ReadonlySet<string>): string => {
 	if (!taken.has(base)) {
@@ -1292,8 +1292,8 @@ class QueryResolver {
 		/**
 		 * A parameter is bound as its base type, so it may carry a value outside the column's refinement, which
 		 * compares unequal to every stored value and raises nothing.
-		 * A refined text's out-of-contract value is three code points long, outside the generated short text's and the
-		 * Code contract's patterns (unbounded text admits it); a contract over a number has no predicate here, so every
+		 * A refined text's out-of-domain value is three code points long, outside the generated short text's and the
+		 * Code domain's patterns (unbounded text admits it); a domain over a number has no predicate here, so every
 		 * value of its base is inside it.
 		 */
 		const outside =
@@ -1303,7 +1303,7 @@ class QueryResolver {
 			value.sp % 4 === 3
 		return this.scalarParam(
 			type,
-			outside ? outOfContract : resolveParamValue(type, value, this.spelling.edge)
+			outside ? outOfDomain : resolveParamValue(type, value, this.spelling.edge)
 		)
 	}
 
@@ -1977,53 +1977,53 @@ class QueryResolver {
 
 	/**
 	 * r.allen(left, mask, right) as the checker lowers it, the IR's one spelling of a mask (check/allen.ts): its
-	 * formula from the Allen table, each literal the range operator of its atom over the span columns (swapped when the
+	 * formula from the Allen table, each literal the range operator of its atom over the range columns (swapped when the
 	 * atom reads B first), negated by NOT, each conjunction an AND and the formula an OR; the full mask is literally true.
 	 */
 	allen(p: Extract<PredSketch, { tag: "allen" }>, input: Built): ScalarExpr {
-		const spans = Arr.filter(
+		const ranges = Arr.filter(
 			input.heading,
 			(c) => c.type.carrier === "range4" || c.type.carrier === "range8"
 		)
-		if (spans.length === 0) {
+		if (ranges.length === 0) {
 			return this.lit({ kind: "bool", value: p.mask % 2 === 0 }, boolType)
 		}
-		const leftColumn = at(spans, p.column)
+		const leftColumn = at(ranges, p.column)
 		const left = this.col(input.node, leftColumn)
 		const right =
 			p.rhs.tag === "column"
 				? this.col(
 						input.node,
 						at(
-							Arr.filter(spans, (c) => sameScalarType(c.type, leftColumn.type)),
+							Arr.filter(ranges, (c) => sameScalarType(c.type, leftColumn.type)),
 							p.rhs.pick
 						)
 					)
 				: this.operand(leftColumn.type, p.rhs.value, p.rhs.tag === "param")
 		const mask = AllenMask((p.mask % fullAllenMask) + 1)
-		const carrier = defined(spanCarrierOf(leftColumn.type), "an Allen operand's span carrier")
+		const carrier = defined(rangeCarrierOf(leftColumn.type), "an Allen operand's range carrier")
 		return allenExpr(mask, left, right, carrier, boolType, (spec) => this.b.expr(spec))
 	}
 
 	/**
-	 * An endpoint predicate over a span column, as the checker lowers r.lt(Range.lower(a), Range.upper(b)) and
+	 * An endpoint predicate over a range column, as the checker lowers r.lt(Range.lower(a), Range.upper(b)) and
 	 * r.pointIn(Range.lower(a), s): each endpoint the lower(anyrange) or upper(anyrange) node over its column, typed by
-	 * the span's endpoint, the comparison the endpoint carrier's, and the membership range_contains_elem(span, point),
-	 * whose span is a column of the carrier or, as a parameter or literal, takes the column's type.
+	 * the range's endpoint, the comparison the endpoint carrier's, and the membership range_contains_elem(range, point),
+	 * whose range is a column of the carrier or, as a parameter or literal, takes the column's type.
 	 */
 	endpoint(p: Extract<PredSketch, { tag: "endpoint" }>, input: Built): ScalarExpr {
-		const spans = Arr.filter(
+		const ranges = Arr.filter(
 			input.heading,
 			(c) => c.type.carrier === "range4" || c.type.carrier === "range8"
 		)
-		if (spans.length === 0) {
+		if (ranges.length === 0) {
 			return this.lit({ kind: "bool", value: p.op % 2 === 0 }, boolType)
 		}
-		const leftColumn = at(spans, p.column)
-		const carrier = defined(spanCarrierOf(leftColumn.type), "an endpoint's span carrier")
-		const endpointType = defined(spanOf(leftColumn.type), "a span column's endpoint").endpoint
+		const leftColumn = at(ranges, p.column)
+		const carrier = defined(rangeCarrierOf(leftColumn.type), "an endpoint's range carrier")
+		const endpointType = defined(rangeOf(leftColumn.type), "a range column's endpoint").endpoint
 		const rightColumn = at(
-			Arr.filter(spans, (c) => spanCarrierOf(c.type) === carrier),
+			Arr.filter(ranges, (c) => rangeCarrierOf(c.type) === carrier),
 			p.rhs.tag === "column" ? p.rhs.pick : p.column
 		)
 		const endpoint = (headingColumn: HeadingColumn, upper: boolean): ScalarExpr =>

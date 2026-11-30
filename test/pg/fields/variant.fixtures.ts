@@ -108,8 +108,8 @@ const Narrow = variant("Narrow", Exact, { n: { value: numeric(30, 0) } })
 /** A relation holding both, so the installation holds their composites and domains. */
 const Exacts = relation("Exacts", { id: int4, wide: Wide, narrow: Narrow }, ["id"])
 
-/** A reply's arms: a score, a span, a word and its tally, and silence. */
-const ReplyKind = closed.unordered("ReplyKind", ["replied", "span", "word", "silent"])
+/** A reply's arms: a score, a range, a word and its tally, and silence. */
+const ReplyKind = closed.unordered("ReplyKind", ["replied", "range", "word", "silent"])
 
 const replyScoreKey = Symbol("ReplyScore")
 /** A score: finite and at least zero, every NaN and either infinity outside it, -0 within it as PostgreSQL holds it 0. */
@@ -127,7 +127,7 @@ const Tally = domain<typeof tallyKey>()("Tally", int4, (n) => Logic.ge(n, 0))
 const toTally = mintOf(tallyKey)
 
 /**
- * The variant whose fields' types hold domains of their own, a contract's and a pattern's, and whose span arm holds its
+ * The variant whose fields' types hold domains of their own, a domain's and a pattern's, and whose range arm holds its
  * least at most its greatest: what the host's admission of a row judges as the variant's domain's CHECK does.
  */
 const Reply = variant(
@@ -135,11 +135,11 @@ const Reply = variant(
 	ReplyKind,
 	{
 		replied: { score: ReplyScore },
-		span: { least: int4, greatest: int4 },
+		range: { least: int4, greatest: int4 },
 		word: { text: Word, tally: Tally },
 		silent: {}
 	},
-	{ span: (a) => a.le(a.least, a.greatest) }
+	{ range: (a) => a.le(a.least, a.greatest) }
 )
 
 /** A reply's value: its tagged union. */
@@ -310,7 +310,7 @@ const programs = Object.freeze({
 	noWides: query(Variants).rule((r) =>
 		r.where(r.or([])).find({ value: Wide.make("n", { value: Type.literal(numeric(825, 0), 0n) }) })
 	),
-	/** No value of Reply, whose first arm, replied, holds a contract over a double, so its record holds its zero sign. */
+	/** No value of Reply, whose first arm, replied, holds a domain over a double, so its record holds its zero sign. */
 	noReplies: query(Variants).rule((r) =>
 		r.where(r.or([])).find({ value: Reply.make("silent", {}) })
 	),
@@ -363,7 +363,7 @@ export const emptyReads = [
 	{ read: "noSomes", feature: "a variant over a subset of its roster, its first arm a bigint's" },
 	{ read: "noPicks", feature: "an arm's closed id of a subset its placeholder code is outside" },
 	{ read: "noWides", feature: "an arm's integer of 825 digits" },
-	{ read: "noReplies", feature: "an arm's contract over a double, beside its zero sign" },
+	{ read: "noReplies", feature: "an arm's domain over a double, beside its zero sign" },
 	{ read: "insertedRemoved", feature: "a side of a delta no statement makes" }
 ] as const
 
@@ -382,13 +382,13 @@ export type ReplyFeature =
 	| "a zero score of each sign"
 	| "a NaN score"
 	| "an infinite score"
-	| "a span at its bound"
-	| "a span out of order"
+	| "a range at its bound"
+	| "a range out of order"
 	| "a word outside its pattern"
 	| "a tally below zero"
 	| "silence"
 
-/** A score at each side of its contract's bounds: below zero, each zero, a fraction, the largest double, NaN, ±∞. */
+/** A score at each side of its domain's bounds: below zero, each zero, a fraction, the largest double, NaN, ±∞. */
 const scoreGen: Gen<number> = element([
 	-1,
 	-Number.MIN_VALUE,
@@ -401,8 +401,8 @@ const scoreGen: Gen<number> = element([
 	Number.NEGATIVE_INFINITY
 ])
 
-/** A span's ends on each side of the arm's check: equal, one past, one short, the integer type's extremes. */
-const spanGen: Gen<readonly [number, number]> = element<readonly [number, number]>([
+/** A range's ends on each side of the arm's check: equal, one past, one short, the integer type's extremes. */
+const rangeGen: Gen<readonly [number, number]> = element<readonly [number, number]>([
 	[0, 0],
 	[1, 0],
 	[0, 1],
@@ -413,7 +413,7 @@ const spanGen: Gen<readonly [number, number]> = element<readonly [number, number
 /** A word on each side of its pattern: at each length bound, past it, empty, a capital, a digit. */
 const wordGen: Gen<string> = element(["a", "abcdefgh", "abcdefghi", "", "Ab", "ab1"])
 
-/** A tally on each side of its contract: below zero, zero, one, the integer type's greatest. */
+/** A tally on each side of its domain: below zero, zero, one, the integer type's greatest. */
 const tallyGen: Gen<number> = element([-1, 0, 1, 2147483647])
 
 /** A reply of each arm, each field drawn at its domain's boundaries. */
@@ -422,8 +422,8 @@ const replyGen: Gen<ReplyValue> = weighted<ReplyValue>([
 	[
 		2,
 		(s) => {
-			const [least, greatest] = s.draw(spanGen)
-			return { tag: "span", least, greatest }
+			const [least, greatest] = s.draw(rangeGen)
+			return { tag: "range", least, greatest }
 		}
 	],
 	[2, (s) => ({ tag: "word", text: s.draw(wordGen), tally: toTally(s.draw(tallyGen)) })],
@@ -431,12 +431,12 @@ const replyGen: Gen<ReplyValue> = weighted<ReplyValue>([
 ])
 
 /**
- * The replies the host-admission property keeps, each written through the served Db and refused at its field: a span
+ * The replies the host-admission property keeps, each written through the served Db and refused at its field: a range
  * out of its arm's check, which the variant's own domain refuses, and a reply scored -1, which ReplyScore's domain
  * refuses as the variant's domain's CHECK casts the score to it.
  */
 const keptReplies: Arr.NonEmptyReadonlyArray<ReplyValue> = [
-	{ tag: "span", least: 1, greatest: 0 },
+	{ tag: "range", least: 1, greatest: 0 },
 	{ tag: "replied", score: toReplyScore(-1) }
 ]
 
@@ -458,8 +458,8 @@ export const replyText = (reply: ReplyValue): string => {
 	switch (reply.tag) {
 		case "replied":
 			return `replied(${fieldText(reply.score)})`
-		case "span":
-			return `span(${fieldText(reply.least)}, ${fieldText(reply.greatest)})`
+		case "range":
+			return `range(${fieldText(reply.least)}, ${fieldText(reply.greatest)})`
 		case "word":
 			return `word(${reply.text}, ${fieldText(reply.tally)})`
 		case "silent":
@@ -480,11 +480,11 @@ export const replyFeatures = (reply: ReplyValue): ReadonlyArray<ReplyFeature> =>
 						: reply.score < 0
 							? ["a score below zero"]
 							: []
-		case "span":
+		case "range":
 			return reply.least === reply.greatest
-				? ["a span at its bound"]
+				? ["a range at its bound"]
 				: reply.least > reply.greatest
-					? ["a span out of order"]
+					? ["a range out of order"]
 					: []
 		case "word":
 			return [

@@ -27,10 +27,10 @@ import type {
 
 /**
  * Installations named from the kernel dictionary (kernel/dict.ts): each of a base's relations, closed rosters and
- * contracts, and each role's query entries, keeps its name, takes a name of the whole dictionary,
+ * domains, and each role's query entries, keeps its name, takes a name of the whole dictionary,
  * its feature drawn by worldNameWeights, or takes the name of one of PostgreSQL's own types. Role views, context
  * policies, world bodies and claims SQL so meet aliases, digit boundaries, names at the identifier limit, reserved
- * words, plain words and the names pg_catalog's types and functions hold; a relation's row type, a roster's enum or a contract's domain named after a type shadows it where a path lists the installation's
+ * words, plain words and the names pg_catalog's types and functions hold; a relation's row type, a roster's enum or a declared domain named after a type shadows it where a path lists the installation's
  * schema first. A name never takes a conversion another name of its scope has: an object's scope is the base's objects,
  * contexts and check laws, and a query entry's is those and its role's other entries. The rename is a substitution over
  * the whole installation, the base's objects, its laws, its contexts' fields and every role's entries and writes, so
@@ -49,13 +49,13 @@ const domainOf = (n: Renaming, domain: FieldDomain): FieldDomain => {
 	switch (domain.kind) {
 		case "handle":
 			return { ...domain, closed: n(domain.closed) }
-		case "contract":
+		case "domain":
 			return { ...domain, name: n(domain.name) }
 		case "uuid":
 		case "text":
 		case "integer":
 		case "boolean":
-		case "span":
+		case "range":
 			return domain
 	}
 }
@@ -71,7 +71,7 @@ const sideOf = (n: Renaming, side: SideSpec): SideSpec => ({ ...side, relation: 
 const lawOf = (n: Renaming, law: LawSpec): LawSpec => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return { ...law, relation: n(law.relation) }
 		case "contained":
@@ -154,13 +154,13 @@ const roleOf = (n: Renaming, e: Renaming, role: RoleSpec): RoleSpec => ({
 	}))
 })
 
-/** The base's objects a name names: its relations, rosters and contracts, each once. */
+/** The base's objects a name names: its relations, rosters and domains, each once. */
 const objectNames = (base: BaseSpec): ReadonlyArray<string> =>
 	Arr.dedupe([
 		...Arr.map(base.relations, (r) => r.name),
 		...Arr.map(base.closed, (c) => c.name),
 		...Arr.flatMap([...base.relations, ...base.contexts], (owner) =>
-			Arr.flatMap(owner.fields, (f) => (f.domain.kind === "contract" ? [f.domain.name] : []))
+			Arr.flatMap(owner.fields, (f) => (f.domain.kind === "domain" ? [f.domain.name] : []))
 		)
 	])
 

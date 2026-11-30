@@ -14,7 +14,7 @@
  * Oracles: the kernel's strict reading of PostgreSQL's output text (test/support/kernel/strict.ts) for each carrier's
  * forms; range_out's grammar as a reference RegExp; a vector's round trip.
  *
- * Features: every form each carrier reaches (FormFeature); a span's syntax refusal beside a span; a vector in the cosine
+ * Features: every form each carrier reaches (FormFeature); a range's syntax refusal beside a range; a vector in the cosine
  * domain, one lifted into it, and a subnormal component.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -36,8 +36,8 @@ import {
 	formFeatures,
 	int8Text,
 	r8,
-	spanGrammar,
-	spanTexts,
+	rangeGrammar,
+	rangeTexts,
 	vector3,
 	vectorComponents
 } from "#test/unit/codec/scalar.fixtures.ts"
@@ -96,35 +96,37 @@ export const eachCarriersCodecWritesPostgreSQLsOutputFormReadsItBackAndRefusesEa
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/values/span.ts",
+				file: "packages/engine/src/scalar/values/range.ts",
 				original: "\tif (!(s.value < e.value)) {",
 				replacement: "\tif (!(s.value <= e.value)) {",
-				why: "A span whose start is its end is admitted, not refused as rangeOrder."
+				why: "A range whose start is its end is admitted, not refused as rangeOrder."
 			}
 		]
 	})
 
 /**
- * Integer and span text, scanned without RegExp reads int8range text exactly where the span output grammar admits it.
+ * Integer and range text, scanned without RegExp reads int8range text exactly where the range output grammar admits it.
  *
  * Budget: its suite's count before the conversion (unit/codec/scalar-7565409: 20000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const integerAndSpanTextScannedWithoutRegExpReadsInt8rangeTextExactlyWhereTheSpanOutputGrammarAdmitsIt =
-	property.explore(spanTexts, {
+export const integerAndRangeTextScannedWithoutRegExpReadsInt8rangeTextExactlyWhereTheRangeOutputGrammarAdmitsIt =
+	property.explore(rangeTexts, {
 		needs: {},
-		situations: ["spanSyntax", "a span"] satisfies ReadonlyArray<Reached<"spanSyntax" | "a span">>,
-		check: (_, c: Case<"spanSyntax" | "a span">) => (text) =>
+		situations: ["rangeSyntax", "a range"] satisfies ReadonlyArray<
+			Reached<"rangeSyntax" | "a range">
+		>,
+		check: (_, c: Case<"rangeSyntax" | "a range">) => (text) =>
 			Effect.sync(() => {
-				const match = spanGrammar.exec(text)
+				const match = rangeGrammar.exec(text)
 				const start = match === null ? undefined : int8Text(match[1])
 				const end = match === null ? undefined : int8Text(match[2])
 				const result = r8.read(text)
 				if (start === undefined || end === undefined || start >= end) {
-					c.note("spanSyntax")
-					faulted(result, "spanSyntax")
+					c.note("rangeSyntax")
+					faulted(result, "rangeSyntax")
 				} else {
-					c.note("a span")
+					c.note("a range")
 					assert.deepEqual(succeeded(result), { start, end })
 					assert.deepEqual(r8.convert(text), { start, end })
 				}
@@ -137,10 +139,10 @@ export const integerAndSpanTextScannedWithoutRegExpReadsInt8rangeTextExactlyWher
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/values/span.ts",
+				file: "packages/engine/src/scalar/values/range.ts",
 				original: "\tif (!(s.value < e.value)) {",
 				replacement: "\tif ((s.value < e.value)) {",
-				why: "Operator mutant (negation) at packages/engine/src/scalar/values/span.ts:121 in makeSpan: `!(s.value < e.value)` becomes `(s.value < e.value)`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				why: "Operator mutant (negation) at packages/engine/src/scalar/values/range.ts:121 in makeRange: `!(s.value < e.value)` becomes `(s.value < e.value)`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

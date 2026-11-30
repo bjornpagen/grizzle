@@ -14,7 +14,7 @@ import {
 } from "#compiler/physical/install/extension.ts"
 
 /** The installer extension that adds the closed payloads' validation object to an installation's Publish phase: every
- * closed text payload and contract payload with a nontrivial refinement is cast to its domain there, where the domain
+ * closed text payload and domain payload with a nontrivial refinement is cast to its domain there, where the domain
  * holds the target's constraints alone, so an installation whose closed facts violate their refinement fails the
  * transaction that would publish it. The statements are `constantValidationObjects`'; every installation runs this
  * extension. */

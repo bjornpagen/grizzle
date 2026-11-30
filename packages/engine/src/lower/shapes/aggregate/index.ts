@@ -51,13 +51,13 @@ type AggregateShape =
 const nativeCall: AggregateShape = { kind: "native" }
 
 /**
- * The literals of a conditional count share one carrier and are no contract: a value 1 of any numeric typmod is the
+ * The literals of a conditional count share one carrier and are no domain: a value 1 of any numeric typmod is the
  * integer 1, whose sum count(*) cast to numeric equals.
  */
 const sameCarrier = (a: ScalarType, b: ScalarType): boolean =>
 	a.carrier === b.carrier &&
-	a.contract === undefined &&
-	b.contract === undefined &&
+	a.domain === undefined &&
+	b.domain === undefined &&
 	vectorTypmodOf(a) === undefined &&
 	vectorTypmodOf(b) === undefined
 
@@ -143,7 +143,7 @@ const certifyConditional = (facts: ShapeFacts, node: NodeOf<"Group">, agg: Aggre
  *
  * Types are PostgreSQL's own overloads (scalar/aggregate.ts): count is bigint, a bigint sum numeric, min and
  * max keep their input's type. Where the native result type differs from the IR's heading type, as min or max over a
- * contract returns the contract's base, the result is cast to the IR type. Each aggregate is its overload's lowering
+ * domain returns the domain's base, the result is cast to the IR type. Each aggregate is its overload's lowering
  * (conservative/group aggregateExpr): a sum or mean over real, double precision or money accumulates exact values and
  * rounds once, so the fold is a function of its contributions, one per keyed row, in any order, under every plan.
  *

@@ -115,9 +115,9 @@ const v2Tightened: SchemaDesc = {
 }
 
 /**
- * Shop v2 with AutomaticTask's budget a contract of another name and the definition of v2's Cents, whose domain is named
- * by its definition alone (core/identity.ts contractDomain), as each check of it: every file alike, the target, which
- * records the contract a field is of by its name, not.
+ * Shop v2 with AutomaticTask's budget a domain of another name and the definition of v2's Cents, whose domain is named
+ * by its definition alone (core/identity.ts domain), as each check of it: every file alike, the target, which
+ * records the domain a field is of by its name, not.
  */
 const v2BudgetRenamed: SchemaDesc = {
 	...shopV2,
@@ -125,7 +125,7 @@ const v2BudgetRenamed: SchemaDesc = {
 		r.name === "AutomaticTask"
 			? relation(
 					"AutomaticTask",
-					{ task: f.uuid, budget: f.contract("Money", f.bigint, ge(value, literal(1n))) },
+					{ task: f.uuid, budget: f.domain("Money", f.bigint, ge(value, literal(1n))) },
 					["task"]
 				)
 			: r
@@ -262,7 +262,7 @@ const resumingAtNoTransaction = (folder: number, regeneration: number): Gen<Redr
 /**
  * The case the generator draws for a turn aiming at a feature (aimed): a folder, a regeneration and a point the drafts
  * reach it at, as the drafts stand (Shop v1's and v2's first files are drafted alike under a key, a check or a mutable
- * declaration more or less, and every file of v2 alike with AutomaticTask's budget a contract of another name, where
+ * declaration more or less, and every file of v2 alike with AutomaticTask's budget a domain of another name, where
  * without Task's mutable declaration the kinds' arms' containments are the rule judge's and its files differ, and with
  * Account declared mutable too its immutability guard is dropped; v2 drafted toward from v1 declared mutable holds v2's
  * files). A point at a no-transaction file is read off the folder's drafted files (resumingAtNoTransaction), never
@@ -384,7 +384,7 @@ const draftsOf = (allocated: string, index: number, r: Regeneration) => {
 	return { before, original, regeneration }
 }
 
-/** What the contract says the apply with the regeneration in the folder's place does. */
+/** What the specification says the apply with the regeneration in the folder's place does. */
 type Verdict =
 	| { readonly kind: "edited"; readonly edits: ReadonlyArray<AppliedEdit> }
 	| { readonly kind: "source" }

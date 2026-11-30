@@ -224,7 +224,7 @@ const sameValue = (value: ModelValue, text: string, type: ScalarType): boolean =
 	}
 }
 
-/** A carrier value as a report names it: a span or a vector by Formatter, any other value by its own text. */
+/** A carrier value as a report names it: a range or a vector by Formatter, any other value by its own text. */
 const carrierText = (value: ModelValue): string =>
 	typeof value === "object" && !(value instanceof Numeric) && !(value instanceof Money)
 		? Formatter.format(value)

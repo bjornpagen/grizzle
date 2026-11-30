@@ -47,7 +47,7 @@ import { upTo } from "#test/support/up-to.ts"
 
 /**
  * The names a hand-built DAG lowers under: production's stand-ins for its relations, under Kind's codes, and the domain
- * of the fixtures' Cents contract as an installation declaring it names it, by its definition's digest, which only an
+ * of the fixtures' Cents domain as an installation declaring it names it, by its definition's digest, which only an
  * installation holds.
  */
 const centsDomain = installationOf(
@@ -55,17 +55,17 @@ const centsDomain = installationOf(
 		name: "Ledger",
 		relations: [
 			closed.ordered("Kind", ["Automatic", "Manual"]),
-			relation("Ledger", { id: f.uuid, cents: f.contract("Cents", f.bigint, undefined) }, ["id"])
+			relation("Ledger", { id: f.uuid, cents: f.domain("Cents", f.bigint, undefined) }, ["id"])
 		],
 		statements: [],
 		bases: []
 	}),
 	{ kind: "declared" }
-).names.contractDomain
+).names.domain
 
 const names: PhysicalNames = {
 	...productionNames("Ledger", { kind: "declared" }, localVectorSchema, fixtureCodes),
-	contractDomain: centsDomain
+	domain: centsDomain
 }
 
 export type Subject = "query" | "readBack"

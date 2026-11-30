@@ -62,7 +62,7 @@ import type { DeclaredKey, HeadingColumn, KeySet } from "#compiler/ir/rel.ts"
  * - at most one row: nothing determines the row (a context, a closed relation of at most one fact, a take(1), a nearest
  *   one, a false conjunct);
  * - a closed column distinct across its facts determines the fact;
- * - a produced fact is determined by its input's carried key, and the produced span when there may be several;
+ * - a produced fact is determined by its input's carried key, and the produced range when there may be several;
  * - a window's input row determines its value, and a row number within its partition, with the partition, the row;
  * - a union column every arm fixes alike is fixed, two union columns equal in every arm are equal, a union keeps what
  *   every arm proves where a discriminant tells any two arms apart, and what every arm derives from determinants that
@@ -575,7 +575,7 @@ export const atMostOneRow = (heading: KeySet, witness: AtMostOneWitness): Depend
 export const distinctColumns = (columns: KeySet, heading: KeySet): Dependency =>
 	dependency(columns, heading, { rule: "distinct" })
 
-/** A produced fact is determined by its input's carried key, and its produced span when there may be several. */
+/** A produced fact is determined by its input's carried key, and its produced range when there may be several. */
 export const producedFact = (from: KeySet, heading: KeySet, input: KeyProof): Dependency =>
 	dependency(from, heading, { rule: "produced", input })
 

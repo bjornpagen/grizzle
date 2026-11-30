@@ -46,7 +46,7 @@ export const int2Max = 32767
  * @limitKind published
  * @owner PostgreSQL 19.0
  * @unit an integer value
- * @scope every integer value: a column, a parameter, a literal, an endpoint, a span width
+ * @scope every integer value: a column, a parameter, a literal, an endpoint, a range width
  * @constraint compile-time constant
  * @source https://github.com/postgres/postgres/blob/REL_19_0/doc/src/sgml/datatype.sgml#L380
  * @quote <entry>-2147483648 to +2147483647</entry>

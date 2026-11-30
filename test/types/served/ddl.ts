@@ -14,7 +14,7 @@ import { caseOwned, type Entry, type Program } from "#test/support/types/batch/b
  * The box, exhausted and printed as one program the type batch checks disarmed: each statement family of SqlStatement
  * (Dml, Ddl, TransactionControl, FillStored) through each door that holds a served statement's AST, and the PL/pgSQL
  * statement's kinds against Ddl's. The oracle: a door takes Dml and refuses every other family, and no PL/pgSQL
- * statement's kind is a Ddl's. Each refusal stands under a `refused` directive: the contract is that the line does not
+ * statement's kind is a Ddl's. Each refusal stands under a `refused` directive: the claim is that the line does not
  * compile, whichever diagnostic the checker elaborates it to.
  */
 

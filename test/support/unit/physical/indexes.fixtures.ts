@@ -33,7 +33,7 @@ import { requesting } from "#test/support/unit/physical/fixtures.ts"
 
 /** Event: a plain table under its primary key, with a vector column an HNSW request keys, its boolean live before its
  * uuids and bigints in its heading, so only the GiST order puts a column of few values last
- * (physical/indexes/engine.ts withinBlock). Booking: a span key, so a GiST index whose leading room column btree_gist
+ * (physical/indexes/engine.ts withinBlock). Booking: a range key, so a GiST index whose leading room column btree_gist
  * serves by equality. Deposit: the reverse lookup of its reference to Line on line, which its primary key (account,
  * line) cannot serve. Ledger: a key of two columns, (account, entry), and two columns besides, which a superkey seek
  * orders by. */
@@ -54,7 +54,7 @@ const Indexed: SchemaDesc = {
 			},
 			["id"]
 		),
-		relation("Booking", { room: f.uuid, during: f.span(f.integer, undefined), id: f.uuid }, [
+		relation("Booking", { room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid }, [
 			"room",
 			"during"
 		]),
@@ -485,7 +485,7 @@ const reversedBlocksGen: Gen<EngineSketch> = (source) => {
 
 /** The drawn engines, aimed at two indexes on one column list and at a law's blocks no index of its columns holds in order. */
 /**
- * A membership lookup of Booking's room, among up to four drawn requests: the column Booking's span key's GiST index
+ * A membership lookup of Booking's room, among up to four drawn requests: the column Booking's range key's GiST index
  * leads, which serves an equality lookup of it by btree_gist and no membership (amsearcharray false).
  */
 const membershipGen: Gen<EngineSketch> = (source) => {

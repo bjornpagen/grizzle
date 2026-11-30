@@ -42,7 +42,7 @@ export const noContribution: InstallContribution = {
 }
 
 /** What another package installs, plugged into an installation: the tables of stored derived relations and the
- * workload access paths. Each extension runs with the builder after the native objects and the span CHECKs and before
+ * workload access paths. Each extension runs with the builder after the native objects and the range CHECKs and before
  * the indexes, so its objects join the one obligation graph and order, and its index requests join the one index
  * engine.
  *
@@ -52,7 +52,7 @@ export interface InstallExtension {
 	readonly contribute: (builder: InstallBuilder) => Result.Result<InstallContribution, CompileError>
 	/**
 	 * The types the programs it serves name (physical/ddl/domains.ts ServedTypes), over the installation's checked
-	 * schema: each pattern parameter's own pattern domain, each contract a parameter is typed by and each text refinement
+	 * schema: each pattern parameter's own pattern domain, each domain a parameter is typed by and each text refinement
 	 * the programs type a value by, which the installation reads before any name is chosen, and installs
 	 * (program/install.ts installationOver), so it serves no statement that names a type it lacks: the
 	 * workload's (physical/access/extension.ts workloadExtension), from its programs' checked IR

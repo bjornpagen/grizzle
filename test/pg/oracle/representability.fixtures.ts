@@ -20,7 +20,7 @@ import { wideOctets, wideText } from "#test/support/wide-text.ts"
 /** What a case of the population reached: a key the compiler accepts, and one sized within a word of the item limit. */
 export type ReprFeature = "accepted key" | "key at the computed maximum"
 
-/** How a text field's length is bounded: by its pattern, or by a contract's charLength or octetLength predicate. */
+/** How a text field's length is bounded: by its pattern, or by a domain's charLength or octetLength predicate. */
 type TextBound = "pattern" | "charLength" | "octetLength"
 
 export type FieldSketch =
@@ -76,8 +76,8 @@ export const keyGen: Gen<KeySketch> = (source) => ({
 	salt: source.draw(int(0, 0xffff))
 })
 
-/** A contract over the wildcard pattern bounding its value's `measure` at `length`. */
-const lengthContract = (measure: "charLength" | "octetLength", length: number): FieldDesc => ({
+/** A domain over the wildcard pattern bounding its value's `measure` at `length`. */
+const lengthDomain = (measure: "charLength" | "octetLength", length: number): FieldDesc => ({
 	kind: "domain",
 	name: "Bounded",
 	base: textDesc(wildcardPattern.source, wildcardPattern.flags),
@@ -96,7 +96,7 @@ const boundedText = (bound: TextBound, length: number): FieldDesc => {
 			return textDesc(`^.{0,${length}}$`, "su")
 		case "charLength":
 		case "octetLength":
-			return lengthContract(bound, length)
+			return lengthDomain(bound, length)
 	}
 }
 
@@ -127,7 +127,7 @@ export const layoutOf = (fields: ReadonlyArray<FieldSketch>) =>
 
 /**
  * The key with its first text field at the largest accepted length, when it has one and the rest fits: a pattern's
- * length within PostgreSQL's repetition limit, which its pattern `^.{0,n}$` states, a contract's within an index entry.
+ * length within PostgreSQL's repetition limit, which its pattern `^.{0,n}$` states, a domain's within an index entry.
  */
 export const filled = (s: KeySketch): ReadonlyArray<FieldSketch> => {
 	const firstText = Arr.findFirstIndex(s.fields, (f) => f.kind === "text")

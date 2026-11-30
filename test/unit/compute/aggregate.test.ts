@@ -1,13 +1,13 @@
 /**
  * Aggregates over generated inputs. min and max, LEAST and GREATEST return one of their inputs, so what a head delivers
- * keeps the contract that input has, over a contract drawn over each type they are defined on: a column of the contract
- * and a parameter of it, which a rule reads as its base, deliver the contract, and Type.base of a column the plain
+ * keeps the domain that input has, over a domain drawn over each type they are defined on: a column of the domain
+ * and a parameter of it, which a rule reads as its base, deliver the domain, and Type.base of a column the plain
  * value. The oracle is the compiled heading's type.
  *
  * - Conditional counts: sum(cond(p, 1, 0)) over literals of one carrier counts by FILTER, and every other shape stays
  *   composed, over every shape of the box. Oracle: the specification of R24's rewrite.
  * - Vocabulary: the registry lists a node for every word of the description vocabulary. Oracle: the registry's own list.
- * - Returning input: min, max, LEAST and GREATEST deliver the contract of the input they return. Oracle: the compiled
+ * - Returning input: min, max, LEAST and GREATEST deliver the domain of the input they return. Oracle: the compiled
  *   heading's type.
  * - Mean bound: a numeric mean's result bound holds the mean of its argument's greatest value, and that mean reaches its
  *   integer digits. Oracle: the reference evaluator's numeric_avg.
@@ -150,8 +150,8 @@ export const theOverloadRegistryNamesANodeForEveryWordOfTheDescriptionVocabulary
 	}
 )
 
-/** Min, max, LEAST and GREATEST deliver the contract of the input they return. */
-export const minMaxLEASTAndGREATESTDeliverTheContractOfTheInputTheyReturn = property.exhaust(
+/** Min, max, LEAST and GREATEST deliver the domain of the input they return. */
+export const minMaxLEASTAndGREATESTDeliverTheDomainOfTheInputTheyReturn = property.exhaust(
 	finite(
 		(source) =>
 			[
@@ -185,7 +185,7 @@ export const minMaxLEASTAndGREATESTDeliverTheContractOfTheInputTheyReturn = prop
 						),
 						"the head's column"
 					)
-					const delivered = out.type.contract
+					const delivered = out.type.domain
 					assert.equal(
 						delivered === undefined ? undefined : String(delivered.name),
 						reading === "base" ? undefined : k.name,
@@ -194,16 +194,16 @@ export const minMaxLEASTAndGREATESTDeliverTheContractOfTheInputTheyReturn = prop
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the compiled heading's type: the input's contract, none for its base"
+			name: "the compiled heading's type: the input's domain, none for its base"
 		},
-		box: "every contract min, max, LEAST and GREATEST are defined on, under each, read each way",
+		box: "every domain min, max, LEAST and GREATEST are defined on, under each, read each way",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/scalar/aggregate.ts",
 				original: "\tconst kept = arg",
 				replacement: "\tconst kept = baseOf(arg)",
-				why: "min and max deliver their argument's base, not its contract; the returning input property fails."
+				why: "min and max deliver their argument's base, not its domain; the returning input property fails."
 			}
 		]
 	}

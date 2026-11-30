@@ -20,7 +20,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { Id } from "#test/support/ids.ts"
 import {
 	octetLengthAtMost,
-	rawContract,
+	rawDomain,
 	rawPg,
 	regex,
 	wildcard
@@ -215,7 +215,7 @@ export const descriptorOf = (t: PairType, i: number): FieldBase => {
 		case "boolean":
 			return rawPg.boolean
 		case "octets":
-			return rawContract(`Octets${i}`, wildcard, octetLengthAtMost(t.bytes))
+			return rawDomain(`Octets${i}`, wildcard, octetLengthAtMost(t.bytes))
 		case "letters":
 			return regex(`^[a-z]{0,${t.length}}$`, "u")
 		case "wildcard":

@@ -35,7 +35,7 @@ import {
 	type HostSide,
 	type HostState,
 	type HostValue,
-	type Span
+	type HostRange
 } from "#test/support/laws/model.ts"
 import type { NativeRow, NativeState } from "#test/support/native/model.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -51,7 +51,7 @@ import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
  */
 
 /** A field's type: a 32-bit integer, a natural (a bigint never below zero, the one type pred reads) or a boolean. */
-export type FieldType = "int" | "natural" | "boolean" | "span"
+export type FieldType = "int" | "natural" | "boolean" | "range"
 
 /** A relation's fields in heading order, each with its type, and its primary key. */
 export interface RelationSpec {
@@ -63,7 +63,7 @@ export interface RelationSpec {
 export type Relations = Readonly<Record<string, RelationSpec>>
 
 /**
- * Owner and Item carry a natural field each, so every schema declares the natural contract; Profile and Seat are their
+ * Owner and Item carry a natural field each, so every schema declares the natural domain; Profile and Seat are their
  * keys alone, so no write replaces a row at a referenced key and only a cycle defers a reference into them.
  */
 export const RELATIONS: Relations = {
@@ -475,7 +475,7 @@ export const holdsComparison = (phi: Phi): boolean => {
 	}
 }
 
-/** A field descriptor of a type: natural is the builtin contract over bigint. */
+/** A field descriptor of a type: natural is the builtin domain over bigint. */
 const descriptorOf = (type: FieldType): FieldDesc => {
 	switch (type) {
 		case "int":
@@ -484,12 +484,12 @@ const descriptorOf = (type: FieldType): FieldDesc => {
 			return naturalDescriptor.desc
 		case "boolean":
 			return f.boolean
-		case "span":
-			return f.span(f.integer, undefined)
+		case "range":
+			return f.range(f.integer, undefined)
 	}
 }
 
-/** The name the natural contract is declared under, which its domain's law is named by. */
+/** The name the natural domain is declared under, which its domain's law is named by. */
 const naturalName = (): string => {
 	const desc = naturalDescriptor.desc
 	if (desc.kind !== "domain") {
@@ -567,29 +567,29 @@ export interface Compiled {
 	/** The law a relation's primary key reports. */
 	readonly primaryKey: (relation: string) => LawId
 	/**
-	 * A state as the host law model reads it, with each view a selected span key reads: the rows of its relation its
-	 * selection holds of, the side a span key over them keys.
+	 * A state as the host law model reads it, with each view a selected range key reads: the rows of its relation its
+	 * selection holds of, the side a range key over them keys.
 	 */
 	readonly hostStateOf: (state: State) => HostState
 }
 
-/** The rows of a relation a selection holds of, as a host relation of their own, which a selected span key reads. */
+/** The rows of a relation a selection holds of, as a host relation of their own, which a selected range key reads. */
 interface View {
 	readonly name: string
 	readonly relation: string
 	readonly phi: Phi
 }
 
-/** A side's scalars and span, when its last term is a span field: the side of a span key or a coverage. */
-const spanOf = (
+/** A side's scalars and range, when its last term is a range field: the side of a range key or a coverage. */
+const rangeOf = (
 	relations: Relations,
 	side: Side
-): Option.Option<{ readonly scalars: ReadonlyArray<string>; readonly span: string }> => {
+): Option.Option<{ readonly scalars: ReadonlyArray<string>; readonly range: string }> => {
 	const last = Arr.lastNonEmpty(side.terms)
-	return last.kind === "field" && typeOf(specOf(relations, side.relation), last.field) === "span"
+	return last.kind === "field" && typeOf(specOf(relations, side.relation), last.field) === "range"
 		? Option.some({
 				scalars: Arr.map(side.terms.slice(0, -1), (t) => t.field),
-				span: last.field
+				range: last.field
 			})
 		: Option.none()
 }
@@ -597,7 +597,7 @@ const spanOf = (
 /**
  * The schema of `laws` over `relations`, and both readings of it: the description grizzle compiles, and the host law
  * model's laws, each named by the law the compiler gives its statement. Every relation's primary key is a law, and so
- * is the natural contract wherever a natural field holds a value. Every relation is closed, so every containment into
+ * is the natural domain wherever a natural field holds a value. Every relation is closed, so every containment into
  * one is a law PostgreSQL enforces natively, which the native model evaluates, but one with a selected side that joins
  * within one unit, which the rule judge holds whole at COMMIT (laws/model/plan.ts containmentDischarge) and no native
  * model reads (native.fixtures.ts brokenIn): a containment into a mutable relation is the judge's wherever it lies
@@ -628,8 +628,8 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 		Arr.some(specOf(relations, name).fields, ([, type]) => type === "natural")
 	)
 	const views: Array<View> = []
-	/** A span side read by a span key: its relation, or, selected, the view of the rows it selects. */
-	const spanRelation = (side: Side): string =>
+	/** A range side read by a range key: its relation, or, selected, the view of the rows it selects. */
+	const rangeRelation = (side: Side): string =>
 		Option.match(side.where, {
 			onNone: () => side.relation,
 			onSome: (phi) => {
@@ -644,15 +644,15 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 		const statements = reading.statements(law)
 		switch (law.kind) {
 			case "key": {
-				const span = spanOf(relations, law.side)
-				if (Option.isSome(span)) {
-					const relation = spanRelation(law.side)
+				const range = rangeOf(relations, law.side)
+				if (Option.isSome(range)) {
+					const relation = rangeRelation(law.side)
 					return Arr.map(statements, (statement): HostLaw => ({
-						kind: "spanKey",
+						kind: "rangeKey",
 						law: lawOf(statement),
 						relation,
-						scalars: span.value.scalars,
-						span: span.value.span,
+						scalars: range.value.scalars,
+						range: range.value.range,
 						selection: everyFact
 					}))
 				}
@@ -675,14 +675,14 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 								[law.right, law.left]
 							]
 				return Arr.map(Arr.zip(pairs, statements), ([[from, to], statement]): HostLaw => {
-					const [source, target] = [spanOf(relations, from), spanOf(relations, to)]
+					const [source, target] = [rangeOf(relations, from), rangeOf(relations, to)]
 					return Option.isSome(source) && Option.isSome(target)
 						? {
 								kind: "covered",
 								law: lawOf(statement),
 								source: { ...hostSide(from), fields: source.value.scalars },
 								target: { ...hostSide(to), fields: target.value.scalars },
-								span: { source: source.value.span, target: target.value.span }
+								range: { source: source.value.range, target: target.value.range }
 							}
 						: {
 								kind: "contained",
@@ -710,7 +710,7 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 		fields: specOf(relations, name).key,
 		selection: everyFact
 	}))
-	const natural = usesNatural ? Option.some(lawNames.contract(naturalName()).law) : Option.none()
+	const natural = usesNatural ? Option.some(lawNames.domain(naturalName()).law) : Option.none()
 	const naturals = Arr.flatMap(names, (name) =>
 		Arr.flatMap(specOf(relations, name).fields, ([fieldName, type]): ReadonlyArray<HostLaw> =>
 			type === "natural" && Option.isSome(natural)
@@ -766,8 +766,8 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 	}
 }
 
-/** A field's value as the suite writes it: a whole number, a boolean, or a span, half-open from start to end. */
-export type Value = number | boolean | Span
+/** A field's value as the suite writes it: a whole number, a boolean, or a range, half-open from start to end. */
+export type Value = number | boolean | HostRange
 
 /** A stored row as the suite writes it: each field's value. */
 export type Row = Readonly<Record<string, Value>>
@@ -807,7 +807,7 @@ const hostState = (relations: Relations, state: State): HostState =>
 		])
 	)
 
-/** A value as PostgreSQL's carrier: an integer as a bigint, a span as its bigint endpoints, a boolean as itself. */
+/** A value as PostgreSQL's carrier: an integer as a bigint, a range as its bigint endpoints, a boolean as itself. */
 const carrierOf = (v: Value): ModelValue =>
 	typeof v === "number"
 		? BigInt(v)
@@ -975,13 +975,13 @@ export const lawsOf = (r: Rule): ReadonlyArray<Law> => {
 	}
 }
 
-/** The relations of the span rules: visits and the shifts they are covered by, each keyed by its id. */
-export const SPAN_RELATIONS: Relations = {
+/** The relations of the range rules: visits and the shifts they are covered by, each keyed by its id. */
+export const RANGE_RELATIONS: Relations = {
 	Visit: {
 		fields: [
 			["id", "int"],
 			["owner", "int"],
-			["during", "span"],
+			["during", "range"],
 			["live", "boolean"]
 		],
 		key: ["id"]
@@ -990,7 +990,7 @@ export const SPAN_RELATIONS: Relations = {
 		fields: [
 			["id", "int"],
 			["owner", "int"],
-			["during", "span"],
+			["during", "range"],
 			["live", "boolean"]
 		],
 		key: ["id"]
@@ -998,33 +998,33 @@ export const SPAN_RELATIONS: Relations = {
 }
 
 /**
- * A rule of the span lowering over Visit and Shift: a span key, which a key whose last term is a span is, WITHOUT
- * OVERLAPS, over every row or over the law columns of a selected side; and a coverage, a containment of a span side
- * into a span-keyed one, a PERIOD foreign key, from or into a selected side.
+ * A rule of the range lowering over Visit and Shift: a range key, which a key whose last term is a range is, WITHOUT
+ * OVERLAPS, over every row or over the law columns of a selected side; and a coverage, a containment of a range side
+ * into a range-keyed one, a PERIOD foreign key, from or into a selected side.
  */
-export type SpanRule =
-	| { readonly rule: "a span key" }
-	| { readonly rule: "a span key over a selected side"; readonly phi: Phi }
+export type RangeRule =
+	| { readonly rule: "a range key" }
+	| { readonly rule: "a range key over a selected side"; readonly phi: Phi }
 	| { readonly rule: "a coverage" }
 	| { readonly rule: "a coverage from a selected side"; readonly phi: Phi }
 	| { readonly rule: "a coverage into a selected side"; readonly phi: Phi }
 
-export type SpanRuleKind = SpanRule["rule"]
+export type RangeRuleKind = RangeRule["rule"]
 
-export const SPAN_RULE_KINDS: NonEmptyReadonlyArray<SpanRuleKind> = [
-	"a span key",
-	"a span key over a selected side",
+export const RANGE_RULE_KINDS: NonEmptyReadonlyArray<RangeRuleKind> = [
+	"a range key",
+	"a range key over a selected side",
 	"a coverage",
 	"a coverage from a selected side",
 	"a coverage into a selected side"
 ]
 
-export const spanRuleText = (r: SpanRule): string => {
+export const rangeRuleText = (r: RangeRule): string => {
 	switch (r.rule) {
-		case "a span key":
+		case "a range key":
 		case "a coverage":
 			return r.rule
-		case "a span key over a selected side":
+		case "a range key over a selected side":
 		case "a coverage from a selected side":
 		case "a coverage into a selected side":
 			return `${r.rule} where ${phiText(r.phi)}`
@@ -1033,13 +1033,13 @@ export const spanRuleText = (r: SpanRule): string => {
 
 const during = [owner, fieldTerm("during")] as const
 
-/** The statements a span rule states over Visit and Shift. */
-export const spanLawsOf = (r: SpanRule): ReadonlyArray<Law> => {
+/** The statements a range rule states over Visit and Shift. */
+export const rangeLawsOf = (r: RangeRule): ReadonlyArray<Law> => {
 	const keyed: Law = { kind: "key", side: over("Shift", during) }
 	switch (r.rule) {
-		case "a span key":
+		case "a range key":
 			return [{ kind: "key", side: over("Visit", during) }]
-		case "a span key over a selected side":
+		case "a range key over a selected side":
 			return [{ kind: "key", side: overWhere("Visit", during, r.phi) }]
 		case "a coverage":
 			return [

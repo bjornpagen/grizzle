@@ -112,7 +112,7 @@ const openReading = {
  * Why a read failed, by its reason, and its refusals by SERIALIZABLE and by the fence by their class, a session never
  * had aside (connectCallError): a connection broken while it ran is `transport`, since a read commits nothing; the
  * host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
- * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a contract's or a pattern's domain
+ * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a domain's or a pattern's domain
  * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; a serialization
  * failure or a deadlock is `transient`; the fence's refusal is `stale`; the rest is the server's or the driver's: pg's
  * refusal of a query on a connection still standing (DriverFailure) is no connection broken, so it is `failed`, and so

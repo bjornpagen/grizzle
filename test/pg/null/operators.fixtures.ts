@@ -175,7 +175,7 @@ type Operation =
 	| { readonly form: "rounding"; readonly op: Rounding; readonly scaled: boolean }
 
 /**
- * The roundings, which no check, contract or generated field admits, so the host evaluates them nowhere: a case of
+ * The roundings, which no check, domain or generated field admits, so the host evaluates them nowhere: a case of
  * one holds that a check refuses it and that the host claims no value for it, NULL's alone.
  */
 type Rounding = "round" | "trunc" | "ceil" | "floor"
@@ -701,7 +701,7 @@ const roundingCase = (
 		yield* agree<Val | string | null>(
 			[
 				[
-					`the host's contract for ${Formatter.format(e)}: PostgreSQL's NULL, and no other value`,
+					`the host's specification for ${Formatter.format(e)}: PostgreSQL's NULL, and no other value`,
 					postgres === null ? null : "declined"
 				],
 				["grizzle's host evaluator", hostAnswer]

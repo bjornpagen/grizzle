@@ -98,13 +98,13 @@ import { featureCount, has, shapeOf } from "#test/support/kernel/shape.ts"
  * - R26 (:305) and R41 (:450): agreement with the composed self-join on ties broken by the completed order, on groups of
  *   one row and on conditional forms where no row qualifies; one window pass, rows read proportional to the input; a
  *   further predicate on the second occurrence keeps the self-join.
- * - R28 (performance contract): one scan instead of a join to a second aggregate stage.
- * - R29, R30, R31 (contract): one ordered aggregate per group over one scan; R30's double-precision interpolation
+ * - R28 (performance bound): one scan instead of a join to a second aggregate stage.
+ * - R29, R30, R31 (domain): one ordered aggregate per group over one scan; R30's double-precision interpolation
  *   recorded against the composition's. R29's counterexamples (:327) are run per room of 100 sittings:
  *   p = 0.07, which is not dyadic and where the native aggregate takes the eighth value and the composition the
  *   seventh, and p = 0, where the native aggregate returns the first value and the composition none; neither is
  *   rewritten, both agree with the composition, and handwritten percentile_disc differs, so each counterexample is live.
- * - R08 (contract): the direct join and grouping against the handwritten direct and pre-aggregated shapes,
+ * - R08 (domain): the direct join and grouping against the handwritten direct and pre-aggregated shapes,
  *   and the counterexample that binding without the key changes the contributions, so a bag sum or a sum over DISTINCT
  *   argument is wrong.
  */

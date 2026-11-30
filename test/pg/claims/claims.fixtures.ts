@@ -37,7 +37,7 @@ import { generatedTemplate } from "#test/support/install-migrate.ts"
  * number is also a key of its own, as metis's series makes it; SittingEvent(child, number, step) and
  * Invalidation(child, number, change) of an assignment; TestSession(child, stage), owning the sequence of its Visits and
  * the counted family of its ItemSessions; and a sitting's moments and presentations, Moment(child, stage, at) and
- * Presented(child, stage, at), qti-pie's TestMoment and TestPresented, whose presentedSpans reads each presentation's
+ * Presented(child, stage, at), qti-pie's TestMoment and TestPresented, whose presentedRanges reads each presentation's
  * end as the sitting's next moment after it. Grade(number) and Enrolled(class, child) are no member: neither leads its
  * key with the child. ClerkAccount signs a Clerk user in as a child; CoachOf grants a coach children.
  *
@@ -47,7 +47,7 @@ import { generatedTemplate } from "#test/support/install-migrate.ts"
  * key prefix, any number). Their workload is the base's own programs: a read of each member, of the live derived
  * relations Status (a union of rules, one a negation) and Graded (a member joined to a non-member), a count of each
  * assignment's events, the latest assignment by number, the assignments with no event (a negation), an import, one
- * assignment by its number, each presentation's span (an aggregate over a range of moments: qti-pie's presentedSpans,
+ * assignment by its number, each presentation's range (an aggregate over a range of moments: qti-pie's presentedRanges,
  * which read test_moment by stage alone, the child bound nowhere), and the whole Grade; and writes of members from raw
  * facts, each held to the claims by its precheck, a write of events for every eventless assignment the world holds
  * (proven inside the claims, so it is held to nothing), an assign of a class's enrolled children (its child read from
@@ -335,8 +335,8 @@ export const claimsAt = (name: string) => {
 				}),
 			"array"
 		)
-	/** Each presentation with the sitting's next moment after it: qti-pie's presentedSpans. */
-	const spans = query(views).rule((r) => {
+	/** Each presentation with the sitting's next moment after it: qti-pie's presentedRanges. */
+	const ranges = query(views).rule((r) => {
 		const { child, stage, at, k } = v(Presented, "p")
 		const { at: next } = v(Moment, "m")
 		return r
@@ -405,7 +405,7 @@ export const claimsAt = (name: string) => {
 		sessions,
 		visitsRead,
 		itemsRead,
-		spans,
+		ranges,
 		withEvents,
 		presentedOf
 	}
@@ -971,7 +971,7 @@ export const readsOver = (world: State): Readonly<Record<string, ReadonlyArray<s
 				])
 			)
 		),
-		spans: sorted(
+		ranges: sorted(
 			Arr.flatMap(world.presented, (p) => {
 				const later = Arr.filter(
 					world.moments,

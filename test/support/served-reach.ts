@@ -46,7 +46,7 @@ import type {
  * which its statement casts at the boundary, so a code outside a closed roster is refused there; every parameter a
  * member binds to the database's clock, whose reading its statement casts to its type; and, where the role
  * writes, every claim of a context it reads, which each of its write statements casts to its type. A cast value meets
- * each contract domain of its type's contract chain, outermost first, and its pattern's text domain. A role that writes
+ * each declared domain of its type's domain chain, outermost first, and its pattern's text domain. A role that writes
  * nothing raises what its cast values meet alone: those domains' CHECKs and their rosters' domains.
  */
 
@@ -272,19 +272,19 @@ export const castBy = (role: ServedRoleForm, compiled: LayerRole): ReadonlyArray
 	)
 ]
 
-/** The contracts of a type's chain, outermost first: its own, then its base's, down to a type of no contract. */
-const contractsOf = (type: ScalarType): ReadonlyArray<DeclaredName> => {
-	const { contract } = type
-	return contract === undefined ? [] : [contract.name, ...contractsOf(contract.base)]
+/** The domains of a type's chain, outermost first: its own, then its base's, down to a type of no domain. */
+const domainsOf = (type: ScalarType): ReadonlyArray<DeclaredName> => {
+	const { domain } = type
+	return domain === undefined ? [] : [domain.name, ...domainsOf(domain.base)]
 }
 
-/** The domains a value cast to `type` meets (see the header): its contract chain's, and its pattern's. */
+/** The domains a value cast to `type` meets (see the header): its domain chain's, and its pattern's. */
 const castDomains = (names: SchemaArtifacts["names"], type: ScalarType): ReadonlyArray<string> => {
 	const text = textOf(type)
 	const pattern =
 		text === undefined || typeof text === "string" ? undefined : names.textDomain(text)
 	return [
-		...Arr.map(contractsOf(type), (contract) => names.contractDomain(contract).name),
+		...Arr.map(domainsOf(type), (domain) => names.domain(domain).name),
 		...(pattern === undefined ? [] : [pattern.name])
 	]
 }

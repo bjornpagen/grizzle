@@ -11,10 +11,10 @@ import {
 } from "#compiler/allen/atoms.ts"
 import { AllenMask } from "#compiler/allen/mask.ts"
 import { type AllenRelation, allenRelations } from "#compiler/core/allen.ts"
-import { integerSpanCarriers } from "#compiler/ir/scalar.ts"
+import { integerRangeCarriers } from "#compiler/ir/scalar.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
 
-/** A stored span: the canonical half-open [lo, hi) with lo < hi. */
+/** A stored range: the canonical half-open [lo, hi) with lo < hi. */
 export interface HalfOpen {
 	readonly lo: bigint
 	readonly hi: bigint
@@ -22,30 +22,30 @@ export interface HalfOpen {
 
 export type RangeType = "int4range" | "int8range"
 
-/** The range type of each span carrier over integer endpoints, whose canonicalization this oracle states. */
-const rangeTypeOf: Readonly<Record<(typeof integerSpanCarriers)[number], RangeType>> = {
+/** The range type of each range carrier over integer endpoints, whose canonicalization this oracle states. */
+const rangeTypeOf: Readonly<Record<(typeof integerRangeCarriers)[number], RangeType>> = {
 	range4: "int4range",
 	range8: "int8range"
 }
 
-/** The range type of every span carrier over integer endpoints the engine declares, in its order. */
+/** The range type of every range carrier over integer endpoints the engine declares, in its order. */
 export const rangeTypes: Arr.NonEmptyReadonlyArray<RangeType> = Arr.map(
-	integerSpanCarriers,
+	integerRangeCarriers,
 	(carrier) => rangeTypeOf[carrier]
 )
 
-/** The least lower bound and the greatest upper bound of a span's stored domain. */
-export interface SpanLimits {
+/** The least lower bound and the greatest upper bound of a range's stored domain. */
+export interface RangeLimits {
 	readonly min: bigint
 	readonly max: bigint
 }
 
-export const rangeLimits: Readonly<Record<RangeType, SpanLimits>> = {
+export const rangeLimits: Readonly<Record<RangeType, RangeLimits>> = {
 	int4range: { min: -(2n ** 31n), max: 2n ** 31n - 1n },
 	int8range: { min: -(2n ** 63n), max: 2n ** 63n - 1n }
 }
 
-export const spanText = (span: HalfOpen): string => `[${span.lo},${span.hi})`
+export const rangeText = (range: HalfOpen): string => `[${range.lo},${range.hi})`
 
 const converse = (f: (a: HalfOpen, b: HalfOpen) => boolean) => (a: HalfOpen, b: HalfOpen) => f(b, a)
 
@@ -108,21 +108,21 @@ export const relationsHolding = (a: HalfOpen, b: HalfOpen): ReadonlyArray<AllenR
  * - `canonicalize` reads a range literal the way range_in, range_serialize and int4range_canonical /
  *   int8range_canonical do, so a spelling such as '(a, b]' enters the universe as the value PostgreSQL stores.
  *
- * The universe: every span with endpoints in [-3, 8]; spans at the int4 and int8 limits, including a
- * start at the type's minimum and an exclusive end at its maximum; and every span supplied in the spellings [a, b],
+ * The universe: every range with endpoints in [-3, 8]; ranges at the int4 and int8 limits, including a
+ * start at the type's minimum and an exclusive end at its maximum; and every range supplied in the spellings [a, b],
  * (a, b] and (a, b) that normalize to it.
  *
  * The one basic relation of a valid pair. Throws when the conditions are not exactly one, which would mean the
- * relations are not disjoint and exhaustive or the pair is not two valid spans.
+ * relations are not disjoint and exhaustive or the pair is not two valid ranges.
  */
 export const classify = (a: HalfOpen, b: HalfOpen): AllenRelation => {
 	if (!(a.lo < a.hi && b.lo < b.hi)) {
-		throw new Error(`not a pair of spans: ${spanText(a)}, ${spanText(b)}`)
+		throw new Error(`not a pair of ranges: ${rangeText(a)}, ${rangeText(b)}`)
 	}
 	const holding = relationsHolding(a, b)
 	if (holding.length !== 1) {
 		throw new Error(
-			`${spanText(a)} vs ${spanText(b)} satisfies ${holding.length} relations: ${Arr.join(holding, ", ")}`
+			`${rangeText(a)} vs ${rangeText(b)} satisfies ${holding.length} relations: ${Arr.join(holding, ", ")}`
 		)
 	}
 	return elementAt(holding, 0, "the holding relations")
@@ -130,7 +130,7 @@ export const classify = (a: HalfOpen, b: HalfOpen): AllenRelation => {
 
 export const relationBit = (relation: AllenRelation): number => allenRelations.indexOf(relation)
 
-/** A finite range bound (rangetypes.h RangeBound; spans have no infinite bounds). */
+/** A finite range bound (rangetypes.h RangeBound; ranges have no infinite bounds). */
 interface Bound {
 	readonly val: bigint
 	readonly inclusive: boolean
@@ -162,10 +162,10 @@ interface Range {
 	readonly upper: Bound
 }
 
-/** A stored span as PostgreSQL deserializes it: a canonical discrete range, '[' lower and ')' upper. */
-const toRange = (span: HalfOpen): Range => ({
-	lower: { val: span.lo, inclusive: true, lower: true },
-	upper: { val: span.hi, inclusive: false, lower: false }
+/** A stored range as PostgreSQL deserializes it: a canonical discrete range, '[' lower and ')' upper. */
+const toRange = (range: HalfOpen): Range => ({
+	lower: { val: range.lo, inclusive: true, lower: true },
+	upper: { val: range.hi, inclusive: false, lower: false }
 })
 
 /**
@@ -241,9 +241,9 @@ interface RangeSpelling {
 const spellingText = (s: RangeSpelling): string =>
 	`${s.lowerInc ? "[" : "("}${s.lo},${s.hi}${s.upperInc ? "]" : ")"}`
 
-/** What PostgreSQL makes of a literal: the stored span, the empty range, or the SQLSTATE it raises. */
+/** What PostgreSQL makes of a literal: the stored range, the empty range, or the SQLSTATE it raises. */
 type Canonical =
-	| { readonly kind: "span"; readonly span: HalfOpen }
+	| { readonly kind: "range"; readonly range: HalfOpen }
 	| { readonly kind: "empty" }
 	| { readonly kind: "error"; readonly sqlstate: "22000" | "22003" }
 
@@ -280,22 +280,22 @@ const canonicalize = (type: RangeType, s: RangeSpelling): Canonical => {
 	if (lo >= hi) {
 		return { kind: "empty" }
 	}
-	return { kind: "span", span: { lo, hi } }
+	return { kind: "range", range: { lo, hi } }
 }
 
 /**
- * The spellings of one span besides its canonical '[a,b)': '[a,b-1]', '(a-1,b-1]' and '(a-1,b)', each where it is a
+ * The spellings of one range besides its canonical '[a,b)': '[a,b-1]', '(a-1,b-1]' and '(a-1,b)', each where it is a
  * valid literal of the type.
  */
-const alternateSpellings = (type: RangeType, span: HalfOpen): ReadonlyArray<RangeSpelling> => {
+const alternateSpellings = (type: RangeType, range: HalfOpen): ReadonlyArray<RangeSpelling> => {
 	const { min } = rangeLimits[type]
 	const out: Array<RangeSpelling> = [
-		{ lowerInc: true, lo: span.lo, hi: span.hi, upperInc: false },
-		{ lowerInc: true, lo: span.lo, hi: span.hi - 1n, upperInc: true }
+		{ lowerInc: true, lo: range.lo, hi: range.hi, upperInc: false },
+		{ lowerInc: true, lo: range.lo, hi: range.hi - 1n, upperInc: true }
 	]
-	if (span.lo > min) {
-		out.push({ lowerInc: false, lo: span.lo - 1n, hi: span.hi - 1n, upperInc: true })
-		out.push({ lowerInc: false, lo: span.lo - 1n, hi: span.hi, upperInc: false })
+	if (range.lo > min) {
+		out.push({ lowerInc: false, lo: range.lo - 1n, hi: range.hi - 1n, upperInc: true })
+		out.push({ lowerInc: false, lo: range.lo - 1n, hi: range.hi, upperInc: false })
 	}
 	return out
 }
@@ -303,8 +303,8 @@ const alternateSpellings = (type: RangeType, span: HalfOpen): ReadonlyArray<Rang
 const windowLow = -3n
 const windowHigh = 8n
 
-/** Every span [a, b) with -3 <= a < b <= 8. */
-export const windowSpans = (): ReadonlyArray<HalfOpen> => {
+/** Every range [a, b) with -3 <= a < b <= 8. */
+export const windowRanges = (): ReadonlyArray<HalfOpen> => {
 	const out: Array<HalfOpen> = []
 	for (let lo = windowLow; lo <= windowHigh; lo++) {
 		for (let hi = lo + 1n; hi <= windowHigh; hi++) {
@@ -315,10 +315,10 @@ export const windowSpans = (): ReadonlyArray<HalfOpen> => {
 }
 
 /**
- * Spans at a stored domain's limits: starting at the minimum, ending exclusively at the maximum, the whole domain, and
- * the narrowest spans at each end, plus spans reaching from each limit into the window, which the limits lie outside.
+ * Ranges at a stored domain's limits: starting at the minimum, ending exclusively at the maximum, the whole domain, and
+ * the narrowest ranges at each end, plus ranges reaching from each limit into the window, which the limits lie outside.
  */
-export const limitSpansWithin = ({ min, max }: SpanLimits): ReadonlyArray<HalfOpen> => {
+export const limitRangesWithin = ({ min, max }: RangeLimits): ReadonlyArray<HalfOpen> => {
 	const ends = [min + 1n, min + 2n, windowLow, 0n, windowHigh, max - 1n, max]
 	const starts = [min, min + 1n, windowLow, 0n, windowHigh, max - 2n, max - 1n]
 	const out: Array<HalfOpen> = []
@@ -336,36 +336,37 @@ export const limitSpansWithin = ({ min, max }: SpanLimits): ReadonlyArray<HalfOp
 	return out
 }
 
-/** The limit spans of a range type (limitSpansWithin). */
-const limitSpans = (type: RangeType): ReadonlyArray<HalfOpen> => limitSpansWithin(rangeLimits[type])
+/** The limit ranges of a range type (limitRangesWithin). */
+const limitRanges = (type: RangeType): ReadonlyArray<HalfOpen> =>
+	limitRangesWithin(rangeLimits[type])
 
-const compareSpans = (a: HalfOpen, b: HalfOpen): -1 | 0 | 1 =>
+const compareRanges = (a: HalfOpen, b: HalfOpen): -1 | 0 | 1 =>
 	a.lo !== b.lo ? (a.lo < b.lo ? -1 : 1) : a.hi === b.hi ? 0 : a.hi < b.hi ? -1 : 1
 
 /**
- * The spellings the universe is read from: every span of the window and the type's limits (and, for int8range, the
+ * The spellings the universe is read from: every range of the window and the type's limits (and, for int8range, the
  * int4 limits too, which are ordinary int8 values) in each of its spellings.
  */
 const universeSpellings = (type: RangeType): ReadonlyArray<RangeSpelling> => {
-	const spans = [
-		...windowSpans(),
-		...limitSpans("int4range"),
-		...(type === "int8range" ? limitSpans(type) : [])
+	const ranges = [
+		...windowRanges(),
+		...limitRanges("int4range"),
+		...(type === "int8range" ? limitRanges(type) : [])
 	]
-	return Arr.flatMap(spans, (span) => alternateSpellings(type, span))
+	return Arr.flatMap(ranges, (range) => alternateSpellings(type, range))
 }
 
-/** The stored values of the universe's spellings, deduplicated in range order. Every spelling must store a span. */
+/** The stored values of the universe's spellings, deduplicated in range order. Every spelling must store a range. */
 export const universe = (type: RangeType): ReadonlyArray<HalfOpen> => {
 	const byText = new Map<string, HalfOpen>()
 	for (const spelling of universeSpellings(type)) {
 		const stored = canonicalize(type, spelling)
-		if (stored.kind !== "span") {
-			throw new Error(`universe spelling ${spellingText(spelling)} stores no span`)
+		if (stored.kind !== "range") {
+			throw new Error(`universe spelling ${spellingText(spelling)} stores no range`)
 		}
-		byText.set(spanText(stored.span), stored.span)
+		byText.set(rangeText(stored.range), stored.range)
 	}
-	return Arr.sort(byText.values(), compareSpans)
+	return Arr.sort(byText.values(), compareRanges)
 }
 
 export interface PairFacts {
@@ -378,10 +379,10 @@ export interface PairFacts {
 }
 
 /** Every ordered pair of the universe, classified and with its atom truths. */
-export const universePairs = (spans: ReadonlyArray<HalfOpen>): ReadonlyArray<PairFacts> => {
+export const universePairs = (ranges: ReadonlyArray<HalfOpen>): ReadonlyArray<PairFacts> => {
 	const out: Array<PairFacts> = []
-	for (const a of spans) {
-		for (const b of spans) {
+	for (const a of ranges) {
+		for (const b of ranges) {
 			const relation = classify(a, b)
 			out.push({ a, b, relation, relationBit: relationBit(relation), atoms: atomTruth(a, b) })
 		}
@@ -475,8 +476,8 @@ export const verifyFormulas = (
 				mismatches.push({
 					mask,
 					formula: formulaText(formula),
-					a: spanText(pair.a),
-					b: spanText(pair.b),
+					a: rangeText(pair.a),
+					b: rangeText(pair.b),
 					relation: pair.relation,
 					formulaHolds: holds
 				})

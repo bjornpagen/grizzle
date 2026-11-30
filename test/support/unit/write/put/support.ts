@@ -128,7 +128,7 @@ interface ShopWriter {
  * The write compiler of a Shop: the artifacts of the installation that serves the write (test/support/compile.ts
  * servingArtifacts), which installs the types its declared parameters cast to, which its front end reads
  * (write/frontend/compile.ts compileChangeSet), and nothing else of a workload, so the write names only a pattern
- * domain or contract its installation installs; and the reality it writes, under the options production builds
+ * domain or domain its installation installs; and the reality it writes, under the options production builds
  * (program/write-world.ts writeOptionsOf).
  */
 const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {

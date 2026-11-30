@@ -6,7 +6,7 @@ export const mintedRefusal =
 	"grizzle mints no ids: key a row by its natural identity, its parent's key and its own name or place, a content digest, a published name and version, or an outside system's id under a domain of its own" as const
 
 /**
- * Why no column is a bare uuid: an id is some system's, and a contract over uuid says whose, so a Clerk user's id is
+ * Why no column is a bare uuid: an id is some system's, and a domain over uuid says whose, so a Clerk user's id is
  * never written where a Stripe customer's belongs. The relation builders refuse a bare uuid field by this message, and
  * the types where it is written (types/fields/field.ts NamedIds).
  */

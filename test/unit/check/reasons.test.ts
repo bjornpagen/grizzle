@@ -2,18 +2,18 @@
  * What a check answers, a refusal for its reason at the place the input determines, or the checked result:
  *
  * - **A literal at a typed slot:** a literal of another host kind or outside its base's range is no literal of the
- *   base (MalformedDescription), one outside the slot's contract or language is DomainLiteral, and one within is
+ *   base (MalformedDescription), one outside the slot's domain or language is DomainLiteral, and one within is
  *   admitted; a literal an import's bind map binds is refused at that bind entry.
- * - **A query's contracts:** one descriptor per name across the query and its schema; a name declared with two is
- *   refused as DuplicateIdentity naming one of the clashing names (test/unit/check/contracts.ts).
+ * - **A query's domains:** one descriptor per name across the query and its schema; a name declared with two is
+ *   refused as DuplicateIdentity naming one of the clashing names (test/unit/check/domains.ts).
  * - **A fault planted in a generated query:** each fault is refused for its reason at the place it determines, and a
  *   delta planted at a stored relation's match is admitted as a ChangeSet's read-back (test/unit/check/faults.ts).
  *
- * Oracles: each slot's type restated over the literal (its host kind, its base's range, its contract and its language,
+ * Oracles: each slot's type restated over the literal (its host kind, its base's range, its domain and its language,
  * judged here by a regular expression where the checker runs its own automaton); one name, one descriptor, restated
  * over the declarations; and the reason and place each planted fault determines.
  *
- * Features: each slot, each verdict, each contract clash, and each fault, live, stale or wild.
+ * Features: each slot, each verdict, each domain clash, and each fault, live, stale or wild.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -29,12 +29,12 @@ import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import {
 	conflicting,
-	contractCaseGen,
-	type ContractFeature,
-	contractFeatures,
-	contractQuery,
-	contractSchema
-} from "#test/unit/check/contracts.ts"
+	domainCaseGen,
+	type DomainFeature,
+	domainFeatures,
+	domainQuery,
+	domainSchema
+} from "#test/unit/check/domains.ts"
 import { faults, liveOf, type Planted } from "#test/unit/check/faults.ts"
 import {
 	answers,
@@ -47,8 +47,8 @@ import {
 } from "#test/unit/check/reasons.fixtures.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
 
-/** A literal at a typed slot is no literal of another host kind or range, refused outside its contract or language, and admitted within. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
-export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsideItsContractOrLanguageAndAdmittedWithin =
+/** A literal at a typed slot is no literal of another host kind or range, refused outside its domain or language, and admitted within. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsideItsDomainOrLanguageAndAdmittedWithin =
 	property.explore(slotGen, {
 		needs: {},
 		budget: { runs: 300, steered: 300 },
@@ -89,7 +89,7 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 				}),
 		oracle: {
 			kind: "specification",
-			name: "each slot's host kind, base range, contract and language, restated over the literal"
+			name: "each slot's host kind, base range, domain and language, restated over the literal"
 		},
 		kept: [],
 		kills: [
@@ -97,30 +97,30 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 				file: "packages/engine/src/scalar/compute/evaluate.ts",
 				original: "\treturn !holds.ok ? Result.err(holds.error) : Result.ok(holds.value === true)",
 				replacement: "\treturn !holds.ok ? Result.err(holds.error) : Result.ok(true)",
-				why: "A literal outside its contract is admitted, the contract's predicate evaluated and its verdict ignored (scalar/compute/evaluate.ts); the typed slot property fails."
+				why: "A literal outside its domain is admitted, the domain's predicate evaluated and its verdict ignored (scalar/compute/evaluate.ts); the typed slot property fails."
 			}
 		]
 	})
 
-/** A query's contracts are one descriptor per name across the query and its schema, a name declared with two refused with that name. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 100 runs and 200 steered cases. */
-export const aQuerysContractsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANameDeclaredWithTwoRefusedWithThatName =
-	property.explore(contractCaseGen, {
+/** A query's domains are one descriptor per name across the query and its schema, a name declared with two refused with that name. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 100 runs and 200 steered cases. */
+export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANameDeclaredWithTwoRefusedWithThatName =
+	property.explore(domainCaseGen, {
 		needs: {},
 		budget: { runs: 100, steered: 200 },
 		situations: [
 			"one name declared with two descriptors",
-			"the schema's contract declared otherwise",
+			"the schema's domain declared otherwise",
 			"the schema's own descriptor declared again",
 			"one descriptor declared twice",
 			"admitted"
-		] satisfies ReadonlyArray<Reached<ContractFeature>>,
-		check: (_, k: Case<ContractFeature>) => (c) =>
+		] satisfies ReadonlyArray<Reached<DomainFeature>>,
+		check: (_, k: Case<DomainFeature>) => (c) =>
 			Effect.sync(() => {
-				k.noteAll(contractFeatures(c))
+				k.noteAll(domainFeatures(c))
 				const result = checkAuthored(
-					checking(contractSchema(c)),
-					contractQuery(c),
-					checkOptions("contracts")
+					checking(domainSchema(c)),
+					domainQuery(c),
+					checkOptions("domains")
 				)
 				const clash = conflicting(c)
 				if (clash.length === 0) {
@@ -132,12 +132,12 @@ export const aQuerysContractsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaAN
 				const named = duplicate?.kind === "domain" ? duplicate.name : undefined
 				assert.ok(
 					named !== undefined && Arr.some(clash, (name) => name === named),
-					`a contract of the names ${Arr.join(clash, ", ")}, not ${Formatter.format(duplicate)}`
+					`a domain of the names ${Arr.join(clash, ", ")}, not ${Formatter.format(duplicate)}`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "one name, one descriptor, restated over the drawn declarations (test/unit/check/contracts.ts)"
+			name: "one name, one descriptor, restated over the drawn declarations (test/unit/check/domains.ts)"
 		},
 		kept: [],
 		kills: [

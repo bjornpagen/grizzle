@@ -20,7 +20,7 @@ export type {
  * of its own (tsvector): its host value is the text PostgreSQL prints for it (SearchDocument), which a read delivers
  * and a write of a stored one sends back as it is, and nothing more of it is the host's. A query is matched against a
  * document, and ranks it, under the document's own configuration, so no query is ever read under another, and every
- * match and rank is PostgreSQL's alone (UnhostedOrigin): a contract predicate, a row check and a generated field refuse
+ * match and rank is PostgreSQL's alone (UnhostedOrigin): a domain predicate, a row check and a generated field refuse
  * one.
  *
  * A search document's field: a tsvector of configuration C, tsvector(C)'s, its caller's, and searchDocument's

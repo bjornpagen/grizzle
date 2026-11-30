@@ -4,7 +4,7 @@
  * and INTO statements, a door takes a DML statement and refuses a DDL statement, a transaction's control and a stored
  * table's fill; and no PL/pgSQL statement's kind is a DDL statement's. Each family through each door is a cell of the
  * box, and so are the PL/pgSQL statement's kinds; a batch's cells are one program, checked disarmed. Oracle: the
- * representation's own contract (sql/ast.ts Dml, PlStatement), that a served call and the rule judge send DML alone, so
+ * representation's own specification (sql/ast.ts Dml, PlStatement), that a served call and the rule judge send DML alone, so
  * a connection's life after install writes no catalog row.
  */
 import { word } from "@bjornpagen/testing/dictionary"

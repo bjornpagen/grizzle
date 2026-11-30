@@ -315,7 +315,7 @@ interface RefusalGuardInput {
  * Write refusals, raised inside the statement that detects them.
  *
  * A write statement that can refuse computes its verdict rows in a MATERIALIZED CTE: the facts it changed, and the
- * rows that refuse the write (a conflict witness, a same-key pair, a unique object's refusal, an occupant gone at a span
+ * rows that refuse the write (a conflict witness, a same-key pair, a unique object's refusal, an occupant gone at a range
  * key). Its outer SELECT delivers the changed facts only when no refusal row
  * exists; otherwise it calls the installation's refusal function with the refusal of highest precedence, and the
  * function raises. PostgreSQL then aborts the statement and the transaction with it: nothing after it runs and nothing
@@ -333,7 +333,7 @@ interface RefusalGuardInput {
  *
  * - Each arm reads exactly the verdict rows of one refusal, and its rank is that refusal's precedence: a same-key pair
  *   within the input, then a unique object's pair within the input, then its visible occupant, then a conflict witness,
- *   then a concurrent change (an occupant gone at a span key). So the refusal reported does
+ *   then a concurrent change (an occupant gone at a range key). So the refusal reported does
  *   not depend on the order the rows arrive in; among the rows of one rank the least DETAIL is raised, so the witness
  *   does not depend on the plan either.
  * - The sort reads every verdict row before the function is called, so the data-modifying CTE has run to completion

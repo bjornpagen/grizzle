@@ -178,7 +178,7 @@ const partWidths = {
 } as const
 
 /**
- * The calendar date of a day number, its days after 0001-01-01: dayNumber's inverse, a date span's endpoint as the
+ * The calendar date of a day number, its days after 0001-01-01: dayNumber's inverse, a date range's endpoint as the
  * evaluator holds it read back as the host's.
  */
 export const dateOfDayNumber = (days: bigint): CalendarDate => {

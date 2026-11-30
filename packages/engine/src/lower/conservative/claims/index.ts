@@ -12,13 +12,13 @@ import type { ContextColumn, ContextSource, TypeRef } from "#compiler/sql/ast.ts
 import { col, columnDefinition, provedCore, select, target } from "#compiler/sql/build.ts"
 
 /**
- * The type a context field's claim is judged by (sql/ast.ts ContextColumn `judged`): its field's own, a contract's or a
+ * The type a context field's claim is judged by (sql/ast.ts ContextColumn `judged`): its field's own, a domain's or a
  * pattern's domain (the lowering's physical type), or, for a closed id, its roster's domain, which admits a live
  * handle's code alone; else its base.
  */
 const judgedType = (cx: LowerContext, t: ScalarType): TypeRef => {
 	const base = baseOf(t)
-	return t.contract === undefined && base.carrier === "code"
+	return t.domain === undefined && base.carrier === "code"
 		? qualifiedType(cx.names.rosterDomain(base.roster.closed))
 		: cx.typeRef(t)
 }
@@ -33,7 +33,7 @@ const judgedType = (cx: LowerContext, t: ScalarType): TypeRef => {
  * is at most one fact, a set without DISTINCT. A Context's heading is every field the context declares, at least one
  * (ir/desc.ts ContextDesc) and never pruned, so the source holds the member to exactly the keys the Db path writes for
  * it (adapter/db/claims.ts), and a member holding any other keys is refused where the context is read. The source reads
- * the member once, judging each claim by its field's own type (judgedType): a contract's, a pattern's or a roster's
+ * the member once, judging each claim by its field's own type (judgedType): a domain's, a pattern's or a roster's
  * domain, else its base, so a claim its refinement refuses raises 23514 wherever the context is read, whoever set the
  * claims, a Db or a direct writer by hand; and each field is a column of it, delivered by its base type, the type a
  * relation parameter's arrays read (input-set/). A text field is collated pg_catalog.pg_c_utf8, as every stored text

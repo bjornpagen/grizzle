@@ -153,11 +153,11 @@ const absentValue = (state: ModelState, domain: FieldDomain): Gen<HostValue> => 
 			return map(int(0, 15), (n) => uuidToken(16 + n))
 		case "integer":
 			return map(int(0, 99), (n) => 100 + n)
-		case "contract":
+		case "domain":
 		case "text":
 		case "boolean":
 		case "handle":
-		case "span":
+		case "range":
 			return element(pool(state.install.base, domain))
 	}
 }
@@ -559,14 +559,14 @@ const atSite = (
 
 /**
  * The values at the edge of a claim field's refinement, which its encoder admits and PostgreSQL judges: a text's pattern
- * edges (patterns.ts patternEdges), and a contract's bounds and the integers just past them; none for a field of no
+ * edges (patterns.ts patternEdges), and a domain's bounds and the integers just past them; none for a field of no
  * refinement.
  */
 const refinementEdges = (domain: FieldDomain): ReadonlyArray<Json> => {
 	switch (domain.kind) {
 		case "text":
 			return Arr.map(patternEdges(domain), (edge) => jsonString(edge.value))
-		case "contract":
+		case "domain":
 			return Arr.map([domain.min - 1, domain.min, domain.max, domain.max + 1], (value): Json => ({
 				kind: "number",
 				value
@@ -575,7 +575,7 @@ const refinementEdges = (domain: FieldDomain): ReadonlyArray<Json> => {
 		case "integer":
 		case "boolean":
 		case "handle":
-		case "span":
+		case "range":
 			return []
 	}
 }

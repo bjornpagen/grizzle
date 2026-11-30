@@ -12,11 +12,11 @@ import {
 const Lower = f.regex("^[a-z]+$", "u")
 /** Bounded, so it can be a key field. */
 const Code = f.regex("^[a-z0-9]{1,32}$", "u")
-export const Qty = f.contract("Qty", f.integer, ge(value, literal(0)))
+export const Qty = f.domain("Qty", f.integer, ge(value, literal(0)))
 
 /**
  * Schemas for the checker's tests: the worked example's Work and a small Lab schema that has
- * what Work lacks: regex text of different patterns, numeric typmods, a span, and a roster with a closed relation
+ * what Work lacks: regex text of different patterns, numeric typmods, a range, and a roster with a closed relation
  * over it.
  */
 export const Lab: SchemaDesc = {
@@ -40,7 +40,7 @@ export const Lab: SchemaDesc = {
 				label: Lower,
 				qty: Qty,
 				price: f.numeric(10, 2),
-				during: f.span(f.bigint, undefined),
+				during: f.range(f.bigint, undefined),
 				color: f.closedId("Color")
 			},
 			["id"]

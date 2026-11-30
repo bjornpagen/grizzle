@@ -41,11 +41,11 @@ import { upTo } from "#test/support/up-to.ts"
  * - a roster, ordered or unordered, whose previous declaration held handles it no longer declares, each one's code a
  *   hole that no handle takes again, so the installation's codes are history (ir/cells.ts rosterCodes): holes before,
  *   between or after its live handles;
- * - a holder relation of a closed id of the roster, a set over it and a checked contract's field, keyed by its id, by
+ * - a holder relation of a closed id of the roster, a set over it and a checked domain's field, keyed by its id, by
  *   its closed id (a code key) or by both;
- * - a counter relation of a second checked contract's field and an integer, perhaps with a generated column over the
- *   contract's base value, and perhaps a table CHECK on the integer;
- * - the two contracts of one definition, whose one domain then types both relations' columns, or of two;
+ * - a counter relation of a second checked domain's field and an integer, perhaps with a generated column over the
+ *   domain's base value, and perhaps a table CHECK on the integer;
+ * - the two domains of one definition, whose one domain then types both relations' columns, or of two;
  * - a derived relation over the case's first relation, each of its facts as it is, which a read of the level reads
  *   through its definition.
  *
@@ -59,7 +59,7 @@ export interface LawLevel {
 	/** How many retired handles' holes follow the last live one. */
 	readonly trailing: number
 	readonly key: "id" | "code" | "both"
-	/** The two contracts' least values: one value is one definition, so one domain. */
+	/** The two domains' least values: one value is one definition, so one domain. */
 	readonly least: readonly [number, number]
 	readonly generated: boolean
 	readonly check: boolean
@@ -91,7 +91,7 @@ export type LawFeature =
 	| "an unordered roster"
 	| "a generated column"
 	| "a table CHECK"
-	| "contracts sharing one domain"
+	| "domains sharing one domain"
 	| "a code key"
 
 export const lawFeatures = (level: LawLevel): ReadonlyArray<LawFeature> => [
@@ -101,7 +101,7 @@ export const lawFeatures = (level: LawLevel): ReadonlyArray<LawFeature> => [
 	...(level.order === "unordered" ? (["an unordered roster"] as const) : []),
 	...(level.generated ? (["a generated column"] as const) : []),
 	...(level.check ? (["a table CHECK"] as const) : []),
-	...(level.least[0] === level.least[1] ? (["contracts sharing one domain"] as const) : []),
+	...(level.least[0] === level.least[1] ? (["domains sharing one domain"] as const) : []),
 	...(level.key === "id" ? [] : (["a code key"] as const))
 ]
 

@@ -50,7 +50,7 @@ import {
 	equalityIsIdentity,
 	rosterOf,
 	type ScalarType,
-	spanCarrierOf,
+	rangeCarrierOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import { type LowerEnv, lowerTerm } from "#compiler/scalar/compute/lower.ts"
@@ -301,7 +301,7 @@ class Translation {
 
 	/**
 	 * A parameter is bound as its compared type's base, never a refined domain, whatever its declaration: a field
-	 * declaration adopts the field's contract or typmod in the program, not at the placeholder.
+	 * declaration adopts the field's domain or typmod in the program, not at the placeholder.
 	 */
 	param(p: Param): ScalarExpr {
 		return this.b.expr({
@@ -344,7 +344,10 @@ class Translation {
 		if (atom.mask === fullAllenMask) {
 			return this.literal({ kind: "bool", value: true }, boolType)
 		}
-		const carrier = defined(spanCarrierOf(atom.left.field.type), "an Allen operand's span carrier")
+		const carrier = defined(
+			rangeCarrierOf(atom.left.field.type),
+			"an Allen operand's range carrier"
+		)
 		const disjuncts = Arr.map(allenFormula(atom.mask), (conjunction) =>
 			this.connective(
 				andOp,
@@ -807,9 +810,9 @@ class Translation {
 				this.predicate(
 					definedRangeOp(
 						"range_contains_elem",
-						defined(spanCarrierOf(declOf(p.span.id).type), "a pointIn span's carrier")
+						defined(rangeCarrierOf(declOf(p.range.id).type), "a pointIn range's carrier")
 					),
-					[left(p.span), left(p.point)]
+					[left(p.range), left(p.point)]
 				)
 			),
 			...Arr.map(rule.connectives, (j) => {

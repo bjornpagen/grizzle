@@ -20,7 +20,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * passed to runWrite, unminted and minted by loadedEntry.
  *
  * The oracle: a probe compiles exactly when its source is one an installation stands behind, and an entry exactly when
- * a door minted it. Each refused probe stands under a `refused` directive: the contract is that it does not compile,
+ * a door minted it. Each refused probe stands under a `refused` directive: the domain is that it does not compile,
  * whichever diagnostic the checker elaborates it to.
  */
 

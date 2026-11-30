@@ -7,14 +7,14 @@
  *   column of the query's heading, then a drawn count under the name of each array attachment, keyed by the owner's
  *   key. A column's field is its type's (schema/field-desc.ts fieldDescOf over the column's ScalarType, the one reading of a
  *   column's type as a field's, a derived relation's among its readers), its column the query's own (core/decoder.ts
- *   Column), so a contract column is the schema's own declaration of the contract, brand and check, a variant column the
+ *   Column), so a domain column is the schema's own declaration of the domain, brand and check, a variant column the
  *   schema's own declaration of the variant, its arms' checks with it, a closed id a closed
  *   id of its roster, resolved by name in the level that lists the records, a refined text the text of its patterns, a
  *   computed numeric numeric within its bound (numeric.within), numeric of no typmod at numeric's own limits
  *   numeric, an instant a stored instant (instant.stored), which the database draws nothing of, and a search
  *   document a stored one (tsvector). A head literal is stored nowhere: the read writes it again; head literals of
  *   several values at one key, a union's, are a column whose values are exactly them (literalsField). A union of several
- *   headings or a column of a contract or a variant the schema does not declare is refused, each naming what it lacks.
+ *   headings or a column of a domain or a variant the schema does not declare is refused, each naming what it lacks.
  * - Each attachment's relation (types/schema/records.ts types each): the name its author states for the attachment's
  *   path in the options' `names` (its attachment names from the root joined by `.`), or `${stem}${Capitalize<name>}`,
  *   or its parent's name followed by `Capitalize<name>` where that name is another attachment's or the root's `Row`, so
@@ -191,9 +191,9 @@ const states = new WeakMap<object, RecordsState>()
 const rooted = new WeakMap<object, RecordsState>()
 
 /**
- * The contracts and the variants a query's level declares, by name, which its contract and variant columns are declared
- * by: those its content holds from its build (levels.ts SchemaContent contracts and variants), a role's its base's. Read
- * off the content, so records own no level: ownership is the compile's, which refuses two declarations of a contract or
+ * The domains and the variants a query's level declares, by name, which its domain and variant columns are declared
+ * by: those its content holds from its build (levels.ts SchemaContent domains and variants), a role's its base's. Read
+ * off the content, so records own no level: ownership is the compile's, which refuses two declarations of a domain or
  * of a variant that differ.
  */
 const declarationsOf = (level: Level, label: string): Result.Result<Declarations, CompileError> => {
@@ -209,9 +209,9 @@ const declarationsOf = (level: Level, label: string): Result.Result<Declarations
 	}
 }
 
-/** The contracts and the variants a level's content declares (levels.ts SchemaContent), by name. */
+/** The domains and the variants a level's content declares (levels.ts SchemaContent), by name. */
 const contentDeclarations = (content: SchemaContent): Declarations => ({
-	contract: (name) => content.contracts.get(name),
+	domain: (name) => content.domains.get(name),
 	variant: (name) => content.variants.get(name)
 })
 

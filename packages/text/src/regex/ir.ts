@@ -62,7 +62,7 @@ const regexMaxArcBatch = 1_024
 
 /**
  * The most arcs a pattern's NFAs may hold at once (ir/pattern-space.ts pastCompileSpace), each set's counted once
- * for each color it spans: twice the arcs of the optimized NFA, which empty-arc removal adds to. A pattern of more is
+ * for each color it ranges: twice the arcs of the optimized NFA, which empty-arc removal adds to. A pattern of more is
  * refused as ResourceBound (regexCompileSpace, arcs).
  *
  * @limitKind derived
@@ -91,7 +91,7 @@ export const regexMaxHeldArcs =
  *
  * ArkRegex supplies no runtime syntax tree, so the compiler parses the admitted source grammar into this IR, which
  * checks declarations and generates SQL; it never validates application values. The IR denotes
- * a language of match spans, not of whole strings: membership asks whether a match exists anywhere in the value, as
+ * a language of match ranges, not of whole strings: membership asks whether a match exists anywhere in the value, as
  * ECMAScript's RegExp.prototype.test and PostgreSQL's `~` both do. Captures are not outputs, so
  * groups leave no node behind. The flags vanish into the IR too: dot is an explicit CharSet chosen by
  * the `s` flag, so two declarations with equal IR recognize the same values.

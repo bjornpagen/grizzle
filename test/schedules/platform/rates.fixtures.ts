@@ -12,14 +12,14 @@ import {
 	type RaceFeature,
 	raceTxns,
 	ranOf,
-	spanField,
+	rangeField,
 	type WriterChoice,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
 import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn, type State } from "#test/support/platform/laws.ts"
-import { chargeOf, platformSpan, type SpanV } from "#test/support/platform/model.ts"
+import { chargeOf, platformRange, type RangeV } from "#test/support/platform/model.ts"
 
 /** The change's instant, an hour into the month, and the second split's, half an hour later. */
 const splitAt = JAN + 3600n
@@ -77,16 +77,16 @@ export const rateSketchGen: Gen<RateSketch> = (source) => ({
 })
 
 const priceOf = (rate: bigint, tokens: bigint): bigint =>
-	chargeOf([{ tier: platformSpan(0n, 1n << 40n), rate }], tokens)
+	chargeOf([{ tier: platformRange(0n, 1n << 40n), rate }], tokens)
 
 /** The committed cards of the model's input tokens, by start. */
 const cardsIn = (s: State) =>
 	Arr.sort(
 		Arr.map(
 			Arr.filter(rowsIn(s, "RateCard"), (c) => c["model"] === W.ids.model && c["kind"] === "input"),
-			(c) => spanField(c, "during")
+			(c) => rangeField(c, "during")
 		),
-		Order.mapInput(Order.BigInt, (span: SpanV) => span.start)
+		Order.mapInput(Order.BigInt, (range: RangeV) => range.start)
 	)
 
 /** A rate change of the race: a split at an instant to a rate, or the retirement at the first instant. */
@@ -137,7 +137,7 @@ export const resolveRates =
 				const priced = W.recordOf(
 					initial,
 					new Map(),
-					W.request(i + 1, platformSpan(start, start + 30n), q.tokens)
+					W.request(i + 1, platformRange(start, start + 30n), q.tokens)
 				)
 				const label = `request ${i + 1} ${q.start} for ${q.tokens} tokens`
 				return q.quoted

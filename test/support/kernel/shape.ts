@@ -339,7 +339,7 @@ const selectFeatures = (s: OperandSelect): ReadonlyArray<ShapeFeature> => [
  *
  * emitted SQL is checked by its structure, read off the typed AST (sql/ast.ts) the compiler built, never by a
  * regular expression over its text. Text matches break on every harmless change of spelling, aliasing or order and
- * still miss the change that matters. The text is asserted only where the text is the contract, as for migration DDL
+ * still miss the change that matters. The text is asserted only where the text is the specification, as for migration DDL
  * a person reviews.
  *
  * A statement's shape is the multiset of its structural features, each named in words:

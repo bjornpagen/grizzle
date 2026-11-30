@@ -213,7 +213,7 @@ const recordKinds: ReadonlySet<TypedLiteral["kind"]> = new Set([
 	"inet",
 	"cidr",
 	"handles",
-	"span",
+	"range",
 	"vector",
 	"pattern"
 ])

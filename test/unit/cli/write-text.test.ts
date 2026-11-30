@@ -5,7 +5,7 @@
  * character, and the file's bytes are exactly the whole text's UTF-8.
  *
  * Property, per case: a text drawn as pieces, each a run of one character from ASCII, the two-byte, three-byte or astral
- * planes, long enough that the text spans several chunks and a bound falls inside a pair, written piece by piece into a
+ * planes, long enough that the text ranges several chunks and a bound falls inside a pair, written piece by piece into a
  * ChunkWriter, and the same text built whole and cut (chunksOf): each chunk is nonempty, well-formed, at most chunkUnits
  * code units, and every chunk but the last holds a full chunk, or one unit less where the bound would part a pair; the
  * chunks joined are the text; their encodings together are the text's UTF-8; and the chunks written by writeText to a

@@ -321,7 +321,7 @@ class SetTable {
 }
 
 /**
- * Every admitted pattern a value of `t` is checked against: each contract level's base refinement's members and the
+ * Every admitted pattern a value of `t` is checked against: each domain level's base refinement's members and the
  * patterns its predicate reads, every level down to the base; and a variant's, every pattern each of its arms' fields is
  * checked against and each arm's check reads, as its domain's CHECK judges a value (scalar/compute/evaluate.ts
  * variantMembership).
@@ -334,13 +334,13 @@ export const typePatterns = (t: ScalarType): ReadonlyArray<PatternSource> => {
 		])
 	}
 	const own = regexRefOf(t)?.patterns ?? []
-	const { contract } = t
-	return contract === undefined
+	const { domain } = t
+	return domain === undefined
 		? own
 		: [
 				...own,
-				...(contract.predicate === undefined ? [] : tablePatterns(contract.predicate)),
-				...typePatterns(contract.base)
+				...(domain.predicate === undefined ? [] : tablePatterns(domain.predicate)),
+				...typePatterns(domain.base)
 			]
 }
 

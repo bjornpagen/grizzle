@@ -342,7 +342,7 @@ const memberParams = (member: WorkloadForm): ReadonlyArray<CallerParamDecl> => {
 
 /**
  * The parameters a member binds to the database's clock, each of whose readings PostgreSQL checks against its
- * contract's domain as its statement casts it: a read's, which binds some where its member is clocked, and every
+ * declared domain as its statement casts it: a read's, which binds some where its member is clocked, and every
  * variant's of a ChangeSet.
  */
 const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {

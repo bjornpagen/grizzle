@@ -352,8 +352,8 @@ export const rowField = (domain: FieldDomain): Option.Option<unknown> => {
 			return Option.some(integer(domain.bits))
 		case "boolean":
 		case "handle":
-		case "span":
-		case "contract":
+		case "range":
+		case "domain":
 			return Option.none()
 	}
 }

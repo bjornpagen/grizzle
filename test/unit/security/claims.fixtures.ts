@@ -139,7 +139,7 @@ const uuidValue = (kind: ValueKind): Option.Option<unknown> => {
 	}
 }
 
-/** An integer value of each kind, or none when the kind does not apply to an integer, serial or contract field. */
+/** An integer value of each kind, or none when the kind does not apply to an integer, serial or domain field. */
 const integerValue = (kind: ValueKind): Option.Option<unknown> => {
 	switch (kind) {
 		case "valid":
@@ -171,7 +171,7 @@ const valueOf = (domain: FieldSpec["domain"], kind: ValueKind): Option.Option<un
 		case "uuid":
 			return uuidValue(kind)
 		case "integer":
-		case "contract":
+		case "domain":
 			return integerValue(kind)
 		case "boolean":
 			return kind === "valid"
@@ -185,7 +185,7 @@ const valueOf = (domain: FieldSpec["domain"], kind: ValueKind): Option.Option<un
 				: kind === "wrong-type"
 					? Option.some(0)
 					: Option.none()
-		case "span":
+		case "range":
 			return Option.none()
 	}
 }

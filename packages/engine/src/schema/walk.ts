@@ -24,8 +24,8 @@ import {
 	type SourceDesc
 } from "#compiler/ir/desc.ts"
 
-/** A contract's field descriptor. */
-type ContractFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
+/** A domain's field descriptor. */
+type DomainFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
 
 interface QueryUses {
 	/** The stored, closed, derived and world relations the query reads, by name. */
@@ -36,9 +36,9 @@ interface QueryUses {
 	readonly inputs: ReadonlySet<string>
 	/** The contexts it matches, by name, each as its first match carries it. */
 	readonly contexts: ReadonlyMap<string, ContextDesc>
-	/** The contracts it types a value by, each as written, at any depth of a type: each cast's target and each typed
+	/** The domains it types a value by, each as written, at any depth of a type: each cast's target and each typed
 	 * literal's type (a retype, which the engine writes, declares nothing). */
-	readonly contracts: ReadonlyArray<ContractFieldDesc>
+	readonly domains: ReadonlyArray<DomainFieldDesc>
 }
 
 class Collector {
@@ -46,7 +46,7 @@ class Collector {
 	readonly deltas = new Set<string>()
 	readonly inputs = new Set<string>()
 	readonly contexts = new Map<string, ContextDesc>()
-	readonly contracts: Array<ContractFieldDesc> = []
+	readonly domains: Array<DomainFieldDesc> = []
 
 	query(q: InferredQuery): void {
 		this.stage(q.stage)
@@ -131,8 +131,8 @@ class Collector {
 		for (const [name, c] of inner.contexts) {
 			this.contexts.getOrInsert(name, c)
 		}
-		for (const d of inner.contracts) {
-			this.contracts.push(d)
+		for (const d of inner.domains) {
+			this.domains.push(d)
 		}
 		const bound = new Set(Object.keys(bind))
 		for (const input of inner.inputs) {
@@ -242,11 +242,11 @@ class Collector {
 		}
 	}
 
-	/** Each contract `type` names, at any depth. */
+	/** Each domain `type` names, at any depth. */
 	#typed(type: FieldDesc): void {
 		nestedFields(type, (d) => {
 			if (d.kind === "domain") {
-				this.contracts.push(d)
+				this.domains.push(d)
 			}
 		})
 	}
@@ -269,7 +269,7 @@ export const queryUses = (q: QueryDesc): QueryUses => {
 		deltas: c.deltas,
 		inputs: c.inputs,
 		contexts: c.contexts,
-		contracts: c.contracts
+		domains: c.domains
 	}
 }
 

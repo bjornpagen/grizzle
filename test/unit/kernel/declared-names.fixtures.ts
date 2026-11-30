@@ -9,7 +9,7 @@ import { closedId, generated, int4 } from "#compiler/public/fields.ts"
 import { closed, relation } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { contractParts } from "#compiler/scalar/contract.ts"
+import { domainParts } from "#compiler/scalar/domain.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
 
@@ -156,7 +156,7 @@ export const nameBuilders = [
 	"derived",
 	"schema",
 	"schema.extend",
-	"contract"
+	"domain"
 ] as const
 
 export type NameBuilder = (typeof nameBuilders)[number]
@@ -241,7 +241,7 @@ export const builtNamed = (builder: NameBuilder, name: string): unknown => {
 			return schemaBuilder(name, [Item], [], [])
 		case "schema.extend":
 			return schemaBuilder.extend([Level], name, [], [], [])
-		case "contract":
-			return contractParts(name, int4, [])
+		case "domain":
+			return domainParts(name, int4, [])
 	}
 }

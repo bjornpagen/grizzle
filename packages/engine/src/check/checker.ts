@@ -157,7 +157,7 @@ import {
 	type PlainType,
 	sameScalarType,
 	type ScalarType,
-	type SpanCarrier,
+	type RangeCarrier,
 	subsumes,
 	type TextInfo,
 	textInfoBounds,
@@ -219,7 +219,7 @@ import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { stretchSource } from "#compiler/scalar/regex/stretch.ts"
 import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
-import { hasCapability, numericOwnLimits, spanType } from "#compiler/scalar/registry.ts"
+import { hasCapability, numericOwnLimits, rangeType } from "#compiler/scalar/registry.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 /**
  * How a query is read: as rows (execute, get, compile, attach, derived, a ChangeSet member), as a page, as a
@@ -792,11 +792,11 @@ const deliveredValue: ClosedRelations = noClosedRelations(
 )
 
 /**
- * The span type a type is over through its contracts, or undefined for a type that is no span. A contract's carrier is
- * its base's, so a term's nominal and actual types, which differ at most by a contract, are over one span carrier.
+ * The range type a type is over through its domains, or undefined for a type that is no range. A domain's carrier is
+ * its base's, so a term's nominal and actual types, which differ at most by a domain, are over one range carrier.
  */
-type SpanBase = Extract<PlainType, { readonly carrier: SpanCarrier }>
-const spanBase = (t: ScalarType): SpanBase | undefined => {
+type RangeBase = Extract<PlainType, { readonly carrier: RangeCarrier }>
+const rangeBase = (t: ScalarType): RangeBase | undefined => {
 	const base = baseOf(t)
 	return base.carrier === "range4" || base.carrier === "range8" || base.carrier === "rangeDate"
 		? base
@@ -822,7 +822,7 @@ const aggregateColumns = (
 	})
 }
 
-/** The result column of a head's span producer: its own name, or `__produced_<name>` when a group key takes it. */
+/** The result column of a head's range producer: its own name, or `__produced_<name>` when a group key takes it. */
 const producedColumn = (
 	keyColumns: ReadonlyArray<string>,
 	[name, head]: readonly [string, ProducerHead]
@@ -833,7 +833,7 @@ const producedColumn = (
 })
 
 /**
- * What a head folds, or undefined for a head of plain terms: aggregates and a span producer never share a head, and a
+ * What a head folds, or undefined for a head of plain terms: aggregates and a range producer never share a head, and a
  * head has at most one producer.
  */
 const foldedOf = (
@@ -880,7 +880,7 @@ interface Placed<H> {
 	readonly head: H
 }
 
-/** What a head folds: its aggregates, or its one span producer. */
+/** What a head folds: its aggregates, or its one range producer. */
 type Folded =
 	| {
 			readonly kind: "aggregates"
@@ -1005,26 +1005,26 @@ const everyDefined = <A>(
 }
 
 const producerKinds = {
-	intersection: "spanIntersection",
-	difference: "spanDifference",
-	pack: "spanPack",
-	range: "spanFromEnds"
+	intersection: "rangeIntersection",
+	difference: "rangeDifference",
+	pack: "rangePack",
+	range: "rangeFromEnds"
 } as const satisfies Readonly<Record<ProducerHead["fn"], ProducerKind>>
 
 /**
- * r.range(start, end): two endpoints of one type, the type a span is over (scalar/registry.ts spanType), and the span
+ * r.range(start, end): two endpoints of one type, the type a range is over (scalar/registry.ts rangeType), and the range
  * over it they bound. An instant is no endpoint: it is the database's alone, stamped or read from a stored row, where a
- * span's ends are values (ir/instant.ts instantName).
+ * range's ends are values (ir/instant.ts instantName).
  */
-const spanFromEnds = (
+const rangeFromEnds = (
 	args: readonly [ResolvedExpr, ResolvedExpr],
 	env: LowerEnv<Resolved>,
 	at: SourceLoc
 ): { readonly call: ProducerCallOver<ScalarExpr>; readonly type: ScalarType } => {
 	const first = unwrap(lowerTerm(args[0], env))
 	const last = unwrap(lowerTerm(args[1], env))
-	const spanned = spanType(first.nominal, undefined, childLoc(at, 0))
-	if (!spanned.ok || isInstantType(first.nominal)) {
+	const ranged = rangeType(first.nominal, undefined, childLoc(at, 0))
+	if (!ranged.ok || isInstantType(first.nominal)) {
 		return refuse(
 			"MalformedDescription",
 			childLoc(at, 0),
@@ -1036,7 +1036,7 @@ const spanFromEnds = (
 	}
 	return {
 		call: { producer: producerKinds.range, args: [first.expr, last.expr] },
-		type: spanned.value
+		type: ranged.value
 	}
 }
 
@@ -1098,7 +1098,7 @@ const int4TakeBound = (k: bigint, loc: SourceLoc): TakeBound => {
  *   importer's region, placed LATERAL by the lowering.
  * - A parameter is typed from its uses and unified across the query (params.ts), bound as its base type wherever it is
  *   compared and cast to the refinement where it is written or emitted. A literal adopts the type of the
- *   term it meets and is checked against that type's contract and regex refinement (DomainLiteral).
+ *   term it meets and is checked against that type's domain and regex refinement (DomainLiteral).
  *
  * - A context is a Context leaf of at most one row, its heading the context's fields typed against the schema (a closed
  *   handle names a roster of the schema). One query names each context with one descriptor (DuplicateIdentity).
@@ -1222,7 +1222,7 @@ export class Checker {
 	readonly #digests = new Map<RelNode, ReadonlyMap<string, string>>()
 	/** Each stored relation's declared text digests, by its name, once read (`carrying`). */
 	readonly #declaredDigests = new Map<string, ReadonlyMap<string, string>>()
-	/** The contracts and contexts the query declares itself, each once (DuplicateIdentity). */
+	/** The domains and contexts the query declares itself, each once (DuplicateIdentity). */
 	readonly #declarations = new DeclarationTable()
 	/**
 	 * The query's closed imports, each built once by its key (`importedKey`): every import of one query whose bind map
@@ -3818,7 +3818,7 @@ export class Checker {
 	 * r.allen and r.pointIn, lowered to the range operators of the shipped Allen table (check/allen.ts allenExpr, the
 	 * one IR spelling of a mask); r.not and an existence are rule-level filters, never scalar operands.
 	 *
-	 * A window literal takes its type from the point: a span over the point's type, as r.pointIn(t, window) writes a
+	 * A window literal takes its type from the point: a range over the point's type, as r.pointIn(t, window) writes a
 	 * time window. A parameter is a term of its declared type.
 	 */
 	#extension(
@@ -3847,17 +3847,17 @@ export class Checker {
 			return t.expr
 		}
 		/**
-		 * A span term's expression and type, with the span its type is over and its range carrier, which its operators are
+		 * A range term's expression and type, with the range its type is over and its range carrier, which its operators are
 		 * typed by.
 		 */
-		const spanTerm = (
+		const rangeTerm = (
 			d: ResolvedExpr,
 			at: SourceLoc
 		): {
 			readonly expr: ScalarExpr
 			readonly nominal: ScalarType
-			readonly span: SpanBase["span"]
-			readonly carrier: SpanCarrier
+			readonly range: RangeBase["range"]
+			readonly carrier: RangeCarrier
 		} => {
 			if (isBareLiteral(d)) {
 				return refuse(
@@ -3867,11 +3867,11 @@ export class Checker {
 				)
 			}
 			const t = unwrap(lower(d))
-			const base = spanBase(t.nominal)
+			const base = rangeBase(t.nominal)
 			if (base === undefined) {
 				return refuse("MalformedDescription", at, `a range term, not ${typeLabel(t.nominal)}`)
 			}
-			return { expr: t.expr, nominal: t.nominal, span: base.span, carrier: base.carrier }
+			return { expr: t.expr, nominal: t.nominal, range: base.range, carrier: base.carrier }
 		}
 		switch (desc.kind) {
 			case "absent":
@@ -3887,7 +3887,7 @@ export class Checker {
 					"an existence inside a scalar expression: a relational existence is a rule-level filter, alone or in a top-level conjunction"
 				)
 			case "allen": {
-				const left = spanTerm(desc.left, childLoc(loc, "allen", "left"))
+				const left = rangeTerm(desc.left, childLoc(loc, "allen", "left"))
 				const right = operand(desc.right, left.nominal, childLoc(loc, "allen", "right"))
 				const mask = parseAllenMask(desc.mask)
 				if (mask === undefined) {
@@ -3901,14 +3901,14 @@ export class Checker {
 				)
 			}
 			case "pointIn": {
-				const at = childLoc(loc, "pointIn", "span")
-				if (!isBareLiteral(desc.span)) {
-					const span = spanTerm(desc.span, at)
-					const point = operand(desc.point, span.span.endpoint, childLoc(loc, "pointIn", "point"))
+				const at = childLoc(loc, "pointIn", "range")
+				if (!isBareLiteral(desc.range)) {
+					const range = rangeTerm(desc.range, at)
+					const point = operand(desc.point, range.range.endpoint, childLoc(loc, "pointIn", "point"))
 					return lowered(
 						this.#opNode(
-							definedRangeOp("range_contains_elem", span.carrier),
-							[span.expr, point],
+							definedRangeOp("range_contains_elem", range.carrier),
+							[range.expr, point],
 							bool
 						)
 					)
@@ -3921,7 +3921,7 @@ export class Checker {
 					)
 				}
 				const point = unwrap(lower(desc.point))
-				const window = spanType(point.nominal, undefined, at)
+				const window = rangeType(point.nominal, undefined, at)
 				if (!window.ok) {
 					return refuse(
 						"MalformedDescription",
@@ -3929,10 +3929,10 @@ export class Checker {
 						`a range endpoint as the point, not ${typeLabel(point.nominal)}`
 					)
 				}
-				const span = operand(desc.span, window.value, at)
+				const range = operand(desc.range, window.value, at)
 				const carrier = window.value.carrier
 				return lowered(
-					this.#opNode(definedRangeOp("range_contains_elem", carrier), [span, point.expr], bool)
+					this.#opNode(definedRangeOp("range_contains_elem", carrier), [range, point.expr], bool)
 				)
 			}
 		}
@@ -4975,7 +4975,7 @@ class RuleCheck {
 	/**
 	 * A parameter binding that fixes its column. The parameter, of its declared type, meets the column (types.ts meets)
 	 * and is bound as its type's base, as the same equality written with r.eq binds it. A column whose base is another, a
-	 * regex refinement, a numeric typmod or a span's fixed width, would cast the parameter to it, and a typmod cast
+	 * regex refinement, a numeric typmod or a range's fixed width, would cast the parameter to it, and a typmod cast
 	 * rounds: the column is a hidden variable equated with the parameter, by the filter, or, for an imported parameter
 	 * bound to an outer value, by the region, whose variable the parameter is.
 	 */
@@ -5764,8 +5764,8 @@ class RuleCheck {
 	 * A negated column correlated with a region column of its base carrier (scalar/compute/types.ts sameCarrier),
 	 * compared by `=` with no cast, as a stored foreign key compares its columns: a negation tests the inclusion a
 	 * containment states, and what types of one base carrier may differ in refines their values and leaves PostgreSQL's
-	 * equality alone, a contract at any level, natural's and an instant's among them, a text's pattern and bounds (every
-	 * text is of the deterministic collation pg_c_utf8), a numeric's typmod, a span's width. So a containment's violation
+	 * equality alone, a domain at any level, natural's and an instant's among them, a text's pattern and bounds (every
+	 * text is of the deterministic collation pg_c_utf8), a numeric's typmod, a range's width. So a containment's violation
 	 * query, an anti-join of its target bound to its source's terms, holds across refining types as its foreign key does.
 	 */
 	#correlatedBinding(
@@ -5913,7 +5913,7 @@ class RuleCheck {
 
 	/**
 	 * A lowered term at the type the builder gives it (its nominal type), a head column's and an aggregate argument's: a
-	 * Type.base or a widening cast emits no node of its own, so where the node it reads still carries the contract or
+	 * Type.base or a widening cast emits no node of its own, so where the node it reads still carries the domain or
 	 * typmod the term drops, the term is cast, and a child binds it as the parent's heading states it; where the nominal
 	 * type subsumes the term's (ir/scalar.ts subsumes: a domain's base, a refined text's text), it is the term as it
 	 * stands, a stored column read bare, which every walk of the reader's comparisons sees.
@@ -6140,7 +6140,7 @@ class RuleCheck {
 		return { overload, call: { fn: overload.fn, args: [this.#nominal(arg)] } }
 	}
 
-	/** The Produce over `groupInput` of a head's one span producer, under its result column. */
+	/** The Produce over `groupInput` of a head's one range producer, under its result column. */
 	#produceNode(
 		groupInput: RelNode,
 		keyColumns: ReadonlyArray<HeadingColumn>,
@@ -6164,16 +6164,16 @@ class RuleCheck {
 		return { node, results: [{ name, column: result }] }
 	}
 
-	/** A span producer's call over its lowered span arguments, and the type of the spans it yields. */
+	/** A range producer's call over its lowered range arguments, and the type of the ranges it yields. */
 	#produced(
 		p: ProducerHead,
 		groupInput: RelNode,
 		at: SourceLoc
 	): { readonly call: ProducerCallOver<ScalarExpr>; readonly type: ScalarType } {
 		const env = this.env(groupInput.id, at, "value")
-		const span = (a: ResolvedExpr, i: number) => {
+		const range = (a: ResolvedExpr, i: number) => {
 			const t = unwrap(lowerTerm(a, env))
-			if (spanBase(t.nominal) === undefined) {
+			if (rangeBase(t.nominal) === undefined) {
 				refuse(
 					"MalformedDescription",
 					childLoc(at, i),
@@ -6184,16 +6184,16 @@ class RuleCheck {
 		}
 		switch (p.fn) {
 			case "pack": {
-				const spans = span(p.args[0], 0)
+				const ranges = range(p.args[0], 0)
 				return {
-					call: { producer: producerKinds.pack, args: [spans.expr] },
-					type: spans.expr.type
+					call: { producer: producerKinds.pack, args: [ranges.expr] },
+					type: ranges.expr.type
 				}
 			}
 			case "intersection":
 			case "difference": {
-				const first = span(p.args[0], 0)
-				const second = span(p.args[1], 1)
+				const first = range(p.args[0], 0)
+				const second = range(p.args[1], 1)
 				if (!compatible(second.nominal, first.nominal)) {
 					refuse("MalformedDescription", at, `ranges of one type for ${p.fn}`)
 				}
@@ -6203,7 +6203,7 @@ class RuleCheck {
 				}
 			}
 			case "range":
-				return spanFromEnds(p.args, env, at)
+				return rangeFromEnds(p.args, env, at)
 		}
 	}
 

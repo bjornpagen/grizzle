@@ -434,16 +434,16 @@ export const plantFeaturesOf = (
 	return features
 }
 
-/** A relation of one span column of the fixed width 15. */
+/** A relation of one range column of the fixed width 15. */
 export const slotSpec: RelationSpec = {
 	relation: "Slot",
-	columns: positionalColumns([{ name: "fixed", type: scalarOf(f.span(f.integer, 15n), {}) }]),
+	columns: positionalColumns([{ name: "fixed", type: scalarOf(f.range(f.integer, 15n), {}) }]),
 	slot: { kind: "slot", name: "slots" },
 	codes: kindCodes
 }
 
-/** A span case: its start, and a width of 1 to 30. */
-export const spanCases: Gen<{ readonly start: number; readonly width: number }> = (source) => ({
+/** A range case: its start, and a width of 1 to 30. */
+export const rangeCases: Gen<{ readonly start: number; readonly width: number }> = (source) => ({
 	start: source.draw(int(-1000, 1000)),
 	width: source.draw(int(1, 30))
 })
@@ -578,7 +578,7 @@ export const boundCases = (source: Source): BoundCase => {
 	return { width, rows: source.draw(cellRows(width)), by: source.draw(boundOffset) }
 }
 
-/** One column of every carrier, and the contract and refinement forms, each with a generator of its host values. */
+/** One column of every carrier, and the domain and refinement forms, each with a generator of its host values. */
 export const everyType: ReadonlyArray<{
 	readonly name: string
 	readonly type: ScalarType
@@ -616,12 +616,12 @@ export const everyType: ReadonlyArray<{
 		value: hundredths
 	},
 	{
-		name: "span4",
+		name: "range4",
 		type: codecTypes.range4,
 		value: map(int(-1000, 1000), (start) => ({ start, end: start + 3 }))
 	},
 	{
-		name: "span8",
+		name: "range8",
 		type: codecTypes.range8,
 		value: map(int(-1000, 1000), (start) => ({ start: BigInt(start), end: BigInt(start) + 5n }))
 	},

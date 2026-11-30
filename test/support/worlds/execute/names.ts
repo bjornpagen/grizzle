@@ -108,8 +108,8 @@ export const namesOfBuiltAt = (
 			)
 		}
 		/**
-		 * Each contract and refined-text field domain of the base's relations, by its key, with the law its DOMAIN's CHECK
-		 * reports where PostgreSQL alone names it (constraintToLaw): a contract's from its declaration, a text's from the
+		 * Each domain and refined-text field domain of the base's relations, by its key, with the law its DOMAIN's CHECK
+		 * reports where PostgreSQL alone names it (constraintToLaw): a domain's from its declaration, a text's from the
 		 * domain the installation types the field's column with, every law of the fields it types. A text whose pattern
 		 * every text matches has no DOMAIN, and no law.
 		 */
@@ -119,8 +119,8 @@ export const namesOfBuiltAt = (
 		): ReadonlyArray<readonly [string, Arr.NonEmptyReadonlyArray<LawId>]> => {
 			const domain = f.domain
 			switch (domain.kind) {
-				case "contract":
-					return [[domainLawKey(domain), [names.contract(domain.name).law]]]
+				case "domain":
+					return [[domainLawKey(domain), [names.domain(domain.name).law]]]
 				case "text": {
 					if (!textTyped(r, f)) {
 						return []
@@ -145,14 +145,14 @@ export const namesOfBuiltAt = (
 				case "integer":
 				case "boolean":
 				case "handle":
-				case "span":
+				case "range":
 					return []
 			}
 		}
 		/**
-		 * Each contract and refined-text field domain of a context the installation's roles read, by its key, with the laws
+		 * Each domain and refined-text field domain of a context the installation's roles read, by its key, with the laws
 		 * its DOMAIN's CHECK serves (constraintToLaw), which a hand-set claim the domain refuses meets wherever the context
-		 * is read: a contract's domain is named by its definition; a text's is the structural domain the installation types
+		 * is read: a declared domain is named by its definition; a text's is the structural domain the installation types
 		 * the field with, a use at the context's and the field's conversions (physical/ddl/roles.ts worldTextDomainUses). A
 		 * text whose pattern every text matches has no DOMAIN, and no law; a text domain only context fields carry types no
 		 * stored field, so it states no law, and a claim it refuses meets a bare 23514.
@@ -175,8 +175,8 @@ export const namesOfBuiltAt = (
 				return laws
 			}
 			switch (domain.kind) {
-				case "contract": {
-					const named = installation.names.contractNamed(parsedName(domain.name))
+				case "domain": {
+					const named = installation.names.domainNamed(parsedName(domain.name))
 					return [
 						[
 							domainLawKey(domain),
@@ -215,7 +215,7 @@ export const namesOfBuiltAt = (
 				case "integer":
 				case "boolean":
 				case "handle":
-				case "span":
+				case "range":
 					return []
 			}
 		}

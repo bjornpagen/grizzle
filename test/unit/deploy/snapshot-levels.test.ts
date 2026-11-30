@@ -144,7 +144,7 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
  * not, and targetState reads them off the installation's theory: it checks no schema and builds no theory of a lower
  * level (deploy/snapshot/build.ts levelsOf).
  *
- * The box, exhausted: Z at the root and A at the level over it, A contained in Z, the contract Cents typing a field of
+ * The box, exhausted: Z at the root and A at the level over it, A contained in Z, the domain Cents typing a field of
  * Z, of A or of both (A's name ordered first, so ownership meets A's use first), and a key statement over Z at the root
  * or over A at the level. The oracle is the specification: each level's schema value owned and compiled alone, its
  * theory's laws less the level below it's.
@@ -207,7 +207,7 @@ export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNot
 				file: "packages/engine/src/schema/own.ts",
 				original: "\t\t} else if (level < prior.level) {",
 				replacement: "\t\t} else if (false) {",
-				why: "A contract is at the level of the first relation by name that uses it, A's above Z's: Cents, which Z at the root uses, is recorded among the level's laws."
+				why: "A domain is at the level of the first relation by name that uses it, A's above Z's: Cents, which Z at the root uses, is recorded among the level's laws."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",

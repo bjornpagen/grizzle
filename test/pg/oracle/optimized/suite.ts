@@ -112,7 +112,7 @@ const comparing: ReadonlySet<string> = new Set([
 
 /**
  * An operation that computes a value: one of the scalar catalogue's that is no comparison or connective. An
- * operation outside the catalogue is a span's relation (an Allen predicate), which compares.
+ * operation outside the catalogue is a range's relation (an Allen predicate), which compares.
  */
 const computing = (op: OpId): boolean => {
 	const native = nativeOp(op)

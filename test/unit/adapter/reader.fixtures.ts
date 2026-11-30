@@ -33,10 +33,10 @@ import { upTo } from "#test/support/up-to.ts"
  * differential's (test/pg/oracle/public), whose programs nest attachments and correlate them on parent columns no head
  * key delivers, and whose answers the reference evaluator judges column by column.
  *
- * A read's refusal as the contract states it: a codec's refusal at encode with the slot its EncodingFailure names, the
+ * A read's refusal as the specification states it: a codec's refusal at encode with the slot its EncodingFailure names, the
  * parameter or `parameter.field` (docs/errors-and-concurrency.md "Errors and outcomes": as a write's names it), or any other refusal by its stage.
  *
- * Oracles: the read boundary's contract, every declared parameter admitted whether or not a statement binds it; the
+ * Oracles: the read boundary's specification, every declared parameter admitted whether or not a statement binds it; the
  * relation input's arrays restated from the caller's value; and each refusal's documented stage and slot.
  *
  * Features: a parameter only an eliminated rule reads, one a statement binds; each relation input's shape and refusal.

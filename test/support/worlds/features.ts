@@ -1,6 +1,6 @@
 import type { Situations } from "@bjornpagen/testing/features"
 import { Array as Arr, Option, Record } from "effect"
-import { isSpan, sameValue } from "#test/support/laws/model.ts"
+import { isRange, sameValue } from "#test/support/laws/model.ts"
 import { invalidKindsOf } from "#test/support/worlds/generate/classify.ts"
 import { inDomain } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
@@ -285,9 +285,9 @@ const readRelations = (base: BaseSpec, entry: EntrySpec): ReadonlyArray<string> 
 		: Arr.dedupe(Arr.flatMap(entry.rules, ruleRelations))
 }
 
-/** Whether two key values meet: equal, or two spans sharing a point. */
+/** Whether two key values meet: equal, or two ranges sharing a point. */
 const meets = (a: HostValue, b: HostValue): boolean =>
-	isSpan(a) && isSpan(b) ? a.start < b.end && b.start < a.end : equalValues(a, b)
+	isRange(a) && isRange(b) ? a.start < b.end && b.start < a.end : equalValues(a, b)
 
 /**
  * Whether a fact of a relation names a key at which a stored fact sits: every field of the key present in both, and
@@ -1020,13 +1020,13 @@ const statementObjects = (
 }
 
 /**
- * The probe a write's precheck meets a law of a relation through: a key's or a span key's, the entry's key probe; none
+ * The probe a write's precheck meets a law of a relation through: a key's or a range key's, the entry's key probe; none
  * for any other law.
  */
 const probeKindOf = (state: ModelState, law: string, relation: string): "key-probe" | undefined =>
 	Arr.some(
 		state.host.laws,
-		(l) => l.law === law && (l.kind === "key" || l.kind === "spanKey") && l.relation === relation
+		(l) => l.law === law && (l.kind === "key" || l.kind === "rangeKey") && l.relation === relation
 	)
 		? "key-probe"
 		: undefined
@@ -1377,7 +1377,7 @@ const pageKeyOf = (base: BaseSpec, entry: EntrySpec): PageKey =>
 /**
  * What a read that delivered rows shows of how it went: the key a page's order is completed by (pageKeyOf) and where
  * it started; an attachment that nested a row under another; a
- * recursive read that chained a pair past one step; a span read through the world; and each domain of a context
+ * recursive read that chained a pair past one step; a range read through the world; and each domain of a context
  * field the relation's rules read under a fact its Db holds, decoded from the token; and a recursive read of a relation
  * its role reads as a union (readsAsUnion), refused when it compiles.
  */
@@ -1428,10 +1428,10 @@ const readsOf = (
 										steppedPairs(rowsOf(action.relation), via.from, via.to).length
 								? ["reach:chained"]
 								: []
-				const spans: ReadonlyArray<WorldFeature> = Arr.some(observation.rows, (row) =>
-					Arr.some(Record.values(row), isSpan)
+				const ranges: ReadonlyArray<WorldFeature> = Arr.some(observation.rows, (row) =>
+					Arr.some(Record.values(row), isRange)
 				)
-					? ["read:span"]
+					? ["read:range"]
 					: []
 				const claims = Arr.flatMap(contextFieldsRead(entry), ({ context, field }) =>
 					Option.toArray(
@@ -1443,7 +1443,7 @@ const readsOf = (
 						)
 					)
 				)
-				return [...path, ...spans, ...claims]
+				return [...path, ...ranges, ...claims]
 			}
 		}
 	)
@@ -1546,9 +1546,9 @@ const claimRefusalsOf = (
 	)
 }
 
-/** A refined claim's domain kind: a contract, a pattern's text or a roster's handle; none for an unrefined one. */
+/** A refined claim's domain kind: a domain, a pattern's text or a roster's handle; none for an unrefined one. */
 const refinedOf = (domain: FieldDomain): RefinedClaim | undefined =>
-	domain.kind === "contract" || domain.kind === "text" || domain.kind === "handle"
+	domain.kind === "domain" || domain.kind === "text" || domain.kind === "handle"
 		? domain.kind
 		: undefined
 
@@ -1610,9 +1610,9 @@ const claimRefusalFeature = (
 		case "integer":
 		case "boolean":
 		case "handle":
-		case "contract":
+		case "domain":
 			return [`claim-refused:${domain.kind}:${refusal}`]
-		case "span":
+		case "range":
 			return []
 	}
 }
@@ -1625,9 +1625,9 @@ const claimFeature = (domain: FieldDomain): Option.Option<WorldFeature> => {
 		case "integer":
 		case "boolean":
 		case "handle":
-		case "contract":
+		case "domain":
 			return Option.some<WorldFeature>(`claim:${domain.kind}`)
-		case "span":
+		case "range":
 			return Option.none()
 	}
 }
@@ -1893,8 +1893,8 @@ const familyOfSpec = (law: LawSpec): LawFamily => {
 	switch (law.kind) {
 		case "key":
 			return "key"
-		case "spanKey":
-			return "span-key"
+		case "rangeKey":
+			return "range-key"
 		case "check":
 			return "check"
 		case "contained":
@@ -1907,13 +1907,13 @@ const familyOfSpec = (law: LawSpec): LawFamily => {
 /** Whether a declared law's identity is `law`. */
 const holdsLaw = (ids: LawIds, law: string): boolean => ids.law === law
 
-/** Whether a relation's primary key holds a span: a key WITHOUT OVERLAPS. */
-const spanKeyed = (relation: RelationSpec): boolean =>
-	Arr.some(relation.fields, (f) => relation.key.includes(f.name) && f.domain.kind === "span")
+/** Whether a relation's primary key holds a range: a key WITHOUT OVERLAPS. */
+const rangeKeyed = (relation: RelationSpec): boolean =>
+	Arr.some(relation.fields, (f) => relation.key.includes(f.name) && f.domain.kind === "range")
 
 /**
- * The family of the law of an identity the installation names (LawFamily): a relation's primary key, a key or a span
- * key; a contract's or a pattern's domain CHECK, a field's own pattern law among them; or a declared law's family.
+ * The family of the law of an identity the installation names (LawFamily): a relation's primary key, a key or a range
+ * key; a domain's or a pattern's domain CHECK, a field's own pattern law among them; or a declared law's family.
  */
 const lawFamilyOf = (state: ModelState, law: string): Option.Option<LawFamily> => {
 	const base = state.install.base
@@ -1921,8 +1921,8 @@ const lawFamilyOf = (state: ModelState, law: string): Option.Option<LawFamily> =
 	if (Option.isSome(primary)) {
 		const [relation] = primary.value
 		return Option.some(
-			Option.exists(Option.fromUndefinedOr(relationSpecOf(base, relation)), spanKeyed)
-				? "span-key"
+			Option.exists(Option.fromUndefinedOr(relationSpecOf(base, relation)), rangeKeyed)
+				? "range-key"
 				: "key"
 		)
 	}
@@ -2011,7 +2011,7 @@ const writesOf = (
 			return []
 		}
 		const shapes: ReadonlyArray<WriteShape> = [
-			...(spanKeyed(relation) ? (["span-key"] as const) : []),
+			...(rangeKeyed(relation) ? (["range-key"] as const) : []),
 			...(Arr.every(relation.fields, (f) => relation.key.includes(f.name))
 				? (["pure-set"] as const)
 				: [])
@@ -2238,7 +2238,7 @@ const staleHandle = (kind: ActionKind, writers: Arr.NonEmptyReadonlyArray<Writer
  * - a serial driver's interrupt of a Db finds no call in flight, so it answers `ok`; a call interrupted mid-flight is
  *   the race suites' (test/schedules/worlds/pooled-roles.test.ts requires `ended: interruption` and the probe after
  *   it);
- * - `grizzle drift` answers `drift` whether or not the catalog departs from the contract (a clean catalog is a drift
+ * - `grizzle drift` answers `drift` whether or not the catalog departs from the snapshot (a clean catalog is a drift
  *   naming no object), so `ok` is no outcome of a drift;
  * - a direct writer's statement over a fact it sees beside its world reads the row policy of the entry it writes,
  *   which reads its claims, and a session that set none holds no claims document, which every read of a claim refuses

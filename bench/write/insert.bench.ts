@@ -77,7 +77,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  *   40P01, whatever order each writer's host supplied its facts in; on a relation with an additional key, whose unique
  *   check waits in that index's order, a 40P01 is a TransientFailure, and the harness's caller-side retry reaches the
  *   same final state and outcome (bench/harness/load.ts withRetries).
- * The interleavings that need a step between two statements of one grizzle transaction are the schedules' contract
+ * The interleavings that need a step between two statements of one grizzle transaction are the schedules' specification
  * (test/schedules/write), reached through lock waits inside the one flight.
  *
  * Measured: N new facts, N exact repeats and N conflicts through the Db, against the hand-written protocol statement

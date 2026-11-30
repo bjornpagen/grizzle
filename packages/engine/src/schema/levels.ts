@@ -2,7 +2,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
-	type ContractFieldDesc,
+	type DomainFieldDesc,
 	levelChain,
 	type RelationDesc,
 	type SchemaDesc,
@@ -12,7 +12,7 @@ import { type DeclaredEntries, noDeclaredEntries } from "#compiler/schema/declar
 import {
 	type CanonicalStatement,
 	canonicalStatementOf,
-	naturalContract,
+	naturalDomain,
 	type Owned,
 	visitDeclaredFields
 } from "#compiler/schema/own.ts"
@@ -61,17 +61,17 @@ export interface SchemaContent {
 	 */
 	readonly fragments: ReadonlyArray<SchemaContent>
 	/**
-	 * Every contract a relation of the level or of a level below declares a field by, by name, natural's in every level's:
-	 * its descriptor (own.ts visitDeclaredFields, the walk ownership collects a schema's contracts by), the one ownership
-	 * holds for it (own.ts OwnedContract), since ownership refuses two declarations of one name whose descriptors differ
-	 * (DuplicateIdentity). Read once, at the build, over the level below's: what records(...) types a contract column by
-	 * (program/records.ts), so no reader owns a level to look a contract up. No part of the level's identity (sameLevel):
+	 * Every domain a relation of the level or of a level below declares a field by, by name, natural's in every level's:
+	 * its descriptor (own.ts visitDeclaredFields, the walk ownership collects a schema's domains by), the one ownership
+	 * holds for it (own.ts OwnedDeclaredDomain), since ownership refuses two declarations of one name whose descriptors differ
+	 * (DuplicateIdentity). Read once, at the build, over the level below's: what records(...) types a domain column by
+	 * (program/records.ts), so no reader owns a level to look a domain up. No part of the level's identity (sameLevel):
 	 * it is its relations'.
 	 */
-	readonly contracts: ReadonlyMap<string, ContractFieldDesc>
+	readonly domains: ReadonlyMap<string, DomainFieldDesc>
 	/**
 	 * Every variant a relation of the level or of a level below declares a field by, by name: its descriptor, its arms'
-	 * checks with it, the one ownership holds for it (own.ts OwnedVariant), read as `contracts` is, by the same walk: what
+	 * checks with it, the one ownership holds for it (own.ts OwnedVariant), read as `domains` is, by the same walk: what
 	 * records(...) types a variant column by (program/records.ts), so a record's field of a variant is the variant's one
 	 * declaration. No part of the level's identity (sameLevel): it is its relations'.
 	 */
@@ -140,8 +140,8 @@ const writtenBelow = (below: SchemaContent | undefined, text: string): boolean =
 	return false
 }
 
-/** The declarations a level's content holds by name (SchemaContent contracts and variants). */
-type LevelDeclarations = Pick<SchemaContent, "contracts" | "variants">
+/** The declarations a level's content holds by name (SchemaContent domains and variants). */
+type LevelDeclarations = Pick<SchemaContent, "domains" | "variants">
 
 /** Adds the declaration `desc` to `added` under its name where neither `held` nor `added` holds one by it yet. */
 const addFirst = <D extends { readonly name: string }>(
@@ -161,7 +161,7 @@ const heldWith = <D>(
 ): ReadonlyMap<string, D> => (added.size === 0 ? held : new Map([...held, ...added]))
 
 /**
- * The contracts and the variants of a level that declares `relations` over the level `below` (SchemaContent contracts
+ * The domains and the variants of a level that declares `relations` over the level `below` (SchemaContent domains
  * and variants): the level below's, natural alone and no variant at a root, and each the level's relations declare that
  * none below does, each relation's in name order, its fields' in heading order, the first declaration's descriptor. The
  * level below's own map where the level declares no new one.
@@ -170,14 +170,14 @@ const declarationsOver = (
 	relations: ReadonlyArray<LevelRelation>,
 	below: SchemaContent | undefined
 ): LevelDeclarations => {
-	const contracts = below?.contracts ?? new Map([[naturalContract.name, naturalContract]])
+	const domains = below?.domains ?? new Map([[naturalDomain.name, naturalDomain]])
 	const variants = below?.variants ?? new Map<string, VariantFieldDesc>()
-	const addedContracts = new Map<string, ContractFieldDesc>()
+	const addedDomains = new Map<string, DomainFieldDesc>()
 	const addedVariants = new Map<string, VariantFieldDesc>()
 	for (const r of relations.toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
 		visitDeclaredFields(r.desc, (_field, nested) => {
 			if (nested.kind === "domain") {
-				addFirst(contracts, addedContracts, nested)
+				addFirst(domains, addedDomains, nested)
 			}
 			if (nested.kind === "variant") {
 				addFirst(variants, addedVariants, nested)
@@ -185,7 +185,7 @@ const declarationsOver = (
 		})
 	}
 	return {
-		contracts: heldWith(contracts, addedContracts),
+		domains: heldWith(domains, addedDomains),
 		variants: heldWith(variants, addedVariants)
 	}
 }

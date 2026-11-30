@@ -36,10 +36,10 @@ import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/
 import type { DeclaredKey, HeadingColumn } from "#compiler/ir/rel.ts"
 import {
 	baseOf,
-	isSpanCarrier,
+	isRangeCarrier,
 	type RegexRef,
 	type ScalarType,
-	type SpanCarrier
+	type RangeCarrier
 } from "#compiler/ir/scalar.ts"
 import type { StoredHolding } from "#compiler/ir/unit.ts"
 
@@ -50,7 +50,7 @@ const lawShapes = [
 	"domain",
 	"check",
 	"contained",
-	"spanKey",
+	"rangeKey",
 	"coverage",
 	"family",
 	"tree",
@@ -225,27 +225,27 @@ export interface TableRelation<
 	readonly ident: RelationIdent
 }
 
-/** A span field's type: a range. */
-export type SpanType = Extract<ScalarType, { readonly carrier: SpanCarrier }>
+/** A range field's type: a range. */
+export type RangeType = Extract<ScalarType, { readonly carrier: RangeCarrier }>
 
-/** A key's span field: its relation's own handle, of a range type. */
+/** A key's range field: its relation's own handle, of a range type. */
 export interface RangeField extends LawField {
-	readonly type: SpanType
+	readonly type: RangeType
 }
 
-export const isSpanField = (f: LawField): f is RangeField => isSpanCarrier(f.type.carrier)
+export const isRangeField = (f: LawField): f is RangeField => isRangeCarrier(f.type.carrier)
 
 /** The names of fields, in their order. */
 export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
 	fields.map((f) => f.name)
 
 /**
- * A key ownership declared: the handles of its fields in key order, its span field if it has one (ownership refuses a
+ * A key ownership declared: the handles of its fields in key order, its range field if it has one (ownership refuses a
  * key of two), whether it is the primary key, and the identity its constraint is named by.
  */
 export interface KeyName<Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"> {
 	readonly fields: NonEmptyReadonlyArray<LawField>
-	readonly span: RangeField | undefined
+	readonly range: RangeField | undefined
 	readonly primary: boolean
 	/** A declared key's constraint, or a stored derived relation's proven key's index (identity.derivedKey). */
 	readonly named: Identity<Named>
@@ -283,7 +283,7 @@ interface StoredRelationOf<
  * `repeatable`, an exact repeat at every field it states, which changes nothing, else the key's law refusing it; or
  * `race`, by race(R), that row whatever it holds, which the insertion meets and leaves as it is, the first insertion
  * holding the key. Every insertion into a raced relation meets stored rows at its primary key, which holds no drawn
- * field and no span, so no other key ever decides one of its races; a put asserts its row and never races.
+ * field and no range, so no other key ever decides one of its races; a put asserts its row and never races.
  */
 export type Inserts = "repeatable" | "race"
 
@@ -460,7 +460,7 @@ export interface EvidenceSide {
 
 /**
  * What declares a law: `statement` is the index of the declaring statement in the schema description, of the relation
- * for a primary key, or of the contract for a contract. A law a series statement, a family, a tree or a fold expands
+ * for a primary key, or of the domain for a domain. A law a series statement, a family, a tree or a fold expands
  * to is its statement's, by the statement's kind.
  */
 export interface LawSource {
@@ -499,7 +499,7 @@ export interface NormalizedLaw {
 	readonly reads: ReadonlySet<string>
 	/**
 	 * Where the law is declared: its first declaring statement's location, or for a law no statement declares, the
-	 * relation of its primary key or its contract.
+	 * relation of its primary key or its domain.
 	 */
 	readonly loc: SourceLoc
 }
@@ -518,7 +518,7 @@ export interface RowGuard {
  */
 export type NativeColumn = FieldColumn | { readonly kind: "law"; readonly column: ColumnIdent }
 
-/** A native column that is a field of its relation, of a field of type `F` (a span key's span column its RangeField). */
+/** A native column that is a field of its relation, of a field of type `F` (a range key's range column its RangeField). */
 export interface FieldColumn<F extends LawField = LawField> {
 	readonly kind: "field"
 	readonly field: F
@@ -557,9 +557,9 @@ export type KeyOrder = NonEmptyReadonlyArray<NativeColumn>
 
 /**
  * What a key holds apart: its relation and its columns as a set, each by its text (`columnKey`). A scalar key
- * holds apart two rows equal at every column of it; a span key two rows equal at its scalars whose spans overlap, its
- * span apart from them. Uniqueness reads no order, and PostgreSQL matches a foreign key's referenced columns to a
- * unique index in any order, a PERIOD one's span last (tablecmds.c transformFkeyCheckAttrs), so two keys of one
+ * holds apart two rows equal at every column of it; a range key two rows equal at its scalars whose ranges overlap, its
+ * range apart from them. Uniqueness reads no order, and PostgreSQL matches a foreign key's referenced columns to a
+ * unique index in any order, a PERIOD one's range last (tablecmds.c transformFkeyCheckAttrs), so two keys of one
  * KeyColumnSet are one key: the law model holds one key per KeyColumnSet (laws/model/model.ts nativeIdentity), and the
  * installation one index (physical/ddl/tables.ts keyObjectOf).
  */
@@ -570,9 +570,9 @@ export type KeyColumnSet =
 			readonly columns: NonEmptyCanonicalSet<string>
 	  }
 	| {
-			readonly kind: "span"
+			readonly kind: "range"
 			readonly relation: string
-			readonly span: string
+			readonly range: string
 			readonly scalars: CanonicalSet<string>
 	  }
 
@@ -583,42 +583,42 @@ export const scalarKeySet = (relation: string, order: KeyOrder): KeyColumnSet =>
 	columns: nonEmptyNameSet(mapNonEmpty(order, columnKey))
 })
 
-/** The KeyColumnSet of a span key of `relation` over its scalar columns and its span. */
-export const spanKeySet = (
+/** The KeyColumnSet of a range key of `relation` over its scalar columns and its range. */
+export const rangeKeySet = (
 	relation: string,
 	scalars: ReadonlyArray<NativeColumn>,
-	span: NativeColumn
+	range: NativeColumn
 ): KeyColumnSet => ({
-	kind: "span",
+	kind: "range",
 	relation,
-	span: columnKey(span),
+	range: columnKey(range),
 	scalars: nameSet(scalars.map(columnKey))
 })
 
-/** The KeyColumnSet of a key ownership declared on `relation`: a span key's over its other fields and its span. */
+/** The KeyColumnSet of a key ownership declared on `relation`: a range key's over its other fields and its range. */
 const declaredKeySet = (
 	relation: string,
 	key: KeyName<"primaryKey" | "key" | "derivedKey">
 ): KeyColumnSet => {
-	const span = key.span
+	const range = key.range
 	const columns = mapNonEmpty(key.fields, (field) => fieldColumn(field))
-	return span === undefined
+	return range === undefined
 		? scalarKeySet(relation, columns)
-		: spanKeySet(
+		: rangeKeySet(
 				relation,
-				columns.filter((c) => c.field !== span),
-				fieldColumn(span)
+				columns.filter((c) => c.field !== range),
+				fieldColumn(range)
 			)
 }
 
-/** A KeyColumnSet as a TupleMap key: its kind and relation, a span key's span, then its columns in canonical order.
+/** A KeyColumnSet as a TupleMap key: its kind and relation, a range key's range, then its columns in canonical order.
  * Two KeyColumnSets are one key exactly when their tuples hold equal elements in order. */
 export type KeyTuple = readonly [string, string, ...Array<string>]
 
 export const keyTuple = (k: KeyColumnSet): KeyTuple =>
 	k.kind === "scalar"
 		? [k.kind, k.relation, ...k.columns]
-		: [k.kind, k.relation, k.span, ...k.scalars]
+		: [k.kind, k.relation, k.range, ...k.scalars]
 
 /** Whether two KeyColumnSets are one key. */
 const sameKey = (a: KeyColumnSet, b: KeyColumnSet): boolean => sameOrder(keyTuple(a), keyTuple(b))
@@ -768,8 +768,8 @@ type NativeBody =
 	  }
 	| {
 			/**
-			 * A contract's domain, by the contract's name: the installation names the domain by its definition, which
-			 * contracts of one definition share, so the native holds the contract and never the domain's name.
+			 * A declared domain, by the domain's name: the installation names the domain by its definition, which
+			 * domains of one definition share, so the native holds the domain and never the domain's name.
 			 */
 			readonly kind: "Domain"
 			readonly name: DeclaredName
@@ -838,25 +838,25 @@ type NativeBody =
 	| {
 			readonly kind: "WithoutOverlaps"
 			readonly relation: TableRelation
-			/** The span compared by overlap: a span field, or the law column a selected side's span term is. */
-			readonly span: NativeColumn
-			readonly key: SpanKeyScalars
-			/** The identity ownership named the span key's constraint by. */
+			/** The range compared by overlap: a range field, or the law column a selected side's range term is. */
+			readonly range: NativeColumn
+			readonly key: RangeKeyScalars
+			/** The identity ownership named the range key's constraint by. */
 			readonly named: Identity<"primaryKey" | "key">
 	  }
 	| {
 			/**
-			 * A PERIOD foreign key from the source's scalar columns, then its span, into the target's: a selected target's
+			 * A PERIOD foreign key from the source's scalar columns, then its range, into the target's: a selected target's
 			 * constant law column follows the source's scalar fields, matched against the target's selector field.
 			 */
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
 			readonly columns: ReadonlyArray<NativeColumn>
-			/** The source's span: a span field, or the law column a selected side's span term is. */
-			readonly span: NativeColumn
+			/** The source's range: a range field, or the law column a selected side's range term is. */
+			readonly range: NativeColumn
 			readonly target: TableRelation
 			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetSpan: NativeColumn
+			readonly targetRange: NativeColumn
 			readonly deferrable: boolean
 	  }
 	| ({
@@ -867,7 +867,7 @@ type NativeBody =
 
 /**
  * The index a reverse probe reads by its method: a B-tree over a leading run of the referencing columns whose entry is
- * bounded, or a GiST over such a run ending in a PERIOD reference's span, PostgreSQL rechecking the other columns on
+ * bounded, or a GiST over such a run ending in a PERIOD reference's range, PostgreSQL rechecking the other columns on
  * the rows it finds; or, where no run is bounded, a hash index on one column, whose entry is a 4-byte hash code and
  * which serves the probe's equality on it, PostgreSQL's hash index holding one column.
  */
@@ -884,28 +884,28 @@ type TableCheckOrigin =
 	| { readonly kind: "generated"; readonly law: LawId }
 
 /**
- * The scalar fields of a span key, compared for equality before its span: a primary key has one at least, since
+ * The scalar fields of a range key, compared for equality before its range: a primary key has one at least, since
  * PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); a candidate key may have none.
  */
 /** What a foreign key does to its referencing rows when their referenced key is updated: ON UPDATE CASCADE carries
  * the change to them, NO ACTION refuses it while any references it. */
 export type OnUpdate = "cascade" | "noAction"
 
-export type SpanKeyScalars =
+export type RangeKeyScalars =
 	| { readonly kind: "primary"; readonly scalars: NonEmptyReadonlyArray<NativeColumn> }
 	| { readonly kind: "unique"; readonly scalars: ReadonlyArray<NativeColumn> }
 
 export type NativeObject = { readonly lawIds: NonEmptyReadonlyArray<LawId> } & NativeBody
 
-/** A contract's domain native. */
+/** A declared domain native. */
 export type DomainNative = Extract<NativeObject, { readonly kind: "Domain" }>
 
 export type NativeOf<K extends NativeObject["kind"]> = Extract<NativeObject, { readonly kind: K }>
 
 /**
- * The CHECK a contract's domain carries, <name>__check: the conjunction of its terms, its base's refined text pattern
- * first, then its own predicate. A contract over a contract checks only its own predicate,
- * since the inner domain checks the rest; a brand-only contract over an unrefined base has none.
+ * The CHECK a declared domain carries, <name>__check: the conjunction of its terms, its base's refined text pattern
+ * first, then its own predicate. A domain over a domain checks only its own predicate,
+ * since the inner domain checks the rest; a brand-only domain over an unrefined base has none.
  */
 export type DomainCheck =
 	| { readonly kind: "unchecked" }
@@ -914,7 +914,7 @@ export type DomainCheck =
 			readonly terms: NonEmptyReadonlyArray<DomainCheckTerm>
 	  }
 
-/** One term of a domain CHECK: membership in its base's refined text pattern, or the contract's predicate. */
+/** One term of a domain CHECK: membership in its base's refined text pattern, or the domain's predicate. */
 export type DomainCheckTerm =
 	| { readonly kind: "pattern"; readonly regex: RegexRef }
 	| { readonly kind: "predicate"; readonly predicate: ExprTable }

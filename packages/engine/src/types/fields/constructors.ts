@@ -47,35 +47,35 @@ import type { AnyRoster, HandleOf } from "#compiler/types/schema/relation.ts"
 import type { VectorField } from "#compiler/types/vector/vector.ts"
 
 /**
- * The signatures of the field descriptor constructors: contract, span and closedId, the runtime values of
+ * The signatures of the field descriptor constructors: domain, range and closedId, the runtime values of
  * packages/engine/src/scalar, which the public barrel public/fields.ts binds to them. str.regex is packages/engine/src/text's, with
  * its own signature (text/field.ts Str).
  *
  * A descriptor's host type is the type of its column, the conversion its builder made, and the runtime descriptors
  * carry their literal SQL names and members (scalar/registry.ts defineField), so every binding has its public type by
- * construction. Typmod arguments are runtime values: numeric precision and scale, vector dimensions and span widths
+ * construction. Typmod arguments are runtime values: numeric precision and scale, vector dimensions and range widths
  * are checked by the runtime builders, which throw CompileError MalformedDescription on a malformed one. A vector's
  * dimension count is the one literal the type keeps, an equality-only tag.
- * A contract is its brand's minting function, the call of Effect's brand constructor: it brands without checking, and
+ * A domain is its brand's minting function, the call of Effect's brand constructor: it brands without checking, and
  * the database validates on write. test/unit/scalar pins the runtime behavior, and test/types/fields the signatures.
  */
 
 /**
- * A nominal contract over a base descriptor, with an optional total predicate over one value, whose values its consumer
+ * A nominal domain over a base descriptor, with an optional total predicate over one value, whose values its consumer
  * makes: its host type is the base's host type under the consumer's key K, `Marked<host type, K>` (core/brand.ts),
- * `contract<GradedKey>()("Graded", numeric(9, 4), (v) => Logic.between(v, 0n, 1n))` beside `const graded =
- * Symbol("Graded")` and `type GradedKey = typeof graded` in the module that grades. So a write of the contract takes
- * only a value the key's mint made (mintOf), a read delivers one, and the contract itself makes none. K is a unique
- * symbol (UniqueKey); a key of its own per contract keeps two contracts over one base apart on the host.
+ * `domain<GradedKey>()("Graded", numeric(9, 4), (v) => Logic.between(v, 0n, 1n))` beside `const graded =
+ * Symbol("Graded")` and `type GradedKey = typeof graded` in the module that grades. So a write of the domain takes
+ * only a value the key's mint made (mintOf), a read delivers one, and the domain itself makes none. K is a unique
+ * symbol (UniqueKey); a key of its own per domain keeps two domains over one base apart on the host.
  *
  * The predicate receives the base's scalar, of the base's domain and SQL type, whose language is the base's host type,
- * which the scalar catalogue's comparisons read. A contract is a value domain and lowers to a PostgreSQL domain, so its
+ * which the scalar catalogue's comparisons read. A domain is a value domain and lowers to a PostgreSQL domain, so its
  * base is a value type: never a field of a writing of its own (NoWriting), which grizzle or PostgreSQL writes. The name
- * is one literal, the contract's identity.
+ * is one literal, the domain's identity.
  *
- * After the predicate, `{ proves: ["nonzero"] }` declares the facts it proves, which the contract's type then states
- * of its values, so a divisor of the contract needs no guard; compilation proves each from the predicate, else refuses
- * the declaration: `contract<typeof divisorKey>()("Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`.
+ * After the predicate, `{ proves: ["nonzero"] }` declares the facts it proves, which the domain's type then states
+ * of its values, so a divisor of the domain needs no guard; compilation proves each from the predicate, else refuses
+ * the declaration: `domain<typeof divisorKey>()("Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`.
  */
 export type DomainConstructor = <K extends symbol>() => <
 	const Name extends string,
@@ -101,9 +101,9 @@ export type DomainConstructor = <K extends symbol>() => <
 ) => Domain<Name, B, K, Proved>
 
 /**
- * A contract's name is one literal: a union of names would give its values every one of them as their identity, and a
- * wider string would make every contract over a base with such a name one type. It is apart from natural and instant,
- * grizzle's own, so every contract of another name is its consumer's (scalar/contract.ts isOwnedName).
+ * A domain's name is one literal: a union of names would give its values every one of them as their identity, and a
+ * wider string would make every domain over a base with such a name one type. It is apart from natural and instant,
+ * grizzle's own, so every domain of another name is its consumer's (scalar/domain.ts isOwnedName).
  */
 export type OneDomainName<Name extends string> =
 	IsOneLiteral<Name> extends true
@@ -122,8 +122,8 @@ export type OneDomainName<Name extends string> =
 export type MintOfConstructor = <const K extends symbol>(key: K & UniqueKey<K>) => HostMint<K>
 
 /**
- * A contract over another is under a key of its own, apart from its base's: under its base's key its values would be
- * its base's on the host, and a mint into it would take one key for two contracts (MintKeys).
+ * A domain over another is under a key of its own, apart from its base's: under its base's key its values would be
+ * its base's on the host, and a mint into it would take one key for two domains (MintKeys).
  */
 export type KeyApart<K extends symbol, B> = [K] extends [HostKeysOf<Infer<B>>]
 	? Refusal<"a domain over another is under a key of its own, apart from its base's">
@@ -135,21 +135,21 @@ export type UniqueKey<K extends symbol> = symbol extends K
 	: unknown
 
 /**
- * A contract's base that is no exact value, arithmetic's own type of any size (exactInteger, exactMoney), which no
- * contract is over: a contract bounds an integer or an amount over int8, numeric(p, s) or money.
+ * A domain's base that is no exact value, arithmetic's own type of any size (exactInteger, exactMoney), which no
+ * domain is over: a domain bounds an integer or an amount over int8, numeric(p, s) or money.
  */
 export type NotExactBase<Sql> = [Sql] extends ["exact integer" | "exact money"]
 	? Refusal<"no domain is over an exact value of any size: declare it over int8, numeric(p, s) or money">
 	: unknown
 
-/** A contract's base or a span's endpoint that is no instant, which no caller brands (NotInstant). */
+/** A domain's base or a range's endpoint that is no instant, which no caller brands (NotInstant). */
 export type NotInstantBase<B> = NotInstant<DomainOf<B>>
 
 /**
- * A bounded half-open span over an integer or a date endpoint. The width is upper - lower, a
- * positive value of the endpoint's base type, or a count of days over a date, checked at runtime. The span's column
- * converts each endpoint with the endpoint's own column, so span(Cents) delivers Span<Cents> and span(date)
- * Span<CalendarDate>.
+ * A bounded half-open range over an integer or a date endpoint. The width is upper - lower, a
+ * positive value of the endpoint's base type, or a count of days over a date, checked at runtime. The range's column
+ * converts each endpoint with the endpoint's own column, so range(Cents) delivers Range<Cents> and range(date)
+ * Range<CalendarDate>.
  */
 export type RangeConstructor = <E extends RangeEndpointLike>(
 	endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>,
@@ -232,7 +232,7 @@ export type BitConstructor = <C extends AnyRoster>(
 
 /**
  * drawn(type): a value grizzle draws, a family's index or count or a tree's start or end, of `type`, natural or a
- * contract over an integer (DrawnType). A contract of a consumer's is drawn under its key, `drawn(TestNumber,
+ * domain over an integer (DrawnType). A domain of a consumer's is drawn under its key, `drawn(TestNumber,
  * testNumberKey)`, since grizzle makes its values from counting (MintKey).
  */
 export type DrawnConstructor = <const F extends FieldBase>(
@@ -241,7 +241,7 @@ export type DrawnConstructor = <const F extends FieldBase>(
 ) => DrawnField<F>
 
 /**
- * An accumulated field is of a value type: no span, no vector, and no field of a writing of its own; and no bytes, which
+ * An accumulated field is of a value type: no range, no vector, and no field of a writing of its own; and no bytes, which
  * grizzle never fills (NotStoredOnly).
  */
 export type Accumulable<F> = F extends
@@ -255,7 +255,7 @@ export type Accumulable<F> = F extends
 
 /**
  * accumulated(type, start): a field of `type` grizzle fills on the host and PostgreSQL proves, a fold's accumulator or
- * a copy along a family axis, holding `start`, a value of `type`, at its axis's base. A contract of a consumer's
+ * a copy along a family axis, holding `start`, a value of `type`, at its axis's base. A domain of a consumer's
  * accumulates under its key, `accumulated(Micros, toMicros(0n), microsKey)`, since a fold makes its values from its
  * members' (MintKey).
  */

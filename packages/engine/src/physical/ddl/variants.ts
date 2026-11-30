@@ -9,7 +9,7 @@
  * Every column, cast and parameter of the variant is typed by the domain, so a value of it is a sum value wherever it
  * stands, whoever writes it: its tag is the code of a handle one of its arms names, of the subset of its roster the
  * variant holds, since the CHECK names each and refuses any other, a live handle of no arm among them, and each present
- * field is cast to its own type (ir/physical.ts fieldColumnType), its contract's, its pattern's, its roster's or the
+ * field is cast to its own type (ir/physical.ts fieldColumnType), its domain's, its pattern's, its roster's or the
  * digest's domain, which judges it there, raising its own refusal, a closed id of a subset held to its subset's codes
  * beside its roster's domain and an exact value to its scale beside plain numeric, as a stored column of it is by its
  * CHECK.
@@ -30,7 +30,7 @@
  * a removed arm (23514).
  *
  * Both are named by the variant's declared name (core/identity.ts identity.variantRow, identity.variantDomain), in the
- * installation's types schema, as a contract's domain is. PUBLIC holds nothing on the composite and no role is granted
+ * installation's types schema, as a declared domain is. PUBLIC holds nothing on the composite and no role is granted
  * USAGE on it: PostgreSQL checks USAGE on a type only where a statement creates an object of it, a table or a function,
  * which no role's statement does. A carrier holding a variant holds it at its composite (ir/physical.ts
  * sessionTypeRef), the text of an array of it in a transaction's setting (write/carriers), which filling, casting and
@@ -152,7 +152,7 @@ const armCheck = (names: PhysicalNames, variant: VariantInfo): Expr => {
 
 /**
  * The check the variant states of its arm `handle` (ir/scalar.ts VariantArm `check`), lowered over the domain's VALUE
- * as a contract's predicate is: its reads of the arm's fields are the composite's attributes, which the conjunction
+ * as a domain's predicate is: its reads of the arm's fields are the composite's attributes, which the conjunction
  * before it holds present; none for an arm of no check.
  */
 const armCheckOf = (

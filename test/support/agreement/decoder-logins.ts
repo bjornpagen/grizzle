@@ -20,7 +20,7 @@ import { Id } from "#test/support/ids.ts"
 
 const instantKey = Symbol("Instant")
 /**
- * A clocked read's instant: a checked contract over bigint, milliseconds, never negative, whose domain the clocked
+ * A clocked read's instant: a checked domain over bigint, milliseconds, never negative, whose domain the clocked
  * read's statement casts the clock's reading to; a field of Due types by it, so Shelf installs that domain.
  */
 const Instant = domain<typeof instantKey>()("Instant", int8, (m) => Logic.ge(m, 0n))

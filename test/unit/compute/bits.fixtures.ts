@@ -89,7 +89,7 @@ export type Situation =
 const plain = (carrier: "bool" | "int8"): ScalarType => ({
 	carrier,
 	caps: capabilitiesOf(carrier),
-	contract: undefined
+	domain: undefined
 })
 
 /** The registry's node of `id` over `args`, of `type`. */
@@ -140,7 +140,7 @@ export const agrees = ({ live, a, b }: Pattern, c: Case<Situation>) =>
 		const set: ScalarType = {
 			carrier: "bits",
 			caps: capabilitiesOf("bits"),
-			contract: undefined,
+			domain: undefined,
 			roster
 		}
 		const literal = (mask: number, label: string): ScalarExpr =>
@@ -172,7 +172,7 @@ export const agrees = ({ live, a, b }: Pattern, c: Case<Situation>) =>
 		const code: ScalarType = {
 			carrier: "code",
 			caps: capabilitiesOf("code"),
-			contract: undefined,
+			domain: undefined,
 			roster,
 			only: undefined
 		}

@@ -1,6 +1,6 @@
 /**
  * A role that holds USAGE on no domain runs every served statement over values of the installation's domains, on
- * PostgreSQL 19: a write that stands up a carrier of a contract's, a closed id's and a set's fields and casts its values
+ * PostgreSQL 19: a write that stands up a carrier of a domain's, a closed id's and a set's fields and casts its values
  * into their domains as it writes them, and a read by a refined and a closed id parameter beside the session's claim of
  * a closed id, judged by its domain. PostgreSQL checks a type's USAGE only where a statement creates an object of it,
  * and a role's one object, its session's carrier, holds its values by their session types (ir/physical.ts

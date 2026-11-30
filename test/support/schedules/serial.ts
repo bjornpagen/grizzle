@@ -168,16 +168,16 @@ const describeShown = <A>(shown: Shown<A>): string => {
 }
 
 /**
- * Every order of `sessions` that respects real time: a session whose span ended before another's began comes before
+ * Every order of `sessions` that respects real time: a session whose range ended before another's began comes before
  * it.
  */
 const serialOrders = (
 	sessions: ReadonlyArray<string>,
-	spans: Interleaving["spans"]
+	ranges: Interleaving["ranges"]
 ): ReadonlyArray<ReadonlyArray<string>> => {
 	const before = (a: string, b: string): boolean => {
-		const x = spans[a]
-		const y = spans[b]
+		const x = ranges[a]
+		const y = ranges[b]
 		return x !== undefined && y !== undefined && x.end < y.start
 	}
 	const extend = (
@@ -195,13 +195,13 @@ const serialOrders = (
 	return extend([], sessions)
 }
 
-const overlapping = (spans: Interleaving["spans"], session: string): boolean => {
-	const own = spans[session]
+const overlapping = (ranges: Interleaving["ranges"], session: string): boolean => {
+	const own = ranges[session]
 	return (
 		own !== undefined &&
 		Arr.some(
-			Rec.toEntries(spans),
-			([other, span]) => other !== session && span.start < own.end && own.start < span.end
+			Rec.toEntries(ranges),
+			([other, range]) => other !== session && range.start < own.end && own.start < range.end
 		)
 	)
 }
@@ -346,7 +346,7 @@ export const runSerialRace = <A, E>(
 							shownInRun.set(session, { kind: "direct", outcomes: end.outcomes })
 							break
 						case "answered":
-							if (end.retried.refused.length > 0 && !overlapping(run.spans, session)) {
+							if (end.retried.refused.length > 0 && !overlapping(run.ranges, session)) {
 								return refusedJudgment(
 									`${session}'s call was refused by [${Arr.join(end.retried.refused, ", ")}] beside no other session`
 								)
@@ -354,7 +354,7 @@ export const runSerialRace = <A, E>(
 							shownInRun.set(session, { kind: "answered", answer: end.retried.answered })
 							break
 						case "aborted":
-							if (!overlapping(run.spans, session)) {
+							if (!overlapping(run.ranges, session)) {
 								return refusedJudgment(
 									`${session} was aborted with ${end.code} beside no other session`
 								)
@@ -366,7 +366,7 @@ export const runSerialRace = <A, E>(
 				}
 				const placed = [...shownInRun.keys()]
 				const tried: Array<string> = []
-				for (const order of serialOrders(placed, run.spans)) {
+				for (const order of serialOrders(placed, run.ranges)) {
 					const reference = yield* referenceOf(order)
 					const differs = Arr.findFirst(order, (session) => {
 						const one = defined(reference.shown.get(session), `${session} alone`)

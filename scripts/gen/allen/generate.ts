@@ -39,7 +39,7 @@ const assignmentConjunction = (assignment: number): AllenConjunction =>
 		return state === 0 ? [] : [state === 2 ? negated : positive]
 	})
 
-/** Whether a conjunction has an unnegated atom a GiST index on the left span can serve. */
+/** Whether a conjunction has an unnegated atom a GiST index on the left range can serve. */
 const indexable = (conjunction: AllenConjunction): boolean =>
 	Arr.some(
 		conjunction,
@@ -138,7 +138,7 @@ const minimize = (mask: number, terms: ReadonlyArray<Term>): AllenFormula => {
  * The offline Allen mask minimization: entry m is the minimal formula of mask m, in disjunctive normal form over the
  * eleven atoms of packages/engine/src/allen/atoms.ts (the nine range operators in both operand orders), under a fixed cost:
  *
- * 1. every disjunct contains an unnegated atom a GiST index on the left span can serve;
+ * 1. every disjunct contains an unnegated atom a GiST index on the left range can serve;
  * 2. then the fewest atom occurrences;
  * 3. then the fixed atom order: among formulas of equal cost, the one whose sorted list of disjuncts is
  *    lexicographically least, a disjunct being its ascending list of literal codes (atom * 2 + negated), so the earlier

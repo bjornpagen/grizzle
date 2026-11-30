@@ -6,7 +6,7 @@
  * as every application read them before the race, so the requests compete for the same credit. The grant laws decide
  * which are recorded (a grant debited at most its amount, a debit inside its grant's validity, a kind's debits summing
  * to its credited part), and the harness's oracle explains every outcome by them in some serial order. The race's own
- * contract is the billing rule the laws do not state: settlement stays first-in-first-out under concurrency, so every
+ * domain is the billing rule the laws do not state: settlement stays first-in-first-out under concurrency, so every
  * request the explained order records is debited exactly as the model settles it from the grants at its place. That
  * holds because balances only fall during a race and validity only shrinks: a request settled from an older state is
  * either what the model settles at its place or over-debits a grant and is refused.

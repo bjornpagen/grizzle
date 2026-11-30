@@ -18,7 +18,7 @@
  *   rest of the unit it borrows, and its definition rooted there (analysis/theory/unit.ts unitRooted), one holder's rows
  *   at the key binding a declared key of every other holder it reads, so the re-derivation reads the root's rows at the
  *   key and one row of each other holder for each, where a holder read at a prefix of the key beside another's rows
- *   would be read whole for each of them at every write (ledger's presentedSpans, each presentation's moments of the
+ *   would be read whole for each of them at every write (ledger's presentedRanges, each presentation's moments of the
  *   sitting, 180 to 244 pages a call); or its unit's key holding a declared key of every holder it reads, so it reads one
  *   row of each at a key; or its declared unit is
  *   sealed (schema/own.ts OwnedUnit `sealed`), so every row of every holder at a key is written by the one transaction
@@ -527,13 +527,13 @@ const storedRelationOf = (
 		keyNames: [
 			{
 				fields: primaryFields,
-				span: undefined,
+				range: undefined,
 				primary: true,
 				named: identity.derivedKey(a.name, a.ident, primary.named)
 			},
 			...secondary.map((k, i) => ({
 				fields: defined(keyFields[i], "a proven key's fields"),
-				span: undefined,
+				range: undefined,
 				primary: false,
 				named: identity.derivedKey(a.name, a.ident, k.fields)
 			}))

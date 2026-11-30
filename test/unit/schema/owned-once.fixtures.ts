@@ -20,7 +20,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
  * The programs the owned-once property draws (owned-once.test.ts), each built fresh, the shape of metis's schema import
  * whose records owned its levels 136 times over 5 descriptions: a schema, a schema.extend over it or none, a role over
  * the top level or none, and a count of records(...) over each level, each a query over one relation of the level whose
- * contract column the records read through the level's Owned. And what the readers of each value's Owned give.
+ * domain column the records read through the level's Owned. And what the readers of each value's Owned give.
  */
 
 /** A program's shape: its levels, whether a role stands over the top one, and the records over each level. */
@@ -55,7 +55,7 @@ const KEPT = [
 const scoreKey = Symbol("Score")
 /**
  * A program of the shape, built fresh, so every Owned the readers give is this build's, and `count` records(...) over
- * each of its levels, each a query of Unit's key and its contract column, under the owner `at`: its schema values, root
+ * each of its levels, each a query of Unit's key and its domain column, under the owner `at`: its schema values, root
  * first, and the role over the top one, if any.
  */
 const builtOf = (shape: Shape) => {

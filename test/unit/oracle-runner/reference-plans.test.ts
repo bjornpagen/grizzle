@@ -57,7 +57,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnTheOraclePopula
 			{
 				file: "packages/engine/src/ir/scalar.ts",
 				original:
-					"\ta === b ||\n\t(a.contract === undefined || b.contract === undefined\n\t\t? a.contract === undefined && b.contract === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.contract.name === b.contract.name &&\n\t\t\tsameScalarType(a.contract.base, b.contract.base))",
+					"\ta === b ||\n\t(a.domain === undefined || b.domain === undefined\n\t\t? a.domain === undefined && b.domain === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.domain.name === b.domain.name &&\n\t\t\tsameScalarType(a.domain.base, b.domain.base))",
 				replacement: "\ta === b",
 				why: "Operator mutant (disjunct) at packages/engine/src/ir/scalar.ts:876 in sameScalarType: `a === b ||\n\t(a.carrier === b.carrier &&\n\t\tsameOrder(a.caps, b.caps) &&\n\t\tsameCon` becomes `a === b`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
@@ -150,9 +150,9 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnRecursions = fa
 			{
 				file: "packages/engine/src/ir/scalar.ts",
 				original:
-					"\ta === b ||\n\t(a.contract === undefined || b.contract === undefined\n\t\t? a.contract === undefined && b.contract === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.contract.name === b.contract.name &&\n\t\t\tsameScalarType(a.contract.base, b.contract.base))",
+					"\ta === b ||\n\t(a.domain === undefined || b.domain === undefined\n\t\t? a.domain === undefined && b.domain === undefined && samePlain(a, b)\n\t\t: a.carrier === b.carrier &&\n\t\t\ta.domain.name === b.domain.name &&\n\t\t\tsameScalarType(a.domain.base, b.domain.base))",
 				replacement: "\ta === b",
-				why: "Two descriptors are one type only where they are one object, as when sameContract answered false for every pair, plain ones included; the fixed-length recursion's plans and nested loops disagree."
+				why: "Two descriptors are one type only where they are one object, as when sameDomain answered false for every pair, plain ones included; the fixed-length recursion's plans and nested loops disagree."
 			}
 		]
 	})

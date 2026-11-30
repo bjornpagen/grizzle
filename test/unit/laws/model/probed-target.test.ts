@@ -136,7 +136,7 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 			{
 				file: "packages/engine/src/laws/model/model.ts",
 				original:
-					'\t\tfor (const law of this.theory.laws) {\n\t\t\tif (\n\t\t\t\tlaw.detail.kind === "projectedKey" &&\n\t\t\t\t!law.detail.side.terms.some((t) => isSpanField(t.column))\n\t\t\t) {\n\t\t\t\tadd(law.detail.side.relation, law.detail.side, law)\n\t\t\t}\n\t\t}\n\t\treturn (unique) =>',
+					'\t\tfor (const law of this.theory.laws) {\n\t\t\tif (\n\t\t\t\tlaw.detail.kind === "projectedKey" &&\n\t\t\t\t!law.detail.side.terms.some((t) => isRangeField(t.column))\n\t\t\t) {\n\t\t\t\tadd(law.detail.side.relation, law.detail.side, law)\n\t\t\t}\n\t\t}\n\t\treturn (unique) =>',
 				replacement: "\t\treturn (unique) =>\n",
 				why: "laws/model/model.ts #implyingKey back to declared keys only, so a UNIQUE only K over a selection implies reports its containment; the reported key catches it."
 			}

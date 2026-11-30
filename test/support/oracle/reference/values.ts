@@ -107,9 +107,9 @@ export const asNumber = (v: Value): number =>
 export const asMoney = (v: Value): Money => (v instanceof Money ? v : wrongCarrier(v, "a Money"))
 const asBoolean = (v: Value): boolean => (typeof v === "boolean" ? v : wrongCarrier(v, "a boolean"))
 const asString = (v: Value): string => (typeof v === "string" ? v : wrongCarrier(v, "a string"))
-/** A span value: its two bigint endpoints. */
-export const asSpan = (v: Value): { readonly start: bigint; readonly end: bigint } =>
-	typeof v === "object" && "start" in v && "end" in v ? v : wrongCarrier(v, "a span")
+/** A range value: its two bigint endpoints. */
+export const asRange = (v: Value): { readonly start: bigint; readonly end: bigint } =>
+	typeof v === "object" && "start" in v && "end" in v ? v : wrongCarrier(v, "a range")
 
 /**
  * A vector value: its canonical form, whose text is "[c1,...,cn]" with every component the shortest text of its binary32
@@ -257,7 +257,7 @@ export const valueIdentity = (v: Value, type: ScalarType): ValueIdentity => {
 		case "range4":
 		case "range8":
 		case "rangeDate": {
-			const { start, end } = asSpan(v)
+			const { start, end } = asRange(v)
 			return ["value", start, end]
 		}
 		case "vector": {
@@ -542,8 +542,8 @@ export const literalOfValue = (v: Value, type: ScalarType): TypedLiteral => {
 		case "range4":
 		case "range8":
 		case "rangeDate": {
-			const { start, end } = asSpan(v)
-			return { kind: "span", start, end }
+			const { start, end } = asRange(v)
+			return { kind: "range", start, end }
 		}
 		case "vector":
 			return { kind: "vector", value: asVector(v) }

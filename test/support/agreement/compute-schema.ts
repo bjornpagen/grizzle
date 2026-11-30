@@ -42,8 +42,8 @@ export const bodyKey = Symbol("Body")
 const Body = domain<typeof bodyKey>()("Body", str.regex("^.*$", "su"))
 
 /**
- * The mints of Cell's contracts' values, which a program's typed constant and a conditional's literal arm of a contract
- * take (test/support/agreement/compute.ts); each contract's key above is what a cast into it takes.
+ * The mints of Cell's domains' values, which a program's typed constant and a conditional's literal arm of a domain
+ * take (test/support/agreement/compute.ts); each domain's key above is what a cast into it takes.
  */
 export const toCents = mintOf(centsKey)
 export const toEpochDay = mintOf(epochDayKey)
@@ -53,9 +53,9 @@ export const toBody = mintOf(bodyKey)
 
 /**
  * The relation the scalar type/engine agreement draws its cases over (test/support/agreement/compute.ts), over a Rate
- * contract: Cell, with a field of every carrier a scalar operand may have, a contract over each base the catalogue
+ * domain: Cell, with a field of every carrier a scalar operand may have, a domain over each base the catalogue
  * reads (a bigint that declares itself nonnegative and one with no predicate, a numeric in [0, 1], an integer that
- * declares itself nonzero, a text), a text of no bound and a word of a few letters, spans of a contract, of a contract
+ * declares itself nonzero, a text), a text of no bound and a word of a few letters, ranges of a domain, of a domain
  * that declares a fact, of an integer and of a date, vectors of two dimensions, a closed id of an ordered roster and one
  * of an unordered roster of the same handles, and sets of two rosters that share a member.
  */
@@ -80,10 +80,10 @@ const cellOver = (rate: typeof Rate) =>
 			rate,
 			divisor: Divisor,
 			body: Body,
-			centsSpan: range(Cents),
-			intSpan: range(int4),
-			daySpan: range(date),
-			divisorSpan: range(Divisor),
+			centsRange: range(Cents),
+			intRange: range(int4),
+			dayRange: range(date),
+			divisorRange: range(Divisor),
 			vec: vector(3),
 			wide: vector(4),
 			tone: closedId(Tone),
@@ -95,7 +95,7 @@ const cellOver = (rate: typeof Rate) =>
 	)
 
 /**
- * The key a cast into each of Cell's contract fields takes, by the field: its id's the tests' Id's, and each of the
+ * The key a cast into each of Cell's domain fields takes, by the field: its id's the tests' Id's, and each of the
  * catalogue's (types/fields MintKey).
  */
 export const cellKeys: Readonly<Record<string, symbol>> = {
@@ -112,7 +112,7 @@ export const Cell = cellOver(Rate)
 
 /**
  * Tuning, the closed relation a closed read's case reads at a row's tone: a payload of each integer field of Cell, its
- * numeric, and its contracts over an integer, Cents, which declares nonnegative, and Divisor, which declares nonzero,
+ * numeric, and its domains over an integer, Cents, which declares nonnegative, and Divisor, which declares nonzero,
  * each of its field's type, at both tones.
  */
 export const Tuning = closed.relation(
@@ -179,9 +179,9 @@ const headsOver = (cells: typeof Cells, of: typeof Cell) =>
 export const Heads = headsOver(Cells, Cell)
 
 /**
- * Cell's schema as the types read its contracts: each one its declared facts alone, since no type states a contract's
+ * Cell's schema as the types read its domains: each one its declared facts alone, since no type states a domain's
  * predicate. Rate declares none, so it holds every value of its base here; Cents, EpochDay, Divisor and Body are their
- * declared facts already. Where the engine refuses a case for a contract's predicate (DomainLiteral), the population
+ * declared facts already. Where the engine refuses a case for a domain's predicate (DomainLiteral), the population
  * judges it over this schema too: a refusal here is one the types decide, and any other is theirs to state.
  */
 const RateAsTyped = domain<typeof rateKey>()("Rate", numeric(7, 6))

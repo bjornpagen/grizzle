@@ -5,7 +5,7 @@
  *   every other value, near misses and wild values of every kind, by its fault, never throwing: a numeric past its
  *   typmod's scale and a double that is no binary32 value are refused, never rounded; Uuid.parse admits exactly as the
  *   uuid carrier does. Oracle: each carrier's documentation as a judge of the value.
- * - Identity: a fact rewritten as another spelling of its values (a uuid's case, a span's keys or the fact's keys in
+ * - Identity: a fact rewritten as another spelling of its values (a uuid's case, a range's keys or the fact's keys in
  *   another order) keeps its identity, and a fact changed has another. Oracle: universal, a metamorphic relation.
  * - Refusal: a fact that is not exactly its heading is refused as factShape, naming the field a misspelt key stands
  *   for; a value its field cannot hold, by its fault and field, an amount past its scale and a real no binary32 value
@@ -150,7 +150,7 @@ export const factIdentityGivesTwoSpellingsOfOneFactOneIdentityAndAChangedFactAno
 							const rewritten =
 								rewrite === "uuid case"
 									? { ...fact, id: Str.toUpperCase(fact.id) }
-									: rewrite === "span keys reordered"
+									: rewrite === "range keys reordered"
 										? { ...fact, during: { end: fact.during.end, start: fact.during.start } }
 										: reordered(fact, order)
 							assert.deepEqual(
@@ -164,7 +164,7 @@ export const factIdentityGivesTwoSpellingsOfOneFactOneIdentityAndAChangedFactAno
 							const changedFact =
 								change === "another amount"
 									? { ...fact, amount: Numeric.of(`${drawnFact.cents + 1n}e-2`) }
-									: change === "another span"
+									: change === "another range"
 										? { ...fact, during: { start: fact.during.start, end: fact.during.end + 1n } }
 										: { ...fact, ratio: fact.ratio === 0 ? 1 : -fact.ratio }
 							assert.notDeepEqual(

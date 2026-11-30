@@ -5,10 +5,10 @@ import {
 	domainParserOf,
 	type Facts,
 	type FieldBase
-} from "#compiler/plan/contract.ts"
+} from "#compiler/plan/domain.ts"
 
 /**
- * Public barrel: a consumer's domain's checked mint (engine contract/parser.ts), which the domain entry
+ * Public barrel: a consumer's domain's checked mint (engine domain/parser.ts), which the domain entry
  * @bjornpagen/grizzle/domain re-exports, apart from the runtime entry, so a process that serves a login and parses no
  * domain's values loads none of the text analysis and the predicate lowering a checker is derived by.
  */
@@ -16,7 +16,7 @@ import {
 /**
  * domainParser(domain, key): the domain's checked mint, the one parse of a value of its base into its host type at a
  * boundary, where mintOf(key) is the unchecked one. Its checker is derived from the domain itself where the parser is
- * built (engine contract/parser.ts domainParserOf): no file holds it, so a module that builds a parser, and a
+ * built (engine domain/parser.ts domainParserOf): no file holds it, so a module that builds a parser, and a
  * configuration whose modules import that module, read nothing `grizzle generate` writes. A domain whose predicate
  * does not type is refused, thrown, as its schema's compile refuses it. Its `domain` is the domain, which a consumer
  * storing what it parses types its column by, and `parse(value)` a Result of the value under the key, or the domain's
@@ -30,8 +30,8 @@ export const domainParser = <
 	K extends symbol,
 	Proved extends ReadonlyArray<keyof Facts>
 >(
-	contract: Domain<Name, B, K, Proved>,
+	domain: Domain<Name, B, K, Proved>,
 	key: NoInfer<K>
-): DomainParser<Name, B, K, Proved> => domainParserOf(contract, key, toResult)
+): DomainParser<Name, B, K, Proved> => domainParserOf(domain, key, toResult)
 
-export type { DomainParser, DomainParseRefused } from "#compiler/plan/contract.ts"
+export type { DomainParser, DomainParseRefused } from "#compiler/plan/domain.ts"

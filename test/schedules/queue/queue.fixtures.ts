@@ -11,7 +11,7 @@ import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
-import { toInstant } from "#test/support/fixtures/api/contracts.ts"
+import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as Q from "#test/support/fixtures/api/queue.ts"
 import { kA, kB, kG, queueFacts } from "#test/support/fixtures/golden/queue.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
@@ -115,7 +115,7 @@ const featuresOf =
 			e.run.moves,
 			(m) => (m.session === "g" || m.session === "h") && m.observed._tag === "Waited"
 		)
-		const [g, h] = [e.run.spans["g"], e.run.spans["h"]]
+		const [g, h] = [e.run.ranges["g"], e.run.ranges["h"]]
 		const together = g !== undefined && h !== undefined && g.start < h.end && h.start < g.end
 		return [
 			...(waited ? ["a write waited" as const] : []),

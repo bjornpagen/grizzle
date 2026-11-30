@@ -1108,7 +1108,10 @@ const kinds: ReadonlyArray<DagCorruption> = [
 			Arr.map(ofKind(dag, "Produce"), (p) => {
 				const [first] = p.args
 				return site(
-					withNode(dag, p.id, { ...p, args: p.producer === "spanPack" ? [first, first] : [first] }),
+					withNode(dag, p.id, {
+						...p,
+						args: p.producer === "rangePack" ? [first, first] : [first]
+					}),
 					shapeAtNode(p.id),
 					p.producer
 				)
@@ -1841,12 +1844,12 @@ const internal: ReadonlyArray<DagCorruption> = [
 ]
 
 /**
- * A contract over a type's base, which a comparison parameter is never bound as: a contract of no facts, a shape the
+ * A domain over a type's base, which a comparison parameter is never bound as: a domain of no facts, a shape the
  * decoder admits, so the rule refused is the comparison parameter's.
  */
 const refinedOver = (t: ScalarType): unknown => {
 	const base = baseOf(t)
-	return { carrier: base.carrier, contract: { name: "Ghost", base, facts: [] } }
+	return { carrier: base.carrier, domain: { name: "Ghost", base, facts: [] } }
 }
 
 /** The parents of each expression, with the argument position. */
@@ -1899,7 +1902,7 @@ const expressions: ReadonlyArray<DagCorruption> = [
 					case "float":
 					case "floatSpecial":
 					case "money":
-					case "span":
+					case "range":
 					case "uuid":
 					case "sha256":
 					case "date":

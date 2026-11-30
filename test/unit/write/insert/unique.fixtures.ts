@@ -17,16 +17,16 @@ import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
-/** Booking(id, room, during, ref): a room held over a span, keyed by id. */
+/** Booking(id, room, during, ref): a room held over a range, keyed by id. */
 export const Booking = relation(
 	"Booking",
 	{ id: int4, room: int4, during: range(int4), ref: int4 },
 	["id"]
 )
 
-export const bookingSpan = key(on(Booking, "room", "during"))
+export const bookingRange = key(on(Booking, "room", "during"))
 
-export const U = schema("U", [Booking], [bookingSpan, key(on(Booking, "ref"))])
+export const U = schema("U", [Booking], [bookingRange, key(on(Booking, "ref"))])
 
 const artifacts = succeeded(testArtifacts(U, testCompile))
 
@@ -58,11 +58,11 @@ export const bookedGen: Gen<Booked> = (source) => {
 	return { room: source.draw(int(1, 2)), start, end: source.draw(int(start + 1, 8)) }
 }
 
-/** Two bookings of one room over spans that share a point: [a, b) and [c, d) with a < d and c < b. */
+/** Two bookings of one room over ranges that share a point: [a, b) and [c, d) with a < d and c < b. */
 export const clash = (a: Booked, b: Booked): boolean =>
 	a.room === b.room && a.start < b.end && b.start < a.end
 
 export type UniqueFeature =
-	| "overlapping spans in one room refused"
-	| "adjacent spans in one room admitted"
-	| "overlapping spans in two rooms admitted"
+	| "overlapping ranges in one room refused"
+	| "adjacent ranges in one room admitted"
+	| "overlapping ranges in two rooms admitted"

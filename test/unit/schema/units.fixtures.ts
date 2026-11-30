@@ -22,10 +22,10 @@ export const pairs = ["nested", "sameHeading", "sameName", "apart"] as const
 export const levels = ["same", "above"] as const
 
 /**
- * How a series' relation S is keyed: by one natural; by one contract over an integer, an int4 number bounded as an int4
- * serial is (TestNumber); by a natural beside another field; by a bare bigint; or by a contract over no integer.
+ * How a series' relation S is keyed: by one natural; by one domain over an integer, an int4 number bounded as an int4
+ * serial is (TestNumber); by a natural beside another field; by a bare bigint; or by a domain over no integer.
  */
-export const seriesKeys = ["natural", "integerContract", "wide", "bigint", "uuidContract"] as const
+export const seriesKeys = ["natural", "integerDomain", "wide", "bigint", "uuidDomain"] as const
 
 /**
  * A sealed unit U over { k: Id }: founded, over R keyed (k) and two closed members S and T keyed (k, n); R, S and T with
@@ -89,7 +89,7 @@ export const caseText = (c: UnitCase): UnitFeature => {
 }
 
 const otherIdKey = Symbol("OtherId")
-/** An id of another type than Id, by its own contract over the same base. */
+/** An id of another type than Id, by its own domain over the same base. */
 const OtherId = domain<typeof otherIdKey>()("OtherId", uuid)
 
 const testNumberKey = Symbol("TestNumber")
@@ -129,10 +129,10 @@ const unitsOf = (pair: (typeof pairs)[number]) => {
 /** The type of S's number under each series key. */
 const numberTypes = {
 	natural,
-	integerContract: TestNumber,
+	integerDomain: TestNumber,
 	wide: natural,
 	bigint: int8,
-	uuidContract: OtherId
+	uuidDomain: OtherId
 } as const
 
 /** S keyed as a series case says. */
@@ -237,7 +237,7 @@ export const schemaOf = (
 
 /**
  * The oracle: whether a case's statements build, series(S) refusing at once a relation keyed by no one field of a type
- * grizzle draws, natural or a contract over an integer.
+ * grizzle draws, natural or a domain over an integer.
  */
 export const builds = (c: UnitCase): boolean => c.kind !== "series" || drawnKey(c.key)
 
@@ -267,15 +267,15 @@ export const sealedOwns = (
 export const mutableSealedRefusal =
 	"mutable over a relation under a sealed unit, whose every row is inserted by the transaction that founds its unit: a sealed unit's relations are closed, so keep it closed and record each change as an inserted fact, or declare its unit unsealed"
 
-/** Whether a series key is one field of a type grizzle draws, as drawn(c) takes it: natural or a contract over an integer. */
+/** Whether a series key is one field of a type grizzle draws, as drawn(c) takes it: natural or a domain over an integer. */
 const drawnKey = (key: (typeof seriesKeys)[number]): boolean => {
 	switch (key) {
 		case "natural":
-		case "integerContract":
+		case "integerDomain":
 			return true
 		case "wide":
 		case "bigint":
-		case "uuidContract":
+		case "uuidDomain":
 			return false
 	}
 }

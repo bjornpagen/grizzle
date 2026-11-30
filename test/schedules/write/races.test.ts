@@ -15,11 +15,11 @@
  * writer's Db. A race of few moves runs in every order (partial-order reduced); a larger one under a drawn PCT
  * schedule. Which deadlock victim PostgreSQL picks is nature's branch, judged like any run.
  *
- * The races are drawn over small domains, so keys, candidate keys and spans meet, or planted from the
+ * The races are drawn over small domains, so keys, candidate keys and ranges meet, or planted from the
  * dictionary of shapes (PlantedRace): an insert in flight at the key, a deletion before a put of the
  * fact, an anchor replaced by DELETE and INSERT beside a reference to it, a candidate key raced beside the arbiter
  * (UnseenOccupant), a direct writer's deletion and insert beside a concurrent occupant of the key it inserts (a 23505
- * its snapshot cannot explain), two puts of one key, an exact repeat beside a deletion of it, a span put overlapping
+ * its snapshot cannot explain), two puts of one key, an exact repeat beside a deletion of it, a range put overlapping
  * another key, and an update beside a put in place (each in-place target).
  *
  * The claimer race: two calls of the certified READ COMMITTED `claimer`, each racing Claim and then Seat, both raced

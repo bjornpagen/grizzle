@@ -90,7 +90,7 @@ import {
 	familyKey,
 	fieldColumn,
 	generationOf,
-	isSpanField,
+	isRangeField,
 	keyTuple,
 	type LawColumnValue,
 	type LawField,
@@ -102,14 +102,14 @@ import {
 	type RowGuard,
 	scalarKeySet,
 	type RangeField,
-	type SpanKeyScalars,
-	spanKeySet,
+	type RangeKeyScalars,
+	rangeKeySet,
 	type TheoryRelation,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
-import { type ContractInfo, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { type DomainInfo, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { existenceConstraints } from "#compiler/laws/model/catalog.ts"
 import { keyOf } from "#compiler/laws/model/names.ts"
 import {
@@ -121,7 +121,7 @@ import {
 	type NativePlan,
 	type PlannedRule,
 	type PlannedColumn,
-	type PlannedSpanKey,
+	type PlannedRangeKey,
 	type PrimaryKeyPlan,
 	primaryKeyPlan,
 	Recognizer,
@@ -184,7 +184,7 @@ interface PlannedLawColumn {
 }
 
 /** A native object with the identity its installed name was minted from, its namespace, and its owner: the table
- * identifier. Each namespace holds exactly its kinds of object: a table constraint, a law column, a contract's domain,
+ * identifier. Each namespace holds exactly its kinds of object: a table constraint, a law column, a declared domain,
  * which the installation names by its definition, or an object the law model names nothing for. A table constraint
  * carries the description of the law its violation reports. */
 export type NamedNative =
@@ -209,11 +209,11 @@ export type NamedNative =
 	| { readonly object: DomainNative; readonly namespace: "domain" }
 	| { readonly object: NativeOf<"RosterDomain" | "ReverseIndex">; readonly namespace: "unnamed" }
 
-/** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS, its span a field. */
+/** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS, its range a field. */
 export type PrimaryNative =
 	| NativeOf<"PrimaryKey">
-	| (Omit<NativeOf<"WithoutOverlaps">, "span" | "key"> & {
-			readonly span: { readonly kind: "field"; readonly field: RangeField }
+	| (Omit<NativeOf<"WithoutOverlaps">, "range" | "key"> & {
+			readonly range: { readonly kind: "field"; readonly field: RangeField }
 			readonly key: {
 				readonly kind: "primary"
 				readonly scalars: NonEmptyReadonlyArray<{
@@ -267,7 +267,7 @@ const primaryNative = (
 	return {
 		kind: "WithoutOverlaps",
 		relation: plan.relation,
-		span: plan.span,
+		range: plan.range,
 		key: plan.key,
 		named: plan.named,
 		lawIds
@@ -290,8 +290,8 @@ export interface ConstraintLawOf {
 }
 
 /**
- * One column of a stored table a domain types, with the law its field states of it, described: a contract's domain's
- * the law of the contract down the field's chain whose domain it is, a text domain's the field's own pattern law. The
+ * One column of a stored table a domain types, with the law its field states of it, described: a declared domain's
+ * the law of the domain down the field's chain whose domain it is, a text domain's the field's own pattern law. The
  * use carries its law whole, so whoever judges the column names the law without looking one up.
  */
 export interface DomainUse {
@@ -328,9 +328,9 @@ export type TableConstraintLaw =
  * A domain's entry of the constraint-to-LawId map: its CHECK's identifier and the domain that owns it. PostgreSQL's
  * report of a domain violation names no table or column, so a domain that types stored columns lists each with that
  * use's law, and its laws are exactly its uses' laws, each once, in use order: a text domain one law per stored field
- * it types, a contract's domain the law each column's contract chain names it by (runtime/write/laws.ts
+ * it types, a declared domain the law each column's domain chain names it by (runtime/write/laws.ts
  * constraintLawsOf). A domain no stored column types (a
- * context field's or a parameter's contract) carries the laws of the contracts its definition holds. The installation,
+ * context field's or a parameter's domain) carries the laws of the domains its definition holds. The installation,
  * which names each domain by its definition, emits these.
  */
 export type DomainConstraintLaw =
@@ -609,13 +609,13 @@ type NativeIdentity = readonly [string, ...Array<string>]
 
 /**
  * A native object's identity as the model's merge reads it, every law it discharges left out, so two plans of one
- * object are one object. A key, a primary key, a UNIQUE or a span key, is its KeyColumnSet (ir/law.ts keyTuple), what
+ * object are one object. A key, a primary key, a UNIQUE or a range key, is its KeyColumnSet (ir/law.ts keyTuple), what
  * it holds apart, whatever order a plan lists its columns in: the merge holds one key per KeyColumnSet, a primary key
  * and a UNIQUE over one set among them, and each later plan of it adds its law. Any other object is the key of its
  * parts (`keyOf`): its kind and what of it the database states, each handle by its name, each column by its name (a
  * field's, or a law column's identifier), an identity by its canonical text, a lowered predicate by its expression's
  * label, which names exactly one expression, a closed side by its number among the sides the recognizer built, one per
- * content (`sideOrdinal`, plan.ts closedSidesOf), and a contract's domain by its contract's name, whose base and check
+ * content (`sideOrdinal`, plan.ts closedSidesOf), and a declared domain by its domain's name, whose base and check
  * it is.
  */
 const nativeIdentity = (
@@ -633,7 +633,7 @@ const nativeIdentity = (
 		case "Unique":
 			return keyTuple(scalarKeySet(object.relation.name, object.columns))
 		case "WithoutOverlaps":
-			return keyTuple(spanKeySet(object.relation.name, object.key.scalars, object.span))
+			return keyTuple(rangeKeySet(object.relation.name, object.key.scalars, object.range))
 		case "ReverseIndex":
 		case "LawColumn":
 		case "PeriodForeignKey":
@@ -661,10 +661,10 @@ const partsKey = (
 				object.kind,
 				object.relation.name,
 				columnNames(object.columns),
-				columnNames([object.span]),
+				columnNames([object.range]),
 				object.target.name,
 				columnNames(object.targetColumns),
-				columnNames([object.targetSpan]),
+				columnNames([object.targetRange]),
 				String(object.deferrable)
 			)
 		case "TableCheck":
@@ -713,10 +713,10 @@ const partsKey = (
 const columnNames = (columns: ReadonlyArray<NativeColumn>): ReadonlyArray<string> =>
 	columns.map(columnKey)
 
-/** A contract's domain CHECK (`DomainCheck`): its base's refined text pattern, when the base is no contract, and
+/** A declared domain CHECK (`DomainCheck`): its base's refined text pattern, when the base is no domain, and
  * its predicate. */
-export const domainCheck = (info: ContractInfo): DomainCheck => {
-	const regex = info.base.contract === undefined ? regexRefOf(info.base) : undefined
+export const domainCheck = (info: DomainInfo): DomainCheck => {
+	const regex = info.base.domain === undefined ? regexRefOf(info.base) : undefined
 	const pattern: ReadonlyArray<DomainCheckTerm> =
 		regex === undefined ? [] : [{ kind: "pattern", regex }]
 	const predicate: ReadonlyArray<DomainCheckTerm> =
@@ -1374,8 +1374,8 @@ class Specializer {
 	 * Whether the model holds a planned native, decided by what the native is, so every plan of one object decides it
 	 * alike and a held object discharges every law any plan gives it. It holds every native of an ordinary relation, which
 	 * a write of it can break or a write's statements read; on every relation, each foreign key, PERIOD foreign key, CHECK
-	 * of a containment into a closed relation and roster domain, each contract's domain, which the installed names type a
-	 * contract's values by, and each selection key, a law column of a field term under a selection a UNIQUE holds, with the
+	 * of a containment into a closed relation and roster domain, each declared domain, which the installed names type a
+	 * domain's values by, and each selection key, a law column of a field term under a selection a UNIQUE holds, with the
 	 * UNIQUEs that hold one, which a query's probe reads (physical/ddl/names.ts selectionKeysOf); and a stored derived
 	 * relation's UNIQUE and CHECK, since the judge's upkeep writes its rows at every COMMIT that changes what it reads.
 	 * No other native: a key, a CHECK, another law column or a primary key of a relation that is neither ordinary nor a
@@ -1526,7 +1526,7 @@ class Specializer {
 
 	/**
 	 * The key a generated UNIQUE's conflicts imply, by its relation's keys, the primary key first, then each declared key
-	 * and each key over a projected side with no span term, in law order: the first every two rows the UNIQUE holds apart
+	 * and each key over a projected side with no range term, in law order: the first every two rows the UNIQUE holds apart
 	 * break (plan.ts breaksKey), its selection's conjuncts among the UNIQUE's columns' and its fields among those the rows
 	 * agree at. A state the UNIQUE refuses breaks that key too, whatever index PostgreSQL checks first: the UNIQUE
 	 * discharges the key's law beside its own and reports the key's, the law the state breaks (a superkey a reference's
@@ -1555,7 +1555,7 @@ class Specializer {
 		for (const law of this.theory.laws) {
 			if (
 				law.detail.kind === "projectedKey" &&
-				!law.detail.side.terms.some((t) => isSpanField(t.column))
+				!law.detail.side.terms.some((t) => isRangeField(t.column))
 			) {
 				add(law.detail.side.relation, law.detail.side, law)
 			}
@@ -1611,9 +1611,9 @@ class Specializer {
 	/**
 	 * A generated CHECK predicate lowered in "check" mode over a scan of its table, each of its leaves read as its plan
 	 * names it: a field, a law column by its identifier at the type of the values it holds, or a literal at its type.
-	 * Each field is read at its own type, so a literal bound adopts the field's contract as in a declared row check;
-	 * when that adoption refuses (two contracts compared, or arithmetic over a contract), the predicate is lowered over
-	 * the base types of every contract-typed leaf instead, which is the same predicate on every stored value.
+	 * Each field is read at its own type, so a literal bound adopts the field's domain as in a declared row check;
+	 * when that adoption refuses (two domains compared, or arithmetic over a domain), the predicate is lowered over
+	 * the base types of every domain-typed leaf instead, which is the same predicate on every stored value.
 	 */
 	#lowerCheck(
 		ext: ViolationBuilder,
@@ -1682,13 +1682,13 @@ class Specializer {
 			case "RosterDomain":
 				return { ...n, lawIds }
 			case "WithoutOverlaps": {
-				const span = this.#column(n.span)
-				const key = this.#spanKey(n.key)
-				const columns = [...key.scalars, span]
+				const range = this.#column(n.range)
+				const key = this.#rangeKey(n.key)
+				const columns = [...key.scalars, range]
 				return {
 					kind: "WithoutOverlaps",
 					relation: n.relation,
-					span,
+					range,
 					key,
 					named:
 						n.named ??
@@ -1733,10 +1733,10 @@ class Specializer {
 					lawIds
 				}
 			case "Domain": {
-				const info = unwrap(this.#typing.contractInfo(n.contract.desc, n.contract.loc))
+				const info = unwrap(this.#typing.domainInfo(n.domain.desc, n.domain.loc))
 				return {
 					kind: "Domain",
-					name: n.contract.name,
+					name: n.domain.name,
 					base: info.base,
 					check: domainCheck(info),
 					lawIds
@@ -1788,10 +1788,10 @@ class Specializer {
 					kind: "PeriodForeignKey",
 					relation: n.relation,
 					columns: n.columns.map((c) => this.#column(c)),
-					span: this.#column(n.span),
+					range: this.#column(n.range),
 					target: n.target,
 					targetColumns: n.targetColumns.map((c) => this.#column(c)),
-					targetSpan: this.#column(n.targetSpan),
+					targetRange: this.#column(n.targetRange),
 					deferrable: deferred.rule({
 						relation: n.relation,
 						target: n.target,
@@ -1802,8 +1802,8 @@ class Specializer {
 		}
 	}
 
-	/** A planned span key's scalar columns as the native reads them. */
-	#spanKey(key: PlannedSpanKey): SpanKeyScalars {
+	/** A planned range key's scalar columns as the native reads them. */
+	#rangeKey(key: PlannedRangeKey): RangeKeyScalars {
 		switch (key.kind) {
 			case "primary":
 				return { kind: "primary", scalars: mapNonEmpty(key.scalars, (c) => this.#column(c)) }
@@ -1887,10 +1887,10 @@ class Specializer {
 			case "PeriodForeignKey":
 				return foreignKey(
 					object,
-					side(object.relation, this.#keyNames(object.relation, [...object.columns, object.span])),
+					side(object.relation, this.#keyNames(object.relation, [...object.columns, object.range])),
 					side(
 						object.target,
-						this.#keyNames(object.target, [...object.targetColumns, object.targetSpan])
+						this.#keyNames(object.target, [...object.targetColumns, object.targetRange])
 					),
 					"period"
 				)
@@ -2068,7 +2068,7 @@ export const lawColumnStatement = (
 const lawColumnIdentity = (plan: LawColumnPlan): Identity<"lawColumn"> =>
 	identity.lawColumn(lawColumnStatement(plan, ownSpelling, (id) => id))
 
-/** The predicate with every field leaf of a contract type read as its base (Type.base), at any depth. A leaf already
+/** The predicate with every field leaf of a domain type read as its base (Type.base), at any depth. A leaf already
  * under a base stays as it is. */
 const baseLeaves = (
 	predicate: ExprDesc,
@@ -2077,7 +2077,7 @@ const baseLeaves = (
 	const walk = (d: ExprDesc): ExprDesc => {
 		if (d.kind === "field") {
 			const type = typeOf(d.field)
-			return type?.contract !== undefined ? { kind: "base", arg: d } : d
+			return type?.domain !== undefined ? { kind: "base", arg: d } : d
 		}
 		return d.kind === "base" ? d : mapExprChildren(d, walk)
 	}
@@ -2112,8 +2112,8 @@ const specialize = (
  *   reference as a plain column, so a put or a deletion and an addition at that key deletes the referenced row before
  *   inserting its replacement; or when it lies on a cycle of the foreign keys that order a write's statements, those
  *   and every family axis its family does not fix deferred, where neither side can be inserted first. A PERIOD
- *   foreign key references its target's span as a period, never as a plain column, so it is always deferred: the
- *   facts covering a referenced span can be replaced by others that still cover it, a span cut or split, and the
+ *   foreign key references its target's range as a period, never as a plain column, so it is always deferred: the
+ *   facts covering a referenced range can be replaced by others that still cover it, a range cut or split, and the
  *   target's WITHOUT OVERLAPS key admits the replacements only once the facts they overlap are deleted. Any role
  *   over the schema may write any ordinary relation, and roles are defined beside the schema, never in it, so the
  *   schema's own laws are the same whoever writes. Otherwise it is immediate, and so is the evidence it gives

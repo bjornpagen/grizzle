@@ -20,7 +20,7 @@ import { parseReal, toReal } from "#compiler/scalar/values/float.ts"
 import { type HostValue, hostOf } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 
@@ -31,7 +31,7 @@ export const isSafeInteger = (value: unknown): value is number =>
 /**
  * The host type of a literal that meets no term, the rule of Logic.cond when both branches are literals: a
  * JavaScript number is an integer, a bigint a bigint, a Numeric numeric, a Money money, a boolean a boolean, and
- * a string text with the canonical wildcard. A float, a span or a vector literal always meets a term.
+ * a string text with the canonical wildcard. A float, a range or a vector literal always meets a term.
  */
 type BareLiteralKind = "integer" | "bigint" | "numeric" | "money" | "boolean" | "text"
 
@@ -67,7 +67,7 @@ const setHandles = (value: LiteralDesc): ReadonlyArray<string> | undefined => {
 }
 
 /**
- * A date span endpoint's position, the day number of the date its text names, the line a date span's endpoints lie on
+ * A date range endpoint's position, the day number of the date its text names, the line a date range's endpoints lie on
  * in the IR and the evaluator; undefined for anything that is no calendar date.
  */
 const dayPosition = (value: unknown): bigint | undefined => {
@@ -107,7 +107,7 @@ const taggedMoney = (value: unknown): Money | undefined => {
  * double precision JavaScript numbers (NaN and the infinities included), over money and exact money a Money, each the
  * host value of its type (literalOfHost's inverse), over boolean a boolean, over uuid its
  * hyphenated text in either case, over text a storable string, over a closed reference one of its handles, over a set
- * its handles in the roster's declared order, over a span a { start, end } of its endpoint's host type, and over a
+ * its handles in the roster's declared order, over a range a { start, end } of its endpoint's host type, and over a
  * vector a Vector of its dimensions. A literal never
  * has a type of its own unless Type.literal gives it one: it takes the type of the term it meets.
  *
@@ -250,7 +250,7 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 			}
 			/**
 			 * Native coercion happens before the value is a value of the type: a literal at
-			 * numeric(p, s), a contract over one included, rounds half away from zero to scale s as the domain cast does,
+			 * numeric(p, s), a domain over one included, rounds half away from zero to scale s as the domain cast does,
 			 * and only a rounded value that overflows the precision, an infinity, or NaN at scale 0, whose values are
 			 * integers (ir/carriers.ts isIntegerTypmod), is refused.
 			 */
@@ -362,22 +362,22 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 		case "range4":
 		case "range8":
 		case "rangeDate": {
-			if (!isRecord(value) || !Object.hasOwn(value, "span") || !("span" in value)) {
+			if (!isRecord(value) || !Object.hasOwn(value, "range") || !("range" in value)) {
 				return Result.err("a range { start, end }")
 			}
-			const span: unknown = value.span
-			if (!isRecord(span)) {
+			const range: unknown = value.range
+			if (!isRecord(range)) {
 				return Result.err("a range's endpoints")
 			}
 			const position = base.carrier === "rangeDate" ? dayPosition : asBigint
-			const start = position(span["start"])
-			const end = position(span["end"])
+			const start = position(range["start"])
+			const end = position(range["end"])
 			if (start === undefined || end === undefined) {
 				return Result.err(
 					base.carrier === "rangeDate" ? "date range endpoints" : "integer range endpoints"
 				)
 			}
-			return Result.ok({ kind: "span", start, end })
+			return Result.ok({ kind: "range", start, end })
 		}
 		case "vector": {
 			const vector = taggedVector(value)
@@ -393,13 +393,13 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 }
 
 /**
- * A span literal's endpoints, positions on its carrier's line (a date span's day numbers), as its host value's. A span
- * literal is a value of a span type only (ir/expr.ts literalProblem), so another carrier is a defect.
+ * A range literal's endpoints, positions on its carrier's line (a date range's day numbers), as its host value's. A range
+ * literal is a value of a range type only (ir/expr.ts literalProblem), so another carrier is a defect.
  */
-const spanHost = (
+const rangeHost = (
 	carrier: Carrier,
-	literal: Extract<TypedLiteral, { readonly kind: "span" }>
-): Span<number> | Span<bigint> | Span<CalendarDate> => {
+	literal: Extract<TypedLiteral, { readonly kind: "range" }>
+): RangeValue<number> | RangeValue<bigint> | RangeValue<CalendarDate> => {
 	if (carrier !== "range4" && carrier !== "range8" && carrier !== "rangeDate") {
 		defect(`a range literal is a value of a range type, not of ${carrier}`)
 	}
@@ -427,8 +427,8 @@ export const integerHostOf = (carrier: Carrier, value: bigint): number | bigint 
  * The host value of a typed literal at its type's carrier `carrier`, the codec's own (scalar/values/identity.ts
  * CarrierHost): what the evaluator holds a literal as, a fill writes a literal start as and a closed relation's cell is
  * read as. A literal over smallint or integer is a JavaScript integer and over bigint a bigint, a numeric a Numeric,
- * money a Money, a float a number, a set the fresh Set of its handles, an int4 span's endpoints JavaScript integers and
- * a date span's the dates its day numbers are, a vector a fresh Vector of its components. A numeric literal at the
+ * money a Money, a float a number, a set the fresh Set of its handles, an int4 range's endpoints JavaScript integers and
+ * a date range's the dates its day numbers are, a vector a fresh Vector of its components. A numeric literal at the
  * exact integer's carrier is an integer numeric field's (values/identity.ts CarrierSpec), its bigint. The one conversion
  * of a literal to a host value, whose inverse is literalOfHost.
  */
@@ -470,8 +470,8 @@ export const hostOfLiteral = (carrier: Carrier, literal: TypedLiteral): HostValu
 			return literal.handle
 		case "handles":
 			return new Set(literal.handles)
-		case "span":
-			return spanHost(carrier, literal)
+		case "range":
+			return rangeHost(carrier, literal)
 		case "vector":
 			return Vector.fromValue(literal.value)
 		case "pattern":
@@ -479,11 +479,14 @@ export const hostOfLiteral = (carrier: Carrier, literal: TypedLiteral): HostValu
 	}
 }
 
-/** A span's endpoints as its literal's positions: an integer itself, a date its day number. */
-const spanLiteral = <E>(span: Span<E>, position: (endpoint: E) => bigint): TypedLiteral => ({
-	kind: "span",
-	start: position(span.start),
-	end: position(span.end)
+/** A range's endpoints as its literal's positions: an integer itself, a date its day number. */
+const rangeLiteral = <E>(
+	range: RangeValue<E>,
+	position: (endpoint: E) => bigint
+): TypedLiteral => ({
+	kind: "range",
+	start: position(range.start),
+	end: position(range.end)
 })
 
 /**
@@ -529,11 +532,11 @@ export const literalOfHost = (value: HostValue, type: ScalarType): TypedLiteral 
 			return { kind: "handles", handles: base.roster.handles.filter((h) => set.has(h)) }
 		}
 		case "range4":
-			return spanLiteral(hostOf("range4", value), BigInt)
+			return rangeLiteral(hostOf("range4", value), BigInt)
 		case "range8":
-			return spanLiteral(hostOf("range8", value), (endpoint) => endpoint)
+			return rangeLiteral(hostOf("range8", value), (endpoint) => endpoint)
 		case "rangeDate":
-			return spanLiteral(hostOf("rangeDate", value), (endpoint) => BigInt(dayNumber(endpoint)))
+			return rangeLiteral(hostOf("rangeDate", value), (endpoint) => BigInt(dayNumber(endpoint)))
 		case "vector": {
 			const text = Vector.canonical(hostOf("vector", value))
 			if (!text.ok) {

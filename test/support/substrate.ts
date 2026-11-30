@@ -3,7 +3,7 @@
  * lowering templates by hand, sends a transaction of them to PostgreSQL 19, and judges what PostgreSQL did against
  * an independent model. PostgreSQL is the system under test, and the RFC's theorem is the oracle.
  *
- * A verdict is what the contract of a transaction fixes: it commits, or it is refused at one moment (a statement, or
+ * A verdict is what the specification of a transaction fixes: it commits, or it is refused at one moment (a statement, or
  * the commit, where a deferred constraint is checked) with one SQLSTATE and the constraint PostgreSQL names. Which
  * constraint PostgreSQL names among several a state breaks depends on an order of rows and checks it does not promise,
  * so a model states the set PostgreSQL may name, and a judge requires the named one to be in it.

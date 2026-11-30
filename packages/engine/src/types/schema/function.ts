@@ -94,8 +94,8 @@ export type AnyFunction = DeclaredFunction<
 
 /**
  * Whether a field is a type a declared function's signature takes: a value of a base type PostgreSQL passes as it is, a
- * closed id, a digest, or a contract or refined text over one, never a serial or other field of a writing of its own,
- * money, an exact value, bytes, a set, a span or a vector.
+ * closed id, a digest, or a domain or refined text over one, never a serial or other field of a writing of its own,
+ * money, an exact value, bytes, a set, a range or a vector.
  */
 type SignatureRefused<F> = F extends
 	| { readonly writing: WritingTag }
@@ -139,7 +139,7 @@ export type SignatureCheck<T> = T extends Rows<unknown> | Row<unknown>
 			: unknown
 
 /**
- * The consumers' contracts a field holds a value of, each as its name and its own key (types/fields OwnKeyOf): itself
+ * The consumers' domains a field holds a value of, each as its name and its own key (types/fields OwnKeyOf): itself
  * where it is one, then its base's down its chain.
  */
 type OwnedOfField<F> = F extends { readonly base: infer B; readonly name: infer N extends string }
@@ -147,7 +147,7 @@ type OwnedOfField<F> = F extends { readonly base: infer B; readonly name: infer 
 	: never
 
 /**
- * The consumers' contracts a function type holds a value of, each as its name and its key (OwnedOfField): its value's,
+ * The consumers' domains a function type holds a value of, each as its name and its key (OwnedOfField): its value's,
  * each field's of rows or a row of a heading, at any depth, and each field's of a variant's arms.
  */
 type OwnedIn<T> =
@@ -160,7 +160,7 @@ type OwnedIn<T> =
 				: OwnedOfField<T>
 
 /**
- * The consumers' contracts the fields of a heading or a variant's arm hold a value of (OwnedIn); none the types name for
+ * The consumers' domains the fields of a heading or a variant's arm hold a value of (OwnedIn); none the types name for
  * a heading of any fields, AnyRows', whose function the engine judges (schema/function.ts admitMints).
  */
 type OwnedInFields<Fields> = string extends keyof Fields
@@ -168,9 +168,9 @@ type OwnedInFields<Fields> = string extends keyof Fields
 	: { readonly [K in keyof Fields]: OwnedIn<Fields[K]> }[keyof Fields]
 
 /**
- * What a declared function takes after its definition: where its result holds a value of a consumer's contract at any
- * depth (OwnedIn), its body makes the contract's values, so it takes the contract's key by the contract's name,
- * `{ QtiInteger: qtiIntegerKey }`, every such contract's, as mintOf takes each on the host; nothing otherwise.
+ * What a declared function takes after its definition: where its result holds a value of a consumer's domain at any
+ * depth (OwnedIn), its body makes the domain's values, so it takes the domain's key by the domain's name,
+ * `{ QtiInteger: qtiIntegerKey }`, every such domain's, as mintOf takes each on the host; nothing otherwise.
  */
 export type MintsOf<T> = [OwnedIn<T>] extends [never]
 	? readonly []

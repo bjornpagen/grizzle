@@ -32,7 +32,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 /**
  * R11: keep general containment probes key-local.
  *
- * R11 states no gate paragraph, so its gate is the performance contract's "measurement that can disprove the
+ * R11 states no gate paragraph, so its gate is the performance bound's "measurement that can disprove the
  * performance assumption": a containment's check needs, "for the affected X from the row event, existence in A
  * and absence in B, not a full join of every witness pair. Use two indexed EXISTS tests over the complete captured X
  * tuple. Source insertion and target deletion can threaten the law; source deletion and target insertion repair it".

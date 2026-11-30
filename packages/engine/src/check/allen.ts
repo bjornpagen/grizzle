@@ -6,32 +6,32 @@ import {
 	complementMask,
 	converseMask,
 	intersectMasks,
-	type SpanEndpoint,
+	type RangeEndpoint,
 	uniteMasks
 } from "#compiler/allen/mask.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { DefinedOp, ExprSpec, ScalarExpr } from "#compiler/ir/expr.ts"
-import { type ScalarType, type SpanCarrier, spanCarrierOf } from "#compiler/ir/scalar.ts"
+import { type ScalarType, type RangeCarrier, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import { connectiveOps, definedRangeOp, nativeOp } from "#compiler/scalar/compute/registry.ts"
 
 /**
- * What a span operand denotes: a column of a node, a parameter, a literal span, or any other span expression by its
+ * What a range operand denotes: a column of a node, a parameter, a literal range, or any other range expression by its
  * own label.
  */
-type SpanOperand =
+type RangeOperand =
 	| { readonly kind: "column"; readonly node: NodeId; readonly name: string }
 	| { readonly kind: "param"; readonly param: ParamId }
 	| { readonly kind: "literal"; readonly start: bigint; readonly end: bigint }
 	| { readonly kind: "expr"; readonly expr: ScalarExpr }
 
-const operandOf = (e: ScalarExpr): SpanOperand => {
+const operandOf = (e: ScalarExpr): RangeOperand => {
 	switch (e.kind) {
 		case "column":
 			return { kind: "column", node: e.column.node, name: e.column.name }
 		case "param":
 			return { kind: "param", param: e.param }
 		case "literal":
-			return e.value.kind === "span"
+			return e.value.kind === "range"
 				? { kind: "literal", start: e.value.start, end: e.value.end }
 				: { kind: "expr", expr: e }
 		case "value":
@@ -48,7 +48,7 @@ const operandOf = (e: ScalarExpr): SpanOperand => {
 	}
 }
 
-const sameOperand = (x: SpanOperand, y: SpanOperand): boolean => {
+const sameOperand = (x: RangeOperand, y: RangeOperand): boolean => {
 	switch (x.kind) {
 		case "column":
 			return y.kind === "column" && x.node === y.node && x.name === y.name
@@ -61,20 +61,20 @@ const sameOperand = (x: SpanOperand, y: SpanOperand): boolean => {
 	}
 }
 
-/** A span-valued expression: the expression, what it denotes, and its range carrier. */
-export interface Span {
+/** A range-valued expression: the expression, what it denotes, and its range carrier. */
+export interface Range {
 	readonly expr: ScalarExpr
-	readonly operand: SpanOperand
-	readonly carrier: SpanCarrier
+	readonly operand: RangeOperand
+	readonly carrier: RangeCarrier
 }
 
 /**
- * A predicate over one pair of distinct spans of one carrier: the relations of (a, b) it holds for, and whether it
+ * A predicate over one pair of distinct ranges of one carrier: the relations of (a, b) it holds for, and whether it
  * states an endpoint comparison or membership, which an Allen formula's range operators never do.
  */
 export interface PairPredicate {
-	readonly a: Span
-	readonly b: Span
+	readonly a: Range
+	readonly b: Range
 	readonly mask: AllenMask
 	readonly endpoint: boolean
 }
@@ -84,10 +84,10 @@ export const samePair = (p: PairPredicate, q: PairPredicate): boolean =>
 	(sameOperand(p.a.operand, q.a.operand) && sameOperand(p.b.operand, q.b.operand)) ||
 	(sameOperand(p.a.operand, q.b.operand) && sameOperand(p.b.operand, q.a.operand))
 
-/** The predicate over (a, b), or undefined where the two are one span or of two carriers. */
+/** The predicate over (a, b), or undefined where the two are one range or of two carriers. */
 const pairOver = (
-	a: Span,
-	b: Span,
+	a: Range,
+	b: Range,
 	mask: AllenMask,
 	endpoint: boolean
 ): PairPredicate | undefined =>
@@ -142,17 +142,19 @@ const endpointComparisons: ReadonlyMap<string, EndpointComparison> = new Map(
 export class AllenReading {
 	readonly #pairs = new Map<ScalarExpr, PairPredicate | undefined>()
 
-	#span(e: ScalarExpr): Span | undefined {
-		const carrier = spanCarrierOf(e.type)
+	#range(e: ScalarExpr): Range | undefined {
+		const carrier = rangeCarrierOf(e.type)
 		return carrier === undefined ? undefined : { expr: e, operand: operandOf(e), carrier }
 	}
 
-	/** The span and endpoint `Range.lower(s)` or `Range.upper(s)` reads, or undefined for any other expression. */
-	#endpoint(e: ScalarExpr): { readonly span: Span; readonly endpoint: SpanEndpoint } | undefined {
+	/** The range and endpoint `Range.lower(s)` or `Range.upper(s)` reads, or undefined for any other expression. */
+	#endpoint(
+		e: ScalarExpr
+	): { readonly range: Range; readonly endpoint: RangeEndpoint } | undefined {
 		if (e.kind !== "op" || typeof e.op === "string") {
 			return undefined
 		}
-		const endpoint: SpanEndpoint | undefined =
+		const endpoint: RangeEndpoint | undefined =
 			e.op.code === "lower(anyrange)"
 				? "lower"
 				: e.op.code === "upper(anyrange)"
@@ -162,13 +164,13 @@ export class AllenReading {
 		if (endpoint === undefined || arg === undefined) {
 			return undefined
 		}
-		const span = this.#span(arg)
-		return span === undefined ? undefined : { span, endpoint }
+		const range = this.#range(arg)
+		return range === undefined ? undefined : { range, endpoint }
 	}
 
 	/**
-	 * A predicate that compares endpoints of two spans, tests one span's endpoint as a point of another, or is a range
-	 * operator of an Allen formula between two spans; undefined for any other expression.
+	 * A predicate that compares endpoints of two ranges, tests one range's endpoint as a point of another, or is a range
+	 * operator of an Allen formula between two ranges; undefined for any other expression.
 	 */
 	leaf(e: ScalarExpr): PairPredicate | undefined {
 		if (e.kind !== "op") {
@@ -180,15 +182,15 @@ export class AllenReading {
 		}
 		if (typeof e.op !== "string") {
 			if (e.op.code === "range_contains_elem") {
-				const span = this.#span(l)
+				const range = this.#range(l)
 				const point = this.#endpoint(r)
-				return span === undefined || point === undefined
+				return range === undefined || point === undefined
 					? undefined
-					: pairOver(point.span, span, pointInMask(point.endpoint), true)
+					: pairOver(point.range, range, pointInMask(point.endpoint), true)
 			}
 			const holds = rangeOperatorMasks.get(e.op.code)
-			const a = this.#span(l)
-			const b = this.#span(r)
+			const a = this.#range(l)
+			const b = this.#range(r)
 			return holds === undefined || a === undefined || b === undefined
 				? undefined
 				: pairOver(a, b, holds, false)
@@ -202,7 +204,7 @@ export class AllenReading {
 		const y = this.#endpoint(r)
 		return x === undefined || y === undefined
 			? undefined
-			: pairOver(x.span, y.span, endpointMask(x.endpoint, comparison, y.endpoint), true)
+			: pairOver(x.range, y.range, endpointMask(x.endpoint, comparison, y.endpoint), true)
 	}
 
 	/**
@@ -243,40 +245,40 @@ const holds = (mask: AllenMask): boolean =>
 	(mask & ~pointInMask("lower")) === 0 || (mask & ~pointInMask("upper")) === 0
 
 /**
- * The span of the pair that holds a point the other span gives, where the mask says so: B holds A's lower or upper
+ * The range of the pair that holds a point the other range gives, where the mask says so: B holds A's lower or upper
  * endpoint under every relation of the mask, or A holds one of B's. Undefined where neither does.
  */
 export const pointHolder = (
 	p: PairPredicate
-): { readonly span: Span; readonly by: Span } | undefined => {
+): { readonly range: Range; readonly by: Range } | undefined => {
 	if (holds(p.mask)) {
-		return { span: p.b, by: p.a }
+		return { range: p.b, by: p.a }
 	}
 	if (holds(converseMask(p.mask))) {
-		return { span: p.a, by: p.b }
+		return { range: p.a, by: p.b }
 	}
 	return undefined
 }
 
 /**
- * The Allen reading of the IR's span predicates, and the IR's one spelling of an Allen mask.
+ * The Allen reading of the IR's range predicates, and the IR's one spelling of an Allen mask.
  *
- * For two nonempty half-open spans the thirteen basic relations fix the order of all four endpoints, so a comparison of
+ * For two nonempty half-open ranges the thirteen basic relations fix the order of all four endpoints, so a comparison of
  * an endpoint of A with an endpoint of B (eq, ne, lt, le, gt, ge) and the membership of an endpoint of A in B
  * (r.pointIn(Range.lower(a), b)) each hold for exactly a mask of relations (allen/endpoints.ts), as does each range
  * operator of an Allen formula between A and B (allen/atoms.ts). Over one pair a conjunction is the intersection of its
  * parts' masks, a disjunction their union and a negation the complement, and a part that states the pair B first
- * joins under its mask's converse. A predicate over one pair of spans is its mask, whichever way it was written: the
+ * joins under its mask's converse. A predicate over one pair of ranges is its mask, whichever way it was written: the
  * optimizer writes it as the mask's table formula (lower/optimize/simplify/allen.ts), and the physical analysis reads
- * from the mask whether one span holds a point of the other (analysis/physical/rules.ts).
+ * from the mask whether one range holds a point of the other (analysis/physical/rules.ts).
  *
- * The reading rests on the span types' invariant: every value of a span type is a nonempty bounded half-open range
- * (ir/scalar.ts SpanType), and no grizzle expression is NULL (each carries its non-null proof), so on every row a
+ * The reading rests on the range types' invariant: every value of a range type is a nonempty bounded half-open range
+ * (ir/scalar.ts RangeType), and no grizzle expression is NULL (each carries its non-null proof), so on every row a
  * predicate and its mask's formula agree. lower() of an empty range is NULL where a range operator answers it, and an
  * unbounded endpoint is NULL; neither is a grizzle value.
  *
- * A pair's two spans are distinct operands of one carrier: two references to one column of one node, to one parameter
- * or to one literal span are one operand, and any other span expression is itself. A predicate over one span
+ * A pair's two ranges are distinct operands of one carrier: two references to one column of one node, to one parameter
+ * or to one literal range are one operand, and any other range expression is itself. A predicate over one range
  * (lower(a) < upper(a)) is over no pair.
  *
  * It lives with the checker, which spells r.allen through allenExpr first; the physical analysis and the optimizer,
@@ -291,7 +293,7 @@ export const allenExpr = (
 	mask: AllenMask,
 	a: ScalarExpr,
 	b: ScalarExpr,
-	carrier: SpanCarrier,
+	carrier: RangeCarrier,
 	bool: ScalarType,
 	emit: (spec: ExprSpec) => ScalarExpr
 ): ScalarExpr => {

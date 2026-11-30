@@ -23,13 +23,13 @@ import {
 } from "#test/unit/adapter/boundary.fixtures.ts"
 
 /**
- * The public boundary answers every paged member's window by the README's contract, and refuses every other value with
+ * The public boundary answers every paged member's window by the README's specification, and refuses every other value with
  * a typed refusal.
  *
  * Budget: its suite's count before the conversion (unit/adapter/boundary-window: 2000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsContractAndRefusesEveryOtherValueWithATypedRefusal =
+export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsSpecificationAndRefusesEveryOtherValueWithATypedRefusal =
 	property.explore(windowCaseGen, {
 		needs: {},
 		situations: windowFeatures satisfies ReadonlyArray<Reached<WindowFeature>>,

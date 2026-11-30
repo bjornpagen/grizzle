@@ -88,7 +88,7 @@ export const theValueCarriersLawsEveryValueAConstructorReturnsIsFrozenAndSoIsEve
 		situations: [
 			"Numeric.fromString",
 			"Money.fromCanonical",
-			"makeSpan",
+			"makeRange",
 			"Vector.canonical",
 			"scalarTypeOf",
 			"scalarTypeOf, a finite check",

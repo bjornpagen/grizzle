@@ -9,7 +9,7 @@
  *
  * Oracles: the specification, the engine's own judges of each claim (literalProblem, the key representability check,
  * analyzeText, the numeric bound) and the twin table. The types are exhausted over a box: every generated type,
- * computed numerics included, with and without its edge classes, each key kept as a span or as a scalar. Features:
+ * computed numerics included, with and without its edge classes, each key kept as a range or as a scalar. Features:
  * every carrier the claims single out, edge classes, a type that is its own key type, a computed numeric; a canonical
  * and a twin spelling.
  */
@@ -58,7 +58,7 @@ export const generatedScalarTypesHoldOnlyExactlyStoredValuesOneNativeEqualityVal
 			"edge classes",
 			"a type that is its own key type",
 			"a computed numeric",
-			"a contract's predicate"
+			"a domain's predicate"
 		] satisfies ReadonlyArray<Reached<TypeFeature>>,
 		check:
 			(_, c: Case<TypeFeature>) =>
@@ -70,11 +70,11 @@ export const generatedScalarTypesHoldOnlyExactlyStoredValuesOneNativeEqualityVal
 						assert.equal(literalProblem(literal, t), undefined)
 						assert.ok(
 							refined(literal, t, new CompilePatterns()).ok,
-							"a class the type admits, every contract level's predicate holding of it"
+							"a class the type admits, every domain level's predicate holding of it"
 						)
 					}
-					if (t.contract?.predicate !== undefined) {
-						c.note("a contract's predicate")
+					if (t.domain?.predicate !== undefined) {
+						c.note("a domain's predicate")
 					}
 					const values = Arr.map(classes, canonicalTextOf)
 					assert.equal(new Set(values).size, classes.length, "distinct values")
@@ -101,7 +101,7 @@ export const generatedScalarTypesHoldOnlyExactlyStoredValuesOneNativeEqualityVal
 					const key = keyFieldType(t, keep)
 					assert.ok(
 						representableKey(key) ||
-							(keep === "span" && (key.carrier === "range4" || key.carrier === "range8"))
+							(keep === "range" && (key.carrier === "range4" || key.carrier === "range8"))
 					)
 					if (key === t) {
 						c.note("a type that is its own key type")
@@ -115,7 +115,7 @@ export const generatedScalarTypesHoldOnlyExactlyStoredValuesOneNativeEqualityVal
 			kind: "specification",
 			name: "the engine's literal check, key representability, text analysis and numeric bound"
 		},
-		box: "every generated type, computed numerics included, with and without its edge classes, each key kept as a span or as a scalar",
+		box: "every generated type, computed numerics included, with and without its edge classes, each key kept as a range or as a scalar",
 		kept: [],
 		kills: [
 			{

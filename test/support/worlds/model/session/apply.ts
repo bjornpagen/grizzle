@@ -107,7 +107,7 @@ const carriedOf = (base: BaseSpec, w: Written): ReadonlyArray<Carried> => {
 	})
 }
 
-/** Values told apart as the model tells them (equalValues): a span by its endpoints, any other value itself. */
+/** Values told apart as the model tells them (equalValues): a range by its endpoints, any other value itself. */
 class Values {
 	readonly #plain = new Set<number | boolean | string | undefined>()
 	readonly #texts = new Set<string>()
@@ -254,10 +254,10 @@ const keyLawOf = (
 					l.relation === relation &&
 					l.fields.length === key.length &&
 					Arr.every(key, (k) => l.fields.includes(k))) ||
-				(l.kind === "spanKey" &&
+				(l.kind === "rangeKey" &&
 					l.relation === relation &&
 					l.scalars.length + 1 === key.length &&
-					Arr.every(key, (k) => k === l.span || l.scalars.includes(k)))
+					Arr.every(key, (k) => k === l.range || l.scalars.includes(k)))
 		)
 	)
 
@@ -296,7 +296,7 @@ const collisionsOf = (
 		}
 		const colliding = Arr.filter(j.inside, (f) =>
 			Arr.some(occupants, (o) =>
-				law.kind === "spanKey" ? collide(law, f, o) : projection(f, key) === projection(o, key)
+				law.kind === "rangeKey" ? collide(law, f, o) : projection(f, key) === projection(o, key)
 			)
 		)
 		return colliding.length === 0
@@ -395,8 +395,8 @@ const carriedFields = (base: BaseSpec, w: Written): ReadonlySet<string> =>
 /**
  * The key refusal grizzle's host normalization makes of one target's additions in a stratum
  * (packages/engine/src/runtime/write/normalize.ts), before any SQL is sent: two facts its inserts and puts submit,
- * inside the entry or not and whatever the claims fill, that agree on a key (or, of a span candidate key, collide; a
- * span primary key's overlapping pairs are its write statement's) and differ elsewhere break the key whatever is
+ * inside the entry or not and whatever the claims fill, that agree on a key (or, of a range candidate key, collide; a
+ * range primary key's overlapping pairs are its write statement's) and differ elsewhere break the key whatever is
  * stored. Its deletes are judged at no key: of two deleted facts at one key at most one is stored, and the other's
  * deletion changes nothing. The first key of the target holding such a pair, the primary key first and then the
  * declared keys in order, is invariant-rejected on its law, its witness the key of one of those facts in
@@ -404,7 +404,7 @@ const carriedFields = (base: BaseSpec, w: Written): ReadonlySet<string> =>
  * same write would name it (adapter/witness/keylaw.ts hostRefused), through a query entry as through a whole one. A
  * key is compared on the fields the relation it is written through carries
  * (write/frontend/entry.ts entryFacts): a query entry's fixed fields are one value for the whole stratum, so they take
- * no part, and a span key whose span the entry does not carry is not checked here. Equal facts are one, as normalize.ts
+ * no part, and a range key whose range the entry does not carry is not checked here. Equal facts are one, as normalize.ts
  * collapses them before it compares keys (normalize.ts sameKey).
  */
 const keyConflictOf = (
@@ -425,8 +425,8 @@ const keyConflictOf = (
 }
 
 /**
- * The refusal of the first key of `target` two of `facts` agree on and differ elsewhere (see `keyConflictOf`): a span
- * candidate key's agreement is a collision; a span primary key's, equal values.
+ * The refusal of the first key of `target` two of `facts` agree on and differ elsewhere (see `keyConflictOf`): a range
+ * candidate key's agreement is a collision; a range primary key's, equal values.
  */
 const conflictAmong = (
 	state: ModelState,
@@ -442,11 +442,11 @@ const conflictAmong = (
 		Arr.filter(fields, (f) => carried.has(f))
 	for (const [position, key] of keysOf(state.install.base, target).entries()) {
 		const law = keyLawOf(state, target, key)
-		if (law === undefined || (law.kind === "spanKey" && !carried.has(law.span))) {
+		if (law === undefined || (law.kind === "rangeKey" && !carried.has(law.range))) {
 			continue
 		}
 		const agree = (a: HostFact, b: HostFact): boolean =>
-			law.kind === "spanKey" && position > 0
+			law.kind === "rangeKey" && position > 0
 				? collide({ ...law, scalars: carriedOnly(law.scalars) }, a, b)
 				: projection(a, carriedOnly(key)) === projection(b, carriedOnly(key))
 		const paired = Arr.filter(facts, (x) =>
@@ -742,8 +742,8 @@ const onHost = (refusal: ActionOutcome): Called => ({ kind: "host", refusals: [r
  * - before any SQL, stratum by stratum, a value its field's encoder refuses (a base type's fault) is refused, and two
  *   facts the stratum's inserts and puts submit to one target that agree on a key and differ elsewhere are
  *   `invariant-rejected` on that key's law (keyConflictOf); an input of any number of facts is admitted;
- * - an op holding a value its law domain's CHECK refuses (an integer past its contract's bounds, a text past its
- *   pattern), which the encoder admits, is `invariant-rejected` on the field's law, its contract's or its own pattern
+ * - an op holding a value its law domain's CHECK refuses (an integer past its domain's bounds, a text past its
+ *   pattern), which the encoder admits, is `invariant-rejected` on the field's law, its domain's or its own pattern
  *   law (fieldLaw), its witness a violating fact's key (domainWitness), as its stratum's statement casts the value:
  *   before anything else the statement meets;
  * - each fact through a query entry fills its fixed fields; an inserted or put fact the entry cannot hold is

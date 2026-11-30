@@ -9,7 +9,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * may read its left never stands there unread. The box is the IR's roster of node kinds (rel.ts relKinds), each a
  * built node a semi-join's right side may be, and the editor's cell: a semi-join over the minted node compiles, one over
  * the node as it is does not, and an anti-join over the node as it is compiles, since a negation's right side reads
- * the rule's variables. Each refusal stands under a `refused` directive: the contract is that the line does not
+ * the rule's variables. Each refusal stands under a `refused` directive: the claim is that the line does not
  * compile, whichever diagnostic the checker elaborates it to. Each node kind is a cell of the box, and so is the cell.
  */
 

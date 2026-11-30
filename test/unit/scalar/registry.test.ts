@@ -2,19 +2,19 @@
  * The scalar registry (scalar/registry.ts): capabilities, the ScalarType of a FieldDesc under every environment, a
  * reading's content, literal operands and describeField's admission.
  *
- * - Capabilities: every descriptor's are its carrier's, a contract's its base's. Oracle: the carrier's
+ * - Capabilities: every descriptor's are its carrier's, a domain's its base's. Oracle: the carrier's
  *   capability set, which the catalog suite holds to PostgreSQL's.
  * - Fixtures: every ScalarType another suite's fixture exports is the registry's own build of its FieldDesc. Oracle: the
  *   registry's build, a second implementation of each hand-built fixture type.
  * - Kinds and environments: scalarTypeOf of a descriptor's Description agrees with the descriptor's own ScalarType;
- *   a contract's predicate table comes from the environment. Oracles: the descriptor's own type; the checker's
+ *   a domain's predicate table comes from the environment. Oracles: the descriptor's own type; the checker's
  *   predicate table.
  * - Content: two readings are canonically equal exactly when their contents are, under any environments. Oracle: the
  *   readings' contents compared apart.
  * - Literal operands: each carrier's literal is the one its host kind states, and every other value is refused by its
  *   fault, never thrown.
  * - describeField reads every descriptor a builder made, numeric among them, and refuses a look-alike, a written field
- *   and every wild value as malformed, at describeField, span and closedId, never throwing.
+ *   and every wild value as malformed, at describeField, range and closedId, never throwing.
  *
  * Features: as each search names them; for the predicate table, a bound below, at and above zero.
  */
@@ -35,7 +35,7 @@ import {
 	carriers,
 	Roster,
 	sameScalarType,
-	spanOf
+	rangeOf
 } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
@@ -52,7 +52,7 @@ import {
 import { isValueFault } from "#compiler/scalar/values/fault.ts"
 import { admittedClosedId } from "#compiler/schema/relation.ts"
 import { faulted, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
-import { contractDescriptor, spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { domainDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import {
 	type DescriptorSketch,
 	descriptorGen,
@@ -84,7 +84,7 @@ import {
 } from "#test/unit/scalar/registry.fixtures.ts"
 
 /**
- * The capabilities a sketch's type has by the rule the registry states: its carrier's, a contract's its base's, and a
+ * The capabilities a sketch's type has by the rule the registry states: its carrier's, a domain's its base's, and a
  * closed id's of an unordered or a zone roster its carrier's without ordering and minMax, since no handle comes before
  * another.
  */
@@ -96,36 +96,34 @@ const carrierCapabilities = (sketch: DescriptorSketch, carrier: Carrier): Capabi
 		: native
 }
 
-/** The closed id a sketch's type is, through its contracts; none for any other sketch. */
+/** The closed id a sketch's type is, through its domains; none for any other sketch. */
 const rosterSketchOf = (
 	sketch: DescriptorSketch
 ): Extract<DescriptorSketch, { readonly kind: "closedId" }> | undefined =>
 	sketch.kind === "closedId"
 		? sketch
-		: sketch.kind === "contract"
+		: sketch.kind === "domain"
 			? rosterSketchOf(sketch.base)
 			: undefined
 
 /**
- * The capability registry gives every descriptor its carrier's capabilities, a contract its base's, and
+ * The capability registry gives every descriptor its carrier's capabilities, a domain its base's, and
  * a closed id of an unordered roster its carrier's but ordering and minMax.
  *
  * Budget: its suite's count before the conversion (unit/scalar/capabilities: 1000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const theCapabilityRegistryGivesEveryDescriptorItsCarriersCapabilitiesAndAContractItsBases =
+export const theCapabilityRegistryGivesEveryDescriptorItsCarriersCapabilitiesAndADomainItsBases =
 	property.explore(descriptorGen(2), {
 		needs: {},
-		situations: ["a contract", "a vector"] satisfies ReadonlyArray<
-			Reached<"a contract" | "a vector">
-		>,
-		check: (_, c: Case<"a contract" | "a vector">) => (sketch) =>
+		situations: ["a domain", "a vector"] satisfies ReadonlyArray<Reached<"a domain" | "a vector">>,
+		check: (_, c: Case<"a domain" | "a vector">) => (sketch) =>
 			Effect.sync(() => {
 				const field = descriptorOf(sketch)
 				const scalar = succeeded(describeField(field, SourceLoc("test", []))).scalar
 				unorderedEqual(caps(field), carrierCapabilities(sketch, scalar.carrier))
-				if (sketch.kind === "contract") {
-					c.note("a contract")
+				if (sketch.kind === "domain") {
+					c.note("a domain")
 					unorderedEqual(caps(field), caps(descriptorOf(sketch.base)))
 				}
 				if (scalar.carrier === "vector") {
@@ -216,8 +214,8 @@ export const scalarTypeOfAFieldDescToItsScalarTypeReadsEveryDescriptorKindAndAgr
 			"vector",
 			"uuid",
 			"closedId",
-			"span",
-			"contract"
+			"range",
+			"domain"
 		] satisfies ReadonlyArray<Reached<DescriptorSketch["kind"]>>,
 		check: (_, c: Case<DescriptorSketch["kind"]>) => (sketch) =>
 			Effect.sync(() => {
@@ -276,13 +274,11 @@ export const scalarTypeOfAFieldDescToItsScalarTypeTakesTheCheckersPredicateTable
 								? "a bound of zero"
 								: "a bound above zero"
 					)
-					const Branded = contractDescriptor(name, int8, (v: ScalarTerm) =>
-						computeCore.ge(v, bound)
-					)
+					const Branded = domainDescriptor(name, int8, (v: ScalarTerm) => computeCore.ge(v, bound))
 					const { desc } = succeeded(describeField(Branded, SourceLoc(name, [])))
 					const base = succeeded(describeField(int8, SourceLoc("bigint", []))).scalar
 					const identity = defined(
-						succeeded(scalarTypeOf(desc, bareEnv, SourceLoc("field", []))).contract
+						succeeded(scalarTypeOf(desc, bareEnv, SourceLoc("field", []))).domain
 					)
 					assert.equal<string>(identity.name, name)
 					assert.equal(sameScalarType(identity.base, base), true)
@@ -294,12 +290,12 @@ export const scalarTypeOfAFieldDescToItsScalarTypeTakesTheCheckersPredicateTable
 							{
 								kind: "schema",
 								roster: noRosters,
-								contractPredicate: predicateTable
+								domainPredicate: predicateTable
 							},
 							SourceLoc("field", [])
 						)
 					)
-					assert.deepEqual(typed.contract?.predicate, table)
+					assert.deepEqual(typed.domain?.predicate, table)
 					assert.deepEqual(succeeded(decodeScalarType(structuredClone(typed))), typed)
 				}),
 		oracle: {
@@ -311,9 +307,9 @@ export const scalarTypeOfAFieldDescToItsScalarTypeTakesTheCheckersPredicateTable
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar.ts",
-				original: "\t\t? a.contract === undefined && b.contract === undefined && samePlain(a, b)",
-				replacement: "\t\t? a.contract !== b.contract",
-				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:835 in sameContract: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original: "\t\t? a.domain === undefined && b.domain === undefined && samePlain(a, b)",
+				replacement: "\t\t? a.domain !== b.domain",
+				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:835 in sameDomain: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})
@@ -441,13 +437,13 @@ export const literalDescForLiteralOperandsAdoptTheBasesHostTypeReturnsTheLiteral
 
 /**
  * DescribeField reads every descriptor a builder made, numeric among them, and a written field as the descriptor its
- * values are of, a place as natural, and refuses a look-alike and every wild value as malformed, at describeField, span
+ * values are of, a place as natural, and refuses a look-alike and every wild value as malformed, at describeField, range
  * and closedId.
  *
  * Budget: its suite's count before the conversion (unit/scalar/describe-field: 1000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsValueTypeAndRefusesALookAlikeAndEveryWildValueAsMalformedAtDescribeFieldSpanAndClosedId =
+export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsValueTypeAndRefusesALookAlikeAndEveryWildValueAsMalformedAtDescribeFieldRangeAndClosedId =
 	property.explore(boundarySpace, {
 		needs: {},
 		situations: [
@@ -456,7 +452,7 @@ export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsV
 			"stale look-alike",
 			...Arr.map(WILD_KINDS, (kind): DescribeFeature => `wild ${kind}`),
 			"boundary describeField",
-			"boundary span",
+			"boundary range",
 			"boundary closedId"
 		] satisfies ReadonlyArray<Reached<DescribeFeature>>,
 		check:
@@ -485,13 +481,13 @@ export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsV
 							refused(result, "MalformedDescription")
 							return
 						}
-						case "span":
+						case "range":
 							if (d.kind !== "live") {
-								throwsRefused(() => spanDescriptor(x), "MalformedDescription")
+								throwsRefused(() => rangeDescriptor(x), "MalformedDescription")
 							} else if (endpoints.includes(valueDescriptor(d.value))) {
-								assert.ok(spanOf(scalarOf(spanDescriptor(x))) !== undefined, "a span")
+								assert.ok(rangeOf(scalarOf(rangeDescriptor(x))) !== undefined, "a range")
 							} else {
-								throwsRefused(() => spanDescriptor(x), "UnsupportedOperation")
+								throwsRefused(() => rangeDescriptor(x), "UnsupportedOperation")
 							}
 							return
 						case "closedId":

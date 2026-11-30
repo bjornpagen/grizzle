@@ -8,7 +8,7 @@ import {
 	type PlainType,
 	type Roster,
 	type ScalarType,
-	type SpanInfo,
+	type RangeInfo,
 	type TextInfo,
 	baseOf,
 	capabilitySet,
@@ -18,7 +18,7 @@ import {
 	onlyOf,
 	rosterOf,
 	sameSubset,
-	spanOf,
+	rangeOf,
 	textOf,
 	vectorTypmodOf
 } from "#compiler/ir/scalar.ts"
@@ -52,13 +52,13 @@ export const exactType = (carrier: ExactValueCarrier, digits: number): ScalarTyp
 	Object.freeze({
 		carrier,
 		caps: capabilitySet(nativeCapabilities[carrier]),
-		contract: undefined,
+		domain: undefined,
 		digits
 	})
 
 /** Whether a type is a computed numeric (ir/scalar.ts NumericBound): numeric of no typmod. */
 export const isComputedNumeric = (t: ScalarType): boolean =>
-	t.carrier === "numeric" && t.contract === undefined && t.typmod === undefined
+	t.carrier === "numeric" && t.domain === undefined && t.typmod === undefined
 
 /**
  * The computed numeric a numeric literal is: its own value's integer digits and least scale; NaN's and an infinity's
@@ -166,75 +166,75 @@ export const familyDigits = (t: ScalarType): number | undefined => {
 export const wildcardText: ScalarType = Object.freeze({
 	carrier: "text",
 	caps: capabilitySet(nativeCapabilities.text),
-	contract: undefined,
+	domain: undefined,
 	text: "wildcard"
 })
 
 /**
- * A span type with its fixed width dropped: what a value compared with a fixed-width span adopts. A width refines the
- * stored value, which the codec checks (scalar/values/span.ts admitSpan); a window compared with the span, or a value
- * equated with it, is any span over the same endpoint.
+ * A range type with its fixed width dropped: what a value compared with a fixed-width range adopts. A width refines the
+ * stored value, which the codec checks (scalar/values/range.ts admitRange); a window compared with the range, or a value
+ * equated with it, is any range over the same endpoint.
  */
-export const withoutSpanWidth = (t: PlainType): PlainType => {
+export const withoutRangeWidth = (t: PlainType): PlainType => {
 	if (
 		(t.carrier !== "range4" && t.carrier !== "range8" && t.carrier !== "rangeDate") ||
-		t.span.width === undefined
+		t.range.width === undefined
 	) {
 		return t
 	}
 	return Object.freeze({
 		carrier: t.carrier,
 		caps: t.caps,
-		contract: undefined,
-		span: Object.freeze({ endpoint: t.span.endpoint, width: undefined })
+		domain: undefined,
+		range: Object.freeze({ endpoint: t.range.endpoint, width: undefined })
 	})
 }
 
 /**
  * The scalar types the scalar catalogue produces, and the compatibility rule its operands obey.
  *
- * An operation's result is a plain native type: a contract operand contributes its base and arithmetic never yields
- * a contract. The capability set of each plain type is fixed carrier by carrier
+ * An operation's result is a plain native type: a domain operand contributes its base and arithmetic never yields
+ * a domain. The capability set of each plain type is fixed carrier by carrier
  * and is the same table the field descriptors use (scalar/registry.ts).
  *
  * Compatibility is nominal: two operands meet in a comparison, an arithmetic operation, a
- * conditional or a LEAST/GREATEST exactly when they have one carrier, one contract identity at every level, one closed
- * roster, one vector dimension count, and one span endpoint. Numeric typmods and text refinements do not
+ * conditional or a LEAST/GREATEST exactly when they have one carrier, one domain identity at every level, one closed
+ * roster, one vector dimension count, and one range endpoint. Numeric typmods and text refinements do not
  * enter: numeric(7, 6) meets numeric(18, 2) through numeric's own operators, and two compatible text fields can admit
  * different value subsets.
  */
 export const compatible = (a: ScalarType, b: ScalarType): boolean => {
-	const ca = a.contract
-	const cb = b.contract
+	const ca = a.domain
+	const cb = b.domain
 	return ca === undefined || cb === undefined
 		? ca === cb && sameCore(a, b)
 		: ca.name === cb.name && compatible(ca.base, cb.base)
 }
 
 /**
- * Whether two types are of one base carrier: one SQL type once their contracts are stripped at every level, natural's
+ * Whether two types are of one base carrier: one SQL type once their domains are stripped at every level, natural's
  * and an instant's among them (baseOf), so either may refine the other, or both one base. A containment pairs fields of
  * one base carrier (analysis/theory/classes.ts): a refinement only narrows the values, so the inclusion is one law
  * under the base's equality, the equality a foreign key between a domain and its base type compares natively and the
- * law model's judge reads. int4 against int8, a closed id against another roster's, a span against one over another
+ * law model's judge reads. int4 against int8, a closed id against another roster's, a range against one over another
  * endpoint type or a vector against one of other dimensions are of two.
  */
 export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => sameCore(baseOf(a), baseOf(b))
 
-/** The identity two uncontracted operands share: one carrier, closed roster, vector dimension count and span endpoint. */
+/** The identity two bare operands share: one carrier, closed roster, vector dimension count and range endpoint. */
 const sameCore = (a: ScalarType, b: ScalarType): boolean =>
 	a.carrier === b.carrier &&
 	rosterOf(a)?.closed === rosterOf(b)?.closed &&
 	vectorTypmodOf(a)?.dims === vectorTypmodOf(b)?.dims &&
-	sameEndpoint(spanOf(a), spanOf(b))
+	sameEndpoint(rangeOf(a), rangeOf(b))
 
-const sameEndpoint = (a: SpanInfo | undefined, b: SpanInfo | undefined): boolean =>
+const sameEndpoint = (a: RangeInfo | undefined, b: RangeInfo | undefined): boolean =>
 	a === undefined || b === undefined ? a === b : compatible(a.endpoint, b.endpoint)
 
 /**
  * The type two operands that meet combine to in a conditional or LEAST/GREATEST: their common type when they agree
  * in every meaning-changing field, the exact carrier where one is exact and the other a plain value of its family,
- * otherwise the shared type with the text refinement or span width widened, a closed id's subset to the union of both's
+ * otherwise the shared type with the text refinement or range width widened, a closed id's subset to the union of both's
  * handles, and two numerics of different typmods or
  * bounds a computed numeric of both bounds' hull, as PostgreSQL's select_common_type and select_common_typmod do (a
  * common typmod survives only when all agree). It is the same whichever operand comes first.
@@ -245,7 +245,7 @@ export const commonType = (a: ScalarType, b: ScalarType): ScalarType => {
 	if (sameMeaning(x, y)) {
 		return x
 	}
-	if (x.contract !== undefined) {
+	if (x.domain !== undefined) {
 		return x
 	}
 	const family = exactFamily(x)
@@ -263,7 +263,7 @@ export const commonType = (a: ScalarType, b: ScalarType): ScalarType => {
 		return wildcardText
 	}
 	if (x.carrier === "range4" || x.carrier === "range8" || x.carrier === "rangeDate") {
-		return withoutSpanWidth(x)
+		return withoutRangeWidth(x)
 	}
 	if (x.carrier === "code") {
 		return Object.freeze({ ...x, only: subsetUnion(x.roster, x.only, onlyOf(y)) })
@@ -290,7 +290,7 @@ const subsetUnion = (
 }
 
 /**
- * Whether two types are the same type in every field that changes a value's meaning, contracts compared by identity.
+ * Whether two types are the same type in every field that changes a value's meaning, domains compared by identity.
  */
 const sameMeaning = (a: ScalarType, b: ScalarType): boolean => {
 	if (!compatible(a, b)) {
@@ -306,7 +306,7 @@ const sameMeaning = (a: ScalarType, b: ScalarType): boolean => {
 	if (ba?.digits !== bb?.digits || ba?.scale !== bb?.scale) {
 		return false
 	}
-	if (spanOf(a)?.width !== spanOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {
+	if (rangeOf(a)?.width !== rangeOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {
 		return false
 	}
 	return sameRegex(textOf(a), textOf(b)) && sameSubset(onlyOf(a), onlyOf(b))
@@ -327,12 +327,12 @@ export const isInteger = (t: ScalarType): boolean => {
 }
 
 /**
- * The exact carrier a plain value of `t` widens into exactly, where it has one: an uncontracted integer into the exact
- * integers, uncontracted money into exact money. A contract keeps its identity, so it meets no exact value without
+ * The exact carrier a plain value of `t` widens into exactly, where it has one: a bare integer into the exact
+ * integers, bare money into exact money. A domain keeps its identity, so it meets no exact value without
  * Type.base.
  */
 export const exactFamily = (t: ScalarType): "exactInteger" | "exactMoney" | undefined => {
-	if (t.contract !== undefined) {
+	if (t.domain !== undefined) {
 		return undefined
 	}
 	switch (t.carrier) {

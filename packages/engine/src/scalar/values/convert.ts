@@ -23,8 +23,8 @@ import type {
 } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { recordAttributes } from "#compiler/scalar/values/record.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 
 /**
@@ -41,12 +41,12 @@ const endpointText = nominal<string, OutputText>()
 
 /**
  * range_out of a bounded half-open range, "[start,end)", its endpoints read by `endpoint`: the range carrier's own
- * integers, or a span descriptor's endpoint column (scalar/span.ts), whose contract brands them. Each endpoint's text
+ * integers, or a range descriptor's endpoint column (scalar/range.ts), whose domain brands them. Each endpoint's text
  * is the endpoint type's own output, which range_out writes between the bounds.
  */
-const convertSpan =
+const convertRange =
 	<E>(endpoint: (text: OutputText) => E) =>
-	(text: OutputText): Span<E> => {
+	(text: OutputText): RangeValue<E> => {
 		const comma = text.indexOf(",")
 		return Object.freeze({
 			start: endpoint(endpointText(text.slice(1, comma))),
@@ -246,9 +246,9 @@ export const convertByCarrier: {
 	sha256: () => ofWire,
 	code: (spec) => convertCode(spec.roster),
 	bits: (spec) => convertBits(spec.roster),
-	range4: () => convertSpan(Number),
-	range8: () => convertSpan(BigInt),
-	rangeDate: () => convertSpan(convertDate),
+	range4: () => convertRange(Number),
+	range8: () => convertRange(BigInt),
+	rangeDate: () => convertRange(convertDate),
 	vector: (spec) => convertVector(spec.dimensions),
 	tsvector: () => identity,
 	exactInteger: () => BigInt,

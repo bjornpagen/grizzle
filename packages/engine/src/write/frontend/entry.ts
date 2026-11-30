@@ -152,7 +152,7 @@ const witnessEntry = (entry: CheckedEntry): WitnessEntry => ({
 
 /** The host's view of a query entry's facts (`SlotFacts`): stated in the entry's words, and each same-key check of the
  * target over the head fields that write it. A fixed field holds one value in every fact of one Db, so a key leaves it out
- * and still holds two facts apart exactly when the target's key does; a span check whose span field is fixed is left
+ * and still holds two facts apart exactly when the target's key does; a range check whose range field is fixed is left
  * to the statement, which probes it.
  *
  * A write into a writable query entry, as the write front end lowers it.
@@ -190,18 +190,20 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
 			keys: target.keys.map((k) => ({
 				law: k.law,
 				described: k.described,
-				fields: mapped(k.fields)
+				fields: mapped(k.fields),
+				compares: "every" as const
 			})),
-			spans: target.spans.flatMap((check) => {
-				const span = headOf.get(check.span.field)
-				return span === undefined
+			ranges: target.ranges.flatMap((check) => {
+				const range = headOf.get(check.range.field)
+				return range === undefined
 					? []
 					: [
 							{
 								law: check.law,
 								described: check.described,
 								equal: mapped(check.equal),
-								span: { field: span, type: check.span.type }
+								range: { field: range, type: check.range.type },
+								compares: "every" as const
 							}
 						]
 			})

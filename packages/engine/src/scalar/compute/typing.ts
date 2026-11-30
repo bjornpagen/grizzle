@@ -67,7 +67,7 @@ import { matchFlags, type PatternValue } from "#compiler/ir/pattern.ts"
 import type { Exact, Fact, NativeProof, OperationProof, Precondition } from "#compiler/ir/proof.ts"
 import {
 	type Carrier,
-	type ContractInfo,
+	type DomainInfo,
 	type PatternLanguage,
 	type PlainType,
 	type RegexCheck,
@@ -89,7 +89,7 @@ import {
 	numericTypmodOf,
 	regexRefOf,
 	rosterOf,
-	spanOf,
+	rangeOf,
 	subsetWithin,
 	subsumes,
 	textBoundsOf,
@@ -178,9 +178,9 @@ import {
 	sameRegex,
 	wideningOf,
 	wildcardText,
-	withoutSpanWidth
+	withoutRangeWidth
 } from "#compiler/scalar/compute/types.ts"
-import { castSpelling } from "#compiler/scalar/contract.ts"
+import { castSpelling } from "#compiler/scalar/domain.ts"
 import {
 	binary64Digits,
 	binary64Precision,
@@ -303,7 +303,7 @@ const binary32FractionDigits = -binary32LeastExponent
 const binary64FractionDigits = binary64Precision - 1 - binary64MinExponent
 
 /**
- * What a leaf reference names: a rule variable, a check's field, the contract's VALUE, or an attachment's parent head
+ * What a leaf reference names: a rule variable, a check's field, the domain's VALUE, or an attachment's parent head
  * variable, as the expression's references admit them (ir/desc.ts Refs).
  */
 export type LeafDesc<R extends Refs = Spelled> = R["leaf"]
@@ -312,7 +312,7 @@ export type LeafDesc<R extends Refs = Spelled> = R["leaf"]
 export type ParamRef<R extends Refs> = { readonly type: R["paramType"] } & R["param"]
 
 /**
- * The parameters an expression reads: none (a contract predicate or a row check reads only its value or row, and a
+ * The parameters an expression reads: none (a domain predicate or a row check reads only its value or row, and a
  * law's violation query reads only its relations), or the lowering of one: its node, and its type, the one it declares.
  */
 export type LowerParams<R extends Refs> =
@@ -347,7 +347,7 @@ const subsetBranchHandle = <R extends Refs>(
 		d.kind !== "literal" ||
 		d.type !== undefined ||
 		typeof d.value !== "string" ||
-		t.contract !== undefined ||
+		t.domain !== undefined ||
 		t.carrier !== "code" ||
 		t.only === undefined
 	) {
@@ -472,15 +472,15 @@ const partsUnder = <R extends Refs>(
 
 /**
  * Whether two operands of an equality are refinements of one base carrier that do not meet nominally (types.ts
- * sameCarrier, meets): natural and int8, two contracts over one base, a contract over a closed id and the closed id.
+ * sameCarrier, meets): natural and int8, two domains over one base, a domain over a closed id and the closed id.
  * Such an equality is typed at the carrier, each operand restated at its base as Type.base restates it (Typing
  * atCarrier), and compared under the base's equality, as a containment pairs its sides. Where it holds its value is each
- * operand's, so it lies in both operands' contracts: within its scope either side may stand for the other at the
+ * operand's, so it lies in both operands' domains: within its scope either side may stand for the other at the
  * other's type, retyped (ExprDesc `retype`), proved by the equality and never checked.
  */
 const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)
 
-/** No closed relation, for the reason `why`: "a contract predicate reads no closed relation of the schema". */
+/** No closed relation, for the reason `why`: "a domain predicate reads no closed relation of the schema". */
 export const noClosedRelations = (why: string): ClosedRelations =>
 	Object.freeze({ kind: "none", why })
 
@@ -576,8 +576,8 @@ export interface HeldLeaf {
 
 /**
  * What a leaf reference reads: its expression, typed as the expression is, or its expression read at a type that
- * subsumes the expression's (ir/scalar.ts subsumes), with no node of its own: a contract predicate's VALUE over a
- * stored value of the contract, read at the contract's base, which the predicate is stated over, the stored column
+ * subsumes the expression's (ir/scalar.ts subsumes), with no node of its own: a domain predicate's VALUE over a
+ * stored value of the domain, read at the domain's base, which the predicate is stated over, the stored column
  * bare (analysis/theory/laws.ts domainViolation).
  */
 export type LeafRead =
@@ -741,7 +741,7 @@ export interface ExtensionNode {
 
 /**
  * An expression the environment built before the typing, which a leaf's spec reads: its own emission, recorded
- * nowhere (a contract violation's VALUE read through a span's endpoint, a law's column).
+ * nowhere (a domain violation's VALUE read through a range's endpoint, a law's column).
  */
 export interface BuiltNode {
 	readonly kind: "built"
@@ -778,7 +778,7 @@ export type TypedNode =
 			readonly kind: "domainCast"
 			readonly spec: DomainCastSpec
 			readonly value: Typed
-			/** The contract or regex-refined type the value is coerced into. */
+			/** The domain or regex-refined type the value is coerced into. */
 			readonly target: ScalarType
 			/** How the value's own refinement is checked before any SQL, where it is: a literal's, a parameter's. */
 			readonly checked: "literal" | "parameter" | undefined
@@ -808,7 +808,7 @@ export type ExtensionDesc<R extends Refs> = Extract<
  * One step of a term's lowering, in the order the lowering takes them: a node judged then emitted; a predicate
  * another package lowers where it stands, typing its children under the Logic.whens around it; a refusal at one site
  * of what the term holds there (UnsupportedOperation); a numeric bound past numeric's own digits, ResourceBound
- * wherever the term is compiled; or a literal judged by the contract of the term it stands beside in arithmetic
+ * wherever the term is compiled; or a literal judged by the domain of the term it stands beside in arithmetic
  * (DomainLiteral).
  */
 export type TapeEntry<R extends Refs> =
@@ -903,19 +903,19 @@ export const stop = (
 export type Role = "compare" | "arithmetic" | "operand"
 
 /**
- * The type a bare literal adopts opposite a term of type `t` (see the header): compared with a contract, the contract;
+ * The type a bare literal adopts opposite a term of type `t` (see the header): compared with a domain, the domain;
  * otherwise the term's value type, a numeric's any numeric, an exact value's its family's, any exact integer or any
  * exact money at numeric's own limit, an exact field's type, which a bigint or a Money of every digit count but numeric's
  * past it is a value of (ir/expr.ts literalProblem), since an exact value's digits are what its making proves of it,
  * never a domain the value it is compared or computed with is held to, an operand text's any text,
  * a closed id's of every handle of its roster, so a literal compared with a closed id of a subset is any handle of the
- * roster and its type one its value is of (ir/expr.ts literalProblem), and a span's its endpoint's, so a literal is
+ * roster and its type one its value is of (ir/expr.ts literalProblem), and a range's its endpoint's, so a literal is
  * typed by the term it meets and never on its own. An arithmetic operand is typed at the base and judged a value of the
- * term's contract beside it (Typing.operand). A conditional's literal branch beside a closed id of a subset is of its
+ * term's domain beside it (Typing.operand). A conditional's literal branch beside a closed id of a subset is of its
  * own handle's subset instead, and beside an exact value of that value's type (Typing.branchOperand).
  */
 export const adoptedType = (t: ScalarType, role: Role): ScalarType => {
-	if (role === "compare" && t.contract !== undefined) {
+	if (role === "compare" && t.domain !== undefined) {
 		return t
 	}
 	const v = baseOf(t)
@@ -931,14 +931,14 @@ export const adoptedType = (t: ScalarType, role: Role): ScalarType => {
 	if (role === "operand" && v.carrier === "text") {
 		return wildcardText
 	}
-	return withoutSpanWidth(v)
+	return withoutRangeWidth(v)
 }
 
 /** Money's range, a signed 64-bit count of minor units. */
 export const moneyLow: Exact = exactOf(int8Min, moneyFractionDigits)
 export const moneyHigh: Exact = exactOf(int8Max, moneyFractionDigits)
 
-/** Every value of a carrier, before any contract: what a value of its base type can be. */
+/** Every value of a carrier, before any domain: what a value of its base type can be. */
 const carrierBounds = (t: PlainType): Bounds | undefined => {
 	switch (t.carrier) {
 		case "int2":
@@ -997,10 +997,10 @@ const carrierBounds = (t: PlainType): Bounds | undefined => {
 	}
 }
 
-/** The levels of a contract, outermost first, down to its base. */
-export const contractLevels = (t: ScalarType): ReadonlyArray<ContractInfo> => {
-	const levels: Array<ContractInfo> = []
-	for (let c = t.contract; c !== undefined; c = c.base.contract) {
+/** The levels of a domain, outermost first, down to its base. */
+export const domainLevels = (t: ScalarType): ReadonlyArray<DomainInfo> => {
+	const levels: Array<DomainInfo> = []
+	for (let c = t.domain; c !== undefined; c = c.base.domain) {
 		levels.push(c)
 	}
 	return levels
@@ -1036,13 +1036,13 @@ const readingProof = (
 	}
 }
 
-/** The bounds every value of `t` has: its base's, refined by each contract level's atoms over VALUE. */
+/** The bounds every value of `t` has: its base's, refined by each domain level's atoms over VALUE. */
 export const boundsOfType = (t: ScalarType): Bounds | undefined => {
 	const base = carrierBounds(baseOf(t))
 	if (base === undefined) {
 		return undefined
 	}
-	return contractLevels(t).reduce(
+	return domainLevels(t).reduce(
 		(b, c) => (c.predicate === undefined ? b : predicateAtoms(c.predicate).reduce(refine, b)),
 		base
 	)
@@ -1070,12 +1070,12 @@ const carrierFacts = (t: ScalarType): FactSet => {
 const finiteByType: FactSet = Object.freeze({ finite: { kind: "type" } })
 
 /**
- * The facts every value of `t` has: its SQL type's (carrierFacts), and each contract level's declared facts, which its
- * build proved from its predicate (scalar/contract.ts).
+ * The facts every value of `t` has: its SQL type's (carrierFacts), and each domain level's declared facts, which its
+ * build proved from its predicate (scalar/domain.ts).
  */
 export const factsOfType = (t: ScalarType): FactSet => {
 	const facts: { [F in Fact]?: FactSet[F] } = { ...carrierFacts(t) }
-	for (const c of contractLevels(t)) {
+	for (const c of domainLevels(t)) {
 		for (const f of c.facts) {
 			facts[f] = facts[f] ?? { kind: "domain", name: c.name }
 		}
@@ -1084,8 +1084,8 @@ export const factsOfType = (t: ScalarType): FactSet => {
 }
 
 /**
- * Whether no value of `t` is zero, so a float of it holds no -0: its facts state it (a contract that declares nonzero,
- * which its build proved), its bounds hold no zero (a contract's interval atoms refining its base's), or a contract
+ * Whether no value of `t` is zero, so a float of it holds no -0: its facts state it (a domain that declares nonzero,
+ * which its build proved), its bounds hold no zero (a domain's interval atoms refining its base's), or a domain
  * level's predicate states VALUE <> 0, which PostgreSQL's equality, -0 = 0, refuses -0 by too.
  */
 export const excludesZero = (t: ScalarType): boolean => {
@@ -1093,7 +1093,7 @@ export const excludesZero = (t: ScalarType): boolean => {
 	return (
 		factsOfType(t).nonzero !== undefined ||
 		(bounds !== undefined && boundsHave(bounds, "nonzero")) ||
-		contractLevels(t).some(
+		domainLevels(t).some(
 			(c) =>
 				c.predicate !== undefined && predicateAtoms(c.predicate).some((a) => a.kind === "nonzero")
 		)
@@ -1167,7 +1167,7 @@ const literalNumber = (
 		case "cidr":
 		case "handle":
 		case "handles":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return undefined
@@ -1183,7 +1183,7 @@ export const tableNumber = (
 const zero: Exact = exactOf(0n, 0)
 const oneExact: Exact = exactOf(1n, 0)
 
-/** The comparisons a contract predicate states of VALUE and a literal. */
+/** The comparisons a domain predicate states of VALUE and a literal. */
 type Comparison = "lt" | "le" | "gt" | "ge" | "eq" | "ne"
 
 const comparisonOf = (fn: NativeFn | undefined): Comparison | undefined =>
@@ -1257,7 +1257,7 @@ const comparisonAtom = (
 }
 
 /**
- * The first of the facts a contract declares that its predicate, over its base's values, does not prove: from the
+ * The first of the facts a domain declares that its predicate, over its base's values, does not prove: from the
  * base's facts and the interval and never-zero atoms the predicate's top-level conjuncts state (predicateAtoms), or
  * undefined where it proves every one.
  */
@@ -1283,7 +1283,7 @@ export const opFn = (e: TableExpr & { readonly kind: "op" }): NativeFn | undefin
 	nativeOp(e.op)?.fn
 
 /**
- * The atoms of a contract's predicate that state an interval of its VALUE: the comparisons and BETWEEN of VALUE with a
+ * The atoms of a domain's predicate that state an interval of its VALUE: the comparisons and BETWEEN of VALUE with a
  * literal, at the top level of a conjunction. Every other conjunct states nothing here.
  */
 const predicateAtoms = (table: ExprTable): ReadonlyArray<Refinement> => {
@@ -2189,9 +2189,9 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * A coercion into `to`'s contract or regex refinement, which PostgreSQL validates: the lowering admits it with the
+	 * A coercion into `to`'s domain or regex refinement, which PostgreSQL validates: the lowering admits it with the
 	 * proof that the value satisfies it, a literal judged before any SQL (DomainLiteral), a parameter PostgreSQL checks
-	 * as it binds it (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each contract level's
+	 * as it binds it (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each domain level's
 	 * predicate; else PartialOperation. `checked` is how the value's own refinement is checked before any SQL.
 	 */
 	domainCast(
@@ -2261,7 +2261,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * A literal adopting `type`, admitted as every typed slot admits one (evaluate.ts admitLiteral): the base here, then,
-	 * where the term is compiled, the contract and the regex refinement, which the lowering judges.
+	 * where the term is compiled, the domain and the regex refinement, which the lowering judges.
 	 */
 	literal(value: LiteralDesc, type: ScalarType, at: SourceLoc): Typed {
 		if (isInstantType(type)) {
@@ -2276,9 +2276,9 @@ class Typing<R extends Refs> {
 
 	/**
 	 * A parameter, of its declared type: a term like any other. Its placeholder is typed by its
-	 * refinement's domain where its declared type is a contract or a pattern (lower/conservative/context.ts
+	 * refinement's domain where its declared type is a domain or a pattern (lower/conservative/context.ts
 	 * paramTypeRef), which PostgreSQL checks the value against as it binds it, so the parameter has its type's bounds and
-	 * facts, a contract's declared ones among them.
+	 * facts, a domain's declared ones among them.
 	 */
 	param(param: ParamRef<R>, at: SourceLoc): Typed {
 		const params = this.env.params
@@ -2345,8 +2345,8 @@ class Typing<R extends Refs> {
 	 * (adoptedType), which the operation reads exactly. A bare literal compared with a term is a
 	 * value of the term's type as written, refused where it has more digits than a numeric(p, s) term holds (literal.ts
 	 * oppositeLiteralProblem), as a match's binding and a side's selector are: the comparison reads it exactly, never
-	 * rounded. A bare literal beside a contract's term in arithmetic is a value opposite that term, so it is a value of
-	 * its type, as README reads a value opposite a term: the contract judges it where the term is compiled
+	 * rounded. A bare literal beside a domain's term in arithmetic is a value opposite that term, so it is a value of
+	 * its type, as README reads a value opposite a term: the domain judges it where the term is compiled
 	 * (DomainLiteral, the tape's admission), and the operation reads it at the base it computes over.
 	 */
 	operand(desc: ExprDesc<Located, R>, against: ScalarType, role: Role, at: SourceLoc): Typed {
@@ -2355,7 +2355,7 @@ class Typing<R extends Refs> {
 				this.asWritten(desc.value, against, at)
 			}
 			const literal = this.literal(desc.value, this.adopt(against, role), at)
-			if (role === "arithmetic" && against.contract !== undefined) {
+			if (role === "arithmetic" && against.domain !== undefined) {
 				this.#tape.push({ kind: "admits", value: desc.value, type: against, at })
 			}
 			return literal
@@ -2374,7 +2374,7 @@ class Typing<R extends Refs> {
 	/**
 	 * A retype (ir/desc.ts RetypeDesc): its argument restated at `to`, a type of the argument's own base carrier, with
 	 * `to`'s facts, proved by the equality of its scope that navigation substituted it under (`refined`): the value is
-	 * the argument's, so it lies in `to`'s contract as in the argument's. No node and no check: it prints as its
+	 * the argument's, so it lies in `to`'s domain as in the argument's. No node and no check: it prints as its
 	 * argument. A retype across two carriers is no equality's, and is refused.
 	 */
 	retype(desc: Extract<ExprDesc<Located, R>, { readonly kind: "retype" }>, at: SourceLoc): Typed {
@@ -3223,7 +3223,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * Text.utf16Length(x): x's UTF-16 code units, JavaScript's String.length (registry.ts textUtf16Length), at most
-	 * MaxAllocSize as char_length is. It exists where char_length does, in contract predicates, row checks and generated
+	 * MaxAllocSize as char_length is. It exists where char_length does, in domain predicates, row checks and generated
 	 * fields, never in a query, and it is defined where x is within regexTextMaxBytes (`bounded`), which x's byte bound
 	 * proves: its type's, or the guard Logic.when(Num.within(Text.octetLength(x), 0, bytes), ...) whose branch
 	 * it stands in; nothing else does, so no law that reads it raises on a long text.
@@ -3307,7 +3307,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * Net.within(a, b), Net.strictlyWithin(a, b) and Net.overlaps(a, b): PostgreSQL's `a <<= b`, `a << b` and `a && b`
-	 * over the network types (registry.ts netContainment), each operand an inet or a cidr, a contract over one among
+	 * over the network types (registry.ts netContainment), each operand an inet or a cidr, a domain over one among
 	 * them, of either type whatever the other's, since an address is tested against a network as each is stored; a
 	 * literal takes the first operand's type, as every literal takes the type of the term it meets. Each is false across
 	 * the address families and defined on every pair of values, so it stands in a query, a check and a law alike.
@@ -3624,7 +3624,7 @@ class Typing<R extends Refs> {
 		const type: ScalarType = Object.freeze({
 			carrier: "bits",
 			caps: capabilitiesOf("bits"),
-			contract: undefined,
+			domain: undefined,
 			roster: base.roster
 		})
 		const empty = this.literal({ handles: [] }, type, childLoc(at, "empty"))
@@ -3891,7 +3891,7 @@ class Typing<R extends Refs> {
 		const type: ScalarType = Object.freeze({
 			carrier: "bits",
 			caps: capabilitiesOf("bits"),
-			contract: undefined,
+			domain: undefined,
 			roster
 		})
 		return this.emitAt(
@@ -4160,7 +4160,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * The CASE over `p` of two typed branches, each converted into their common type (types.ts commonType): unchanged, by
-	 * a registered widening, by the binary coercion, or into the common contract with its proof (convert). Its values
+	 * a registered widening, by the binary coercion, or into the common domain with its proof (convert). Its values
 	 * are its branches' hull, and its facts its SQL type's alone (settle), as every operation's result: the TypeScript
 	 * type of Logic.cond and Logic.when states none of its branches'.
 	 */
@@ -4181,12 +4181,12 @@ class Typing<R extends Refs> {
 		)
 	}
 
-	/** A value converted into `type`, a supertype of its own: unchanged, widened, coerced, or cast into a contract. */
+	/** A value converted into `type`, a supertype of its own: unchanged, widened, coerced, or cast into a domain. */
 	convert(b: Typed, type: ScalarType, at: SourceLoc): Typed {
 		if (sameShape(b.actual, type)) {
 			return b
 		}
-		if (type.contract !== undefined && !sameRefinement(b.actual, type)) {
+		if (type.domain !== undefined && !sameRefinement(b.actual, type)) {
 			const base = this.convert(b, baseOf(type), at)
 			return this.domainCast(base, type, checkedKind(b.node), at)
 		}
@@ -4365,8 +4365,8 @@ class Typing<R extends Refs> {
 	/**
 	 * The predicate a guard tests over its subject, and the interval it states where it states one: `<> 0`, `>= 0`,
 	 * `> 0`, `> '-Infinity' AND < 'Infinity'`, BETWEEN two literals of the subject's type, or a match of its pattern. A
-	 * fact guard's constant is a value of the subject's value type, never of its contract: a guard tests any value its
-	 * subject's SQL type holds, and a contract need hold no zero, and a numeric typmod no infinity.
+	 * fact guard's constant is a value of the subject's value type, never of its domain: a guard tests any value its
+	 * subject's SQL type holds, and a domain need hold no zero, and a numeric typmod no infinity.
 	 */
 	guardPredicate(
 		guard: GuardDesc,
@@ -4437,7 +4437,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * Type.cast: a registered conversion of the value types, then the target's numeric typmod coercion, then a domain
-	 * cast into a contract or a regex-refined text type, or the binary coercion that drops a typmod or a regex into the
+	 * cast into a domain or a regex-refined text type, or the binary coercion that drops a typmod or a regex into the
 	 * plain type, so the node delivered is of the type the cast names. A cast that changes nothing records nothing. Each
 	 * step is defined everywhere or proved where it stands (castNode, domainCast); a conversion into a float rounds as
 	 * IEEE 754 does. A cast into a computed numeric's bound narrower than numeric's own (numeric.within) stands only
@@ -4501,7 +4501,7 @@ class Typing<R extends Refs> {
 		if (isRefined(to) && !sameRefinement(arg.actual, to)) {
 			return this.domainCast(value, to, checkedKind(arg.node), at)
 		}
-		const plain = value.actual.contract === undefined && to.contract === undefined
+		const plain = value.actual.domain === undefined && to.domain === undefined
 		const shaped =
 			plain && !sameShape(value.actual, to)
 				? this.castNode(value, to, { kind: "coercion" }, at)
@@ -4512,7 +4512,7 @@ class Typing<R extends Refs> {
 	/**
 	 * A parse, Type.cast of a text into a type with a lexical form (scalar/lexical.ts): one cast node at the target's
 	 * base, its numeric typmod included, since the form is the typmod's, defined where the text is a member of the form
-	 * (the lexical precondition, which the lowering proves); then a domain cast into a contract over the base, which the
+	 * (the lexical precondition, which the lowering proves); then a domain cast into a domain over the base, which the
 	 * parsed value's bounds, the base's own, prove or refuse. A base with no lexical form has no parse.
 	 */
 	parse(arg: Typed, to: ScalarType, at: SourceLoc): Typed {
@@ -4563,7 +4563,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * A numeric value coerced into `target`'s typmod: a numeric literal as the literal of the value the coercion stores,
-	 * rounded to the scale half away from zero (values/decimal.ts normalizeNumeric), so a contract over the typmod judges
+	 * rounded to the scale half away from zero (values/decimal.ts normalizeNumeric), so a domain over the typmod judges
 	 * that literal (DomainLiteral); any other value, or a literal the precision cannot hold, by the typmod cast and its
 	 * fits proof.
 	 */
@@ -4814,8 +4814,8 @@ class Typing<R extends Refs> {
 				return this.widthBucket(args, here)
 			case "lower":
 			case "upper": {
-				const s = this.span(arg(0), here)
-				const endpoint = s.span
+				const s = this.range(arg(0), here)
+				const endpoint = s.range
 				const op = this.overload(desc.fn, [s.typed.actual], here)
 				return this.native(op, [s.typed], endpoint, boundsOfType(endpoint), here, desc.fn)
 			}
@@ -5206,22 +5206,22 @@ class Typing<R extends Refs> {
 		)
 	}
 
-	span(
+	range(
 		desc: ExprDesc<Located, R>,
 		at: SourceLoc
-	): { readonly typed: Typed; readonly span: ScalarType } {
+	): { readonly typed: Typed; readonly range: ScalarType } {
 		const s = this.term(desc, at)
-		const info = spanOf(s.nominal)
+		const info = rangeOf(s.nominal)
 		if (info === undefined) {
 			return stop("MalformedDescription", at, `a range term, not ${typeLabel(s.nominal)}`)
 		}
-		return { typed: s, span: info.endpoint }
+		return { typed: s, range: info.endpoint }
 	}
 
 	/** width(s) = upper(s) - lower(s), the exact difference of its endpoints, which never overflows. */
 	width(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
-		const s = this.span(desc, at)
-		const endpoint = baseOf(s.span)
+		const s = this.range(desc, at)
+		const endpoint = baseOf(s.range)
 		const point = boundsOfType(endpoint)
 		const upper = this.native(
 			this.overload("upper", [s.typed.actual], at),
@@ -5615,7 +5615,7 @@ export const constantGuardTests = (
 }
 
 /**
- * Same carrier, numeric typmod, computed numeric bound, exact digit bound, contract name and regex refinement: every
+ * Same carrier, numeric typmod, computed numeric bound, exact digit bound, domain name and regex refinement: every
  * field a conversion changes.
  */
 const sameShape = (a: ScalarType, b: ScalarType): boolean => {
@@ -5635,17 +5635,17 @@ const sameShape = (a: ScalarType, b: ScalarType): boolean => {
 	if (familyDigits(a) !== familyDigits(b)) {
 		return false
 	}
-	if (a.contract?.name !== b.contract?.name) {
+	if (a.domain?.name !== b.domain?.name) {
 		return false
 	}
 	return sameRegex(textOf(a), textOf(b))
 }
 
-/** Whether a value already carries the refinement a cast target names: the same contract, or the same regex. */
+/** Whether a value already carries the refinement a cast target names: the same domain, or the same regex. */
 export const sameRefinement = (a: ScalarType, to: ScalarType): boolean => {
-	const { contract } = to
-	if (contract !== undefined) {
-		return a.contract?.name === contract.name && meets(a, to)
+	const { domain } = to
+	if (domain !== undefined) {
+		return a.domain?.name === domain.name && meets(a, to)
 	}
 	return sameShape(a, to)
 }
@@ -5653,7 +5653,7 @@ export const sameRefinement = (a: ScalarType, to: ScalarType): boolean => {
 const compatibleCore = (a: ScalarType, b: ScalarType): boolean => meets(baseOf(a), baseOf(b))
 
 /**
- * Whether a description is a bare reference: a variable, a row's field, a contract's VALUE or a parent's column, the
+ * Whether a description is a bare reference: a variable, a row's field, a domain's VALUE or a parent's column, the
  * leaf kinds, which no other arm of a description holds.
  */
 const isReference = <R extends Refs>(desc: ExprDesc<Located, R>): desc is LeafDesc<R> =>
@@ -5681,15 +5681,15 @@ const typed = <R extends Refs>(
  * An ExprDesc<Located, R>, as a builder records it or a description carries it, is resolved against the static
  * overload registry: each node's type (nominal and actual), what is proved of its values (bounds and facts), its chosen
  * overload, the conversions between its operands and it, and the type a literal adopts. The environment supplies the
- * leaves (rule variables, a check's fields, a contract's VALUE, a builder's placeholders), the parameters, the
+ * leaves (rule variables, a check's fields, a domain's VALUE, a builder's placeholders), the parameters, the
  * descriptors, the closed relations and the text analysis (TextAnalysis), so the same typing serves a builder, which
  * types its term before it knows where the term stands, and every site a term is compiled at. Typing follows
  * PostgreSQL's overload resolution, never JavaScript's number-versus-bigint distinction:
  *
- * - Operands of one operation meet (types.ts meets): a contract and its bare base never meet without Type.base, and
- *   arithmetic over a contract yields the base; an exact value meets the plain values of its family, widened exactly.
+ * - Operands of one operation meet (types.ts meets): a domain and its bare base never meet without Type.base, and
+ *   arithmetic over a domain yields the base; an exact value meets the plain values of its family, widened exactly.
  * - A literal never stands first and has no type of its own: it adopts the type of the term it meets. In a comparison,
- *   an IN list, BETWEEN bounds or a conditional's branch it adopts that term's contract or regex refinement; in
+ *   an IN list, BETWEEN bounds or a conditional's branch it adopts that term's domain or regex refinement; in
  *   arithmetic it adopts the term's value type, the unconstrained base, opposite an exact value its family's plain
  *   carrier.
  * - A parameter is a term of its declared type, first included, which its caller binds; a typed constant
@@ -5716,9 +5716,9 @@ export const typePredicate = <R extends Refs>(
 ): Result.Result<TermTyping<R>, CompileError> => typed(env, (t) => t.predicate(desc, env.loc))
 
 /**
- * Types a term a function returns unchanged, the argument of min or max: delivered with the contract the term has.
- * Where its node computes it without that contract, a parameter bound as its base or a Type.base whose node still
- * carries the contract it drops, the node is converted into the term's own type, as LEAST and GREATEST convert their
+ * Types a term a function returns unchanged, the argument of min or max: delivered with the domain the term has.
+ * Where its node computes it without that domain, a parameter bound as its base or a Type.base whose node still
+ * carries the domain it drops, the node is converted into the term's own type, as LEAST and GREATEST convert their
  * operands (Typing.convert).
  */
 export const typeReturned = <R extends Refs>(
@@ -5727,9 +5727,7 @@ export const typeReturned = <R extends Refs>(
 ): Result.Result<TermTyping<R>, CompileError> =>
 	typed(env, (t) => {
 		const x = t.whole(desc, env.loc)
-		return x.actual.contract?.name === x.nominal.contract?.name
-			? x
-			: t.convert(x, x.nominal, env.loc)
+		return x.actual.domain?.name === x.nominal.domain?.name ? x : t.convert(x, x.nominal, env.loc)
 	})
 
 /**

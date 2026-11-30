@@ -4,7 +4,7 @@
  * of the program's box, checked disarmed beside the program at scale and its twin, the batch's own lines.
  *
  * Properties: the program typechecks at scale, every ChangeSet applied through its workload's handle; the head a
- * contract host reaches, a relation's fact and candidate keys, and the relations a ChangeSet writes, at the first and
+ * domain host reaches, a relation's fact and candidate keys, and the relations a ChangeSet writes, at the first and
  * the last relation, are identical to the twin's; and a ChangeSet in a workload over a role that does not write its
  * relation, and a query's rows inserted into another relation, raise exactly the diagnostics, codes and refusals, they
  * raise over the twin. Oracle: the twin, a program at the smallest scale the probes read.

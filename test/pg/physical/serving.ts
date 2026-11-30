@@ -15,7 +15,7 @@ import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
  *
  * - Law 1: PostgreSQL plans exactly the advised plan, every atom matched, no node disabled;
  * - Law 2: every column it conditions that the index stores is in the index condition of its scan, never in a filter, so
- *   no row it reads is rechecked by a condition the index could have searched: a B-tree that holds a span and never
+ *   no row it reads is rechecked by a condition the index could have searched: a B-tree that holds a range and never
  *   searches it by overlap, a GiST index whose placement leaves a probed column unsearched, a lookup by columns an index
  *   holds after one the probe leaves unbound;
  * - the budget: run on the filled tables (EXPLAIN ANALYZE of its generic plan, as every session grizzle opens plans), its
@@ -93,7 +93,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * What a probe asks of its relation: every key equal to a value; an equality prefix and its last key bounded on both
  * sides (by its sampled value alone, by the half of the column's extent holding it after a prefix); an equality prefix,
  * a seek's fixed keys (AccessIndexRequest `fixed`), and the order of the keys after it; equality on each scalar key and
- * overlap on each span key; the nearest vectors; the documents a query matches; the networks a value contains.
+ * overlap on each range key; the nearest vectors; the documents a query matches; the networks a value contains.
  */
 const shapes = ["equality", "range", "ordered", "overlap", "nearest", "match", "contain"] as const
 export type Shape = (typeof shapes)[number]
@@ -118,7 +118,7 @@ const accessShape: Readonly<Record<AccessUse, Shape>> = {
 
 /**
  * A law's probe by its access method: a B-tree probe looks every requested column up by equality, as a hash probe looks
- * up its one column, and a GiST probe tests equality on each scalar and overlap on each span (a PERIOD reference's, a
+ * up its one column, and a GiST probe tests equality on each scalar and overlap on each range (a PERIOD reference's, a
  * coverage's).
  */
 const lawShape: Readonly<Record<IndexRequest["method"], Shape>> = {
@@ -299,7 +299,7 @@ const tableSql = (installed: Judged, relation: string): string =>
 	printObjectName(installed.installation.names.relation(relation))
 
 /**
- * The rows the series of a load makes for each relation: enough that an index of a 16-byte key spans some 70 leaf
+ * The rows the series of a load makes for each relation: enough that an index of a 16-byte key ranges some 70 leaf
  * pages and two levels, so a probe and a sweep of its index differ by far more than one descent.
  *
  * @limitKind measured
@@ -307,7 +307,7 @@ const tableSql = (installed: Judged, relation: string): string =>
  * @unit rows
  * @scope each relation of one case's load, in one rolled-back transaction a pg_class state
  * @evidence a B-tree of 20,000 16-byte keys holds about 70 leaf pages under one root (PostgreSQL 19, nbtree's 8 kB
- *   pages), and a GiST index of a span key over them some 150: a sweep of either reads tens of pages past a probe's
+ *   pages), and a GiST index of a range key over them some 150: a sweep of either reads tens of pages past a probe's
  *   bound of its height and a row's two pages
  */
 const volumeRows = 20_000
@@ -365,12 +365,12 @@ export const volumeState = (
  */
 interface Table {
 	readonly quoted: string
-	readonly spans: ReadonlySet<string>
+	readonly ranges: ReadonlySet<string>
 	readonly vectors: ReadonlySet<string>
 }
 
-/** What a column of a table is, by its type under its domains: a span or anything else, and the vector type or not. */
-type ColumnKinds = ReadonlyArray<readonly [string, "span" | "other", "true" | "false"]>
+/** What a column of a table is, by its type under its domains: a range or anything else, and the vector type or not. */
+type ColumnKinds = ReadonlyArray<readonly [string, "range" | "other", "true" | "false"]>
 
 const columnKindsOf = (rows: unknown): ColumnKinds => trusted<ColumnKinds>(rows)
 
@@ -384,14 +384,14 @@ const tableOf = (session: BenchSession, installed: Judged, relation: string) =>
 				"WHERE a.attrelid = $1::text::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped " +
 				"UNION ALL SELECT b.name, t.oid, t.typtype, t.typbasetype, t.typnamespace FROM base AS b " +
 				"JOIN pg_catalog.pg_type AS t ON t.oid = b.typbasetype WHERE b.typtype = 'd'::\"char\") " +
-				"SELECT name::text, CASE WHEN typtype = 'r'::\"char\" THEN 'span' ELSE 'other' END, " +
+				"SELECT name::text, CASE WHEN typtype = 'r'::\"char\" THEN 'range' ELSE 'other' END, " +
 				"(typnamespace = $2::text::pg_catalog.regnamespace)::text FROM base WHERE typtype <> 'd'::\"char\"",
 			[quoted, quoteIdent(installed.installation.names.vectorSchema)]
 		)
 		const columns = columnKindsOf(rows)
 		return {
 			quoted,
-			spans: new Set(Arr.flatMap(columns, ([name, kind]) => (kind === "span" ? [name] : []))),
+			ranges: new Set(Arr.flatMap(columns, ([name, kind]) => (kind === "range" ? [name] : []))),
 			vectors: new Set(
 				Arr.flatMap(columns, ([name, , vector]) => (vector === "true" ? [name] : []))
 			)
@@ -446,7 +446,7 @@ const requestKeys = (
 				opclass: k.opclass
 			}))
 
-/** An operator a probe's condition on a key applies: equality, a range's bounds, or a span's overlap. */
+/** An operator a probe's condition on a key applies: equality, a range's bounds, or a range's overlap. */
 type KeyOperator = "=" | ">=" | "<=" | "&&"
 
 /** A condition a probe states on a key: the installed column, the operator it applies, and its value's text. */
@@ -577,7 +577,7 @@ const probeOf = (
 						return Effect.succeed({
 							conditions: Arr.map(keys, (k, index): KeyCondition => ({
 								column: k.column,
-								operator: table.spans.has(k.column) ? "&&" : "=",
+								operator: table.ranges.has(k.column) ? "&&" : "=",
 								value: value(index)
 							})),
 							tail: plainTail

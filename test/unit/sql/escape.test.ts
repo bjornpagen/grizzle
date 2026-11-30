@@ -74,7 +74,7 @@ export const twoDifferentTextsAreShownByTheCodePointTheyFirstDifferAtEachAroundI
 						const s0 = Math.max(0, units - context)
 						const e0 = Math.min(text.length, units + context)
 						const boundary = (o: number) => Str.slice(0, o)(text).isWellFormed()
-						const spans = Arr.flatMap([s0 - 1, s0], (from) =>
+						const ranges = Arr.flatMap([s0 - 1, s0], (from) =>
 							Arr.flatMap([e0, e0 + 1], (to) =>
 								from >= 0 &&
 								to <= text.length &&
@@ -85,19 +85,19 @@ export const twoDifferentTextsAreShownByTheCodePointTheyFirstDifferAtEachAroundI
 									: []
 							)
 						)
-						const span = spans[0]
+						const range = ranges[0]
 						assert.ok(
-							span !== undefined,
+							range !== undefined,
 							`the window is its text's run from the context before the difference to the context after it: ${Formatter.format(window)}`
 						)
 						assert.equal(
 							read.before,
-							span.from > 0,
+							range.from > 0,
 							"an ellipsis before exactly where the window is cut"
 						)
 						assert.equal(
 							read.after,
-							span.to < text.length,
+							range.to < text.length,
 							"an ellipsis after exactly where the window is cut"
 						)
 						if (read.before) {

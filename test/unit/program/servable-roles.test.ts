@@ -12,7 +12,7 @@
  * MB at certification's start (32 compiled writes, their artifacts 604 MB), its whole App 710 MB as the served round
  * started (428 MB the statements, mostly their ASTs), and metis's full installation died of them in its change phase.
  *
- * The box, drawn (prepared-levels.fixtures.ts): a login of one to three roles, each writing a span primary key (Room),
+ * The box, drawn (prepared-levels.fixtures.ts): a login of one to three roles, each writing a range primary key (Room),
  * its mutable twin (Hold) and a scalar key (Plain), its workload one to all four of Room's insert, Hold's put, Plain's
  * insert and Plain's put, compiled at READ COMMITTED, and SERIALIZABLE where a member has no READ COMMITTED form.
  *

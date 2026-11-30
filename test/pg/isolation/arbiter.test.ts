@@ -13,7 +13,7 @@
  *   commit every call at READ COMMITTED but one its Invoice's CHECK refuses (an amount off its Lines' sum); at
  *   SERIALIZABLE each call commits, is refused as it is at READ COMMITTED, or meets a serialization failure, a
  *   TransientFailure the caller retries, and only a race that posts an Invoice meets one.
- * - What disjoint writers read, as pg_locks shows it (SSISCAN-04's contract): at READ COMMITTED they hold no SIRead
+ * - What disjoint writers read, as pg_locks shows it (SSISCAN-04's domain): at READ COMMITTED they hold no SIRead
  *   lock; at SERIALIZABLE every SIRead lock they hold is on an index of Invoice, the relation Line's foreign key
  *   references and its counted family's owner, at one of two reads: PostgreSQL's own foreign key check (ri_triggers.c
  *   ri_FastPathCheck under the transaction snapshot), and the owner INSERT's probe at its key, which proposes only

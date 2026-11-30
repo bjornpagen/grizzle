@@ -1,20 +1,20 @@
 /**
- * A check over a derived rule that equates a contract's field with Type.base of a natural, `r.eq(stage,
- * Type.base(number))`, beside a union of rules that delivers the contract at that stage, compiles to its installation
+ * A check over a derived rule that equates a domain's field with Type.base of a natural, `r.eq(stage,
+ * Type.base(number))`, beside a union of rules that delivers the domain at that stage, compiles to its installation
  * (analysis/theory/navigate.ts Navigator #defined): a variable an inlined import binds is defined by the import's own
  * head term for its column, of the column's type. Defined by the first equality of it, the judge's probe of an
  * assignment restricted the limits' union inside to the stage the rule equates with the written number's base
  * (`boundInside`) and defined the union's stage by that base, so the union delivered its Stage column as a bigint, and
  * the checker refused the step that reads Budget at it ("operands of one type: the variable bound to parameter via0.1
- * is bigint, stage is contract …"), a schema the builders and the types admit: metis's FirstBudget at
+ * is bigint, stage is domain …"), a schema the builders and the types admit: metis's FirstBudget at
  * delivery/src/level.ts:298-310, its timing limits a union of three rules, refused on grizzle 1b28f756 and on main
  * 52e6155af.
  *
  * Property: over every case, the schema compiles to its installation.
  *
  * The box: Assignment(child, number: natural), Budget(child, stage: Stage, remaining) and Limit(number, seconds),
- * Stage a contract over int8 as qti-pie's SittingKey is; each assignment's sitting at the stage its number casts
- * into Stage under the contract's key; the limits, a union of one or two rules over the sittings; First, each budget
+ * Stage a domain over int8 as qti-pie's SittingKey is; each assignment's sitting at the stage its number casts
+ * into Stage under the domain's key; the limits, a union of one or two rules over the sittings; First, each budget
  * beside its limit where its stage is the assignment's number, the equality written `stage = base(number)`, `base(number)
  * = stage` or `base(stage) = base(number)`, and a check of First. metis's shape, the first equality over a union of two
  * rules, is a case of the box.
@@ -27,8 +27,8 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { caseGen, type Feature, judged } from "#test/unit/laws/refined-restriction.fixtures.ts"
 
-/** A check over a rule equating a contract's field with a natural's base, beside a union delivering the contract, compiles. */
-export const aCheckOverARuleEquatingAContractsFieldWithANaturalsBaseBesideAUnionDeliveringTheContractCompiles =
+/** A check over a rule equating a domain's field with a natural's base, beside a union delivering the domain, compiles. */
+export const aCheckOverARuleEquatingADomainsFieldWithANaturalsBaseBesideAUnionDeliveringTheDomainCompiles =
 	property.exhaust(finite(caseGen), {
 		needs: {},
 		situations: [

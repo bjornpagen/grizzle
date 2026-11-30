@@ -27,7 +27,7 @@ import { type Declarations, fieldDescOf } from "#compiler/schema/field-desc.ts"
  *   numeric over the integers and numeric, double precision over the floats. A numeric result carries no typmod, since
  *   SUM and AVG do not inherit an input precision or scale, but the bound its definition proves (ir/scalar.ts
  *   NumericBound), which every read of the field then has;
- * - a contract field, or its `min` or `max`, keeps its brand and its domain; its `sum` or `mean` has its base's result
+ * - a domain field, or its `min` or `max`, keeps its brand and its domain; its `sum` or `mean` has its base's result
  *   type;
  * - a regex-refined text field keeps its patterns; a computed text value whose patterns are not preserved has the
  *   canonical wildcard, `^.*$` under `su` (ir/scalar.ts wildcardPattern);

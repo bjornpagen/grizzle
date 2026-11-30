@@ -152,7 +152,7 @@ export const renamed = (statement: SqlStatement): SqlStatement =>
 	})
 
 /**
- * The root hole's contract: its variants are the walk's first rewrites, of kind "statement" at site 0, each exactly
+ * The root hole's domain: its variants are the walk's first rewrites, of kind "statement" at site 0, each exactly
  * the variant, and no other site is of that kind.
  */
 export const rootHoleFirst = (statement: SqlStatement): void => {

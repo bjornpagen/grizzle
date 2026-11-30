@@ -83,11 +83,11 @@ import {
 	RULE_KINDS,
 	type RuleKind,
 	ruleText,
-	SPAN_RELATIONS,
-	spanLawsOf,
-	type SpanRule,
-	type SpanRuleKind,
-	spanRuleText,
+	RANGE_RELATIONS,
+	rangeLawsOf,
+	type RangeRule,
+	type RangeRuleKind,
+	rangeRuleText,
 	type State
 } from "#test/support/native/schemas.ts"
 
@@ -125,9 +125,9 @@ export interface RuleEntry {
 	readonly installed: Installed
 }
 
-/** A span rule of the span box with its installation, compiled once before the box is enumerated. */
-export interface SpanEntry {
-	readonly rule: SpanRule
+/** A range rule of the range box with its installation, compiled once before the box is enumerated. */
+export interface RangeEntry {
+	readonly rule: RangeRule
 	readonly installed: Installed
 }
 
@@ -443,7 +443,7 @@ export const LEMMA_ORACLE: Oracle = {
 	name: "the family model's run of each transaction and its constraints (test/support/families/mutate.ts, theorem.ts)"
 }
 
-export type SpanFeature = SpanRuleKind | Verdict
+export type RangeFeature = RangeRuleKind | Verdict
 
 /**
  * What the explored schemas note: each rule kind, verdict and variant, and a rule accepted with a row on every side its
@@ -1013,8 +1013,8 @@ const pairLaws = (p: Pair): PairLaws => {
 	switch (p.on) {
 		case "items":
 			return { on: relations, first: lawsOf(p.first), second: lawsOf(p.second) }
-		case "spans":
-			return { on: SPAN_RELATIONS, first: spanLawsOf(p.first), second: spanLawsOf(p.second) }
+		case "ranges":
+			return { on: RANGE_RELATIONS, first: rangeLawsOf(p.first), second: rangeLawsOf(p.second) }
 	}
 }
 
@@ -1022,7 +1022,7 @@ const pairLiteral = (p: Pair): string => {
 	const rules =
 		p.on === "items"
 			? [ruleText(p.first), ruleText(p.second)]
-			: [spanRuleText(p.first), spanRuleText(p.second)]
+			: [rangeRuleText(p.first), rangeRuleText(p.second)]
 	return `${p.stated}: ${Arr.join(rules, " | ")}: ${Formatter.format(p.state)}`
 }
 

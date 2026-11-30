@@ -31,7 +31,7 @@ const crossCarrier: ReadonlySet<string> = new Set([
  * numeric typmod cast that rounds is not an equality-preserving rename". The admitted injective set is deliberately
  * small and is decided over native equality, the equality DISTINCT and the key constraints compare under:
  *
- * - a cast within one carrier that keeps every value: dropping or adding a contract or text refinement (a domain cast
+ * - a cast within one carrier that keeps every value: dropping or adding a domain or text refinement (a domain cast
  *   only validates membership), a numeric cast whose target scale does not round the source's, a vector cast that
  *   keeps the dimension, a closed id's or a set's cast within its roster;
  * - a widening integer cast, a proved integer narrowing (it is exact where it stands, never merges two values), an

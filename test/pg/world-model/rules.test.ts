@@ -7,7 +7,7 @@ import {
 	programProperty
 } from "#test/support/worlds/drive/suite.ts"
 
-/** The worlds model: rules: every law family meets writes through partial worlds, and span-keyed and pure-set entries write as the model says. */
+/** The worlds model: rules: every law family meets writes through partial worlds, and range-keyed and pure-set entries write as the model says. */
 export const rules = programProperty({
 	installs,
 	focus,

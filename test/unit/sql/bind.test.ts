@@ -20,7 +20,7 @@
  * a CTE of T's rows are derived once, no LATERAL, their join's condition left their level's and the level joining them
  * by a hash, never derived again for each row of S (read-once's CTE scan run 52 times, 1,800 rows each).
  *
- * Oracle: the specification of the contract's binding rules (CARRY-CONTRACT §1).
+ * Oracle: the specification of the binding rules.
  *
  * Features: a seek at a literal; a whole read of few values alone; a probe driven by an earlier item; a seek at an
  * enclosing level's column; a seek beneath a window at its partition, and a whole read beneath it at no partition; an
@@ -485,7 +485,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					c.note("a column no B-tree holds left a filter")
 				}
 			}),
-		oracle: { kind: "specification", name: "the contract's binding rules (CARRY-CONTRACT §1)" },
+		oracle: { kind: "specification", name: "the binding rules" },
 		kept: [],
 		kills: [
 			{
@@ -506,7 +506,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t? pulledUnion(q.body)\n",
 				replacement: "\t\t? false\n",
-				why: "A derived UNION ALL in parentheses is bound as a level of its own, an append level named by the derived table's alias, where PostgreSQL's parser reads the parentheses as the UNION ALL itself and pulls its members up into the reader's level: serving's read of A's boolean key beside Task's span carried NO_GATHER(r3@r2), PostgreSQL planning NO_GATHER(r3@r1)."
+				why: "A derived UNION ALL in parentheses is bound as a level of its own, an append level named by the derived table's alias, where PostgreSQL's parser reads the parentheses as the UNION ALL itself and pulls its members up into the reader's level: serving's read of A's boolean key beside Task's range carried NO_GATHER(r3@r2), PostgreSQL planning NO_GATHER(r3@r1)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

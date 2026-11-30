@@ -169,7 +169,7 @@ const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Refined
 /**
  * Refined output casts and constant validation statements.
  *
- * A refined output is a delivered column whose descriptor is refined: a contract, or text with a specific pattern. A
+ * A refined output is a delivered column whose descriptor is refined: a domain, or text with a specific pattern. A
  * value PostgreSQL has not proved to be in the refinement may be delivered under it only through a cast to the domain
  * in the delivered output list, which PostgreSQL evaluates for every delivered row, so any delivered value has been
  * checked and an empty result claims nothing. A cast that a scan, WHERE, unused CTE or EXISTS target list

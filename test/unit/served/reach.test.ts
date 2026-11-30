@@ -17,7 +17,7 @@
  *   it holds it does not, a defect or a refusal and never a layer.
  * - Laws, sufficiency and minimality: each role's refusals hold exactly what its writes can raise of its installation,
  *   its table constraints and triggers, each domain's CHECK with its uses on the written tables alone, its unstored
- *   contract domains, the theory's laws over the written relations, their generated columns, their rosters' domains,
+ *   declared domains, the theory's laws over the written relations, their generated columns, their rosters' domains,
  *   their tables and headings, and the query entries it writes through into them; and every role, writing or not,
  *   holds the domains its members' parameters are cast to at the boundary, and their rosters' (served-reach.ts castBy).
  *
@@ -53,7 +53,7 @@ export const aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanRe
 			"a domain shared with a relation the role does not write",
 			"a law a write statement raises",
 			"a write through a query entry reading a context",
-			"a clocked member with a contract-typed param"
+			"a clocked member with a domain-typed param"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, notes: Case<Feature>) =>

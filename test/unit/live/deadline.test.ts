@@ -124,7 +124,7 @@ export const theLeadersStreamDeadlineAStreamEndsWithReplicationSilentExactlyOnce
 			{
 				file: "packages/grizzle/src/adapter/live/leader.ts",
 				original: "\t\t\t\t\t\t\t? Effect.fail(new ReplicationSilent({ millis: deadline.millis }))",
-				replacement: "\t\t\t\t\t\t\t? clock.sleep(span)",
+				replacement: "\t\t\t\t\t\t\t? clock.sleep(range)",
 				why: "Where the stream has been silent for its deadline, the watch sleeps another one in place of ending it, so a leader whose connection the network dropped without a word holds the installation's lock forever."
 			}
 		]

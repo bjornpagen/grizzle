@@ -8,16 +8,16 @@ import { fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 
-const spanKey = Symbol("Span")
-/** A span a call adds to its clock's reading, bounded by its predicate, so a millis reading plus it fits a bigint with no
+const rangeKey = Symbol("Range")
+/** A range a call adds to its clock's reading, bounded by its predicate, so a millis reading plus it fits a bigint with no
  * guard (core/clock.ts clockReadingRange). */
-const Span = domain<typeof spanKey>()("Span", int8, (d) =>
+const Range = domain<typeof rangeKey>()("Range", int8, (d) =>
 	Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)])
 )
 
 /** The call's reading of the database's clock plus the parameter `by`, cast into bigint with no guard, as den's lease. */
 const after = <const By extends string>(by: By) =>
-	Type.cast(Num.add(Type.base(param("now", int8)), Type.base(param(by, Span))), int8)
+	Type.cast(Num.add(Type.base(param("now", int8)), Type.base(param(by, Range))), int8)
 
 /** How deep the insert's rows nest: no family, one sequence of members, or members nesting members of their own. */
 type Depth = 0 | 1 | 2
@@ -54,20 +54,20 @@ export const computingFeatures = (c: Computing): ReadonlyArray<ComputingFeature>
  * insert computing `until`, or `due` with it, built as a JavaScript caller builds it (write/changeset/value.ts).
  */
 export const computingOf = (c: Computing) => {
-	const Spans = relation("Spans", { span: Span }, ["span"])
+	const Ranges = relation("Ranges", { range: Range }, ["range"])
 	const key = { q: int4, due: int8 }
 	const S = ((): AnySchema => {
 		switch (c.depth) {
 			case 0: {
 				const Owner = relation("Owner", { ...key, until: int8 }, ["q", "due"])
-				return schema("Computing", [Spans, Owner], [])
+				return schema("Computing", [Ranges, Owner], [])
 			}
 			case 1: {
 				const Owner = relation("Owner", { ...key, until: int8, ms: drawn(natural) }, ["q", "due"])
 				const M1 = relation("M1", { ...key, at: drawn(natural), v: int4 }, ["q", "due", "at"])
 				return schema(
 					"Computing",
-					[Spans, Owner, M1],
+					[Ranges, Owner, M1],
 					[ordered(on(M1, "q", "due", "at"), fin(Owner, "ms"))]
 				)
 			}
@@ -86,7 +86,7 @@ export const computingOf = (c: Computing) => {
 				])
 				return schema(
 					"Computing",
-					[Spans, Owner, M1, M2],
+					[Ranges, Owner, M1, M2],
 					[
 						ordered(on(M1, "q", "due", "at"), fin(Owner, "ms")),
 						ordered(on(M2, "q", "due", "at", "bt"), fin(M1, "ns"))

@@ -12,7 +12,7 @@
  * and integers. PostgreSQL must accept every such fact into the key's unique index.
  *
  * Text is bounded in each spelling the compiler accepts: its pattern ^.{0,n}$, n within PostgreSQL's repetition limit
- * (regexMaxRepeat), a contract's charLength(value) <= n over the wildcard pattern, or a contract's
+ * (regexMaxRepeat), a domain's charLength(value) <= n over the wildcard pattern, or a domain's
  * octetLength(value) <= n over it, which bounds the text's bytes exactly and reaches the item limit at the byte. A key's
  * entry is counted at exact offsets through its fixed-width prefix, so a key whose bounded text comes after fixed-width
  * fields alone is sized to the byte PostgreSQL lays out.

@@ -3,19 +3,19 @@
  * queries as checked relational IR.
  *
  * The queue example gives minimal definitions of the closed relations Kind, Resource, Outcome and Reason and the
- * contracts Digest, Slot, SeatNo and Instant, which the fixture uses:
+ * domains Digest, Slot, SeatNo and Instant, which the fixture uses:
  *
  *   const Kind = closed.ordered("Kind", ["render", "transcode"])
  *   const Resource = closed.ordered("Resource", ["gpu", "cpu"])
  *   const Outcome = closed.ordered("Outcome", ["succeeded", "failed"])
  *   const Reason = closed.ordered("Reason", ["malformed", "unsupported"])
- *   const Digest = contract("Digest", str.regex("^[0-9a-f]{64}$"))     // a lowercase SHA-256 hex digest
- *   const Slot = contract("Slot", int4, (v) => Logic.ge(v, 0))
- *   const SeatNo = contract("SeatNo", int4, (v) => Logic.ge(v, 0))
- *   const Instant = contract("Instant", int8)                      // epoch microseconds; brand only
+ *   const Digest = domain("Digest", str.regex("^[0-9a-f]{64}$"))     // a lowercase SHA-256 hex digest
+ *   const Slot = domain("Slot", int4, (v) => Logic.ge(v, 0))
+ *   const SeatNo = domain("SeatNo", int4, (v) => Logic.ge(v, 0))
+ *   const Instant = domain("Instant", int8)                      // epoch microseconds; brand only
  *
  * Digest keys are bounded ASCII text, so they are representable B-tree keys and spread uniformly; Instant is the
- * brand-only contract of the calendar pattern, as in the payroll ledger.
+ * brand-only domain of the calendar pattern, as in the payroll ledger.
  *
  * The queue example states the claimable, freeSeat and pick rules only in prose. The IR below writes them out as that
  * prose says: each standing split at the holder's start key `from` with a literal `wrap` that orders the keys at or
@@ -43,10 +43,10 @@ import {
 	value
 } from "#test/support/fixtures/ir/desc.ts"
 
-const Digest = f.contract("Digest", f.regex("^[0-9a-f]{64}$", "u"), undefined)
-const Slot = f.contract("Slot", f.integer, ge(value, literal(0)))
-const SeatNo = f.contract("SeatNo", f.integer, ge(value, literal(0)))
-const Instant = f.contract("Instant", f.bigint, undefined)
+const Digest = f.domain("Digest", f.regex("^[0-9a-f]{64}$", "u"), undefined)
+const Slot = f.domain("Slot", f.integer, ge(value, literal(0)))
+const SeatNo = f.domain("SeatNo", f.integer, ge(value, literal(0)))
+const Instant = f.domain("Instant", f.bigint, undefined)
 
 const Standing = closed.ordered("Standing", ["wanted", "leased", "done", "denied"])
 const Kind = closed.ordered("Kind", ["render", "transcode"])

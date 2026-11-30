@@ -112,7 +112,7 @@ type Declared = Field<unknown, Exclude<SqlTag, StoredOnlySql>, unknown>
 
 /**
  * A type a field is declared of: its label, its descriptor, its values as a caller writes them, and its accumulated
- * field starting at a value, a consumer's contract's under its key (types/fields MintKey).
+ * field starting at a value, a consumer's domain's under its key (types/fields MintKey).
  */
 interface DeclaredCarrier {
 	readonly label: string
@@ -129,8 +129,8 @@ const declaredOf = (label: string, type: Declared): DeclaredCarrier => ({
 	accumulate: (first) => accumulated(type, first)
 })
 
-/** A consumer's contract over the values of order.fixtures.ts's case of `label`, accumulated under its key. */
-const contractOf = (label: string, type: Declared, key: symbol): DeclaredCarrier => ({
+/** A consumer's domain over the values of order.fixtures.ts's case of `label`, accumulated under its key. */
+const domainOf = (label: string, type: Declared, key: symbol): DeclaredCarrier => ({
 	label,
 	type,
 	values: orderCaseOf(label).values,
@@ -161,7 +161,7 @@ const kindCarrier = declaredOf("closed id", closedId(Kind))
 const centsKey = Symbol("Cents")
 /**
  * Every type a field is declared of that has a text, by a builder, each over the values of its carrier's case: every
- * carrier of order.fixtures.ts that a field has (numeric and text at no typmod or pattern are no field's), a contract,
+ * carrier of order.fixtures.ts that a field has (numeric and text at no typmod or pattern are no field's), a domain,
  * and natural.
  */
 const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
@@ -173,7 +173,7 @@ const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
 	declaredOf("float8", float8),
 	declaredOf("money", money),
 	booleanCarrier,
-	contractOf("uuid", Id, idKey),
+	domainOf("uuid", Id, idKey),
 	declaredOf("text", str.regex("^.*$", "su")),
 	kindCarrier,
 	declaredOf("set", bit(Kind)),
@@ -184,8 +184,8 @@ const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
 	declaredOf("int8range", range(int8, undefined)),
 	declaredOf("vector(3)", vector(3)),
 	declaredOf("vector(16)", vector(16)),
-	contractOf(
-		"contract Cents",
+	domainOf(
+		"domain Cents",
 		domain<typeof centsKey>()("Cents", int8, undefined, undefined),
 		centsKey
 	),
@@ -199,7 +199,7 @@ const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
 const typeOf = (type: Declared): ScalarType =>
 	describeFieldOrThrow(type, SourceLoc("a declared type", [])).scalar
 
-/** The carriers of no accumulated field, whose value type is none of them: a span's and a vector's. */
+/** The carriers of no accumulated field, whose value type is none of them: a range's and a vector's. */
 const unaccumulable: ReadonlySet<Carrier> = new Set(["range4", "range8", "rangeDate", "vector"])
 
 /**

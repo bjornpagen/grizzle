@@ -43,7 +43,7 @@ const readsOf = (installation: Installation, violation: RelNode): ConservativeIn
  * The full violation query of `law`, its violation DAG as it reads its relations (`reads`), lowered by the oracle
  * baseline over every row: one parameterless statement whose rows are the law's violations. A violation probe reads
  * stored values, which already satisfy their refinements, so a text refinement no stored column carries, such as a
- * contract's base pattern, is typed as text (`ConservativeSubject`).
+ * domain's base pattern, is typed as text (`ConservativeSubject`).
  */
 const violationQuery = (
 	installation: Installation,

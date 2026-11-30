@@ -25,7 +25,7 @@ import type { ParamBinary } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
-import { columnKeyOf, type GeneratedLaw, generatedLaw, type SpanType } from "#compiler/ir/law.ts"
+import { columnKeyOf, type GeneratedLaw, generatedLaw, type RangeType } from "#compiler/ir/law.ts"
 import type {
 	IdentifiedFact,
 	KeyedFacts,
@@ -35,7 +35,7 @@ import type {
 	NormalFacts
 } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { type ScalarType, type SpanCarrier, spanOf } from "#compiler/ir/scalar.ts"
+import { type ScalarType, type RangeCarrier, rangeOf } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { type Columns, textAt } from "#compiler/runtime/write/cells.ts"
 import { keptReads } from "#compiler/runtime/write/decoded.ts"
@@ -74,7 +74,7 @@ import {
 	type CarrierHost,
 	type CarrierSpec
 } from "#compiler/scalar/values/identity.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { KeyHost, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, SlotFacts } from "#compiler/write/frontend/compile.ts"
 
@@ -155,7 +155,7 @@ export const slicedSlot = (slot: NormalizedSlot, from: number, to: number): Norm
 	})
 }
 
-/** Whether a slot's facts may be cut into shares (`slicedSlot`): it has no bytes column, whose one array spans them. */
+/** Whether a slot's facts may be cut into shares (`slicedSlot`): it has no bytes column, whose one array ranges them. */
 export const cuttable = (slot: NormalizedSlot): boolean => slot.binary.size === 0
 
 /**
@@ -361,7 +361,7 @@ export const memberSlots = (groups: ReadonlyArray<GroupData>): ReadonlyArray<str
  * How the same-key checks read one kind of entry: their canonical order, the order they are judged in; the key of an
  * entry's fields, their key texts in the fields' order (identity.ts keyText: a float's -0 and +0 one key, as
  * PostgreSQL's equality holds them) as one identity (core/text.ts textsId), which a TextsMap holds a key's entries by,
- * hashing it once; and an entry's value of a field, which a span's overlap and a refusal's witness read; each reader
+ * hashing it once; and an entry's value of a field, which a range's overlap and a refusal's witness read; each reader
  * built once for its fields and read per entry. An admitted fact is read by
  * its fields' names (`factReading`), a nested row at its cells' positions, its texts the ones its write holds
  * (`rowReading`), so no nested row is read through a record of its fields.
@@ -464,48 +464,35 @@ export interface KeyGeneration {
 /** The host's same-key checks of one written relation's additions (see `normalizeChangeSet`, step 3), decided with the
  * relation: each declared key's law and fields, primary key first, but a key over a generated field PostgreSQL computes,
  * which the host never holds, so the statement that writes the facts compares them there (insert/unique.ts
- * `hostHeld`), a key generation being one the host fills; and each span candidate key whose pairs the probe leaves to
- * the host (`checks`, `Probed`), its law, its compared fields and its span field. A conflict at a span key names its
- * compared fields, then its span field. Each compares every addition, or the ones it names (`AdditionOp`). */
+ * `hostHeld`), a key generation being one the host fills; and each range candidate key whose pairs the probe leaves to
+ * the host (`checks`, `Probed`), its law, its compared fields and its range field. A conflict at a range key names its
+ * compared fields, then its range field. Each compares every addition, or the ones it names (`AdditionOp`). */
 export interface HostChecks {
 	readonly keys: ReadonlyArray<HostKey>
-	readonly spans: ReadonlyArray<HostSpanKey>
+	readonly ranges: ReadonlyArray<HostRangeKey>
 }
 
-/** A declared key the host compares a relation's additions at: its law and its fields, every addition's, or those of
- * one kind (`AdditionOp`). */
-export type HostKey =
-	| {
-			readonly law: LawId
-			readonly described: RecordedLaw
-			readonly fields: ReadonlyArray<HostKeyField>
-	  }
-	| {
-			readonly law: LawId
-			readonly described: RecordedLaw
-			readonly fields: ReadonlyArray<HostKeyField>
-			readonly compares: AdditionOp
-	  }
+/** A declared key the host compares a relation's additions at: its law, its fields, and whose additions it compares
+ * (`KeyCompares`). */
+export interface HostKey {
+	readonly law: LawId
+	readonly described: RecordedLaw
+	readonly fields: ReadonlyArray<HostKeyField>
+	readonly compares: KeyCompares
+}
 
-/** A span candidate key the host compares a relation's additions at (`HostChecks`), every addition's, or those of one
- * kind (`AdditionOp`). */
-export type HostSpanKey =
-	| {
-			readonly law: LawId
-			readonly described: RecordedLaw
-			readonly equal: ReadonlyArray<HostKeyField>
-			readonly span: { readonly field: string; readonly type: SpanType }
-	  }
-	| {
-			readonly law: LawId
-			readonly described: RecordedLaw
-			readonly equal: ReadonlyArray<HostKeyField>
-			readonly span: { readonly field: string; readonly type: SpanType }
-			readonly compares: AdditionOp
-	  }
+/** A range candidate key the host compares a relation's additions at (`HostChecks`), and whose additions it compares
+ * (`KeyCompares`). */
+export interface HostRangeKey {
+	readonly law: LawId
+	readonly described: RecordedLaw
+	readonly equal: ReadonlyArray<HostKeyField>
+	readonly range: { readonly field: string; readonly type: RangeType }
+	readonly compares: KeyCompares
+}
 
 /**
- * The operation whose additions of a stratum's one relation a key or span key over a field the stratum's insert
+ * The operation whose additions of a stratum's one relation a key or range key over a field the stratum's insert
  * computes compares: every row of the call holds the call's one value of that field (ir/instant.ts Stamp `call`), which only the
  * statement that writes the rows computes, so the key compares the puts' alone at all of its fields (`put`) and the
  * inserted facts' alone at its other fields (`insert`), which tell two rows of one call apart. A put and an inserted
@@ -515,11 +502,7 @@ export type HostSpanKey =
 type AdditionOp = "put" | "insert"
 
 /** Whose additions a checked key compares: every addition's, or one kind's (`AdditionOp`). */
-type KeyCompares = "every" | AdditionOp
-
-/** Whose additions `key` compares (`KeyCompares`). */
-const comparedBy = (key: HostKey | HostSpanKey): KeyCompares =>
-	"compares" in key ? key.compares : "every"
+export type KeyCompares = "every" | AdditionOp
 
 /** A key field as the host compares facts at it: its name, and its carrier's spec under the installation's codes. */
 interface KeySpec {
@@ -536,16 +519,16 @@ interface CheckedKey {
 }
 
 /** The host's same-key checks under the installation's codes (`HostChecks`): each key's fields by their specs, and each
- * span key's compared fields, its span field's range spec and the fields a conflict at it names. */
+ * range key's compared fields, its range field's range spec and the fields a conflict at it names. */
 interface CheckedKeys {
 	readonly keys: ReadonlyArray<CheckedKey>
-	readonly spans: ReadonlyArray<{
+	readonly ranges: ReadonlyArray<{
 		readonly law: LawId
 		readonly described: RecordedLaw
 		readonly equal: ReadonlyArray<KeySpec>
-		readonly span: {
+		readonly range: {
 			readonly field: string
-			readonly spec: Extract<CarrierSpec, { readonly carrier: SpanCarrier }>
+			readonly spec: Extract<CarrierSpec, { readonly carrier: RangeCarrier }>
 		}
 		readonly witness: ReadonlyArray<KeySpec>
 		readonly compares: KeyCompares
@@ -584,24 +567,24 @@ const checkedFacts = (
 				law: k.law,
 				described: k.described,
 				fields: k.fields.map(specOf),
-				compares: comparedBy(k)
+				compares: k.compares
 			})),
-			spans: host.spans.map((check) => {
+			ranges: host.ranges.map((check) => {
 				const equal = check.equal.map(specOf)
-				const span = {
-					field: check.span.field,
+				const range = {
+					field: check.range.field,
 					spec: {
-						carrier: check.span.type.carrier,
-						width: defined(spanOf(check.span.type), "a range field's range").width
+						carrier: check.range.type.carrier,
+						width: defined(rangeOf(check.range.type), "a range field's range").width
 					}
 				}
 				return {
 					law: check.law,
 					described: check.described,
 					equal,
-					span,
-					witness: [...equal, { field: span.field, spec: span.spec }],
-					compares: comparedBy(check)
+					range,
+					witness: [...equal, { field: range.field, spec: range.spec }],
+					compares: check.compares
 				}
 			})
 		})
@@ -697,15 +680,15 @@ export const bindGroup = (group: GroupData, codes: Codebook): BindGroup => {
 const sorted = <E>(reading: EntryReading<E>, entries: Iterable<E>): ReadonlyArray<E> =>
 	sortInPlace([...entries], reading.order)
 
-/** An admitted span: a nonempty half-open interval of integers, bigints or dates. */
-type HostSpan = Span<number> | Span<bigint> | Span<CalendarDate>
+/** An admitted range: a nonempty half-open interval of integers, bigints or dates. */
+type HostRange = RangeValue<number> | RangeValue<bigint> | RangeValue<CalendarDate>
 
-/** A span endpoint's position on its line: an integer itself, a date its day number. */
-const position = (endpoint: HostSpan["start"]): bigint =>
+/** A range endpoint's position on its line: an integer itself, a date its day number. */
+const position = (endpoint: HostRange["start"]): bigint =>
 	typeof endpoint === "string" ? BigInt(dayNumber(endpoint)) : BigInt(endpoint)
 
-/** Span starts by position. */
-const spanStartOrder = (a: HostSpan["start"], b: HostSpan["start"]): number => {
+/** RangeValue starts by position. */
+const rangeStartOrder = (a: HostRange["start"], b: HostRange["start"]): number => {
 	const x = position(a)
 	const y = position(b)
 	return x < y ? -1 : x > y ? 1 : 0
@@ -780,7 +763,7 @@ interface Additions<E> {
 	readonly insert: ReadonlyArray<E>
 }
 
-/** The additions a key or span key compares (`KeyCompares`), in the order `additions` holds them. */
+/** The additions a key or range key compares (`KeyCompares`), in the order `additions` holds them. */
 const compared = <E>(compares: KeyCompares, additions: Additions<E>): ReadonlyArray<E> =>
 	compares === "every" ? [...additions.put, ...additions.insert] : additions[compares]
 
@@ -812,9 +795,9 @@ const keyConflictIn = <E>(
 /**
  * Same-key refusal over one stratum's additions of one relation (`normalizeChangeSet`, step 3): the first addition, in
  * canonical order, sharing a declared key's value with an earlier one of another identity, the keys tried primary key
- * first; then the first whose span overlaps an earlier one's at equal scalar fields. Whether two additions of
+ * first; then the first whose range overlaps an earlier one's at equal scalar fields. Whether two additions of
  * different identities share a key's value depends on the set alone, since a key that holds two identities holds two
- * that stand next to each other in canonical order, so a relation of no span key is first asked in the order its
+ * that stand next to each other in canonical order, so a relation of no range key is first asked in the order its
  * entries came in, with no sort: only a write it refuses is sorted, to name the refusal canonical order finds first.
  */
 const sameKey = <E>(
@@ -823,7 +806,7 @@ const sameKey = <E>(
 	additions: Additions<E>
 ): KeyRefusal | undefined => {
 	if (
-		facts.host.spans.length === 0 &&
+		facts.host.ranges.length === 0 &&
 		keyConflictIn(facts, reading, (compares) => compared(compares, additions)) === undefined
 	) {
 		return undefined
@@ -845,26 +828,26 @@ const firstConflict = <E>(
 	if (keyed !== undefined) {
 		return keyed
 	}
-	for (const check of facts.host.spans) {
-		const { span, witness } = check
+	for (const check of facts.host.ranges) {
+		const { range, witness } = check
 		const keyOf = reading.key(check.equal)
-		const spanValue = reading.value(span.field)
-		const groups = new TextsMap<Array<{ readonly entry: E; readonly span: HostSpan }>>()
+		const rangeValue = reading.value(range.field)
+		const groups = new TextsMap<Array<{ readonly entry: E; readonly range: HostRange }>>()
 		for (const e of inOrder(check.compares)) {
-			const value = admitted(span.spec, spanValue(e))
+			const value = admitted(range.spec, rangeValue(e))
 			const k = keyOf(e)
 			const group = groups.getOrInsertComputed(k, () => [])
-			group.push({ entry: e, span: value })
+			group.push({ entry: e, range: value })
 		}
 		for (const group of groups.values()) {
-			/** In start order, a span overlaps an earlier one of its group exactly when it starts before the latest
+			/** In start order, a range overlaps an earlier one of its group exactly when it starts before the latest
 			 * end so far. */
 			const ordered = group.toSorted((x, y) => {
-				const byStart = spanStartOrder(x.span.start, y.span.start)
+				const byStart = rangeStartOrder(x.range.start, y.range.start)
 				return byStart !== 0 ? byStart : reading.order(x.entry, y.entry)
 			})
 			let reach: bigint | undefined
-			for (const { entry, span: value } of ordered) {
+			for (const { entry, range: value } of ordered) {
 				if (reach !== undefined && position(value.start) < reach) {
 					return conflictOf(facts, reading.value, entry, witness, check)
 				}
@@ -910,7 +893,7 @@ type AdmittedGroup =
  *
  * A fact both an insert and a put request is the put's.
  *
- * Overlapping additions under a span candidate key, which exact key values do not show: the
+ * Overlapping additions under a range candidate key, which exact key values do not show: the
  * statement treats a violation of one as an occupant its snapshot did not see, so a pair within the input must
  * be refused here. A unique index's pairs are the statement's, which evaluates its predicate and compares its fields
  * (insert/unique.ts `Probed`).
@@ -941,8 +924,8 @@ type AdmittedGroup =
  *    would be in the final state and break the key whatever was stored. Keys are tried primary
  *    key first, then in declaration order, and facts in canonical order, so the refusal is deterministic. A declared
  *    key over a generated field is no host key: PostgreSQL computes the field, so the statement that writes the facts
- *    compares them there (insert/unique.ts `hostHeld`, `Probed`), and a family's member rows meet it at its index. A span
- *    candidate key also refuses two additions whose spans overlap at equal scalar fields, the pair
+ *    compares them there (insert/unique.ts `hostHeld`, `Probed`), and a family's member rows meet it at its index. A range
+ *    candidate key also refuses two additions whose ranges overlap at equal scalar fields, the pair
  *    the statement would otherwise meet as a violation that aborts it. Deletions are judged at no key: a deletion is
  *    exact fact identity, so of two deleted facts at one key at most one is stored, the other's deletion changes
  *    nothing, and the state after them is lawful whichever is.

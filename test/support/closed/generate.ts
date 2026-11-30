@@ -488,7 +488,7 @@ export const patternGen =
 	(closed: DeclaredName, size: number): Gen<RosterState> =>
 	(source) => {
 		if (size < 1 || size > PLAIN.length) {
-			throw new Error(`a hole pattern spans 1 … ${PLAIN.length} codes, not ${size}`)
+			throw new Error(`a hole pattern ranges 1 … ${PLAIN.length} codes, not ${size}`)
 		}
 		const mask = source.draw(int(1, 2 ** size - 1))
 		const slots = Arr.map(Arr.take(PLAIN, size), (name, code): ModelSlot =>

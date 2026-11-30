@@ -229,8 +229,8 @@ const intLiteralGen: Gen<readonly [IntType, bigint]> = (source) => {
 	] as const
 }
 
-/** An int4 span's text: a lower bound and a greater upper one, half-open, its canonical form. */
-const spanTextGen: Gen<string> = (source) => {
+/** An int4 range's text: a lower bound and a greater upper one, half-open, its canonical form. */
+const rangeTextGen: Gen<string> = (source) => {
 	const lower = source.draw(bigint(-(2n ** 31n), 2n ** 31n - 2n))
 	const upper = lower + 1n + source.draw(bigint(0n, 2n ** 31n - 1n - (lower + 1n)))
 	return `[${lower},${upper})`
@@ -269,7 +269,7 @@ export const literalsGen = (source: Source) => ({
 	reals: source.draw(array(anyReal, { min: 1, max: 24 })),
 	ints: source.draw(array(intLiteralGen, { min: 1, max: 24 })),
 	bools: source.draw(array(boolean, { min: 1, max: 4 })),
-	spans: source.draw(array(spanTextGen, { min: 1, max: 4 }))
+	ranges: source.draw(array(rangeTextGen, { min: 1, max: 4 }))
 })
 
 /** A text literal. */

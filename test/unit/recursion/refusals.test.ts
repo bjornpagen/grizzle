@@ -110,7 +110,7 @@ import {
 	selfVars,
 	shaped,
 	type ShapeFeature,
-	Spans,
+	Ranges,
 	type Spelled,
 	type StateFeature,
 	step,
@@ -271,7 +271,7 @@ export const theStateHeadingAdmitsAColumnOfTheDeclaredTypeCastsAnExactConversion
 								const { cause } = refusedFor(outcome)
 								assert.ok(cause.kind === "inexactConversion", `refused for ${cause.kind}`)
 								/**
-								 * The delivered and declared type labels are the types' own; the rule's contract is the arm, the
+								 * The delivered and declared type labels are the types' own; the rule's domain is the arm, the
 								 * column and the conversion.
 								 */
 								const { recursion, arm, column, conversion } = cause
@@ -559,7 +559,7 @@ export const rPackOverARecursiveArmRefusesRPackOverSelfAsAnAggregateAtItsHeadTer
 		check: (_, c: Case<"packed" | "plain">) => (pack) =>
 			Effect.sync(() => {
 				c.note(pack ? "packed" : "plain")
-				const r = checkQuery(checking(Spans), descOf(covered(pack)), checkOptions("query"))
+				const r = checkQuery(checking(Ranges), descOf(covered(pack)), checkOptions("query"))
 				if (!pack) {
 					succeeded(r)
 					return
@@ -583,7 +583,7 @@ export const rPackOverARecursiveArmRefusesRPackOverSelfAsAnAggregateAtItsHeadTer
 			kind: "specification",
 			name: "check/recursion/scan.ts: r.pack over self is an aggregation over the feedback, refused at its head term"
 		},
-		box: "the step's span packed or delivered as read",
+		box: "the step's range packed or delivered as read",
 		kept: [],
 		kills: [
 			{

@@ -37,10 +37,10 @@ import { spelled } from "#test/support/fixtures/ir/scalar.ts"
 import {
 	field,
 	type LeafBinding,
-	testContract,
+	testDomain,
 	type TestField,
 	testPg,
-	testSpan
+	testRange
 } from "#test/support/unit/compute/support.ts"
 
 /** The heading's columns, of every carrier the catalogue reads, by name. */
@@ -58,11 +58,11 @@ const fields: Readonly<Record<string, TestField>> = {
 	digits: testPg.regex("^[0-9]{1,6}$", "u"),
 	u: testPg.uuid,
 	day: field({ kind: "pg", type: "date" }, "date"),
-	cents: testContract("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n)),
+	cents: testDomain("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n)),
 	mood: field({ kind: "closedId", roster: "Mood", only: undefined }, "code"),
 	zone: testPg.zone,
 	moods: field({ kind: "bit", roster: "Mood" }, "bit"),
-	span: testSpan(testPg.integer),
+	range: testRange(testPg.integer),
 	bin: field({ kind: "bytea" }, "bytea"),
 	addr: testPg.inet,
 	block: testPg.cidr
@@ -81,7 +81,7 @@ export const vars: Readonly<Record<string, LeafBinding>> = Rec.map(fields, (f) =
 
 /**
  * The families of value a description's operand is drawn at: a number of each carrier family, a text, a boolean, a set
- * over a roster, a closed id, a span, bytes and the rest, each the columns of the heading of its family.
+ * over a roster, a closed id, a range, bytes and the rest, each the columns of the heading of its family.
  */
 type Family =
 	| "integer"
@@ -92,7 +92,7 @@ type Family =
 	| "bool"
 	| "bits"
 	| "code"
-	| "span"
+	| "range"
 	| "bytes"
 	| "net"
 	| "other"
@@ -124,7 +124,7 @@ const familyOf = (name: string): Family => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return "span"
+			return "range"
 		case "bytes":
 			return "bytes"
 		case "sha256":
@@ -150,7 +150,7 @@ const families: Arr.NonEmptyReadonlyArray<Family> = [
 	"bool",
 	"bits",
 	"code",
-	"span",
+	"range",
 	"bytes",
 	"net",
 	"other"
@@ -196,9 +196,9 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 	widthBucket: { result: "integer", args: ["numeric", "numeric", "numeric", "integer"] },
 	minScale: { result: "integer", args: ["numeric"] },
 	numeric: { result: "numeric", args: ["integer"] },
-	lower: { result: "integer", args: ["span"] },
-	upper: { result: "integer", args: ["span"] },
-	width: { result: "integer", args: ["span"] },
+	lower: { result: "integer", args: ["range"] },
+	upper: { result: "integer", args: ["range"] },
+	width: { result: "integer", args: ["range"] },
 	charLength: { result: "integer", args: ["text"] },
 	octetLength: { result: "integer", args: ["text"] },
 	utf16Length: { result: "integer", args: ["text"] },
@@ -411,7 +411,7 @@ const bareValue = (family: Family, value: number): LiteralDesc => {
 			return `10.${((value % 256) + 256) % 256}.0.0/16`
 		case "bits":
 		case "code":
-		case "span":
+		case "range":
 		case "bytes":
 		case "other":
 			return value

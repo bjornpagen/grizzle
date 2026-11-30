@@ -45,7 +45,7 @@ const declaredIn = (canonical: CanonicalStatement, entry: DeclaredEntry): Canoni
 
 /**
  * The entries law(...) declared, by the copy it returned: a relation's, for its primary key; a generated field's, for its
- * generated law; and a type's, a refined text's for its fields' pattern laws or a contract's for its law. A WeakMap holds
+ * generated law; and a type's, a refined text's for its fields' pattern laws or a domain's for its law. A WeakMap holds
  * nothing alive and is never enumerated, so none is a cache.
  */
 const declaredRelations = new WeakMap<object, DeclaredEntry>()
@@ -89,7 +89,7 @@ const held = <S extends object>(
  * - a field generated(type, term) made, for its generated law;
  * - a str.regex, str.and or str.bytes type, for the pattern law of every stored field it types, one entry for the type,
  *   whatever field it types;
- * - a contract, for its law.
+ * - a domain, for its law.
  *
  * law(...) returns a copy of the declaration owned or registered as the declaration is, with the entry, and leaves the
  * declaration as it was (`declared`). A mutable and a race state no law; a value of any other kind declares none; and a
@@ -146,7 +146,7 @@ const membersOf = (value: unknown): Readonly<Record<string, unknown>> | undefine
  * the type of each of its stored fields, where law(...) named a str.regex, str.and or str.bytes type, for the field's
  * pattern law, the type's one entry at every field it types, a field of a writing of its own (a drawn, accumulated or
  * generated one) typed by the descriptor its values are of (registry.ts writtenTypeOf), as every reader types it; and
- * each contract's down every field's chain, grizzle's own natural as any other, by the contract's name. Two contracts
+ * each domain's down every field's chain, grizzle's own natural as any other, by the domain's name. Two domains
  * of one name that declare two entries are refused where the level is owned.
  */
 export const declaredEntriesOf = (
@@ -156,7 +156,7 @@ export const declaredEntriesOf = (
 	const primaryKeys = new Map<string, DeclaredEntry>()
 	const generated = new Map<string, Map<string, DeclaredEntry>>()
 	const patterns = new Map<string, Map<string, DeclaredEntry>>()
-	const contracts = new Map<string, DeclaredEntry>()
+	const domains = new Map<string, DeclaredEntry>()
 	const atField = (
 		into: Map<string, Map<string, DeclaredEntry>>,
 		relation: string,
@@ -193,19 +193,19 @@ export const declaredEntriesOf = (
 				at = membersOf(at)?.["base"]
 			) {
 				const entry = declaredAt(declaredTypes, at)
-				const contract = at.desc.name
+				const domain = at.desc.name
 				if (entry === undefined) {
 					continue
 				}
-				const known = contracts.get(contract)
+				const known = domains.get(domain)
 				if (known !== undefined && mergedEntry(known, entry) === undefined) {
-					conflict(`the domain ${contract}`)
+					conflict(`the domain ${domain}`)
 				}
-				contracts.set(contract, entry)
+				domains.set(domain, entry)
 			}
 		}
 	}
-	return primaryKeys.size + generated.size + patterns.size + contracts.size === 0
+	return primaryKeys.size + generated.size + patterns.size + domains.size === 0
 		? noDeclaredEntries
-		: Object.freeze({ primaryKeys, generated, patterns, contracts })
+		: Object.freeze({ primaryKeys, generated, patterns, domains })
 }

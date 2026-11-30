@@ -31,7 +31,7 @@ import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
  * The explicit `row` is the state signature. It fixes each column's PostgreSQL type, precision and scale, refinement
  * and codec across feedback, so an arm never widens a recursive column silently and the recursion never rests on
  * PostgreSQL's choice of a seed literal's type. An arm's column converts to its declared column when the
- * two have one identity (carrier, contract, closed roster, vector dimensions: compatible) and the conversion
+ * two have one identity (carrier, domain, closed roster, vector dimensions: compatible) and the conversion
  * is exact:
  *
  * - the same type, which needs no conversion;
@@ -110,7 +110,7 @@ const conversion = (a: ScalarType, d: ScalarType, patterns: PatternDfas): Conver
 	if (sameScalarType(a, d)) {
 		return { kind: "same" }
 	}
-	if (a.carrier === "exactInteger" && d.contract === undefined && isInteger(d)) {
+	if (a.carrier === "exactInteger" && d.domain === undefined && isInteger(d)) {
 		return { kind: "narrow" }
 	}
 	if (!compatible(a, d)) {

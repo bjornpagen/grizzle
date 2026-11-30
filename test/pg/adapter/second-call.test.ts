@@ -7,7 +7,7 @@
  * METIS-PERFBAR's start read 12,659 pages where it reads about 2,000). A write's carriers are no session object: they
  * travel in its transaction's settings (write/carriers/carriers.ts), so no statement names an object of its session,
  * and a statement's text and its query id are its program's alone: the statement a second session sends is the
- * first's (edullm Q14, assign's slot read a new statement in every session; contract C5), where a carrier, a temporary
+ * first's (edullm Q14, assign's slot read a new statement in every session; domain C5), where a carrier, a temporary
  * table, made each a statement of its own in each session, its OID the session's. Every call after the first plans
  * nothing either, rows filled past a page at every call among them.
  *
@@ -18,7 +18,7 @@
  *
  * And each call after a backend's first sends exactly its frame (BEGIN, the prologue, COMMIT) and the statements its
  * compiler states (runtime/write/flight.ts ServedWrite `sends`): no carrier statement or delta bookkeeping besides
- * (contract C6: start sent 130 statements a call against a shape of 18, the excess stand-ups, carriers and deltas).
+ * (domain C6: start sent 130 statements a call against a shape of 18, the excess stand-ups, carriers and deltas).
  *
  * Oracle: PostgreSQL's pg_stat_statements, track all, its plans and calls of the clone's statements before and after
  * each call after a backend's first, the query ids the second backend's calls add, none, the client's statements each

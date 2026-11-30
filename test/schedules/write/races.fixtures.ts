@@ -61,7 +61,7 @@ import {
 	type Rel,
 	relationNames,
 	type RunProblem,
-	type Span,
+	type Range,
 	type State,
 	type Statement
 } from "#test/schedules/write/model.ts"
@@ -123,8 +123,8 @@ const rooms = ["1", "2"] as const
 
 const blockers = ["1", "2"] as const
 
-/** Spans [start, end): three disjoint ones and two overlapping their neighbours. */
-const spans: Arr.NonEmptyReadonlyArray<readonly [string, string]> = [
+/** Ranges [start, end): three disjoint ones and two overlapping their neighbours. */
+const ranges: Arr.NonEmptyReadonlyArray<readonly [string, string]> = [
 	["0", "2"],
 	["2", "4"],
 	["4", "6"],
@@ -142,7 +142,7 @@ const factGens: Readonly<Record<Rel, Gen<Fact>>> = {
 	Code: (source) => [source.draw(idGen), source.draw(idGen)],
 	Room: (source) => {
 		const room = source.draw(element(rooms))
-		const [start, end] = source.draw(element(spans))
+		const [start, end] = source.draw(element(ranges))
 		return [room, start, end, source.draw(labelGen)]
 	},
 	Ref: (source) => [source.draw(idGen), source.draw(idGen)],
@@ -170,7 +170,7 @@ const refsGen = (items: ReadonlyArray<string>): Gen<ReadonlyArray<Fact>> => {
 }
 
 /**
- * A lawful initial state by construction: keys and codes distinct, each room's spans disjoint, every
+ * A lawful initial state by construction: keys and codes distinct, each room's ranges disjoint, every
  * reference to a stored Item, Zed empty so every blocker is free.
  */
 const initialGen: Gen<State> = (source) => {
@@ -179,7 +179,7 @@ const initialGen: Gen<State> = (source) => {
 	const codeKeys = source.draw(subarray(ids))
 	const codes = source.draw(shuffled(ids, { min: 3, max: 3 }))
 	const perRoom = Arr.map(rooms, (r) =>
-		Arr.map(source.draw(subarray(spans.slice(0, 3))), ([start, end]): Fact => [r, start, end])
+		Arr.map(source.draw(subarray(ranges.slice(0, 3))), ([start, end]): Fact => [r, start, end])
 	)
 	const room = Arr.map(perRoom.flat(), (f): Fact => [...f, source.draw(labelGen)])
 	return {
@@ -368,7 +368,7 @@ const plantedRaces = [
 	"a deletion before an insert beside a concurrent occupant",
 	"two puts of one key",
 	"repeat beside a deletion",
-	"span put over another key",
+	"range put over another key",
 	"update beside an ON CONFLICT put",
 	"update beside an UPDATE ... FROM put",
 	"update beside a scoped replace put",
@@ -494,7 +494,7 @@ const plantedRace = (name: PlantedRace, { k, k2, l1, l2, l3, z }: PlantedValues)
 				grizzle("app", ops([ins("Item", [k, l1], [k2, l1])], blockerStratum(z))),
 				grizzle("app2", ops([del("Item", [k, l1], [k2, l1])]))
 			)
-		case "span put over another key":
+		case "range put over another key":
 			return race(
 				{ Room: [["1", "0", "2", l1]] },
 				grizzle(
@@ -788,7 +788,7 @@ const sideField = (side: SideDesc): string => {
 
 /**
  * The laws of the schedule schema, by their declarations' meaning, read off the schema's own description, so a
- * declaration added or changed reaches the model: each relation's primary key, a span key where a key field is a span
+ * declaration added or changed reaches the model: each relation's primary key, a range key where a key field is a range
  * and a unique law over its fields' columns otherwise; each `key` statement the same over its side's fields; each
  * `contained` statement over its sides' one field each. `mutable` and `race` change how a relation is written, never
  * which facts it may hold. A statement of any other kind is one the model states no meaning for, and fails here.
@@ -803,7 +803,7 @@ const lawsOf = (o: Opened): ReadonlyArray<LawSpec> => {
 		).fields
 	const keyOver = (law: LawId, relation: Rel, fields: ReadonlyArray<string>): LawSpec =>
 		Arr.some(fields, (f) => fieldsOf(relation)[f]?.type.kind === "range")
-			? { kind: "spanKey", law, relation }
+			? { kind: "rangeKey", law, relation }
 			: { kind: "unique", law, relation, columns: Arr.map(fields, (f) => columnOf(relation, f)) }
 	const primaryKeys = Arr.map(relations, (r): LawSpec => {
 		const relation = relNamed(r.name)
@@ -1051,7 +1051,7 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"put target onConflictDoUpdate",
 	"put target updateFrom",
 	"put target uniqueSplit",
-	"pair reason spanKey",
+	"pair reason rangeKey",
 	"pair reason pureSet",
 	"pair reason unproved",
 	"grizzle accepted",
@@ -1294,15 +1294,15 @@ export const runRace = (
 				const observedOf = (run: Interleaving): ReadonlyArray<Observed> =>
 					Arr.flatMap(race.sessions, (session): ReadonlyArray<Observed> => {
 						if (session.kind === "direct") {
-							/** Every session of a run that is not a stopped script makes its moves, so each has a span. */
-							const span = defined(run.spans[session.actor], `${session.actor}'s span`)
+							/** Every session of a run that is not a stopped script makes its moves, so each has a range. */
+							const range = defined(run.ranges[session.actor], `${session.actor}'s range`)
 							return [
 								{
 									kind: "direct",
 									label: `${session.actor}'s transaction`,
 									session: session.actor,
 									statements: session.statements,
-									span,
+									range,
 									answer: directAnswerOf(run, session.actor, session.statements.length)
 								}
 							]
@@ -1328,7 +1328,7 @@ export const runRace = (
 									label: `${session.actor}'s write ${i + 1}`,
 									session: session.actor,
 									op,
-									span: { start: move.issued, end: move.result.at },
+									range: { start: move.issued, end: move.result.at },
 									refused: answer.refused,
 									answer: answer.answer
 								}
@@ -1806,7 +1806,7 @@ export const runInserters = (
 								label: `${actor}'s call`,
 								session: actor,
 								op: inserterOp(call),
-								span: { start: move.issued, end: move.result.at },
+								range: { start: move.issued, end: move.result.at },
 								refused: [],
 								answer: answer.answer
 							}
@@ -1860,7 +1860,7 @@ export const runInserters = (
 							...(waitedOn("gate") ? ["an inserter held at its gate" as const] : []),
 							...(independent(first, second) &&
 							Arr.some(observed, (x) =>
-								Arr.some(observed, (y) => x.session !== y.session && overlap(x.span, y.span))
+								Arr.some(observed, (y) => x.session !== y.session && overlap(x.range, y.range))
 							)
 								? ["independent inserters ran at once" as const]
 								: [])
@@ -1880,8 +1880,8 @@ export const runInserters = (
 		c.noteAll(reached)
 	})
 
-/** Whether two spans of a run's clock overlap. */
-const overlap = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end
+/** Whether two ranges of a run's clock overlap. */
+const overlap = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end
 
 /**
  * The role `inserter`'s changes as the served file holds them, where generate certified the role READ COMMITTED; any
@@ -2076,7 +2076,7 @@ const claimerAnswerOf = (
 type RaceEnd = "won" | "met"
 
 /**
- * How a call that answered left the raced table `relation`, from what it read back, or why that is not the contract:
+ * How a call that answered left the raced table `relation`, from what it read back, or why that is not the specification:
  * the fact it states added and nothing met, or nothing added and the one fact the final state holds at its key met,
  * another call's or a stored one, never its own.
  */
@@ -2241,7 +2241,7 @@ export const runClaimers = (
 								label: `${actor}'s call`,
 								session: actor,
 								op: claimerOp(call),
-								span: { start: move.issued, end: move.result.at },
+								range: { start: move.issued, end: move.result.at },
 								refused: [],
 								answer: defined(seen.get(actor), `${actor}'s answer`).answer
 							}
@@ -2429,7 +2429,7 @@ export const runInserterAlone = (
 						label: "the call",
 						session: "ins1",
 						op,
-						span: { start: 0, end: 1 },
+						range: { start: 0, end: 1 },
 						refused: [],
 						answer: answer.answer
 					}

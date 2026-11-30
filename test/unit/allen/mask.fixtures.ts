@@ -8,7 +8,7 @@ import { type AllenRelation, allenRelations } from "#compiler/core/allen.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
-import { type HalfOpen, windowSpans } from "#test/support/oracle/allen.ts"
+import { type HalfOpen, windowRanges } from "#test/support/oracle/allen.ts"
 import { Booking, Schedule } from "#test/support/unit/query/fixtures.ts"
 
 /** The relations a mask holds, in bit order: the relation of each set bit, by the declared order. */
@@ -19,7 +19,7 @@ export const relationsOf = (mask: number): ReadonlyArray<AllenRelation> =>
 type Named = "intersects" | "covers" | "within" | "precedes" | "disjoint"
 
 /**
- * What each named mask means of two half-open spans A = [a0, a1) and B = [b0, b1), stated over their points: A and B
+ * What each named mask means of two half-open ranges A = [a0, a1) and B = [b0, b1), stated over their points: A and B
  * share a point; every point of B is A's; every point of A is B's; every point of A is before every point of B; and no
  * point is both's, the complement of intersects.
  */
@@ -102,7 +102,7 @@ export const refusedMalformed = (f: () => unknown): boolean => {
 	return !caught.ok && caught.error.reason._tag === "MalformedDescription"
 }
 
-/** r.allen between two spans of one booking's room, recorded by the builder. */
+/** r.allen between two ranges of one booking's room, recorded by the builder. */
 export const allenTerm = (mask: number) =>
 	queryValueDesc(
 		query(Schedule).rule((r) => {
@@ -116,4 +116,4 @@ export const allenTerm = (mask: number) =>
 		})
 	)
 
-export const spans = nonEmpty(windowSpans(), "the window's spans")
+export const ranges = nonEmpty(windowRanges(), "the window's ranges")

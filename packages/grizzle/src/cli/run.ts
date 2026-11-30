@@ -255,8 +255,8 @@ const refusedReport = (e: CliError | CommandRefused): RefusedReport => {
  * report (phases.ts), which they leave as it is.
  *
  * Output is stable plain text. No command reads a clock for what it writes: a new folder's timestamp is its committed
- * chain's next (timestamp.ts), so a draft is a function of its inputs (draft-inputs.ts). Its spans run untimed: it
- * hands them to no tracer and reports its phases by its own meter, so the times Effect's tracer reads at each span's
+ * chain's next (timestamp.ts), so a draft is a function of its inputs (draft-inputs.ts). Its traces run untimed: it
+ * hands them to no tracer and reports its phases by its own meter, so the times Effect's tracer reads at each trace's
  * start and end would be read for nothing, and untimed a draft reads no clock at all. No command reads the
  * environment for where to connect: migrate, drift, roles and uninstall connect with the configuration's connection
  * (connection.ts).

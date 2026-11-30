@@ -30,7 +30,7 @@ import { firstCells } from "#test/support/flight/scripted.ts"
 import { testSql } from "#test/support/sql.ts"
 
 /**
- * Flights (packages/grizzle/src/adapter/wire/batch.ts) against their contract, at every interruption point.
+ * Flights (packages/grizzle/src/adapter/wire/batch.ts) against their domain, at every interruption point.
  *
  * A case is a call (a read, a write or an EXPLAIN's flight, or statements alone in front of a transaction) and what the
  * server does with each of its statements, on a session that answers as PostgreSQL answers a pipeline

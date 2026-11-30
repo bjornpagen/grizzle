@@ -19,9 +19,9 @@ import { messageOf } from "#test/support/message.ts"
  * - `succeeded`: a Result's success, unwrapped, a failure described by its fields (a CompileError's reason, location and
  *   capability); a Result is the engine's (core/result.ts) or Effect's, which the shell's own steps answer (AnyResult);
  * - `failed`: a Result's failure, unwrapped;
- * - `refused`: a Result's failure of one typed reason, unwrapped; the reason is a refusal's contract, its prose is not;
+ * - `refused`: a Result's failure of one typed reason, unwrapped; the reason is a refusal's specification, its prose is not;
  * - `refusedAt`: a Result's failure whose named field holds one value of its literal union, unwrapped, for an error
- *   whose contract is a field other than `reason` (a CliError's stage, a getter of its reason);
+ *   whose domain is a field other than `reason` (a CliError's stage, a getter of its reason);
  * - `refusalLoc` and `placeOf`: where a CompileError refused, and that location's place, its label and path, which
  *   two refusals at one place share whatever call site each was built at; `artifactRefusal`: a MalformedArtifact's
  *   reason;
@@ -196,7 +196,7 @@ export type Place = Readonly<{ label: string; path: ReadonlyArray<string | numbe
 export const placeOf = (loc: SourceLoc): Place => ({ label: loc.label, path: loc.path })
 
 /**
- * The fields of E whose type is a union of string literals: the fields a refusal's contract can name exactly, a getter
+ * The fields of E whose type is a union of string literals: the fields a refusal's specification can name exactly, a getter
  * included. A field of type string (a CliError's message) is none of them.
  */
 export type LiteralFields<E> = {
@@ -205,7 +205,7 @@ export type LiteralFields<E> = {
 
 /**
  * The failure of `result`, unwrapped, when its field `field` holds `value`: a success, or a failure whose field holds
- * another value, fails the assertion. For an error whose contract is a field other than `reason`, such as a CliError's
+ * another value, fails the assertion. For an error whose domain is a field other than `reason`, such as a CliError's
  * stage: the field must be one of LiteralFields<E> and the value one of its literals, so a wrong field or value is a
  * compile error; the rest of the refusal is checked on the failure returned.
  */

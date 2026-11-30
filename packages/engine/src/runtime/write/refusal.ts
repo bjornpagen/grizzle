@@ -10,10 +10,10 @@ import type { OutputText } from "#compiler/core/wire.ts"
 /** The TransientFailure reasons a write statement detects itself. */
 export type ConcurrentChange = Extract<
 	TransientReason,
-	{ readonly _tag: "PutTargetConflict" | "SpanKeyChange" }
+	{ readonly _tag: "PutTargetConflict" | "RangeKeyChange" }
 >
 
-const concurrentChanges = ["PutTargetConflict", "SpanKeyChange"] as const
+const concurrentChanges = ["PutTargetConflict", "RangeKeyChange"] as const
 
 export type ConcurrentChangeTag = (typeof concurrentChanges)[number]
 

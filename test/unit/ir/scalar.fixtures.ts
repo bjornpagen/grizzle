@@ -60,14 +60,14 @@ const numericText = (units: bigint, scale: number): string => {
 export type ScalarRule =
 	| "text carries its regex metadata"
 	| "a code and a set carry their roster"
-	| "a span's endpoint is of its carrier"
+	| "a range's endpoint is of its carrier"
 	| "a numeric typmod has a precision 1-1000 and its scale"
 	| "a vector states its dimensions"
 	| "a vector has at most 16000 dimensions"
 	| "only numeric and vector carry a typmod"
-	| "a contract's carrier is its base's"
-	| "a set is no contract's base"
-	| "a contract's descriptor holds its carrier and the contract alone"
+	| "a domain's carrier is its base's"
+	| "a set is no domain's base"
+	| "a domain's descriptor holds its carrier and the domain alone"
 	| "the carrier is one grizzle stores"
 
 /**
@@ -105,30 +105,30 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 	breaks(
 		"text carries its regex metadata",
 		"wild",
-		(t) => t.carrier === "text" && t.contract === undefined,
+		(t) => t.carrier === "text" && t.domain === undefined,
 		(t) => [without(t, "text")]
 	),
 	breaks(
 		"a code and a set carry their roster",
 		"wild",
-		(t) => (t.carrier === "code" || t.carrier === "bits") && t.contract === undefined,
+		(t) => (t.carrier === "code" || t.carrier === "bits") && t.domain === undefined,
 		(t) => [without(t, "roster")]
 	),
 	breaks(
-		"a span's endpoint is of its carrier",
+		"a range's endpoint is of its carrier",
 		"stale",
-		(t) => (t.carrier === "range4" || t.carrier === "range8") && t.contract === undefined,
+		(t) => (t.carrier === "range4" || t.carrier === "range8") && t.domain === undefined,
 		(t) => [
 			{
 				...t,
-				span: { endpoint: { carrier: t.carrier === "range4" ? "int8" : "int4", caps: capsOf(t) } }
+				range: { endpoint: { carrier: t.carrier === "range4" ? "int8" : "int4", caps: capsOf(t) } }
 			}
 		]
 	),
 	breaks(
 		"a numeric typmod has a precision 1-1000 and its scale",
 		"wild",
-		(t) => t.carrier === "numeric" && t.contract === undefined,
+		(t) => t.carrier === "numeric" && t.domain === undefined,
 		(t) => [
 			{ ...t, typmod: { scale: 2 } },
 			{ ...t, typmod: { precision: 5 } },
@@ -139,13 +139,13 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 	breaks(
 		"a vector states its dimensions",
 		"wild",
-		(t) => t.carrier === "vector" && t.contract === undefined,
+		(t) => t.carrier === "vector" && t.domain === undefined,
 		(t) => [without(t, "typmod")]
 	),
 	breaks(
 		"a vector has at most 16000 dimensions",
 		"wild",
-		(t) => t.carrier === "vector" && t.contract === undefined,
+		(t) => t.carrier === "vector" && t.domain === undefined,
 		(t) => [{ ...t, typmod: { dims: vectorMaxDimensions + 1 } }]
 	),
 	breaks(
@@ -156,25 +156,25 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 				t.carrier === "int4" ||
 				t.carrier === "int8" ||
 				t.carrier === "bool") &&
-			t.contract === undefined,
+			t.domain === undefined,
 		(t) => [{ ...t, typmod: { precision: 3 } }]
 	),
 	breaks(
-		"a contract's carrier is its base's",
+		"a domain's carrier is its base's",
 		"stale",
-		(t) => t.contract !== undefined && t.carrier === "int8",
+		(t) => t.domain !== undefined && t.carrier === "int8",
 		(t) => [{ ...t, carrier: "int4" }]
 	),
 	breaks(
-		"a set is no contract's base",
+		"a set is no domain's base",
 		"stale",
 		(t) => t.carrier === "bits",
-		(t) => [{ carrier: t.carrier, contract: { name: "Picks", base: t, facts: [] } }]
+		(t) => [{ carrier: t.carrier, domain: { name: "Picks", base: t, facts: [] } }]
 	),
 	breaks(
-		"a contract's descriptor holds its carrier and the contract alone",
+		"a domain's descriptor holds its carrier and the domain alone",
 		"stale",
-		(t) => t.contract !== undefined,
+		(t) => t.domain !== undefined,
 		(t) => [
 			{ ...t, caps: capsOf(t) },
 			...numericMembersOf(t),
@@ -184,14 +184,14 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 	breaks(
 		"the carrier is one grizzle stores",
 		"wild",
-		(t) => t.carrier === "int8" && t.contract === undefined,
+		(t) => t.carrier === "int8" && t.domain === undefined,
 		(t) => Arr.map(["timestamptz", "json", "int8[]", "enum"], (carrier) => ({ ...t, carrier }))
 	)
 ]
 
 /**
- * A contract's descriptor beside the numeric member its base holds, a stale copy the decoder refuses: numeric(p, s)'s
- * typmod, or numeric of no typmod's bound; none for a contract over any other carrier.
+ * A domain's descriptor beside the numeric member its base holds, a stale copy the decoder refuses: numeric(p, s)'s
+ * typmod, or numeric of no typmod's bound; none for a domain over any other carrier.
  */
 function numericMembersOf(t: ScalarType): ReadonlyArray<unknown> {
 	const base = baseOf(t)
@@ -213,7 +213,7 @@ export const numeric = (precision: number, scale: number): ScalarType =>
 	scalarOf(f.numeric(precision, scale), {})
 
 /**
- * The types a literal is tried at: every carrier, and contracts over a typmod, a roster and a plain base, whose
+ * The types a literal is tried at: every carrier, and domains over a typmod, a roster and a plain base, whose
  * values are their base's.
  */
 const types: Arr.NonEmptyReadonlyArray<ScalarType> = [
@@ -232,11 +232,11 @@ const types: Arr.NonEmptyReadonlyArray<ScalarType> = [
 	plainType("cidr"),
 	scalarTypes.kind,
 	scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
-	scalarOf(f.span(f.integer, undefined), {}),
+	scalarOf(f.range(f.integer, undefined), {}),
 	scalarTypes.range8,
 	scalarTypes.vector3,
-	scalarOf(f.contract("Price", f.numeric(10, 2), undefined), {}),
-	scalarOf(f.contract("Pick", f.closedId("Kind"), undefined), { Kind: ["Automatic", "Manual"] }),
+	scalarOf(f.domain("Price", f.numeric(10, 2), undefined), {}),
+	scalarOf(f.domain("Pick", f.closedId("Kind"), undefined), { Kind: ["Automatic", "Manual"] }),
 	scalarTypes.cents
 ]
 
@@ -315,9 +315,9 @@ export const literalArms: { readonly [K in DrawnKind]: Gen<TypedLiteral> } = {
 		handle
 	})),
 	handles: handlesGen,
-	span: (source): TypedLiteral => {
+	range: (source): TypedLiteral => {
 		const start = source.draw(oneOf([element(nonEmpty(powers, "the powers")), bigint(-9n, 9n)]))
-		return { kind: "span", start, end: start + source.draw(bigint(-9n, 9n)) }
+		return { kind: "range", start, end: start + source.draw(bigint(-9n, 9n)) }
 	},
 	vector: map(
 		weighted([
@@ -364,7 +364,7 @@ export const drawnKinds: Arr.NonEmptyReadonlyArray<DrawnKind> = [
 	"uuid",
 	"handle",
 	"handles",
-	"span",
+	"range",
 	"vector",
 	"pattern"
 ]
@@ -380,7 +380,7 @@ export const literalCaseGen: Gen<LiteralCase> = (source) =>
 	[source.draw(literalGen), source.draw(element(types))] as const
 
 /**
- * The carriers whose types hold a literal of each drawn kind, as admits reads them: a contract's type by its base's
+ * The carriers whose types hold a literal of each drawn kind, as admits reads them: a domain's type by its base's
  * carrier.
  */
 const carriersOf: { readonly [K in DrawnKind]: Arr.NonEmptyReadonlyArray<Carrier> } = {
@@ -396,7 +396,7 @@ const carriersOf: { readonly [K in DrawnKind]: Arr.NonEmptyReadonlyArray<Carrier
 	cidr: ["cidr"],
 	handle: ["code"],
 	handles: ["bits"],
-	span: ["range4", "range8"],
+	range: ["range4", "range8"],
 	vector: ["vector"],
 	pattern: ["text"]
 }
@@ -420,7 +420,7 @@ export const admittedAims: ReadonlyArray<readonly [LiteralFeature, Gen<LiteralCa
 	}
 )
 
-/** The range of each integer carrier, a span's endpoint carriers among them. */
+/** The range of each integer carrier, a range's endpoint carriers among them. */
 const ranges: Readonly<Partial<Record<ScalarType["carrier"], readonly [bigint, bigint]>>> = {
 	int2: [-(2n ** 15n), 2n ** 15n - 1n],
 	int4: [-(2n ** 31n), 2n ** 31n - 1n],
@@ -494,7 +494,7 @@ export const admits = (literal: TypedLiteral, outer: ScalarType): boolean => {
 			const positions = Arr.map(literal.handles, (h) => type.roster.handles.indexOf(h))
 			return Arr.every(positions, (at, i) => at >= 0 && (i === 0 || at > (positions[i - 1] ?? -1)))
 		}
-		case "span":
+		case "range":
 			return (
 				literal.start < literal.end &&
 				within(c, literal.start) &&
@@ -518,10 +518,8 @@ export const admits = (literal: TypedLiteral, outer: ScalarType): boolean => {
 	}
 }
 
-/** What a literal at a type reached: each kind admitted and refused, and a type under a contract. */
-export type LiteralFeature =
-	| `${TypedLiteral["kind"]} ${"admitted" | "refused"}`
-	| "under a contract"
+/** What a literal at a type reached: each kind admitted and refused, and a type under a domain. */
+export type LiteralFeature = `${TypedLiteral["kind"]} ${"admitted" | "refused"}` | "under a domain"
 
 /** What a value at numeric(p, s) reached. */
 export type TypmodFeature =
@@ -587,10 +585,10 @@ export const allocated = (ids: readonly [string, string, string]): ExprTable => 
 /** VALUE >= 0 over int8, in normal form. */
 export const nonNegative: ExprTable = allocated(["e#0", "e#1", "e#2"])
 
-/** A contract over int8, Cents, whose predicate is the table. */
-export const contractOver = (predicate: ExprTable): unknown => ({
+/** A domain over int8, Cents, whose predicate is the table. */
+export const domainOver = (predicate: ExprTable): unknown => ({
 	carrier: "int8",
-	contract: { name: "Cents", base: scalarTypes.int8, predicate, facts: [] }
+	domain: { name: "Cents", base: scalarTypes.int8, predicate, facts: [] }
 })
 
 /** VALUE >= 0 with its entry `key` patched. */
@@ -610,7 +608,7 @@ const withoutEntry = (table: ExprTable, key: string): ExprTable => ({
  * with it (a dangling argument leaves no entry unreachable): the table is in normal form, so its canonical text cannot
  * depend on allocation; its root and every argument resolve, every entry is reachable and none is its own argument;
  * it reads only VALUE, of the base type, and literals, with no column, no parameter and no dependency; it is
- * immutable and boolean, and no domain cast lies in it; its literals fit the base. A contract decoded with a broken
+ * immutable and boolean, and no domain cast lies in it; its literals fit the base. A domain decoded with a broken
  * predicate is MalformedDescription.
  */
 export const broken: Arr.NonEmptyReadonlyArray<readonly [string, ExprTable]> = [

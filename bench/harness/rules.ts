@@ -1,7 +1,7 @@
 /**
  * The catalog of performance gates: R01 to R42, the compiler's performance rules, then the work-queue claim at a reference
  * load and what a law over a closed relation's constant costs a write. Each gate is stated here, as data, with the rule it measures, its owner and its gate
- * text: what a bench file must show for it. A rule with no gate text of its own is gated by the performance contract, a
+ * text: what a bench file must show for it. A rule with no gate text of its own is gated by the performance bound, a
  * measurement that can disprove the performance assumption. Each gate's bench file belongs to its owner: the query
  * owner's under bench/query, the write owner's (the write, law and queue gates) under bench/write and bench/queue. The
  * numbering keeps the gaps of the rules that are no gates.
@@ -62,11 +62,11 @@ export const ownerDirectories: Readonly<Record<GateOwner, ReadonlyArray<string>>
 }
 
 /**
- * A gate's text: the performance contract's general one, or a paragraph of its own saying what its bench file must
+ * A gate's text: the performance bound's general one, or a paragraph of its own saying what its bench file must
  * measure and show.
  */
 export type GateText =
-	| { readonly kind: "contract" }
+	| { readonly kind: "bound" }
 	| { readonly kind: "stated"; readonly text: string }
 
 export interface GateEntry {
@@ -76,7 +76,7 @@ export interface GateEntry {
 	readonly gate: GateText
 }
 
-const contract: GateText = { kind: "contract" }
+const bound: GateText = { kind: "bound" }
 
 const stated = (text: string): GateText => ({ kind: "stated", text })
 
@@ -84,9 +84,9 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 	R01: {
 		title: "Fuse match regions, preserve true semantic boundaries",
 		owner: "query",
-		gate: contract
+		gate: bound
 	},
-	R02: { title: "Express existence as existence", owner: "query", gate: contract },
+	R02: { title: "Express existence as existence", owner: "query", gate: bound },
 	R03: {
 		title: "Eliminate a relation only with a complete proof",
 		owner: "query",
@@ -118,13 +118,13 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 	R08: {
 		title: "Expose eager aggregation without breaking contribution identity",
 		owner: "query",
-		gate: contract
+		gate: bound
 	},
-	R11: { title: "Keep general containment probes key-local", owner: "write", gate: contract },
+	R11: { title: "Keep general containment probes key-local", owner: "write", gate: bound },
 	R12: {
 		title: "Treat trigger queue size as a transaction resource",
 		owner: "write",
-		gate: contract
+		gate: bound
 	},
 	R13: {
 		title: "Every index is justified by a law or a workload program",
@@ -133,11 +133,11 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 			"every installed index maps to a law id or the workload's access, which the snapshot records program by program; removing a program proposes exactly the drops nothing else justifies; a program outside the workload returns the same result."
 		)
 	},
-	R14: { title: "Keep planning growth bounded", owner: "query", gate: contract },
+	R14: { title: "Keep planning growth bounded", owner: "query", gate: bound },
 	R17: {
 		title: "Prove physical uniqueness before emitting duplicate elimination",
 		owner: "query",
-		gate: contract
+		gate: bound
 	},
 	R18: {
 		title: "Emit single-assignment names and explicit casts",
@@ -170,7 +170,7 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 	R25: {
 		title: "Share a sub-query across statements in one snapshot",
 		owner: "query",
-		gate: contract
+		gate: bound
 	},
 	R26: {
 		title: "Lower inclusive self-match ordinals to ROW_NUMBER",
@@ -186,10 +186,10 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 			"agreement with the LATERAL `take(1)` lowering on groups of one row, on the last row of each group, and on ties broken by the completed order."
 		)
 	},
-	R28: { title: "Lower a share of the total to a window sum", owner: "query", gate: contract },
-	R29: { title: "Lower a rank selection to PERCENTILE_DISC", owner: "query", gate: contract },
-	R30: { title: "Lower the interpolated form to PERCENTILE_CONT", owner: "query", gate: contract },
-	R31: { title: "Lower the count-and-take mode to MODE", owner: "query", gate: contract },
+	R28: { title: "Lower a share of the total to a window sum", owner: "query", gate: bound },
+	R29: { title: "Lower a rank selection to PERCENTILE_DISC", owner: "query", gate: bound },
+	R30: { title: "Lower the interpolated form to PERCENTILE_CONT", owner: "query", gate: bound },
+	R31: { title: "Lower the count-and-take mode to MODE", owner: "query", gate: bound },
 	R33: {
 		title: "Settle inserts in one statement",
 		owner: "write",
@@ -228,7 +228,7 @@ const statedGates: { readonly [K in GateId]: Omit<GateEntry, "id"> } = {
 	R38: {
 		title: "Lower point-in-partition lookups to a bounded range scan",
 		owner: "query",
-		gate: contract
+		gate: bound
 	},
 	R39: {
 		title: "Serve prefix search from the field's B-tree",

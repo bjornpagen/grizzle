@@ -39,7 +39,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 
 /** What the second version does to a field its caller writes: keeps it; drops it; widens it from integer to bigint,
  * which holds other values, so the draft sets it aside and fills it at the reviewer's value; constrains it to a
- * contract over integer, which holds the same values, so the draft converts it in place by its cast; or generates it
+ * domain over integer, which holds the same values, so the draft converts it in place by its cast; or generates it
  * from the key, so the draft drops it and adds it again by its generation. */
 type CallerFate = "kept" | "dropped" | "widened" | "constrained" | "generated"
 
@@ -202,8 +202,8 @@ const withRows =
 export const caseGen: Gen<DropCase> = withRows(partsGen)
 
 /** A field's type in a version: integer, as the first version types every field; a caller field's bigint once
- * widened, or contract once constrained; a generated field's bigint when it reads a widened field. */
-type Width = "integer" | "bigint" | "contract"
+ * widened, or domain once constrained; a generated field's bigint when it reads a widened field. */
+type Width = "integer" | "bigint" | "domain"
 
 /** How a version writes a field it holds: its caller, or PostgreSQL by a generation over the fields `reads`. */
 type Writing =
@@ -282,7 +282,7 @@ const secondOf = (c: DropCase): Version => {
 			case "widened":
 				return [{ name, width: "bigint", writing: byCaller }]
 			case "constrained":
-				return [{ name, width: "contract", writing: byCaller }]
+				return [{ name, width: "domain", writing: byCaller }]
 			case "generated":
 				return [
 					{ name, width: "integer", writing: { kind: "generated", fn: "least", reads: ["id"] } }
@@ -331,8 +331,8 @@ const secondOf = (c: DropCase): Version => {
 	}
 }
 
-/** The contract a constrained field takes: an integer at least 0, as every value is. */
-const counted = f.contract("Counted", f.integer, ge(value, literal(0)))
+/** The domain a constrained field takes: an integer at least 0, as every value is. */
+const counted = f.domain("Counted", f.integer, ge(value, literal(0)))
 
 const typeOf = (width: Width): FieldDesc => {
 	switch (width) {
@@ -340,7 +340,7 @@ const typeOf = (width: Width): FieldDesc => {
 			return f.integer
 		case "bigint":
 			return f.bigint
-		case "contract":
+		case "domain":
 			return counted
 	}
 }

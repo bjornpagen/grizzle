@@ -77,7 +77,7 @@ import { type GuardedTerm, guardedTerm, naturalType } from "#compiler/scalar/nat
  * for each choice of one of its rules. Each negation of such an arm, alone as a filter or inside a conjunction that is
  * one, is read the same way: it negates the arms of a stored or closed relation, of a query or of a derived relation,
  * each an arm of its own that may negate in turn (`Negation`). A rule of a definition that aggregates is one grouped
- * match (`GroupedMatch`), read where the law's binding holds its groups inside one unit and refused where they span
+ * match (`GroupedMatch`), read where the law's binding holds its groups inside one unit and refused where they range
  * units (`refuseAggregatesAcrossUnits`). A definition that recurses, orders or takes, approximates, attaches or nests a stage, or
  * negates a query that does, is refused (UnsupportedLawFamily), naming what it does.
  *
@@ -1133,9 +1133,9 @@ const aggregateUnitFree = (
  * fields, schema/own.ts unitOf, none for a relation in no declared unit) of a stored relation its body matches
  * (`aggregateUnitFree`): a law over an aggregate is judged within a unit or refused. Each probe of the side reads its
  * facts at the terms the rows a write touched bind, and a fact of an aggregate is its group's fold, so a probe at a
- * binding whose groups span the units folds again every row of every group there, its work growing with the units
+ * binding whose groups range the units folds again every row of every group there, its work growing with the units
  * however few rows the write wrote, where a write's law checks are O(k log n) probes for the k facts it moves. Either
- * the groups themselves span the units, and the remedy is to group within a unit, adding the unit's fields to the
+ * the groups themselves range the units, and the remedy is to group within a unit, adding the unit's fields to the
  * grouping; or the groups lie inside one unit and the law's terms leave it free, metis's key over a count of each
  * learner's sessions of an item at the item alone, and the remedy is to bind the unit's fields in the law. A binding
  * that holds them reads groups inside one unit, which bounds each re-fold as a unit-local rule's read of its unit is
@@ -1189,14 +1189,14 @@ export const refuseAggregatesAcrossUnits = (
 				return head?.kind === "var" ? [head.var] : []
 			})
 		)
-		const spanning = freeUnitIn(found.body, groups, unitOf)
+		const crossing = freeUnitIn(found.body, groups, unitOf)
 		const grouping = keys.join(", ")
-		if (spanning !== undefined) {
-			const fields = spanning.fields.join(", ")
+		if (crossing !== undefined) {
+			const fields = crossing.fields.join(", ")
 			refuse(
 				"UnsupportedLawFamily",
 				loc,
-				`a rule judged by its probes over an aggregate whose groups lie inside one unit; ${relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${spanning.relation}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${spanning.relation}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
+				`a rule judged by its probes over an aggregate whose groups lie inside one unit; ${relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${crossing.relation}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${crossing.relation}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
 			)
 		}
 		const fields = found.free.fields.join(", ")

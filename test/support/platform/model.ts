@@ -5,11 +5,11 @@
  *
  * Rules:
  *
- * - Spans are half-open [start, end) over integers. A span holds a point t when start <= t < end; one covers another
+ * - Ranges are half-open [start, end) over integers. A range holds a point t when start <= t < end; one covers another
  *   when it starts no later and ends no earlier; two overlap when each starts before the other ends.
- * - The rate of a model's token kind at an instant is the one card of that model and kind whose span holds the
+ * - The rate of a model's token kind at an instant is the one card of that model and kind whose range holds the
  *   instant, and a charge is lawful only where there is one: it names the instant it was priced at as the one-second
- *   span [t, t + 1), which the cards of its model and kind cover exactly when one holds t. A charge is graduated: each
+ *   range [t, t + 1), which the cards of its model and kind cover exactly when one holds t. A charge is graduated: each
  *   tier [from, to) of the card prices min(to, tokens) - from tokens when from < tokens, at its rate in micro-dollars
  *   per million tokens, and each piece rounds half up to the micro-dollar: (tokens * rate + 500000) div 1000000.
  * - An event is priced at the start of its request window. Its month and day are the calendar's month and day holding
@@ -27,16 +27,16 @@ import { Array as Arr, Order } from "effect"
 import type { Range } from "#compiler/public/compute.ts"
 import { type IdValue } from "#test/support/ids.ts"
 
-export type SpanV = Range<bigint>
+export type RangeV = Range<bigint>
 
-export const platformSpan = (start: bigint, end: bigint): SpanV => ({ start, end })
+export const platformRange = (start: bigint, end: bigint): RangeV => ({ start, end })
 
-export const holds = (s: SpanV, t: bigint): boolean => s.start <= t && t < s.end
+export const holds = (s: RangeV, t: bigint): boolean => s.start <= t && t < s.end
 
-export const covers = (outer: SpanV, inner: SpanV): boolean =>
+export const covers = (outer: RangeV, inner: RangeV): boolean =>
 	outer.start <= inner.start && inner.end <= outer.end
 
-export const overlaps = (a: SpanV, b: SpanV): boolean => a.start < b.end && b.start < a.end
+export const overlaps = (a: RangeV, b: RangeV): boolean => a.start < b.end && b.start < a.end
 const min = (a: bigint, b: bigint): bigint => (a < b ? a : b)
 
 /** The token kinds in roster order, as the fixture declares them. */
@@ -50,12 +50,12 @@ const tokenKinds = [
 ] as const
 export type TokenKind = (typeof tokenKinds)[number]
 
-/** Whether a span set covers a span: every point of the span lies in some member (members may abut). */
-export const coveredBy = (spans: ReadonlyArray<SpanV>, s: SpanV): boolean => {
+/** Whether a range set covers a range: every point of the range lies in some member (members may abut). */
+export const coveredBy = (ranges: ReadonlyArray<RangeV>, s: RangeV): boolean => {
 	let reached = s.start
 	for (const m of Arr.sort(
-		spans,
-		Order.mapInput(Order.BigInt, (s: SpanV) => s.start)
+		ranges,
+		Order.mapInput(Order.BigInt, (s: RangeV) => s.start)
 	)) {
 		if (m.start > reached) {
 			break
@@ -71,7 +71,7 @@ export const coveredBy = (spans: ReadonlyArray<SpanV>, s: SpanV): boolean => {
 }
 
 interface TierM {
-	readonly tier: SpanV
+	readonly tier: RangeV
 	readonly rate: bigint
 }
 
@@ -79,12 +79,12 @@ export interface CardM {
 	readonly id: IdValue
 	readonly model: IdValue
 	readonly kind: TokenKind
-	readonly during: SpanV
+	readonly during: RangeV
 	readonly tiers: ReadonlyArray<TierM>
 }
 
 interface Piece {
-	readonly tier: SpanV
+	readonly tier: RangeV
 	readonly tokens: bigint
 	readonly amount: bigint
 }
@@ -126,8 +126,8 @@ export const cardAt = (
 ): Option.Option<CardM> =>
 	Arr.findFirst(cards, (c) => c.model === model && c.kind === kind && holds(c.during, at))
 
-/** The instant a request over `window` is priced at, the window's start, as the one-second span a charge names. */
-export const pricedAt = (window: SpanV): SpanV => platformSpan(window.start, window.start + 1n)
+/** The instant a request over `window` is priced at, the window's start, as the one-second range a charge names. */
+export const pricedAt = (window: RangeV): RangeV => platformRange(window.start, window.start + 1n)
 
 /**
  * `total` split across `weights` so the parts sum to it exactly: each part the floor of its share, the units left over
@@ -166,7 +166,7 @@ export interface GrantM {
 	readonly id: IdValue
 	readonly org: IdValue
 	readonly amount: bigint
-	readonly valid: SpanV
+	readonly valid: RangeV
 }
 
 interface DebitM {
@@ -190,7 +190,7 @@ export const settle = (
 	charges: ReadonlyArray<{ readonly kind: TokenKind; readonly amount: bigint }>,
 	grants: ReadonlyArray<GrantM>,
 	left: (grant: IdValue) => bigint,
-	window: SpanV
+	window: RangeV
 ): Settlement => {
 	const kinds = Arr.flatMap(tokenKinds, (k) => Arr.filter(charges, (c) => c.kind === k))
 	const total = Arr.reduce(kinds, 0n, (s, c) => s + c.amount)

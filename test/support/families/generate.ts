@@ -9,7 +9,7 @@
  * a drawn order, so a member's number says nothing of its slot or its owner, and a read that orders by member instead
  * of by slot is caught. A case shrinks toward fewer owners, shorter families and members numbered in slot order.
  *
- * Span-keyed owners (`spanOwnersGen`) are those families' owners keyed by an id and a span WITHOUT OVERLAPS instead,
+ * Range-keyed owners (`rangeOwnersGen`) are those families' owners keyed by an id and a range WITHOUT OVERLAPS instead,
  * which a put must update in place.
  */
 import { indices } from "@bjornpagen/grizzle-text/base/array"
@@ -57,20 +57,20 @@ export const familiesGen =
 		return families
 	}
 
-/** An owner keyed by its id and a span WITHOUT OVERLAPS, with its family: the span `[start, end)`, never empty. */
-export interface SpanKeyedOwner {
+/** An owner keyed by its id and a range WITHOUT OVERLAPS, with its family: the range `[start, end)`, never empty. */
+export interface RangeKeyedOwner {
 	readonly id: number
 	readonly during: { readonly start: number; readonly end: number }
 	readonly members: ReadonlyArray<number>
 }
 
 /**
- * Owners keyed by an id and a span WITHOUT OVERLAPS, each with the family `familiesGen` draws for it: each owner takes
- * one of two ids and a span that starts at or after the end of the last span of its id, so owners share an id over
- * disjoint spans, adjacent ones among them, and only the id and the span together name an owner.
+ * Owners keyed by an id and a range WITHOUT OVERLAPS, each with the family `familiesGen` draws for it: each owner takes
+ * one of two ids and a range that starts at or after the end of the last range of its id, so owners share an id over
+ * disjoint ranges, adjacent ones among them, and only the id and the range together name an owner.
  */
-export const spanOwnersGen =
-	(space: FamilySpace): Gen<ReadonlyArray<SpanKeyedOwner>> =>
+export const rangeOwnersGen =
+	(space: FamilySpace): Gen<ReadonlyArray<RangeKeyedOwner>> =>
 	(source) => {
 		const families = source.draw(familiesGen(space))
 		const ends = new Map<number, number>()

@@ -27,10 +27,10 @@ export const rangeOperatorCodes = {
 export type RangeOperator = keyof typeof rangeOperatorCodes
 
 interface AllenAtom {
-	/** The atom as a formula spells it, with A the left span and B the right. */
+	/** The atom as a formula spells it, with A the left range and B the right. */
 	readonly text: string
 	readonly op: RangeOperator
-	/** The span the operator reads first: A, or B for B &< A and B &> A. */
+	/** The range the operator reads first: A, or B for B &< A and B &> A. */
 	readonly first: "A" | "B"
 	/** The basic relations for which the atom holds. */
 	readonly holds: AllenMask
@@ -51,7 +51,7 @@ const bFirst = (op: RangeOperator, aFirstHolds: AllenMask): AllenAtom => ({
 	holds: converseMask(aFirstHolds)
 })
 
-/** The operands of an atom in the operator's order, given the spans A and B. */
+/** The operands of an atom in the operator's order, given the ranges A and B. */
 export const atomOperands = <T>(atom: AllenAtom, a: T, b: T): readonly [T, T] =>
 	atom.first === "A" ? [a, b] : [b, a]
 
@@ -95,7 +95,7 @@ const operatorHolds: { readonly [O in RangeOperator]: AllenMask } = {
  * The eleven atoms are those sets, each under one spelling: the nine A-first spellings in the operator order above,
  * then B &< A and B &> A. That index order is the fixed atom order the table generator breaks ties with.
  *
- * Indexability: `r.allen(left, mask, right)` puts the span term on the left, and a GiST index on that span drives the
+ * Indexability: `r.allen(left, mask, right)` puts the range term on the left, and a GiST index on that range drives the
  * scan. Every A-first atom is a range_ops strategy with A as its indexed operand, so an index on A can serve it. B &< A
  * and B &> A have the index column on the right and no commutator to turn them around, so no index on A can serve
  * them: they appear in formulas as rechecked conditions but never count as a disjunct's indexable atom. Every disjunct

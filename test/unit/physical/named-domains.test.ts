@@ -6,7 +6,7 @@
  * alone; and no role is granted USAGE on a domain, which PostgreSQL checks only where an object of it is created, and
  * a role creates none, its carriers holding session types (ir/physical.ts sessionTypeRef).
  *
- * Over a contract C on a field of Item, its base a refined text, a contract over one, an integer or a closed id, with
+ * Over a domain C on a field of Item, its base a refined text, a domain over one, an integer or a closed id, with
  * and without a field beside it typed by C's refined text itself, in an installation of one login whose full role reads
  * and writes Item. The oracle is the specification, read off the installation's statements: no installation reads its
  * own collector. The box: 4 bases × 2, exhausted (8 cases).
@@ -35,10 +35,10 @@ export const everyDomainAnInstallationCreatesIsNamedBySomethingAndNoRoleIsGrante
 	property.exhaust(finite(namedCaseGen), {
 		needs: {},
 		situations: [
-			"a contract over a refined text",
-			"a contract over a contract over a refined text",
-			"a contract over an integer",
-			"a contract over a closed id",
+			"a domain over a refined text",
+			"a domain over a domain over a refined text",
+			"a domain over an integer",
+			"a domain over a closed id",
 			"the refined text typing a field of its own"
 		] satisfies ReadonlyArray<Reached<NamedFeature>>,
 		check: (_, c: Case<NamedFeature>) => (k) =>
@@ -59,21 +59,21 @@ export const everyDomainAnInstallationCreatesIsNamedBySomethingAndNoRoleIsGrante
 			kind: "specification",
 			name: "a domain is named by a statement of the installation that is not its own creation, comment or privilege, or by grizzle's ledger"
 		},
-		box: "a contract on a field of Item over a refined text, a contract over one, an integer or a closed id, with and without a field typed by the refined text itself",
+		box: "a domain on a field of Item over a refined text, a domain over one, an integer or a closed id, with and without a field typed by the refined text itself",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/domains.ts",
 				original: "\treturn own === undefined ? armTypes(t).flatMap(typeRefinements) : [own]\n",
 				replacement:
-					"\treturn [...(own === undefined ? armTypes(t).flatMap(typeRefinements) : [own]), ...(t.contract === undefined ? [] : typeRefinements(t.contract.base))]\n",
-				why: "The installation holds the text domain of a contract's refined base again (eb07f21f5's collector, down each contract's chain), which nothing names: the contract's domain carries its pattern over `text`."
+					"\treturn [...(own === undefined ? armTypes(t).flatMap(typeRefinements) : [own]), ...(t.domain === undefined ? [] : typeRefinements(t.domain.base))]\n",
+				why: "The installation holds the text domain's refined base again (eb07f21f5's collector, down each domain's chain), which nothing names: the declared domain carries its pattern over `text`."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/domains.ts",
-				original: "\t\trestingDomains(b, contract.base, use)\n",
-				replacement: "\t\ttypeDomains(b, contract.base, use)\n",
-				why: "A role reading a contract's column uses every domain its base's type names (typeDomains down the contract's base), a refined base's text domain among them, which nothing rests on and the installation does not create."
+				original: "\t\trestingDomains(b, domain.base, use)\n",
+				replacement: "\t\ttypeDomains(b, domain.base, use)\n",
+				why: "A role reading a domain's column uses every domain its base's type names (typeDomains down the domain's base), a refined base's text domain among them, which nothing rests on and the installation does not create."
 			}
 		]
 	})

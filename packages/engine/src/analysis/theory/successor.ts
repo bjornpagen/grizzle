@@ -9,7 +9,7 @@
  * changes no fact. Mirrored, a `max(x)` below a cut `x < b` reads the greatest. That row is the first a B-tree on the
  * key meets walking from the cut, its leading fields fixed: one descent (sql/ordered-probe.ts), where the rule as
  * written reads every row past the cut and folds them, P rows of M for each of P matches before it (ledger's
- * presentedSpans, each presentation's least later moment of its sitting, 180 to 244 pages a write).
+ * presentedRanges, each presentation's least later moment of its sitting, 180 to 244 pages a write).
  *
  * One recognizer decides it for every reader: the unit walk, which admits a stored relation whose rule reaches M so
  * (analysis/theory/unit.ts ruleClosure, StepBy `successor`), and navigation, which reads M by that one row

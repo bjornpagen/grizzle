@@ -43,7 +43,7 @@ export const compute = agreement(computeAimed, {
 				"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.3.0.0.0.0"
 			),
 			reason:
-				"a cast of Cell's id into its own type, Type.cast(cell.id, Cell.fields.id, idKey), the id the tests' Id contract over uuid since 74d2ff677: the program names the contract's host type through Cell.fields.id, where the case died drawing it, no field of Cell named as the Id contract's (NEGZERO2's replay at main)",
+				"a cast of Cell's id into its own type, Type.cast(cell.id, Cell.fields.id, idKey), the id the tests' Id domain over uuid since 74d2ff677: the program names the domain's host type through Cell.fields.id, where the case died drawing it, no field of Cell named as the Id domain's (NEGZERO2's replay at main)",
 			since: "2026-11-20"
 		},
 		{
@@ -93,7 +93,7 @@ export const compute = agreement(computeAimed, {
 			file: "test/support/agreement/compute.ts",
 			original: '\t[idName]: "id",\n',
 			replacement: "",
-			why: "The Id contract is no contract of a field of Cell, so a case that reads Cell's id dies drawing its program, no host type to name it by: the kept cast of the id fails."
+			why: "The Id domain is no domain of a field of Cell, so a case that reads Cell's id dies drawing its program, no host type to name it by: the kept cast of the id fails."
 		},
 		{
 			file: "packages/engine/src/types/compute/scalar.ts",

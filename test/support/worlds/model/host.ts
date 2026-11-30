@@ -10,7 +10,7 @@ import {
 	type HostLaw,
 	type HostRelation,
 	type HostSelection,
-	isSpan,
+	isRange,
 	type HostSide,
 	selected
 } from "#test/support/laws/model.ts"
@@ -54,10 +54,10 @@ import type {
  * and a base's laws as the host law model's (hostSchemaOf, test/support/laws/model.ts).
  *
  * Values are as PostgreSQL outputs them: a uuid in lowercase, an integer (a domain's value included) as a number, a
- * handle as its member's name, a span by its endpoints. Values of one kind are equal when they are the same value,
- * spans by their endpoints; values of two kinds are never equal. Values order as the database does: numbers
+ * handle as its member's name, a range by its endpoints. Values of one kind are equal when they are the same value,
+ * ranges by their endpoints; values of two kinds are never equal. Values order as the database does: numbers
  * numerically, text and uuid by code point (the builtin C.UTF-8 collation), false before true, a handle by its
- * roster's member order; spans have no order.
+ * roster's member order; ranges have no order.
  *
  * A closed roster's facts are one per member, the member under `id`, the handle field grizzle gives every closed fact.
  * A context holds the session's one fact, or none.
@@ -75,9 +75,9 @@ const required = <A>(value: A | undefined, what: string): A => {
 const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
 	Rec.has(record, key) ? record[key] : undefined
 
-/** Whether two values are one value: of one kind and equal, spans by their endpoints. */
+/** Whether two values are one value: of one kind and equal, ranges by their endpoints. */
 export const equalValues = (a: HostValue, b: HostValue): boolean =>
-	isSpan(a) ? isSpan(b) && a.start === b.start && a.end === b.end : a === b
+	isRange(a) ? isRange(b) && a.start === b.start && a.end === b.end : a === b
 
 type Ordering = -1 | 0 | 1
 
@@ -99,7 +99,7 @@ const byCodePoint = (a: string, b: string): Ordering => {
 }
 
 /**
- * How two values order, handles of `roster` by their place in it, where they are a roster's (rosterOf); spans, values
+ * How two values order, handles of `roster` by their place in it, where they are a roster's (rosterOf); ranges, values
  * of two kinds and a handle outside its roster are unordered.
  */
 const valueOrder = (
@@ -151,11 +151,11 @@ const comparisonHolds = (
 }
 
 /**
- * A value's identity: its kind, then its atoms, a span's two ends, so values of two kinds never share one and the atoms
+ * A value's identity: its kind, then its atoms, a range's two ends, so values of two kinds never share one and the atoms
  * of several values in a fact are self-delimiting (kernel/identity.ts).
  */
 const valueAtoms = (v: HostValue): ValueIdentity => {
-	if (isSpan(v)) {
+	if (isRange(v)) {
 		return ["r", v.start, v.end]
 	}
 	if (typeof v === "string") {
@@ -260,7 +260,7 @@ const anyText: FieldDomain = textDomain("^.*$", "su")
 
 /**
  * The type grizzle gives a head literal no term types, by its JavaScript value (docs/reads-and-writes.md "Queries"): a string is text, a
- * safe integer an integer, a boolean a boolean; a span has none.
+ * safe integer an integer, a boolean a boolean; a range has none.
  */
 export const literalDefault = (value: HostValue): FieldDomain | undefined => {
 	if (typeof value === "string") {
@@ -519,7 +519,7 @@ export const evaluateRules = (
 /**
  * Why a rule set is no query grizzle builds: a source or field the base does not declare, a head or comparison variable
  * no positive match binds, a variable or term met in fields of two domains, a literal outside its field's domain, an
- * order comparison of spans (spans have no order), or rules whose heads name different fields.
+ * order comparison of ranges (ranges have no order), or rules whose heads name different fields.
  */
 export type RuleFault =
 	| { readonly kind: "unknown-source"; readonly source: Source }
@@ -531,25 +531,25 @@ export type RuleFault =
 			readonly value: HostValue
 			readonly domain: FieldDomain
 	  }
-	| { readonly kind: "span-order"; readonly op: ComparisonOp }
+	| { readonly kind: "range-order"; readonly op: ComparisonOp }
 	| { readonly kind: "heads-differ" }
 
 /**
  * The type a domain's column has: a variable's columns share one, as grizzle requires. An integer of one width is one
- * type, a contract is its own, a text pattern its own, a handle its roster's.
+ * type, a domain is its own, a text pattern its own, a handle its roster's.
  */
 const domainClass = (domain: FieldDomain): string => {
 	switch (domain.kind) {
 		case "integer":
 			return `integer ${domain.bits}`
-		case "contract":
-			return `contract ${domain.name}`
+		case "domain":
+			return `domain ${domain.name}`
 		case "text":
 			return `text ${framed(domain.flags)}${framed(domain.pattern)}`
 		case "handle":
 			return `handle ${domain.closed}`
-		case "span":
-			return `span ${domain.bits}`
+		case "range":
+			return `range ${domain.bits}`
 		case "uuid":
 		case "boolean":
 			return domain.kind
@@ -567,7 +567,7 @@ const inDomain = (base: BaseSpec, value: HostValue, domain: FieldDomain): boolea
 			return typeof value === "string"
 		case "integer":
 			return typeof value === "number" && Number.isSafeInteger(value)
-		case "contract":
+		case "domain":
 			return (
 				typeof value === "number" &&
 				Number.isSafeInteger(value) &&
@@ -578,8 +578,8 @@ const inDomain = (base: BaseSpec, value: HostValue, domain: FieldDomain): boolea
 			return typeof value === "boolean"
 		case "handle":
 			return typeof value === "string" && Arr.contains(rosterMembers(base, domain.closed), value)
-		case "span":
-			return isSpan(value) && value.start < value.end
+		case "range":
+			return isRange(value) && value.start < value.end
 	}
 }
 
@@ -678,12 +678,12 @@ const oneRuleFaults = (base: BaseSpec, rule: Rule): ReadonlyArray<RuleFault> => 
 		const left = termDomain(base, typing, c.left)
 		const right = termDomain(base, typing, c.right)
 		const domain = left ?? right
-		const spanOrder: ReadonlyArray<RuleFault> =
-			domain?.kind === "span" && c.op !== "=" && c.op !== "<>"
-				? [{ kind: "span-order", op: c.op }]
+		const rangeOrder: ReadonlyArray<RuleFault> =
+			domain?.kind === "range" && c.op !== "=" && c.op !== "<>"
+				? [{ kind: "range-order", op: c.op }]
 				: []
 		return [
-			...spanOrder,
+			...rangeOrder,
 			...termFaults(base, typing, c.left, domain),
 			...termFaults(base, typing, c.right, domain)
 		]
@@ -880,7 +880,7 @@ const claimBound = (rule: Rule, fills: ReadonlyMap<string, Fill>): ReadonlySet<s
 		)
 	])
 
-/** The fields of a relation's declared keys: its primary key, and every key and span key a law states on it. */
+/** The fields of a relation's declared keys: its primary key, and every key and range key a law states on it. */
 const keyFields = (base: BaseSpec, relation: string): ReadonlySet<string> =>
 	new Set(Arr.flatten(declaredKeys(base, relation)))
 
@@ -1115,14 +1115,14 @@ export const isMember = (
 const relationNamed = (base: BaseSpec, name: string): RelationSpec =>
 	required(named(base.relations, name), `the relation ${name}`)
 
-/** A relation's declared keys: its primary key, and every key and span key a law states on it. */
+/** A relation's declared keys: its primary key, and every key and range key a law states on it. */
 const declaredKeys = (base: BaseSpec, relation: string): ReadonlyArray<ReadonlyArray<string>> => [
 	relationNamed(base, relation).key,
 	...Arr.flatMap(base.laws, (l): ReadonlyArray<ReadonlyArray<string>> => {
 		if (l.kind === "key" && l.relation === relation) {
 			return [l.fields]
 		}
-		return l.kind === "spanKey" && l.relation === relation ? [[...l.scalars, l.span]] : []
+		return l.kind === "rangeKey" && l.relation === relation ? [[...l.scalars, l.range]] : []
 	})
 ]
 
@@ -1149,7 +1149,7 @@ const hostRelation = (names: InstalledNames, relation: RelationSpec): HostRelati
 	}
 }
 
-/** A relation's primary key law: a span key when one key field is a span, a key otherwise. */
+/** A relation's primary key law: a range key when one key field is a range, a key otherwise. */
 const primaryKeyLaw = (names: InstalledNames, relation: RelationSpec): HostLaw =>
 	primaryKeyLawAs(
 		required(own(names.primaryKeys, relation.name), `the primary-key law of ${relation.name}`),
@@ -1158,21 +1158,21 @@ const primaryKeyLaw = (names: InstalledNames, relation: RelationSpec): HostLaw =
 
 /** A relation's primary key as the host law model reads it, under the law identity `law`. */
 const primaryKeyLawAs = (law: LawId, relation: RelationSpec): HostLaw => {
-	const spans = Arr.filter(relation.key, (k) =>
-		Arr.some(relation.fields, (f) => f.name === k && f.domain.kind === "span")
+	const ranges = Arr.filter(relation.key, (k) =>
+		Arr.some(relation.fields, (f) => f.name === k && f.domain.kind === "range")
 	)
-	const [span, ...more] = spans
+	const [range, ...more] = ranges
 	if (more.length > 0) {
-		throw new Error(`the primary key of ${relation.name} holds two spans, which no law states`)
+		throw new Error(`the primary key of ${relation.name} holds two ranges, which no law states`)
 	}
-	return span === undefined
+	return range === undefined
 		? { kind: "key", law, relation: relation.name, fields: relation.key, selection: everyFact }
 		: {
-				kind: "spanKey",
+				kind: "rangeKey",
 				law,
 				relation: relation.name,
-				scalars: Arr.filter(relation.key, (k) => k !== span),
-				span,
+				scalars: Arr.filter(relation.key, (k) => k !== range),
+				range,
 				selection: everyFact
 			}
 }
@@ -1266,13 +1266,13 @@ const hostLaw = (base: BaseSpec, law: LawSpec, ids: LawIds): HostLaw => {
 				fields: law.fields,
 				selection: everyFact
 			}
-		case "spanKey":
+		case "rangeKey":
 			return {
-				kind: "spanKey",
+				kind: "rangeKey",
 				law: singleLaw(ids, law.kind),
 				relation: law.relation,
 				scalars: law.scalars,
-				span: law.span,
+				range: law.range,
 				selection: everyFact
 			}
 		case "check":
@@ -1290,7 +1290,7 @@ const hostLaw = (base: BaseSpec, law: LawSpec, ids: LawIds): HostLaw => {
 				law: singleLaw(ids, law.kind),
 				source: sideOf(law.source),
 				target: sideOf(law.target),
-				span: law.span
+				range: law.range
 			}
 	}
 }

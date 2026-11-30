@@ -5,7 +5,7 @@
  * where the installation names a law, or a law where it names another.
  *
  * Over generated public schemas (test/support/oracle/public), each extended by a drawn law level (laws.ts: a roster
- * with holes, a code key, a set, checked contracts that may share one domain, a generated column, a table CHECK), and
+ * with holes, a code key, a set, checked domains that may share one domain, a generated column, a table CHECK), and
  * logins drawn over them (test/support/served-login.ts), each login compiled as `grizzle generate` compiles it under the
  * level's codes, for every role that writes:
  *
@@ -15,7 +15,7 @@
  * - Differential (R1): every refusal the role's writes can raise, as test/support/served-reach.ts computes it from the
  *   compiled program and the installation, never through program/schema.ts raisableOf, reported as PostgreSQL reports
  *   it at a statement writing some of the role's written relations: a table constraint's or rule trigger's violation;
- *   a domain's CHECK, at a statement writing a column it types; an unstored contract domain's CHECK; the CHECK of the
+ *   a domain's CHECK, at a statement writing a column it types; an unstored declared domain's CHECK; the CHECK of the
  *   domain a context claim is cast to, at a statement writing through the query entry that reads the context, where
  *   that domain types only stored columns of relations the role does not write; a write statement's refusal of a law,
  *   its DETAIL's key decoded through the refused relation's heading; a roster domain's CHECK, which is grizzle's
@@ -34,7 +34,7 @@ import { Effect } from "effect"
 import { resolveCase } from "#test/support/oracle/public/generate.ts"
 import { drawnSchema } from "#test/support/served-login.ts"
 import {
-	contractClaim,
+	domainClaim,
 	differential,
 	type Feature,
 	loginOf,
@@ -49,7 +49,7 @@ import {
  * grizzle 4ca3036a).
  */
 export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseExactlyAsItsInstallationsFullClassifierDoes =
-	property.explore(aimed(sketchGen("drawn"), [[contractClaim, sketchGen("contract claim")]]), {
+	property.explore(aimed(sketchGen("drawn"), [[domainClaim, sketchGen("domain claim")]]), {
 		needs: {},
 		situations: [
 			"a table constraint classified alike",
@@ -59,11 +59,11 @@ export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseEx
 			"a concurrent change classified alike",
 			"a fact outside a written query entry classified alike",
 			"a statement writing some of the role's written relations",
-			"a write reading a context field whose contract domain types only unwritten stored columns",
+			"a write reading a context field whose declared domain types only unwritten stored columns",
 			"a roster with a hole",
 			"a generated column",
 			"a table CHECK",
-			"contracts sharing one domain",
+			"domains sharing one domain",
 			"a code key"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -104,9 +104,9 @@ export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseEx
 			{
 				file: "packages/engine/src/program/schema.ts",
 				original:
-					"\treturn [\n\t\t...contractChain(t).map((contract) => names.contractDomain(contract).name),\n\t\t...(text === undefined ? [] : [names.textDomain(text).name])\n\t]",
+					"\treturn [\n\t\t...domainChain(t).map((domain) => names.domain(domain).name),\n\t\t...(text === undefined ? [] : [names.textDomain(text).name])\n\t]",
 				replacement: "\treturn [...(text === undefined ? [] : [names.textDomain(text).name])]",
-				why: "A cast value's contract chain is left out of the domains it meets (program/schema.ts castDomains): a context claim of a checked contract whose domain types only unwritten columns is no law of the cut."
+				why: "A cast value's domain chain is left out of the domains it meets (program/schema.ts castDomains): a context claim of a checked domain whose domain types only unwritten columns is no law of the cut."
 			},
 			{
 				file: "packages/grizzle/src/adapter/served/project.ts",

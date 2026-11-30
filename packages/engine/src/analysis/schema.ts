@@ -90,7 +90,7 @@ import {
 	type FieldWriting,
 	generationOf,
 	headingColumns,
-	isSpanField,
+	isRangeField,
 	type KeyName,
 	type LawField,
 	type RelationInfo,
@@ -248,7 +248,7 @@ export interface RoleWorld {
 	readonly writes: ReadonlyMap<string, RoleWrite>
 }
 
-/** The descriptor registry's environment of a schema (scalar/registry.ts ScalarEnv), which lowers contract predicates. */
+/** The descriptor registry's environment of a schema (scalar/registry.ts ScalarEnv), which lowers domain predicates. */
 type SchemaEnv = Extract<ScalarEnv, { readonly kind: "schema" }>
 
 /** Reality's world: every relation and statement of an owned schema, and `served`, the closed imports of the programs
@@ -576,7 +576,7 @@ export const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTab
  *   whole entry reads as the base relation of its name, a query entry as a world relation whose heading is its
  *   definition's head, checked against the base's CheckedSchema as a derived definition is. A closed relation is no
  *   role's entry: every role reads its base's closed relations, by a match and by C.at and C.row. Types resolve
- *   against the base's rosters and contracts either way, so `owned` is the base's Owned for a role.
+ *   against the base's rosters and domains either way, so `owned` is the base's Owned for a role.
  *
  * - Headings. A Description's records are unordered: the canonical form sorts object keys, so a SchemaDesc read back
  *   from its text lists its fields in code-unit order whatever order the builder recorded. An ordinary relation's
@@ -592,16 +592,16 @@ export const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTab
  *   writing holds the typed expression, whose column leaves name the row (`rowNode`).
  * - Types. A FieldDesc resolves through the descriptor registry (scalar/registry.ts) with the environment the
  *   registry leaves to the checker: the schema's rosters, the text package's canonical regex metadata (a
- *   proved tautology is the canonical wildcard), and each contract's predicate as the total-fragment
+ *   proved tautology is the canonical wildcard), and each domain's predicate as the total-fragment
  *   table its DomainLiteral check evaluates. Regex membership of a constant is the text package's
  *   NFA, never RegExp.
  * - Query descriptors. A query may carry descriptors of its own: a Type.cast target, a Type.literal type, a
- *   relation parameter's heading, a context's fields. A contract named there with a descriptor other than the schema's,
+ *   relation parameter's heading, a context's fields. A domain named there with a descriptor other than the schema's,
  *   or than another descriptor of the same query, reuses one name for two descriptors: DuplicateIdentity. A closedId
  *   over a roster the schema does not declare is MalformedDescription.
  */
 export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements SchemaReading {
-	/** The owned schema whose rosters and contracts types resolve against: a role's base. */
+	/** The owned schema whose rosters and domains types resolve against: a role's base. */
 	readonly owned: Owned
 	readonly world: World
 	/** The ordinary relations, in name order: a role's are the ones it holds whole. */
@@ -681,9 +681,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	readonly #worlds: ReadonlyMap<string, WorldRelation>
 	readonly #rosters = new Map<string, Roster>()
 	/**
-	 * Each contract the schema declares with a predicate (Owned.contracts), by name, with its predicate's table, lowered
+	 * Each domain the schema declares with a predicate (Owned.domains), by name, with its predicate's table, lowered
 	 * once where the schema is checked and kept as it came, a refusal included: every typing of a field, a column or a
-	 * parameter of the contract reads it (`#env`). A role's are its base's. A contract only a query or a context declares
+	 * parameter of the domain reads it (`#env`). A role's are its base's. A domain only a query or a context declares
 	 * is lowered where it is typed.
 	 */
 	readonly #predicates: ReadonlyMap<string, Result.Result<ExprTable, CompileError>>
@@ -693,7 +693,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	readonly #determined: ReadonlyMap<string, ReadonlyArray<ContainedDependency>>
 	/**
 	 * The admitted patterns the schema's compile meets, with the text analysis of each conjunction it types
-	 * (text/refinement.ts AnalyzedPatterns): its one table, which its fields' and closed rows' typing, its contracts'
+	 * (text/refinement.ts AnalyzedPatterns): its one table, which its fields' and closed rows' typing, its domains'
 	 * predicates, its closed relations' pattern payloads and its generated fields read, and which its theory's and law
 	 * model's typing take (analysis/theory/theory.ts typingEnv), so the compile parses, admits, minimizes and analyzes
 	 * each distinct pattern and conjunction once. A role's is its base's, whose types it resolves against.
@@ -1528,14 +1528,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		)
 		const keyedFields = keyedBy(name, loc, declared)
 		/**
-		 * A declared key's handles and its span field. A key of two span fields ownership refused (Owned
-		 * `unrepresentable`, KeyFault `spans`), and its first stands as its span, so the compile goes on to meet every
+		 * A declared key's handles and its range field. A key of two range fields ownership refused (Owned
+		 * `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the compile goes on to meet every
 		 * other unrepresentable key.
 		 */
 		const keyName = (k: OwnedKey): KeyName => {
 			const fields = keyedFields(k.fields)
-			const [span] = fields.filter(isSpanField)
-			return { fields, span, primary: k.primary, named: k.named }
+			const [range] = fields.filter(isRangeField)
+			return { fields, range, primary: k.primary, named: k.named }
 		}
 		const heading = sortNonEmpty(declared, byFieldName)
 		const candidates = r.keys.filter((k) => !k.primary)
@@ -1591,9 +1591,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/**
 	 * How an ordinary relation's field of type `type` is written (desc.ts Writing, resolved as law.ts FieldWriting): by
-	 * its caller; drawn by grizzle, a natural or a value of a contract over an integer (a family's index or count, a
+	 * its caller; drawn by grizzle, a natural or a value of a domain over an integer (a family's index or count, a
 	 * tree's start or end); accumulated, filled on the host from its start, a literal of its type, at its axis's base, over no
-	 * span or vector, which no fold combines and no copy carries; or generated by PostgreSQL (#generated). Which
+	 * range or vector, which no fold combines and no copy carries; or generated by PostgreSQL (#generated). Which
 	 * statement names a drawn or an accumulated field is the theory's to resolve (analysis/theory).
 	 */
 	#writing(
@@ -1665,7 +1665,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * A generated field's writing: its expression, which keeps the generated-field rule (#ordinaryInfo checked it), typed
 	 * in "check" mode over its row, each field a column of `rowNode` of its written type, and the closed relations it may
 	 * apply, and held at its declared type. A Type.base emits no node of its own, so where the node still carries the
-	 * contract the term drops, the expression casts it, as a query's head does. A node that computes the type its column
+	 * domain the term drops, the expression casts it, as a query's head does. A node that computes the type its column
 	 * enters a value at (ir/scalar.ts enteredType), the plain text of a refined text a computation's type states, is
 	 * stored as it is computed: the column's domain judges it, and the term's refinement, a translation's image, a
 	 * collapse's or a concatenation's byte bound, names no domain of its own.
@@ -1914,8 +1914,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * The descriptor registry's reading of the schema: a declared contract's predicate is the table `declared` holds, any
-	 * other contract's lowered here, typed by `patterns`.
+	 * The descriptor registry's reading of the schema: a declared domain's predicate is the table `declared` holds, any
+	 * other domain's lowered here, typed by `patterns`.
 	 */
 	#env(
 		patterns: PatternAutomata,
@@ -1925,17 +1925,17 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * Each declared contract's predicate table (`#predicates`), lowered over its base as a field of the contract types
-	 * it; a contract whose base does not type is refused there, where every field of it is, and holds none.
+	 * Each declared domain's predicate table (`#predicates`), lowered over its base as a field of the domain types
+	 * it; a domain whose base does not type is refused there, where every field of it is, and holds none.
 	 */
 	#declaredPredicates(): ReadonlyMap<string, Result.Result<ExprTable, CompileError>> {
 		const env = this.#env(this.patterns, new Map())
 		const out = new Map<string, Result.Result<ExprTable, CompileError>>()
-		for (const c of Object.values(this.owned.contracts)) {
+		for (const c of Object.values(this.owned.domains)) {
 			const predicate = c.desc.predicate
 			const base = scalarTypeOf(c.desc.base, env, c.loc)
 			if (predicate !== undefined && base.ok) {
-				out.set(c.name, env.contractPredicate(predicate, base.value, c.name, c.desc.facts))
+				out.set(c.name, env.domainPredicate(predicate, base.value, c.name, c.desc.facts))
 			}
 		}
 		return out
@@ -1952,14 +1952,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * A literal of a declared value: the typed IR literal, checked against the type's contract and regex
+	 * A literal of a declared value: the typed IR literal, checked against the type's domain and regex
 	 * (DomainLiteral).
 	 *
 	 * Construction checks the literal's host kind and gives it its value as it meets the type (`meeting`,
 	 * scalar/compute/literal.ts LiteralMeeting): a stored one the value its field stores, a compared one its value as
 	 * written. A JavaScript number for a bigint or numeric type, a non-integer or out-of-range integer, a numeric(p, s)
-	 * overflow, or a compared decimal of more digits than numeric(p, s) holds is a malformed literal whatever contract the
-	 * type carries (MalformedDescription). Only a well-formed literal that the contract's predicate or the regex
+	 * overflow, or a compared decimal of more digits than numeric(p, s) holds is a malformed literal whatever domain the
+	 * type carries (MalformedDescription). Only a well-formed literal that the domain's predicate or the regex
 	 * refinement refuses is DomainLiteral, judged by `patterns`, the admitted patterns of the caller's compile.
 	 */
 	literal(
@@ -1982,7 +1982,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/**
 	 * The reader of a closed relation's or a roster's cells of type `type`, each admitted (ir/desc.ts
 	 * AdmittedClosedRelation, a roster's rows its own handles): converted at the type and never held to its base again
-	 * (scalar/compute/literal.ts admittedLiteral). Only the type's refinements, a contract's predicate and a pattern,
+	 * (scalar/compute/literal.ts admittedLiteral). Only the type's refinements, a domain's predicate and a pattern,
 	 * which only a schema reads, are judged here (DomainLiteral), so a type without one judges no cell, and a refused
 	 * cell is placed at `at` of its row, which no admitted cell spells.
 	 */
@@ -2013,8 +2013,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * A descriptor a query carries. Its closedIds name the schema's rosters, and a contract it names is the schema's
-	 * contract of that name, or one the same query declares once (`declarations`, check/declarations.ts), with one
+	 * A descriptor a query carries. Its closedIds name the schema's rosters, and a domain it names is the schema's
+	 * domain of that name, or one the same query declares once (`declarations`, check/declarations.ts), with one
 	 * descriptor; typed by `patterns`, the admitted patterns of the caller's compile.
 	 */
 	queryFieldType(
@@ -2031,7 +2031,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				return
 			}
 			const text = unwrap(descText(d))
-			const declared = this.owned.contracts[d.name]
+			const declared = this.owned.domains[d.name]
 			if (declared !== undefined) {
 				if (unwrap(descText(declared.desc)) !== text) {
 					refuseWith({

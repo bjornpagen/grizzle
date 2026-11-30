@@ -41,7 +41,7 @@ import type {
 
 /**
  * Whether one perturbation changes the catalog, so that `grizzle drift` finds it (docs/operations.md "Deploying"), or leaves it as
- * it was or as the contract allows. A change that confers nothing (a membership with SET FALSE that passes on no
+ * it was or as the specification allows. A change that confers nothing (a membership with SET FALSE that passes on no
  * privilege, a database setting of the owner's) is no drift; a change that leaves the catalog as it was (a grant
  * already held, a revoke of one never held) is no change at all. A role's extra member is tolerated only WITH INHERIT
  * FALSE, SET FALSE and no ADMIN (packages/grizzle/src/adapter/admission/roles.ts memberDifferences): the member a
@@ -147,7 +147,7 @@ const holdsColumnGrant = (
 	holdsColumn(install, role, relation, field, privilege) ||
 	holdsTable(install, role, relation, privilege)
 
-/** A field's base type, as a world function's parameter is typed (baseTypeRef): a contract's and a refined text's base. */
+/** A field's base type, as a world function's parameter is typed (baseTypeRef): a domain's and a refined text's base. */
 const baseTypeOf = (domain: FieldDomain): string => {
 	switch (domain.kind) {
 		case "uuid":
@@ -155,11 +155,11 @@ const baseTypeOf = (domain: FieldDomain): string => {
 		case "boolean":
 			return domain.kind
 		case "integer":
-		case "contract":
+		case "domain":
 			return `int${domain.bits}`
 		case "handle":
 			return `enum ${domain.closed}`
-		case "span":
+		case "range":
 			return `range${domain.bits}`
 	}
 }
@@ -673,7 +673,7 @@ export const keyShown = (
 
 /**
  * Whether a migration from one installation to another rewrites what a perturbation changed, so the catalog holds the
- * new contract there again (packages/engine/src/deploy/diff/diff.ts): its folder drops a role's world object the perturbation
+ * new schema there again (packages/engine/src/deploy/diff/diff.ts): its folder drops a role's world object the perturbation
  * changed, or creates it again under a new definition (a view, a filter function or key probe, an edited policy), never
  * one the perturbation removed, a dropped policy, whose DROP stops the run (departedAt); enables row
  * security on a table the new installation is the first to narrow, or disables it on a table the old installation

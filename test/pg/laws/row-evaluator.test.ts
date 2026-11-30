@@ -6,12 +6,12 @@
  *
  * The box: a world of the NULL language (test/support/null/language.ts World), closed relations over two rosters with
  * some keys held by no row, so a closed read is NULL; two to six of its rows, each with a text of the pattern
- * ^[a-c]{0,3}$ and an integer of the contract Units (u ≤ 5), each outside its domain at times; a generated field of a
+ * ^[a-c]{0,3}$ and an integer of the domain Units (u ≤ 5), each outside its domain at times; a generated field of a
  * drawn sort (every sort a generated field stores, a closed id, a set, a numeric and both floats among them); one to
  * three row checks; one to three checks of derived relations, in the vocabulary both a check and a query admit; and a
  * selection's predicate. Terms and predicates are the language's, two levels deep, over every operator family a check
  * admits; and a predicate in the closed vocabulary, over a row of Pick, the world's closed relation of a kind's
- * payload, which holds every field of the rows but their set and their span. The schema states Gen, the rows' fields
+ * payload, which holds every field of the rows but their set and their range. The schema states Gen, the rows' fields
  * and the generated field g; All, under every row check; for each check, a relation under it alone, named as All's;
  * for each derived check, SrcJ, under none, and on a level above it DJ, live, every row of SrcJ, under the check;
  * Refined, a closed relation over a kind and the rows' refined fields; select(Gen, φ); and select(Pick, ψ). It is

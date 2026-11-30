@@ -36,7 +36,7 @@ import { owning } from "#test/support/policy.ts"
 const generatedSketchGen = schemaSketchGen({
 	...defaultSchemaLimits,
 	extended: true,
-	keys: "spanKeys"
+	keys: "rangeKeys"
 })
 
 export const generatedGen: Gen<SchemaDesc> = (source) =>
@@ -57,11 +57,11 @@ export const installed = (desc: SchemaDesc): Installation => {
 	)
 }
 
-/** The descriptor a field's values have: a contract's base, through every contract. */
+/** The descriptor a field's values have: a domain's base, through every domain. */
 const valueDesc = (desc: FieldDesc): FieldDesc =>
 	desc.kind === "domain" ? valueDesc(desc.base) : desc
 
-/** The CHECKs that enforce a column's own type declaration, as manifest idents named through the door: a span column's
+/** The CHECKs that enforce a column's own type declaration, as manifest idents named through the door: a range column's
  * shape and, with a fixed width, its width; a vector column's cosine domain. */
 export const typeChecks = (i: Installation): ReadonlySet<string> => {
 	const N = installationNamesOf(i)
@@ -74,9 +74,9 @@ export const typeChecks = (i: Installation): ReadonlySet<string> => {
 		for (const [field, desc] of Record.toEntries(r.desc.fields)) {
 			const value = valueDesc(desc.type)
 			if (value.kind === "range") {
-				checks.add(ident(N.spanCheck(r.desc, field, { kind: "shape" })))
+				checks.add(ident(N.rangeCheck(r.desc, field, { kind: "shape" })))
 				if (value.width !== undefined) {
-					checks.add(ident(N.spanCheck(r.desc, field, { kind: "width" })))
+					checks.add(ident(N.rangeCheck(r.desc, field, { kind: "width" })))
 				}
 			}
 			if (value.kind === "vector") {

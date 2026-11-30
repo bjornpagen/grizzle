@@ -108,7 +108,7 @@ const sqlTypeOf = (type: ScalarType, plan: InstallPlan): TypeRef => {
  *
  * Money from its exact amount, never a currency-formatted string.
  *
- * A span as its range type's input text, half-open.
+ * A range as its range type's input text, half-open.
  *
  * A vector as its canonical text, which pgvector's input reads exactly.
  */
@@ -152,7 +152,7 @@ const valueExpr = (
 				type
 			)
 		}
-		case "span":
+		case "range":
 			return lit.text(`[${literal.start},${literal.end})`, type)
 		case "vector":
 			return lit.text(literal.value[canonicalTag]().payload, type)

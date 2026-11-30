@@ -516,7 +516,7 @@ const claimRead = (document: string, source: ContextSource, field: string, type:
  * The claims document as a context source reads it (sql/ast.ts ContextSource), a scalar subquery: refused through the
  * source's refusal function where the document is no claims document, a member that is no object of strings breaking
  * the shape the Db path writes; the document where it holds no member for the context, or a member holding exactly the
- * source's fields, each a value of the type it is judged by (ContextColumn `judged`: its field's own, a contract's,
+ * source's fields, each a value of the type it is judged by (ContextColumn `judged`: its field's own, a domain's,
  * pattern's or roster's domain included), which reads every claim once here, so a claim its type or its refinement
  * refuses raises that error (22P02, 22003, 23514) wherever the context is read, whichever columns the source's
  * readers read (a read of a string is never NULL, so num_nonnulls counts every field); and refused where the member

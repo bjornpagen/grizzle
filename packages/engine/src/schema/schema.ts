@@ -195,7 +195,7 @@ const levelFunctions = (desc: SchemaDesc): Map<string, FunctionDesc> => {
 	return out
 }
 
-/** A closed id's roster, through any depth of contracts; none for any other field. */
+/** A closed id's roster, through any depth of domains; none for any other field. */
 const closedIdRoster = (desc: FieldDesc): string | undefined =>
 	desc.kind === "closedId"
 		? desc.roster

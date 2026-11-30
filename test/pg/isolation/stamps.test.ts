@@ -104,9 +104,9 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: '\tprimaryKeyShape(action.info.relation).kind === "span"',
+				original: '\tprimaryKeyShape(action.info.relation).kind === "range"',
 				replacement:
-					'\t(primaryKeyShape(action.info.relation).kind === "span" || headStamped(action.info.stamps).length > 0)',
+					'\t(primaryKeyShape(action.info.relation).kind === "range" || headStamped(action.info.stamps).length > 0)',
 				why: "An insert that stamps has no READ COMMITTED form again, as before the head rows: generate certifies the writer SERIALIZABLE by `form`, and the READ COMMITTED template does not compile."
 			},
 			{

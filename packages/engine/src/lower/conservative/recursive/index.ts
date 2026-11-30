@@ -27,7 +27,7 @@ interface Blocking {
 
 /**
  * The inputs of a node through which feedback may not flow, with what the operator does to it; undefined when every
- * input may carry it. A span pack groups its input as an aggregate does; intersection and difference of spans are per
+ * input may carry it. A range pack groups its input as an aggregate does; intersection and difference of ranges are per
  * row. A recursion nested over the feedback computes its own fixed point of one iteration's batch.
  */
 const nonPositive = (node: RelNode): Blocking | undefined => {
@@ -48,7 +48,7 @@ const nonPositive = (node: RelNode): Blocking | undefined => {
 		case "Intersect":
 			return { inputs: [node.left, node.right], what: "an intersection with the feedback" }
 		case "Produce":
-			return node.producer === "spanPack"
+			return node.producer === "rangePack"
 				? { inputs: [node.input], what: "a range pack over the feedback" }
 				: undefined
 		case "Recursive":
@@ -165,7 +165,7 @@ export const requireAdmittedFeedback = (rec: NodeOf<"Recursive">): void => {
  * self-reference only at the top level of the recursive term, so a Group or Take nested in a derived table over the
  * working table runs, and folds or bounds one iteration's batch instead of the fixed point. Before
  * lowering, every path from the step to its SelfRef is walked, and a path through an operator that is not monotone
- * and distributive over the feedback is refused: a fold, a span pack, a bound, an approximate search, a window, a
+ * and distributive over the feedback is refused: a fold, a range pack, a bound, an approximate search, a window, a
  * nested recursion, the negated side of an anti-join or difference, or either side of an intersection. The optimized
  * lowerings refuse alike (requireAdmittedFeedback), and a seeded recursion relies on the same walk (feedbackBlock).
  */

@@ -47,16 +47,16 @@ import {
 	type LeafBinding,
 	lowerWith,
 	sink,
-	testContract,
+	testDomain,
 	type TestField,
 	testPg,
-	testSpan
+	testRange
 } from "#test/support/unit/compute/support.ts"
 
-const Cents = testContract("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
+const Cents = testDomain("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
 
-/** A numeric(5,2) contract that admits no negative value. */
-const Rate = testContract("Rate", testPg.numericOf(5, 2), (x) => computeCore.ge(x, "0"))
+/** A numeric(5,2) domain that admits no negative value. */
+const Rate = testDomain("Rate", testPg.numericOf(5, 2), (x) => computeCore.ge(x, "0"))
 
 /** A leaf bound to a column, the one binding the column hook reads. */
 type ColumnBinding = Extract<LeafBinding, { readonly kind: "column" }>
@@ -127,39 +127,39 @@ export const literalOf = (l: UntypedLiteral): ExprDesc => ({
 })
 
 /**
- * A cast is classified by how it converts, never by a missing operation: a conversion into a contract's domain
+ * A cast is classified by how it converts, never by a missing operation: a conversion into a declared domain
  * is checked and can fail, whether or not the domain has a CHECK, since PostgreSQL validates every coercion into a
  * domain (a numeric base's typmod included), and every checked cast can fail (ir/expr.ts exprEffects). The planted cases are
- * conditionals over a contract column whose other branch is the column itself, a parameter of it (cast into its domain
- * where it is emitted), or the column cast into its own contract (the conditional converts it into the domain, the one
+ * conditionals over a domain column whose other branch is the column itself, a parameter of it (cast into its domain
+ * where it is emitted), or the column cast into its own domain (the conditional converts it into the domain, the one
  * path a checked schema reaches). The compute generator's terms (test/support/oracle/gen/compute.ts) read the heading's
- * plain columns only, so they guard no conversion into a contract; they are drawn beside the planted cases as the
+ * plain columns only, so they guard no conversion into a domain; they are drawn beside the planted cases as the
  * population every other cast comes from.
  */
 export type CastFeature =
 	| "generated term"
-	| `domain cast into ${"a checked" | "an unchecked"} contract`
+	| `domain cast into ${"a checked" | "an unchecked"} domain`
 
 /**
- * A conditional over a contract column whose other branch is the column, a parameter of it, or the column cast into
- * its own contract, either branch first.
+ * A conditional over a domain column whose other branch is the column, a parameter of it, or the column cast into
+ * its own domain, either branch first.
  */
-/** A contract column of the heading: Cents, the checked Rate, or the unchecked Tag. */
-type ContractColumn = "cents" | "rate" | "tag"
+/** A domain column of the heading: Cents, the checked Rate, or the unchecked Tag. */
+type DomainColumn = "cents" | "rate" | "tag"
 
 type CastCase =
 	| { readonly kind: "generated"; readonly term: TermSketch }
 	| {
 			readonly kind: "conditional"
-			readonly contract: ContractColumn
+			readonly domain: DomainColumn
 			readonly other: "column" | "parameter" | "identity cast"
-			readonly contractFirst: boolean
+			readonly domainFirst: boolean
 	  }
 
 /**
  * Every partial cast of a lowered table stands with a proof of each precondition the kernel re-derives (oracle/proof.ts
  * operationProofHolds); every cast into
- * a contract is a domain cast, whose proof holds too, whether or not the contract has a CHECK.
+ * a domain is a domain cast, whose proof holds too, whether or not the domain has a CHECK.
  */
 export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature>): void => {
 	for (const e of exprs) {
@@ -177,7 +177,7 @@ export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature
 		if (e.kind !== "cast" && e.kind !== "domainCast") {
 			continue
 		}
-		const info = e.type.contract
+		const info = e.type.domain
 		if (info === undefined) {
 			continue
 		}
@@ -191,13 +191,11 @@ export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature
 				`a domain cast into ${typeLabel(e.type)} its proof re-derives`
 			)
 		}
-		c.note(
-			`domain cast into ${info.predicate === undefined ? "an unchecked" : "a checked"} contract`
-		)
+		c.note(`domain cast into ${info.predicate === undefined ? "an unchecked" : "a checked"} domain`)
 	}
 }
 
-const Tag = testContract("Tag", testPg.numericOf(5, 2), undefined)
+const Tag = testDomain("Tag", testPg.numericOf(5, 2), undefined)
 
 const castFields: Readonly<Record<string, TestField>> = {
 	i: testPg.integer,
@@ -220,7 +218,7 @@ export const castVars: Readonly<Record<string, ColumnBinding>> = Rec.fromEntries
 	Arr.map(Rec.toEntries(castFields), ([name, described]) => [name, col(described)])
 )
 
-export const contracts: { readonly [C in ContractColumn]: TestField } = {
+export const domains: { readonly [C in DomainColumn]: TestField } = {
 	cents: Cents,
 	rate: Rate,
 	tag: Tag
@@ -230,9 +228,9 @@ export const castCaseGen: Gen<CastCase> = oneOf<CastCase>([
 	map(termSketchGen(3), (term): CastCase => ({ kind: "generated", term })),
 	(source) => ({
 		kind: "conditional",
-		contract: source.draw(element<ContractColumn>(["cents", "rate", "tag"])),
+		domain: source.draw(element<DomainColumn>(["cents", "rate", "tag"])),
 		other: source.draw(element(["column", "parameter", "identity cast"] as const)),
-		contractFirst: source.draw(boolean)
+		domainFirst: source.draw(boolean)
 	})
 ])
 
@@ -300,28 +298,28 @@ export const generated = (term: TermSketch, c: Case<CastFeature>): void => {
  * shares no type: the combination is MalformedDescription in either order (typing.ts exactBeside). The terms are the
  * compute generator's (test/support/oracle/gen/compute.ts), a comparison's two sides, and three planted shapes the
  * generator draws too rarely: cond(p, sign(x), y) over numeric typmods, a negative scale among them (sign carries no
- * typmod, so a typmod on its branch is a narrowing that rounds or overflows), a plain span against computeCore.base of a
- * contract over a fixed-width span (a width only the operand order chose), and an exact sum of an integer or money
+ * typmod, so a typmod on its branch is a narrowing that rounds or overflows), a plain range against computeCore.base of a
+ * domain over a fixed-width range (a width only the operand order chose), and an exact sum of an integer or money
  * column beside the column. Each pair is combined in both orders.
  */
 export type CombinedFeature =
 	| "generated cond"
 	| "generated least or greatest"
 	| `sign over ${"the other branch's typmod" | "another typmod" | "a negative scale"}, sign ${"first" | "second"}`
-	| `a plain span against a based fixed-width span, base ${"first" | "second"}`
+	| `a plain range against a based fixed-width range, base ${"first" | "second"}`
 	| `an exact value beside a plain value of its family refused, ${"exact" | "plain"} first`
 
 type CombinedCase =
 	| { readonly kind: "generated"; readonly compare: CompareSketch }
 	| { readonly kind: "sign"; readonly x: string; readonly y: string }
-	| { readonly kind: "span" }
+	| { readonly kind: "range" }
 	| { readonly kind: "exact"; readonly column: "i" | "m" }
 
 export const variable = (name: string): ExprDesc => ({ kind: "var", var: name })
 
-const fixedSpan = field({ kind: "range", endpoint: testPg.bigint.desc, width: 5n }, "range")
+const fixedRange = field({ kind: "range", endpoint: testPg.bigint.desc, width: 5n }, "range")
 
-const Shift = testContract("Shift", fixedSpan, undefined)
+const Shift = testDomain("Shift", fixedRange, undefined)
 
 const combinedFields: Readonly<Record<string, TestField>> = {
 	f: testPg.boolean,
@@ -336,8 +334,8 @@ const combinedFields: Readonly<Record<string, TestField>> = {
 	m: testPg.money,
 	t: testPg.text,
 	code: testPg.regex("^[a-z]+$", "u"),
-	s: testSpan(testPg.bigint),
-	sw: fixedSpan,
+	s: testRange(testPg.bigint),
+	sw: fixedRange,
 	shift: Shift
 }
 
@@ -378,7 +376,7 @@ export const combinedCaseGen: Gen<CombinedCase> = weighted([
 			y: source.draw(element(typmods))
 		})
 	],
-	[1, constant<CombinedCase>({ kind: "span" })],
+	[1, constant<CombinedCase>({ kind: "range" })],
 	[
 		1,
 		(source): CombinedCase => ({
@@ -403,7 +401,7 @@ export const pairOf = (c: CombinedCase): readonly [ExprDesc, ExprDesc] | undefin
 		}
 		case "sign":
 			return [{ kind: "compute", fn: "sign", args: [variable(c.x)] }, variable(c.y)]
-		case "span":
+		case "range":
 			return [{ kind: "base", arg: variable("shift") }, variable("s")]
 		case "exact":
 			return [
@@ -434,7 +432,7 @@ export const noteShape = (first: ExprDesc, second: ExprDesc, c: Case<CombinedFea
 			}
 		}
 		if (sign.kind === "base" && other.kind === "var" && other.var === "s") {
-			c.note(`a plain span against a based fixed-width span, base ${order}`)
+			c.note(`a plain range against a based fixed-width range, base ${order}`)
 		}
 	}
 }

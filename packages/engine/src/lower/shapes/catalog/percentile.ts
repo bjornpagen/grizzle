@@ -582,12 +582,12 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 	}
 	const nf: ColumnRef = { node: filterCell.id, name: countVar }
 	/** f · (b − a), f the fractional part (n − 1)p − floor((n − 1)p): the fraction's operands. */
-	const weightedSpan = (
+	const weightedRange = (
 		frac: ScalarExpr,
 		diff: ScalarExpr
 	): readonly [ScalarExpr, ScalarExpr] | undefined => {
-		const span = binaryOperands(diff, "float8mi")
-		if (span === undefined || !isColumn(span[0], b) || !isColumn(span[1], a)) {
+		const range = binaryOperands(diff, "float8mi")
+		if (range === undefined || !isColumn(range[0], b) || !isColumn(range[1], a)) {
 			return undefined
 		}
 		const fraction = binaryOperands(frac, "float8mi")
@@ -603,7 +603,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 	}
 	const isInterpolation = (e: ScalarExpr): boolean =>
 		eitherOrder(e, "float8pl", (x, rest) =>
-			isColumn(x, a) ? eitherOrder(rest, "float8mul", weightedSpan) : undefined
+			isColumn(x, a) ? eitherOrder(rest, "float8mul", weightedRange) : undefined
 		) !== undefined
 	const out = cx.ed.node({
 		kind: "OrderedSetAggregate",

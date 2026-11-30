@@ -1,16 +1,16 @@
 /**
  * A write whose facts may be drawn in shares compiles only where every same-key check its host judges a share's facts
- * by is an object the server holds (write/program/decide.ts sharedChecksBacked): a key or span the host alone compared
+ * by is an object the server holds (write/program/decide.ts sharedChecksBacked): a key or range the host alone compared
  * would let a call drawn in shares commit two facts at one key across two shares, which the whole call refuses, so the
  * compile refuses it as an internal compiler error.
  *
  * - **Property:** the check refuses exactly a write of a drawable shape (binding.ts drawableShape: every member an
- *   array of inserted facts, one stratum, no relation parameter) one of whose host checks, a key's or a span's, names a
- *   law no unique, key or span object of its relation holds; every other write passes, a drawable one whose checks are
+ *   array of inserted facts, one stratum, no relation parameter) one of whose host checks, a key's or a range's, names a
+ *   law no unique, key or range object of its relation holds; every other write passes, a drawable one whose checks are
  *   its objects', and any shape that is no drawable one, whatever its checks, since it is bound whole.
  * - **Oracle:** the specification, the check's statement.
  * - **Box, exhausted:** the shape (drawable; a put member; two strata; a relation parameter) and the host check (a key
- *   backed by its key object, by a unique object, a span backed by its span object, a key no object holds, a span no
+ *   backed by its key object, by a unique object, a range backed by its range object, a key no object holds, a range no
  *   object holds).
  */
 
@@ -27,9 +27,9 @@ type Shape = "drawable" | "a put member" | "two strata" | "a relation parameter"
 type Check =
 	| "a backed key"
 	| "a backed unique"
-	| "a backed span"
+	| "a backed range"
 	| "an unbacked key"
-	| "an unbacked span"
+	| "an unbacked range"
 
 interface Written {
 	readonly shape: Shape
@@ -44,9 +44,9 @@ const writtenBox: Gen<Written> = (source) => ({
 		element<Check>([
 			"a backed key",
 			"a backed unique",
-			"a backed span",
+			"a backed range",
 			"an unbacked key",
-			"an unbacked span"
+			"an unbacked range"
 		])
 	)
 })
@@ -72,28 +72,31 @@ const membersOf = (shape: Shape): ReadonlyArray<MemberAt> => {
 	}
 }
 
-/** The relation's objects: its primary key's law `key`, a unique object's `unique`, and a span object's `span`. */
+/** The relation's objects: its primary key's law `key`, a unique object's `unique`, and a range object's `range`. */
 const uniques = {
 	keys: [{ law: "key" }],
 	others: [{ law: "unique" }],
-	checks: [{ object: { law: "span" }, pairs: "host" }]
+	checks: [{ object: { law: "range" }, pairs: "host" }]
 } as const
 
-/** The one host check a case's slot is judged by, a key's or a span's, at the law it names. */
+/** The one host check a case's slot is judged by, a key's or a range's, at the law it names. */
 const hostOf = (check: Check) => {
-	const key = (law: string) => ({ keys: [{ law, described: {}, fields: [] }], spans: [] })
-	const span = (law: string) => ({ keys: [], spans: [{ law, described: {}, equal: [], span: {} }] })
+	const key = (law: string) => ({ keys: [{ law, described: {}, fields: [] }], ranges: [] })
+	const range = (law: string) => ({
+		keys: [],
+		ranges: [{ law, described: {}, equal: [], range: {} }]
+	})
 	switch (check) {
 		case "a backed key":
 			return key("key")
 		case "a backed unique":
 			return key("unique")
-		case "a backed span":
-			return span("span")
+		case "a backed range":
+			return range("range")
 		case "an unbacked key":
 			return key("nothing")
-		case "an unbacked span":
-			return span("nothing")
+		case "an unbacked range":
+			return range("nothing")
 	}
 }
 
@@ -110,9 +113,9 @@ export const aWriteDrawnInSharesCompilesOnlyWhereEveryHostCheckIsAnObjectTheServ
 			"a relation parameter",
 			"a backed key",
 			"a backed unique",
-			"a backed span",
+			"a backed range",
 			"an unbacked key",
-			"an unbacked span"
+			"an unbacked range"
 		],
 		check:
 			(_, c: Case<Feature>) =>
@@ -143,7 +146,7 @@ export const aWriteDrawnInSharesCompilesOnlyWhereEveryHostCheckIsAnObjectTheServ
 				}),
 		oracle: {
 			kind: "specification",
-			name: "a drawable write's every host check is a unique, key or span object of its relation"
+			name: "a drawable write's every host check is a unique, key or range object of its relation"
 		},
 		box: "four shapes, a drawable one and three bound whole, by five host checks, three backed and two not",
 		kept: [],

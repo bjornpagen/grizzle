@@ -1088,7 +1088,7 @@ type SubtractReversed<
 	: StripZeros<Out>
 
 /** n − m + 1, the bounds of a counted repetition in order. */
-type RepeatSpan<M extends string, N extends string> = AddCount<
+type RepeatRange<M extends string, N extends string> = AddCount<
 	SubtractReversed<Reversed<StripZeros<N>>, Reversed<StripZeros<M>>, 0, "">,
 	"1"
 >
@@ -1140,7 +1140,7 @@ type Quantified<C extends string, M extends string, N extends string> = N extend
 				? "1"
 				: Power<C, M>
 		: C extends "0" | "1"
-			? RepeatSpan<M, N>
+			? RepeatRange<M, N>
 			: PowerSum<C, M, N>
 
 /**

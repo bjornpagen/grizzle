@@ -4,7 +4,7 @@
  * - Fingerprint: the fingerprint is of canonical content: order, repeats and locations drop out, meaning does not, and
  *   the canonical description owns to it. Oracle: the fingerprint's invariance, a metamorphic relation.
  * - Conflicts: a name claimed twice with conflicting meaning is refused, and the same meaning twice owns as one.
- * - Handles: every handle written against a closedId field, at any contract depth, is checked against its roster; a
+ * - Handles: every handle written against a closedId field, at any domain depth, is checked against its roster; a
  *   handle longer than a name's 63 bytes is refused, built or decoded. Oracles: the roster's own handles; NAMEDATALEN
  *   - 1, restated.
  * - Statements over a derived relation: a key, a check, a containment either way and mirrors own over one, and
@@ -65,9 +65,9 @@ import {
 import { Id } from "#test/support/ids.ts"
 import {
 	rawClosedId,
-	rawContract,
+	rawDomain,
 	rawPg,
-	rawSpan,
+	rawRange,
 	type Row
 } from "#test/support/unit/schema/support.ts"
 import {
@@ -273,7 +273,7 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 
 /**
  * Conflicting declarations refuses a name claimed twice with conflicting meaning, and owns the same meaning twice as one
- * declaration. The claimed contract's name is a word no fixture declares (undeclaredWordGen), so the only claims of it
+ * declaration. The claimed domain's name is a word no fixture declares (undeclaredWordGen), so the only claims of it
  * are the case's two: a word that is a declared name, the tests' Id among them, is claimed by the fixture's own fields
  * too, with another meaning, a DuplicateIdentity the agreeing case does not state. Its budget is its suite's before it
  * was a property (test/unit/schema/own.test.ts at 4ca3036a): 300 runs and 300 steered cases.
@@ -301,14 +301,14 @@ export const conflictingDeclarationsRefusesANameClaimedTwiceWithConflictingMeani
 						switch (s.conflict) {
 							case "a domain name over another base":
 							case "a domain name with another predicate": {
-								const first = rawContract(s.name, rawPg.bigint, atLeast(s.n))
+								const first = rawDomain(s.name, rawPg.bigint, atLeast(s.n))
 								const second: FieldBase = s.agree
 									? s.swapped
-										? rawSpan(rawContract(s.name, rawPg.bigint, atLeast(s.n)))
-										: rawContract(s.name, rawPg.bigint, atLeast(s.n))
+										? rawRange(rawDomain(s.name, rawPg.bigint, atLeast(s.n)))
+										: rawDomain(s.name, rawPg.bigint, atLeast(s.n))
 									: s.conflict === "a domain name over another base"
-										? rawContract(s.name, rawPg.integer, atLeast(s.n))
-										: rawContract(s.name, rawPg.bigint, atLeast(s.n + 1n))
+										? rawDomain(s.name, rawPg.integer, atLeast(s.n))
+										: rawDomain(s.name, rawPg.bigint, atLeast(s.n + 1n))
 								const A = relation("A", { id: Id, amount: first }, ["id"], [])
 								const B = relation("B", { id: Id, amount: second }, ["id"], [])
 								return ownValue(schema("Pay", [A, B], [], []))
@@ -350,8 +350,8 @@ export const conflictingDeclarationsRefusesANameClaimedTwiceWithConflictingMeani
 		}
 	)
 
-/** Closed relations checks every handle written against a closedId field, at any contract depth, against its roster. Its budget is its suite's before it was a property (test/unit/schema/own.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
-export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyContractDepthAgainstItsRoster =
+/** Closed relations checks every handle written against a closedId field, at any domain depth, against its roster. Its budget is its suite's before it was a property (test/unit/schema/own.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyDomainDepthAgainstItsRoster =
 	property.explore(
 		(source) => ({
 			site: source.draw(element(handleSites)),
@@ -371,18 +371,18 @@ export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyCo
 					`${site}: on the roster` as const,
 					`${site}: off the roster` as const
 				]),
-				"nested contracts"
+				"nested domains"
 			] satisfies ReadonlyArray<
-				Reached<`${HandleSite}: ${"on the roster" | "off the roster"}` | "nested contracts">
+				Reached<`${HandleSite}: ${"on the roster" | "off the roster"}` | "nested domains">
 			>,
 			check:
-				(_, c: Case<`${HandleSite}: ${"on the roster" | "off the roster"}` | "nested contracts">) =>
+				(_, c: Case<`${HandleSite}: ${"on the roster" | "off the roster"}` | "nested domains">) =>
 				(s) =>
 					Effect.sync(() => {
 						const onRoster = s.handle === "Automatic" || s.handle === "Manual"
 						c.note(`${s.site}: ${onRoster ? "on the roster" : "off the roster"}`)
 						if (s.depth > 1) {
-							c.note("nested contracts")
+							c.note("nested domains")
 						}
 						const grade = wrapped(s.depth)
 						/** Graded relates each Level to a grade, a closed relation keyed by the roster Level. */

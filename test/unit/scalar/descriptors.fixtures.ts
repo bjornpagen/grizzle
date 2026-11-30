@@ -51,7 +51,7 @@ import {
 } from "#test/support/unit/scalar/support.ts"
 import { plainSketches } from "#test/unit/scalar/descriptors.dictionary.ts"
 
-/** int4's greatest value, the greatest width an integer endpoint's span admits. */
+/** int4's greatest value, the greatest width an integer endpoint's range admits. */
 const int4Greatest = Number(integerRanges.int4[1])
 
 /** Every object's keys in order, at every depth. */
@@ -107,8 +107,8 @@ export const kindFeatures: Arr.NonEmptyReadonlyArray<KindFeature> = [
 	"vector",
 	"uuid",
 	"closedId",
-	"span",
-	"contract"
+	"range",
+	"domain"
 ]
 
 /** Every typmod search notes whether the call was admitted or refused, and what each drawn argument was. */
@@ -275,7 +275,7 @@ export const vectorSpace = aimed<
 )
 
 /**
- * The widths each span carrier admits, as the README states them: an integer endpoint's are JavaScript
+ * The widths each range carrier admits, as the README states them: an integer endpoint's are JavaScript
  * integers from 1 to 2^31 - 1, a bigint endpoint's bigints from 1 to 2^63 - 1.
  */
 export const admits: { readonly [C in "range4" | "range8"]: (width: number | bigint) => boolean } =
@@ -294,34 +294,34 @@ const widths = weighted<number | bigint>([
 	[1, int(Number.MAX_SAFE_INTEGER - 2, Number.MAX_SAFE_INTEGER)]
 ])
 
-/** What a span(endpoint, width) call reached: its verdict, its drawn width, and its endpoint's carrier. */
-export type SpanWidthFeature = TypmodFeature | "endpoint range4" | "endpoint range8"
+/** What a range(endpoint, width) call reached: its verdict, its drawn width, and its endpoint's carrier. */
+export type RangeWidthFeature = TypmodFeature | "endpoint range4" | "endpoint range8"
 
-/** A span(endpoint, width) call whose width `width` draws: an endpoint, and how many arguments it passes. */
-const spanWidthCaseOf =
+/** A range(endpoint, width) call whose width `width` draws: an endpoint, and how many arguments it passes. */
+const rangeWidthCaseOf =
 	(width: Gen<Drawn<number | bigint, never>>) =>
 	(source: Source): readonly [DescriptorSketch, Drawn<number | bigint, never>, number] =>
 		[source.draw(endpointGen(2)), source.draw(width), source.draw(int(1, 3))] as const
 
 /**
- * A span(endpoint, width) call: an endpoint, a width near each bound or wild, and how many arguments it passes; aimed at
+ * A range(endpoint, width) call: an endpoint, a width near each bound or wild, and how many arguments it passes; aimed at
  * each wild kind still pending, a width of that kind.
  */
-export const spanWidthSpace = aimed<
+export const rangeWidthSpace = aimed<
 	readonly [DescriptorSketch, Drawn<number | bigint, never>, number],
-	SpanWidthFeature
+	RangeWidthFeature
 >(
-	spanWidthCaseOf(
+	rangeWidthCaseOf(
 		lsw<number | bigint>({
 			live: widths,
 			stale: Option.none(),
 			wild: WILD_KINDS
 		})
 	),
-	wildAims(spanWidthCaseOf)
+	wildAims(rangeWidthCaseOf)
 )
 
-/** What an endpoint came to: a span of either carrier, or a refusal. */
+/** What an endpoint came to: a range of either carrier, or a refusal. */
 export type EndpointFeature = "range4" | "range8" | "refused"
 
 const at = (value: unknown, site: string): ReadonlyArray<Broken<"MalformedDescription">> => [

@@ -23,21 +23,21 @@ const Caller = Context.Reference<string>("@bjornpagen/grizzle/test/Caller", {
 	defaultValue: () => "none"
 })
 
-/** The name the layer is built under, as its span and as its Caller. */
+/** The name the layer is built under, as its trace and as its Caller. */
 export const built = "the layer's build"
 
 /**
- * What a piece of work sees as it runs: the Caller its services hold, and the spans it runs under, innermost first,
- * each by its name, none where no span is its parent.
+ * What a piece of work sees as it runs: the Caller its services hold, and the traces it runs under, innermost first,
+ * each by its name, none where no trace is its parent.
  */
 export interface Seen {
 	readonly caller: string
-	readonly spans: ReadonlyArray<string>
+	readonly traces: ReadonlyArray<string>
 }
 
-/** The names of `span` and every span above it, innermost first. */
-const chainOf = (span: Option.Option<Tracer.AnySpan>): ReadonlyArray<string> =>
-	Option.match(span, {
+/** The names of `trace` and every trace above it, innermost first. */
+const chainOf = (trace: Option.Option<Tracer.AnySpan>): ReadonlyArray<string> =>
+	Option.match(trace, {
 		onNone: () => [],
 		onSome: (s) => (s._tag === "Span" ? [s.name, ...chainOf(s.parent)] : [])
 	})
@@ -46,18 +46,18 @@ const chainOf = (span: Option.Option<Tracer.AnySpan>): ReadonlyArray<string> =>
 export const seen: Effect.Effect<Seen> = Effect.gen(function* () {
 	const caller = yield* Caller
 	const parent = yield* Effect.serviceOption(Tracer.ParentSpan)
-	return { caller, spans: chainOf(parent) }
+	return { caller, traces: chainOf(parent) }
 })
 
-/** `effect` run for the caller `name`: its Caller `name`, under a span of that name. */
+/** `effect` run for the caller `name`: its Caller `name`, under a trace of that name. */
 export const asCaller =
 	(name: string) =>
 	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 		effect.pipe(Effect.withSpan(name), Effect.provideService(Caller, name))
 
-/** Whether `spans` hold no span of a caller among `callers`, the build's among them. */
-export const underNone = (spans: ReadonlyArray<string>, callers: ReadonlyArray<string>): boolean =>
-	!Arr.some(spans, (span) => callers.includes(span))
+/** Whether `traces` hold no trace of a caller among `callers`, the build's among them. */
+export const underNone = (traces: ReadonlyArray<string>, callers: ReadonlyArray<string>): boolean =>
+	!Arr.some(traces, (trace) => callers.includes(trace))
 
 /** A login whose one role writes a relation through a member, so an HTTP handler serves it a route. */
 const Item = relation("Item", { id: Id, owner: Id }, ["id"])

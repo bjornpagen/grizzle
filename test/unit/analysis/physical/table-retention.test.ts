@@ -3,7 +3,7 @@
  * identification, keyAmong) builds the index its closures read the table through, each stage's start counts and the
  * deriving implications for itself and drops them as it returns (analysis/physical/fds.ts Questioning), where each
  * table kept its index and counts as long as it lived, as every node's properties do; and every dependency's empty
- * list, a dependency with no start, no span read at a point or no region join, is one frozen list (`nothing`), where
+ * list, a dependency with no start, no range read at a point or no region join, is one frozen list (`nothing`), where
  * each held an empty list of its own. On qti's write compile at hub a8dbf06b8 (edullm qti-database, GENMEM's snapshot
  * entering certification) the kept indexes and counts were 309 MB of its two placement analyses' 1,064 MB of tables,
  * and the empty lists about 91 MB.

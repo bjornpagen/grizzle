@@ -16,7 +16,7 @@
  * checked disarmed. Oracle: the inline child, whose verdicts are the evidence's (an array always, an option over the key
  * the parent fixes, the one child where the schema proves existence). Not stated: a function generic over the field,
  * `<D extends Meets<Uuid, "uuid">>`, defers the equality's evidence until the call and proves neither option nor one, a
- * known limit of the types, which no contract promises either way.
+ * known limit of the types, which no domain promises either way.
  */
 import { word } from "@bjornpagen/testing/dictionary"
 import { finite } from "@bjornpagen/testing/gen"

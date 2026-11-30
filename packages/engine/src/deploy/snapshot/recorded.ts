@@ -313,7 +313,7 @@ const declaredStub = (h: DeclaredHeader): CreateDeclaredFunction["body"] => {
 /**
  * A recorded statement as the drift check replays it: a PL/pgSQL function with its header and the stub body, which
  * never runs, since every function grizzle writes in PL/pgSQL is VOLATILE or STABLE, which PostgreSQL never folds, and
- * a declared function's call stands in no CHECK, generation, key or contract (schema/terms.ts rowForeign,
+ * a declared function's call stands in no CHECK, generation, key or domain (schema/terms.ts rowForeign,
  * scalar/compute/lower.ts), where PostgreSQL would plan it as it creates the object; a constant as its stub, returning
  * NULL of its type, which every check the replay can evaluate admits (sql/ast.ts StubConstant); every other statement
  * whole.

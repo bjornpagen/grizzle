@@ -22,7 +22,7 @@ import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
  * from the payload's own top level or from the nested claim object its `claim` names; an absent claim object is no
  * fact; a claim object that is no object, a field missing from it, or a value its field's encoder refuses is refused at
  * stage token (ClaimRefused); keys no context names are ignored. The host decides every type but a refinement: a text
- * field's regex and a contract's bounds are PostgreSQL's to judge, where a statement reads the claim, so a value they
+ * field's regex and a domain's bounds are PostgreSQL's to judge, where a statement reads the claim, so a value they
  * refuse opens the Db all the same.
  */
 export type TokenVerdict =
@@ -93,7 +93,7 @@ const claimOf = (base: BaseSpec, domain: FieldDomain, value: unknown): ClaimVerd
 			}
 			return { kind: "host-refused" }
 		}
-		case "contract": {
+		case "domain": {
 			const integer = claimOf(base, { kind: "integer", bits: domain.bits }, value)
 			if (integer.kind !== "admitted") {
 				return integer
@@ -109,7 +109,7 @@ const claimOf = (base: BaseSpec, domain: FieldDomain, value: unknown): ClaimVerd
 			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
 				? { kind: "admitted", value }
 				: { kind: "host-refused" }
-		case "span":
+		case "range":
 			return { kind: "host-refused" }
 	}
 }

@@ -44,20 +44,20 @@ const functions = [...computeFunctions, "call"] as const
 type Fn = (typeof functions)[number]
 
 /** Where a term stands: the three positions the host evaluates, and two read in SQL. */
-const positions = ["check", "contract", "generated", "derivedCheck", "select"] as const
+const positions = ["check", "domain", "generated", "derivedCheck", "select"] as const
 
 type Position = (typeof positions)[number]
 
 /** Whether the host evaluates a position's term (Hosted). */
 const hostEvaluated: { readonly [P in Position]: boolean } = {
 	check: true,
-	contract: true,
+	domain: true,
 	generated: true,
 	derivedCheck: false,
 	select: false
 }
 
-/** The family a function's operand is of: a field of Cell, a contract's base, and a generated field's type. */
+/** The family a function's operand is of: a field of Cell, a domain's base, and a generated field's type. */
 type Family = "int" | "dec" | "dbl" | "vec"
 
 const familyField: { readonly [F in Family]: string } = { int: "n", dec: "d", dbl: "x", vec: "w" }
@@ -186,7 +186,7 @@ const statementOf = (c: HostedCase, index: number): string => {
 	switch (c.position) {
 		case "check":
 			return `check("C${index}", Cell, (r) => ${compared(`r.${field}`)})`
-		case "contract":
+		case "domain":
 			return `domain<typeof probeKey>()("K${index}", ${familyBase[family]}, (c) => ${compared("c")}, undefined)`
 		case "generated":
 			return `relation.generated("G${index}", { id: Id, ${field}: ${familyBase[family]} }, ["id"], (r) => ({ g: generated(${stored}, ${term(`r.${field}`)}) }))`

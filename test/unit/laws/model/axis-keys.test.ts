@@ -7,7 +7,7 @@
  *
  * - A concat fold's axis key: the UNIQUE its predecessor and last axes reference, Line's (doc, at, ‹s›, after) for a concat
  *   fold that carries its running text `after` along them (laws/model/plan.ts #axis). The box: the fold's text, its
- *   pieces and accumulators one type, of no bound, or bounded by a contract to at most n bytes, or to at most n code
+ *   pieces and accumulators one type, of no bound, or bounded by a domain to at most n bytes, or to at most n code
  *   points of 4 bytes each, with n every bound whose entry lies within one MAXALIGN step of BTMaxItemSize on either
  *   side, exhausted. The oracle: the B-tree entry nbtree.h bounds, counted by hand from the columns' layouts in any
  *   order as schema/representability.ts documents the count (entryBytes), refused exactly past BTMaxItemSize at the

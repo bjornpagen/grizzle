@@ -9,13 +9,13 @@
  * The boxes, exhausted:
  * - a head term through Type.base of a natural column, delivered by one rule or by a union of two rules (each
  *   Type.base, or one beside a bigint term), the union's arms conformed at its heading;
- * - a containment of a child column of a contract over bigint, or of a pattern text, into a parent column of its base.
+ * - a containment of a child column of a domain over bigint, or of a pattern text, into a parent column of its base.
  *
  * Per case: the checked DAG holds no cast whose type subsumes its argument's; the head's column, or the law's anti-join
  * operands, read the stored column bare; and the query compiles (its arms printed at their heading's base). Oracle:
  * specification. Kills: the head term's up-cast restored; the law builder's up-cast restored.
  *
- * Features: a contract column, a pattern text column; one rule, a union of two.
+ * Features: a domain column, a pattern text column; one rule, a union of two.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -47,9 +47,9 @@ import {
 	theoryOf
 } from "#test/support/unit/analysis/theory/support.ts"
 
-type Feature = "a contract column" | "a pattern text column" | "one rule" | "a union of two"
+type Feature = "a domain column" | "a pattern text column" | "one rule" | "a union of two"
 
-type Column = "contract" | "pattern"
+type Column = "domain" | "pattern"
 type Arms = "one rule" | "two up-casts" | "an up-cast beside a base term"
 
 /** The casts of `nodes`' expressions, every one an expression's of the DAG. */
@@ -154,22 +154,22 @@ export const aHeadTermATypeSubsumesReadsItsStoredColumnBareInOneRuleOrInAUnionsC
 /** A foreign key law over a refined child column builds its anti-join with no up-cast, the child column compared bare. */
 export const aForeignKeyLawOverARefinedChildColumnBuildsItsAntiJoinWithNoUpCastTheChildColumnComparedBare =
 	property.exhaust(
-		finite((source) => source.draw(element<Column>(["contract", "pattern"]))),
+		finite((source) => source.draw(element<Column>(["domain", "pattern"]))),
 		{
 			needs: {},
-			situations: ["a contract column", "a pattern text column"],
+			situations: ["a domain column", "a pattern text column"],
 			check: (_, c: Case<Feature>) => (column) =>
 				Effect.sync(() => {
-					c.note(column === "contract" ? "a contract column" : "a pattern text column")
+					c.note(column === "domain" ? "a domain column" : "a pattern text column")
 					const t = theoryOf(
 						schemaOf(
 							[
-								relationDesc("P", { id: column === "contract" ? f.bigint : f.wildcard }, ["id"]),
+								relationDesc("P", { id: column === "domain" ? f.bigint : f.wildcard }, ["id"]),
 								relationDesc(
 									"C",
 									{
 										cid: f.uuid,
-										p: column === "contract" ? naturalDesc : f.regex("^[a-z]+$", "u")
+										p: column === "domain" ? naturalDesc : f.regex("^[a-z]+$", "u")
 									},
 									["cid"]
 								)
@@ -187,7 +187,7 @@ export const aForeignKeyLawOverARefinedChildColumnBuildsItsAntiJoinWithNoUpCastT
 				kind: "specification",
 				name: "a law compares a child column at the type it meets its parent's at, bare"
 			},
-			box: "a containment of a contract child column over bigint, and of a pattern text child column, into its base",
+			box: "a containment of a domain child column over bigint, and of a pattern text child column, into its base",
 			kept: [],
 			kills: [
 				{
@@ -200,7 +200,7 @@ export const aForeignKeyLawOverARefinedChildColumnBuildsItsAntiJoinWithNoUpCastT
 		}
 	)
 
-/** The bounds a contract's predicate states of its value: a lower bound alone, an upper alone, or both. */
+/** The bounds a domain's predicate states of its value: a lower bound alone, an upper alone, or both. */
 type UpCast = "to its base" | "to itself"
 
 /**
@@ -264,10 +264,10 @@ type Bounds = "lower" | "upper" | "both"
 
 const minutesKey = Symbol("Minutes")
 /**
- * A contract's predicate reads its VALUE at the contract's base, a stored value read bare (typing.ts LeafRead), so a
- * literal opposite it is a value of the base, never one its own contract judges: a schema storing the contract installs.
+ * A domain's predicate reads its VALUE at the domain's base, a stored value read bare (typing.ts LeafRead), so a
+ * literal opposite it is a value of the base, never one its own domain judges: a schema storing the domain installs.
  */
-export const aContractsPredicateReadsAStoredValueBareAtItsBaseAndALiteralOppositeItIsAValueOfTheBase =
+export const aDomainsPredicateReadsAStoredValueBareAtItsBaseAndALiteralOppositeItIsAValueOfTheBase =
 	property.exhaust(
 		finite((source) => source.draw(element<Bounds>(["lower", "upper", "both"]))),
 		{
@@ -285,21 +285,21 @@ export const aContractsPredicateReadsAStoredValueBareAtItsBaseAndALiteralOpposit
 					const Granted = relation("Granted", { id: int4, minutes: Minutes }, ["id"])
 					succeeded(
 						testArtifacts(schema("Granted", [Granted], []), testCompile),
-						`${bounds}: the schema storing the contract installs`
+						`${bounds}: the schema storing the domain installs`
 					)
 				}),
 			oracle: {
 				kind: "specification",
-				name: "a contract's predicate is stated over its base's values"
+				name: "a domain's predicate is stated over its base's values"
 			},
-			box: "a contract over integer bounded below by 0, above by 360, and both, each a literal its own contract refuses or admits",
+			box: "a domain over integer bounded below by 0, above by 360, and both, each a literal its own domain refuses or admits",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/analysis/theory/laws.ts",
 					original: '? Result.ok({ kind: "subsumed", spec: value, type: info.base })',
 					replacement: "? Result.ok(value)",
-					why: "The contract's violation query reads its VALUE at the contract itself, so a literal opposite it is a value of the contract, which the contract's own predicate refuses (DomainLiteral)."
+					why: "The domain's violation query reads its VALUE at the domain itself, so a literal opposite it is a value of the domain, which the domain's own predicate refuses (DomainLiteral)."
 				}
 			]
 		}

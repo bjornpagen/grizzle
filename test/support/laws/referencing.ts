@@ -36,7 +36,7 @@ interface DraftedIndex {
 }
 
 /**
- * A foreign key as the DDL drafts it: its name, its relation, its referencing columns, a PERIOD's span among them, its
+ * A foreign key as the DDL drafts it: its name, its relation, its referencing columns, a PERIOD's range among them, its
  * target and the columns it references, pairwise.
  */
 interface DraftedReference {
@@ -49,8 +49,8 @@ interface DraftedReference {
 
 const tableKey = (t: ObjectName): string => `${t.schema}.${t.name}`
 
-/** The index a key constraint installs: a B-tree, unique, or a GiST one where it holds a span WITHOUT OVERLAPS, which
- * holds apart overlapping spans and no two equal rows; an exclusion constraint's GiST index; none for a CHECK or a
+/** The index a key constraint installs: a B-tree, unique, or a GiST one where it holds a range WITHOUT OVERLAPS, which
+ * holds apart overlapping ranges and no two equal rows; an exclusion constraint's GiST index; none for a CHECK or a
  * foreign key. */
 const constraintIndex = (c: TableConstraint): ReadonlyArray<DraftedIndex> => {
 	switch (c.kind) {

@@ -24,7 +24,7 @@ import {
 	type RelationInfo,
 	type TableRelation
 } from "#compiler/ir/law.ts"
-import { baseOf, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { witnessFields } from "#compiler/laws/model/uniques.ts"
@@ -690,7 +690,7 @@ const groupData = (group: SlotGroup): GroupData => ({
  * is refused across shares by an object the server holds. The host judges a share's facts by its same-key checks
  * (frontend/compile.ts SlotFacts `host`), by its generated fields, each one fact's, and by its counted families' fresh
  * groups, which drawShares draws whole (adapter/apply/shares.ts, the binding's own FreshStratum and CountedFamily); a
- * same-key check compares facts of two groups, so each must be a unique or span object of its relation (laws/model/
+ * same-key check compares facts of two groups, so each must be a unique or range object of its relation (laws/model/
  * uniques.ts), which the later share's insert meets as stored, arbitrates or probes, and refuses as the host would. A
  * key the host alone compares would let a shared call commit two facts at one key, which the whole call refuses.
  */
@@ -709,7 +709,7 @@ export const sharedChecksBacked = (
 			...uniques.others.map((o) => o.law),
 			...uniques.checks.map((c) => c.object.law)
 		])
-		for (const check of [...slot.facts.host.keys, ...slot.facts.host.spans]) {
+		for (const check of [...slot.facts.host.keys, ...slot.facts.host.ranges]) {
 			if (!objects.has(check.law)) {
 				defect(
 					`a write drawn in shares judges law ${check.law} of ${slot.relation.name} on the host alone: no unique or range object of the relation refuses it across shares`
@@ -742,9 +742,9 @@ const membersAt = (frontend: WriteFrontend): ReadonlyArray<MemberAt> =>
 		})
 	)
 
-/** The levels of a type, outermost first: the type, then each contract's base. */
+/** The levels of a type, outermost first: the type, then each domain's base. */
 const levels = (t: ScalarType): ReadonlyArray<ScalarType> => {
-	const base = t.contract?.base
+	const base = t.domain?.base
 	return base === undefined ? [t] : [t, ...levels(base)]
 }
 
@@ -774,8 +774,8 @@ const witnessWriting = (w: RelationInfo["fields"][number]["writing"]): WitnessFi
 
 /**
  * Every CHECK of `relation`'s table that states laws (witness.ts LawCheckData): its row CHECKs and its containments into
- * closed relations, the law model's `laws`, each the native object the model names it by, and its spans' endpoint
- * CHECKs of a contract, which state the contract's law. The one reading of a stored relation's CHECKs, a write's
+ * closed relations, the law model's `laws`, each the native object the model names it by, and its ranges' endpoint
+ * CHECKs of a domain, which state the domain's law. The one reading of a stored relation's CHECKs, a write's
  * witness's and a public row evaluation's (program/evaluate.ts).
  */
 export const lawChecksOf = (
@@ -837,36 +837,36 @@ export const lawChecksOf = (
 		return test === undefined ? [] : [{ name: c.name, laws: c.laws, test }]
 	})
 	const endpoints = relation.fields.flatMap((field): ReadonlyArray<LawCheckData> => {
-		const span = spanOf(baseOf(field.type))
-		if (span === undefined) {
+		const range = rangeOf(baseOf(field.type))
+		if (range === undefined) {
 			return []
 		}
-		return levels(span.endpoint).flatMap((level): ReadonlyArray<LawCheckData> => {
-			const { contract } = level
+		return levels(range.endpoint).flatMap((level): ReadonlyArray<LawCheckData> => {
+			const { domain } = level
 			const law =
-				contract === undefined
+				domain === undefined
 					? undefined
 					: laws.natives
 							.flatMap((n) =>
-								n.namespace === "domain" && n.object.name === contract.name ? n.object.lawIds : []
+								n.namespace === "domain" && n.object.name === domain.name ? n.object.lawIds : []
 							)
 							.at(0)
-			return contract === undefined || law === undefined
+			return domain === undefined || law === undefined
 				? []
 				: [
 						{
 							name: identifierOf(
-								identity.spanCheck(relation.name, field.name, {
+								identity.rangeCheck(relation.name, field.name, {
 									kind: "endpoint",
-									contract: contract.name
+									domain: domain.name
 								})
 							),
 							laws: [
 								{
 									law,
 									described: recordedLaw(
-										domainLaw(contract.name),
-										laws.owned.declared.contracts.get(contract.name) ?? derivedStatement
+										domainLaw(domain.name),
+										laws.owned.declared.domains.get(domain.name) ?? derivedStatement
 									)
 								}
 							],

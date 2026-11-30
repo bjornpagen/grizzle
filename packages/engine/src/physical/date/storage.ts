@@ -15,8 +15,8 @@ import { lit, types } from "#compiler/sql/build.ts"
  *       CHECK (("day" BETWEEN '0001-01-01'::date AND '9999-12-31'::date) IS TRUE)
  *
  * The codec's host boundary admits a CalendarDate alone, so it refuses only a direct writer. Its name is the naming
- * door's hashed dateCheck. A span over dates holds its endpoints in the same range by its shape CHECK
- * (physical/span/storage.ts).
+ * door's hashed dateCheck. A range over dates holds its endpoints in the same range by its shape CHECK
+ * (physical/range/storage.ts).
  */
 export const dateRange = Object.freeze({
 	holds: (type: ScalarType): boolean => baseOf(type).carrier === "date",

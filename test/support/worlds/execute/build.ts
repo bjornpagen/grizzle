@@ -26,7 +26,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { Relation, Roster } from "#compiler/types/schema/relation.ts"
 import type { AnyContext } from "#compiler/types/schema/world.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
-import { contractDescriptor as contractField } from "#test/support/fixtures/descriptors.ts"
+import { domainDescriptor as domainField } from "#test/support/fixtures/descriptors.ts"
 import { Id } from "#test/support/ids.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
 import { opened } from "#test/support/open.ts"
@@ -118,10 +118,10 @@ const found = <A>(
 		onSome: Effect.succeed
 	})
 
-/** What a field's value is built over: the base's closed rosters, and its integer contracts, each built once by name. */
+/** What a field's value is built over: the base's closed rosters, and its integer builtDomains, each built once by name. */
 interface Kit {
 	readonly rosters: Readonly<Record<string, BuiltClosed>>
-	readonly contracts: Readonly<Record<string, FieldBase>>
+	readonly builtDomains: Readonly<Record<string, FieldBase>>
 }
 
 const fieldOf = (domain: FieldDomain, kit: Kit): Effect.Effect<FieldBase> => {
@@ -138,62 +138,62 @@ const fieldOf = (domain: FieldDomain, kit: Kit): Effect.Effect<FieldBase> => {
 			return Effect.map(found(kit.rosters, domain.closed, "closed roster"), (roster) =>
 				closedId(roster)
 			)
-		case "span":
+		case "range":
 			return Effect.succeed(domain.bits === 32 ? range(int4) : range(int8))
-		case "contract":
-			return found(kit.contracts, domain.name, "contract")
+		case "domain":
+			return found(kit.builtDomains, domain.name, "domain")
 	}
 }
 
 /**
- * An integer contract: a DOMAIN over the integer type whose CHECK keeps its values in [min, max], built on the contract
+ * An integer domain: a DOMAIN over the integer type whose CHECK keeps its values in [min, max], built on the domain
  * builder's runtime path, since its name is known only at run time.
  */
-const contractOf = (
-	domain: Extract<FieldDomain, { readonly kind: "contract" }>
+const builtDomainOf = (
+	domain: Extract<FieldDomain, { readonly kind: "domain" }>
 ): Effect.Effect<FieldBase> =>
 	Effect.sync(() => {
 		const wide = domain.bits === 64
 		const integer = domain.bits === 16 ? int2 : domain.bits === 32 ? int4 : int8
 		const low = wide ? BigInt(domain.min) : domain.min
 		const high = wide ? BigInt(domain.max) : domain.max
-		return contractField(domain.name, integer, (v: unknown) => compute.between(v, low, high))
+		return domainField(domain.name, integer, (v: unknown) => compute.between(v, low, high))
 	})
 
 /**
- * The base's integer contracts by name, each built once from its domain: a relation's field and a context's field of
- * one contract are the one contract, as two contracts of one name would be two DOMAINs of one name.
+ * The base's integer builtDomains by name, each built once from its domain: a relation's field and a context's field of
+ * one domain are the one domain, as two builtDomains of one name would be two DOMAINs of one name.
  */
-const contractsOf = (base: BaseSpec): Effect.Effect<Readonly<Record<string, FieldBase>>> =>
+const builtDomainsOf = (base: BaseSpec): Effect.Effect<Readonly<Record<string, FieldBase>>> =>
 	Effect.gen(function* () {
 		const domains = Arr.flatMap([...base.relations, ...base.contexts], (owner) =>
 			Arr.filterMap(owner.fields, (f) =>
-				f.domain.kind === "contract" ? Result.succeed(f.domain) : Result.failVoid
+				f.domain.kind === "domain" ? Result.succeed(f.domain) : Result.failVoid
 			)
 		)
-		const contracts: Record<string, FieldBase> = {}
-		const declared = new Map<string, Extract<FieldDomain, { readonly kind: "contract" }>>()
+		const builtDomains: Record<string, FieldBase> = {}
+		const declared = new Map<string, Extract<FieldDomain, { readonly kind: "domain" }>>()
 		for (const domain of domains) {
 			const first = Option.fromNullishOr(declared.get(domain.name))
 			if (Option.isNone(first)) {
 				declared.set(domain.name, domain)
-				contracts[domain.name] = yield* contractOf(domain)
+				builtDomains[domain.name] = yield* builtDomainOf(domain)
 			} else if (
 				first.value.bits !== domain.bits ||
 				first.value.min !== domain.min ||
 				first.value.max !== domain.max
 			) {
 				return yield* Effect.die(
-					new Error(`the base declares the contract ${domain.name} twice, differently`)
+					new Error(`the base declares the domain ${domain.name} twice, differently`)
 				)
 			}
 		}
-		return contracts
+		return builtDomains
 	})
 
 /**
  * A context field's value: a field of the domains a context admits (docs/access.md "Permissions": text, uuid, boolean, the integer
- * types, contracts over them and closed handles). A contract is built on the contract builder's runtime path, whose
+ * types, builtDomains over them and closed handles). A domain is built on the domain builder's runtime path, whose
  * value is no `ContextField` by its type, so a context is built as a JavaScript caller builds one (contextOf).
  */
 const contextFieldOf = (domain: FieldDomain, kit: Kit): Effect.Effect<unknown> => {
@@ -203,9 +203,9 @@ const contextFieldOf = (domain: FieldDomain, kit: Kit): Effect.Effect<unknown> =
 		case "integer":
 		case "boolean":
 		case "handle":
-		case "contract":
+		case "domain":
 			return fieldOf(domain, kit)
-		case "span":
+		case "range":
 			return Effect.die(
 				new Error(`a context field of a ${domain.kind} domain, which no context admits`)
 			)
@@ -290,8 +290,8 @@ const sideOf = (space: Space, side: SideSpec) =>
 	})
 
 /**
- * The statement of one law spec. A coverage is a containment between two sides each ending in its span field, the
- * spec's sides holding their scalars alone (docs/schema.md "Rules": `contained` between two `span` fields).
+ * The statement of one law spec. A coverage is a containment between two sides each ending in its range field, the
+ * spec's sides holding their scalars alone (docs/schema.md "Rules": `contained` between two `range` fields).
  */
 const lawOf = (space: Space, law: LawSpec): Effect.Effect<Statement, RealizeRefused> =>
 	Effect.gen(function* () {
@@ -303,13 +303,13 @@ const lawOf = (space: Space, law: LawSpec): Effect.Effect<Statement, RealizeRefu
 					key(on(r, ...nonEmptyArgumentsOf(fields)))
 				)
 			}
-			case "spanKey": {
+			case "rangeKey": {
 				const r = yield* found(space.relations, law.relation, "relation")
 				const fields = yield* nonEmpty(
-					law.spanAt === "first" ? [law.span, ...law.scalars] : [...law.scalars, law.span],
-					`a span key of ${law.relation}`
+					law.rangeAt === "first" ? [law.range, ...law.scalars] : [...law.scalars, law.range],
+					`a range key of ${law.relation}`
 				)
-				return yield* attempt(`span key of ${law.relation}`, () =>
+				return yield* attempt(`range key of ${law.relation}`, () =>
 					key(on(r, ...nonEmptyArgumentsOf(fields)))
 				)
 			}
@@ -338,11 +338,11 @@ const lawOf = (space: Space, law: LawSpec): Effect.Effect<Statement, RealizeRefu
 			case "covered": {
 				const source = yield* sideOf(space, {
 					...law.source,
-					fields: Arr.append(law.source.fields, law.span.source)
+					fields: Arr.append(law.source.fields, law.range.source)
 				})
 				const target = yield* sideOf(space, {
 					...law.target,
-					fields: Arr.append(law.target.fields, law.span.target)
+					fields: Arr.append(law.target.fields, law.range.target)
 				})
 				return yield* attempt(`coverage of ${law.source.relation}`, () => contained(source, target))
 			}
@@ -451,7 +451,7 @@ export const buildBase = (
 				closedBuilder(c.name, c.members, "ordered", [])
 			)
 		}
-		const kit: Kit = { rosters, contracts: yield* contractsOf(spec) }
+		const kit: Kit = { rosters, builtDomains: yield* builtDomainsOf(spec) }
 		const relations: Record<string, BuiltRelation> = {}
 		for (const r of spec.relations) {
 			relations[r.name] = yield* relationOf(r, kit)

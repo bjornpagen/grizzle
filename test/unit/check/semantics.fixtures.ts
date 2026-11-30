@@ -240,7 +240,7 @@ export const memberLocOf = (
 const labNames = installationOf(Lab, { kind: "declared" }).names
 export const checkedNames = Object.freeze({
 	...productionNames("lab", { kind: "declared" }, localVectorSchema, labNames.codes),
-	contractDomain: labNames.contractDomain
+	domain: labNames.domain
 })
 
 /** The greatest int4, the greatest bound a take admits. */

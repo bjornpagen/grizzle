@@ -281,17 +281,17 @@ export const carriers: Arr.NonEmptyReadonlyArray<Carrier> = [
 				: { fault: "vectorNorm" }
 		}
 	},
-	spanCarrier("range4"),
-	spanCarrier("range8")
+	rangeCarrier("range4"),
+	rangeCarrier("range8")
 ]
 
 /**
- * A span's admission over its endpoint's host kind (values/span.ts): exactly a { start, end } object, each endpoint an
+ * A range's admission over its endpoint's host kind (values/range.ts): exactly a { start, end } object, each endpoint an
  * integer of the endpoint type in range (int4 a JavaScript integer, int8 a bigint), and start < end; -0 is stored as 0.
- * Its live values plant the endpoint types' limits, an empty or reversed span, and the near-miss shapes a JavaScript
+ * Its live values plant the endpoint types' limits, an empty or reversed range, and the near-miss shapes a JavaScript
  * caller writes.
  */
-function spanCarrier(carrier: "range4" | "range8"): Carrier {
+function rangeCarrier(carrier: "range4" | "range8"): Carrier {
 	const endpointOk = (x: unknown): boolean =>
 		carrier === "range4"
 			? typeof x === "number" && Number.isInteger(x) && inRange(x, 32)
@@ -444,22 +444,22 @@ export const keys = nonEmpty(
 )
 
 /**
- * A fact rewritten as another spelling of its values (a uuid's case, a span's keys reordered, the fact's keys in
+ * A fact rewritten as another spelling of its values (a uuid's case, a range's keys reordered, the fact's keys in
  * another order) has the fact's identity; one value changed has another. The admitted fact is frozen.
  */
-export type FactRewrite = "uuid case" | "span keys reordered" | "fact keys reordered"
+export type FactRewrite = "uuid case" | "range keys reordered" | "fact keys reordered"
 
-export type FactChange = "another amount" | "another span" | "another real"
+export type FactChange = "another amount" | "another range" | "another real"
 
 export const factRewrites: Arr.NonEmptyReadonlyArray<FactRewrite> = [
 	"uuid case",
-	"span keys reordered",
+	"range keys reordered",
 	"fact keys reordered"
 ]
 
 export const factChanges: Arr.NonEmptyReadonlyArray<FactChange> = [
 	"another amount",
-	"another span",
+	"another range",
 	"another real"
 ]
 

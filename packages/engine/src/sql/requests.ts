@@ -24,7 +24,7 @@ import type { Direction } from "#compiler/core/order.ts"
  * - take seek: An equality prefix followed by an order its reader takes rows in: a take's completed order, or the order
  *   a write's probe reads a group's rows, or its last row, in (sql/bind.ts drivenRequest).
  * - page seek: An equality prefix followed by a paged ordered program's completed order.
- * - span predicate: A span predicate: one GiST index per span field, scalar prefix through btree_gist.
+ * - range predicate: A range predicate: one GiST index per range field, scalar prefix through btree_gist.
  * - approximate vector retrieval: ApproximateNearest over a cosine distance: HNSW with the cosine operator class.
  * - text search: A match of a stored search document against a query: GIN under tsvector's default class.
  * - network containment: A stored inet's or cidr's `<<=`, `<<` or `&&` against a value the probe knows: GiST under

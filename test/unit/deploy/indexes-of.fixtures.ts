@@ -119,7 +119,7 @@ interface ManifestIndex {
 	readonly reasons: ReadonlyArray<PhysicalReason>
 }
 
-/** A constraint's key columns: a primary key's or a unique key's, ascending, or a span key's, under GiST, none. */
+/** A constraint's key columns: a primary key's or a unique key's, ascending, or a range key's, under GiST, none. */
 const constraintKeys = (constraint: TableConstraint): ReadonlyArray<KeyColumn> => {
 	switch (constraint.kind) {
 		case "primaryKey":

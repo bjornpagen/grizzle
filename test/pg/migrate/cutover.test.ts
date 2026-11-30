@@ -15,7 +15,7 @@
  *   (its uuid field dropped, three fields added), the new fields filled by the reviewer's data step; several re-keys in
  *   one version make chains and diamonds of re-keyed references;
  * - a relation re-keyed from its uuid to one text, a manifest identifier's shape, every reference to it keeping its
- *   name and changing its type from the uuid to the text (CONTRACT's `package`), each referencing row's value the
+ *   name and changing its type from the uuid to the text (DOMAIN's `package`), each referencing row's value the
  *   reviewer's correlated read of the re-keyed row's new key through the old uuid;
  * - an ordered family switched to counted: the position goes, the set remains;
  * - an ordered family dropped, its member keeping a plain containment of its owner (Entry losing `at`);

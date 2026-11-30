@@ -162,7 +162,7 @@ const step = 10
  *   logged at the old base 1323e214, at BRAND-P3 97c889164588 and at the merge: flat records 4,743, 4,823 and 4,823,
  *   records of an array of options 22,894, 22,986 and 22,986, records of a document scan 99,949, 100,058 and 100,058,
  *   BRAND-P3's 80, 92 and 109 more the cost of a consumer's mark (core/brand.ts Marked), a type-level intersection on
- *   every contract-typed field of the units' rows.
+ *   every domain-typed field of the units' rows.
  * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
  *   tree: a change that makes a fragment of records cost more fails here and moves the bound in its own commit, its
  *   cost stated, and a change that lowers it lowers the bound

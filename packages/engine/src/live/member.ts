@@ -74,7 +74,7 @@ export interface ServedLeaf {
 }
 
 /**
- * The wire spec of a scalar type: its carrier's, a contract's its base's (ir/scalar.ts baseOf), and an integer
+ * The wire spec of a scalar type: its carrier's, a domain's its base's (ir/scalar.ts baseOf), and an integer
  * numeric's, numeric(p, 0), the exact integer's below 10^p, whose host value is a bigint as its field's is
  * (scalar/values/identity.ts CarrierSpec).
  */
@@ -122,9 +122,9 @@ export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 			return {
 				carrier: type.carrier,
 				width:
-					type.span.width === undefined
+					type.range.width === undefined
 						? { kind: "free" }
-						: { kind: "fixed", units: type.span.width.toString() }
+						: { kind: "fixed", units: type.range.width.toString() }
 			}
 		case "vector":
 			return { carrier: "vector", dimensions: type.typmod.dims }

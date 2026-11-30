@@ -81,7 +81,7 @@ import {
  * Literals, as authored (LiteralOf): the host value. A numeric literal is a Numeric or a bigint, or an
  * exact decimal string the checker parses; a JavaScript number is a smallint, integer, real or double precision
  * literal. A Money is its owned value (Money.of), carried as "~m:"; a Vector, a caller's mutable Float32Array, is the
- * frozen snapshot of its components Vector.canonical takes, carried as "~v:". Spans and the float special values are
+ * frozen snapshot of its components Vector.canonical takes, carried as "~v:". Ranges and the float special values are
  * wrapped so that no literal is mistaken for a record. A set over a roster is its handles in the roster's declared order,
  * each once; none is the empty set. A digest is its one text (core/sha256.ts sha256Text), wrapped as `{ sha256 }`. A Text.matches pattern is its pattern value (ir/pattern.ts PatternValue), its
  * language's key and its spelling, the spelling no part of its identity, so two spellings of one language are one
@@ -94,7 +94,7 @@ export type LiteralDesc =
 	| bigint
 	| Canonicalizable
 	| {
-			readonly span: {
+			readonly range: {
 				readonly start: number | bigint | CalendarDate
 				readonly end: number | bigint | CalendarDate
 			}
@@ -169,7 +169,7 @@ export type FieldDesc =
 			readonly name: string
 			readonly base: FieldDesc
 			readonly predicate: ExprDesc | undefined
-			/** The facts the contract declares its predicate proves, distinct and in the one order (ir/proof.ts). */
+			/** The facts the domain declares its predicate proves, distinct and in the one order (ir/proof.ts). */
 			readonly facts: ReadonlyArray<Fact>
 	  }
 	| { readonly kind: "range"; readonly endpoint: FieldDesc; readonly width: bigint | undefined }
@@ -207,13 +207,13 @@ export interface VariantArmDesc {
 	readonly check: ExprDesc | undefined
 }
 
-/** A contract's descriptor, as a field declares it: its name, its base, its predicate and the facts it proves. */
-export type ContractFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
+/** A domain's descriptor, as a field declares it: its name, its base, its predicate and the facts it proves. */
+export type DomainFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
 
 /** A variant's descriptor, as a field declares it: its name, its roster and its arms, each with its check. */
 export type VariantFieldDesc = Extract<FieldDesc, { readonly kind: "variant" }>
 
-/** Visits every descriptor inside `desc`: itself, then a contract's base's, a span's endpoint's and each variant arm field's, depth first. */
+/** Visits every descriptor inside `desc`: itself, then a domain's base's, a range's endpoint's and each variant arm field's, depth first. */
 export const nestedFields = (desc: FieldDesc, visit: (d: FieldDesc) => void): void => {
 	visit(desc)
 	if (desc.kind === "domain") {
@@ -354,7 +354,7 @@ export interface Refs {
 	readonly nested: Refs
 }
 
-/** Every leaf an expression may name: a rule variable, a check's field, the contract's VALUE, or an attachment's parent
+/** Every leaf an expression may name: a rule variable, a check's field, the domain's VALUE, or an attachment's parent
  * column. */
 export type LeafShape =
 	| { readonly kind: "var"; readonly var: unknown }
@@ -454,7 +454,7 @@ export const guardedExpr = <L, R extends Refs>(
 
 /**
  * An expression's leaves, the nodes that hold no term: a leaf of the references' (a rule variable, a check's field, the
- * contract's VALUE or a parent column), a scalar parameter and a literal.
+ * domain's VALUE or a parent column), a scalar parameter and a literal.
  */
 export type ExprLeaf<R extends Refs = Spelled> =
 	| R["leaf"]
@@ -462,7 +462,7 @@ export type ExprLeaf<R extends Refs = Spelled> =
 	| { readonly kind: "literal"; readonly value: LiteralDesc; readonly type?: R["literalType"] }
 
 /**
- * Terms and predicates in one vocabulary: one builder serves contract predicates, row checks,
+ * Terms and predicates in one vocabulary: one builder serves domain predicates, row checks,
  * query filters and computed outputs. `when` is the one guard of a partial operation: its then branch is computed
  * only where its guard holds of its subject, and the branch's parameter, a `guarded` node of the guard over the subject
  * (guardedExpr), is the one term there that has what the guard establishes; an occurrence of the subject read past the
@@ -473,7 +473,7 @@ export type ExprLeaf<R extends Refs = Spelled> =
 /**
  * A term retyped to `to`, a type of its own base carrier (scalar/compute/types.ts sameCarrier), proved by an equality
  * of its scope and never checked: where `x = t` holds between two refinements of one carrier, its value is each side's,
- * so it lies in both sides' contracts, and t may stand for x at x's type. The engine writes it where its own query binds
+ * so it lies in both sides' domains, and t may stand for x at x's type. The engine writes it where its own query binds
  * a variable at a field of another refining type that an equality holds it to, a probe's guard at the guarded relation
  * (analysis/theory/query.ts standingAt); no builder does. It is typed as its argument restated at `to`
  * (scalar/compute/typing.ts Typing.retype), so it computes, prints and hashes as its argument: no node, no cast.
@@ -558,7 +558,7 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 			readonly mask: number
 			readonly right: ExprDesc<L, R>
 	  }
-	| { readonly kind: "pointIn"; readonly point: ExprDesc<L, R>; readonly span: ExprDesc<L, R> }
+	| { readonly kind: "pointIn"; readonly point: ExprDesc<L, R>; readonly range: ExprDesc<L, R> }
 	| {
 			readonly kind: "absent"
 			readonly source: SourceDesc<L, R>
@@ -579,7 +579,7 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 			/**
 			 * Fn.call(f, args) of a declared function `function` that returns a value: a term for each of its
 			 * arguments by the argument's name, each a value of the argument's type. The host never evaluates one: a call
-			 * is read in SQL alone, and no contract predicate, row check or generated field holds one.
+			 * is read in SQL alone, and no domain predicate, row check or generated field holds one.
 			 */
 			readonly kind: "call"
 			readonly function: string
@@ -760,7 +760,7 @@ export const exprChildren = <L, R extends Refs>(
 		case "pointIn":
 			return [
 				{ term: e.point, at: named.point },
-				{ term: e.span, at: named.range }
+				{ term: e.range, at: named.range }
 			]
 		case "call":
 			return Object.entries(e.args).map(([arg, term]) => ({ term, at: ["args", arg] }))
@@ -906,7 +906,7 @@ export const mapExpr = <L, R extends Refs, S extends Refs>(
 		case "between":
 			return { ...e, arg: term(e.arg), low: term(e.low), high: term(e.high) }
 		case "pointIn":
-			return { ...e, point: term(e.point), span: term(e.span) }
+			return { ...e, point: term(e.point), range: term(e.range) }
 		case "call":
 			return { ...e, args: mapRecord(e.args, term) }
 		case "absent":
@@ -1221,7 +1221,7 @@ export interface ContextDesc {
 }
 
 /**
- * The field types a context admits: text, uuid, boolean, the integer types, inet and cidr, a contract over one of them,
+ * The field types a context admits: text, uuid, boolean, the integer types, inet and cidr, a domain over one of them,
  * and a closed handle. A claim is a JSON scalar, read back through its field's cast.
  */
 export const contextFieldAdmits = (desc: FieldDesc): boolean => {
@@ -1281,7 +1281,7 @@ export type HeadTermDesc<L = Located, R extends Refs = Spelled> =
 	  }
 	| ProducerDesc<L, R>
 
-/** A span producer in a head: pack over one span term, intersection and difference over two, and span over a start
+/** A range producer in a head: pack over one range term, intersection and difference over two, and range over a start
  * and an end, two endpoints of one type. */
 export type ProducerDesc<L = Located, R extends Refs = Spelled> =
 	| { readonly kind: "producer"; readonly fn: "pack"; readonly args: readonly [ExprDesc<L, R>] }
@@ -1589,7 +1589,7 @@ export interface KeySlotDesc {
  *   under it (schema/own.ts OwnedUnit), and states no law. sealed(unit(name, heading)) declares it sealed at founding:
  *   every row of every relation under it at a key is inserted by one transaction, the one that inserts the first of
  *   them there and so founds the unit at the key, the seal's one law (physical/ddl/seal.ts).
- * - series(R) declares R's one primary key field, natural or a contract over an integer (scalar/natural.ts isDrawnType),
+ * - series(R) declares R's one primary key field, natural or a domain over an integer (scalar/natural.ts isDrawnType),
  *   a series, 0, 1, 2, … with no gap, which expandSeries states, whose appends queue on one lock of their own: the only
  *   lock no key splits.
  */
@@ -3163,8 +3163,8 @@ export const passedThrough = (
 const name = S.refine(S.nonEmptyString, isValidText, "a nonempty storable string")
 const loc = { loc: S.sourceLoc } as const
 
-/** A span literal's endpoint: an integer's or a bigint's, or a date's text. */
-const spanEndpointShape = S.unionShape(S.integer, S.bigint, calendarDateShape)
+/** A range literal's endpoint: an integer's or a bigint's, or a date's text. */
+const rangeEndpointShape = S.unionShape(S.integer, S.bigint, calendarDateShape)
 
 const decimalShape = S.canonicalTagged(
 	decimalTag,
@@ -3192,7 +3192,7 @@ export const literalDescShape: S.Shape<LiteralDesc> = S.unionShape(
 	decimalShape,
 	moneyShape,
 	vectorShape,
-	S.struct({ span: S.struct({ start: spanEndpointShape, end: spanEndpointShape }) }),
+	S.struct({ range: S.struct({ start: rangeEndpointShape, end: rangeEndpointShape }) }),
 	S.struct({ float: S.literalsShape(floatSpecialNames) }),
 	S.struct({ handles: S.uniqueStrings("a set's handles", S.nonEmptyString) }),
 	S.struct({ sha256: sha256TextShape }),
@@ -3373,7 +3373,7 @@ const exprCases = {
 	}),
 	pointIn: S.struct({
 		point: S.ref("an expression", () => exprDescShape),
-		span: S.ref("an expression", () => exprDescShape)
+		range: S.ref("an expression", () => exprDescShape)
 	}),
 	absent: S.struct({
 		source: S.ref("a source", () => sourceDescShape),
@@ -3913,7 +3913,7 @@ const keyWriting = (decl: FieldDecl | undefined): boolean => {
 
 /**
  * The field types a closed relation's field may have: a closed id, which a key field always is, or an open type its
- * rows' values are coded by within the relation. A span and a vector have no finite code space a cell reads, a set
+ * rows' values are coded by within the relation. A range and a vector have no finite code space a cell reads, a set
  * is no row's value, bytes have no literal, a search document is PostgreSQL's parse of a row's texts, never a literal,
  * an exact value of any size has no literal a constant spells (a closed row's integer is a bigint's or a
  * numeric(p, 0)'s, its amount a money's), a variant has no code space a cell reads, and an instant is the
@@ -3965,8 +3965,8 @@ type WrittenClosedRelation = Extract<RelationDesc, { readonly kind: "closedRelat
  * (schema/relation.ts admitClosedRelation) and a decoded schema's (schema/admit.ts): its rows proved there, one per
  * key, each a value of exactly the relation's fields and of each field's base type, a closed id one of its roster's
  * handles, and the rest decoded. Its rows are a set told apart by their keys' handles (core/set.ts tupleKeyedSet), so
- * their order is never the order they were written in. A refinement a field's type carries (a contract's predicate, a
- * pattern) is judged where the schema is checked, which alone reads a contract's predicate.
+ * their order is never the order they were written in. A refinement a field's type carries (a domain's predicate, a
+ * pattern) is judged where the schema is checked, which alone reads a domain's predicate.
  */
 export type AdmittedClosedRelation = Omit<WrittenClosedRelation, "rows"> & {
 	readonly rows: CanonicalSet<ClosedRow>
@@ -4555,7 +4555,7 @@ const subjects: Readonly<Record<DescKind, string>> = {
 export const builtNode = <N extends Located>(node: N): N =>
 	Object.freeze({ ...node, loc: S.keptLoc(node.loc) })
 
-/** The closed id a field's descriptor is, through any depth of contracts, or nothing for any other field. */
+/** The closed id a field's descriptor is, through any depth of domains, or nothing for any other field. */
 export const closedIdBase = (
 	desc: FieldDesc
 ): (FieldDesc & { readonly kind: "closedId" }) | undefined => {

@@ -2,7 +2,7 @@
  * The DbConfig agreement (test/support/agreement/dbconfig.ts): over the reader's every setting left out and given a
  * stranger over either transport, every setting of the other transport's kind beside each, and every transport,
  * password, verify and driver channel, the types take exactly what DbLayer.make's reader admits,
- * and every type-only contract holds. Each block's keys, omission, stranger, channel case and relabelling is a cell of
+ * and every type-only domain holds. Each block's keys, omission, stranger, channel case and relabelling is a cell of
  * the box; a batch's cells are one program, checked disarmed. Oracle: the reader itself (connection/config.ts,
  * pool/served.ts), over the settings its own rosters name.
  */
@@ -14,7 +14,7 @@ import { configBox } from "#test/types/api/config.dictionary.ts"
 
 /**
  * Over the reader's every setting left out and given a stranger, and every password, verify and driver channel, the
- * types take exactly what DbLayer.make's reader admits and every type-only contract holds.
+ * types take exactly what DbLayer.make's reader admits and every type-only domain holds.
  */
 export const config = boxAgreement(finite(word(configBox)), {
 	box: "each block's keys, each transport's by its kind, every setting of the reader's rosters left out and a stranger in each block over either transport, and every setting of the other transport's kind beside each, for a login whose role reads no context and one whose role reads Session; every transport, password or none, verify and driver by login; and every config by the login it names",

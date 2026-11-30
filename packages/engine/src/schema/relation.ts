@@ -69,7 +69,7 @@ import {
 	closedRowTerm
 } from "#compiler/scalar/compute/closed.ts"
 import { termExpr } from "#compiler/scalar/compute/term.ts"
-import { admitMintKey } from "#compiler/scalar/contract.ts"
+import { admitMintKey } from "#compiler/scalar/domain.ts"
 import { storedLiteral } from "#compiler/scalar/literal.ts"
 import { unnamedIdRefusal } from "#compiler/scalar/minted.ts"
 import { drawnTypes, isDrawnType, naturalDescriptor } from "#compiler/scalar/natural.ts"
@@ -159,7 +159,7 @@ const descriptorRecord = (fields: unknown, label: string): Readonly<Record<strin
 
 /**
  * A column's type, which says whose id it holds: a bare uuid is refused (scalar/minted.ts unnamedIdRefusal), and a
- * contract over uuid names the system it is an id of.
+ * domain over uuid names the system it is an id of.
  */
 const namedColumn = (described: Described, label: string): Described => {
 	if (described.desc.kind === "uuid") {
@@ -276,8 +276,8 @@ const instantWriting: Writing = Object.freeze({ kind: "instant" })
 
 /**
  * drawn(type): a value of `type` grizzle draws from the nested arrays its caller writes, a family's index or count or a
- * tree's start or end: natural, or a contract over an integer (scalar/natural.ts isDrawnType), a consumer's under its key,
- * the one value `rest` holds (scalar/contract.ts admitMintKey), since grizzle makes its values by counting. The value
+ * tree's start or end: natural, or a domain over an integer (scalar/natural.ts isDrawnType), a consumer's under its key,
+ * the one value `rest` holds (scalar/domain.ts admitMintKey), since grizzle makes its values by counting. The value
  * carries its type, its column and its SQL type, so it is read as every field of its type is.
  */
 export const drawnField = <F extends FieldBase>(
@@ -371,7 +371,7 @@ export const placeDescriptor: PlaceDescriptor = placed(
 /**
  * accumulated(type, start): a field of `type` grizzle fills on the host and PostgreSQL proves, a fold's accumulator or
  * a copy along a family axis, holding `start` at its axis's base. `start` is a value of `type`, checked here as every
- * literal of it is. A consumer's contract accumulates under its key, the one value `rest` holds (scalar/contract.ts
+ * literal of it is. A consumer's domain accumulates under its key, the one value `rest` holds (scalar/domain.ts
  * admitMintKey), since a fold makes its values from its members'.
  */
 export const accumulatedField = <F extends FieldBase>(
@@ -1474,8 +1474,8 @@ export const describeDeclared = (value: unknown, loc: SourceLoc): Described =>
 
 /**
  * The handles of the roster a field value's closedId or bits descriptor references, through a slot, drawn, accumulated or
- * generated field's declared type and any depth of contracts: the roster its descriptor's type holds, whose handles
- * closedId(roster) and bits(roster) admitted when they built it, a contract's read through its base (ir/scalar.ts rosterOf);
+ * generated field's declared type and any depth of domains: the roster its descriptor's type holds, whose handles
+ * closedId(roster) and bits(roster) admitted when they built it, a domain's read through its base (ir/scalar.ts rosterOf);
  * undefined for any other value.
  */
 export const rosterHandlesOf = (value: unknown): ReadonlyArray<string> | undefined =>

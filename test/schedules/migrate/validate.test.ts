@@ -7,7 +7,7 @@
  *
  * - over violating rows, every kind of law refuses with its identity and leaves the rows exactly as they were, never an
  *   automatic deletion; the files before the failing one stay applied, and once the reviewer fixes the rows the apply
- *   resumes at it. The kinds: a candidate key, a row check, a containment and a selected side's one; a contract's
+ *   resumes at it. The kinds: a candidate key, a row check, a containment and a selected side's one; a domain's
  *   predicate tightened, which is another definition and so another domain, named by its digest, the column converted
  *   to it by its cast with no placeholder, refused with 23514 by that domain's CHECK as the cast judges each stored
  *   value; a text pattern narrowed, which types the field by the narrowed pattern's domain, converted and refused the
@@ -165,10 +165,10 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 							const floorDomain = codeDomain
 							/** Desk's code's pattern law, which names both of the domain's refusals, over its rows and its payload. */
 							const codeLaw = x.nextNames.patternLaw(Desk, "code")
-							/** The tightened contract's domain, which types the assignment's rate in the next version. */
-							const rateDomain = x.nextNames.contract("Rate")
+							/** The tightened declared domain, which types the assignment's rate in the next version. */
+							const rateDomain = x.nextNames.domain("Rate")
 							if (rateDomain.kind !== "checked") {
-								return assert.fail("the tightened contract Rate checks its predicate")
+								return assert.fail("the tightened domain Rate checks its predicate")
 							}
 							/**
 							 * The reviewer writes Ground's payload out of the narrowed pattern into Publish's validation of the

@@ -10,7 +10,7 @@
  * - every family, a tree's included, resolved (families.ts): its axes' carried pairs and its folds, and their fill
  *   order (fill.ts), every column and relation no write fills refused;
  * - the relation dependency graph: each relation and the relations its laws read;
- * - the capability obligations the laws carry (btree_gist for span keys and coverage with scalar parts, the vector
+ * - the capability obligations the laws carry (btree_gist for range keys and coverage with scalar parts, the vector
  *   extension for vector fields).
  *
  * No evidence is stated here: law specialization (laws/) recognizes each normalized law, lowers it to its natives,
@@ -27,7 +27,7 @@ import { fillOrder } from "#compiler/analysis/theory/fill.ts"
 import { foundedAt } from "#compiler/analysis/theory/frozen.ts"
 import { instantRoles } from "#compiler/analysis/theory/instants.ts"
 import {
-	type ContractUse,
+	type DeclaredDomainUse,
 	fixedSelection,
 	type KeptLaw,
 	type LawIdentity,
@@ -93,7 +93,7 @@ import { noClock } from "#compiler/ir/clock.ts"
 import { type LabelledDag, LabelSupply, topoOrder } from "#compiler/ir/dag.ts"
 import { noneWritten, servedQuery } from "#compiler/ir/derived.ts"
 import {
-	type ContractFieldDesc,
+	type DomainFieldDesc,
 	type FieldDesc,
 	fieldTermsOf,
 	type InferredQuery,
@@ -121,12 +121,12 @@ import {
 	type RelNode,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
-import { baseOf, type ContractInfo, Roster, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type DomainInfo, Roster, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import type { ContainmentFact } from "#compiler/logical/attach.ts"
-import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
-import { contractInfoOf, type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { domainInfoOf, type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { derivedStatement, mergedEntry } from "#compiler/schema/declared-entries.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
@@ -135,8 +135,8 @@ import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
 interface KeyEvidence {
 	readonly relation: string
 	readonly fields: KeySet
-	/** The span fields of a nonoverlap key, compared WITHOUT OVERLAPS; none for a scalar key. */
-	readonly spans: KeySet
+	/** The range fields of a nonoverlap key, compared WITHOUT OVERLAPS; none for a scalar key. */
+	readonly ranges: KeySet
 	/** The constraint it is installed as: its relation's primary key, or a unique. */
 	readonly kind: "primaryKey" | "unique"
 	/** The constraint identifier ownership derived. */
@@ -153,7 +153,7 @@ interface CheckEvidence {
 }
 
 /**
- * A containment as evidence: every `from` projection, selection applied, has a matching `to` fact. A span coverage law
+ * A containment as evidence: every `from` projection, selection applied, has a matching `to` fact. A range coverage law
  * is marked: it proves coverage, not scalar existence. Only a containment between sides of fields selected by literal
  * conjunctions gives evidence.
  */
@@ -257,17 +257,17 @@ export interface EvidencedTheory extends Theory {
 	readonly evidence: TheoryEvidence
 }
 
-/** A contract's law: its name, which one contract has wherever its domain is installed. */
-const domainStatement = (contract: string): LawStatement => ({
-	parts: ["domain", contract],
-	stem: [contract],
-	display: `domain ${contract}`
+/** A domain's law: its name, which one domain has wherever its domain is installed. */
+const domainStatement = (domain: string): LawStatement => ({
+	parts: ["domain", domain],
+	stem: [domain],
+	display: `domain ${domain}`
 })
 
 /**
  * What a law is, independent of where its statement sits among the others, as the naming door states it under
  * `spell`: a key by its relation and fields, a key over a projected side by that side, a check by its relation and
- * name, a contract by its name, a containment by its sides (terms and selections included), a family by its order, its
+ * name, a domain by its name, a containment by its sides (terms and selections included), a family by its order, its
  * slots and its member's terms, a tree by its slots and its member's terms, its root fields first (spelling.ts
  * familyStatement), and a fold by its slots, its monoid and its two sides, each led by the law's shape. Adding or
  * removing an unrelated statement never changes it: a fold's position among its family's folds is no part of it.
@@ -377,23 +377,23 @@ const ruleStatement = (
 export const lawIdentityOf = (law: LawIdentity): Identity<"law"> =>
 	identity.law(lawStatement(law, ownSpelling))
 
-/** A contract's law at the naming door, a context field's contract's included, which no theory of the base states. */
-export const domainLawIdentity = (contract: string): Identity<"law"> =>
-	identity.law(domainStatement(contract))
+/** A domain's law at the naming door, a context field's domain's included, which no theory of the base states. */
+export const domainLawIdentity = (domain: string): Identity<"law"> =>
+	identity.law(domainStatement(domain))
 
-/** Where a field of `rel` uses the contract `name`: its own type, and both endpoints of its span's. */
-const contractUses = (
+/** Where a field of `rel` uses the domain `name`: its own type, and both endpoints of its range's. */
+const domainUses = (
 	rel: TheoryRelation,
 	field: LawField,
 	name: string
-): ReadonlyArray<ContractUse> => {
+): ReadonlyArray<DeclaredDomainUse> => {
 	const relation = rel.name
-	const endpoint = spanOf(baseOf(field.type))?.endpoint
+	const endpoint = rangeOf(baseOf(field.type))?.endpoint
 	return [
-		...(contractNames(field.type).includes(name)
+		...(domainNames(field.type).includes(name)
 			? [{ relation, rel, field, at: "column" as const }]
 			: []),
-		...(endpoint !== undefined && contractNames(endpoint).includes(name)
+		...(endpoint !== undefined && domainNames(endpoint).includes(name)
 			? [
 					{ relation, rel, field, at: "lower" as const },
 					{ relation, rel, field, at: "upper" as const }
@@ -402,18 +402,18 @@ const contractUses = (
 	]
 }
 
-/** Each contract a type is, from the outside in. */
-const contractNames = (t: ScalarType): ReadonlyArray<string> => {
+/** Each domain a type is, from the outside in. */
+const domainNames = (t: ScalarType): ReadonlyArray<string> => {
 	const names: Array<string> = []
-	for (let contract = t.contract; contract !== undefined; contract = contract.base.contract) {
-		names.push(contract.name)
+	for (let domain = t.domain; domain !== undefined; domain = domain.base.domain) {
+		names.push(domain.name)
 	}
 	return names
 }
 
 /**
  * The typing environment of an owned schema's laws: the descriptor registry's reading, its closed relations' rosters,
- * each contract's predicate table, and `patterns`, the admitted patterns of the compile it serves with the text
+ * each domain's predicate table, and `patterns`, the admitted patterns of the compile it serves with the text
  * analysis of a pattern a predicate computes (scalar/regex/patterns.ts PatternAutomata), its checked schema's one table
  * (analysis/schema.ts CheckedSchema `patterns`). Theory normalization types its laws in it, and law specialization its
  * generated CHECK predicates.
@@ -423,10 +423,10 @@ export const typingEnv = (
 	patterns: PatternAutomata
 ): {
 	readonly fieldType: (desc: FieldDesc, loc: SourceLoc) => Result.Result<ScalarType, CompileError>
-	readonly contractInfo: (
-		desc: ContractFieldDesc,
+	readonly domainInfo: (
+		desc: DomainFieldDesc,
 		loc: SourceLoc
-	) => Result.Result<ContractInfo, CompileError>
+	) => Result.Result<DomainInfo, CompileError>
 	readonly patterns: PatternAutomata
 } => {
 	const rosters = new Map<string, Roster>()
@@ -441,8 +441,8 @@ export const typingEnv = (
 	const schemaEnv = (loc: SourceLoc): ScalarEnv => ({
 		kind: "schema",
 		roster: (name) => rosters.get(name),
-		contractPredicate: (predicate, base, contract, facts) =>
-			contractPredicateTable(predicate, base, contract, facts, {
+		domainPredicate: (predicate, base, domain, facts) =>
+			domainPredicateTable(predicate, base, domain, facts, {
 				loc,
 				fieldType,
 				patterns
@@ -450,7 +450,7 @@ export const typingEnv = (
 	})
 	return {
 		fieldType,
-		contractInfo: (desc, loc) => contractInfoOf(desc, schemaEnv(loc), loc),
+		domainInfo: (desc, loc) => domainInfoOf(desc, schemaEnv(loc), loc),
 		patterns
 	}
 }
@@ -571,7 +571,7 @@ class Builder {
 
 	/**
 	 * Primary keys, in relation order; every family's and tree's shape, so a containment knows the axes it may ride;
-	 * the statements, in canonical order; contracts, in name order, with every column and span endpoint that stores
+	 * the statements, in canonical order; domains, in name order, with every column and range endpoint that stores
 	 * their values. Then the drawn and accumulated fields' namings are checked: every law kept, none written yet. The
 	 * relations and statements are the whole schema's, each law sourced at its index in it.
 	 */
@@ -590,14 +590,12 @@ class Builder {
 		for (const [index, statement] of this.owned.statements.entries()) {
 			normalizer.statement(statement, index)
 		}
-		const contracts = Object.entries(this.owned.contracts).toSorted(([a], [b]) =>
-			compareStrings(a, b)
-		)
-		for (const [index, [name, contract]] of contracts.entries()) {
+		const domains = Object.entries(this.owned.domains).toSorted(([a], [b]) => compareStrings(a, b))
+		for (const [index, [name, domain]] of domains.entries()) {
 			const uses = [...this.sides.relations.values()].flatMap((r) =>
-				r.kind === "relation" ? r.fields.flatMap((f) => contractUses(r, f, name)) : []
+				r.kind === "relation" ? r.fields.flatMap((f) => domainUses(r, f, name)) : []
 			)
-			normalizer.contract(contract, index, uses, contract.loc)
+			normalizer.domain(domain, index, uses, domain.loc)
 		}
 		normalizer.finish()
 		return normalizer
@@ -793,7 +791,7 @@ class Builder {
 
 	/**
 	 * The catalog entry the schema's declarations declare for the law `k` where no statement states it (Owned declared):
-	 * a primary key's, its relation's, and a contract's, its own; none for any other law.
+	 * a primary key's, its relation's, and a domain's, its own; none for any other law.
 	 */
 	#declaredFor(k: KeptLaw): StatedEntry {
 		const detail = k.draft.identity.detail
@@ -801,7 +799,7 @@ class Builder {
 			detail.kind === "key" && k.draft.identity.source.kind === "relation"
 				? this.owned.declared.primaryKeys.get(detail.relation)
 				: detail.kind === "domain"
-					? this.owned.declared.contracts.get(detail.domain)
+					? this.owned.declared.domains.get(detail.domain)
 					: undefined
 		return declared ?? derivedStatement
 	}
@@ -892,14 +890,14 @@ class Builder {
 		for (const law of laws) {
 			if (
 				law.detail.kind === "key" &&
-				law.detail.key.span !== undefined &&
+				law.detail.key.range !== undefined &&
 				law.detail.key.fields.length > 1
 			) {
 				caps.add("extension:btree_gist")
 			}
 			if (
 				law.detail.kind === "containment" &&
-				law.detail.pairing.kind === "span" &&
+				law.detail.pairing.kind === "range" &&
 				law.detail.from.terms.length > 1
 			) {
 				caps.add("extension:btree_gist")
@@ -918,7 +916,7 @@ class Builder {
 
 /**
  * The CheckedTheory of an owned schema, or the first refusal: a pairing of incompatible fields, a malformed family, tree
- * or fold, or a drawn or accumulated field no statement names or two do (MalformedDescription), multi-span coverage
+ * or fold, or a drawn or accumulated field no statement names or two do (MalformedDescription), multi-range coverage
  * (UnsupportedLawFamily), a literal or operator the catalogue does not admit, or the violation DAG's own validation.
  *
  * Theory normalization: field-compatibility classes, normalized laws with their violation queries, the families and
@@ -990,7 +988,7 @@ export const lawSides = (checked: CheckedSchema): LawSides => new LawSides(sides
  * A key a law states of a stored derived relation's fields, every fact of it read, as evidence: the native UNIQUE the law
  * model installs on the relation's table (laws/model/plan.ts projectedKey), named at the naming door as any key over the
  * fields (core/identity.ts key), immediate at every statement as an ordinary relation's key is. A key over a selection,
- * a term not a field, a span, or another relation's projection gives none.
+ * a term not a field, a range, or another relation's projection gives none.
  */
 const storedViewKey = (side: ResolvedSide): Omit<KeyEvidence, "law"> | undefined => {
 	const fields = fieldTermsOf(side.terms)
@@ -1001,7 +999,7 @@ const storedViewKey = (side: ResolvedSide): Omit<KeyEvidence, "law"> | undefined
 	return {
 		relation: side.relation,
 		fields: names,
-		spans: [],
+		ranges: [],
 		kind: "unique",
 		constraint: identifierOf(identity.key(side.relation, names)),
 		context: "immediate"
@@ -1052,7 +1050,7 @@ export const theoryEvidence = (
 			keys.push({
 				relation: d.relation,
 				fields: fieldNames(d.key.fields),
-				spans: d.key.span === undefined ? [] : [d.key.span.name],
+				ranges: d.key.range === undefined ? [] : [d.key.range.name],
 				kind: d.key.primary ? "primaryKey" : "unique",
 				constraint: identifierOf(d.key.named),
 				law: law.id,
@@ -1078,7 +1076,7 @@ export const theoryEvidence = (
 					law: law.id,
 					from: sides.from,
 					to: sides.to,
-					coverage: d.pairing.kind === "span",
+					coverage: d.pairing.kind === "range",
 					context:
 						d.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"
 				})

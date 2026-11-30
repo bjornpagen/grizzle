@@ -30,7 +30,7 @@ import { Id } from "#test/support/ids.ts"
 
 const note = str.regex("^[a-z]{1,8}$")
 
-/** A span primary key: its insert and its put have no READ COMMITTED form (write/schedule/plan.ts readCommittedLack). */
+/** A range primary key: its insert and its put have no READ COMMITTED form (write/schedule/plan.ts readCommittedLack). */
 const Room = relation("Room", { room: Id, during: range(int8), guest: Id }, ["room", "during"])
 
 /** Room's mutable twin, whose put is the DELETE-then-insert pair, which has none either. */

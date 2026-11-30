@@ -85,7 +85,7 @@ const admitted = (desc: StatementDesc): StatementDesc => builtNode(desc)
  * mirrors is sugar for the two containments between its sides; fin names a count's slots, which ordered, counted and
  * tree index a family by, and fold combines a family's members into its owner. Each returns a frozen value with its
  * StatementDesc (or SideDesc, or the ExpansionDesc of the containments mirrors is sugar for) under a non-enumerable
- * `desc`. Only `check` and `contract` take a name, which is their identity; every other statement's SQL identity
+ * `desc`. Only `check` and `domain` take a name, which is their identity; every other statement's SQL identity
  * derives from what it names.
  *
  * Each builder is the one implementation of its value: its admission core first, then the literal of its arguments,
@@ -361,7 +361,7 @@ export const sealedBuilder = <const Name extends string, const Heading>(
 
 /**
  * The admission core of series(...): a stored relation whose primary key is one field, the series' numbers, of a type
- * grizzle draws (scalar/natural.ts isDrawnType): natural, or a contract over an integer, whose own CHECK refuses a number
+ * grizzle draws (scalar/natural.ts isDrawnType): natural, or a domain over an integer, whose own CHECK refuses a number
  * past its bound. That the relation is immutable, and its level, are ownership's (schema/own.ts).
  */
 const admitSeries = (relation: unknown): StatementDesc => {

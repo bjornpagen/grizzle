@@ -16,8 +16,8 @@ import {
 import { raceBuilder } from "#compiler/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
 
-/** How a plainly keyed R's primary key stands: beside a payload, as its whole heading, over a span, or drawn. */
-export const keys = ["payload", "whole", "span", "drawn"] as const
+/** How a plainly keyed R's primary key stands: beside a payload, as its whole heading, over a range, or drawn. */
+export const keys = ["payload", "whole", "range", "drawn"] as const
 
 type KeyShape = (typeof keys)[number]
 
@@ -47,7 +47,7 @@ export const raceCaseGen: Gen<RaceCase> = (source) => {
 const keyText = {
 	payload: "keyed beside a payload",
 	whole: "keyed by its whole heading",
-	span: "keyed over a span",
+	range: "keyed over a range",
 	drawn: "keyed by a drawn field"
 } as const
 
@@ -78,7 +78,7 @@ const plainR = (key: KeyShape) => {
 			return relation("R", { k: Id, holder: Id }, ["k"])
 		case "whole":
 			return relation("R", { k: Id, holder: Id }, ["k", "holder"])
-		case "span":
+		case "range":
 			return relation("R", { k: Id, during: range(int8), holder: Id }, ["k", "during"])
 		case "drawn":
 			return relation("R", { k: Id, n: drawn(natural), holder: Id }, ["k", "n"])

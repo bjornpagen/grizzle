@@ -120,7 +120,7 @@ export const statementTimeNativeViolationsAreRaisedUnderTheirLawsConstraintAndAS
 			"refused by a selected side's UNIQUE",
 			"refused by a selected side's UNIQUE within one input",
 			"refused by a table CHECK",
-			"refused by a contract domain",
+			"refused by a declared domain",
 			"refused by a text refinement domain",
 			"refused by a text refinement domain another relation shares"
 		] satisfies ReadonlyArray<Reached<NativeFeature>>,

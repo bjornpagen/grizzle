@@ -3,7 +3,7 @@
  * (text/refinement.ts predicateBytes, over its spelling data checkSpelling), are the bytes the printer prints the
  * check's membership predicate over a domain's VALUE in (text/membership.ts membership, sql/print.ts printExpr): what
  * the analysis chooses between a finite language's `VALUE IN (...)` and its AREs by, so the choice is the one the
- * printed statement's size decides, and a contract's parser, which runs the analysis where it is built, loads no SQL
+ * printed statement's size decides, and a domain's parser, which runs the analysis where it is built, loads no SQL
  * printer.
  *
  * The space: a finite check of one to four members and a regex check of one to three AREs, each text drawn from

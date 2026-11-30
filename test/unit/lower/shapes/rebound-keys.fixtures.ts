@@ -72,9 +72,9 @@ const Ledger = schema(
 
 /**
  * Each presentation with the sitting's next moment after it, a fold of every learner's presentations and moments, as
- * metis's presentedSpans (delivery.ts): its grouping keys the presentation's, the learner among them.
+ * metis's presentedRanges (delivery.ts): its grouping keys the presentation's, the learner among them.
  */
-const spans = query(Ledger).rule((r) => {
+const ranges = query(Ledger).rule((r) => {
 	const { child, stage, at, k, package: pkg, path } = v(Presented, "presented")
 	const { at: next } = v(Moment, "next")
 	return r
@@ -84,11 +84,11 @@ const spans = query(Ledger).rule((r) => {
 		.find({ at, child, end: r.min(next), k, package: pkg, path, stage })
 })
 
-/** Each learner's item's last span end, a fold over the spans, as metis's ItemDuration over presentedSpans. */
+/** Each learner's item's last range end, a fold over the ranges, as metis's ItemDuration over presentedRanges. */
 const until = query(Ledger).rule((r) => {
-	const { child, stage, at, k, package: pkg, path, end } = v(spans, "span")
+	const { child, stage, at, k, package: pkg, path, end } = v(ranges, "range")
 	return r
-		.match(spans, { at, child, end, k, package: pkg, path, stage })
+		.match(ranges, { at, child, end, k, package: pkg, path, stage })
 		.find({ child, package: pkg, path, stage, until: r.max(end) })
 })
 
@@ -116,7 +116,7 @@ export const boxGen: Gen<Box> = element<Box>(
 )
 
 /**
- * The call's sittings' items' last span ends: the `sittings` relation parameter's learner and stage (its learner
+ * The call's sittings' items' last range ends: the `sittings` relation parameter's learner and stage (its learner
  * typed as `heading` says), each sitting's test's items, and each item's fold read at them, as metis's test-run-call
  * `durations` reads ItemDuration at the sitting the call names, its learner of the type its guards deliver.
  */
@@ -138,7 +138,7 @@ const durationsOf = (heading: Heading) => {
 }
 
 /**
- * A claimed sitting with its items' last span ends attached: the head the claim's learner (typed as `heading` says)
+ * A claimed sitting with its items' last range ends attached: the head the claim's learner (typed as `heading` says)
  * and stage, the child each fold's row whose learner and stage its where states equal to the head's, as metis's review
  * attaches each question's latest attempt by `r.eq(child, member.child)`.
  */
@@ -198,17 +198,17 @@ const dagOf = (box: Box): ValidDag => {
 	}
 }
 
-/** The spans fold: the fold grouped by the presentation's at and k, which the durations fold reads. */
-const isSpans = (node: RelNode): boolean =>
+/** The ranges fold: the fold grouped by the presentation's at and k, which the durations fold reads. */
+const isRanges = (node: RelNode): boolean =>
 	node.kind === "Group" && node.keys.includes("at") && node.keys.includes("k")
 
 /**
- * The columns each read of the spans fold reads it at: for a read or a write, every key set its reads read it at
+ * The columns each read of the ranges fold reads it at: for a read or a write, every key set its reads read it at
  * (keys.ts KeyAnalysis over the case's checked DAG, its roots whole), none for one read whole; for an attachment, the
  * columns its child's restriction at its correlation reaches the fold at, per parent row (keys.ts restrictionWalk), none
  * where it reaches the fold at none.
  */
-export const spanReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => {
+export const rangeReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => {
 	const dag = dagOf(box)
 	const nodes = topoOrder(dag)
 	if (box.program === "an attachment") {
@@ -223,7 +223,7 @@ export const spanReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => {
 			)
 			return [
 				Option.match(
-					Arr.findFirst(reached, (r) => isSpans(r.node)),
+					Arr.findFirst(reached, (r) => isRanges(r.node)),
 					{ onNone: () => [], onSome: (fold) => Arr.map(fold.equalities, (e) => e.column) }
 				)
 			]
@@ -237,7 +237,7 @@ export const spanReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => {
 		noPagedReads
 	)
 	return Arr.flatMap(nodes, (node) => {
-		if (!isSpans(node)) {
+		if (!isRanges(node)) {
 			return []
 		}
 		const keys = analysis.keysOf(node)
@@ -245,6 +245,6 @@ export const spanReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => {
 	})
 }
 
-/** The columns a case's every read of the spans fold must read it at: the learner and the stage, and the item's. */
+/** The columns a case's every read of the ranges fold must read it at: the learner and the stage, and the item's. */
 export const requiredOf = (box: Box): ReadonlyArray<string> =>
 	box.program === "an attachment" ? ["child", "stage"] : ["child", "package", "path", "stage"]

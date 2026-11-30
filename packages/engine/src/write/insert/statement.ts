@@ -65,7 +65,7 @@ import type { FieldColumns } from "#compiler/write/defined.ts"
 
 /** The installed names a write statement addresses: the query lowering's names plus the installed schema, whose
  * refusal function a refusing statement calls, and each relation's primary key constraint, `<table>__pk`, the named
- * arbiter of an insert into a span primary key. `InstallNames` satisfies it. */
+ * arbiter of an insert into a range primary key. `InstallNames` satisfies it. */
 export interface WriteNames extends PhysicalNames {
 	readonly schema: string
 	/** A head's stamp function, by its name (ir/instant.ts HeadName, physical/ddl/stamps.ts), which the statement that
@@ -120,7 +120,7 @@ export const keyOrderedSource = (
 	}
 }
 
-export type InsertVariant = "protocol" | "pureSet" | "spanKey" | "family"
+export type InsertVariant = "protocol" | "pureSet" | "rangeKey" | "family"
 
 /** The action an insert statement realizes: an insertion, or a put's insert half. Its rows are facts made present
  * under that tag (`AddedTag`). */
@@ -546,7 +546,7 @@ export const requestedValue = (
 export const factHeading = (fields: ReadonlyArray<LawField>): Heading =>
 	fields.map((f) => ({ name: f.name, type: f.type }))
 
-/** A type with every refinement dropped: a contract's base, unrefined text and a closed id of every handle of its
+/** A type with every refinement dropped: a domain's base, unrefined text and a closed id of every handle of its
  * roster, the typmod kept. Its PostgreSQL type is the base type with its typmod (LowerContext baseTypeRef), the type a
  * deletion compares a member as against stored facts (`CastInto` "compare"): a value outside a domain matches no fact
  * instead of raising its check. A text base is always built with the text carrier's own capabilities (`scalarAt`), so
@@ -586,7 +586,7 @@ const unrefined = (t: ScalarType): ScalarType => {
 }
 
 /** Whether casting the column `field` of `heading`, a member's, into the field of `relation` cannot change a value: the
- * column already has the field's base type and typmod, a contract's or a refinement's domain only checking a value. */
+ * column already has the field's base type and typmod, a domain's or a refinement's domain only checking a value. */
 export const castKeeps = (heading: Heading, relation: RelationInfo, field: string): boolean => {
 	const column = heading.find((c) => c.name === field)
 	const into = relation.heading.find((c) => c.name === field)
@@ -683,4 +683,4 @@ export const writeKeeps = (w: WriteContext, from: ScalarType, to: ScalarType): b
 	sameTypeRef(w.cx.baseTypeRef(from), w.cx.baseTypeRef(to))
 
 const isDomain = (t: ScalarType): boolean =>
-	t.contract !== undefined || (t.carrier === "text" && regexOf(t.text) !== undefined)
+	t.domain !== undefined || (t.carrier === "text" && regexOf(t.text) !== undefined)

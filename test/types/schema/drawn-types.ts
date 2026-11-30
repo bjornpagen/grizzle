@@ -5,14 +5,14 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 
 /**
  * The drawn-types programs: an ordered family whose index is drawn of one type and its owner's count of another, each
- * natural, a contract over smallint, integer or bigint, a contract over a numeric or a text, or a plain integer, and a
+ * natural, a domain over smallint, integer or bigint, a domain over a numeric or a text, or a plain integer, and a
  * field of the index's type contained in the family's indexes and they in it, as metis's test number is. Each cell is
  * printed into one program the type batch checks.
  *
  * The oracle is the rules the engine holds a drawn field and an ordered family to, stated here apart from the types:
- * drawn(type) takes natural or a contract whose base is an integer (scalar/natural.ts isDrawnType), an ordered family's
+ * drawn(type) takes natural or a domain whose base is an integer (scalar/natural.ts isDrawnType), an ordered family's
  * index is of its count's type (analysis/theory/families.ts indexOfCount), and a containment pairs fields of one
- * base carrier, which a field of the contract and a drawn field of it are.
+ * base carrier, which a field of the domain and a drawn field of it are.
  */
 
 /** A type a cell draws its index or its count of. */
@@ -44,7 +44,7 @@ export const drawnTypesBoxItems: Arr.NonEmptyReadonlyArray<DrawnTypesCell> = [
 	...Arr.map(kinds, (count): DrawnTypesCell => ({ family: "counted", count }))
 ]
 
-/** Each kind's type as the program spells it: natural, a contract of the header, or int4. */
+/** Each kind's type as the program spells it: natural, a domain of the header, or int4. */
 const typeText: { readonly [K in DrawnKind]: string } = {
 	natural: "natural",
 	int2: "Small",
@@ -55,7 +55,7 @@ const typeText: { readonly [K in DrawnKind]: string } = {
 	plain: "int4"
 }
 
-/** Each kind's drawn field as the program spells it: of its type, a contract's under its key (types/fields MintKey). */
+/** Each kind's drawn field as the program spells it: of its type, a domain's under its key (types/fields MintKey). */
 const drawnText: { readonly [K in DrawnKind]: string } = {
 	natural: "drawn(natural)",
 	int2: "drawn(Small, smallKey)",
@@ -66,7 +66,7 @@ const drawnText: { readonly [K in DrawnKind]: string } = {
 	plain: "drawn(int4)"
 }
 
-/** Whether grizzle draws a kind's values: natural, and a contract whose base is an integer. */
+/** Whether grizzle draws a kind's values: natural, and a domain whose base is an integer. */
 const drawable = (kind: DrawnKind): boolean =>
 	kind === "natural" || kind === "int2" || kind === "int4" || kind === "int8"
 
@@ -141,7 +141,7 @@ const orderedLines = (
 }
 
 /**
- * The contracts every cell reads: one from 0 over smallint, integer and bigint, which grizzle draws, and one over a
+ * The domains every cell reads: one from 0 over smallint, integer and bigint, which grizzle draws, and one over a
  * numeric and one over a text, which it does not.
  */
 const drawnTypesHeader = (): ReadonlyArray<string> => [

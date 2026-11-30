@@ -18,12 +18,12 @@ import { succeeded } from "#test/support/assert.ts"
 import { closed, decodedSchema, f, relation } from "#test/support/fixtures/ir/desc.ts"
 import { owning } from "#test/support/policy.ts"
 
-/** What a contract is over: a refined text, a contract over one, an integer, or a closed id. */
-const bases = ["refined text", "contract over refined text", "integer", "closed id"] as const
+/** What a domain is over: a refined text, a domain over one, an integer, or a closed id. */
+const bases = ["refined text", "domain over refined text", "integer", "closed id"] as const
 
 type Base = (typeof bases)[number]
 
-/** A case: the contract C's base, and whether a field beside C's is typed by C's refined text itself. */
+/** A case: the domain C's base, and whether a field beside C's is typed by C's refined text itself. */
 export interface NamedCase {
 	readonly base: Base
 	readonly bare: boolean
@@ -34,12 +34,12 @@ export const namedCaseGen: Gen<NamedCase> = (source) => ({
 	bare: source.draw(boolean)
 })
 
-/** The refined text the cases' contracts rest on and the bare field is typed by. */
+/** The refined text the cases' domains rest on and the bare field is typed by. */
 const word: FieldDesc = f.regex("^[a-z]+$", "u")
 
 const baseDesc: { readonly [B in Base]: FieldDesc } = {
 	"refined text": word,
-	"contract over refined text": f.contract("Inner", word, undefined),
+	"domain over refined text": f.domain("Inner", word, undefined),
 	integer: f.integer,
 	"closed id": f.closedId("Kind")
 }
@@ -59,7 +59,7 @@ export const installationOf = (c: NamedCase): Installation => {
 					"Item",
 					{
 						id: f.uuid,
-						c: f.contract("C", baseDesc[c.base], undefined),
+						c: f.domain("C", baseDesc[c.base], undefined),
 						...(c.bare ? { w: word } : {})
 					},
 					["id"]
@@ -88,20 +88,20 @@ export const installationOf = (c: NamedCase): Installation => {
 }
 
 export type NamedFeature =
-	| "a contract over a refined text"
-	| "a contract over a contract over a refined text"
-	| "a contract over an integer"
-	| "a contract over a closed id"
+	| "a domain over a refined text"
+	| "a domain over a domain over a refined text"
+	| "a domain over an integer"
+	| "a domain over a closed id"
 	| "the refined text typing a field of its own"
 
 export const featuresOf = (c: NamedCase): ReadonlyArray<NamedFeature> => [
 	c.base === "refined text"
-		? "a contract over a refined text"
-		: c.base === "contract over refined text"
-			? "a contract over a contract over a refined text"
+		? "a domain over a refined text"
+		: c.base === "domain over refined text"
+			? "a domain over a domain over a refined text"
 			: c.base === "integer"
-				? "a contract over an integer"
-				: "a contract over a closed id",
+				? "a domain over an integer"
+				: "a domain over a closed id",
 	...(c.bare ? ["the refined text typing a field of its own" as const] : [])
 ]
 
@@ -114,11 +114,11 @@ const createdDomains = (i: Installation): ReadonlyArray<Created> =>
 
 /**
  * The domains an installation plans from its schema's types, which something must name: every domain it creates but
- * natural's, grizzle's own contract, which every installation holds whether or not a field holds it, since a count is
+ * natural's, grizzle's own domain, which every installation holds whether or not a field holds it, since a count is
  * a natural wherever a query reads one (5757e399b).
  */
 export const plannedDomains = (i: Installation): ReadonlyArray<Created> => {
-	const natural = i.names.contractDomain(succeeded(parseDeclaredName("natural")))
+	const natural = i.names.domain(succeeded(parseDeclaredName("natural")))
 	return Arr.filter(
 		createdDomains(i),
 		(d) => !(d.name.schema === natural.schema && d.name.name === natural.name)

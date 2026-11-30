@@ -1493,7 +1493,7 @@ export class LowerContext {
 	}
 
 	/**
-	 * The type a declared parameter's value of `t` at `place` is cast to as its placeholder is bound: a contract's domain,
+	 * The type a declared parameter's value of `t` at `place` is cast to as its placeholder is bound: a declared domain,
 	 * a pattern's the parameter's own pattern domain (ir/physical.ts paramDomain), and otherwise its base. PostgreSQL
 	 * checks the value against the refinement as it binds it, before any row is read, and nothing on the host does, so
 	 * its refinement travels with it and a refusal names its law or its parameter.
@@ -1512,7 +1512,7 @@ export class LowerContext {
 	 * type's values are checked against as they are bound (paramTypeRef), whatever type the expression reading it has,
 	 * so every placeholder of a refined parameter is checked by PostgreSQL; an undeclared one is a malformed description.
 	 * A parameter its served member binds to the database's clock is no slot but the reading itself (sql/ast.ts Expr
-	 * clock), cast as its placeholder would be, so its contract judges the reading as it judges a caller's value.
+	 * clock), cast as its placeholder would be, so its domain judges the reading as it judges a caller's value.
 	 */
 	scalarParam(param: ParamId, type: ScalarType, at: string): Expr {
 		const p = this.options.params.find((d) => d.id === param)
@@ -1551,7 +1551,7 @@ export class LowerContext {
 	}
 
 	/**
-	 * The type with every refinement dropped: a contract's base, unrefined text. Input arrays, VALUES lists, literals
+	 * The type with every refinement dropped: a domain's base, unrefined text. Input arrays, VALUES lists, literals
 	 * and recursive state are cast to it; a value checked at compile time or already stored
 	 * needs no domain check again.
 	 */
@@ -1562,7 +1562,7 @@ export class LowerContext {
 	/**
 	 * The type of a take or page bound parameter: its declaration's, which the checker states for every bound parameter
 	 * (integer, or the wider type another use of the parameter fixes). It is the type its values are checked against as
-	 * they are bound (paramTypeRef): a bound is never refined, since the checker refuses a contract's or a pattern's use
+	 * they are bound (paramTypeRef): a bound is never refined, since the checker refuses a domain's or a pattern's use
 	 * of a parameter beside its integer use as a bound (check/params.ts ParamCell.use). An undeclared one is a malformed
 	 * description, and so is one its member binds to the database's clock: a bound is a count of rows the call states,
 	 * never an instant.
@@ -1593,21 +1593,21 @@ export class LowerContext {
 	}
 }
 
-/** The pattern a declared parameter's own pattern domain checks of a value of `t`: refined text outside any contract. */
+/** The pattern a declared parameter's own pattern domain checks of a value of `t`: refined text outside any domain. */
 const paramPattern = (t: ScalarType): RegexRef | undefined =>
-	t.contract === undefined && t.carrier === "text" ? regexOf(t.text) : undefined
+	t.domain === undefined && t.carrier === "text" ? regexOf(t.text) : undefined
 
 /**
- * The PostgreSQL type of a value of `t`: a contract's domain, a regex refinement's structural text domain, which the
+ * The PostgreSQL type of a value of `t`: a declared domain, a regex refinement's structural text domain, which the
  * installation holds for every refinement any artifact over it types a value by (ir/physical.ts PhysicalNames
  * textDomain), an extension's vector, or the builtin with its typmod, a closed id's smallint code and a set's bit(n)
  * among them. A closed id's value is no domain's: its column is its roster's domain, which checks a code where it is
  * stored, and a code computed or compared in a query is the smallint it is.
  */
 export const physicalTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
-	const { contract } = t
-	if (contract !== undefined) {
-		return qualifiedType(names.contractDomain(contract.name))
+	const { domain } = t
+	if (domain !== undefined) {
+		return qualifiedType(names.domain(domain.name))
 	}
 	const regex = t.carrier === "text" ? regexOf(t.text) : undefined
 	return regex === undefined ? physicalBaseType(names, t) : qualifiedType(names.textDomain(regex))

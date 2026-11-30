@@ -29,8 +29,8 @@
  *    program admitting exactly what the runtime's reading of an argument admits.
  * 4. Faults (`faults`): queries of the same generator, each planting one fault at a site whose drawn value the engine
  *    decides; a query it refuses is stated under the refusal its reason is, at the fault's site, and one it admits as a
- *    clean query is. One fault binds a variable at a field of another type over its base, a contract's at a plain
- *    bigint field, a plain bigint's at a contract's and one contract's at another's, which the builder and the types
+ *    clean query is. One fault binds a variable at a field of another type over its base, a domain's at a plain
+ *    bigint field, a plain bigint's at a domain's and one domain's at another's, which the builder and the types
  *    both refuse, the class metis met on an older pin (refiningBinding); the faulted space aims a case at each fault and
  *    each such binding while no witness has reached it.
  * 5. Filter order (`reordered`): every drawn query's verdict, the engine's, is the same with each rule's filters in the
@@ -86,7 +86,7 @@ export const evidence = agreement(evidenceSpace, {
 				"test/types/evidence/agreement.test.ts#evidence:-:1m.2.1.2.1.2.2.1.1.2.0.2.2.1.0.1.1.3.0.3.1.0.2.0.0.1.1.1.2.3.2.0.3.0.0.1.3.2.1.2.2.1.2.0.1.3.1.3.3.0.1.3.0.3.3.3.3.1.3.2.2.3.1.1.2.1.0.0.4.2.4.2.0.0.1.1.1.2.1.0.1.0.1.4.2.0.1.0.1.0.0.0.6.2.1.1.1.1.3.2.1.2.1.1.2.5.0.1.1.4.1"
 			),
 			reason:
-				"a rule fixing Slot's key by a constant item and r.allen(slot.during, ALLEN.converse(ALLEN.equals), a span parameter): the engine proves get, an equality its equals mask lowers to, where the types read every mask as stating nothing (TEST_SEED=2458598146); its head's cosine distance reads Slot's embedding, which the fixed key determines, one value per delivered row, so the head's rows are natively distinct and keyed (trunk red at 055ecb6fd, where every float a projection computed told its rows apart as members)",
+				"a rule fixing Slot's key by a constant item and r.allen(slot.during, ALLEN.converse(ALLEN.equals), a range parameter): the engine proves get, an equality its equals mask lowers to, where the types read every mask as stating nothing (TEST_SEED=2458598146); its head's cosine distance reads Slot's embedding, which the fixed key determines, one value per delivered row, so the head's rows are natively distinct and keyed (trunk red at 055ecb6fd, where every float a projection computed told its rows apart as members)",
 			since: "2026-11-16"
 		},
 		{
@@ -126,7 +126,7 @@ export const evidence = agreement(evidenceSpace, {
 				"test/types/evidence/agreement.test.ts#evidence:1ffffffffffffffffffffffff.1a:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
 			),
 			reason:
-				"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces spans); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4)",
+				"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4)",
 			since: "2026-11-27"
 		}
 	],
@@ -179,8 +179,8 @@ export const evidence = agreement(evidenceSpace, {
 			original:
 				"const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)",
 			replacement:
-				"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.contract !== undefined && b.contract !== undefined",
-			why: "The engine types an equality at the carrier only between two contracts, as Cents and natural are, and refuses a contract beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
+				"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.domain !== undefined && b.domain !== undefined",
+			why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/index.ts",
@@ -218,7 +218,7 @@ export const faults = agreement(faultSpace, {
 				"test/types/evidence/agreement.test.ts#faults:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0"
 			),
 			reason:
-				"a Reader query over Item binding its cost, a Cents contract that declares nonnegative, to a parameter: its map's entry is ParamType of the contract's domain, its brand and declared fact with it, where the oracle wrote the plain base's, bigint, once a contract's descriptor held its carrier and contract alone (011a72711) and its domain was read off the base (test/support/agreement/heading.ts paramDomain)",
+				"a Reader query over Item binding its cost, a Cents domain that declares nonnegative, to a parameter: its map's entry is ParamType of the declared domain, its brand and declared fact with it, where the oracle wrote the plain base's, bigint, once a domain's descriptor held its carrier and domain alone (011a72711) and its domain was read off the base (test/support/agreement/heading.ts paramDomain)",
 			since: "2026-11-19"
 		},
 		{
@@ -249,7 +249,7 @@ export const faults = agreement(faultSpace, {
 			file: "packages/engine/src/types/query/rule.ts",
 			original: "\t{ readonly [K in Name]: ParamType<D, Sql, H> },",
 			replacement: "\t{ readonly [K in Name]: ParamType<H, Sql, H> },",
-			why: "A scalar parameter's map entry is typed by its descriptor's host values, not its domain (types/query/rule.ts ParamTerm), so a contract's declared facts leave it; the kept Cents parameter's entry disagrees with the engine's."
+			why: "A scalar parameter's map entry is typed by its descriptor's host values, not its domain (types/query/rule.ts ParamTerm), so a domain's declared facts leave it; the kept Cents parameter's entry disagrees with the engine's."
 		}
 	]
 })
@@ -402,7 +402,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 				"test/types/evidence/agreement.test.ts#reordered:-:1.0.0.0.0.0.0.0.0.1.0.3.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.4.0.0.1.0.1.1.1.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"Tone, Item at its owner pinned to a handle, Owned bound at the item's owner and matched at its n, and Slot under a span filter, where item.owner = slot.item: Slot binds the owner's class, so the semi-join rewrite took Item out, and Owned, still correlated on the item's owner, which the region no longer bound, had no order to follow it in (UnsupportedOperation at the lowering); a remaining source reads the class's kept member instead, Slot's item (lower/optimize/existence redirectReads; seed 0x437f2318)",
+				"Tone, Item at its owner pinned to a handle, Owned bound at the item's owner and matched at its n, and Slot under a range filter, where item.owner = slot.item: Slot binds the owner's class, so the semi-join rewrite took Item out, and Owned, still correlated on the item's owner, which the region no longer bound, had no order to follow it in (UnsupportedOperation at the lowering); a remaining source reads the class's kept member instead, Slot's item (lower/optimize/existence redirectReads; seed 0x437f2318)",
 			since: "2026-11-27"
 		}
 	],

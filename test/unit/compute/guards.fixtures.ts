@@ -13,7 +13,7 @@ import {
 	lowerWith,
 	param,
 	spelledExpr,
-	testContract,
+	testDomain,
 	type TestField,
 	type TestOperand,
 	testPg
@@ -52,31 +52,29 @@ interface Plant {
 const zeroOf = (f: TestOperand): LiteralDesc =>
 	f.scalar.carrier === "int8" ? 0n : f.scalar.carrier === "numeric" ? Numeric.of("0") : 0
 
-/** A consumer's contract and the key its module holds, which a cast into it takes (scalar/contract.ts admitMintKey). */
+/** A consumer's domain and the key its module holds, which a cast into it takes (scalar/domain.ts admitMintKey). */
 interface Keyed {
-	readonly contract: TestField
+	readonly domain: TestField
 	readonly key: symbol
 }
 
 const Positive: Keyed = {
-	contract: testContract("Positive", testPg.integer, (x) => computeCore.gt(x, 0)),
+	domain: testDomain("Positive", testPg.integer, (x) => computeCore.gt(x, 0)),
 	key: Symbol("Positive")
 }
 
 const Fraction: Keyed = {
-	contract: testContract("Fraction", testPg.numericOf(5, 2), (x) =>
-		computeCore.lt(x, Numeric.of("1"))
-	),
+	domain: testDomain("Fraction", testPg.numericOf(5, 2), (x) => computeCore.lt(x, Numeric.of("1"))),
 	key: Symbol("Fraction")
 }
 
 const Named: Keyed = {
-	contract: testContract("Named", testPg.text, (x) => computeCore.ne(x, "")),
+	domain: testDomain("Named", testPg.text, (x) => computeCore.ne(x, "")),
 	key: Symbol("Named")
 }
 
 const Truth: Keyed = {
-	contract: testContract("Truth", testPg.boolean, (x) => computeCore.eq(x, true)),
+	domain: testDomain("Truth", testPg.boolean, (x) => computeCore.eq(x, true)),
 	key: Symbol("Truth")
 }
 
@@ -115,30 +113,30 @@ const fits = (operand: TestOperand, target: TestField): Plant => ({
 	}
 })
 
-/** A contract cast over a number under the contract's key, guarded by computeCore.within at `inside`, a value its
+/** A domain cast over a number under the domain's key, guarded by computeCore.within at `inside`, a value its
  * predicate holds of. */
-const numberContract = (operand: TestField, target: Keyed, inside: LiteralDesc): Plant => ({
+const numberDomain = (operand: TestField, target: Keyed, inside: LiteralDesc): Plant => ({
 	operand,
-	faulty: (x) => computeCore.cast(x, target.contract, target.key),
+	faulty: (x) => computeCore.cast(x, target.domain, target.key),
 	mended: {
 		kind: "guarded",
 		term: (x) =>
 			computeCore.when(
 				computeCore.within(x, inside, inside),
-				(y: ScalarTerm) => computeCore.cast(y, target.contract, target.key),
+				(y: ScalarTerm) => computeCore.cast(y, target.domain, target.key),
 				inside
 			)
 	}
 })
 
-/** A contract cast under the contract's key over a type no scalar test bounds, mended by a parameter of the contract's
+/** A domain cast under the domain's key over a type no scalar test bounds, mended by a parameter of the domain's
  * own type. */
-const typedContract = (operand: TestField, target: Keyed): Plant => ({
+const typedDomain = (operand: TestField, target: Keyed): Plant => ({
 	operand,
-	faulty: (x) => computeCore.cast(x, target.contract, target.key),
+	faulty: (x) => computeCore.cast(x, target.domain, target.key),
 	mended: {
 		kind: "typed",
-		term: () => computeCore.cast(param("p", target.contract), target.contract, target.key)
+		term: () => computeCore.cast(param("p", target.domain), target.domain, target.key)
 	}
 })
 
@@ -245,10 +243,10 @@ export const plants: { readonly [K in PreconditionKind]: Arr.NonEmptyReadonlyArr
 		fits(testPg.computedNumeric, testPg.numericOf(5, 2))
 	],
 	domain: [
-		numberContract(testPg.integer, Positive, 1),
-		numberContract(testPg.numericOf(5, 2), Fraction, Numeric.of("0")),
-		typedContract(testPg.text, Named),
-		typedContract(testPg.boolean, Truth)
+		numberDomain(testPg.integer, Positive, 1),
+		numberDomain(testPg.numericOf(5, 2), Fraction, Numeric.of("0")),
+		typedDomain(testPg.text, Named),
+		typedDomain(testPg.boolean, Truth)
 	],
 	language: [
 		{

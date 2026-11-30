@@ -7,7 +7,7 @@
  *   of the level encoded whole, the base's text standing for its content among its bases.
  * - Domains: two different one-line domains digest one value apart, and an empty domain or one of two lines is refused.
  *
- * Oracle: the fingerprint's contract as a specification: which change of the parts it names must move the digest, and
+ * Oracle: the fingerprint's specification as a specification: which change of the parts it names must move the digest, and
  * which must not; the level encoded whole as the differential for the level over its base.
  *
  * Features: each change of the parts (content, a non-SourceLoc loc, SourceLocs moved); two domains, an empty domain, a
@@ -66,67 +66,70 @@ import {
 } from "#test/unit/core/fingerprint.fixtures.ts"
 
 /** Fingerprints cover every part the domain names and nothing else. Its budget is its suite's before it was a property (test/unit/core/fingerprint.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
-export const fingerprintsCoverEveryPartTheContractNamesAndNothingElse = property.explore(partsGen, {
-	needs: {},
-	budget: { runs: 400, steered: 400 },
-	situations: changes satisfies ReadonlyArray<Reached<Change>>,
-	check:
-		(_, c: Case<Change>) =>
-		([{ entries, locs }, change]) =>
-			Effect.sync(() => {
-				const [first, second] = locs
-				const here = located(defined(first, "a location"))
-				const there = located(defined(second, "a location"))
-				const p: Parts = { content: contentWith(entries, here) }
-				/** A non-SourceLoc loc is compared with another one, as content: Paris against Rome. */
-				const before: Parts =
-					change === "a non-SourceLoc loc"
-						? { ...p, content: { ...Record.fromEntries(entries), loc: "Paris" } }
-						: p
-				const after = changed(before, change, there, entries)
-				const schema = (q: Parts) =>
-					succeeded(schemaFingerprint(new IdentityDigests(withoutSourceLocs, []), q.content))
-				const schemaParts: ReadonlySet<Change> = new Set(["content", "a non-SourceLoc loc"])
-				assert.equal(
-					schema(after) !== schema(before),
-					schemaParts.has(change),
-					"the schema fingerprint"
-				)
-				assert.equal(schema({ ...before, content: stripped(before.content) }), schema(before))
-				const above = { ...Record.fromEntries(entries), loc: there, bases: [before.content] }
-				assert.equal<string>(
-					schema({ content: above }),
-					platformDigest(framedText("schema", identitySpecified({ content: stripped(above) }))),
-					"a level over its base: SHA-256 of its frame and its content's identity text, its base by its token"
-				)
-				c.note(change)
-			}),
-	oracle: { kind: "specification", name: "the parts the fingerprint's domain names" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/core/canonical.ts",
-			original: '\t(key === "loc" && isSourceLoc(value)) ||',
-			replacement: '\tkey === "loc" ||',
-			why: 'a "loc" member omitted whatever it holds, a SourceLoc or not; the parts property fails.'
-		},
-		{
-			file: "packages/engine/src/core/fingerprint.ts",
-			original:
-				"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
-			replacement:
-				"\tResult.map(identities.framed(rosterDomain, { content: level }), SchemaFingerprint)",
-			why: "a level framed under another domain; the parts property's specified fingerprint differs."
-		},
-		{
-			file: "packages/engine/src/core/fingerprint.ts",
-			original:
-				"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
-			replacement: "\tResult.map(identities.framed(schemaDomain, level), SchemaFingerprint)",
-			why: "a level's fingerprint hashes the level where its content's record holds it; the specified fingerprint differs."
-		}
-	]
-})
+export const fingerprintsCoverEveryPartTheSpecificationNamesAndNothingElse = property.explore(
+	partsGen,
+	{
+		needs: {},
+		budget: { runs: 400, steered: 400 },
+		situations: changes satisfies ReadonlyArray<Reached<Change>>,
+		check:
+			(_, c: Case<Change>) =>
+			([{ entries, locs }, change]) =>
+				Effect.sync(() => {
+					const [first, second] = locs
+					const here = located(defined(first, "a location"))
+					const there = located(defined(second, "a location"))
+					const p: Parts = { content: contentWith(entries, here) }
+					/** A non-SourceLoc loc is compared with another one, as content: Paris against Rome. */
+					const before: Parts =
+						change === "a non-SourceLoc loc"
+							? { ...p, content: { ...Record.fromEntries(entries), loc: "Paris" } }
+							: p
+					const after = changed(before, change, there, entries)
+					const schema = (q: Parts) =>
+						succeeded(schemaFingerprint(new IdentityDigests(withoutSourceLocs, []), q.content))
+					const schemaParts: ReadonlySet<Change> = new Set(["content", "a non-SourceLoc loc"])
+					assert.equal(
+						schema(after) !== schema(before),
+						schemaParts.has(change),
+						"the schema fingerprint"
+					)
+					assert.equal(schema({ ...before, content: stripped(before.content) }), schema(before))
+					const above = { ...Record.fromEntries(entries), loc: there, bases: [before.content] }
+					assert.equal<string>(
+						schema({ content: above }),
+						platformDigest(framedText("schema", identitySpecified({ content: stripped(above) }))),
+						"a level over its base: SHA-256 of its frame and its content's identity text, its base by its token"
+					)
+					c.note(change)
+				}),
+		oracle: { kind: "specification", name: "the parts the fingerprint's domain names" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original: '\t(key === "loc" && isSourceLoc(value)) ||',
+				replacement: '\tkey === "loc" ||',
+				why: 'a "loc" member omitted whatever it holds, a SourceLoc or not; the parts property fails.'
+			},
+			{
+				file: "packages/engine/src/core/fingerprint.ts",
+				original:
+					"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
+				replacement:
+					"\tResult.map(identities.framed(rosterDomain, { content: level }), SchemaFingerprint)",
+				why: "a level framed under another domain; the parts property's specified fingerprint differs."
+			},
+			{
+				file: "packages/engine/src/core/fingerprint.ts",
+				original:
+					"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
+				replacement: "\tResult.map(identities.framed(schemaDomain, level), SchemaFingerprint)",
+				why: "a level's fingerprint hashes the level where its content's record holds it; the specified fingerprint differs."
+			}
+		]
+	}
+)
 
 /** Fingerprints separate their domains, and refuse a domain of no single line. Its budget is its suite's before it was a property (test/unit/core/fingerprint.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
 export const fingerprintsSeparateTheirDomainsAndRefuseADomainOfNoSingleLine = property.explore(

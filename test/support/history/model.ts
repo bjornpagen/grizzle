@@ -36,9 +36,9 @@ const identity = (host: HostSchema, relation: string, fact: HostOp["facts"][numb
 		Arr.map(relationOf(host, relation).fields, (f) => f.name)
 	)
 
-/** Whether a relation has a span key, which no ON CONFLICT DO UPDATE arbitrates on. */
-const hasSpanKey = (host: HostSchema, relation: string): boolean =>
-	Arr.some(host.laws, (l) => l.kind === "spanKey" && l.relation === relation)
+/** Whether a relation has a range key, which no ON CONFLICT DO UPDATE arbitrates on. */
+const hasRangeKey = (host: HostSchema, relation: string): boolean =>
+	Arr.some(host.laws, (l) => l.kind === "rangeKey" && l.relation === relation)
 
 /**
  * A direct writer's replacement of a stored fact: its deletion, then the insertion of `next` at its key, a fact of
@@ -52,7 +52,7 @@ export interface Replacement {
 }
 
 /**
- * The direct writer's form of drawn operations and stated replacements: puts only on a mutable relation without a span
+ * The direct writer's form of drawn operations and stated replacements: puts only on a mutable relation without a range
  * key (an immutable relation grants no UPDATE, and no upsert arbitrates on an exclusion constraint, so a put there
  * becomes an insertion), each key at most once among a relation's insertions and puts, and deletions deduplicated and
  * kept off the keys the transaction writes, so each key is one statement of the transaction. A stated replacement is
@@ -94,7 +94,7 @@ export const directOps = (
 			return true
 		})
 		const upsert =
-			o.kind === "put" && relationOf(host, o.relation).mutable && !hasSpanKey(host, o.relation)
+			o.kind === "put" && relationOf(host, o.relation).mutable && !hasRangeKey(host, o.relation)
 		return facts.length === 0
 			? []
 			: [{ relation: o.relation, kind: upsert ? "put" : "insert", facts }]
@@ -131,7 +131,7 @@ export const directOps = (
 
 /**
  * The immediate laws one written row of `relation` breaks against the rows `others` it meets (see the header), a key or
- * a span key only between rows its selection reads, since a projected key's columns are null outside it.
+ * a range key only between rows its selection reads, since a projected key's columns are null outside it.
  */
 const rowViolations = (
 	host: HostSchema,
@@ -140,7 +140,7 @@ const rowViolations = (
 	fact: HostOp["facts"][number]
 ): ReadonlyArray<Violation> =>
 	Arr.flatMap(host.laws, (law): ReadonlyArray<Violation> => {
-		if ((law.kind === "key" || law.kind === "spanKey") && law.relation === relation) {
+		if ((law.kind === "key" || law.kind === "rangeKey") && law.relation === relation) {
 			return selected(fact, law.selection) &&
 				Arr.some(others, (g) => selected(g, law.selection) && collide(law, fact, g))
 				? [
@@ -207,12 +207,12 @@ export const expectDirect = (
  * Every writer runs SERIALIZABLE. A grizzle writer applies the ChangeSet of its host operations, an add-wins transition
  * judged by its final state: model.ts `expect`, unchanged. A direct SQL writer runs the same operations as plain SQL in
  * one SERIALIZABLE transaction (writeSteps): every deletion first, a DELETE of each exact fact, then each insertion as
- * an INSERT and each put, on a mutable relation without a span key only, as an INSERT ... ON CONFLICT (key) DO UPDATE.
+ * an INSERT and each put, on a mutable relation without a range key only, as an INSERT ... ON CONFLICT (key) DO UPDATE.
  * It sees PostgreSQL's native outcomes instead of grizzle's:
  *
  * - every immediate law is checked row by row, as PostgreSQL checks a non-deferrable unique index, an exclusion
  *   constraint and a CHECK as each row is written: an inserted row at an occupied value of a key, even an exact repeat
- *   of a stored fact, is a unique violation; one overlapping a stored span at a span key's scalars an exclusion
+ *   of a stored fact, is a unique violation; one overlapping a stored range at a range key's scalars an exclusion
  *   violation; one a row check refuses a check violation; an upserted row meets the same keys, apart from the occupant
  *   its arbiter key replaces. Each is raised at its statement, before any deferred law;
  * - otherwise the final state (S \ D) ∪ A, with each put replacing the occupant at its key, is judged by every law's

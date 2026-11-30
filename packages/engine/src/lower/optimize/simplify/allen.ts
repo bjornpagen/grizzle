@@ -100,7 +100,7 @@ class Normalizer {
 }
 
 /**
- * The endpoint comparisons and memberships between two spans among `roots`' expressions: what a normalization leaves
+ * The endpoint comparisons and memberships between two ranges among `roots`' expressions: what a normalization leaves
  * none of in the combinations it rewrites, so a normal form that leaves as many as it found rewrote nothing
  * (allenNormal).
  */
@@ -119,17 +119,17 @@ const endpointPredicates = (roots: ReadonlyArray<ScalarExpr>): number => {
  * `pred` in Allen normal form over the editor's DAG, or undefined where it is in normal form already: a rewrite that
  * leaves as many endpoint predicates as it found changes nothing a reader of the filter sees.
  *
- * The Allen normal form of a filter's predicate: every boolean combination of predicates over one pair of spans that
+ * The Allen normal form of a filter's predicate: every boolean combination of predicates over one pair of ranges that
  * states an endpoint comparison or membership, written as the table formula of its Allen mask.
  *
- * A predicate over one pair of spans is its mask (check/allen.ts), so an endpoint spelling of a relation between two
- * spans is no special case: written as the mask's table formula, its range operators are what the access extraction
- * reads as a span atom and a GiST index drives, where `lower(card) > lower(month)` was an operand computed from a local
+ * A predicate over one pair of ranges is its mask (check/allen.ts), so an endpoint spelling of a relation between two
+ * ranges is no special case: written as the mask's table formula, its range operators are what the access extraction
+ * reads as a range atom and a GiST index drives, where `lower(card) > lower(month)` was an operand computed from a local
  * column, which no index serves.
  *
  * - Within each conjunction and disjunction, the operands that are predicates over one unordered pair, at least one of
- *   them stating an endpoint, become one mask, oriented as the first of them states its pair: A is the span whose
- *   endpoint it compares first or tests as the point, or an Allen formula's left span, the side a GiST index drives.
+ *   them stating an endpoint, become one mask, oriented as the first of them states its pair: A is the range whose
+ *   endpoint it compares first or tests as the point, or an Allen formula's left range, the side a GiST index drives.
  *   A combination over one pair that states no endpoint is an Allen formula the checker wrote and stays as it is.
  *   Every other operand is normalized inside, and every other predicate is untouched.
  * - The empty mask is the false literal and the full mask the true literal, which folding (rules.ts simplify.fold)
@@ -140,7 +140,7 @@ const endpointPredicates = (roots: ReadonlyArray<ScalarExpr>): number => {
  * simplification pass (rules.ts allenNormalForm), before every other rewrite reads the filter.
  * The conservative lowering, the differential's comparator, keeps the endpoint form as written, so the
  * optimized-vs-conservative differential judges the rewrite on every generated query that states one. The workload
- * compiler reads each query's checked IR in this normal form (allenNormalDag), so the access extraction plans the span
+ * compiler reads each query's checked IR in this normal form (allenNormalDag), so the access extraction plans the range
  * index the optimized artifact's formula is read through.
  */
 export const allenNormal = (editor: DagEditor, pred: ScalarExpr): ScalarExpr | undefined => {

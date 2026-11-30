@@ -44,7 +44,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  * - Refusals a write statement raises: 23000 with a law's identity and a `k` DETAIL, a conflict, a same-key pair or a
  *   unique object's refusal, is `invariant-rejected` with that law and the refused key; 42Z01, a query entry's precheck,
  *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
- *   TransientFailure of the reason it names (PutTargetConflict, SpanKeyChange). The installation's violation classifier
+ *   TransientFailure of the reason it names (PutTargetConflict, RangeKeyChange). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
  *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
  *   its role cannot see: a 42501 there is a privilege refusal, an ExecutionFailure like any other.
@@ -53,7 +53,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *   object besides the arbiter, which after the probe only an unseen occupant raises). Every other server error goes
  *   to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one reader of integrity
  *   violations: a violation of class 23 (23505 on a non-arbiter UNIQUE, 23503 on a foreign key, 23514 on a CHECK, a
- *   contract domain or a text refinement domain, 23P01 on a span key) is `invariant-rejected` with the laws its
+ *   declared domain or a text refinement domain, 23P01 on a range key) is `invariant-rejected` with the laws its
  *   constraint name maps to through the installation's
  *   key-law map, narrowed by the relations the failing statement writes where a shared domain's columns decide them,
  *   and a 23502 on a generated column the generated field's law; a native violation reports its key only in its
@@ -61,7 +61,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *   it (runtime/write/witness.ts hostJudgement), or `unreported` where it states none. A deferred foreign key's 23503
  *   at COMMIT, which no statement judges, takes the witness its diagnosis flight reads instead where the role's served
  *   refusals hold its witness query (apply/run.ts unmatchedWitness, witness/index.ts `unmatched`).
- *   The installation's map holds the law model's constraints and those installer extensions name, such as span
+ *   The installation's map holds the law model's constraints and those installer extensions name, such as range
  *   storage.
  * - A 23514 on one of the installation's roster domains, a code domain or a bits domain, is grizzle's own defect:
  *   grizzle's codec writes only live handles, which those domains admit, so no statement of grizzle's raises it, and

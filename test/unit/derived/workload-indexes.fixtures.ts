@@ -18,7 +18,7 @@ import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { servedInstallation, servedOver } from "#test/support/compiled-served.ts"
-import { Cents } from "#test/support/fixtures/api/contracts.ts"
+import { Cents } from "#test/support/fixtures/api/domains.ts"
 import { Id } from "#test/support/ids.ts"
 import { asDrafted, type CompileOver } from "#test/support/migrate/kit.ts"
 

@@ -65,17 +65,17 @@ import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts
 const Tone = closed.ordered("Tone", ["low", "mid", "high"])
 
 const shortKey = Symbol("Short")
-/** A text of at most four characters, a contract the host judges, and a word of lower-case letters, a pattern. */
+/** A text of at most four characters, a domain the host judges, and a word of lower-case letters, a pattern. */
 const Short = domain<typeof shortKey>()("Short", str.regex("^.*$", "su"), (v) =>
 	Logic.le(Text.charLength(v), 4)
 )
 const Word = str.regex("^[a-z]+$")
 
 const countKey = Symbol("Count")
-/** A count of no fewer than none: an integer under a contract. */
+/** A count of no fewer than none: an integer under a domain. */
 const Count = domain<typeof countKey>()("Count", int4, (v) => Logic.ge(v, 0))
 
-/** A relation inserted flat: a field of each carrier an export's rows hold, a contract, a pattern and a bytes field. */
+/** A relation inserted flat: a field of each carrier an export's rows hold, a domain, a pattern and a bytes field. */
 const Flat = relation(
 	"Flat",
 	{

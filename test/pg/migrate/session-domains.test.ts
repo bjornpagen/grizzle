@@ -5,7 +5,7 @@
  * hold each field by its session type, never a domain: ir/physical.ts sessionTypeRef, physical/ddl/deltas.ts), so only
  * another client's session can.
  *
- * A case installs the notes, `Note(k, n)`, `n` of the contract Words over integer at least 0, and the marks, each
+ * A case installs the notes, `Note(k, n)`, `n` of the domain Words over integer at least 0, and the marks, each
  * mutable inside the unit of their key, with Marked, each note of a negative key at a mark of its key, which the rule
  * judge holds; the owner's direct session stands a temporary table of the notes' `n`, typed by Words; then the case
  * migrates to a version that changes Words, with Marked gone: its least value raised to 1, its base widened to bigint

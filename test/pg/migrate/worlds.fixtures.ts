@@ -142,7 +142,7 @@ export type WorldsFeature =
 	| "a read query entry's head changes"
 	| "a written entry's policy filter stops reading another relation"
 	| "a filter function reads another relation"
-	| "a context's contract changes"
+	| "a context's domain changes"
 	| "the login is renamed"
 	| "the login is renamed back"
 	| "a roster under a world view grows"
@@ -278,7 +278,7 @@ export const aims: ReadonlyArray<Aim<History, WorldsFeature>> = [
 			)
 		)
 	],
-	["a context's contract changes", once(startOf(anyKnobs), turnOf.capLeast)],
+	["a context's domain changes", once(startOf(anyKnobs), turnOf.capLeast)],
 	["the login is renamed", once(startOf(anyKnobs), turnOf.login)],
 	["the login is renamed back", twice(startOf(anyKnobs), turnOf.login)],
 	[
@@ -303,7 +303,7 @@ const turnedOf = (from: Knobs, to: Knobs): ReadonlyArray<WorldsFeature> => [
 					: ("a filter function reads another relation" as const)
 			]
 		: []),
-	...(from.capLeast !== to.capLeast ? ["a context's contract changes" as const] : []),
+	...(from.capLeast !== to.capLeast ? ["a context's domain changes" as const] : []),
 	...(from.login !== to.login ? ["the login is renamed" as const] : []),
 	...(from.tiers.length !== to.tiers.length ? ["a roster under a world view grows" as const] : []),
 	...(from.words !== to.words

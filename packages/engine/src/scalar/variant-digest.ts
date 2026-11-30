@@ -8,7 +8,7 @@
  * | smallint, integer, bigint | its 2, 4 or 8 bytes, most significant first, int2send's, int4send's and int8send's |
  * | real, double precision | its identity image (registry.ts floatBitsOf) as int8send's 8 bytes: -0 and 0 apart, every NaN one |
  * | text | the SHA-256 of its UTF-8, the library's textDigest |
- * | exact integer: numeric(p, 0), its contracts, an exact integer | the SHA-256 of its decimal text, its sign and digits |
+ * | exact integer: numeric(p, 0), its domains, an exact integer | the SHA-256 of its decimal text, its sign and digits |
  * | digest | its 32 bytes |
  * | closed id | the SHA-256 of its handle's UTF-8 |
  *

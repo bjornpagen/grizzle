@@ -887,7 +887,7 @@ export type SpecifiedRead =
 	| { readonly kind: "whole" }
 
 /**
- * The read of T the specification states (CARRY-CONTRACT §1, sql/bind.ts): its bindings each an equality of a column a
+ * The read of T the specification states (CARRY-DOMAIN §1, sql/bind.ts): its bindings each an equality of a column a
  * B-tree holds with a value its level fixes, a literal, a placeholder, an enclosing level's column, or a column of an
  * item before it, read as the value its level fixes that column at where it does (sql/bind.ts fixedThrough, as
  * PostgreSQL reads a class holding a fixed value); a probe where one binding reads an item before it, every binding its

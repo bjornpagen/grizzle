@@ -19,7 +19,7 @@ import {
 } from "#compiler/scalar/compute/bounds.ts"
 import {
 	bucketInRange,
-	contractHolds,
+	domainHolds,
 	fitRange,
 	powerInRange,
 	withinClock
@@ -36,10 +36,10 @@ import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
  * builds (ir/proof.ts PreconditionProof). A fact precondition holds by a premise of that fact on its operand, or by an
  * interval premise on it whose every value has the fact (bounds.ts premiseHas); powerDomain by fact premises of power's
  * sign; integral by a scale premise on its operand at a scale of 0 or below, which the caller's `judge` reads; fits,
- * contract, powerRange, bucketDomain and clock by interval premises the caller's `judge` reads, with the
+ * domain, powerRange, bucketDomain and clock by interval premises the caller's `judge` reads, with the
  * arithmetic scalar/compute/lower.ts writes once for each, fits over the values but NaN and the others over intervals
  * that hold no NaN; lexical by a language premise whose language the judge finds inside the parse's form again, within
- * the form's byte bound where it has one, or a literal it parses; a contract into a regex-refined text with no contract by a language premise whose language it
+ * the form's byte bound where it has one, or a literal it parses; a domain into a regex-refined text with no domain by a language premise whose language it
  * finds inside the target's again; bounded by an octets premise on the operand within regexTextMaxBytes. A proof no
  * premise of the needed kind supports is no proof.
  */
@@ -76,7 +76,7 @@ const checkProof = (
 /**
  * Whether a node's proof re-derives its precondition from its premises: the proof kernel (checkProof) with each
  * magnitude precondition's arithmetic, the one place it is written (scalar/compute/lower.ts), over the node's type and
- * its first operand's. A contract proof's premises are judged again against the node's own contract when its value's
+ * its first operand's. A domain proof's premises are judged again against the node's own domain when its value's
  * interval is all it has.
  */
 const proofHolds = (
@@ -111,7 +111,7 @@ const proofHolds = (
 			case "language": {
 				const refinement = textOf(node.type)
 				if (
-					node.type.contract !== undefined ||
+					node.type.domain !== undefined ||
 					refinement === undefined ||
 					typeof refinement === "string"
 				) {
@@ -138,7 +138,7 @@ const proofHolds = (
 				return (
 					p !== undefined &&
 					node.operand !== undefined &&
-					contractHolds(
+					domainHolds(
 						node.type,
 						node.operand,
 						refine(
@@ -232,7 +232,7 @@ const samePrecondition = (a: Precondition, b: Precondition): boolean =>
 
 /**
  * Whether an operation's kept proof has one entry for each precondition its overload requires (`required`, the
- * registry's Totality, or a domain cast's contract), in its order, none missing and none besides.
+ * registry's Totality, or a domain cast's domain), in its order, none missing and none besides.
  */
 export const proofCovers = (
 	proof: OperationProof,

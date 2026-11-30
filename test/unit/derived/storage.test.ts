@@ -29,7 +29,7 @@
  * stands at, a probe of Mark at the place, a union of each place's marks of one value and of another, each arm rooted
  * alone (metis's AssignmentStatus), and each mark with its place's
  * least later mark, its marks read at the place and a range for each, no key of either bound
- * by the other (ledger's presentedSpans, stored at its sitting under the unit of the learner at 180 to 244 pages a call
+ * by the other (ledger's presentedRanges, stored at its sitting under the unit of the learner at 180 to 244 pages a call
  * before it needed a root); every relation closed under no unit declared, a unit of the
  * document, or one of the document and its place, which every relation sits in alike; or Doc open under either unit;
  * and v a key of Doc or not. Where it is, the head that hides the unit and the one that delivers the document and hides
@@ -373,7 +373,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				original:
 					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
 				replacement: "\tunit.fields.length > unit.declared.fields.length ||\n",
-				why: "A unit wider than the declared one admitted whatever it reads: each pair of a place's marks stored, its upkeep at every write of a mark re-deriving every pair of the place, as phase 1's unrooted canonical relations of the ledger ran at every call, 180 to 244 pages for presentedSpans alone."
+				why: "A unit wider than the declared one admitted whatever it reads: each pair of a place's marks stored, its upkeep at every write of a mark re-deriving every pair of the place, as phase 1's unrooted canonical relations of the ledger ran at every call, 180 to 244 pages for presentedRanges alone."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
@@ -409,7 +409,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				original:
 					"\t\tconst next = pending.find((o) => keyedBy(o.read, vars) || successor(o.read))\n",
 				replacement: "\t\tconst next = pending.find((o) => keyedBy(o.read, vars))\n",
-				why: "A successor read as no determination: each mark's least later mark kept live for its upkeep, though one probe of Mark's order after the mark finds it, as ledger's presentedSpans and presentPieces went live and their readers re-derived a sitting's spans at every read."
+				why: "A successor read as no determination: each mark's least later mark kept live for its upkeep, though one probe of Mark's order after the mark finds it, as ledger's presentedRanges and presentPieces went live and their readers re-derived a sitting's ranges at every read."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",

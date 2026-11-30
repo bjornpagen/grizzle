@@ -83,7 +83,7 @@ export interface InstallSettings {
 	readonly levels: NonEmptyReadonlyArray<Identity<"schema">>
 	/** The schema the vector extension lives in (vector_ext on the local cluster). */
 	readonly vectorSchema: string
-	/** The schema btree_gist is created in when a span key or a GiST index has a scalar component, if the database has
+	/** The schema btree_gist is created in when a range key or a GiST index has a scalar component, if the database has
 	 * none yet. It must outlive every installed schema, so it is never one of them. */
 	readonly extensionSchema: string
 	/** The logins over the schema, each with its roles: the worlds installed beside it. */
@@ -680,7 +680,7 @@ export class InstallBuilder {
 	 * with its object: one reachability over the installation's constants and domains alike (`Evaluated`). A statement
 	 * or a predicate runs each constant it calls and each domain it names, as a column's type or a cast's, a typed
 	 * literal's or a parameter's target, since writing or coercing a value into a domain runs its CHECKs; a constant
-	 * runs what its body does, and a domain what its base type, a contract's base chain among them, and its CHECKs do.
+	 * runs what its body does, and a domain what its base type, a domain's base chain among them, and its CHECKs do.
 	 * These are what a role whose statements evaluate `roots` is granted EXECUTE on, and nothing else: PostgreSQL checks
 	 * EXECUTE against the invoker on every function a plan runs, a view's, a policy's, a table CHECK's, a generated
 	 * column's, a default's and a domain CHECK's included, and on a function body's calls as that body runs.
@@ -750,9 +750,9 @@ export class InstallBuilder {
 		return this.#types.get(nameKey(name))
 	}
 
-	/** The domain of the contract `contract`; none when the installation creates none for it. */
-	domainOf(contract: DeclaredName): Node<"setup"> | undefined {
-		return this.#types.get(nameKey(this.names.contractDomain(contract)))
+	/** The domain `domain`; none when the installation creates none for it. */
+	domainOf(domain: DeclaredName): Node<"setup"> | undefined {
+		return this.#types.get(nameKey(this.names.domain(domain)))
 	}
 
 	/** Adds the table of the stored relation `relation`, which every object on it is created after (`table`). */

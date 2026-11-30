@@ -1,5 +1,5 @@
 /**
- * Text as PostgreSQL's C.UTF-8 contract and XML read it, one implementation of each rule for grizzle and every
+ * Text as PostgreSQL's C.UTF-8 domain and XML read it, one implementation of each rule for grizzle and every
  * program beside it: a text's code points and their order, PostgreSQL's translate, replace and ASCII case fold, a text
  * cut at the first of a set of characters, and XML's whiteSpace replace and collapse and a list's tokens. Every function here reads strings alone, imports nothing and
  * runs wherever JavaScript does, a browser included.
@@ -30,7 +30,7 @@ export const compareCodePoints = (a: string, b: string): -1 | 0 | 1 => {
 
 /**
  * The code point of a text that starts at code unit `i`, below the text's length, as string iteration reads it: a
- * surrogate pair is one supplementary code point, and a lone surrogate is a code point of its own. It spans two code
+ * surrogate pair is one supplementary code point, and a lone surrogate is a code point of its own. It ranges two code
  * units past U+FFFF (codePointUnits), one otherwise. Read by code unit, so a reader steps through a text allocating
  * nothing.
  */
@@ -42,7 +42,7 @@ export const codePointAt = (text: string, i: number): number => {
 		: unit
 }
 
-/** The code units a code point spans in a text: two past U+FFFF, a surrogate pair, and one otherwise. */
+/** The code units a code point ranges in a text: two past U+FFFF, a surrogate pair, and one otherwise. */
 export const codePointUnits = (point: number): 1 | 2 => (point > 0xffff ? 2 : 1)
 
 /** The code points of a text in order (codePointAt). */

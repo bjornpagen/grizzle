@@ -1,6 +1,6 @@
 /**
  * What config-reads.test.ts reads: a consumer-shaped project, written into a workspace of its own as text, as den's and
- * metis's are built (a contract, the key holder's checked mint of it, a schema holding it, a flow's module that decodes
+ * metis's are built (a domain, the key holder's checked mint of it, a schema holding it, a flow's module that decodes
  * through the mint where it is declared, the logins over it and the configuration over those); and the runs of `grizzle
  * generate` over it, its configuration imported by the bin's own import (cli/main.ts configAt), each in a copy of its
  * own, so no module the process imported before is read again.
@@ -27,7 +27,7 @@ export type Corruption = "garbled" | "another format" | "removed"
 
 /**
  * A case: the project as den builds it, every file generate wrote then corrupted; or the project whose flow's module
- * imports a file generate wrote, as a consumer's module that read its contract's checker file did.
+ * imports a file generate wrote, as a consumer's module that read its domain's checker file did.
  */
 export type Shape =
 	| { readonly kind: "builds its checked mint"; readonly corruption: Corruption }
@@ -53,7 +53,7 @@ export const fee = centsParser.parse(5n)
 
 /** The project's modules, each by its file name within the project, its flow's module importing `imports` first. */
 const projectFiles = (imports: string): Readonly<Record<string, string>> => ({
-	"contracts.ts": `import * as g from "@bjornpagen/grizzle"
+	"domains.ts": `import * as g from "@bjornpagen/grizzle"
 
 export const centsKey = Symbol("Cents")
 
@@ -61,13 +61,13 @@ export const centsKey = Symbol("Cents")
 export const Cents = g.domain<typeof centsKey>()("Cents", g.int8, (c) => g.Num.within(c, 0n, 2n ** 62n))
 `,
 	"parsers.ts": `import * as gDomain from "@bjornpagen/grizzle/domain"
-import { Cents, centsKey } from "./contracts.ts"
+import { Cents, centsKey } from "./domains.ts"
 
 /** The key holder's checked mint of Cents. */
 export const centsParser = gDomain.domainParser(Cents, centsKey)
 `,
 	"schema.ts": `import * as g from "@bjornpagen/grizzle"
-import { Cents } from "./contracts.ts"
+import { Cents } from "./domains.ts"
 
 export const Entry = g.relation("Entry", { name: g.str.bytes(64, g.str.regex("^[a-z]+$")), amount: Cents }, ["name"])
 export const Book = g.schema("Book", [Entry], [])

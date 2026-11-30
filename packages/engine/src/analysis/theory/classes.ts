@@ -11,7 +11,7 @@ export interface ClassMember {
 
 /**
  * A compatibility class: its fields, sorted, a representative type, its first member's, whose base carrier every member
- * shares (scalar/compute/types.ts sameCarrier), and each member's own type with its contracts and refinements.
+ * shares (scalar/compute/types.ts sameCarrier), and each member's own type with its domains and refinements.
  */
 export interface FieldClass extends CompatibilityClass {
 	readonly fields: ReadonlyArray<FieldId>
@@ -55,10 +55,10 @@ class FieldNode {
  * start with its end. The structure is near-linear, O((F + L) α(F)), with union by size and path halving.
  *
  * Each pairing states what its two fields share (`meets`): a containment's their base carrier, one SQL type once their
- * contracts are stripped (scalar/compute/types.ts sameCarrier), since a refinement only narrows the values and the
- * inclusion is one law under the base's equality; a family's, a fold's and a tree's their nominal identity, contract
+ * domains are stripped (scalar/compute/types.ts sameCarrier), since a refinement only narrows the values and the
+ * inclusion is one law under the base's equality; a family's, a fold's and a tree's their nominal identity, domain
  * and closed roster included (compatible). So every member of a class shares its base carrier. Two fields a pairing
- * does not admit never pair: the compiler never adds a cast to make them join, so such a pairing is refused. Contracts
+ * does not admit never pair: the compiler never adds a cast to make them join, so such a pairing is refused. Domains
  * and refinements stay per member and are not merged: natural and int8, or two text fields, can admit different
  * value subsets, and a numeric typmod does not change identity. A key determines values; it never merges classes by
  * itself.

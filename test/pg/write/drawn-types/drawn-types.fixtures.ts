@@ -148,7 +148,7 @@ const TallNumber = relation("TallNumber", { test: int4, number: Tall }, ["test"]
 const tallHeld = select(TallIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
 
 /**
- * A family over the carrier-bounded contract whose members a put moves between groups: each member keyed by its own
+ * A family over the carrier-bounded domain whose members a put moves between groups: each member keyed by its own
  * id, its group `g` its caller's, so a put that changes `g` re-places it, and the family's statement draws the group it
  * joins in SQL, past the members stored there.
  */
@@ -225,7 +225,7 @@ export const Drawn = schema(
 export type Kind = "Natural" | "Small" | "Whole" | "Big" | "Wide" | "Tall"
 
 /**
- * Each kind's greatest counts: its contract's bound, the greatest its CHECK holds, and its carrier's, the greatest its
+ * Each kind's greatest counts: its domain's bound, the greatest its CHECK holds, and its carrier's, the greatest its
  * column holds, natural's and a bigint's past every case; and how a value of it is read, a JavaScript integer for
  * smallint and integer, a bigint for bigint.
  */
@@ -244,8 +244,8 @@ export const kinds: {
 	Tall: { most: Number.MAX_SAFE_INTEGER, carrier: 32767, host: "number" }
 }
 
-/** The contract each kind's values are of, by its name; natural for natural's. */
-export const contractOf: { readonly [K in Kind]: string } = {
+/** The domain each kind's values are of, by its name; natural for natural's. */
+export const domainOf: { readonly [K in Kind]: string } = {
 	Natural: "natural",
 	Small: "DrawnSmall",
 	Whole: "DrawnWhole",
@@ -348,7 +348,7 @@ export const issuingGen: Gen<Issuing> = (source) => {
 }
 
 /**
- * What the call answers, by the model: accepted, its series' count and its numbers; refused on the kind's contract, a
+ * What the call answers, by the model: accepted, its series' count and its numbers; refused on the kind's domain, a
  * count past its bound; or its input refused before any statement, a count past its carrier.
  */
 export type Expected =
@@ -367,7 +367,7 @@ export type Expected =
  * The model of a call issuing `issues` to a fresh series of kind `kind`: each number its place, from 0, the count their
  * number, every value compared as an integer, whatever its host type. A count past the carrier is no value of the
  * column, never wrapped into one: the host refuses it as the call's input before any statement; a count within the
- * carrier past the contract's bound is the contract's CHECK's to refuse.
+ * carrier past the domain's bound is the domain's CHECK's to refuse.
  */
 export const expectedOf = (kind: Kind, issues: Issues): Expected => {
 	const count = issues.length
@@ -384,26 +384,26 @@ export const expectedOf = (kind: Kind, issues: Issues): Expected => {
 }
 
 export type DrawnFeature =
-	| "a contract over smallint"
-	| "a contract over integer"
-	| "a contract over bigint"
+	| "a domain over smallint"
+	| "a domain over integer"
+	| "a domain over bigint"
 	| "natural"
 	| "metis's test number"
-	| "a count at its contract's bound"
-	| "a count past its contract's bound, refused"
+	| "a count at its domain's bound"
+	| "a count past its domain's bound, refused"
 	| "a count at its carrier's bound"
 	| "a count past its carrier's bound, refused"
 	| "a held number in each direction of the containments"
 	| "a series of no numbers"
 
 export const situations = [
-	"a contract over smallint",
-	"a contract over integer",
-	"a contract over bigint",
+	"a domain over smallint",
+	"a domain over integer",
+	"a domain over bigint",
 	"natural",
 	"metis's test number",
-	"a count at its contract's bound",
-	"a count past its contract's bound, refused",
+	"a count at its domain's bound",
+	"a count past its domain's bound, refused",
 	"a count at its carrier's bound",
 	"a count past its carrier's bound, refused",
 	"a held number in each direction of the containments",

@@ -178,7 +178,7 @@ const sortText = (xs: ReadonlyArray<string>): ReadonlyArray<string> => Arr.sort(
 const holdingKeys = (s: Shape): ReadonlyArray<string> =>
 	Arr.map(keys(s), (k, j) => (j === 0 ? `‹generated ${k}›` : k))
 
-/** §2.1's foreign keys for a shape, each as its contract reads it: the owner axis, its holding reference into the
+/** §2.1's foreign keys for a shape, each as its domain reads it: the owner axis, its holding reference into the
  * owner's key where it holds a member, deferred, and where it carries copies their foreign key beside it, ON UPDATE
  * CASCADE; the predecessor axis pairing each member's index with its predecessor's successor ‹next›; the last axis
  * pairing the owner's last slot with its last member's slot and successor alike. */

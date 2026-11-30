@@ -84,7 +84,7 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 					c.note("class TransientFailure")
 					assert.ok(
 						read.reason._tag === transient,
-						`reason ${read.reason._tag}, the contract's ${transient}`
+						`reason ${read.reason._tag}, the specification's ${transient}`
 					)
 					assert.equal(read.error, error)
 					assert.equal(read.error.message, r.message)
@@ -101,7 +101,7 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 			}),
 		oracle: {
 			kind: "specification",
-			name: "PostgreSQL's SQLSTATE contract and the README's promise of a failure's fields, stated here"
+			name: "PostgreSQL's SQLSTATE domain and the README's promise of a failure's fields, stated here"
 		},
 		budget: { runs: 2000, steered: 0 },
 		kept: [],

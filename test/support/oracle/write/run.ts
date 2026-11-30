@@ -180,7 +180,7 @@ type TargetError = OpenError | ServedRefusal | CompileError | RoleSetupError
  * The installation is drafted as `grizzle generate` drafts it (install-migrate.ts installGenerated), its login serving
  * `changes`, every ChangeSet the run applies, each built over the declared schema, as the writer's workload: it
  * installs what generate installs for them, each type they cast their parameters to, every pattern domain and outside
- * contract among them, and their access paths. The writer's role compiles every case's ChangeSet
+ * domain among them, and their access paths. The writer's role compiles every case's ChangeSet
  * under what the snapshot records the installation installs (served-role.ts servedRoleContext), so none casts a
  * parameter to a type the installation lacks.
  */

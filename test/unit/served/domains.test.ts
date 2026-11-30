@@ -1,21 +1,21 @@
 /**
  * Every domain a served program or an artifact of its installation types a value by is installed, whatever stored field
  * declares it, and none need: one collector for every kind (physical/install/plan.ts artifactDomains, ServedTypes), its
- * structural text refinements' domains and its contracts' alike, so a read of a declared function's result, of
- * r.tokens' token or of a contract only a function's result or a query declares compiles. One source of truth holds a
+ * structural text refinements' domains and its domains' alike, so a read of a declared function's result, of
+ * r.tokens' token or of a domain only a function's result or a query declares compiles. One source of truth holds a
  * value's physical type: the type a column or a cast of it names (ir/physical.ts fieldColumnType), its refinement's or
- * its contract's domain, which the installation holds and snapshot.json records for a Db's compile. A declared
- * function's row type holds each value field at its base, `text` for a refined text and the contract's base for a
- * contract, since its body returns those, and the read's cast of the call's value to the field's domain is the one
+ * its declared domain, which the installation holds and snapshot.json records for a Db's compile. A declared
+ * function's row type holds each value field at its base, `text` for a refined text and the domain's base for a
+ * domain, since its body returns those, and the read's cast of the call's value to the field's domain is the one
  * check PostgreSQL makes of what the body returned; the decoder trusts the value because that cast ran.
  *
  * - **Property:** a case draws a refined text type (an alternation, a character class, a byte-bounded pattern), where
- *   it and the contract Count are named (by the functions' results alone, or by stored fields too, the control), and
+ *   it and the domain Count are named (by the functions' results alone, or by stored fields too, the control), and
  *   how a served program reads them (a stored derived relation whose definition reads a function's rows and finds
  *   none of their fields, a function's rows, whose Count field no read finds but its cast checks, a field of rows of
- *   its one row, its value of the refinement, its value of the contract, a contract only the query's cast declares, its
+ *   its one row, its value of the refinement, its value of the domain, a domain only the query's cast declares, its
  *   rows carried by a ChangeSet's shared sub-query, r.tokens' token found or carried). The login compiles as generate
- *   compiles it and again under its snapshot.json as a Db compiles it; every text and contract domain its statements
+ *   compiles it and again under its snapshot.json as a Db compiles it; every text and declared domain its statements
  *   and its installation's view definitions name is one its installation creates, and they name one; every row type a
  *   function's signature installs holds no such domain; and no role holds USAGE on a domain.
  * - **Oracle:** the specification: every case compiles; the installation's catalog holds every domain its statements
@@ -25,8 +25,8 @@
  * Red on the old naming (main a4434b75f), each function-only case and every token case refused at generate:
  * "MalformedDescription at physical names: physical: no structural text domain for /^(alpha|beta)$/u", and the
  * tokens', "UnsupportedOperation at conservative lowering at shared sub-query n6: the domain name of the text
- * refinement text ~ /^[^\t\n\r ]+$/u, which no stored field declares"; a function-only contract, "UninstalledDomain
- * at physical names: the installation installs no domain of contract Count, which no stored field, context field or
+ * refinement text ~ /^[^\t\n\r ]+$/u, which no stored field declares"; a function-only domain, "UninstalledDomain
+ * at physical names: the installation installs no domain of domain Count, which no stored field, context field or
  * served parameter of it is typed by".
  */
 
@@ -54,8 +54,8 @@ const situations = [
 	"a function's rows found",
 	"a field of a function's row found",
 	"a function's value found",
-	"a function's contract value found",
-	"a query's own contract found",
+	"a function's domain value found",
+	"a query's own domain found",
 	"a function's rows carried",
 	"a text's tokens found",
 	"a text's tokens carried",
@@ -63,7 +63,7 @@ const situations = [
 ] as const satisfies ReadonlyArray<Reached<TextDomainFeature>>
 
 /**
- * A read of a refined text or a contract a function's result, a token or a query types compiles, its every domain
+ * A read of a refined text or a domain a function's result, a token or a query types compiles, its every domain
  * installed, whatever stored field declares it. Each case compiles a fresh login, so its budget is the runner's.
  */
 export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled = property.explore(
@@ -108,16 +108,16 @@ export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled 
 			{
 				file: "packages/engine/src/physical/install/plan.ts",
 				original:
-					"\t\t\toutsideContracts(owned, fields, [...planned.contracts, ...planned.typed, ...own.contracts])\n",
+					"\t\t\toutsideDomains(owned, fields, [...planned.domains, ...planned.typed, ...own.domains])\n",
 				replacement:
-					"\t\t\toutsideContracts(owned, fields, [...planned.contracts, ...planned.typed])\n",
-				why: "The installation's own artifacts' contracts are not installed, the old piecewise rule: a contract only a function's result declares has no domain where a derived definition's call casts to it, and the installation is refused as UninstalledDomain."
+					"\t\t\toutsideDomains(owned, fields, [...planned.domains, ...planned.typed])\n",
+				why: "The installation's own artifacts' domains are not installed, the old piecewise rule: a domain only a function's result declares has no domain where a derived definition's call casts to it, and the installation is refused as UninstalledDomain."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/domains.ts",
-				original: "\t\ttyped: held.contracts,\n",
+				original: "\t\ttyped: held.domains,\n",
 				replacement: "\t\ttyped: [],\n",
-				why: "A served program's contracts are its parameters' alone: a contract only a query's cast declares has no domain, and the read is refused as UninstalledDomain."
+				why: "A served program's domains are its parameters' alone: a domain only a query's cast declares has no domain, and the read is refused as UninstalledDomain."
 			}
 		]
 	}

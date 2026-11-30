@@ -19,7 +19,7 @@
  *   statement it runs calls, through function bodies: the CHECK of each domain a field it holds is typed by, stated
  *   from the world's facts, the CREATE TABLE of each table it writes, each of its views, and each closed relation's
  *   constants, which its queries read; and on no other function of the installation's constants. (test/unit/physical/executes.test.ts states the rule over worlds
- *   of contracts and laws, which hold no closed relation; this file's closed relation keeps that clause judged.)
+ *   of domains and laws, which hold no closed relation; this file's closed relation keeps that clause judged.)
  * - **Decoded columns:** every closed-id column of every role view is followed by exactly one `<field>_name`
  *   column; a set has none.
  *

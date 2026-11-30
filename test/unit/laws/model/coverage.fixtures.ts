@@ -42,7 +42,7 @@ const sides = ["every", "selected"] as const
 
 /**
  * The box: a source selected or not, into a target selected or not, keyed or not. An unselected keyed target has a
- * payload field or none, and an unselected unkeyed one always has one, since a target of its span key alone is keyed by
+ * payload field or none, and an unselected unkeyed one always has one, since a target of its range key alone is keyed by
  * it; a selected target holds the field its selection reads, which is its payload.
  */
 export const shapeGen: Gen<Shape> = (source) => {
@@ -75,7 +75,7 @@ const trueOf = (name: string) => ({
 	right: { kind: "literal" as const, value: true }
 })
 
-const span = f.span(f.integer, undefined)
+const range = f.range(f.integer, undefined)
 
 const schemaOf = (s: Shape): SchemaDesc => {
 	const targetSide =
@@ -86,8 +86,8 @@ const schemaOf = (s: Shape): SchemaDesc => {
 		s.keyed && s.target === "selected" ? [key(onWhere("B", ["g", "t"], trueOf("live")))] : []
 	const bFields =
 		s.target === "selected" || s.payload
-			? { id: f.bigint, g: f.bigint, t: span, live: f.boolean }
-			: { g: f.bigint, t: span }
+			? { id: f.bigint, g: f.bigint, t: range, live: f.boolean }
+			: { g: f.bigint, t: range }
 	const bKey =
 		s.keyed && s.target === "every"
 			? ["g", "t"]
@@ -97,7 +97,7 @@ const schemaOf = (s: Shape): SchemaDesc => {
 	return {
 		name: "Coverage",
 		relations: [
-			relation("A", { id: f.bigint, f: f.bigint, s: span, on: f.boolean }, ["id"]),
+			relation("A", { id: f.bigint, f: f.bigint, s: range, on: f.boolean }, ["id"]),
 			relation("B", bFields, bKey)
 		],
 		statements: [...keyStatements, contained(sourceSide, targetSide)],
@@ -119,7 +119,7 @@ export const checkShape = (s: Shape): void => {
 		assert.equal(
 			reason._tag === "UnsupportedLawFamily" ? reason.capability : undefined,
 			"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them",
-			"fin.md §7's refusal of a target whose spans may overlap within a key"
+			"fin.md §7's refusal of a target whose ranges may overlap within a key"
 		)
 		return
 	}
@@ -137,22 +137,22 @@ export const checkShape = (s: Shape): void => {
 	const [period, ...more] = periods
 	assert.ok(period !== undefined && more.length === 0, "one PERIOD foreign key")
 	const sourceScalar = s.source === "selected" ? "‹generated f›" : "f"
-	const sourceSpan = "s"
+	const sourceRange = "s"
 	const targetScalar = s.target === "selected" ? "‹generated g›" : "g"
-	const targetSpan = "t"
+	const targetRange = "t"
 	assert.deepEqual(
 		{
 			columns: Arr.map(period.columns, (c) => text(model, period.relation, c)),
-			span: text(model, period.relation, period.span),
+			range: text(model, period.relation, period.range),
 			targetColumns: Arr.map(period.targetColumns, (c) => text(model, period.target, c)),
-			targetSpan: text(model, period.target, period.targetSpan),
+			targetRange: text(model, period.target, period.targetRange),
 			deferrable: period.deferrable
 		},
 		{
 			columns: [sourceScalar],
-			span: sourceSpan,
+			range: sourceRange,
 			targetColumns: [targetScalar],
-			targetSpan,
+			targetRange,
 			deferrable: true
 		}
 	)
@@ -164,7 +164,7 @@ export const checkShape = (s: Shape): void => {
 		Arr.some(
 			keys,
 			(k) =>
-				text(model, k.relation, k.span) === targetSpan &&
+				text(model, k.relation, k.range) === targetRange &&
 				Arr.join(
 					Arr.sort(
 						Arr.map(k.key.scalars, (c) => text(model, k.relation, c)),
@@ -187,7 +187,7 @@ export const checkShape = (s: Shape): void => {
 						Order.String
 					),
 					","
-				) === Arr.join(Arr.sort([sourceScalar, sourceSpan], Order.String), ",")
+				) === Arr.join(Arr.sort([sourceScalar, sourceRange], Order.String), ",")
 		),
 		"the referencing columns are indexed"
 	)

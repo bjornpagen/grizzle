@@ -4,15 +4,15 @@
  * - Untyped leaves: a literal never stands first; a parameter does, at its declared type; two untyped literal branches
  *   are typed by the literal typing rule, a number integer and a bigint bigint, and branches of the two are malformed;
  *   a JavaScript fraction is no numeric literal. Oracle: the literal typing rule as a checker.
- * - Casts into a contract: every partial cast of a lowered table carries a proof the kernel re-derives, and every cast
- *   into a contract is a domain cast whose proof holds, checked or unchecked, over generated terms and planted
+ * - Casts into a domain: every partial cast of a lowered table carries a proof the kernel re-derives, and every cast
+ *   into a domain is a domain cast whose proof holds, checked or unchecked, over generated terms and planted
  *   conditionals. Oracle: the proof kernel (oracle/proof.ts operationProofHolds).
  * - Common type: a conditional, LEAST or GREATEST over two compatible terms has one common type whichever comes first,
  *   each branch widening into it, and an exact value beside a plain value of its family is refused in either order.
  *   Oracle: commonType both ways, widensTo, and mixesExact.
  *
  * Features: each untyped form and pair of branch kinds; a generated term, a domain cast into a checked and an unchecked
- * contract; each planted combination in each order.
+ * domain; each planted combination in each order.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -34,7 +34,7 @@ import {
 	combinedCaseGen,
 	type CombinedFeature,
 	combinedVars,
-	contracts,
+	domains,
 	fields,
 	fractionGen,
 	generated,
@@ -181,15 +181,16 @@ export const loweringInQueryModeRefusesAnUntypedLeafStandingFirstTypesTwoUntyped
 		}
 	)
 
-/** A conversion into a contract can fail wherever the contract has a CHECK, never total. Its budget is its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
-export const aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTotal =
-	property.explore(castCaseGen, {
+/** A conversion into a domain can fail wherever the domain has a CHECK, never total. Its budget is its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
+export const aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal = property.explore(
+	castCaseGen,
+	{
 		needs: {},
 		budget: { runs: 200, steered: 200 },
 		situations: [
 			"generated term",
-			"domain cast into a checked contract",
-			"domain cast into an unchecked contract"
+			"domain cast into a checked domain",
+			"domain cast into an unchecked domain"
 		] satisfies ReadonlyArray<Reached<CastFeature>>,
 		check: (_, c: Case<CastFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -197,11 +198,11 @@ export const aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTot
 					generated(sketch.term, c)
 					return
 				}
-				const name = sketch.contract
-				const chosen = contracts[name]
+				const name = sketch.domain
+				const chosen = domains[name]
 				const column: ExprDesc = { kind: "var", var: name }
 				/**
-				 * Type.cast of a contract column into its own contract: castTo leaves a numeric contract's value at its
+				 * Type.cast of a domain column into its own domain: castTo leaves a numeric domain's value at its
 				 * base typmod, so the conditional converts it into the domain (CastHow "domain"), the one path a checked
 				 * schema reaches.
 				 */
@@ -214,8 +215,8 @@ export const aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTot
 				const desc: ExprDesc = {
 					kind: "cond",
 					pred: { kind: "var", var: "f" },
-					onTrue: sketch.contractFirst ? column : other,
-					onFalse: sketch.contractFirst ? other : column
+					onTrue: sketch.domainFirst ? column : other,
+					onFalse: sketch.domainFirst ? other : column
 				}
 				checkCasts(lowered(desc, castVars).emitted, c)
 			}),
@@ -226,7 +227,7 @@ export const aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTot
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/compute/lower.test.ts#aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTotal:-:1.2.1.0"
+					"test/unit/compute/lower.test.ts#aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal:-:1.2.1.0"
 				),
 				reason: "tag or its parameter",
 				since: "2026-10-29"
@@ -237,10 +238,11 @@ export const aConversionIntoAContractCanFailWhereverTheContractHasACHECKNeverTot
 				file: "packages/engine/src/scalar/compute/lower.ts",
 				original: "\t\t\t\treturn this.emit({ ...node.spec, proof: this.domainProof(node) })",
 				replacement: "\t\t\t\treturn this.emit({ ...node.spec, proof: [] })",
-				why: "A domain cast carries no proof; the casts into a contract property fails."
+				why: "A domain cast carries no proof; the casts into a domain property fails."
 			}
 		]
-	})
+	}
+)
 
 /** A combination of two compatible terms combines in one common type whichever comes first, and widens each branch into it. Its budget is its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
 export const aCombinationOfTwoCompatibleTermsCombinesInOneCommonTypeWhicheverComesFirstAndWidensEachBranchIntoIt =
@@ -256,8 +258,8 @@ export const aCombinationOfTwoCompatibleTermsCombinesInOneCommonTypeWhicheverCom
 			"sign over another typmod, sign second",
 			"sign over a negative scale, sign first",
 			"sign over a negative scale, sign second",
-			"a plain span against a based fixed-width span, base first",
-			"a plain span against a based fixed-width span, base second",
+			"a plain range against a based fixed-width range, base first",
+			"a plain range against a based fixed-width range, base second",
 			"an exact value beside a plain value of its family refused, exact first",
 			"an exact value beside a plain value of its family refused, plain first"
 		] satisfies ReadonlyArray<Reached<CombinedFeature>>,

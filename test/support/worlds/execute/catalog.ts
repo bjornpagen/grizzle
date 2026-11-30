@@ -612,13 +612,13 @@ const defaultOf = (base: BaseSpec, domain: FieldDomain): Effect.Effect<string> =
 		case "text":
 			return Effect.succeed(quoteString(""))
 		case "integer":
-		case "contract":
+		case "domain":
 			return Effect.succeed("0")
 		case "boolean":
 			return Effect.succeed("false")
 		case "handle":
 			return Effect.succeed(quoteString(rosterMembers(base, domain.closed)[0]))
-		case "span":
+		case "range":
 			return Effect.succeed(quoteString("empty"))
 	}
 }

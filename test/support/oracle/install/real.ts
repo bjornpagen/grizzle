@@ -12,7 +12,7 @@ import {
 	type SchemaDesc as EngineSchemaDesc
 } from "#compiler/ir/desc.ts"
 import { fieldColumnType, domainBase } from "#compiler/ir/physical.ts"
-import { baseOf, type ContractInfo, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation, InstallOptions } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
@@ -41,7 +41,7 @@ import {
 	type OracleKey,
 	type OracleRoster,
 	type OracleTable,
-	uncontracted,
+	bare,
 	type ValueKind
 } from "#test/support/oracle/install/model.ts"
 import { rosterNamesIdentity } from "#test/support/oracle/install/names.ts"
@@ -190,7 +190,7 @@ const valueKind = (t: ScalarType, codes: Codebook): ValueKind => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return { kind: "span", carrier: b.carrier }
+			return { kind: "range", carrier: b.carrier }
 		case "vector":
 			return { kind: "vector", dimensions: b.typmod.dims }
 		case "exactInteger":
@@ -234,17 +234,17 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	const at = (what: string) => `real install of ${owned.name}: ${what}`
 
 	/**
-	 * A column's type, or with `domain` a contract domain's base, which the installer types one level down: an inner
-	 * contract's domain or the unrefined base type, never a refined text's `__text_` domain, since the outer domain's
+	 * A column's type, or with `asBase` a declared domain's base, which the installer types one level down: an inner
+	 * declared domain or the unrefined base type, never a refined text's `__text_` domain, since the outer domain's
 	 * own CHECK carries the pattern (ir/physical.ts domainBase).
 	 */
-	const typeOf = (t: ScalarType, domain: boolean): ColumnType => {
-		const c = domain ? domainBase(names, t) : fieldColumnType(names, t)
-		const { contract } = t
+	const typeOf = (t: ScalarType, asBase: boolean): ColumnType => {
+		const c = asBase ? domainBase(names, t) : fieldColumnType(names, t)
+		const { domain } = t
 		return {
 			sql: c.type,
 			value: valueKind(t, options.codes),
-			contract: contract === undefined ? uncontracted : { kind: "contract", name: contract.name }
+			domain: domain === undefined ? bare : { kind: "domain", name: domain.name }
 		}
 	}
 
@@ -303,18 +303,18 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 			if (Option.isNone(k)) {
 				throw refuse(at(r.name), `an owned key over (${Arr.join(fields, ", ")})`)
 			}
-			const span = Arr.findFirst(fields, (f) =>
+			const range = Arr.findFirst(fields, (f) =>
 				Option.exists(
 					Arr.findFirst(t.heading, (h) => h.name === f),
-					(c) => spanOf(c.type) !== undefined
+					(c) => rangeOf(c.type) !== undefined
 				)
 			)
 			return {
 				name: k.value.constraint,
 				fields: k.value.fields,
-				span: Option.match(span, {
+				range: Option.match(range, {
 					onNone: () => ({ kind: "none" as const }),
-					onSome: (field) => ({ kind: "span" as const, field })
+					onSome: (field) => ({ kind: "range" as const, field })
 				})
 			}
 		}
@@ -400,20 +400,20 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	}
 
 	/**
-	 * Each contract's domain, over its base one level down: an inner contract's domain or the unrefined base type,
-	 * read from a column the theory types by the contract.
+	 * Each declared domain, over its base one level down: an inner declared domain or the unrefined base type,
+	 * read from a column the theory types by the domain.
 	 */
 	const domains: Record<string, OracleDomain> = {}
-	for (const name of Rec.keys(owned.contracts)) {
-		const contract = contractInfo(installation, name)
-		if (Option.isNone(contract)) {
+	for (const name of Rec.keys(owned.domains)) {
+		const domain = domainInfo(installation, name)
+		if (Option.isNone(domain)) {
 			continue
 		}
 		domains[name] = {
-			contract: name,
-			name: names.contractDomain(contract.value.name),
-			base: typeOf(contract.value.base, true),
-			location: at(`contract ${name}`)
+			domain: name,
+			name: names.domain(domain.value.name),
+			base: typeOf(domain.value.base, true),
+			location: at(`domain ${name}`)
 		}
 	}
 
@@ -462,24 +462,24 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	}
 }
 
-/** The domain named `contract` along a type's contract chain, outermost first. */
-const contractAlong = (type: ScalarType, contract: string): Option.Option<ContractInfo> => {
-	for (let c = type.contract; c !== undefined; c = c.base.contract) {
-		if (c.name === contract) {
+/** The domain named `domain` along a type's domain chain, outermost first. */
+const domainAlong = (type: ScalarType, domain: string): Option.Option<DomainInfo> => {
+	for (let c = type.domain; c !== undefined; c = c.base.domain) {
+		if (c.name === domain) {
 			return Option.some(c)
 		}
 	}
 	return Option.none()
 }
 
-/** The contract's own descriptor, from any column the theory types by it, directly or as a span's endpoint. */
-const contractInfo = (installation: Installation, contract: string): Option.Option<ContractInfo> =>
+/** The domain's own descriptor, from any column the theory types by it, directly or as a range's endpoint. */
+const domainInfo = (installation: Installation, domain: string): Option.Option<DomainInfo> =>
 	Arr.findFirst(
 		Arr.flatMap(Rec.values(installation.laws.theory.relations), (r) => r.heading),
-		(c): Option.Option<ContractInfo> =>
-			Option.orElse(contractAlong(c.type, contract), () => {
-				const span = spanOf(c.type)
-				return span === undefined ? Option.none() : contractAlong(span.endpoint, contract)
+		(c): Option.Option<DomainInfo> =>
+			Option.orElse(domainAlong(c.type, domain), () => {
+				const range = rangeOf(c.type)
+				return range === undefined ? Option.none() : domainAlong(range.endpoint, domain)
 			})
 	)
 
@@ -536,9 +536,9 @@ const installRealPlan = (
  * physical names the lowerings emit) runs over the real catalog unchanged:
  *
  * - the DDL is the real install script, in its install order, every statement audited (physical/install);
- * - tables, columns, roster domains, contract domains, sequences and roles are named by the installation's own
+ * - tables, columns, roster domains, declared domains, sequences and roles are named by the installation's own
  *   InstallNames, and each roster's names constant as the oracle predicts it (names.ts rosterNamesIdentity);
- * - a column's type is the one the real installer gives it (ir/physical.ts fieldColumnType): a contract's domain, a
+ * - a column's type is the one the real installer gives it (ir/physical.ts fieldColumnType): a declared domain, a
  *   refined text's structural `__text_` domain, a roster's domain, a set's bits domain, or the native type;
  * - the load order respects every immediate foreign key; a deferred one is checked at COMMIT and places
  *   no constraint on it;

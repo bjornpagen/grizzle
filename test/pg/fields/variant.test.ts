@@ -293,7 +293,7 @@ export const aVariantRoundTrips = property.explore(space, {
  * relation of two texts, a natural and a QtiValue, as an argument of no rows.
  *
  * The box: one empty read for each first arm the schema's variants hold, its placeholder a boolean's, a bigint's, a
- * closed id's of a subset whose code 0 is outside it, an 825-digit integer's, and a contract's over a double beside its
+ * closed id's of a subset whose code 0 is outside it, an 825-digit integer's, and a domain's over a double beside its
  * zero sign; the consumer's heading among them; and an insert of a cell that reads back the cells it removed. Oracle: a
  * filter of no disjunct holds of no row, and an insert removes nothing.
  */
@@ -360,7 +360,7 @@ export const anEmptyRelationOfAVariantAnswersNoRow = property.exhaust(finite(emp
 		kind: "specification",
 		name: "a filter of no disjunct holds of no row, and an insert removes nothing"
 	},
-	box: "an empty read of each first arm the schema's variants hold (a boolean, a bigint, a closed id of a subset its code 0 is outside, an 825-digit integer, a contract over a double), the consumer's heading of two texts, a natural and a variant among them, and an insert's read-back of what it removed",
+	box: "an empty read of each first arm the schema's variants hold (a boolean, a bigint, a closed id of a subset its code 0 is outside, an 825-digit integer, a domain over a double), the consumer's heading of two texts, a natural and a variant among them, and an insert's read-back of what it removed",
 	kept: [],
 	kills: [
 		{
@@ -780,18 +780,18 @@ const evaluator = Result.getOrThrow(rowEvaluator(Variants))
 
 /**
  * A variant's domain is one judgment on the host and in PostgreSQL: the host's admission of a row (rowEvaluator's admit,
- * program/evaluate.ts admission) holds a value to its tagged arm's fields' types, a contract's and a pattern's, and to
+ * program/evaluate.ts admission) holds a value to its tagged arm's fields' types, a domain's and a pattern's, and to
  * the arm's check, read off the one VariantInfo the domain's CHECK is printed from (scalar/compute/evaluate.ts
  * variantMembership), so it admits a reply exactly where the database stores it, and refuses one, DomainRefused at
  * its field, exactly where the database refuses it, 23514. A served write the database refuses is refused at the
  * field too: its outcome names the field's one variant law, every one the host judges the row breaks, its witness the
  * row's key, whichever domain PostgreSQL reported, the variant's own (physical/install/plan.ts
- * variantDomainConstraintLaws) or the contract's or pattern's domain of an arm's field the variant's CHECK casts it to,
+ * variantDomainConstraintLaws) or the domain's or pattern's domain of an arm's field the variant's CHECK casts it to,
  * each of which counts the variant's column among its uses, judged on the host by the same membership
  * (runtime/write/witness.ts levelStates).
  *
  * The box: a reply of each arm, each field at its domain's boundaries: a score below zero, each zero, NaN, ±∞ and the
- * largest double; a span equal, out of order and at the integer type's extremes; a word at and past its pattern's
+ * largest double; a range equal, out of order and at the integer type's extremes; a word at and past its pattern's
  * lengths, empty, with a capital or a digit; a tally below zero and at its greatest. Oracle: PostgreSQL, the domain's
  * CHECK the reply is written under.
  */
@@ -802,8 +802,8 @@ export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
 		"a zero score of each sign",
 		"a NaN score",
 		"an infinite score",
-		"a span at its bound",
-		"a span out of order",
+		"a range at its bound",
+		"a range out of order",
 		"a word outside its pattern",
 		"a tally below zero",
 		"silence"
@@ -880,13 +880,13 @@ export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
 		{
 			token: ReplayToken("test/pg/fields/variant.test.ts#aVariantsHostAdmissionIsItsDomain:-:1"),
 			reason:
-				"a span out of its arm's check, span(1, 0), which the variant's own domain refuses: a served write of it came back failed, no law naming the variant's domain, where it is refused at its field by the field's variant law",
+				"a range out of its arm's check, range(1, 0), which the variant's own domain refuses: a served write of it came back failed, no law naming the variant's domain, where it is refused at its field by the field's variant law",
 			since: "2026-11-25"
 		},
 		{
 			token: ReplayToken("test/pg/fields/variant.test.ts#aVariantsHostAdmissionIsItsDomain:-:2"),
 			reason:
-				"a reply scored -1, which ReplyScore's domain refuses as the variant's domain's CHECK casts the score to it: refused at its field by the field's variant law, never by ReplyScore's contract law, which no stored column of ReplyScore states",
+				"a reply scored -1, which ReplyScore's domain refuses as the variant's domain's CHECK casts the score to it: refused at its field by the field's variant law, never by ReplyScore's domain law, which no stored column of ReplyScore states",
 			since: "2026-11-25"
 		}
 	],
@@ -895,14 +895,13 @@ export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
 			file: "packages/engine/src/physical/install/plan.ts",
 			original: "\t\t\t...variantDomainConstraintLaws(variants),\n",
 			replacement: "",
-			why: "The variant's domain discharges no law: a served write of a span out of its arm's check comes back failed, as before the variant law, where it is refused at its field."
+			why: "The variant's domain discharges no law: a served write of a range out of its arm's check comes back failed, as before the variant law, where it is refused at its field."
 		},
 		{
 			file: "packages/engine/src/physical/install/plan.ts",
-			original:
-				"\t\t\t\tarmTyped(v, (t) => contractChain(t).some(checks)) ? [variantUse(v)] : []\n",
+			original: "\t\t\t\tarmTyped(v, (t) => domainChain(t).some(checks)) ? [variantUse(v)] : []\n",
 			replacement: "\t\t\t\t[]\n",
-			why: "A contract's domain counts no variant column among its uses: a reply scored -1 is refused by ReplyScore's contract law, no field's, where it is refused at its field."
+			why: "A declared domain counts no variant column among its uses: a reply scored -1 is refused by ReplyScore's domain law, no field's, where it is refused at its field."
 		},
 		{
 			file: "packages/engine/src/physical/install/plan.ts",
@@ -919,9 +918,9 @@ export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
 		{
 			file: "packages/engine/src/runtime/write/witness.ts",
 			original:
-				'\t\tcase "pattern":\n\t\tcase "variant":\n\t\t\treturn level.contract === undefined\n',
+				'\t\tcase "pattern":\n\t\tcase "variant":\n\t\t\treturn level.domain === undefined\n',
 			replacement:
-				'\t\tcase "pattern":\n\t\t\treturn level.contract === undefined\n\t\tcase "variant":\n\t\t\treturn false\n',
+				'\t\tcase "pattern":\n\t\t\treturn level.domain === undefined\n\t\tcase "variant":\n\t\t\treturn false\n',
 			why: "The witness judges no variant column, so it never runs the variant's membership over the stated row: a refused reply's witness is unreported, not the row's key."
 		},
 		{
@@ -929,13 +928,13 @@ export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
 			original:
 				"\t\tconst member = membership(evaluatedValue(field.type, value[field.name]), field.type, patterns)\n",
 			replacement: "\t\tconst member: Result.Result<boolean, EvalStop> = Result.ok(true)\n",
-			why: "The host skips the arm's fields' contracts and patterns: a reply scored -1, NaN or ∞, or a word outside its pattern, is admitted where the database refuses it."
+			why: "The host skips the arm's fields' domains and patterns: a reply scored -1, NaN or ∞, or a word outside its pattern, is admitted where the database refuses it."
 		},
 		{
 			file: "packages/engine/src/scalar/compute/evaluate.ts",
 			original: "\treturn predicateHolds(arm.check, value, patterns)\n",
 			replacement: "\treturn Result.ok(true)\n",
-			why: "The host skips the arm's check: a span whose least passes its greatest is admitted where the database refuses it."
+			why: "The host skips the arm's check: a range whose least passes its greatest is admitted where the database refuses it."
 		},
 		{
 			file: "packages/engine/src/ir/scalar.ts",

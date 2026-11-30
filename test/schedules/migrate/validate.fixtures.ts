@@ -69,7 +69,7 @@ const label = str.regex("^[a-z]{0,8}$")
 
 const rateKey = Symbol("Rate")
 /**
- * The domains a version changes: an assignment's rate, a contract whose predicate the tightened version tightens from
+ * The domains a version changes: an assignment's rate, a domain whose predicate the tightened version tightens from
  * 1000 to 100, a domain of its own by its definition, and a desk's code, a text pattern it narrows from seven letters to
  * three, which the closed relation FloorCode's payload shares (a pattern of its own, so its domain is no other field's),
  * each version's pattern a domain of its own.
@@ -459,12 +459,12 @@ export const judgeRacing = (
 	stored: { readonly assignments: ReadonlyArray<string>; readonly workers: ReadonlyArray<string> }
 ): Result.Result<ReadonlyArray<RacingFeature>, string> => {
 	const reached: Array<RacingFeature> = []
-	const spanOf = (session: string) => defined(run.spans[session], `${session}'s span`)
+	const rangeOf = (session: string) => defined(run.ranges[session], `${session}'s range`)
 	const overlapsAnother = (session: string): boolean =>
 		Arr.some(
 			Arr.filter(["w1", "w2", "m"] as const, (other) => other !== session),
 			(other) =>
-				spanOf(other).start < spanOf(session).end && spanOf(session).start < spanOf(other).end
+				rangeOf(other).start < rangeOf(session).end && rangeOf(session).start < rangeOf(other).end
 		)
 	const migration = migrationEnd(fk, migrated)
 	if (migration === undefined) {
@@ -478,8 +478,8 @@ export const judgeRacing = (
 	for (const w of ["w1", "w2"] as const) {
 		const result = defined(run.results[w], `${w}'s result`)
 		const violating = k[w] === "violating"
-		const after = spanOf(w).start > spanOf("m").end && migration !== "aborted"
-		const before = spanOf(w).end < spanOf("m").start
+		const after = rangeOf(w).start > rangeOf("m").end && migration !== "aborted"
+		const before = rangeOf(w).end < rangeOf("m").start
 		switch (result._tag) {
 			case "Committed":
 				if (violating && after) {
@@ -602,7 +602,7 @@ const distinctLabels: Gen<readonly [string, string, string]> = (source) => {
 
 /**
  * The violating rows: two workers sharing a name, an assignment of negative hours and one naming a worker none
- * holds, a badge issued at a desk none holds, an assignment's rate inside the old contract and outside the
+ * holds, a badge issued at a desk none holds, an assignment's rate inside the old domain and outside the
  * tightened one, and a desk's code inside the old pattern and outside the narrowed one; the reviewer's fixes; and a
  * later worker at the shared name.
  */
@@ -624,7 +624,7 @@ export const violationsGen = (source: Source) => ({
 
 /**
  * A refusal the data earns, by the law it reports and where: a table's law by the constraint PostgreSQL names; the
- * tightened contract's law by its domain's CHECK a cast names, at 23514, over stored rows in the file converting the
+ * tightened domain's law by its domain's CHECK a cast names, at 23514, over stored rows in the file converting the
  * column; the narrowed pattern's law the same way, over stored rows in the file converting the column and over a
  * closed payload in the file validating the closed facts. The pattern's law refuses twice, once over its rows and
  * once over the payload.

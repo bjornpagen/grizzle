@@ -62,7 +62,7 @@ import {
 import {
 	asBigint,
 	asDecimal,
-	asSpan,
+	asRange,
 	coerce,
 	coerceStated,
 	compare,
@@ -189,7 +189,7 @@ const splitRows = (
 const doubleOf = (v: Value): number =>
 	typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : Number(asDecimal(v).text)
 
-/** The range operators an Allen atom lowers to; range_eq is also the span equality the scalar evaluator compares. */
+/** The range operators an Allen atom lowers to; range_eq is also the range equality the scalar evaluator compares. */
 const rangeAtoms: ReadonlySet<RangeOpCode> = new Set([
 	"range_overlaps",
 	"range_contains",
@@ -202,7 +202,7 @@ const rangeAtoms: ReadonlySet<RangeOpCode> = new Set([
 	"range_eq"
 ])
 
-/** The point-membership atom `r.pointIn` lowers to: its operands are the span, then the point (checker.ts). */
+/** The point-membership atom `r.pointIn` lowers to: its operands are the range, then the point (checker.ts). */
 const pointAtom = "range_contains_elem"
 
 /**
@@ -215,7 +215,7 @@ const opAtoms = (op: OpId): ReadonlyArray<Atom> =>
 /**
  * What an operation of a declined term applies, in its identity (Reference termOf): its overload or cast, or the closed
  * relation and field it reads; a conditional and a domain's cast apply nothing their kind and type do not name. A leaf
- * is no operation: its identity is its value, and one the reference states none for (a relation parameter, a contract's
+ * is no operation: its identity is its value, and one the reference states none for (a relation parameter, a domain's
  * VALUE) is refused, since no identity names it.
  */
 const appliedAtoms = (expr: ScalarExpr): ReadonlyArray<Atom> => {
@@ -845,12 +845,12 @@ const isClosed = (root: RelNode): boolean => {
  *   holds of;
  * - OrderedSetAggregate is each group's percentile or mode over the group's values sorted as WITHIN GROUP orders;
  * - Context, Delta, Forbid and Produce are declined: a context's claims are no input of a query case, a delta lives
- *   only in a write's read-back, a law's violation query is judged by the law host model, and a span producer by the
- *   producers suite's span model; so are an aggregate over an empty frame and an ordered-set aggregate over no row,
+ *   only in a write's read-back, a law's violation query is judged by the law host model, and a range producer by the
+ *   producers suite's range model; so are an aggregate over an empty frame and an ordered-set aggregate over no row,
  *   which are NULLs the reference has no value for;
  * - ApproximateNearest is what an exact search finds: the `take` source tuples of least score, ties broken by the
  *   other columns ascending, one of the candidate sets an approximate index may return. The tie-break is this
- *   evaluator's, not the contract's: an oracle that compares a lowering's candidates with these must declare an
+ *   evaluator's, not the domain's: an oracle that compares a lowering's candidates with these must declare an
  *   equivalence equal on the tuples strictly inside the cutoff and on the count drawn from the tuples tied at it, never
  *   compare them as one exact multiset; and at PostgreSQL, where an HNSW index scan is approximate, it must assert the
  *   plan holds no such scan or declare a recall equivalence. A claim about every candidate set (a key, a bound) may be
@@ -986,7 +986,7 @@ export class Reference {
 
 	/**
 	 * The value of a scalar expression, read where `scope` is in scope. An Allen atom, a range operator over two
-	 * spans, and a boolean connective over one are evaluated here from the endpoints; everything else by the scalar
+	 * ranges, and a boolean connective over one are evaluated here from the endpoints; everything else by the scalar
 	 * evaluator.
 	 */
 	expr(e: ScalarExpr, scope: Bindings): Value {
@@ -997,10 +997,10 @@ export class Reference {
 	}
 
 	/**
-	 * The truth of an Allen atom over two non-empty half-open spans, or of a connective whose operands reach one, by
+	 * The truth of an Allen atom over two non-empty half-open ranges, or of a connective whose operands reach one, by
 	 * PostgreSQL's range operators: && overlaps, @> contains, <@ is contained by, << strictly left, >> strictly right,
 	 * &< does not extend right of, &> does not extend left of, -|- adjacent, = equal; and of the point membership
-	 * `span @> point` over the half-open span. None for anything else.
+	 * `range @> point` over the half-open range. None for anything else.
 	 *
 	 * Left to right, stopping at the deciding operand, as the scalar evaluator folds AND and OR.
 	 */
@@ -1012,19 +1012,19 @@ export class Reference {
 		if (atom === pointAtom) {
 			const [s, p] = e.args
 			if (s === undefined || p === undefined) {
-				referenceUnsupported(`${describeOp(e.op)} without a span and a point`)
+				referenceUnsupported(`${describeOp(e.op)} without a range and a point`)
 			}
-			const span = asSpan(this.expr(s, scope))
+			const range = asRange(this.expr(s, scope))
 			const point = asBigint(this.expr(p, scope))
-			return Option.some(span.start <= point && point < span.end)
+			return Option.some(range.start <= point && point < range.end)
 		}
 		if (atom !== undefined && rangeAtoms.has(atom)) {
 			const [l, r] = e.args
 			if (l === undefined || r === undefined) {
 				referenceUnsupported(`${describeOp(e.op)} without two operands`)
 			}
-			const a = asSpan(this.expr(l, scope))
-			const b = asSpan(this.expr(r, scope))
+			const a = asRange(this.expr(l, scope))
+			const b = asRange(this.expr(r, scope))
 			switch (atom) {
 				case "range_overlaps":
 					return Option.some(a.start < b.end && b.start < a.end)

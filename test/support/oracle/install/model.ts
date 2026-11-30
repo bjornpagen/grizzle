@@ -2,14 +2,14 @@ import type { Array as Arr } from "effect"
 import type { Codebook, RosterCodec } from "#compiler/ir/codes.ts"
 import type { FillOrder } from "#compiler/ir/fill.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
-import type { ExactValueCarrier, ScalarType, SpanCarrier } from "#compiler/ir/scalar.ts"
+import type { ExactValueCarrier, ScalarType, RangeCarrier } from "#compiler/ir/scalar.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { Ddl, ObjectName, TypeRef } from "#compiler/sql/ast.ts"
 import type { DraftedScript } from "#test/support/compile.ts"
 
 /**
  * How a host value of a column is spelled as a typed SQL literal (literal.ts). An exact field's is its numeric text,
- * an exact integer's digits or an amount at money's two fraction digits. A contract column spells its base's
+ * an exact integer's digits or an amount at money's two fraction digits. A domain column spells its base's
  * value and casts it to the domain. A closed id is its handle's code under the installation's codes, cast to the
  * roster's domain; a set over a roster is its bit(size) text, position c code c, cast to the roster's bits domain; a
  * variant is its composite's record text under the installation's codes (codec/scalar.ts), cast to its domain.
@@ -28,25 +28,23 @@ export type ValueKind =
 	| { readonly kind: "bytes" }
 	| { readonly kind: "code"; readonly roster: RosterCodec }
 	| { readonly kind: "bits"; readonly roster: RosterCodec }
-	| { readonly kind: "span"; readonly carrier: SpanCarrier }
+	| { readonly kind: "range"; readonly carrier: RangeCarrier }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "variant"; readonly type: ScalarType; readonly codes: Codebook }
 
 export interface ColumnType {
 	/**
-	 * The column's PostgreSQL type: a builtin, a roster's domain, a roster's bits domain, a contract domain, or the
+	 * The column's PostgreSQL type: a builtin, a roster's domain, a roster's bits domain, a declared domain, or the
 	 * extension's vector(N).
 	 */
 	readonly sql: TypeRef
 	readonly value: ValueKind
-	/** The contract whose domain types the column, or none. */
-	readonly contract:
-		| { readonly kind: "none" }
-		| { readonly kind: "contract"; readonly name: string }
+	/** The domain whose domain types the column, or none. */
+	readonly domain: { readonly kind: "none" } | { readonly kind: "domain"; readonly name: string }
 }
 
-/** The contract of a column no contract types. */
-export const uncontracted: ColumnType["contract"] = { kind: "none" }
+/** The domain of a column no domain types. */
+export const bare: ColumnType["domain"] = { kind: "none" }
 
 export interface OracleColumn {
 	readonly field: string
@@ -57,13 +55,13 @@ export interface OracleColumn {
 
 export interface OracleForeignKey {
 	readonly name: string
-	/** Paired with referencedFields by position. A PERIOD foreign key lists its span pair last. */
+	/** Paired with referencedFields by position. A PERIOD foreign key lists its range pair last. */
 	readonly fields: ReadonlyArray<string>
 	readonly references: string
 	readonly referencedFields: ReadonlyArray<string>
 	/**
-	 * Whether it is a span containment into a span key: FOREIGN KEY (<scalars>, PERIOD <span>) REFERENCES <target>
-	 * (<scalars>, PERIOD <span>) DEFERRABLE INITIALLY DEFERRED. Its check runs at COMMIT, so it places no constraint on
+	 * Whether it is a range containment into a range key: FOREIGN KEY (<scalars>, PERIOD <range>) REFERENCES <target>
+	 * (<scalars>, PERIOD <range>) DEFERRABLE INITIALLY DEFERRED. Its check runs at COMMIT, so it places no constraint on
 	 * the load order.
 	 */
 	readonly period: boolean
@@ -71,15 +69,15 @@ export interface OracleForeignKey {
 }
 
 /**
- * A primary key or key(R, fields). A span key, one with a span field, is PRIMARY KEY or UNIQUE (<scalars>, <span>
- * WITHOUT OVERLAPS), the span last and every scalar component through btree_gist.
+ * A primary key or key(R, fields). A range key, one with a range field, is PRIMARY KEY or UNIQUE (<scalars>, <range>
+ * WITHOUT OVERLAPS), the range last and every scalar component through btree_gist.
  */
 export interface OracleKey {
 	readonly name: string
 	/** Declared order, at least one, as a key has. */
 	readonly fields: Arr.NonEmptyReadonlyArray<string>
-	/** The span field of a span key; a key of scalar fields has none. */
-	readonly span: { readonly kind: "none" } | { readonly kind: "span"; readonly field: string }
+	/** The range field of a range key; a key of scalar fields has none. */
+	readonly range: { readonly kind: "none" } | { readonly kind: "range"; readonly field: string }
 }
 
 export interface OracleTable {
@@ -114,7 +112,7 @@ export interface OracleRoster {
 }
 
 export interface OracleDomain {
-	readonly contract: string
+	readonly domain: string
 	readonly name: ObjectName
 	readonly base: ColumnType
 	readonly location: string

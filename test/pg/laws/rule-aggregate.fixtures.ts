@@ -1297,12 +1297,12 @@ const acrossUnitsOf = (shape: Shape): Option.Option<AcrossUnits> => {
 		return Option.none()
 	}
 	const units = unitsOf(shape)
-	const spanning = Arr.findFirst(units, (u) => !Arr.contains(shape.groups, u))
-	if (Option.isSome(spanning)) {
+	const crossing = Arr.findFirst(units, (u) => !Arr.contains(shape.groups, u))
+	if (Option.isSome(crossing)) {
 		return Option.some({
 			kind: "groups",
-			free: spanning.value,
-			remedy: `group within a unit, adding the unit's fields (${spanning.value}) to the grouping`
+			free: crossing.value,
+			remedy: `group within a unit, adding the unit's fields (${crossing.value}) to the grouping`
 		})
 	}
 	return Arr.findFirst(
@@ -1350,7 +1350,7 @@ export const refusedAcrossUnits =
 
 /**
  * `shape`'s schema installed by `install`, its laws judged within its units; or none, its refusal asserted, UnsupportedLawFamily naming the remedy (`acrossUnitsOf`). A shape
- * whose groups span its units is refused. One whose key's terms leave a unit free is refused where its probe would fold
+ * whose groups range its units is refused. One whose key's terms leave a unit free is refused where its probe would fold
  * the aggregate again at the key, and installs where no probe folds it: Read stored, its key its table's own UNIQUE, or
  * the aggregate Read matches stored, which a probe reads by its table's index at the key. Which is stored is the
  * storage's decision (analysis/derived/storage.ts), which the model does not restate; an installed shape is held by

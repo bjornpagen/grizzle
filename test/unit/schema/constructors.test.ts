@@ -255,7 +255,7 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the relation constructor's contract: a nonempty name, built descriptors, a distinct key over its fields"
+				name: "the relation constructor's specification: a nonempty name, built descriptors, a distinct key over its fields"
 			},
 			kept: [],
 			kills: [
@@ -525,7 +525,7 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
 					file: "packages/engine/src/scalar/registry.ts",
 					original: '\tif (base.carrier === "bytes") {',
 					replacement: '\tif (base.carrier !== "bytes") {',
-					why: "Operator mutant 1b031d5ecd at packages/engine/src/scalar/registry.ts:761 in contractOver: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+					why: "Operator mutant 1b031d5ecd at packages/engine/src/scalar/registry.ts:761 in domainOver: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
 				}
 			]
 		}

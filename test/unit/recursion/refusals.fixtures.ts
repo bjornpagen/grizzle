@@ -584,23 +584,23 @@ export type ShapeFeature =
 	| "refused misplaced self"
 	| "several rules refuse"
 
-/** r.pack needs a span state, which Graph has none of: the rule is planted over a schema of spanned links. */
+/** r.pack needs a range state, which Graph has none of: the rule is planted over a schema of ranged links. */
 const Link = table("Link", { from: Id, to: Id, during: range(int8) }, ["from", "to", "during"])
 
-export const Spans = schema("Spans", [Link], [])
+export const Ranges = schema("Ranges", [Link], [])
 
-/** The recursion's row: a node and the span it is reached during. */
+/** The recursion's row: a node and the range it is reached during. */
 const row = Object.freeze({ node: Id, during: range(int8) })
 
 /**
  * The step's head term is chosen at run time, a producer or a term, which the typed recursive cannot state as the
- * row's span: the definition is given to the builder runtime's recursive.
+ * row's range: the definition is given to the builder runtime's recursive.
  */
 export const covered = (pack: boolean) =>
-	untypedQuery(Spans).recursive("Covered", {
+	untypedQuery(Ranges).recursive("Covered", {
 		row,
 		base: [
-			(r: Rule<typeof Spans>) => {
+			(r: Rule<typeof Ranges>) => {
 				const { from, during } = v(Link, "link")
 				return r
 					.match(Link, { from, during })
@@ -609,7 +609,7 @@ export const covered = (pack: boolean) =>
 			}
 		],
 		rec: [
-			(r: Rule<typeof Spans>, self: SelfSource<typeof row>) => {
+			(r: Rule<typeof Ranges>, self: SelfSource<typeof row>) => {
 				const { node } = v(self, "self")
 				const { to, during } = v(Link, "link")
 				return r

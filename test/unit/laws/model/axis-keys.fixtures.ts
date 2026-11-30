@@ -98,15 +98,15 @@ const octetLength = (arg: ExprDesc): ExprDesc => ({
 	args: [arg]
 })
 
-/** The text of `t`: the wildcard, or the wildcard under a contract bounding its octet_length or char_length. */
+/** The text of `t`: the wildcard, or the wildcard under a domain bounding its octet_length or char_length. */
 const textOf = (t: TextType): FieldDesc => {
 	switch (t.kind) {
 		case "unbounded":
 			return f.wildcard
 		case "octets":
-			return f.contract("Bounded", f.wildcard, le(octetLength(value), literal(t.n)))
+			return f.domain("Bounded", f.wildcard, le(octetLength(value), literal(t.n)))
 		case "code points":
-			return f.contract("Bounded", f.wildcard, le(charLength(value), literal(t.n)))
+			return f.domain("Bounded", f.wildcard, le(charLength(value), literal(t.n)))
 	}
 }
 

@@ -1,16 +1,16 @@
 /**
- * A contract's facts are exactly the ones its `proves` declares, over drawn contracts: a base (an integer, a bigint or
+ * A domain's facts are exactly the ones its `proves` declares, over drawn domains: a base (an integer, a bigint or
  * a numeric typmod), a predicate that is a conjunction of comparisons of its value with small literals, and a
  * declaration among the facts.
  *
  * The oracle for what a predicate implies is a host table of each comparison's facts over every value it admits
  * (atomFacts), independent of the bound domain: a conjunction implies what any of its comparisons does, and an integer
  * is finite by its type. A declaration compiles exactly when the predicate implies every fact it names, and is refused
- * at its `proves` otherwise. A partial operation over a term of a contract that compiles, a column or a parameter, is
- * admitted exactly when the contract declares the fact it needs or its base has it, and refused naming that fact
+ * at its `proves` otherwise. A partial operation over a term of a domain that compiles, a column or a parameter, is
+ * admitted exactly when the domain declares the fact it needs or its base has it, and refused naming that fact
  * otherwise: by the declaration to add (GuardTest proves) where the predicate implies the fact and the operation reads
- * the contract's own term, an exact widening of it included, else by the scalar guard of the fact. A conditional of
- * the contract's terms is an operation's result, as its TypeScript type states: it has its SQL type's facts alone (an
+ * the domain's own term, an exact widening of it included, else by the scalar guard of the fact. A conditional of
+ * the domain's terms is an operation's result, as its TypeScript type states: it has its SQL type's facts alone (an
  * integer is finite), whatever its branches declare, and no declaration remedies its refusal.
  *
  * Features: each base, each operand form, a declared fact a conditional drops, each fact admitted by its declaration,
@@ -24,7 +24,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { computeCore, scalarTerm } from "#compiler/scalar/compute/builders.ts"
-import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
 import {
@@ -33,7 +33,7 @@ import {
 	lowerWith,
 	param,
 	spelledExpr,
-	testDeclaringContract,
+	testDeclaringDomain,
 	v
 } from "#test/support/unit/compute/support.ts"
 import {
@@ -46,8 +46,8 @@ import {
 	situations
 } from "#test/unit/compute/facts.fixtures.ts"
 
-/** A contract's facts are exactly the facts its proves declares, each of which its predicate implies. Its budget is its suite's before it was a property (test/unit/compute/facts.test.ts at 4ca3036a): 400 runs and 600 steered cases. */
-export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredicateImplies =
+/** A domain's facts are exactly the facts its proves declares, each of which its predicate implies. Its budget is its suite's before it was a property (test/unit/compute/facts.test.ts at 4ca3036a): 400 runs and 600 steered cases. */
+export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredicateImplies =
 	property.explore(caseGen, {
 		needs: {},
 		budget: { runs: 400, steered: 600 },
@@ -60,7 +60,7 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 					const name = `Facts_${base.name}`
 					const implied = impliedFacts(base, atoms)
 					const predicate = predicateOf(atoms, base)
-					const table = contractPredicateTable(
+					const table = domainPredicateTable(
 						spelledExpr(
 							predicate(scalarTerm({ kind: "value" }, base.field.scalar, base.field)).expr
 						),
@@ -68,7 +68,7 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 						name,
 						declared,
 						{
-							loc: SourceLoc(`contract ${name}`, []),
+							loc: SourceLoc(`domain ${name}`, []),
 							fieldType: (desc, at) => scalarTypeOf(desc, bareEnv, at),
 							patterns: referencePatterns()
 						}
@@ -78,7 +78,7 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 						c.note("a declaration its predicate does not imply, refused")
 						if (table.ok) {
 							return assert.fail(
-								`contract ${name} declares ${Arr.join(declared, ", ")}, its predicate implies only ${Arr.join(implied, ", ")}`
+								`domain ${name} declares ${Arr.join(declared, ", ")}, its predicate implies only ${Arr.join(implied, ", ")}`
 							)
 						}
 						const refusal = table.error.reason
@@ -90,20 +90,20 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 					}
 					assert.ok(
 						table.ok,
-						`contract ${name}'s declaration of facts its predicate implies compiles`
+						`domain ${name}'s declaration of facts its predicate implies compiles`
 					)
 					c.note("a declaration its predicate implies, compiled")
 					c.note(`over a ${form}`)
-					const contract = testDeclaringContract(name, base.field, predicate, declared)
-					const column = v("x", contract)
+					const domain = testDeclaringDomain(name, base.field, predicate, declared)
+					const column = v("x", domain)
 					const x =
 						form === "column"
 							? column
 							: form === "parameter"
-								? param("x", contract)
+								? param("x", domain)
 								: computeCore.cond(computeCore.eq(column, column), column, column)
 					const vars: Readonly<Record<string, LeafBinding>> = {
-						x: { kind: "column", type: contract.scalar }
+						x: { kind: "column", type: domain.scalar }
 					}
 					const op = operation(needs, base, x)
 					const lowered = lowerWith("query", spelledExpr(op.term.expr), vars, false, baseParams)
@@ -111,12 +111,12 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 					const declares = declared.includes(needs)
 					if (byType || (declares && form !== "conditional")) {
 						c.note(byType ? "finite by its type" : `${needs} admitted by its declaration`)
-						assert.ok(lowered.ok, `${needs} over contract ${name}, which has it, is admitted`)
+						assert.ok(lowered.ok, `${needs} over domain ${name}, which has it, is admitted`)
 						return
 					}
 					if (lowered.ok) {
 						return assert.fail(
-							`${needs} over a ${form} of contract ${name}, which declares ${Arr.join(declared, ", ")}, is refused`
+							`${needs} over a ${form} of domain ${name}, which declares ${Arr.join(declared, ", ")}, is refused`
 						)
 					}
 					if (declares) {
@@ -129,7 +129,7 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 					assert.equal(reason.precondition, needs)
 					if (form !== "conditional" && op.direct && implied.includes(needs)) {
 						c.note(`${needs} refused, its declaration named`)
-						assert.deepEqual(reason.guard.remedy, { kind: "proves", contract: name })
+						assert.deepEqual(reason.guard.remedy, { kind: "proves", domain: name })
 						return
 					}
 					c.note(`${needs} refused, its guard named`)
@@ -145,7 +145,7 @@ export const aContractsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPre
 				file: "packages/engine/src/scalar/compute/total.ts",
 				original: "\t\tconst unproved = unprovedFact(base, owned, facts)",
 				replacement: "\t\tconst unproved = unprovedFact(base, owned, [])",
-				why: "A contract's declaration compiles whatever its predicate implies, its declared facts never proved; the facts property fails."
+				why: "A domain's declaration compiles whatever its predicate implies, its declared facts never proved; the facts property fails."
 			}
 		]
 	})

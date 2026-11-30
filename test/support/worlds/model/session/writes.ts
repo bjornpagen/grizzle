@@ -130,7 +130,7 @@ export const writtenAt = (base: BaseSpec, role: RoleSpec, relation: string): Wri
 export const writtenNamed = (base: BaseSpec, role: RoleSpec, entry: string): Written | undefined =>
 	Option.getOrUndefined(Arr.findFirst(writtenOf(base, role), (w) => w.entry === entry))
 
-/** A relation's keys: its primary key, then every candidate key and span key a law declares on it, in declared field order. */
+/** A relation's keys: its primary key, then every candidate key and range key a law declares on it, in declared field order. */
 export const keysOf = (
 	base: BaseSpec,
 	relation: string
@@ -142,8 +142,8 @@ export const keysOf = (
 			if (l.kind === "key" && l.relation === relation) {
 				return [l.fields]
 			}
-			if (l.kind === "spanKey" && l.relation === relation) {
-				return [Arr.append(l.scalars, l.span)]
+			if (l.kind === "rangeKey" && l.relation === relation) {
+				return [Arr.append(l.scalars, l.range)]
 			}
 			return []
 		})

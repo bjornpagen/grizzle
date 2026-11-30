@@ -10,7 +10,7 @@
  * charge is priced by a card of its model and kind in force at its event's start (pricedByCard), and a model's cards of
  * one kind never overlap (rateInForce), so the harness's oracle explains every outcome by those laws: a request priced
  * where the retirement left no card is refused, and so is the retirement of a card a recorded charge was priced by. The
- * race's own contract is what the laws do not state: the committed cards still cover all of time from January on with
+ * race's own domain is what the laws do not state: the committed cards still cover all of time from January on with
  * no gap but the retirement's end, each quoted request is charged by exactly one card that held its start, and real
  * time decides which: a request whose writing ended before the split began is charged the old rate, and one that began
  * after the split committed the new rate wherever the new card holds its start.

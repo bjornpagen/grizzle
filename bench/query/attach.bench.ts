@@ -534,13 +534,13 @@ export default defineGate({
 
 			/** R37. */
 			const lo = BigInt(Math.floor(options.people / 8))
-			const span = 32n
+			const range = 32n
 			const reach = compile(fx, reachCards, reading)
 			const reachM = yield* measureQuery(
 				runtime,
 				raw,
 				reach,
-				{ lo, hi: lo + span - 1n },
+				{ lo, hi: lo + range - 1n },
 				{ ...measure, explain: plainExplain, conservativeSamples: 1 }
 			)
 			const reachSent = reachM.delivered.generated.statements
@@ -579,7 +579,7 @@ export default defineGate({
 							`SELECT p.${pc("id")}::text, to_jsonb(ARRAY(SELECT jsonb_build_object('person', r.person::text) ` +
 							`FROM reach AS r WHERE r.origin = p.${pc("id")}))::text ` +
 							`FROM ${P} AS p WHERE p.${pc("id")} BETWEEN $1::bigint AND $2::bigint`,
-						params: [String(lo), String(lo + span - 1n)]
+						params: [String(lo), String(lo + range - 1n)]
 					}
 				],
 				autocommit
@@ -605,7 +605,7 @@ export default defineGate({
 						"a recursive relation of (origin, person) over follows, attached by origin to a range of people",
 					schemaState: installed,
 					dataDistribution: `${options.people} people in a binary follows tree (i follows 2i and 2i + 1)`,
-					parameters: { lo: String(lo), hi: String(lo + span - 1n) },
+					parameters: { lo: String(lo), hi: String(lo + range - 1n) },
 					resultSemantics: "each person of the range with the set of people reachable from it",
 					cacheState: warm
 				},

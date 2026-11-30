@@ -318,7 +318,7 @@ export const optimized = (b: Built): Result.Result<unknown, CompileError> => {
 	return catchRefusal(() => recursionLowerer(facts)(b.rec, cx, emptyEnv))
 }
 
-/** A refusal's contract shared by the two artifacts: its reason and its place, never its prose. */
+/** A refusal's specification shared by the two artifacts: its reason and its place, never its prose. */
 export const located = (e: CompileError) => ({
 	reason: e.reason._tag,
 	place: placeOf(refusalLoc(e))

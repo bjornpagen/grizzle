@@ -17,7 +17,7 @@ import { Array as Arr, Effect, pipe, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
-import { makeSpan } from "#compiler/scalar/values/span.ts"
+import { makeRange } from "#compiler/scalar/values/range.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { InputVerdict } from "#test/support/pg/vector/support.ts"
@@ -80,15 +80,15 @@ export const float8ArrayText = (xs: ReadonlyArray<number>): string =>
 		","
 	)}}`
 
-/** Every int4 span of bounds within -5..5, its lower bound below its upper. */
-const spanBounds = nonEmpty(
+/** Every int4 range of bounds within -5..5, its lower bound below its upper. */
+const rangeBounds = nonEmpty(
 	Arr.flatMap(Arr.range(-5, 4), (lower) =>
 		Arr.map(
 			upTo(4 - lower, (i) => lower + 1 + i),
 			(upper) => [lower, upper] as const
 		)
 	),
-	"every span of bounds within -5..5"
+	"every range of bounds within -5..5"
 )
 
 /**
@@ -169,7 +169,7 @@ const ones = (n: number) => Array.from({ length: n }, () => 1)
 export const hostVector = (xs: ReadonlyArray<number>) =>
 	Vector.from(Float32Array.from(xs), xs.length)
 
-export const span = map(element(spanBounds), ([a, b]) => succeeded(makeSpan("int4", a, b)))
+export const range = map(element(rangeBounds), ([a, b]) => succeeded(makeRange("int4", a, b)))
 
 /**
  * Components drawn across the whole binary32 exponent range, subnormals included, with mantissas that are

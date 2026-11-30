@@ -8,14 +8,14 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { CompareOp, ExprDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
 import {
 	baseParams,
 	lowerWith,
 	scalarOfDesc,
-	testContract,
+	testDomain,
 	type TestField,
 	testPg
 } from "#test/support/unit/compute/support.ts"
@@ -36,7 +36,7 @@ const options = Object.freeze({
 	patterns: referencePatterns()
 })
 
-/** The bases a contract's VALUE is drawn of: the integers, numeric at a typmod and at the widest, a float and money. */
+/** The bases a domain's VALUE is drawn of: the integers, numeric at a typmod and at the widest, a float and money. */
 type Base = "bigint" | "integer" | "numeric" | "wide" | "double" | "money"
 
 const bases: Arr.NonEmptyReadonlyArray<Base> = [
@@ -170,7 +170,7 @@ const termGen = (b: Base, depth: number): Gen<Term> => {
 	])
 }
 
-/** What the predicate reads where a contract's reads VALUE: VALUE itself, a parameter, or a variable. */
+/** What the predicate reads where a domain's reads VALUE: VALUE itself, a parameter, or a variable. */
 type Read = "value" | "parameter" | "variable"
 
 /** A predicate: a term of the base compared with a literal, reading VALUE or, as a fault, something else. */
@@ -314,7 +314,7 @@ export const checkMode = (c: PredicateCase) => {
 			: c.read === "parameter"
 				? { kind: "param", name: "p", type: base.desc }
 				: { kind: "var", var: "y" }
-	return contractPredicateTable(predicateOf(c, leaf), base.scalar, "Test", [], options)
+	return domainPredicateTable(predicateOf(c, leaf), base.scalar, "Test", [], options)
 }
 
 /** The same predicate in the query mode, VALUE a column of the base. */
@@ -448,4 +448,4 @@ export const verdictOf = (r: Result.Result<unknown, CompileError>): Verdict =>
 			? `Refused:${r.error.reason.refusal}`
 			: r.error.reason._tag
 
-export const Cents = testContract("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
+export const Cents = testDomain("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))

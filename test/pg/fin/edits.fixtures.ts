@@ -16,11 +16,11 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
-import { type SpanKeyedOwner, spanOwnersGen } from "#test/support/families/generate.ts"
+import { type RangeKeyedOwner, rangeOwnersGen } from "#test/support/families/generate.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
-export const SpanOwner = relation(
-	"SpanOwner",
+export const RangeOwner = relation(
+	"RangeOwner",
 	{
 		id: int4,
 		during: range(int4),
@@ -31,51 +31,51 @@ export const SpanOwner = relation(
 	["id", "during"]
 )
 
-export const SpanMember = relation(
-	"SpanMember",
+export const RangeMember = relation(
+	"RangeMember",
 	{ member: int4, g: int4, gd: range(int4), x: int4 },
 	["member"]
 )
 
-const spanFamily = counted(on(SpanMember, "g", "gd"), fin(SpanOwner, "n"))
+const rangeFamily = counted(on(RangeMember, "g", "gd"), fin(RangeOwner, "n"))
 
-/** The int4 sum over a counted family whose owner is keyed by an id and a span WITHOUT OVERLAPS, both mutable. */
-export const SpanEdited = schema(
-	"fin_span_edits",
-	[SpanOwner, SpanMember],
+/** The int4 sum over a counted family whose owner is keyed by an id and a range WITHOUT OVERLAPS, both mutable. */
+export const RangeEdited = schema(
+	"fin_range_edits",
+	[RangeOwner, RangeMember],
 	[
-		spanFamily,
+		rangeFamily,
 		fold(
-			spanFamily,
+			rangeFamily,
 			Monoid.sum,
-			on(SpanMember, "g", "gd", "x"),
-			on(SpanOwner, "id", "during", "end")
+			on(RangeMember, "g", "gd", "x"),
+			on(RangeOwner, "id", "during", "end")
 		),
-		mutable(SpanOwner),
-		mutable(SpanMember),
-		unit("Spanned", { id: int4 }),
+		mutable(RangeOwner),
+		mutable(RangeMember),
+		unit("Ranged", { id: int4 }),
 		unit("Counted", { member: int4 })
 	]
 )
 
-/** The span-keyed owners' workload: their insert with their members, and an owner's put, each from its call's facts. */
-const spanPrograms = Object.freeze({
-	insertOwners: ChangeSet.empty(SpanEdited).insert(SpanOwner, []).insert(SpanMember, []),
-	putOwner: ChangeSet.empty(SpanEdited).put(SpanOwner, [])
+/** The range-keyed owners' workload: their insert with their members, and an owner's put, each from its call's facts. */
+const rangePrograms = Object.freeze({
+	insertOwners: ChangeSet.empty(RangeEdited).insert(RangeOwner, []).insert(RangeMember, []),
+	putOwner: ChangeSet.empty(RangeEdited).put(RangeOwner, [])
 })
 
-/** Span-keyed owners with their families, each owner's label, each member's step value, and the put: one owner's
+/** Range-keyed owners with their families, each owner's label, each member's step value, and the put: one owner's
  * new label, another than its own. */
-interface SpanSketch {
-	readonly owners: Arr.NonEmptyReadonlyArray<SpanKeyedOwner>
+interface RangeSketch {
+	readonly owners: Arr.NonEmptyReadonlyArray<RangeKeyedOwner>
 	readonly labels: ReadonlyArray<number>
 	readonly xs: ReadonlyArray<number>
 	readonly put: { readonly at: number; readonly label: number }
 }
 
-export const spanSketchGen: Gen<SpanSketch> = (source) => {
+export const rangeSketchGen: Gen<RangeSketch> = (source) => {
 	const owners = nonEmpty(
-		source.draw(spanOwnersGen({ owners: { min: 1, max: 3 }, long: { min: 3, max: 4 } }))
+		source.draw(rangeOwnersGen({ owners: { min: 1, max: 3 }, long: { min: 3, max: 4 } }))
 	)
 	const labels = source.draw(array(int(0, 4), { min: owners.length, max: owners.length }))
 	const total = Arr.reduce(owners, 0, (sum, owner) => sum + owner.members.length)
@@ -86,13 +86,13 @@ export const spanSketchGen: Gen<SpanSketch> = (source) => {
 	return { owners, labels, xs, put: { at, label } }
 }
 
-export type SpanFeature =
-	| "a span-keyed owner put in place"
-	| "a span-keyed owner put in place over its family's members"
-	| "a span-keyed owner put in place beside an owner of its id over another span"
+export type RangeFeature =
+	| "a range-keyed owner put in place"
+	| "a range-keyed owner put in place over its family's members"
+	| "a range-keyed owner put in place beside an owner of its id over another range"
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
-export const spannedInstall = Object.freeze({ label: "span_edits", programs: spanPrograms })
+export const rangedInstall = Object.freeze({ label: "range_edits", programs: rangePrograms })
 
-/** SpanEdited installed as `grizzle generate` drafts it, once per member: the template every case clones. */
-export const spannedTemplate = fixtureTemplate(import.meta, SpanEdited, spannedInstall)
+/** RangeEdited installed as `grizzle generate` drafts it, once per member: the template every case clones. */
+export const rangedTemplate = fixtureTemplate(import.meta, RangeEdited, rangedInstall)

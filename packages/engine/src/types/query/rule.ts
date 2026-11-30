@@ -9,13 +9,13 @@ import type {
 	SumSql
 } from "#compiler/scalar/compute/tables.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type {
 	Admitted,
 	FirstTerm,
 	FirstValue,
 	HasOrder,
-	IsSpan,
+	IsRange,
 	OfFamily,
 	Operand,
 	OrderedOperand,
@@ -194,7 +194,7 @@ type FoldKeyed<S, Os, X> =
 		: unknown
 
 /**
- * A span producer stands alone in its head, as the checker folds a head (check/checker.ts foldedOf): a producer yields
+ * A range producer stands alone in its head, as the checker folds a head (check/checker.ts foldedOf): a producer yields
  * facts per binding, which no aggregate beside it folds, and a head has at most one producer. Each producer of a head
  * that breaks either is refused at its key, an aggregate's company first.
  */
@@ -333,7 +333,7 @@ type Compare<A, B> = Predicate<P<A> & P<B>, Reads<readonly [A, B]>>
 /** A comparison records its operator and operands for the reflexive proof (../evidence/evidence.ts ReflexiveProof). */
 type Compared<Op extends ComparisonOp, A, B> = Compare<A, B> & Shaped<Comparison<Op, A, B>>
 
-/** What r.allen states under the mask M: an equality of its spans where M holds for exactly equals, else nothing. */
+/** What r.allen states under the mask M: an equality of its ranges where M holds for exactly equals, else nothing. */
 type EqualsStating<M, A, B> =
 	HoldsExactly<M, "equals"> extends true ? Stating<EqualityStates<A, B>> : unknown
 
@@ -382,13 +382,13 @@ type FiltersAfter<Fl, Ps> =
 			: UnknownFilters
 		: UnknownFilters
 
-/** What may stand opposite a span term: a span term that meets its type, a span parameter among them. */
-type SpanOperand<Sp> = Meets<Sp, "range">
+/** What may stand opposite a range term: a range term that meets its type, a range parameter among them. */
+type RangeOperand<Sp> = Meets<Sp, "range">
 
 /**
  * A scalar parameter of a descriptor of values H, SQL type Sql, domain D and facts F: an input term the caller binds by
  * name to one of the values, whose map entry is the descriptor's type (ParamType), which a term binding it meets and
- * whose language the caller's value is in. It has its descriptor's facts, a contract's declared ones among them, which
+ * whose language the caller's value is in. It has its descriptor's facts, a domain's declared ones among them, which
  * PostgreSQL checks of every value as it binds it, its placeholder typed by the refinement's domain (lower/conservative
  * context.ts paramTypeRef), so a partial operation over it stands unguarded.
  */
@@ -845,7 +845,7 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 	readonly where: RuleWhere
 	/**
 	 * Each entry is checked where it stands (HeadTerm), never through H's constraint: an entry no head holds is refused
-	 * at its key, an aggregate over a rule whose matches bind no key of their sources too (FoldKeyed), a span producer
+	 * at its key, an aggregate over a rule whose matches bind no key of their sources too (FoldKeyed), a range producer
 	 * beside an aggregate or another producer too (ProducerAlone), and the query keeps the head as written, so nothing
 	 * built on it refuses again.
 	 */
@@ -978,47 +978,51 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 	readonly not: RuleNot
 
 	/**
-	 * The second span may be a parameter of the first span's type: a window is a span parameter.
+	 * The second range may be a parameter of the first range's type: a window is a range parameter.
 	 * A mask is any union of ALLEN's members: a bitwise OR of two masks is a number, and `ALLEN.after | ALLEN.metBy`
 	 * is a valid mask, so the compiler, not the brand, checks the thirteen-bit range. A mask of exactly equals, as
-	 * `ALLEN.equals` and its converse are, is an equality of the two spans, which states what r.eq states
+	 * `ALLEN.equals` and its converse are, is an equality of the two ranges, which states what r.eq states
 	 * (EqualityStates), as the engine lowers it to one; a number, whose relations the types do not know, states nothing.
 	 */
-	allen<A extends TermBase | FirstValue, B extends SpanOperand<T<A>>, M extends AllenMask | number>(
-		left: A & Requires<IsSpan<A>, "a range term is required"> & FirstTerm<A>,
+	allen<
+		A extends TermBase | FirstValue,
+		B extends RangeOperand<T<A>>,
+		M extends AllenMask | number
+	>(
+		left: A & Requires<IsRange<A>, "a range term is required"> & FirstTerm<A>,
 		mask: M,
 		right: B
 	): Predicate<P<A> & P<B>, Reads<readonly [A, B]>> &
 		Shaped<Opaque<readonly [A, B]>> &
 		EqualsStating<M, A, B>
-	/** `s @> t`; the span may be a parameter of the point's span type. */
-	pointIn<Pt extends TermBase | FirstValue, Sp extends SpanOperand<Span<T<Pt>>>>(
+	/** `s @> t`; the range may be a parameter of the point's range type. */
+	pointIn<Pt extends TermBase | FirstValue, Sp extends RangeOperand<RangeValue<T<Pt>>>>(
 		point: Pt & FirstTerm<Pt>,
-		span: Sp
+		range: Sp
 	): Predicate<P<Pt> & P<Sp>, Reads<readonly [Pt, Sp]>> & Shaped<Opaque<readonly [Pt, Sp]>>
 	/**
-	 * Zero or one fact, of the left span's type: it states it produces an intersection, which a rule pinned to one
+	 * Zero or one fact, of the left range's type: it states it produces an intersection, which a rule pinned to one
 	 * binding yields at most one of (evidence/evidence.ts ProducedCard).
 	 */
-	intersection<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends SpanOperand<X>>(
+	intersection<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends RangeOperand<X>>(
 		left: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>,
 		right: B
 	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>> & {
 		readonly produces: "intersection"
 	}
-	/** Zero, one, or two facts, of the left span's type. */
-	difference<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends SpanOperand<X>>(
+	/** Zero, one, or two facts, of the left range's type. */
+	difference<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends RangeOperand<X>>(
 		left: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>,
 		right: B
 	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>>
 	/** Maximal covered segments. */
 	pack<A extends TermBase | FirstValue, X, PA, OA, V, L>(
-		spans: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>
+		ranges: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>
 	): Producer<V, PA, X, L, ComputedOrigin<OA>>
 	/**
 	 * Zero or one fact, the range from `start` to `end`, start included and end excluded, of the range type over the
 	 * start's type: none where the end is not after the start. The start is a term of a range endpoint's type, int4, int8,
-	 * date or a contract over one, never an instant, the database's alone; the end a term of that type, a typed constant
+	 * date or a domain over one, never an instant, the database's alone; the end a term of that type, a typed constant
 	 * (Type.literal) among them. It states that it produces at most one fact per binding, as an intersection does.
 	 */
 	range<
@@ -1033,7 +1037,13 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 	>(
 		start: A & FirstTerm<A> & Term<D, PA, OA, ES, H, ProvedFacts, L> & NotInstant<D>,
 		end: B
-	): Producer<Span<H>, PA & P<B>, Span<D>, Span<L>, ComputedOrigin<OA | OperandOrigin<B>>> & {
+	): Producer<
+		RangeValue<H>,
+		PA & P<B>,
+		RangeValue<D>,
+		RangeValue<L>,
+		ComputedOrigin<OA | OperandOrigin<B>>
+	> & {
 		readonly produces: "range"
 	}
 
@@ -1071,7 +1081,7 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		>
 	>
 	/**
-	 * min and max return an input unchanged, so they keep its type, a contract and a roster included, its values and
+	 * min and max return an input unchanged, so they keep its type, a domain and a roster included, its values and
 	 * its language.
 	 */
 	min<A extends TermBase | FirstValue, X, PA, OA, S extends MinMaxSql, V, L>(

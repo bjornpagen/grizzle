@@ -3,7 +3,7 @@
  * closed constants PostgreSQL must validate.
  *
  * - **Guarantees:** over every ordered pair of the named types, `guarantees(a, b)` holds exactly when the two are
- *   one carrier and one identity: a contract guarantees only itself, a numeric only its own typmod, and text the
+ *   one carrier and one identity: a domain guarantees only itself, a numeric only its own typmod, and text the
  *   wildcard or a language holding its own, two spellings of one language being one and a state's draft and published
  *   being slugs, which their automata prove (scalar/regex/inclusion.ts languageIncludes).
  * - **Union propagation:** over every ordered pair of deliverers, a union's column is the meet of its arms' types: one
@@ -19,7 +19,7 @@
  * Oracles: each type's token (its carrier, identity, typmod and language), from which the guarantees rule and the meet
  * are restated; which payload kinds carry a CHECK.
  *
- * Features: one language, two languages, the wildcard, a contract, one or two typmods and another carrier; each union
+ * Features: one language, two languages, the wildcard, a domain, one or two typmods and another carrier; each union
  * shape; a refined cell, an unrefined one and no row.
  */
 
@@ -57,8 +57,8 @@ import {
 /** The pattern table every guarantee reads its automata from, one for the module. */
 const patterns = new CompilePatterns()
 
-/** Languages and guarantees guarantee exactly one carrier's one identity: a contract itself, one typmod, the wildcard or a language holding its own. */
-export const languagesAndGuaranteesGuaranteeExactlyOneCarriersOneIdentityAContractItselfOneTypmodTheWildcardOrOneLanguage =
+/** Languages and guarantees guarantee exactly one carrier's one identity: a domain itself, one typmod, the wildcard or a language holding its own. */
+export const languagesAndGuaranteesGuaranteeExactlyOneCarriersOneIdentityADomainItselfOneTypmodTheWildcardOrOneLanguage =
 	property.exhaust(
 		finite((source) => [source.draw(element(judged)), source.draw(element(judged))] as const),
 		{
@@ -67,7 +67,7 @@ export const languagesAndGuaranteesGuaranteeExactlyOneCarriersOneIdentityAContra
 				"one language",
 				"two languages",
 				"the wildcard",
-				"a contract",
+				"a domain",
 				"one typmod",
 				"two typmods",
 				"another carrier"
@@ -174,11 +174,11 @@ export const unionPropagationTypesAUnionsColumnAsTheCommonGuaranteesOfItsArmsWhi
 								)
 								break
 							}
-							case "contract":
+							case "domain":
 								assert.equal(
-									delivered.contract?.name,
-									a.type.contract?.name,
-									`${why}: the contract ${met.name}`
+									delivered.domain?.name,
+									a.type.domain?.name,
+									`${why}: the domain ${met.name}`
 								)
 								break
 							case "bigint":
@@ -190,7 +190,7 @@ export const unionPropagationTypesAUnionsColumnAsTheCommonGuaranteesOfItsArmsWhi
 				kind: "specification",
 				name: "the documented meet of two arms' types, and each arm guaranteeing the common type"
 			},
-			box: "every ordered pair of the deliverers: the slug and state languages, each spelled twice, the wildcard, three numeric typmods, three contracts and a plain bigint",
+			box: "every ordered pair of the deliverers: the slug and state languages, each spelled twice, the wildcard, three numeric typmods, three domains and a plain bigint",
 			kept: [],
 			kills: [
 				{
@@ -308,7 +308,7 @@ export const refinedConstantsListExactlyTheClosedPayloadCellsOfATypeWhoseDomainC
 			}),
 		oracle: {
 			kind: "specification",
-			name: "which payload kinds carry a CHECK: a pattern, a contract's predicate, or its base's"
+			name: "which payload kinds carry a CHECK: a pattern, a domain's predicate, or its base's"
 		},
 		kept: [],
 		kills: [
@@ -320,9 +320,9 @@ export const refinedConstantsListExactlyTheClosedPayloadCellsOfATypeWhoseDomainC
 			},
 			{
 				file: "packages/engine/src/check/refinement/index.ts",
-				original: "\t\treturn contract.predicate !== undefined || hasConstraint(contract.base)",
+				original: "\t\treturn domain.predicate !== undefined || hasConstraint(domain.base)",
 				replacement: "\t\treturn true",
-				why: "A brand-only contract's cells are listed (check/refinement hasConstraint); the refined constants property fails."
+				why: "A brand-only domain's cells are listed (check/refinement hasConstraint); the refined constants property fails."
 			}
 		]
 	})

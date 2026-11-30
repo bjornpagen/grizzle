@@ -261,27 +261,27 @@ export interface Probe {
 	readonly take: number
 }
 
-/** One of `count` values a catalog spans, three times in four, or the one past them, which no lesson holds. */
-const spannedGen = (count: number): Gen<number> =>
+/** One of `count` values a catalog ranges, three times in four, or the one past them, which no lesson holds. */
+const rangedGen = (count: number): Gen<number> =>
 	weighted<number>([
 		[3, int(0, count - 1)],
 		[1, element([count])]
 	])
 
-/** A probe of a catalog spanning `subjects` subjects and `apps` apps. */
+/** A probe of a catalog across `subjects` subjects and `apps` apps. */
 const probeGen =
 	(subjects: number, apps: number): Gen<Probe> =>
 	(s) => ({
 		vector: s.draw(int(0, 2 ** 31 - 1)),
 		q: s.draw(textOf(1, 3)),
-		subject: s.draw(spannedGen(subjects)),
+		subject: s.draw(rangedGen(subjects)),
 		grade: s.draw(int(0, 12)),
-		app: s.draw(spannedGen(apps)),
+		app: s.draw(rangedGen(apps)),
 		intervention: s.draw(element(Intervention.handles)),
 		take: s.draw(int(1, 2 * armTake))
 	})
 
-/** A catalog: how many lessons, how many subjects and apps they span, and the number their fields and embeddings are drawn from. */
+/** A catalog: how many lessons, how many subjects and apps they range, and the number their fields and embeddings are drawn from. */
 export interface CatalogSpec {
 	readonly lessons: number
 	readonly subjects: number
@@ -304,7 +304,7 @@ export interface HybridCase {
 }
 
 /**
- * The most lessons a small case holds, and how many subjects and apps they span: few enough that a case loads in a
+ * The most lessons a small case holds, and how many subjects and apps they range: few enough that a case loads in a
  * moment. A small case's nearest arm reads its relation whole and sorted, exactly, its route's filters above the ordered
  * stream (lower/shapes/vector fenceOf); a large case's, the seeded catalog's 2^16 lessons (`seededCatalog`), reads the
  * stream from the HNSW index, so the route's filters meet the index's iterative scan: PostgreSQL drives the stream from the

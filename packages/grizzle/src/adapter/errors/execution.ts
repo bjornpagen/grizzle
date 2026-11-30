@@ -22,7 +22,7 @@ import {
 	SerializationFailure,
 	ServedLoginRefused,
 	ServerError,
-	SpanKeyChange,
+	RangeKeyChange,
 	type StaleReason,
 	type TokenMalformed,
 	type TokenRefused,
@@ -252,8 +252,8 @@ export const transientReason = (reason: EngineTransientReason): TransientReason 
 			return new Deadlock()
 		case "PutTargetConflict":
 			return new PutTargetConflict({ relation: reason.relation })
-		case "SpanKeyChange":
-			return new SpanKeyChange({ relation: reason.relation })
+		case "RangeKeyChange":
+			return new RangeKeyChange({ relation: reason.relation })
 		case "UnseenOccupant":
 			return new UnseenOccupant({ relation: reason.relation, constraint: reason.constraint })
 	}

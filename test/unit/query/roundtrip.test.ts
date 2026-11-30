@@ -3,7 +3,7 @@
  * carries the same heading and supports the same combinators; and the builder's output is deterministic, valid,
  * canonical and stable over generated queries.
  *
- * - Generated chains (arms over the worked example's schema and over the span example's, then a chain of rules, named
+ * - Generated chains (arms over the worked example's schema and over the range example's, then a chain of rules, named
  *   stages, attachments, takes and imports, then a set or ordered ending): the Description decodes, is canonical, is
  *   built alike twice, rebuilds to the same text through the Description and through a QueryDescription carried as
  *   JSON, keeps its heading's names, and a prefix rebuilt and resumed is the whole chain. Oracle: the round trip, a
@@ -43,7 +43,7 @@ import {
 	type Operation,
 	original,
 	rebuiltQuery,
-	spans,
+	ranges,
 	work
 } from "#test/unit/query/roundtrip.fixtures.ts"
 
@@ -186,17 +186,17 @@ export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDet
 	})
 
 /**
- * Generated queries over spans decode, are canonical and deterministic, and rebuild to the same query.
+ * Generated queries over ranges decode, are canonical and deterministic, and rebuild to the same query.
  *
  * Budget: 150 runs and 150 steered cases, what its suite stated before it became a property
  * (test/unit/query/roundtrip.test.ts:630 at 8cad5bce, its runs and its coverage's cases).
  */
-export const generatedQueriesOverSpansDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
-	property.explore(generatedChains(spans), {
+export const generatedQueriesOverRangesDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
+	property.explore(generatedChains(ranges), {
 		needs: {},
 		budget: { runs: 150, steered: 150 },
 		situations: chainFeatures satisfies ReadonlyArray<Reached<ChainFeature>>,
-		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(spans)(value, c),
+		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(ranges)(value, c),
 		oracle: {
 			kind: "universal",
 			name: "the round trip through the Description and its JSON, and the builder run twice"

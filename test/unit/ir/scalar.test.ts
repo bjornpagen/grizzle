@@ -4,14 +4,14 @@
  *
  * - Types: every generated type decodes as itself, and a corruption of one, stale or wild, is refused within the type
  *   it breaks. Oracle: universal, decode ∘ build = id, and each rule's refusal under the type's label.
- * - Literals: each type admits exactly the literals it holds, a contract's by its base, and numeric(p, s) exactly the
+ * - Literals: each type admits exactly the literals it holds, a domain's by its base, and numeric(p, s) exactly the
  *   values it stores unchanged. Oracle: each literal domain restated as a checker.
  * - Domain predicates: any allocation of a predicate normalizes to the one table numbered from the root, and every
  *   predicate broken at one rule is refused. Oracle: the normal form and each rule a table keeps.
  * - Payloads: the IR's money, vector and decimal payload grammars agree with the carriers that write and revive them.
  *   Oracle: the carriers as second implementations.
  *
- * Features: live and every corruption; each literal kind admitted and refused, under a contract; each numeric
+ * Features: live and every corruption; each literal kind admitted and refused, under a domain; each numeric
  * situation; an allocation normalized and each broken rule; negative and unsigned counts, payloads and non-payloads,
  * one and several components, special values.
  */
@@ -55,7 +55,7 @@ import {
 	at,
 	broken,
 	check,
-	contractOver,
+	domainOver,
 	decimal,
 	floatMax,
 	literalCaseGen,
@@ -123,18 +123,18 @@ export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruption
 	)
 
 /**
- * Literals admits exactly the literals each type holds, a contract's by its base.
+ * Literals admits exactly the literals each type holds, a domain's by its base.
  *
  * Budget: 3000 runs and 3000 steered cases, what its suite stated before it became a property
  * (test/unit/ir/scalar.test.ts:490 at 8cad5bce, its runs and its coverage's cases).
  */
-export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase = property.explore(
+export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = property.explore(
 	aimed(literalCaseGen, admittedAims),
 	{
 		needs: {},
 		budget: { runs: 3000, steered: 3000 },
 		situations: [
-			"under a contract",
+			"under a domain",
 			...Arr.flatMap(
 				[
 					"int",
@@ -147,7 +147,7 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase = 
 					"uuid",
 					"handle",
 					"handles",
-					"span",
+					"range",
 					"vector"
 				] as const,
 				(kind): ReadonlyArray<LiteralFeature> => [`${kind} admitted`, `${kind} refused`]
@@ -159,8 +159,8 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase = 
 				Effect.sync(() => {
 					const want = admits(literal, type)
 					c.note(`${literal.kind} ${want ? "admitted" : "refused"}`)
-					if (type.contract !== undefined) {
-						c.note("under a contract")
+					if (type.domain !== undefined) {
+						c.note("under a domain")
 					}
 					assert.equal(
 						check(literal, type) === undefined,
@@ -170,35 +170,35 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase = 
 				}),
 		oracle: {
 			kind: "specification",
-			name: "each type's literal domain as a checker, a contract's its base's"
+			name: "each type's literal domain as a checker, a domain's its base's"
 		},
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase:-:b.0.0.1.0.3.0.3.f"
+					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase:-:b.0.0.1.0.3.0.3.f"
 				),
 				reason: "a vector of three components at vector(3)",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
-					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase:-:6.0.2.9"
+					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase:-:6.0.2.9"
 				),
 				reason: "storable text at text",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
-					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase:-:7.0.1.8.9.a.7.f.2.3.c.4.d.4.e.5.f.8.a.9.b.0.c.1.d.2.e.3.f.4.a.5.b.0.a"
+					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase:-:7.0.1.8.9.a.7.f.2.3.c.4.d.4.e.5.f.8.a.9.b.0.c.1.d.2.e.3.f.4.a.5.b.0.a"
 				),
 				reason: "a lowercase uuid at uuid",
 				since: "2026-10-29"
 			},
 			{
 				token: ReplayToken(
-					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsAContractsByItsBase:-:a.1.2.5.d"
+					"test/unit/ir/scalar.test.ts#literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase:-:a.1.2.5.d"
 				),
-				reason: "a span of int4 endpoints at a span over integer",
+				reason: "a range of int4 endpoints at a range over integer",
 				since: "2026-10-29"
 			}
 		],
@@ -299,7 +299,7 @@ export const literalsNumericLiteralsUnderATypmodAdmitsExactlyTheValuesNumericPSS
 	)
 
 /** Domain predicates normalizes any allocation to the one table numbered from the root, and refuses every predicate that breaks a rule. */
-export const contractPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromTheRootAndRefusesEveryPredicateThatBreaksARule =
+export const domainPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromTheRootAndRefusesEveryPredicateThatBreaksARule =
 	property.exhaust(
 		finite(
 			oneOf<PredicateCase>([
@@ -327,15 +327,15 @@ export const contractPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromT
 							succeeded(encode(nonNegative, everyProperty))
 						)
 						assert.deepEqual(predicateProblems(normal, scalarTypes.int8), [])
-						const decoded = succeeded(decodeScalarType(contractOver(normal)))
-						assert.equal(decoded.contract?.predicate?.root, ExprId("e#0"))
+						const decoded = succeeded(decodeScalarType(domainOver(normal)))
+						assert.equal(decoded.domain?.predicate?.root, ExprId("e#0"))
 						assert.equal(isRefined(decoded), true)
 						return
 					}
 					n.note(`broken: ${c.rule}`)
 					assert.notDeepEqual(predicateProblems(c.table, scalarTypes.int8), [], c.rule)
 					assert.equal(
-						fail(decodeScalarType(contractOver(c.table))).reason._tag,
+						fail(decodeScalarType(domainOver(c.table))).reason._tag,
 						"MalformedDescription",
 						c.rule
 					)

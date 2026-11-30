@@ -4,7 +4,7 @@ import type { guarded } from "#compiler/scalar/compute/term.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { Vector } from "#compiler/scalar/values/vector.ts"
 import type {
 	BaseOf,
@@ -49,7 +49,7 @@ export type Operand<T, S extends SqlTag, L = T> =
 /**
  * What may stand where it becomes a value of a term's type, of host type T, SQL type S and language L: a conditional's
  * other arm and a variant arm's field. A term that meets T and S (Meets), as opposite a term, or a literal that becomes a
- * value of L (ValueLiteralOf): a contract's host value, which its consumer's mint alone makes, and any other type's
+ * value of L (ValueLiteralOf): a domain's host value, which its consumer's mint alone makes, and any other type's
  * literal as a comparison takes it; never a value of an instant, which no caller states.
  */
 export type ValueOperand<T, S extends SqlTag, L = T> =
@@ -143,7 +143,7 @@ type TextFacts<V extends string> = { readonly finite: true } & ([
 
 /**
  * Whether TypeScript sees a JavaScript value's facts: a number or bigint literal type, or a string literal type spelling
- * an exact decimal (DecimalSign), unbranded, read under a contract's host marks (Unmarked), so a value its consumer's
+ * an exact decimal (DecimalSign), unbranded, read under a domain's host marks (Unmarked), so a value its consumer's
  * mint made of a literal, `toCents(0n)`, is that literal's. A wider type (number, bigint, string, a Numeric, a Money)
  * has a value TypeScript cannot see.
  */
@@ -239,7 +239,7 @@ export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]
 	? unknown
 	: Refusal<"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern">
 
-/** Whether a contract's values have the fact K (F) and a JavaScript value TypeScript sees, of facts G, lacks it. */
+/** Whether a domain's values have the fact K (F) and a JavaScript value TypeScript sees, of facts G, lacks it. */
 type Lacks<F, G, K extends keyof Facts> = F extends { readonly [P in K]-?: true }
 	? G extends { readonly [P in K]-?: true }
 		? false
@@ -247,8 +247,8 @@ type Lacks<F, G, K extends keyof Facts> = F extends { readonly [P in K]-?: true 
 	: false
 
 /**
- * Whether a contract whose values have the facts F refuses a JavaScript value V that TypeScript sees: V lacks one of
- * them, a zero where the contract declares nonzero, a negative value where it declares nonnegative. A contract declares
+ * Whether a domain whose values have the facts F refuses a JavaScript value V that TypeScript sees: V lacks one of
+ * them, a zero where the domain declares nonzero, a negative value where it declares nonnegative. A domain declares
  * only facts its predicate implies, which compilation verifies, so its predicate refuses V (DomainLiteral). A value
  * TypeScript cannot see, and one outside bounds its predicate states, which no type carries, is compilation's to judge.
  */
@@ -263,17 +263,17 @@ export type Refutes<F, V> =
 		: false
 
 /**
- * A JavaScript value's own requirement where a contract whose values have the facts F reads it: its contract's refusal
+ * A JavaScript value's own requirement where a domain whose values have the facts F reads it: its domain's refusal
  * where the types decide it (Refutes), stated only where the call takes the value's type (Taken).
  */
-export type ContractAdmits<Taken extends boolean, F, V> = [Taken] extends [true]
+export type DomainAdmits<Taken extends boolean, F, V> = [Taken] extends [true]
 	? Refutes<F, V> extends true
 		? Refusal<"a value its domain refuses: it lacks a fact the domain declares">
 		: unknown
 	: unknown
 
 /**
- * Whether an operand, a term or a JavaScript value, is proved to have the fact K: a term by its facts (a contract's
+ * Whether an operand, a term or a JavaScript value, is proved to have the fact K: a term by its facts (a domain's
  * declared facts, a guard's inside its branch) or, a constant, by its value; a JavaScript value by its value
  * (ValueProves).
  */
@@ -306,13 +306,13 @@ export interface Guard<out G, in P = unknown, out O = unknown> extends Predicate
 
 /**
  * A scalar: a term whose facts are the ones its type declares (DeclaredOf) and whose column delivers its language L,
- * its values, which its JavaScript operands are of: a contract predicate's value, a row check's fields and a length
- * the scalar catalogue measures. A value of a contract has its facts wherever it is read, a stored field's as a heading column's
+ * its values, which its JavaScript operands are of: a domain predicate's value, a row check's fields and a length
+ * the scalar catalogue measures. A value of a domain has its facts wherever it is read, a stored field's as a heading column's
  * (ColumnFacts), as compilation reads a value's facts off its type. A scalar carries no comparison of its own: Logic's,
  * a row's helpers' and a rule's compare it.
  *
  * An operation's result type is read off a table keyed by its operand's SQL type, the term's `sql` member
- * (scalar/compute/tables.ts): arithmetic keeps the operand's SQL type without its contract, money / money is double
+ * (scalar/compute/tables.ts): arithmetic keeps the operand's SQL type without its domain, money / money is double
  * precision, SUM over integer is bigint. The operand families each operation admits are SQL types too, a type
  * parameter's constraint, and the tables follow the overload registry of packages/engine/src/scalar/compute, which
  * test/pg/compute verifies against PostgreSQL 19's catalog.
@@ -405,7 +405,7 @@ type OwnTerm<A> = Requires<
 	IsHeadLiteral<A> extends true ? false : true,
 	"a term first: a literal takes its place opposite a term, never first"
 >
-/** A JavaScript value written where a first operand belongs: a primitive, a Numeric, a Money, a vector, a span or a set. */
+/** A JavaScript value written where a first operand belongs: a primitive, a Numeric, a Money, a vector, a range or a set. */
 export type FirstValue =
 	| string
 	| number
@@ -414,8 +414,8 @@ export type FirstValue =
 	| Numeric
 	| Money
 	| Vector
-	| Span<number>
-	| Span<bigint>
+	| RangeValue<number>
+	| RangeValue<bigint>
 	| ReadonlySet<string>
 export type FirstOrigin<O> = Requires<
 	[O] extends [LiteralOrigin] ? false : true,
@@ -540,16 +540,16 @@ export type FirstAmong<
 		? unknown
 		: FirstTerm<A> & (OtherTerm<A, F> extends true ? LaterFirst<Later> : unknown)
 
-export type IsSpan<A> =
+export type IsRange<A> =
 	TypeOfTerm<A> extends { readonly start: unknown; readonly end: unknown } ? true : false
 
 /**
  * Type.cast, over the source's domain X and SQL type S and the target's domain D and SQL type F, admits exactly the
  * casts compilation does (scalar/compute/typing.ts castTo): between two SQL types, the registered casts, read off the
  * engine's table itself (scalar/compute/registry.ts CastTargetsBySql), a text's parses into the types with a lexical
- * form among them; within one SQL type, a cast into a type over the same base, a contract or refinement over it
- * included, a span only over its own endpoint type, contract included (SameValues), since a span over a contract and a
- * span over its base are two types no cast converts between. Whether a parse's target has a lexical form at its typmod,
+ * form among them; within one SQL type, a cast into a type over the same base, a domain or refinement over it
+ * included, a range only over its own endpoint type, domain included (SameValues), since a range over a domain and a
+ * range over its base are two types no cast converts between. Whether a parse's target has a lexical form at its typmod,
  * and whether the text's refinement proves it, is compilation's (typing.ts parse), since no type here holds a typmod's
  * form or a pattern's language.
  */

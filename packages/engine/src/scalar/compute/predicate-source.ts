@@ -59,8 +59,8 @@ const literalSource = (value: LiteralDesc, pattern: PatternPrinting): string => 
 	if ("sha256" in value) {
 		return quoted(value.sha256)
 	}
-	if ("span" in value) {
-		return `{ start: ${String(value.span.start)}, end: ${String(value.span.end)} }`
+	if ("range" in value) {
+		return `{ start: ${String(value.range.start)}, end: ${String(value.range.end)} }`
 	}
 	return pattern(value)
 }
@@ -118,7 +118,7 @@ const guardSource = (guard: GuardDesc, subject: string, pattern: PatternPrinting
  * spelling (scalar/compute/spelling.ts), a connective over the one list of its operands, `Logic.or([p, q])`, each
  * closed read as its relation's method, each literal as written. A
  * Logic.when branch's parameter prints as the subject it stands in for. A node no row predicate an author writes holds
- * (a rule's existence, a variable, a parent column, a parameter, a span relation, which only a query states) keeps its
+ * (a rule's existence, a variable, a parent column, a parameter, a range relation, which only a query states) keeps its
  * canonical text.
  */
 export const predicateSource = (

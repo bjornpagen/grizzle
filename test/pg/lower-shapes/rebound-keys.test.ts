@@ -11,7 +11,7 @@
  * refinement than the ledger's learner, each sitting's presentations of its test's items and its moments, a few dozen
  * learners and then a few hundred, each load standing every table in a drawn pg_class state (test/support/advice.ts
  * PgClassState: never vacuumed, counted empty, analyzed, skewed, large); the read of one claimed sitting's items' last
- * span ends, metis's ItemDuration over presentedSpans, run under the advice it carries.
+ * range ends, metis's ItemDuration over presentedRanges, run under the advice it carries.
  *
  * Oracle: a bound, the read's scans read at most three times the sitting's own rows however many learners stand beside
  * it, in every pg_class state: stored relations' rows and CTE scans' with what their filters removed.

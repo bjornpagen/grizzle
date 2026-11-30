@@ -45,7 +45,7 @@ import type {
 import type { Mutable, Statement } from "#compiler/types/schema/statements.ts"
 
 /**
- * A context field: text, uuid, boolean, an integer type, inet, cidr, a contract over one of them, or a closed handle;
+ * A context field: text, uuid, boolean, an integer type, inet, cidr, a domain over one of them, or a closed handle;
  * never a field of a writing of its own.
  */
 export type ContextField = Field<

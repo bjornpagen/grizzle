@@ -213,8 +213,8 @@ export type CatalogStop =
 /**
  * A value as the reference evaluator holds it, in exact carriers of its own, which no form of the engine's constrains:
  * an integer, an exact integer's among them, as a bigint, numeric as Numeric, a float as a double, money as Money,
- * booleans, and text, uuids, dates and closed ids' handles as strings, a set as the Set of its handles, a span as the
- * { start, end } positions of its endpoints, a date span's their day numbers, a vector as its canonical components,
+ * booleans, and text, uuids, dates and closed ids' handles as strings, a set as the Set of its handles, a range as the
+ * { start, end } positions of its endpoints, a date range's their day numbers, a vector as its canonical components,
  * and a bytes value as its digest, all Crypto.sha256 reads.
  */
 export type ModelValue =
@@ -255,7 +255,7 @@ export const modelLiteral = (literal: TypedLiteral): ModelValue => {
 			return literal.handle
 		case "handles":
 			return new Set(literal.handles)
-		case "span":
+		case "range":
 			return { start: literal.start, end: literal.end }
 		case "vector":
 			return { vector: literal.value }
@@ -325,8 +325,8 @@ const isNumber = (v: unknown): v is number => typeof v === "number"
 const isString = (v: unknown): v is string => typeof v === "string"
 const isDecimal = (v: unknown): v is Numeric => v instanceof Numeric
 const isMoney = (v: unknown): v is Money => v instanceof Money
-type SpanValue = { readonly start: bigint; readonly end: bigint }
-const isSpanValue = (v: unknown): v is SpanValue =>
+type RangeValue = { readonly start: bigint; readonly end: bigint }
+const isRangeValue = (v: unknown): v is RangeValue =>
 	typeof v === "object" &&
 	v !== null &&
 	"start" in v &&
@@ -527,7 +527,7 @@ const ordered = <V extends bigint | string>(a: V, b: V): -1 | 0 | 1 => (a < b ? 
  * undefined where either is no value of it: integers, numeric (NaN last), floats (NaN last, -0 = 0) and money by
  * value, booleans false first, uuids by their bytes, which their lowercase hex orders, dates by day, text in code point
  * order under C.UTF-8, a closed id by its position in its roster's declared order, which is its codes' order, a set by
- * its membership of each handle in that order, a span by its start, then its end, and a vector as pgvector's vector_cmp
+ * its membership of each handle in that order, a range by its start, then its end, and a vector as pgvector's vector_cmp
  * orders it. A bytes value and a search document have no order the reference reads: no scalar operation compares one.
  */
 export const compareCarried = (
@@ -589,7 +589,7 @@ export const compareCarried = (
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return isSpanValue(a) && isSpanValue(b)
+			return isRangeValue(a) && isRangeValue(b)
 				? a.start !== b.start
 					? ordered(a.start, b.start)
 					: ordered(a.end, b.end)
@@ -802,9 +802,9 @@ const catalogApply = (
 			)
 		}
 		case "lower":
-			return isSpanValue(a) ? Result.succeed(a.start) : mismatch(op)
+			return isRangeValue(a) ? Result.succeed(a.start) : mismatch(op)
 		case "upper":
-			return isSpanValue(a) ? Result.succeed(a.end) : mismatch(op)
+			return isRangeValue(a) ? Result.succeed(a.end) : mismatch(op)
 		case "charLength":
 			return isString(a) ? Result.succeed(BigInt(Array.from(a).length)) : mismatch(op)
 		case "octetLength":
@@ -1148,7 +1148,7 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 				if (Result.isFailure(member)) {
 					return Result.fail(member.failure)
 				}
-				return member.success ? coerced : undefinedAt("contract")
+				return member.success ? coerced : undefinedAt("domain")
 			}
 			case "closedAt":
 			case "closedRow":
@@ -1186,12 +1186,12 @@ const membership = (
 	env: EvalEnv
 ): Result.Result<boolean, CatalogStop> => {
 	const levels: Array<ScalarType> = []
-	for (let at: ScalarType | undefined = t; at !== undefined; at = at.contract?.base) {
+	for (let at: ScalarType | undefined = t; at !== undefined; at = at.domain?.base) {
 		levels.push(at)
 	}
 	for (const level of Arr.reverse(levels)) {
-		const { contract } = level
-		const pattern = contract === undefined ? textOf(level) : undefined
+		const { domain } = level
+		const pattern = domain === undefined ? textOf(level) : undefined
 		const member =
 			pattern !== undefined && typeof pattern !== "string"
 				? regexHolds(env, pattern, v)
@@ -1199,14 +1199,14 @@ const membership = (
 		if (Result.isFailure(member) || !member.success) {
 			return member
 		}
-		if (contract?.predicate === undefined) {
+		if (domain?.predicate === undefined) {
 			continue
 		}
-		const tree = predicateTree(contract.predicate)
+		const tree = predicateTree(domain.predicate)
 		if (!tree.ok) {
 			return Result.fail({
 				kind: "unsupported",
-				what: `the domain predicate of ${contract.name}`
+				what: `the domain predicate of ${domain.name}`
 			})
 		}
 		const holds = evaluateOver(tree.value, env, Result.succeed(v))

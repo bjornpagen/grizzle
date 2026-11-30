@@ -54,7 +54,7 @@ type Use = (typeof uses)[number]
 
 /**
  * A case: the request's keys, each a field of R drawn over pg_type's sizes (a fixed-width type, numeric(p, s), a text
- * bounded by its pattern or a contract, or of no byte bound), its use, and whether R declares a candidate key over the
+ * bounded by its pattern or a domain, or of no byte bound), its use, and whether R declares a candidate key over the
  * same fields, refused where it could outgrow BTMaxItemSize.
  */
 export interface LookupSketch {
@@ -112,7 +112,7 @@ const pastGen =
 	(use: Use): Gen<LookupSketch> =>
 	(source) => {
 		const others = source.draw(array(keyFieldGen, { min: 0, max: 2 }))
-		const last: KeyFieldSketch = { kind: "octet contract", bytes: source.draw(int(2700, 2800)) }
+		const last: KeyFieldSketch = { kind: "octet domain", bytes: source.draw(int(2700, 2800)) }
 		const fields = Arr.append(others, last)
 		return { fields, use, fixed: source.draw(fixedGen(use, fields.length - 1)), keyed: false }
 	}
@@ -142,8 +142,8 @@ const wideGen: Gen<LookupSketch> = (source) => {
 		array(element([{ kind: "fixed", type: "integer" } as const]), { min: 0, max: 2 })
 	)
 	const fields: Arr.NonEmptyReadonlyArray<KeyFieldSketch> = [
-		{ kind: "octet contract", bytes: source.draw(int(1400, 1600)) },
-		{ kind: "octet contract", bytes: source.draw(int(1400, 1600)) },
+		{ kind: "octet domain", bytes: source.draw(int(1400, 1600)) },
+		{ kind: "octet domain", bytes: source.draw(int(1400, 1600)) },
 		...others
 	]
 	return { fields, use: "equality lookup", fixed: fields.length, keyed: false }

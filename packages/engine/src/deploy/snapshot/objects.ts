@@ -234,12 +234,12 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly object: O
 	  }
 
-/** The definition a key or CHECK object's kind admits: a primary key's, a candidate key's (a unique key, or a span key's
+/** The definition a key or CHECK object's kind admits: a primary key's, a candidate key's (a unique key, or a range key's
  * exclusion constraint, which installs as a unique key's object), or a CHECK's. */
 export type KeyOrCheck = PrimaryKey | InlineConstraint
 
 /** Where a key's or CHECK's definition stands: inside its table's CREATE TABLE, or in its own ALTER TABLE ... ADD
- * CONSTRAINT, as a span column's CHECK is. */
+ * CONSTRAINT, as a range column's CHECK is. */
 export type Placement =
 	| { readonly kind: "inline" }
 	| { readonly kind: "own"; readonly constraint: KeyOrCheck }

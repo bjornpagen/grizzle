@@ -2,9 +2,9 @@
  * The native constraints grizzle installs mean what its laws mean. Three readings of one schema meet here: an oracle
  * of the laws' meaning; the native model (test/support/native/model.ts), which evaluates the native objects the law
  * model installs with PostgreSQL's semantics (UNIQUE NULLS DISTINCT and WITHOUT OVERLAPS, FOREIGN KEY … MATCH SIMPLE
- * and PERIOD, immediate or deferred, ON UPDATE CASCADE, CHECK, generated and drawn law columns, contract domains); and
+ * and PERIOD, immediate or deferred, ON UPDATE CASCADE, CHECK, generated and drawn law columns, declared domains); and
  * PostgreSQL itself, at the pg tier. The oracle is never the compiler: the host law model (test/support/laws/model.ts)
- * for partial projections, keys, containments, span keys and coverage, and for a family the family model
+ * for partial projections, keys, containments, range keys and coverage, and for a family the family model
  * (test/support/families), which states when PostgreSQL checks each of the lemma's constraints, and the theorem.
  *
  * Over every state, every law the host model finds broken is refused by a constraint that discharges it, and every
@@ -27,13 +27,13 @@
  * - Family box: grizzle's own families, each shape ordered and counted, over the fin box's states.
  * - Family programs: grizzle's own families' transactions, drawn successors, count updates and each axis's deferral,
  *   as the family model runs them.
- * - Span box: every span rule over at most two rows of Visit and of Shift, keys WITHOUT OVERLAPS over fields and law
+ * - Range box: every range rule over at most two rows of Visit and of Shift, keys WITHOUT OVERLAPS over fields and law
  *   columns and PERIOD foreign keys from and into selected sides.
  * - Pairs: two laws over selections of one relation kept apart, each refused by its own constraint but a key whose
  *   every violation breaks the other too, and a rule stated in both orientations installed as one law.
  *
  * Features: each suite's rule kinds, verdicts and variants (RuleFeature, ExploredFeature, FinFeature, FamilyFeature,
- * SpanFeature, PairFeature), the vocabularies its coverage requires.
+ * RangeFeature, PairFeature), the vocabularies its coverage requires.
  */
 
 import { runProgram } from "@bjornpagen/testing/commands"
@@ -54,16 +54,16 @@ import {
 	finBoxGen,
 	PAIR_KINDS,
 	pairGen,
-	SPAN_BOX_RULES,
-	spanBoxGen,
+	RANGE_BOX_RULES,
+	rangeBoxGen,
 	VARIANTS
 } from "#test/support/native/generate.ts"
 import {
 	RULE_KINDS,
-	SPAN_RELATIONS,
-	SPAN_RULE_KINDS,
-	spanLawsOf,
-	spanRuleText
+	RANGE_RELATIONS,
+	RANGE_RULE_KINDS,
+	rangeLawsOf,
+	rangeRuleText
 } from "#test/support/native/schemas.ts"
 import {
 	brokenIn,
@@ -99,8 +99,8 @@ import {
 	relations,
 	type RuleEntry,
 	type RuleFeature,
-	type SpanEntry,
-	type SpanFeature,
+	type RangeEntry,
+	type RangeFeature,
 	VERDICTS
 } from "#test/unit/laws/native.fixtures.ts"
 
@@ -133,7 +133,7 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExact
 					file: "packages/engine/src/laws/model/plan.ts",
 					original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
 					replacement: '\tterm.kind === "field"',
-					why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the span box and the pairs fail."
+					why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
 				},
 				{
 					file: "packages/engine/src/laws/model/model.ts",
@@ -196,7 +196,7 @@ export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactly
 				file: "packages/engine/src/laws/model/plan.ts",
 				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
 				replacement: '\tterm.kind === "field"',
-				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the span box and the pairs fail."
+				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
 			},
 			{
 				file: "packages/engine/src/laws/model/model.ts",
@@ -402,21 +402,21 @@ export const theNativeConstraintsGrizzleInstallsRunEveryFamilyProgramsTransactio
 		]
 	})
 
-/** The native constraints grizzle installs accept every state of a span rule's box exactly when its laws hold: keys WITHOUT OVERLAPS over fields and law columns, and PERIOD foreign keys from and into selected sides. */
-export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfASpanRulesBoxExactlyWhenItsLawsHoldKeysWITHOUTOVERLAPSOverFieldsAndLawColumnsAndPERIODForeignKeysFromAndIntoSelectedSides =
+/** The native constraints grizzle installs accept every state of a range rule's box exactly when its laws hold: keys WITHOUT OVERLAPS over fields and law columns, and PERIOD foreign keys from and into selected sides. */
+export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARangeRulesBoxExactlyWhenItsLawsHoldKeysWITHOUTOVERLAPSOverFieldsAndLawColumnsAndPERIODForeignKeysFromAndIntoSelectedSides =
 	property.exhaust(
 		finite(
-			spanBoxGen(
-				Arr.map(SPAN_BOX_RULES, (rule): SpanEntry => ({
+			rangeBoxGen(
+				Arr.map(RANGE_BOX_RULES, (rule): RangeEntry => ({
 					rule,
-					installed: install(spanRuleText(rule), SPAN_RELATIONS, spanLawsOf(rule))
+					installed: install(rangeRuleText(rule), RANGE_RELATIONS, rangeLawsOf(rule))
 				}))
 			)
 		),
 		{
 			needs: {},
 			situations: [
-				...SPAN_RULE_KINDS,
+				...RANGE_RULE_KINDS,
 				"accepted",
 				"refused",
 				"refused by WithoutOverlaps",
@@ -425,26 +425,26 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfASpanRulesBoxE
 				"refused at commit",
 				"a put",
 				"a removal"
-			] satisfies ReadonlyArray<Reached<SpanFeature>>,
-			check: (_, c: Case<SpanFeature>) => (b) =>
+			] satisfies ReadonlyArray<Reached<RangeFeature>>,
+			check: (_, c: Case<RangeFeature>) => (b) =>
 				Effect.sync(() => {
 					c.note(b.entry.rule.rule)
 					const installed = b.entry.installed
-					const broken = judgeState(installed, SPAN_RELATIONS, b.state, c)
-					judgeWrites(installed, SPAN_RELATIONS, b.state, broken.size === 0, c)
+					const broken = judgeState(installed, RANGE_RELATIONS, b.state, c)
+					judgeWrites(installed, RANGE_RELATIONS, b.state, broken.size === 0, c)
 					if (broken.size === 0) {
-						judgePuts(installed, SPAN_RELATIONS, b.state, c)
+						judgePuts(installed, RANGE_RELATIONS, b.state, c)
 					}
 				}),
 			oracle: HOST_ORACLE,
-			box: "every span rule over at most two rows of Visit and of Shift, each varying the fields its laws read, its owner over two values and its span over two adjacent halves and their whole",
+			box: "every range rule over at most two rows of Visit and of Shift, each varying the fields its laws read, its owner over two values and its range over two adjacent halves and their whole",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/laws/model/plan.ts",
 					original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
 					replacement: '\tterm.kind === "field"',
-					why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the span box and the pairs fail."
+					why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
 				}
 			]
 		}
@@ -473,7 +473,7 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 				file: "packages/engine/src/laws/model/plan.ts",
 				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
 				replacement: '\tterm.kind === "field"',
-				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the span box and the pairs fail."
+				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
 			},
 			{
 				file: "packages/engine/src/scalar/natural.ts",

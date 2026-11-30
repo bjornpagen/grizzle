@@ -60,8 +60,8 @@ export type StorageCarrier = Exclude<Carrier, ExactValueCarrier>
  * A comparison operand (a filter literal or parameter, a match constant) is a value, never stored, so it has no
  * spelling.
  *
- * The carriers the generators draw from: every carrier a field can have (carrierDraws), spans over integer and bigint
- * and three-dimensional vectors among them. Contracts and refined text keep their base's carrier.
+ * The carriers the generators draw from: every carrier a field can have (carrierDraws), ranges over integer and bigint
+ * and three-dimensional vectors among them. Domains and refined text keep their base's carrier.
  */
 export const genCarriers = [
 	"int2",
@@ -95,7 +95,7 @@ const genTextFlags = "su"
 
 /**
  * The type of a generated column, before it becomes a ScalarType: numeric is "numericTypmod", its precision and scale
- * declared, as every numeric field's are. The extended flavors (carrierDraws) are a contract over bigint, a contract
+ * declared, as every numeric field's are. The extended flavors (carrierDraws) are a domain over bigint, a domain
  * over regex-refined text and unbounded text.
  */
 type TypeSpec =
@@ -114,9 +114,9 @@ type TypeSpec =
 				readonly handles: Arr.NonEmptyReadonlyArray<string>
 			}
 	  }
-	| { readonly carrier: "contract"; readonly name: "Tick" | "Code" }
+	| { readonly carrier: "domain"; readonly name: "Tick" | "Code" }
 
-/** The pattern of the refined text the Code contract is over: one or two of a, b and c, a bounded key. */
+/** The pattern of the refined text the Code domain is over: one or two of a, b and c, a bounded key. */
 const codeSource = "^[a-c]{1,2}$"
 
 /**
@@ -152,7 +152,7 @@ const specDesc = (spec: TypeSpec): FieldDesc => {
 			return textDesc(genTextSource, genTextFlags)
 		case "code":
 			return { kind: "closedId", roster: spec.roster.closed, only: undefined }
-		case "contract":
+		case "domain":
 			return spec.name === "Tick"
 				? {
 						kind: "domain",
@@ -229,7 +229,7 @@ export const compareParamType = (type: ScalarType): ScalarType => {
 /**
  * The type a public program declares a comparison parameter of `type` at where it declares it by its base
  * (compareParamType): that base, but a uuid's is the generated uuid itself, the tests' Id, since no value is a bare uuid
- * and a contract never meets its base without Type.base. Its binding is the base's, as every comparison
+ * and a domain never meets its base without Type.base. Its binding is the base's, as every comparison
  * parameter's.
  */
 export const declaredParamType = (type: ScalarType): ScalarType => {
@@ -242,15 +242,15 @@ export const declaredParamType = (type: ScalarType): ScalarType => {
  * type passes, fixed-width, a numeric of its typmod, a closed id, or the bounded generated text.
  *
  * Of the extended flavors, unbounded text proves no bound and is keyed as the generated bounded text. A vector of the
- * generated dimensions is a key as it is, its equality pgvector's. A span in a key is a temporal key, its facts never
- * overlapping: only the field a span key marks "span" keeps its range (schema.ts); any other key field drawn as a span
+ * generated dimensions is a key as it is, its equality pgvector's. A range in a key is a temporal key, its facts never
+ * overlapping: only the field a range key marks "range" keeps its range (schema.ts); any other key field drawn as a range
  * takes its endpoint's type.
  */
-export const keyFieldType = (type: ScalarType, keep: "span" | "scalar"): ScalarType => {
+export const keyFieldType = (type: ScalarType, keep: "range" | "scalar"): ScalarType => {
 	if (type.carrier === "text" && textFlavor(type) === "long") {
 		return scalarOfSpec({ carrier: "text" })
 	}
-	if (keep === "span" && (type.carrier === "range4" || type.carrier === "range8")) {
+	if (keep === "range" && (type.carrier === "range4" || type.carrier === "range8")) {
 		return type
 	}
 	if (type.carrier === "range4") {
@@ -282,7 +282,7 @@ const only = (spec: TypeSpec): CarrierDraw => ({ kind: "specs", base: [spec], ex
 /**
  * The generators' alphabet: every carrier a field can have (ir/scalar.ts StorageCarrier) with how the palette draws it,
  * so a carrier added there without a draw fails the typecheck. Two numeric typmods let typmod normalization and the
- * typmod-identity of sameScalarType both appear; the extended flavors are a contract over bigint, a contract over
+ * typmod-identity of sameScalarType both appear; the extended flavors are a domain over bigint, a domain over
  * regex-refined text and unbounded text with TOAST-sized values. A palette pick names an index of allTypeSpecs: the base
  * specs in this record's order, then the extended ones, so the first base specs keep the indices kept sketches name.
  */
@@ -291,7 +291,7 @@ const carrierDraws: { readonly [C in StorageCarrier]: CarrierDraw } = {
 	text: {
 		kind: "specs",
 		base: [{ carrier: "text" }],
-		extended: [{ carrier: "contract", name: "Code" }, { carrier: "longText" }]
+		extended: [{ carrier: "domain", name: "Code" }, { carrier: "longText" }]
 	},
 	numeric: {
 		kind: "specs",
@@ -306,7 +306,7 @@ const carrierDraws: { readonly [C in StorageCarrier]: CarrierDraw } = {
 	int8: {
 		kind: "specs",
 		base: [{ carrier: "int8" }],
-		extended: [{ carrier: "contract", name: "Tick" }]
+		extended: [{ carrier: "domain", name: "Tick" }]
 	},
 	float8: only({ carrier: "float8" }),
 	bool: only({ carrier: "bool" }),
@@ -341,7 +341,7 @@ const carrierDraws: { readonly [C in StorageCarrier]: CarrierDraw } = {
 	rangeDate: {
 		kind: "undrawn",
 		reason:
-			"a date span's relations, memberships and algebra are those of a span over its day numbers, judged against PostgreSQL's daterange operators on its own installation"
+			"a date range's relations, memberships and algebra are those of a range over its day numbers, judged against PostgreSQL's daterange operators on its own installation"
 	},
 	bits: {
 		kind: "undrawn",
@@ -410,14 +410,14 @@ export const hasCap = (type: ScalarType, cap: Capability): boolean => capsOf(typ
  * as str.regex(genTextSource, genTextFlags), a closed id as the closedId of its roster, a numeric as its typmod.
  */
 export const fieldDescOf = (type: ScalarType): FieldDesc => {
-	const { contract } = type
-	if (contract !== undefined) {
+	const { domain } = type
+	if (domain !== undefined) {
 		return {
 			kind: "domain",
-			name: contract.name,
-			base: fieldDescOf(contract.base),
+			name: domain.name,
+			base: fieldDescOf(domain.base),
 			predicate: undefined,
-			facts: contract.facts
+			facts: domain.facts
 		}
 	}
 	switch (genCarrierOf(type)) {
@@ -500,8 +500,8 @@ export const typedLiteralDesc = (literal: TypedLiteral, type: ScalarType): Liter
 			return literal.handle
 		case "handles":
 			return { handles: literal.handles }
-		case "span":
-			return { span: { start: literal.start, end: literal.end } }
+		case "range":
+			return { range: { start: literal.start, end: literal.end } }
 		case "pattern":
 			return literal.value
 	}
@@ -517,7 +517,7 @@ const special = (value: "NaN" | "Infinity" | "-Infinity"): TypedLiteral => ({
 const cash = (minor: bigint): TypedLiteral => ({ kind: "money", value: Money.of(minor) })
 const text = (value: string): TypedLiteral => ({ kind: "text", value })
 const uuid = (value: string): TypedLiteral => ({ kind: "uuid", value })
-const span = (start: bigint, end: bigint): TypedLiteral => ({ kind: "span", start, end })
+const range = (start: bigint, end: bigint): TypedLiteral => ({ kind: "range", start, end })
 const vector = (...components: ReadonlyArray<number>): TypedLiteral => {
 	const value = VectorText.of(Float32Array.from(components))
 	if (!value.ok) {
@@ -616,26 +616,26 @@ const rawClasses: Readonly<Record<Exclude<GenCarrier, "code">, Classes>> = {
 	 * Code point order differs from UTF-16 order between U+E000 and a supplementary character such as U+1F600, whose
 	 * lead surrogate U+D83D sorts below U+E000 in UTF-16; C.UTF-8 orders by code point. Case and
 	 * a decomposed accent are distinct values: no normalization or folding changes text identity.
-	 * Spans in a small window around zero, adjacent, nested, overlapping and equal-bound, and the endpoint type's limits.
+	 * Ranges in a small window around zero, adjacent, nested, overlapping and equal-bound, and the endpoint type's limits.
 	 */
 	range4: [
-		span(0n, 1n),
-		span(1n, 3n),
-		span(0n, 3n),
-		span(2n, 5n),
-		span(-3n, 8n),
-		span(5n, 6n),
-		span(3n, 4n),
-		span(-2147483648n, 2147483647n)
+		range(0n, 1n),
+		range(1n, 3n),
+		range(0n, 3n),
+		range(2n, 5n),
+		range(-3n, 8n),
+		range(5n, 6n),
+		range(3n, 4n),
+		range(-2147483648n, 2147483647n)
 	],
 	range8: [
-		span(0n, 1n),
-		span(1n, 3n),
-		span(0n, 3n),
-		span(2n, 5n),
-		span(-3n, 8n),
-		span(5n, 6n),
-		span(-(2n ** 63n), 2n ** 63n - 1n)
+		range(0n, 1n),
+		range(1n, 3n),
+		range(0n, 3n),
+		range(2n, 5n),
+		range(-3n, 8n),
+		range(5n, 6n),
+		range(-(2n ** 63n), 2n ** 63n - 1n)
 	],
 	/**
 	 * Vectors in the cosine domain: unit vectors along each axis and between them, one opposite, one not unit-length.
@@ -706,7 +706,7 @@ const edgeClasses: Readonly<Partial<Record<Exclude<GenCarrier, "code">, Classes>
 	text: [text("\u0301"), text("\u200B"), text("\u05D0\u05D1"), text("\u200F"), text("a\u0301")]
 }
 
-/** The values of the Code contract's refined text: one or two of a, b and c. */
+/** The values of the Code domain's refined text: one or two of a, b and c. */
 const codeClasses: Classes = [text("a"), text("b"), text("ab"), text("c"), text("ca"), text("bb")]
 
 /**
@@ -815,9 +815,9 @@ export const valueClasses = (type: ScalarType, edge: boolean): Classes => {
 const admissionPatterns = new CompilePatterns()
 
 /**
- * Whether a value of a type's base is one of the type's values: every contract level's predicate and refinement holding
+ * Whether a value of a type's base is one of the type's values: every domain level's predicate and refinement holding
  * of it, judged as a schema's literal at the type is (scalar/compute/evaluate.ts refined, admitLiteral's DomainLiteral
- * judgment), the door a literal goes through, where literalProblem judges the base alone, so a contract's classes hold
+ * judgment), the door a literal goes through, where literalProblem judges the base alone, so a domain's classes hold
  * only what it admits (natural over bigint none of int8's negatives).
  */
 const admittedAt = (literal: TypedLiteral, type: ScalarType): boolean =>

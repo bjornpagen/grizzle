@@ -19,7 +19,7 @@ import { BatchRefused, CommitRefused, type ServerError } from "#adapter/errors/f
  * The failure vocabulary: every report the server can send is read once, at the wire, into exactly one class, and the
  * class carries what the server said as it said it.
  *
- * The oracle is PostgreSQL's own contract, stated here and never read from src: a SQLSTATE is five characters, each a
+ * The oracle is PostgreSQL's own specification, stated here and never read from src: a SQLSTATE is five characters, each a
  * digit or an ASCII capital; 40001 is serialization_failure and 40P01 deadlock_detected, the two refusals SERIALIZABLE
  * gives any transaction; 53200 out_of_memory and 54001 statement_too_complex are resource failures; class 28 is invalid
  * authorization; FATAL and PANIC end the session. The README promise is that a server-raised failure carries its

@@ -1,7 +1,7 @@
 /**
  * The host's same-key checks of a written relation's additions, decided where the relation is written
  * (runtime/write/normalize.ts HostChecks): its declared keys the host holds every field of, a key generation's by its
- * generation, which the host fills before it compares any, and its span keys the probe leaves to the host.
+ * generation, which the host fills before it compares any, and its range keys the probe leaves to the host.
  */
 import type { LawId } from "#compiler/core/ids.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
@@ -11,7 +11,7 @@ import type {
 	HostChecks,
 	HostKey,
 	HostKeyField,
-	HostSpanKey,
+	HostRangeKey,
 	KeyGeneration
 } from "#compiler/runtime/write/normalize.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -65,7 +65,7 @@ const heldAt = (
 }
 
 /** The host checks of a relation's keys, each at the fields it holds of rows that leave out `stamped` (`heldAt`), and of
- * its span candidate keys whose every field such a row holds. */
+ * its range candidate keys whose every field such a row holds. */
 export const hostChecks = (
 	keyLaws: ReadonlyArray<{
 		readonly fields: ReadonlyArray<LawField>
@@ -80,19 +80,27 @@ export const hostChecks = (
 			const held = heldAt(k.fields, stamped)
 			return held === undefined
 				? []
-				: [Object.freeze({ law: k.law, described: k.described, fields: held.map(hostKeyField) })]
+				: [
+						Object.freeze({
+							law: k.law,
+							described: k.described,
+							fields: held.map(hostKeyField),
+							compares: "every" as const
+						})
+					]
 		}),
-		spans: uniques.checks.flatMap(({ object: check, pairs }) =>
-			check.kind !== "span" ||
+		ranges: uniques.checks.flatMap(({ object: check, pairs }) =>
+			check.kind !== "range" ||
 			pairs !== "host" ||
-			[...check.equal, check.span].some((f) => stamped.some((s) => s.field.name === f.name))
+			[...check.equal, check.range].some((f) => stamped.some((s) => s.field.name === f.name))
 				? []
 				: [
 						Object.freeze({
 							law: check.law,
 							described: check.described,
 							equal: check.equal.map(hostKeyField),
-							span: { field: check.span.name, type: check.span.type }
+							range: { field: check.range.name, type: check.range.type },
+							compares: "every" as const
 						})
 					]
 		)
@@ -101,11 +109,11 @@ export const hostChecks = (
 /**
  * The host checks of a relation's additions in a stratum whose insert computes `computed`, fields its host rows leave
  * out, every row of the call holding the call's one value of each (ir/instant.ts Stamp `call`), which only the
- * statement that writes the rows computes: a key or span key over no computed field compares every addition, as the
+ * statement that writes the rows computes: a key or range key over no computed field compares every addition, as the
  * relation's own checks do (`hostChecks`); one over a computed field compares the puts' at all of its fields and the
  * inserted facts' at its other fields alone (runtime/write/normalize.ts KeyCompares), since two rows of one call that
- * agree there agree at it too; and a span key whose span the call computes is, for the inserted facts, a key of its
- * compared fields, since every span is nonempty (scalar/values/span.ts) and the call's one span overlaps itself.
+ * agree there agree at it too; and a range key whose range the call computes is, for the inserted facts, a key of its
+ * compared fields, since every range is nonempty (scalar/values/range.ts) and the call's one range overlaps itself.
  */
 export const computedChecks = (
 	keyLaws: ReadonlyArray<{
@@ -122,9 +130,9 @@ export const computedChecks = (
 	const held = (fields: ReadonlyArray<HostKeyField>): ReadonlyArray<HostKeyField> =>
 		fields.filter((f) => !computes(f))
 	const keys: Array<HostKey> = []
-	const spans: Array<HostSpanKey> = []
-	/** The keys a span key whose span the call computes is for the inserted facts, after every declared key. */
-	const spanKeys: Array<HostKey> = []
+	const ranges: Array<HostRangeKey> = []
+	/** The keys a range key whose range the call computes is for the inserted facts, after every declared key. */
+	const rangeKeys: Array<HostKey> = []
 	for (const k of own.keys) {
 		if (k.fields.some(computes)) {
 			keys.push(
@@ -135,14 +143,14 @@ export const computedChecks = (
 			keys.push(k)
 		}
 	}
-	for (const check of own.spans) {
-		if (!computes(check.span) && !check.equal.some(computes)) {
-			spans.push(check)
+	for (const check of own.ranges) {
+		if (!computes(check.range) && !check.equal.some(computes)) {
+			ranges.push(check)
 			continue
 		}
-		spans.push(Object.freeze({ ...check, compares: "put" as const }))
-		if (computes(check.span)) {
-			spanKeys.push(
+		ranges.push(Object.freeze({ ...check, compares: "put" as const }))
+		if (computes(check.range)) {
+			rangeKeys.push(
 				Object.freeze({
 					law: check.law,
 					described: check.described,
@@ -151,8 +159,10 @@ export const computedChecks = (
 				})
 			)
 		} else {
-			spans.push(Object.freeze({ ...check, equal: held(check.equal), compares: "insert" as const }))
+			ranges.push(
+				Object.freeze({ ...check, equal: held(check.equal), compares: "insert" as const })
+			)
 		}
 	}
-	return Object.freeze({ keys: [...keys, ...spanKeys], spans })
+	return Object.freeze({ keys: [...keys, ...rangeKeys], ranges })
 }

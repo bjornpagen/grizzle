@@ -25,7 +25,7 @@ import {
 	runsRelations,
 	Seat,
 	Shift,
-	spanCoverage,
+	rangeCoverage,
 	taggedArmsBox,
 	type TimekeepingParams,
 	Timesheet,
@@ -251,10 +251,10 @@ export const taggedArmsHistory: HistoryFamily<RunsParams> = {
 	}
 }
 
-export const spanCoverageHistory: HistoryFamily<VisitsParams> = {
-	family: spanCoverage,
-	templates: historyTemplates(spanCoverage),
-	install: (p) => historyInstall(spanCoverage, p),
+export const rangeCoverageHistory: HistoryFamily<VisitsParams> = {
+	family: rangeCoverage,
+	templates: historyTemplates(rangeCoverage),
+	install: (p) => historyInstall(rangeCoverage, p),
 	connect: (i) => {
 		switch (i.params.target) {
 			case "rota": {

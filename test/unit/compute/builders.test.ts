@@ -2,14 +2,14 @@
  * The scalar builders' typing (scalar/compute/builders.ts, scalar/compute/typing.ts) and the boundary where a JavaScript
  * caller's operands meet them.
  *
- * - Typing: every binary builder over every pair of operands, every conditional's two branches and every span function
+ * - Typing: every binary builder over every pair of operands, every conditional's two branches and every range function
  *   is typed, or refused as MalformedDescription, exactly as the builders' typing rules say, over the whole box.
- *   Oracle: the typing rules as a checker (nominalOf, hostKindOf, the span's own endpoint).
+ *   Oracle: the typing rules as a checker (nominalOf, hostKindOf, the range's own endpoint).
  * - Wild operands: a literal's type, a cast's target and a literal's value build from a descriptor a builder made and
  *   an int8 bigint, and every wild value is refused as MalformedDescription. Oracle: the boundary's specification.
  *
  * Features: each binary builder typed and refused but an equality, which meets every pair of the box's operands, all of
- * one base carrier, bigint; a conditional typed and refused, each span function typed and refused; live and every wild
+ * one base carrier, bigint; a conditional typed and refused, each range function typed and refused; live and every wild
  * kind at each site.
  */
 
@@ -24,7 +24,7 @@ import { sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { type ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { exactType, sameCarrier } from "#compiler/scalar/compute/types.ts"
-import { testPg, testSpan, v } from "#test/support/unit/compute/support.ts"
+import { testPg, testRange, v } from "#test/support/unit/compute/support.ts"
 import {
 	binary,
 	type BinaryOp,
@@ -44,7 +44,7 @@ import {
 	operands,
 	otherOf,
 	others,
-	type SpanFn,
+	type RangeFn,
 	operandTerms,
 	throws,
 	typedAs,
@@ -68,11 +68,11 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 				other: source.draw(element(others))
 			}),
 			(source) => ({
-				kind: "span",
-				fn: source.draw(element<SpanFn>(["lower", "upper", "width"])),
+				kind: "range",
+				fn: source.draw(element<RangeFn>(["lower", "upper", "width"])),
 				endpoint: source.draw(element<Endpoint>(["cents", "integer", "bigint"])),
 				descriptor: source.draw(element(["own", "other"] as const)),
-				operand: source.draw(element(["span", "no span"] as const))
+				operand: source.draw(element(["range", "no range"] as const))
 			})
 		])
 	),
@@ -88,12 +88,12 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 			"binary greatest refused",
 			"cond typed",
 			"cond refused",
-			"span lower typed",
-			"span lower refused",
-			"span upper typed",
-			"span upper refused",
-			"span width typed",
-			"span width refused"
+			"range lower typed",
+			"range lower refused",
+			"range upper typed",
+			"range upper refused",
+			"range width typed",
+			"range width refused"
 		] satisfies ReadonlyArray<Reached<BuilderFeature>>,
 		check: (_, c: Case<BuilderFeature>) => (sketch: BuilderCase) =>
 			Effect.sync(() => {
@@ -149,38 +149,38 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 						assert.equal(typedAs(build(), first.term), true, `cond(${firstName}, ${otherName})`)
 						return
 					}
-					case "span": {
+					case "range": {
 						const endpoint = endpointOf[sketch.endpoint]
-						const operand = sketch.operand === "span" ? v("s", testSpan(endpoint)) : cents
+						const operand = sketch.operand === "range" ? v("s", testRange(endpoint)) : cents
 						const descriptor =
 							sketch.descriptor === "own" ? endpoint : wrongEndpointOf[sketch.endpoint]
 						const build = () => computeCore[sketch.fn](operand, descriptor)
-						if (sketch.operand === "no span" || sketch.descriptor === "other") {
-							c.note(`span ${sketch.fn} refused`)
+						if (sketch.operand === "no range" || sketch.descriptor === "other") {
+							c.note(`range ${sketch.fn} refused`)
 							assert.equal(throws(build).reason._tag, "MalformedDescription")
 							return
 						}
-						c.note(`span ${sketch.fn} typed`)
+						c.note(`range ${sketch.fn} typed`)
 						const built = typeOf(build())
 						assert.ok(
 							sketch.fn === "width"
 								? built.carrier === "exactInteger"
 								: sameScalarType(built, endpoint.scalar),
-							`${sketch.fn} over a span of ${sketch.endpoint}`
+							`${sketch.fn} over a range of ${sketch.endpoint}`
 						)
 						return
 					}
 				}
 			}),
 		oracle: { kind: "specification", name: "the builders' typing rules as a checker" },
-		box: "every binary builder over every pair of operands, every conditional's two branches, and every span function over each endpoint, descriptor and operand",
+		box: "every binary builder over every pair of operands, every conditional's two branches, and every range function over each endpoint, descriptor and operand",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: "\t\tif (span !== undefined && !compatible(span.endpoint, field.scalar)) {",
-				replacement: "\t\tif (span === undefined) {",
-				why: "A span function takes any endpoint descriptor, its span's own or not; the typing property fails."
+				original: "\t\tif (range !== undefined && !compatible(range.endpoint, field.scalar)) {",
+				replacement: "\t\tif (range === undefined) {",
+				why: "A range function takes any endpoint descriptor, its range's own or not; the typing property fails."
 			},
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",

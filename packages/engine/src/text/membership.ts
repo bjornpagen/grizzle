@@ -33,7 +33,7 @@ const octetsTest = (octets: number, value: Expr): Expr =>
 	le(call("octet_length", [value]), lit.int(octets, types.integer))
 
 /**
- * The terms of the membership predicate over `value` (domainValue inside a domain CHECK), which AND joins, a contract's
+ * The terms of the membership predicate over `value` (domainValue inside a domain CHECK), which AND joins, a domain's
  * among its predicate's: a language's (patternTerms), or a byte bound's test before them, so PostgreSQL's regex engine
  * never reads a value past the bound.
  */

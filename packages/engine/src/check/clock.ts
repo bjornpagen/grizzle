@@ -12,20 +12,20 @@ import {
 } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { ownedLevels } from "#compiler/scalar/contract.ts"
+import { ownedLevels } from "#compiler/scalar/domain.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 
 /**
- * Whether a parameter's type is one a clock reading binds: an int8 type of at most one consumer's contract
- * (scalar/contract.ts ownedLevels), whose key its member's binding takes, which a contract over another's would not
+ * Whether a parameter's type is one a clock reading binds: an int8 type of at most one consumer's domain
+ * (scalar/domain.ts ownedLevels), whose key its member's binding takes, which a domain over another's would not
  * make alone.
  */
 const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t) && ownedLevels(t) <= 1
 
 /**
  * Whether `binding` may bind `name` among `params`: a scalar parameter of the program of an int8 type, bigint, natural or
- * one consumer's contract over either (isReadingType), the only types a reading of the clock is, which the reading is
- * cast to at bind so the contract judges it there; never an undeclared name or a relation parameter.
+ * one consumer's domain over either (isReadingType), the only types a reading of the clock is, which the reading is
+ * cast to at bind so the domain judges it there; never an undeclared name or a relation parameter.
  */
 const bindsReading = (params: ReadonlyArray<ParamDecl>, name: string): boolean => {
 	const decl = params.find((p) => p.name === name)

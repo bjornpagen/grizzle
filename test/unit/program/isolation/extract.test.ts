@@ -21,7 +21,7 @@
  * schema functions, nested; it counts by GROUP BY, HAVING, count(*), an aggregate call, ordered-set ones among
  * them, an aggregate inside COALESCE, or a window call; and it projects a scalar subquery, an ARRAY or an EXISTS.
  *
- * Oracle: the extractor's contract restated over the drawn shape, never over the built statements.
+ * Oracle: the extractor's specification restated over the drawn shape, never over the built statements.
  * - A read's polarity: NOT flips it, an EXCEPT arm after the first flips it, EXISTS keeps it and NOT EXISTS flips it
  *   in a condition, and in a value either is either way, `both`. Counted beneath a counting core (a GROUP BY, a
  *   HAVING, a call over many rows, an aggregate's or a window's), a scalar subquery and an ARRAY. Probe on the table
@@ -62,7 +62,7 @@
  * probes by the writes they gate and their core's row sources, each read marked where it stands beneath other probes
  * than the probe's chain. Each statement's facts are compared through their expansion (test/support/expanded.ts): the
  * extractor walks each query CTE once per arrival, an instance its sources use, and the expansion reads each instance
- * again at each use, which is what the contract above restates. The instances walk one query for each query CTE a
+ * again at each use, which is what the specification above restates. The instances walk one query for each query CTE a
  * source reads, and the instances of one query read alike, their modes apart (CteFacts.query).
  *
  * Planted in a scratch copy of the extractor, each of these fails the search: NOT EXISTS read as positive, an
@@ -101,8 +101,8 @@ import {
 	writeKey
 } from "#test/unit/program/isolation/extract.fixtures.ts"
 
-/** A change member's facts name every read by its mode, its own, its group and its binding, and every write by the positive reads that feed it, as the contract restated over the drawn statements says. Its budget is its suite's before it was a property (test/unit/program/isolation/extract.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
-export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheContractRestatedOverTheDrawnStatementsSays =
+/** A change member's facts name every read by its mode, its own, its group and its binding, and every write by the positive reads that feed it, as the specification restated over the drawn statements says. Its budget is its suite's before it was a property (test/unit/program/isolation/extract.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
+export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays =
 	property.explore(caseGen, {
 		needs: {},
 		budget: { runs: 500, steered: 500 },
@@ -301,12 +301,12 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the extractor's contract restated over the drawn statements: each read's mode from its place, its group and binding from its conditions, each write's positive reads"
+			name: "the extractor's specification restated over the drawn statements: each read's mode from its place, its group and binding from its conditions, each write's positive reads"
 		},
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheContractRestatedOverTheDrawnStatementsSays:-:0.1.2.0.1.5.0.0.0.1.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.3.0.3.1.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:0.1.2.0.1.5.0.0.0.1.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.3.0.3.1.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
 					"a read of W keyed by :a whose c_hidden, a law column of no field, and c_a equal another read's column: the model took the c_hidden equality as the binding and dropped the next, where the extractor skips an equality that binds nothing (SUBMITKEY's rotating stream, TEST_SEED 0xc818218f case 410)",
@@ -319,7 +319,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				original:
 					'\t\t\treturn field === undefined ? undefined : { kind: "column", of: named, field }\n',
 				replacement: "\t\t\treturn undefined\n",
-				why: "A column of another stored table's source in scope binds nothing: a read the contract binds at another table's column, W's at `stored W.b`, is of no one group (the kept case). A program reaches it where a region reads one relation whole, beside a relational filter correlated to its column (an attempt for every session whose package holds no document 0, its NOT EXISTS over Node at the session's package), where SITKEY's fenced chain steps (b4412653db) left borrow-sites, whose kill this was, no case that does."
+				why: "A column of another stored table's source in scope binds nothing: a read the domain binds at another table's column, W's at `stored W.b`, is of no one group (the kept case). A program reaches it where a region reads one relation whole, beside a relational filter correlated to its column (an attempt for every session whose package holds no document 0, its NOT EXISTS over Node at the session's package), where SITKEY's fenced chain steps (b4412653db) left borrow-sites, whose kill this was, no case that does."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",

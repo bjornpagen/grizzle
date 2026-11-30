@@ -1128,7 +1128,7 @@ const int = (value: number): Expr => lit.int(value, types.integer)
 /**
  * The scalar expressions the installation lowers into its tables and domains from `model`, the roots of each: every
  * stored relation's generated field, and its law model's natives' (a table's CHECK, a law column's term and guard, a
- * closed check's guards, a contract domain's predicate). What a set literal or cast among them names (setRosters) and
+ * closed check's guards, a declared domain's predicate). What a set literal or cast among them names (setRosters) and
  * the library functions they call (physical/ddl/library.ts libraryCalls) are installed for them.
  */
 export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {

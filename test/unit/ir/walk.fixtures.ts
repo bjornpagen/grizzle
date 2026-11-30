@@ -228,7 +228,7 @@ const node =
 			map(nonEmpty, (args) => ({ kind: "or", args })),
 			map(inner, (arg) => ({ kind: "not", arg })),
 			(source) => ({ kind: "allen", left: source.draw(inner), mask: 1, right: source.draw(inner) }),
-			(source) => ({ kind: "pointIn", point: source.draw(inner), span: source.draw(inner) }),
+			(source) => ({ kind: "pointIn", point: source.draw(inner), range: source.draw(inner) }),
 			(source) => ({
 				kind: "absent",
 				source: source.draw(sourceOf(inner, imported)),

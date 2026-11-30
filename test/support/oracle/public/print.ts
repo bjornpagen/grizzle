@@ -57,7 +57,7 @@ const literal = (l: TypedLiteral): string => {
 			return l.handle
 		case "handles":
 			return `{${Arr.join(l.handles, ",")}}`
-		case "span":
+		case "range":
 			return `[${l.start},${l.end})`
 		case "vector":
 			return l.value.toString()
@@ -187,7 +187,7 @@ const rule = (r: Rule<ParentColumn>): string => {
 			(s) => `r.in(${variable(s.left)}, [${Arr.join(Arr.map(s.values, literal), ", ")}])`
 		),
 		...Arr.map(r.allens, (a) => `r.allen(${variable(a.left)}, ${a.mask}, ${variable(a.right)})`),
-		...Arr.map(r.pointIns, (p) => `r.pointIn(${variable(p.point)}, ${variable(p.span)})`),
+		...Arr.map(r.pointIns, (p) => `r.pointIn(${variable(p.point)}, ${variable(p.range)})`),
 		...Arr.map(
 			r.connectives,
 			(j) => `r.${j.kind}([${Arr.join(Arr.map(j.args, comparison), ", ")}])`

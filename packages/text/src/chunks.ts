@@ -325,7 +325,7 @@ const firstUnlike = (a: Uint8Array, i: number, b: Uint8Array, k: number, run: nu
 
 /**
  * What the SQL lexer reads of a text: a string, or a text's chunks read as one (`ChunkView`). A slice is built of the
- * units it spans alone.
+ * units it ranges alone.
  */
 export interface TextView {
 	readonly length: number
@@ -338,7 +338,7 @@ export interface TextView {
 /**
  * A text's chunks read as one text (TextView), by offset: a unit or a search found in the chunk that holds it, the
  * chunk a read last reached kept so a read in order finds it at once, and a slice joined of the parts of the chunks it
- * spans, nothing beyond them. It reads any cut of a text into strings, a text's chunks (TextChunks) among them.
+ * ranges, nothing beyond them. It reads any cut of a text into strings, a text's chunks (TextChunks) among them.
  */
 export class ChunkView implements TextView {
 	readonly #chunks: ReadonlyArray<string>

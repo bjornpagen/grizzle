@@ -194,7 +194,7 @@ export interface MembershipLowering {
  * reads the session's delta of its relation (RegionLowering) and no parameter; a write program's read-back; a
  * write filter's membership, which reads its row; or a law's full violation query, the migration's probe
  * (deploy/diff) of a law over closed relations alone, a query over declared values only, which types a text refinement
- * no `__text_` domain names (a contract's base pattern no stored column carries) as text, where any other query refuses
+ * no `__text_` domain names (a domain's base pattern no stored column carries) as text, where any other query refuses
  * it.
  */
 type ConservativeSubject =

@@ -1,6 +1,6 @@
 /**
  * The physical analysis's dependency tables (analysis/physical/fds.ts Dependencies), against a brute-force oracle over
- * small generated tables: a heading of up to six columns, hidden attributes beside it, dependencies that read spans at
+ * small generated tables: a heading of up to six columns, hidden attributes beside it, dependencies that read ranges at
  * a point, point rules, evidence contexts, and an identity of alternatives of requirements of key options, the shape a
  * rule region's identification takes, encoded as the rules encode it (one hidden attribute per requirement).
  *
@@ -148,7 +148,7 @@ export const aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteFo
 					"test/unit/analysis/physical/dependencies.test.ts#aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteForceOracleDoesAndProvesEveryKeyTheCappedSearchFound:-:0.4.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.2.1.1.1.1.0.0.1.0.0"
 				),
 				reason:
-					"a dependency that reads the point an immediate rule pins and derives that span's column: the row's proof holds the pin, so it is immediate, never the dependency's query-local context alone",
+					"a dependency that reads the point an immediate rule pins and derives that range's column: the row's proof holds the pin, so it is immediate, never the dependency's query-local context alone",
 				since: "2026-11-05"
 			}
 		],

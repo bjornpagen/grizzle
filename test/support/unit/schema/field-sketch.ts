@@ -6,12 +6,12 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyRoster } from "#compiler/types/schema/relation.ts"
 import { Id } from "#test/support/ids.ts"
 import { plainDescriptors } from "#test/support/unit/scalar/support.ts"
-import { bareContract, rawClosedId, rawSpan, regex } from "#test/support/unit/schema/support.ts"
+import { bareDomain, rawClosedId, rawRange, regex } from "#test/support/unit/schema/support.ts"
 
 /**
  * A field type as a caller declares it, drawn over a box its bounds define: every one of PostgreSQL's plain types that is a
  * descriptor by itself, numeric over the whole typmod box, uuid, a refined text of a drawn character class and length or the
- * wildcard, a contract over a drawn base, a span over an integer type with or without a width, a closed id or a set
+ * wildcard, a domain over a drawn base, a range over an integer type with or without a width, a closed id or a set
  * over one of the caller's rosters, and a vector of any admitted dimension count. A suite builds the descriptor with
  * `fieldOf` and states its own model of the sketch.
  */
@@ -61,7 +61,7 @@ export type PatternSketch =
 			readonly more: number
 	  }
 
-/** A contract's base: any field type but a contract, a set and a span, which no contract is over. */
+/** A domain's base: any field type but a domain, a set and a range, which no domain is over. */
 export type BaseSketch =
 	| { readonly kind: "pg"; readonly member: PlainMember }
 	| { readonly kind: "numeric"; readonly precision: number; readonly scale: number }
@@ -72,15 +72,15 @@ export type BaseSketch =
 
 export type SketchedField =
 	| BaseSketch
-	| { readonly kind: "contract"; readonly name: string; readonly base: BaseSketch }
+	| { readonly kind: "domain"; readonly name: string; readonly base: BaseSketch }
 	| {
-			readonly kind: "span"
+			readonly kind: "range"
 			readonly endpoint: "integer" | "bigint"
 			readonly width: Option.Option<number>
 	  }
 	| { readonly kind: "bits"; readonly roster: number }
 
-/** The letters a character class spans: a to z. */
+/** The letters a character class ranges: a to z. */
 const letters = 26
 
 /** A refined text's pattern, the wildcard one draw in five. */
@@ -121,7 +121,7 @@ const numericSketchGen: Gen<Extract<BaseSketch, { readonly kind: "numeric" }>> =
 const memberGen: Gen<PlainMember> = (source) =>
 	Arr.getUnsafe(plainMembers, source.draw(int(0, plainMembers.length - 1)))
 
-/** The base arms over `rosters` rosters, `member` drawing a `pg` member: one per kind a contract may be over. */
+/** The base arms over `rosters` rosters, `member` drawing a `pg` member: one per kind a domain may be over. */
 const baseArms = (
 	rosters: number,
 	member: Gen<PlainMember>
@@ -134,17 +134,17 @@ const baseArms = (
 	map(int(1, 16_000), (dimensions): BaseSketch => ({ kind: "vector", dimensions }))
 ]
 
-/** A field sketch over `rosters` rosters (at least one), each kind equally often, contracts named by `contractName`. */
-export const fieldSketchGen = (rosters: number, contractName: Gen<string>): Gen<SketchedField> =>
+/** A field sketch over `rosters` rosters (at least one), each kind equally often, domains named by `domainName`. */
+export const fieldSketchGen = (rosters: number, domainName: Gen<string>): Gen<SketchedField> =>
 	oneOf<SketchedField>([
 		...baseArms(rosters, memberGen),
 		(source) => ({
-			kind: "contract",
-			name: source.draw(contractName),
+			kind: "domain",
+			name: source.draw(domainName),
 			base: source.draw(oneOf(baseArms(rosters, memberGen)))
 		}),
 		(source) => ({
-			kind: "span",
+			kind: "range",
 			endpoint: source.draw(boolean) ? "bigint" : "integer",
 			width: source.draw(option(int(1, 1000)))
 		}),
@@ -176,13 +176,13 @@ export const fieldOf = (
 	rosters: Arr.NonEmptyReadonlyArray<DrawnRoster>
 ): FieldBase => {
 	switch (s.kind) {
-		case "contract":
-			return bareContract(s.name, baseOf(s.base, rosters))
-		case "span":
+		case "domain":
+			return bareDomain(s.name, baseOf(s.base, rosters))
+		case "range":
 			return Option.match(s.width, {
-				onNone: () => rawSpan(s.endpoint === "bigint" ? int8 : int4),
+				onNone: () => rawRange(s.endpoint === "bigint" ? int8 : int4),
 				onSome: (width) =>
-					s.endpoint === "bigint" ? rawSpan(int8, BigInt(width)) : rawSpan(int4, width)
+					s.endpoint === "bigint" ? rawRange(int8, BigInt(width)) : rawRange(int4, width)
 			})
 		case "bits":
 			return bit(Arr.getUnsafe(rosters, s.roster))

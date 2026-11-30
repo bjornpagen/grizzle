@@ -101,13 +101,13 @@ export const reviewedText = (file: FileText): string => {
 }
 
 /**
- * A booking of a room for a span of slots, keyed by both: its key a no-overlap constraint over a GiST index whose room
+ * A booking of a room for a range of slots, keyed by both: its key a no-overlap constraint over a GiST index whose room
  * column btree_gist serves, so the version that adds it creates the extension in its first file, a database-wide
  * statement (sql/print.ts commandsOf) before the transactional files after it.
  */
 const Booking = relation(
 	"Booking",
-	{ room: f.uuid, during: f.span(f.integer, undefined), id: f.uuid },
+	{ room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid },
 	["room", "during"]
 )
 

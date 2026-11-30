@@ -111,7 +111,7 @@ export type OutsideProbe =
 	| { readonly kind: "unique"; readonly object: UniqueObject }
 
 /** A probe's parameters, the given values it compares: every field its object reads, each once, in the object's order,
- * a declared key's compared fields then its span. */
+ * a declared key's compared fields then its range. */
 export const probeParams = (probe: OutsideProbe): ReadonlyArray<LawField> => [
 	...new Set(readFields(probe.object))
 ]
@@ -129,8 +129,8 @@ export const probeIdentity = (
 
 /** An object a statement probes, and who refuses two requested facts of one enumerated input that it cannot both hold:
  * the host, before any SQL (normalize.ts), which compares the values of every declared key whose fields it holds
- * (`hostHeld`), so of every such key object, and the spans of every span object of such fields an insert of complete
- * facts probes; or the statement, at a unique index, whose predicate and fields are no declared key's, at a span
+ * (`hostHeld`), so of every such key object, and the ranges of every range object of such fields an insert of complete
+ * facts probes; or the statement, at a unique index, whose predicate and fields are no declared key's, at a range
  * primary key, and at an object reading a generated field, which PostgreSQL computes and the host never does. A carrier's or a described member's pairs are always the statement's: nobody
  * normalized them. */
 export interface Probed {
@@ -138,8 +138,8 @@ export interface Probed {
 	readonly pairs: "host" | "statement"
 	/**
 	 * Which requested fact of a pair within the input the refusal names: the least of either, by key (`every`); or, at
-	 * an insertion's span arbiter, one requested anew before one an equal stored fact repeats (`requestedAnew`), the
-	 * fact the stored state does not already hold, as the classification after a READ COMMITTED span insert names it.
+	 * an insertion's range arbiter, one requested anew before one an equal stored fact repeats (`requestedAnew`), the
+	 * fact the stored state does not already hold, as the classification after a READ COMMITTED range insert names it.
 	 */
 	readonly witness: "every" | "requestedAnew"
 }
@@ -175,17 +175,19 @@ export const hostHeld = (field: Pick<LawField, "writing">): boolean => {
 /** Whether a unique object's guards select the rows it holds apart. */
 const predicated = (u: UniqueObject): boolean => u.kind === "guarded"
 
-/** The fields an object compares, its span counted. */
+/** The fields an object compares, its range counted. */
 const width = (u: UniqueObject): number => witnessFields(u).length
 
 /** Whether every conflict of `b` is a conflict of `a`: `a` has no predicate, compares a subset of `b`'s fields for
- * equality, and compares its span, if any, by overlap where `b` does, or for equality. */
+ * equality, and compares its range, if any, by overlap where `b` does, or for equality. */
 const subsumes = (a: UniqueObject, b: UniqueObject): boolean => {
 	const compared: ReadonlyArray<LawField> = b.equal
 	return (
 		!predicated(a) &&
 		a.equal.every((f) => compared.includes(f)) &&
-		(a.kind !== "span" || (b.kind === "span" && a.span === b.span) || compared.includes(a.span))
+		(a.kind !== "range" ||
+			(b.kind === "range" && a.range === b.range) ||
+			compared.includes(a.range))
 	)
 }
 
@@ -226,7 +228,7 @@ const beyondKeys = ({ primary, others, keys }: UniqueObjects): ReadonlyArray<Uni
 }
 
 /** `objects` as a statement probes them, each with who refuses a pair of it within one input: the host at a key, and at
- * a span a complete insert probes (`complete`, normalize.ts hostChecks), whose every field it holds (`hostHeld`); the
+ * a range a complete insert probes (`complete`, normalize.ts hostChecks), whose every field it holds (`hostHeld`); the
  * statement anywhere else. */
 const probedAt = (
 	objects: ReadonlyArray<UniqueObject>,
@@ -238,7 +240,7 @@ const probedAt = (
 				object,
 				witness: "every",
 				pairs:
-					(object.kind === "key" || (object.kind === "span" && complete.includes(object))) &&
+					(object.kind === "key" || (object.kind === "range" && complete.includes(object))) &&
 					readFields(object).every(hostHeld)
 						? "host"
 						: "statement"
@@ -416,7 +418,7 @@ interface BranchRows {
  *
  * They are the facts the pair `EXISTS (SELECT 1 FROM <input> AS o WHERE <o meets the guards> AND <o conflicts with the
  * fact> AND (<o's fields>) <> (<the fact's>))` keeps: a fact o meeting the guards, equal to the fact at the check's
- * compared fields and, at a span object, its span overlapping the fact's, and unequal to it at some field, so neither
+ * compared fields and, at a range object, its range overlapping the fact's, and unequal to it at some field, so neither
  * the fact itself nor one equal to it at every field. PostgreSQL estimates a CTE it holds no statistics of at a row and
  * ran that pair as a nested loop of two scans of the input, k² rows for a check k facts meet.
  *
@@ -431,14 +433,14 @@ interface BranchRows {
  * nested loop over the input, its rows times the facts paired, every fact where every fact is paired, which is the
  * pair's own cost the windows replace.
  *
- * - At an object of no span: a fact is paired where its partition by the compared fields holds another fact,
+ * - At an object of no range: a fact is paired where its partition by the compared fields holds another fact,
  *   `count(*) OVER (PARTITION BY <compared>) > 1`.
- * - At a span object: every span is nonempty, bounded and half-open (ir/scalar.ts SpanInfo), so lower() and upper()
- *   are never NULL, and two spans overlap exactly where each starts before the other ends. Over each partition by the
- *   compared fields, ordered by lower(span), a fact's reach is max(upper(span)) over the facts starting no later than
+ * - At a range object: every range is nonempty, bounded and half-open (ir/scalar.ts RangeInfo), so lower() and upper()
+ *   are never NULL, and two ranges overlap exactly where each starts before the other ends. Over each partition by the
+ *   compared fields, ordered by lower(range), a fact's reach is max(upper(range)) over the facts starting no later than
  *   it (the default frame, which takes its peers), one value for peers. A fact r is paired where the fact before it
- *   reaches past r's start, lag(reach, 1, lower(span)) > lower(span), or the fact after it starts before r's end,
- *   lead(lower(span), 1, upper(span)) < upper(span); the defaults, r's own start and end, hold neither. Each holds only
+ *   reaches past r's start, lag(reach, 1, lower(range)) > lower(range), or the fact after it starts before r's end,
+ *   lead(lower(range), 1, upper(range)) < upper(range); the defaults, r's own start and end, hold neither. Each holds only
  *   of an overlap: a reach past r's start is the end of a fact starting no later than r, another fact, or r itself
  *   where the fact before r is its peer, which then overlaps it; and the fact after r starts no earlier than r, so
  *   starting before r's end it overlaps r. Each overlap holds one: a fact y overlapping r and starting before it starts
@@ -488,7 +490,7 @@ const pairedFacts = (
 		false
 	)
 	const unique = factsAt(distinct, distinctColumns)
-	if (check.kind !== "span") {
+	if (check.kind !== "range") {
 		const counted = supply.relation(internal("facts at the compared fields"))
 		const countedColumns = columnsOf()
 		const facts = supply.column(internal("count at the compared fields"))
@@ -520,7 +522,7 @@ const pairedFacts = (
 	const lower = (e: Expr): Expr => call("lower", [e])
 	const upper = (e: Expr): Expr => call("upper", [e])
 	const byStart = (at: (f: LawField) => Expr): WindowSpec =>
-		windowOf(check.equal.map(at), [asc(lower(at(check.span)))])
+		windowOf(check.equal.map(at), [asc(lower(at(check.range)))])
 	const reached = supply.relation(internal("facts with their reach"))
 	const reachedColumns = columnsOf()
 	const reach = supply.column(internal("reach"))
@@ -541,14 +543,14 @@ const pairedFacts = (
 							[
 								...reaching.carried,
 								target({
-									...call("lag", [col(reached, reach), one, lower(reaching.at(check.span))]),
+									...call("lag", [col(reached, reach), one, lower(reaching.at(check.range))]),
 									over: byStart(reaching.at)
 								}),
 								target({
 									...call("lead", [
-										lower(reaching.at(check.span)),
+										lower(reaching.at(check.range)),
 										one,
-										upper(reaching.at(check.span))
+										upper(reaching.at(check.range))
 									]),
 									over: byStart(reaching.at)
 								})
@@ -562,7 +564,7 @@ const pairedFacts = (
 												[
 													...unique.carried,
 													target({
-														...call("max", [upper(unique.at(check.span))]),
+														...call("max", [upper(unique.at(check.range))]),
 														over: byStart(unique.at)
 													})
 												],
@@ -586,8 +588,8 @@ const pairedFacts = (
 			)
 		],
 		where: or([
-			gt(col(neighboured, before), lower(of(check.span))),
-			lt(col(neighboured, after), upper(of(check.span)))
+			gt(col(neighboured, before), lower(of(check.range))),
+			lt(col(neighboured, after), upper(of(check.range)))
 		]),
 		of
 	}
@@ -614,7 +616,7 @@ const pairedFacts = (
  *   negated, a conflict within the ChangeSet. Host normalization refuses such a pair among an enumerated input's facts
  *   before any SQL at every object whose pairs are the host's (`Probed`); the statement checks it for a carrier
  *   or a described member, which nobody normalized, at a unique index, whose predicate and fields are no declared key's,
- *   at a span primary key a generated addition is probed at, whose overlaps the host does not compare, and at an object
+ *   at a range primary key a generated addition is probed at, whose overlaps the host does not compare, and at an object
  *   reading a generated field, whose value the host never computes.
  *
  * A requested fact's value at a generated field is its generation expression over the fields it carries, cast into
@@ -633,7 +635,7 @@ const pairedFacts = (
  *
  * The objects are a relation's unique objects other than its arbiter: a declared
  * candidate key (Unique), a key over a selected side (Unique over its law columns, with its selection), the generated
- * uniques of foreign keys, a constant selection's among them (Unique over a superkey), a span candidate key (WithoutOverlaps, an exclusion that raises 23P01) and the temporal unique of a PERIOD
+ * uniques of foreign keys, a constant selection's among them (Unique over a superkey), a range candidate key (WithoutOverlaps, an exclusion that raises 23P01) and the temporal unique of a PERIOD
  * reference's selected target. An object whose every conflict is also a conflict of the arbiter or of another probed
  * object without a predicate needs no probe of its own: its visible occupants are found there, and its unseen ones
  * abort the apply. A constant selection's composite unique (the referenced fields and the selector fields) always

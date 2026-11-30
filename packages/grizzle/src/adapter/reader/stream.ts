@@ -37,7 +37,7 @@ import type { Advice } from "#compiler/plan/runtime.ts"
  * bound, any failure of the flight (wire/batch.ts readFailureIn), and an answer that contradicts the program's proofs
  * (UnreadableAnswer), each classified once (live/call-error.ts readCallError). A failure before the read answered a row
  * is the stream's one event: a call whose input PostgreSQL refuses as it binds it (a parameter outside its pattern or
- * contract, ParamRejected, LawRejected), whose session is never acquired or whose statement never encodes, never
+ * domain, ParamRejected, LawRejected), whose session is never acquired or whose statement never encodes, never
  * opened an answer, so no `reset` says one began. The stream itself never fails.
  *
  * Its session is leased for the flight alone and released as the flight ends, before `ready` is sent; interrupting the
@@ -105,7 +105,7 @@ export const listEvents: ShapeEvents<AnsweredListEvent<DecodedRow>> = {
 /**
  * How a read surfaces its flight's failure (wire/batch.ts asReadFailure), the server's refusal by a domain
  * the statement cast a value to read as what it refused (db/context.ts domain): a parameter's value outside its pattern
- * as ParamRejected, a value a contract's or a pattern's domain refuses as LawRejected with the laws it discharges.
+ * as ParamRejected, a value a domain's or a pattern's domain refuses as LawRejected with the laws it discharges.
  */
 const readFailureOf =
 	(ctx: Pick<ServedDbContext, "domain">) =>

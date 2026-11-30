@@ -43,7 +43,7 @@ export interface RecordsLayout {
 
 /**
  * Why a found row or an entry is none of a records' rows, refused by the reader of the facts as its caller refuses: the
- * compile's as a malformed description of its call, a served login's as a broken contract.
+ * compile's as a malformed description of its call, a served login's as a broken promise.
  */
 type RecordsRefusal = (what: string) => never
 

@@ -9,7 +9,7 @@
  * ExecOnConflictSelect and ExecCheckTIDVisible, PostgreSQL 19, which judge the row's visibility first), a
  * SerializationFailure, and the retry's precheck refuses an outside row on the key's law. At READ COMMITTED,
  * PostgreSQL 19 would judge an outside row by the role's SELECT policy before any WHERE and raise 42501, which is why
- * the certificate's level is part of the contract.
+ * the certificate's level is part of the domain.
  *
  * Seat(id, team, holder) is keyed by id. The role `holder` inserts MySeat, the seats of the session's subject, and Gate,
  * and nothing else. Its workload is `take`, an insertion of a seat through MySeat that reads back the seats it added

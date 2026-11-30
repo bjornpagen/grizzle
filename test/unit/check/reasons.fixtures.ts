@@ -84,7 +84,7 @@ const matchLoc = (
 	return defined(defined(stage.arms[arm]).matches[m]).loc
 }
 
-/** Item ids whose qty is the parameter q: Qty is a contract over integer (test/unit/check/schemas.ts). */
+/** Item ids whose qty is the parameter q: Qty is a domain over integer (test/unit/check/schemas.ts). */
 const itemsOfQty = queryDesc(
 	rule({
 		vars: vars("Item", "id"),
@@ -225,7 +225,7 @@ export const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
 
 /**
  * The answer the literal's type gives it: a value of another host kind or outside the base's range is no literal of
- * the base (MalformedDescription), one outside the contract or the language is DomainLiteral, else admitted. The
+ * the base (MalformedDescription), one outside the domain or the language is DomainLiteral, else admitted. The
  * language is judged here by RegExp; the checker decides it by its own NFA.
  */
 export const expectedOf = (

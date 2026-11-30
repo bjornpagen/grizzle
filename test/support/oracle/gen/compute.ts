@@ -451,7 +451,7 @@ const literalShy: ReadonlySet<ComputeFn> = new Set<ComputeFn>(["least", "greates
 const compareOpsList: ReadonlyArray<CompareOp> = ["eq", "ne", "lt", "le", "gt", "ge"]
 
 /**
- * Operands meet when they share a carrier, and a closed id's roster (the generated types carry no contract), or when one
+ * Operands meet when they share a carrier, and a closed id's roster (the generated types carry no domain), or when one
  * is an exact value of the other's family (types.ts meets).
  */
 const meets = (a: ScalarType, b: ScalarType): boolean => {
@@ -496,10 +496,10 @@ const resolveLeaf = (
 	want: ScalarType | undefined
 ): Resolved | undefined => {
 	/**
-	 * A contract column meets no plain operand without Type.base, which the generator does not draw, so computed
-	 * terms read plain columns only; contracts take part in comparisons with literals and parameters instead.
+	 * A domain column meets no plain operand without Type.base, which the generator does not draw, so computed
+	 * terms read plain columns only; domains take part in comparisons with literals and parameters instead.
 	 */
-	const plainColumns = Arr.filter(scope.heading, (c) => c.type.contract === undefined)
+	const plainColumns = Arr.filter(scope.heading, (c) => c.type.domain === undefined)
 	const columns =
 		want === undefined ? plainColumns : Arr.filter(plainColumns, (c) => meets(c.type, want))
 	if (want !== undefined && (s.literal || columns.length === 0)) {

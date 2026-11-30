@@ -11,7 +11,7 @@ import type { LawModel } from "#compiler/laws/model/model.ts"
  * discharges each (laws/model/plan.ts ContainmentDischarge): its two sides, the law, and the context the law model's
  * discharge of it holds in, immediate exactly where an immediate native holds it at every statement (the law model's
  * `immediate`), committed-snapshot where a deferred foreign key or the rule judge holds it at COMMIT. A coverage law
- * proves coverage of a span, not the existence of one matching fact, and a containment with a selected side holds only
+ * proves coverage of a range, not the existence of one matching fact, and a containment with a selected side holds only
  * for the facts its selector picks, which no catalog can say: neither gives evidence. The law model states them once
  * (LawModel.existence).
  */
@@ -54,7 +54,7 @@ export const noViewEvidence: ViewEvidence = { keys: [], containments: [] }
  * declared containments' (LawModel.existence):
  *
  * - each inherited key with its unique index, so every compilation that reads a view relies on exactly the indexes the
- *   installation creates; a view's unique index compares its spans as values;
+ *   installation creates; a view's unique index compares its ranges as values;
  * - each containment a definition draws, the view's columns in the target's fields, resting on the laws of the declared
  *   containments its draw rides on, in the strongest of their contexts and committed snapshot, where the view's table
  *   holds its definition's rows: every committed state's. A draw riding on a containment no existence evidence states
@@ -68,7 +68,7 @@ export const derivedEvidence = (
 		a.keys.map((k): CatalogKey => ({
 			relation: a.name,
 			fields: k.fields,
-			spans: [],
+			ranges: [],
 			kind: "uniqueIndex",
 			constraint: k.index
 		}))

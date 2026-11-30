@@ -371,7 +371,7 @@ export const btreeMaxItemSize =
  * @limitKind derived
  * @owner PostgreSQL 19.0
  * @unit bytes
- * @scope one GiST index entry, a span key's among them
+ * @scope one GiST index entry, a range key's among them
  * @derivation gist_private.h's GiSTPageSize, BLCKSZ - SizeOfPageHeaderData - MAXALIGN(sizeof(GISTPageOpaqueData))
  *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/access/gist_private.h#L474-L475), less the
  *   entry's one ItemIdData, as gistfitpage counts it
@@ -386,7 +386,7 @@ export const gistMaxItemSize =
  * @limitKind published
  * @owner PostgreSQL 19.0
  * @unit columns
- * @scope one index: a key's, a span key's GiST constraint, an access path's
+ * @scope one index: a key's, a range key's GiST constraint, an access path's
  * @constraint compile-time constant
  * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/pg_config_manual.h#L79
  * @quote #define INDEX_MAX_KEYS 32
@@ -496,7 +496,7 @@ type Family =
 	| "record"
 
 /**
- * The families a GiST class serves, the scalars a span key may hold: every family but vector and a variant's record,
+ * The families a GiST class serves, the scalars a range key may hold: every family but vector and a variant's record,
  * inet's under core's inet_ops (GistInetKey), every other's under btree_gist's class.
  */
 type GistFamily = Exclude<Family, "vector" | "record">
@@ -538,7 +538,7 @@ const literalCount = (e: ExprDesc): number | undefined => {
 }
 
 /**
- * A length a contract predicate bounds its value by: char_length, its code points (Text.charLength), or
+ * A length a domain predicate bounds its value by: char_length, its code points (Text.charLength), or
  * octet_length, its UTF-8 bytes (Text.octetLength).
  */
 export type LengthMeasure = "charLength" | "octetLength"
@@ -547,7 +547,7 @@ const isLengthOfValue = (measure: LengthMeasure, e: ExprDesc): boolean =>
 	e.kind === "compute" && e.fn === measure && e.args.length === 1 && e.args[0]?.kind === "value"
 
 /**
- * The upper bound a contract predicate puts on its value's `measure`, its char_length in code points or its
+ * The upper bound a domain predicate puts on its value's `measure`, its char_length in code points or its
  * octet_length in bytes: measure(v) <= n, < n, = n, between(measure(v), lo, hi), in [...], their mirror images, and
  * conjunctions. Infinity, the top of the bounds' min order, when the predicate bounds no such length; -Infinity, the
  * greatest of no lengths, for an `in` of no values, which no length meets.
@@ -639,7 +639,7 @@ const languageByteBound = (language: TextLanguage): number =>
 		: (language.check.bounds?.bytes ?? Number.POSITIVE_INFINITY)
 
 /**
- * The most UTF-8 bytes a contract predicate admits of its text value: its octet_length bound, exact, and its
+ * The most UTF-8 bytes a domain predicate admits of its text value: its octet_length bound, exact, and its
  * char_length bound, utf8EncodingMaxBytes a code point, whichever is less; Infinity when it bounds neither.
  */
 const predicateByteBound = (predicate: ExprDesc): number =>
@@ -650,7 +650,7 @@ const predicateByteBound = (predicate: ExprDesc): number =>
 
 /**
  * The most UTF-8 bytes a text-valued descriptor admits, declared or inferred: its pattern's bound, tightened by every
- * contract's predicate bound on the way down (predicateByteBound); Infinity when nothing bounds it.
+ * domain's predicate bound on the way down (predicateByteBound); Infinity when nothing bounds it.
  */
 export const textByteBound = (desc: FieldDesc): number => {
 	if (desc.kind === "text") {
@@ -667,7 +667,7 @@ export const textByteBound = (desc: FieldDesc): number => {
 
 const isTextDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "text"
 
-/** Whether a span's endpoint is a date, date itself or a contract over it: a daterange's, of 4-byte bounds. */
+/** Whether a range's endpoint is a date, date itself or a domain over it: a daterange's, of 4-byte bounds. */
 const isDateEndpoint = (desc: FieldDesc): boolean => {
 	const bare = bareDesc(desc)
 	return bare.kind === "pg" && bare.type === "date"
@@ -932,25 +932,25 @@ export const gistEntryBytes = (
 }
 
 /**
- * A span key's GiST layout: its scalar fields through btree_gist, then its span last, and the most bytes its entry can
+ * A range key's GiST layout: its scalar fields through btree_gist, then its range last, and the most bytes its entry can
  * reach; or the fault of a scalar field btree_gist has no operator class for, or of an entry above a GiST page.
  */
-const spanKeyGist = (
+const rangeKeyGist = (
 	datums: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>,
-	span: { readonly field: string; readonly datum: DatumBound }
-): Result.Result<{ readonly span: string; readonly bytes: GistEntryBytes }, KeyFault> =>
+	range: { readonly field: string; readonly datum: DatumBound }
+): Result.Result<{ readonly range: string; readonly bytes: GistEntryBytes }, KeyFault> =>
 	Result.map(
 		gistEntry(
-			datums.filter((d) => d.field !== span.field),
-			span
+			datums.filter((d) => d.field !== range.field),
+			range
 		),
-		(bytes) => ({ span: span.field, bytes })
+		(bytes) => ({ range: range.field, bytes })
 	)
 
 declare const gistEntryBrand: unique symbol
 
 /**
- * The most bytes a span key's GiST entry can reach, proved within a GiST page: minted by gistEntry alone, so a value of
+ * The most bytes a range key's GiST entry can reach, proved within a GiST page: minted by gistEntry alone, so a value of
  * it is that check's result.
  */
 export type GistEntryBytes = number & { readonly [gistEntryBrand]: true }
@@ -958,16 +958,16 @@ export type GistEntryBytes = number & { readonly [gistEntryBrand]: true }
 const provedGist = nominal<number, GistEntryBytes>()
 
 /**
- * A span key's GiST entry, its scalar columns through btree_gist and then its span, its bytes proved within a GiST
+ * A range key's GiST entry, its scalar columns through btree_gist and then its range, its bytes proved within a GiST
  * page, or the fault of a scalar column btree_gist has no operator class for, or of an entry past the page. The one
- * check every WITHOUT OVERLAPS grizzle installs passes: a declared span key's and a span key over a projected side.
+ * check every WITHOUT OVERLAPS grizzle installs passes: a declared range key's and a range key over a projected side.
  * A column that may be NULL needs no more: a NULL drops its key, which takes more than the null bitmap adds.
  */
 export const gistEntry = (
 	scalars: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>,
-	span: { readonly field: string; readonly datum: DatumBound }
+	range: { readonly field: string; readonly datum: DatumBound }
 ): Result.Result<GistEntryBytes, KeyFault> => {
-	const bytes = gistEntryBytes([...scalars, span])
+	const bytes = gistEntryBytes([...scalars, range])
 	if (!bytes.ok) {
 		return Result.err({ kind: "gistOperatorClass", field: bytes.error })
 	}
@@ -980,13 +980,13 @@ export interface KeyLayout {
 	readonly fields: ReadonlyArray<string>
 	readonly btreeBytes: BtreeEntryBytes
 	/**
-	 * A span key's GiST layout: its span field, placed last in its WITHOUT OVERLAPS constraint, and the most bytes its
-	 * GiST entry can reach. A key without a span field has none.
+	 * A range key's GiST layout: its range field, placed last in its WITHOUT OVERLAPS constraint, and the most bytes its
+	 * GiST entry can reach. A key without a range field has none.
 	 */
-	readonly gist: { readonly span: string; readonly bytes: GistEntryBytes } | undefined
+	readonly gist: { readonly range: string; readonly bytes: GistEntryBytes } | undefined
 }
 
-const isSpanDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "range"
+const isRangeDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "range"
 
 /**
  * A key's fields with their descriptors, each a field of the keyed relation: a declared key's, or a derived relation's
@@ -1191,7 +1191,7 @@ export const textRoomBeside = (others: ReadonlyArray<DatumBound>, nulls: boolean
  * varlena at no bytes, its data after the header and the null bitmap and each datum at its worst alignment padding,
  * which no order's or nullability's layout exceeds (btreeEntryBytes). So the text fits every index grizzle plans over
  * those columns: a declared key, a key over a selection, a containment's UNIQUE and index, a family's, a tree's and an
- * axis's UNIQUE, whose hidden law columns may hold NULL. A span key's GiST entry holds it too: each GiST key takes at
+ * axis's UNIQUE, whose hidden law columns may hold NULL. A range key's GiST entry holds it too: each GiST key takes at
  * most twice its B-tree datum and fourteen bytes, so the at most INDEX_MAX_KEYS keys over one B-tree entry's datums fit
  * a GiST page. Its faults are the key's, every one: more columns than an index holds with the text, and each field of
  * no byte bound; or, where neither is, fields that leave the text no byte.
@@ -1244,31 +1244,31 @@ export const textBytesBeside = (
  *   compress a large value, but no compression ratio is guaranteed. numeric(p, s) is at most numeric_maximum_size
  *   (numericMaximumSize), and a computed numeric, a derived relation's inferred field, and numeric of no typmod, at
  *   numeric's own limits, the same over its integer and fraction digits. Text is bounded by its pattern's language (the
- *   text analysis's bound), by a contract's charLength predicate, utf8EncodingMaxBytes per code point, and by a
- *   contract's octetLength predicate, exactly; the wildcard pattern has none, and a key over a text of no byte bound is
+ *   text analysis's bound), by a domain's charLength predicate, utf8EncodingMaxBytes per code point, and by a
+ *   domain's octetLength predicate, exactly; the wildcard pattern has none, and a key over a text of no byte bound is
  *   refused (`unboundedText`). grizzle holds no key column by a digest of its own: a key that can outgrow its entry is
  *   refused, and its author bounds the field or keys by a digest the schema declares (docs/limits.md "Keys and indexes"). A
  *   vector(n) is its header and n reals (vectorHeaderBytes, pgvector's Vector struct), a
  *   key field like any other: every vector has one form, its components finite (pgvector refuses NaN and infinity)
  *   and its zero 0, so pgvector's equality is identity. A range is its header, its two bounds and its flags byte
  *   (rangeBytes).
- * - A span key, a key with one span field, lowers to PRIMARY KEY or UNIQUE (... span WITHOUT OVERLAPS), a GiST entry
- *   with the span last and every scalar component through btree_gist. Every key family has a btree_gist operator
+ * - A range key, a key with one range field, lowers to PRIMARY KEY or UNIQUE (... range WITHOUT OVERLAPS), a GiST entry
+ *   with the range last and every scalar component through btree_gist. Every key family has a btree_gist operator
  *   class, and the entry, with btree_gist's key representations (a fixed type stores its lower and
  *   upper bound, a varlena type both bounds as varlenas), must fit an empty GiST page less its one line pointer
- *   (gistMaxItemSize). A key with two span fields has no native lowering. The span key also
+ *   (gistMaxItemSize). A key with two range fields has no native lowering. The range key also
  *   gets a B-tree UNIQUE over the same columns as the insert protocol's arbiter, so it passes the B-tree
  *   check too.
  *
  * - Every index holds at most INDEX_MAX_KEYS columns (indexMaxKeys; `SHOW max_index_keys`). A key's PRIMARY KEY or
- *   UNIQUE index, and a span key's GiST constraint, has one column per key field, so a key of more fields has no
+ *   UNIQUE index, and a range key's GiST constraint, has one column per key field, so a key of more fields has no
  *   index, whatever its entry size.
  *
  * Each datum is counted after its worst-case alignment padding, so the bound holds whatever the preceding values' sizes
  * and whatever order a key, a UNIQUE or a reference lists the columns in. A key that fails is UnrepresentableKey,
  * naming the key and the bound that failed, and the fix (core/causes.ts keyFaultText).
  *
- * The representability of one declared key, or its fault: its datums bounded, at most one span field, a span key's
+ * The representability of one declared key, or its fault: its datums bounded, at most one range field, a range key's
  * scalar fields each of a family btree_gist indexes (no vector) and its GiST entry within a GiST page, and its B-tree
  * entry within PostgreSQL's limit.
  */
@@ -1282,12 +1282,12 @@ export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault>
 		return bounded
 	}
 	const datums = bounded.value
-	const spans = datums.filter((d) => isSpanDesc(d.desc))
-	const [span, ...otherSpans] = spans
-	if (otherSpans.length > 0) {
-		return Result.err<KeyFault>({ kind: "spans", fields: spans.map((x) => x.field) })
+	const ranges = datums.filter((d) => isRangeDesc(d.desc))
+	const [range, ...otherRanges] = ranges
+	if (otherRanges.length > 0) {
+		return Result.err<KeyFault>({ kind: "ranges", fields: ranges.map((x) => x.field) })
 	}
-	const gist = span === undefined ? Result.ok(undefined) : spanKeyGist(datums, span)
+	const gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)
 	if (!gist.ok) {
 		return gist
 	}

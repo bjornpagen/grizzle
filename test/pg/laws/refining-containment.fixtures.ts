@@ -23,11 +23,11 @@ import { type Seat, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import { attempt } from "#test/support/substrate.ts"
 
 const lowKey = Symbol("Low")
-/** A contract over int8 of the values at most 1, a sibling of natural: neither refines the other. */
+/** A domain over int8 of the values at most 1, a sibling of natural: neither refines the other. */
 const Low = domain<typeof lowKey>()("Low", int8, (x) => Logic.le(x, 1n))
 
 const unitKey = Symbol("Unit")
-/** A contract over natural of the values at most 1: a refinement of natural, and through it of int8. */
+/** A domain over natural of the values at most 1: a refinement of natural, and through it of int8. */
 const Unit = domain<typeof unitKey>()("Unit", natural, (x) => Logic.le(x, 1n))
 
 /** The types the schema's fields are of, each of the base carrier int8: int8, natural, Low and Unit. */
@@ -42,7 +42,7 @@ const admitted: { readonly [T in TypeName]: Arr.NonEmptyReadonlyArray<number> } 
 	Unit: [0, 1]
 }
 
-/** Whether a type refines another: its contracts reach it, natural and Low int8, Unit natural and int8. */
+/** Whether a type refines another: its domains reach it, natural and Low int8, Unit natural and int8. */
 const refines = (x: TypeName, y: TypeName): boolean =>
 	(x === "Natural" && y === "Big") ||
 	(x === "Low" && y === "Big") ||
@@ -156,7 +156,7 @@ const LowInUnitProbed = relation("LowInUnitProbed", { g: int4, v: Low, kind: int
  * The schema the property installs: every type's target, open in the unit G, and each ordered pair of two types'
  * containments, a plain one into the target at its every field and one whose source is selected by a literal, each
  * into an open target, which the judge's probes hold (laws/model/plan.ts targetChanges). Each pairs fields of one base carrier, int8, of two types: a refinement
- * with its base either way, or two contracts neither of which refines the other.
+ * with its base either way, or two domains neither of which refines the other.
  */
 const Refining = schema(
 	"RefiningContainment",
@@ -641,7 +641,7 @@ export type RefiningFeature =
 	| "a probed value found at another unit"
 	| "a refinement committed into its base"
 	| "a base committed into its refinement"
-	| "a contract committed into a sibling"
+	| "a domain committed into a sibling"
 	| "a row its selection leaves out committed outside its target"
 	| "a target row dropped"
 	| "a lost target row refused"
@@ -654,7 +654,7 @@ const standingOf = (p: Pair): RefiningFeature =>
 		? "a refinement committed into its base"
 		: refines(p.into, p.from)
 			? "a base committed into its refinement"
-			: "a contract committed into a sibling"
+			: "a domain committed into a sibling"
 
 /** The feature a refusal of each form reaches. */
 const refusedBy: { readonly [F in Form]: RefiningFeature } = {

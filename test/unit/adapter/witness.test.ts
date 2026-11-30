@@ -75,7 +75,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 			"a roster with a hole",
 			"a generated column",
 			"a table CHECK",
-			"contracts sharing one domain",
+			"domains sharing one domain",
 			"a code key"
 		] satisfies ReadonlyArray<Reached<WitnessFeature>>,
 		check:

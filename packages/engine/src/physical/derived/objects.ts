@@ -216,7 +216,7 @@ const viewObjects = (
 			key: {
 				relation: name,
 				fields: primary.named,
-				spans: [],
+				ranges: [],
 				kind: "uniqueIndex",
 				constraint: primary.kind === "proven" ? primary.key.index : primaryName
 			},
@@ -253,7 +253,7 @@ const viewObjects = (
 			[viewObject]
 		)
 		keys.push({
-			key: { relation: name, fields: k.fields, spans: [], kind: "uniqueIndex", constraint: index },
+			key: { relation: name, fields: k.fields, ranges: [], kind: "uniqueIndex", constraint: index },
 			object,
 			columns: k.fields
 		})
@@ -334,7 +334,7 @@ const viewObjects = (
 			[viewObject]
 		)
 		keys.push({
-			key: { relation: name, fields: indexed, spans: [], kind: "uniqueIndex", constraint },
+			key: { relation: name, fields: indexed, ranges: [], kind: "uniqueIndex", constraint },
 			object,
 			columns: indexed
 		})
@@ -377,7 +377,7 @@ const viewObjects = (
  * - one unique index per other inherited key, in Structure beside its table: `CREATE UNIQUE INDEX <key> ON
  *   <schema>.<relation> USING btree (<cols>)`, plain columns, no expression and no predicate. Every key, the primary
  *   one's included, is named at the naming door (identity.derivedKey), as every evidence catalog names the relation's
- *   key, and compares a key's spans as values. The keys and their representability are the derived analysis's;
+ *   key, and compares a key's ranges as values. The keys and their representability are the derived analysis's;
  * - the workload's indexes on the table, in Indexes like any relation's: the table registers its fields, its primary
  *   key and its unique indexes with the builder (addIndexedView), and the one index engine plans the workload requests on it with every
  *   other request, the upkeep's among them; its unique indexes serve a request as a table's key indexes do.

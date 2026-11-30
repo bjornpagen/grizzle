@@ -244,8 +244,8 @@ const freeKeyGen =
 const movedGen =
 	(bounds: LiveBounds, from: LiveFact): Gen<LiveFact> =>
 	(source) => {
-		const shifted = (value: number, span: number): number =>
-			(value + source.draw(int(1, span - 1))) % span
+		const shifted = (value: number, range: number): number =>
+			(value + source.draw(int(1, range - 1))) % range
 		const field = source.draw(int(0, 2))
 		return {
 			id: from.id,

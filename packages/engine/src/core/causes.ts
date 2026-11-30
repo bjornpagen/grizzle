@@ -7,7 +7,7 @@ export type RecursionArm = "base" | "rec"
 
 /**
  * How an arm's column fails to convert exactly to its declared state column (check/recursion/state.ts conversion):
- * - `anotherType`: another identity: carrier, contract, closed roster or vector dimensions;
+ * - `anotherType`: another identity: carrier, domain, closed roster or vector dimensions;
  * - `anotherTypmod`: another numeric typmod than the declared one: a typmod cast rounds;
  * - `unprovedRefinement`: a declared text refinement the arm does not already carry: only a checked narrowing would
  *   establish it.
@@ -134,15 +134,15 @@ export type RecursionRefusal =
  *   hold its values (schema/representability.ts exactKeyFault).
  * - `btreeEntry`: an entry that can reach `bytes` in some order of its columns, above the B-tree limit `limit`
  *   (BTMaxItemSize, schema/representability.ts btreeEntryBytes), and the bytes each of its columns' datums is counted at,
- *   in index order: a text's is the byte bound its pattern and contract prove.
+ *   in index order: a text's is the byte bound its pattern and domain prove.
  * - `orderedColumns`: a lookup's entry that can reach `bytes`, above the B-tree limit `limit`, past every equality it
  *   leaves out as a filter, for the varlenas it reads in their order or matches a prefix of, which only an index holding
  *   them serves and a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at.
- * - `spans`: more than one span field, which no native lowering serves.
- * - `gistEntry`: a span key's GiST entry that can reach `bytes`, above the limit `limit` of a GiST page.
- * - `gistOperatorClass`: a span key's scalar field with no btree_gist operator class.
- * - `spanAlone`: a primary key that is the span `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field
- *   beside its span, so only a candidate key can be that span alone.
+ * - `ranges`: more than one range field, which no native lowering serves.
+ * - `gistEntry`: a range key's GiST entry that can reach `bytes`, above the limit `limit` of a GiST page.
+ * - `gistOperatorClass`: a range key's scalar field with no btree_gist operator class.
+ * - `rangeAlone`: a primary key that is the range `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field
+ *   beside its range, so only a candidate key can be that range alone.
  * - `foldAccumulator`: a fold whose running value, its `accumulator`, rides its family's axes as itself, where its
  *   widest value, a numeric of no precision or a text of no byte bound that fits, could carry the entry past the
  *   B-tree limit `limit` (`bytes`, none for a text of no bound): the fold is the author's declaration, so its fix is the
@@ -178,10 +178,10 @@ export type KeyFault =
 				readonly bytes: number
 			}>
 	  }
-	| { readonly kind: "spans"; readonly fields: Names }
+	| { readonly kind: "ranges"; readonly fields: Names }
 	| { readonly kind: "gistEntry"; readonly bytes: number; readonly limit: number }
 	| { readonly kind: "gistOperatorClass"; readonly field: string }
-	| { readonly kind: "spanAlone"; readonly field: string }
+	| { readonly kind: "rangeAlone"; readonly field: string }
 	| {
 			readonly kind: "foldAccumulator"
 			readonly accumulator: string
@@ -264,7 +264,7 @@ export interface UnitLocality {
 }
 
 /**
- * A declaration a column's type names by its name that the schema holds none of: a contract or a variant, which a field
+ * A declaration a column's type names by its name that the schema holds none of: a domain or a variant, which a field
  * of the type holds as the schema declares it (schema/field-desc.ts declaredDescOf).
  */
 export interface Undeclared {
@@ -276,7 +276,7 @@ export interface Undeclared {
  * Why derived analysis refused a derived relation (analysis/derived), the cause of a DerivedRefused CompileError
  * (core/errors.ts):
  * - `attachment`: the definition attaches a nested relation to its facts: a stored table holds flat facts.
- * - `undeclared`: a field whose type is a contract or a variant the schema declares nowhere.
+ * - `undeclared`: a field whose type is a domain or a variant the schema declares nowhere.
  * - `inheritedKey`: an inherited key narrower than the heading whose unique index entry is unrepresentable.
  * - `wholeHeading`: the whole heading, the one key when no narrower key is proven, whose unique index entry is
  *   unrepresentable.
@@ -403,7 +403,7 @@ export type ScopeRule =
 /**
  * A rule of a context's claims a description breaks (schema/world.ts contextBuilder), the rule of a ContextRefused
  * CompileError: `claimType`, a field whose descriptor is no claim type: text, uuid, boolean, an integer type, a
- * contract over one, or a closed handle.
+ * domain over one, or a closed handle.
  */
 export type ClaimRule = { readonly kind: "claimType"; readonly field: string }
 
@@ -511,13 +511,13 @@ export const keyFaultText = (name: string, key: ReadonlyArray<string>, fault: Ke
 			return `${name}: its B-tree entry can reach ${fault.bytes} bytes in some order of its columns, above PostgreSQL's ${fault.limit}-byte limit (${fault.datums.map((d) => `${d.field} ${d.bytes} bytes`).join(", ")}); ${keyFix}`
 		case "orderedColumns":
 			return `${name}: its B-tree entry can reach ${fault.bytes} bytes, above PostgreSQL's ${fault.limit}-byte limit, past every equality it leaves out as a filter, for the columns it reads in their order or matches a prefix of (${fault.columns.map((c) => `${c.field} ${c.bytes} bytes, ${c.role === "order" ? "read in its order" : "a prefix matched"}`).join("; ")}); a byte bound (str.bytes(n)) or a precision on them that fits the entry admits it`
-		case "spans":
+		case "ranges":
 			return `${name}: a key with more than one range field (${fault.fields.join(", ")}) has no native lowering`
 		case "gistEntry":
 			return `${name}: its GiST entry can reach ${fault.bytes} bytes, above the ${fault.limit}-byte limit of a GiST page`
 		case "gistOperatorClass":
 			return `${name}: field ${fault.field} has no btree_gist operator class`
-		case "spanAlone":
+		case "rangeAlone":
 			return `${name}: it is the range ${fault.field} alone, which a primary key WITHOUT OVERLAPS never is; only a candidate key can be`
 		case "foldAccumulator":
 			return `${name}: its running value ${fault.accumulator} rides the family's axes as itself, and ${fault.bytes === undefined ? "a text of no byte bound" : `its widest value, ${fault.bytes} bytes with the axes' other columns,`} could pass PostgreSQL's ${fault.limit}-byte B-tree limit there; ${foldBoundText(fault.bound)}`

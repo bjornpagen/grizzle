@@ -5,7 +5,7 @@
  *
  * Each case draws a schema of every law kind as lawsOf's property draws it (laws.fixtures.ts caseGen: a family core of
  * ordered and counted families, trees and folds, beside tables with keys, selected keys, checks, containments,
- * mirrors, coverages, contracts, text patterns, generated fields and a tagged header's arms, on one level or two), and
+ * mirrors, coverages, domains, text patterns, generated fields and a tagged header's arms, on one level or two), and
  * at each of its statements a catalog entry or none, drawn from entries whose texts JSON escapes: quotes, a reverse
  * solidus, controls and astral characters.
  *
@@ -91,8 +91,8 @@ type EntriesFeature =
 	| "a relation's declared primary-key entry"
 	| "a generated field's declared entry"
 	| "one type's declared entry at its two fields"
-	| "a contract's declared entry"
-	| "a builtin contract's declared entry"
+	| "a domain's declared entry"
+	| "a builtin domain's declared entry"
 	| "an accumulated field of an entried type"
 	| (typeof lawKinds)[keyof typeof lawKinds]
 
@@ -124,8 +124,8 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"a relation's declared primary-key entry",
 			"a generated field's declared entry",
 			"one type's declared entry at its two fields",
-			"a contract's declared entry",
-			"a builtin contract's declared entry",
+			"a domain's declared entry",
+			"a builtin domain's declared entry",
 			"an accumulated field of an entried type",
 			...Rec.values(lawKinds)
 		] satisfies ReadonlyArray<Reached<EntriesFeature>>,
@@ -221,8 +221,8 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 							case "domain":
 								k.note(
 									l.domain === "natural"
-										? "a builtin contract's declared entry"
-										: "a contract's declared entry"
+										? "a builtin domain's declared entry"
+										: "a domain's declared entry"
 								)
 								break
 							case "pattern":
@@ -492,9 +492,9 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			{
 				file: "packages/engine/src/physical/install/plan.ts",
 				original:
-					"described: recordedLaw(domainLaw(contract), declared.get(contract) ?? derivedStatement)",
-				replacement: "described: recordedLaw(domainLaw(contract), derivedStatement)",
-				why: "A contract's domain names its law by its derived entry, its author's dropped."
+					"described: recordedLaw(domainLaw(domain), declared.get(domain) ?? derivedStatement)",
+				replacement: "described: recordedLaw(domainLaw(domain), derivedStatement)",
+				why: "A declared domain names its law by its derived entry, its author's dropped."
 			},
 			{
 				file: "packages/engine/src/scalar/registry.ts",
@@ -502,7 +502,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 					'\townedText.has(value) || (isOwnedDescriptor(value) && value.desc.kind === "domain")',
 				replacement:
 					'\townedText.has(value) || (typeof value === "function" && isOwnedDescriptor(value) && value.desc.kind === "domain")',
-				why: "A contract that is no brand constructor, grizzle's own natural, takes no entry: law(...) of it is refused."
+				why: "A domain that is no brand constructor, grizzle's own natural, takes no entry: law(...) of it is refused."
 			},
 			{
 				file: "packages/engine/src/schema/law-entries.ts",

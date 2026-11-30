@@ -11,7 +11,7 @@
  * PostgreSQL's INDEX_MAX_KEYS (pg_config_manual.h), restated: the most columns an index, and so a key, holds.
  *
  * Features: as each search names them: bounded and unbounded patterns and lengths, each key layout, entries at and past
- * their limits, spans and vectors in keys.
+ * their limits, ranges and vectors in keys.
  */
 
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
@@ -93,14 +93,14 @@ import {
 	sequenceBytes,
 	sequenceWitness,
 	sizedFields,
-	type SpanKeyFeature,
-	spanScalarFamily,
-	spanScalarGen,
+	type RangeKeyFeature,
+	rangeScalarFamily,
+	rangeScalarGen,
 	utf8Bytes,
 	type VectorKeyFeature,
 	vectorKeySketchGen
 } from "#test/support/unit/schema/representability.fixtures.ts"
-import { bareContract, descOf, rawPg, rawSpan, regex } from "#test/support/unit/schema/support.ts"
+import { bareDomain, descOf, rawPg, rawRange, regex } from "#test/support/unit/schema/support.ts"
 
 /** Pattern byte bounds bounds a pattern's key by at least its longest match in UTF-8 bytes, and by nothing when its language is infinite. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
 export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8BytesAndByNothingWhenItsLanguageIsInfinite =
@@ -192,7 +192,7 @@ export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8By
 	})
 
 /** Length bounds reads a charLength bound, four bytes a code point, and an octetLength bound, exact bytes, from a domain predicate. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
-export const lengthBoundsReadsACharLengthBoundFourBytesACodePointAndAnOctetLengthBoundExactBytesFromAContractPredicate =
+export const lengthBoundsReadsACharLengthBoundFourBytesACodePointAndAnOctetLengthBoundExactBytesFromADomainPredicate =
 	property.explore(
 		(source) => ({
 			conjuncts: source.draw(nonEmptyOf(lengthConjunctGen, 3)),
@@ -295,7 +295,7 @@ export const keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryI
 			"key over a selection",
 			"ordered axis",
 			"tree axis",
-			"a contract",
+			"a domain",
 			"str.bytes",
 			"tight",
 			"slack",
@@ -332,7 +332,7 @@ export const keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryI
 					"test/unit/schema/representability.test.ts#keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryIndexGrizzlePlansOverThemAndOneByteMoreIsRefusedWhereAnIndexsLayoutMeetsTheBound:fff.b:1.0.0"
 				),
 				reason:
-					"the ordered axis's text by a contract, its accumulated fields minted under the contract's key (97c8891645), red on the merged tree while the fixture minted under none",
+					"the ordered axis's text by a domain, its accumulated fields minted under the domain's key (97c8891645), red on the merged tree while the fixture minted under none",
 				since: "2026-11-27"
 			}
 		],
@@ -476,12 +476,12 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefuseAKeyWhoseEntryInAnyOrderCanPa
 		}
 	)
 
-/** B-tree entries (nbtree.h BTMaxItemSize) refuses a key of more than 32 fields, PostgreSQL's INDEX_MAX_KEYS, and admits one of at most 32, span keys included. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
-export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgreSQLsINDEXMAXKEYSAndAdmitsOneOfAtMost32SpanKeysIncluded =
+/** B-tree entries (nbtree.h BTMaxItemSize) refuses a key of more than 32 fields, PostgreSQL's INDEX_MAX_KEYS, and admits one of at most 32, range keys included. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
+export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgreSQLsINDEXMAXKEYSAndAdmitsOneOfAtMost32RangeKeysIncluded =
 	property.explore(
 		(source) => ({
 			width: source.draw(int(postgresIndexMaxKeys - 3, postgresIndexMaxKeys + 3)),
-			kind: source.draw(element(["primary" as const, "candidate" as const, "span" as const]))
+			kind: source.draw(element(["primary" as const, "candidate" as const, "range" as const]))
 		}),
 		{
 			needs: {},
@@ -491,20 +491,20 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgr
 				"primary refused",
 				"candidate admitted",
 				"candidate refused",
-				"span admitted",
-				"span refused"
+				"range admitted",
+				"range refused"
 			] satisfies ReadonlyArray<
-				Reached<`${"primary" | "candidate" | "span"} ${"admitted" | "refused"}`>
+				Reached<`${"primary" | "candidate" | "range"} ${"admitted" | "refused"}`>
 			>,
 			check:
-				(_, c: Case<`${"primary" | "candidate" | "span"} ${"admitted" | "refused"}`>) =>
+				(_, c: Case<`${"primary" | "candidate" | "range"} ${"admitted" | "refused"}`>) =>
 				({ width, kind }) =>
 					Effect.sync(() => {
 						const admitted = width <= postgresIndexMaxKeys
 						c.note(`${kind} ${admitted ? "admitted" : "refused"}`)
 						const fields: Record<string, FieldBase> =
-							kind === "span"
-								? { during: rawSpan(rawPg.bigint), ...scalars(width - 1) }
+							kind === "range"
+								? { during: rawRange(rawPg.bigint), ...scalars(width - 1) }
 								: scalars(width)
 						const names = Rec.keys(fields)
 						const R =
@@ -531,11 +531,11 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgr
 		}
 	)
 
-/** GiST entries for span keys (gist.c gistSplit) lays a span key out over btree_gist's scalar keys and the span, and refuses a key with two span fields and a primary key that is its span alone, which PostgreSQL's PRIMARY KEY never holds WITHOUT OVERLAPS (42601). Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
-export const giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsScalarKeysAndTheSpanAndRefusesAKeyWithTwoSpanFields =
+/** GiST entries for range keys (gist.c gistSplit) lays a range key out over btree_gist's scalar keys and the range, and refuses a key with two range fields and a primary key that is its range alone, which PostgreSQL's PRIMARY KEY never holds WITHOUT OVERLAPS (42601). Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
+export const giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGistsScalarKeysAndTheRangeAndRefusesAKeyWithTwoRangeFields =
 	property.explore(
 		(source) => ({
-			scalars: source.draw(array(spanScalarGen, { min: 0, max: 3 })),
+			scalars: source.draw(array(rangeScalarGen, { min: 0, max: 3 })),
 			endpoint: source.draw(element<"integer" | "bigint">(["integer", "bigint"])),
 			position: source.draw(pickGen),
 			second: source.draw(boolean)
@@ -544,15 +544,15 @@ export const giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsSc
 			needs: {},
 			budget: { runs: 120, steered: 120 },
 			situations: [
-				"two spans",
-				"the span alone, refused as a primary key",
-				"span first",
-				"span inside",
-				"span last",
+				"two ranges",
+				"the range alone, refused as a primary key",
+				"range first",
+				"range inside",
+				"range last",
 				"int4range",
 				"int8range"
-			] satisfies ReadonlyArray<Reached<SpanKeyFeature>>,
-			check: (_, c: Case<SpanKeyFeature>) => (sketch2) =>
+			] satisfies ReadonlyArray<Reached<RangeKeyFeature>>,
+			check: (_, c: Case<RangeKeyFeature>) => (sketch2) =>
 				Effect.gen(function* () {
 					const resolved = ((s) => s)(sketch2)
 					const s = resolved
@@ -567,30 +567,30 @@ export const giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsSc
 						const at = pickIndex(s.position, scalarFields.length + 1)
 						const during: readonly [string, FieldBase] = [
 							"during",
-							rawSpan(s.endpoint === "integer" ? rawPg.integer : rawPg.bigint)
+							rawRange(s.endpoint === "integer" ? rawPg.integer : rawPg.bigint)
 						]
 						const ordered = [...scalarFields.slice(0, at), during, ...scalarFields.slice(at)]
 						const keyed = s.second
-							? [...ordered, ["other", rawSpan(rawPg.bigint)] as const]
+							? [...ordered, ["other", rawRange(rawPg.bigint)] as const]
 							: ordered
 						const names = Arr.map(keyed, ([name]) => name)
 						const R = relation("Booking", Rec.fromEntries(keyed), names, [])
 						const owned = ownValue(schema("Keys", [Kind, R], [], []))
 						if (s.second) {
-							c.note("two spans")
+							c.note("two ranges")
 							refused(owned, "UnrepresentableKey")
 							return
 						}
 						if (!Arr.isReadonlyArrayNonEmpty(scalarFields)) {
-							c.note("the span alone, refused as a primary key")
+							c.note("the range alone, refused as a primary key")
 							assert.deepEqual(refusedKey(refused(owned, "UnrepresentableKey")).fault, {
-								kind: "spanAlone",
+								kind: "rangeAlone",
 								field: "during"
 							})
 							return
 						}
 						c.note(
-							at === 0 ? "span first" : at === scalarFields.length ? "span last" : "span inside"
+							at === 0 ? "range first" : at === scalarFields.length ? "range last" : "range inside"
 						)
 						c.note(s.endpoint === "integer" ? "int4range" : "int8range")
 						succeeded(owned)
@@ -612,26 +612,26 @@ export const giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsSc
 						const scalarKeys = Arr.map(s.scalars, (f) =>
 							f.kind === "text"
 								? gistKeyBytes("text", 4 + f.length)
-								: gistKeyBytes(spanScalarFamily(f), fixedTyplens[spanScalarFamily(f)])
+								: gistKeyBytes(rangeScalarFamily(f), fixedTyplens[rangeScalarFamily(f)])
 						)
-						const gist = defined(layout.value.gist, "a span key's GiST layout")
-						const counted: { readonly span: string; readonly bytes: number } = gist
+						const gist = defined(layout.value.gist, "a range key's GiST layout")
+						const counted: { readonly range: string; readonly bytes: number } = gist
 						assert.deepEqual(counted, {
-							span: "during",
+							range: "during",
 							bytes: gistTupleBytes([...scalarKeys, rangeBytes])
 						})
 					})
 				}),
 			oracle: {
 				kind: "specification",
-				name: "btree_gist's scalar keys and the span, laid out"
+				name: "btree_gist's scalar keys and the range, laid out"
 			},
 			kept: [
 				{
 					token: ReplayToken(
-						"test/unit/schema/representability.test.ts#giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsScalarKeysAndTheSpanAndRefusesAKeyWithTwoSpanFields:-:2.1.4.1.4.1.pa8.0"
+						"test/unit/schema/representability.test.ts#giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGistsScalarKeysAndTheRangeAndRefusesAKeyWithTwoRangeFields:-:2.1.4.1.4.1.pa8.0"
 					),
-					reason: "the span between two text fields",
+					reason: "the range between two text fields",
 					since: "2026-10-29"
 				}
 			],
@@ -646,14 +646,14 @@ export const giSTEntriesForSpanKeysGistCGistSplitLaysASpanKeyOutOverBtreeGistsSc
 					file: "packages/engine/src/schema/own.ts",
 					original: "\tlayout.gist !== undefined && layout.fields.length === 1",
 					replacement: "\tfalse",
-					why: "A primary key of its span alone owned unrefused, where PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); the span-alone arm fails."
+					why: "A primary key of its range alone owned unrefused, where PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); the range-alone arm fails."
 				}
 			]
 		}
 	)
 
-/** GiST entries for span keys (gist.c gistSplit) bounds a GiST entry by btree_gist's two-bound key representation, refusing a vector. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
-export const giSTEntriesForSpanKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwoBoundKeyRepresentationRefusingAVector =
+/** GiST entries for range keys (gist.c gistSplit) bounds a GiST entry by btree_gist's two-bound key representation, refusing a vector. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
+export const giSTEntriesForRangeKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwoBoundKeyRepresentationRefusingAVector =
 	property.explore(array(gistDatumGen, { min: 0, max: 5 }), {
 		needs: {},
 		budget: { runs: 200, steered: 200 },
@@ -694,7 +694,7 @@ export const giSTEntriesForSpanKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwo
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/schema/representability.test.ts#giSTEntriesForSpanKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwoBoundKeyRepresentationRefusingAVector:-:2.a.2b7.a.2b7"
+					"test/unit/schema/representability.test.ts#giSTEntriesForRangeKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwoBoundKeyRepresentationRefusingAVector:-:2.a.2b7.a.2b7"
 				),
 				reason: "two text datums of 3,000 bytes",
 				since: "2026-10-29"
@@ -711,16 +711,16 @@ export const giSTEntriesForSpanKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwo
 		]
 	})
 
-/** A vector field is a key field like any other: every vector has one form, so its equality is identity admits a key holding a vector where its B-tree entry fits, and refuses one beside a span, which btree_gist cannot index. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
-export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEqualityIsIdentityAdmitsAKeyHoldingAVectorWhereItsBTreeEntryFitsAndRefusesOneBesideASpanWhichBtreeGistCannotIndex =
+/** A vector field is a key field like any other: every vector has one form, so its equality is identity admits a key holding a vector where its B-tree entry fits, and refuses one beside a range, which btree_gist cannot index. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEqualityIsIdentityAdmitsAKeyHoldingAVectorWhereItsBTreeEntryFitsAndRefusesOneBesideARangeWhichBtreeGistCannotIndex =
 	property.explore(vectorKeySketchGen, {
 		needs: {},
 		budget: { runs: 100, steered: 100 },
 		situations: [
 			"vector in the primary key",
 			"vector in a candidate key",
-			"contract over a vector",
-			"vector beside a span refused",
+			"domain over a vector",
+			"vector beside a range refused",
 			"a vector key admitted",
 			"a vector key above the B-tree limit"
 		] satisfies ReadonlyArray<Reached<VectorKeyFeature>>,
@@ -730,11 +730,11 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 					s.scalars,
 					(field, i): readonly [string, FieldBase] => [`k${i}`, field]
 				)
-				if (s.span) {
-					others.push(["during", rawSpan(rawPg.bigint)])
+				if (s.range) {
+					others.push(["during", rawRange(rawPg.bigint)])
 				}
-				const vector = s.contract
-					? bareContract("Embedding", rawPg.vector(s.dimensions))
+				const vector = s.domain
+					? bareDomain("Embedding", rawPg.vector(s.dimensions))
 					: rawPg.vector(s.dimensions)
 				const keyFields: ReadonlyArray<readonly [string, FieldBase]> = [...others, ["v", vector]]
 				const fields = Rec.fromEntries(keyFields)
@@ -754,13 +754,13 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 				}))
 				const bytes = btreeEntryBytes(columns)
 				c.note(s.primary ? "vector in the primary key" : "vector in a candidate key")
-				if (s.contract) {
-					c.note("contract over a vector")
+				if (s.domain) {
+					c.note("domain over a vector")
 				}
-				if (s.span) {
+				if (s.range) {
 					assert.deepEqual(layout, Result.err<KeyFault>({ kind: "gistOperatorClass", field: "v" }))
 					refused(owned, "UnrepresentableKey")
-					c.note("vector beside a span refused")
+					c.note("vector beside a range refused")
 				} else if (bytes > btreeMaxItemSize) {
 					assert.deepEqual(
 						layout,
@@ -781,7 +781,7 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "the B-tree entry of a vector key, restated, and btree_gist's refusal of a vector beside a span"
+			name: "the B-tree entry of a vector key, restated, and btree_gist's refusal of a vector beside a range"
 		},
 		kept: [],
 		kills: [

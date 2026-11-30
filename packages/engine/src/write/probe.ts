@@ -62,9 +62,9 @@ export interface DrivenRead {
 	readonly filter: (inner: string) => ReadonlyArray<Expr>
 }
 
-/** Where a driven read reaches a relation's rows: each column bound to a value of the driving row, none at a span key
+/** Where a driven read reaches a relation's rows: each column bound to a value of the driving row, none at a range key
  * of no scalar, the conditions over the probed row, read under the alias `inner` names, that narrow it further, its
- * span's overlap among them there, and the columns that place it, which an existence read delivers. */
+ * range's overlap among them there, and the columns that place it, which an existence read delivers. */
 export interface ProbeAccess {
 	readonly key: ReadonlyArray<ProbeColumn>
 	readonly filter: (inner: string) => ReadonlyArray<Expr>
@@ -150,7 +150,7 @@ const nativeName = (w: WriteContext, relation: string, column: NativeColumn): st
  * Where a row of `relation` given by `value` conflicts at the unique object `u`: at a guarded object its UNIQUE's own
  * columns reach (uniques.ts GuardedReach `index`), each bound to the value of the field it holds, which binds its
  * guards too, so the UNIQUE's index serves the probe; at any other, its compared fields bound, and over the probed row
- * u's guards and, at a span object, its span overlapping the given one.
+ * u's guards and, at a range object, its range overlapping the given one.
  */
 export const atObject = (
 	w: WriteContext,
@@ -173,8 +173,8 @@ export const atObject = (
 				filter: (inner) => {
 					const stored = (f: LawField): Expr => col(inner, w.names.column(relation, f.name))
 					const guards = withinRow(w.cx, u, stored)
-					return u.kind === "span"
-						? [...guards, binary("&&", stored(u.span), value(u.span))]
+					return u.kind === "range"
+						? [...guards, binary("&&", stored(u.range), value(u.range))]
 						: guards
 				},
 				placed: placedBy(w, relation, u)
@@ -324,7 +324,7 @@ export interface MetAccess {
 
 /**
  * Where a met row of `rows`, each field of `relation` its column `column(f)`, conflicts at the unique object `u`: u's
- * compared fields bound to its columns, over the stored row u's guards and, at a span object, its span overlapping the
+ * compared fields bound to its columns, over the stored row u's guards and, at a range object, its range overlapping the
  * met row's, and u's guards over the met row itself. Two rows conflict at u only where both meet its guards: a met row
  * outside them is held by no row of u, so it met none there, whatever stored row of u agrees with it at u's fields.
  */
@@ -351,7 +351,7 @@ export const metAtObject = (
 		() => withinRow(w.cx, u, (f) => col(rows, column(f)))
 	)
 
-/** A met row's access at the unique object `u` through its compared fields, its guards and its span over the stored
+/** A met row's access at the unique object `u` through its compared fields, its guards and its range over the stored
  * row (metAtObject). */
 const metAtFields = (
 	w: WriteContext,
@@ -370,8 +370,8 @@ const metAtFields = (
 	filter: (inner) => {
 		const stored = (f: LawField): Expr => col(inner, w.names.column(relation, f.name))
 		const guards = withinRow(w.cx, u, stored)
-		return u.kind === "span"
-			? [...guards, binary("&&", stored(u.span), col(rows, column(u.span)))]
+		return u.kind === "range"
+			? [...guards, binary("&&", stored(u.range), col(rows, column(u.range)))]
 			: guards
 	}
 })
@@ -467,15 +467,15 @@ export const metRowsOf = (
 	}
 }
 
-/** The columns that place a row at the unique object `u`: its compared fields', then its span's at a span object. */
+/** The columns that place a row at the unique object `u`: its compared fields', then its range's at a range object. */
 const placedBy = (
 	w: WriteContext,
 	relation: string,
 	u: UniqueObject
 ): NonEmptyReadonlyArray<string> => {
 	const column = (f: LawField): string => w.names.column(relation, f.name)
-	return u.kind === "span"
-		? appendNonEmpty(u.equal.map(column), column(u.span))
+	return u.kind === "range"
+		? appendNonEmpty(u.equal.map(column), column(u.range))
 		: mapNonEmpty(u.equal, column)
 }
 

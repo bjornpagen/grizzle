@@ -50,8 +50,8 @@ const omitted = (relation: MemberRelation): string =>
 /**
  * The one way a member column of type `value` is written into a field of another type `field`: an exact value as it is
  * into an exact field of its carrier (exactInteger, exactMoney), and into any other, as a computed numeric into any
- * field, by Type.cast under a guard that proves it fits; a value into or out of a contract by Type.cast; any other
- * value, of another numeric typmod or span width among them, by Type.cast into the field's type.
+ * field, by Type.cast under a guard that proves it fits; a value into or out of a domain by Type.cast; any other
+ * value, of another numeric typmod or range width among them, by Type.cast into the field's type.
  */
 const writtenOnly = (value: ScalarType, field: ScalarType): string => {
 	if (isExactValue(value)) {
@@ -60,7 +60,7 @@ const writtenOnly = (value: ScalarType, field: ScalarType): string => {
 	if (isNumericValue(value)) {
 		return "a computed numeric is written into a field only by Type.cast under a guard that proves it fits"
 	}
-	if (value.contract !== undefined || field.contract !== undefined) {
+	if (value.domain !== undefined || field.domain !== undefined) {
 		return "a value re-enters a domain only by Type.cast"
 	}
 	return "a value is written into a field of another type only by Type.cast"
@@ -74,7 +74,7 @@ const writtenOnly = (value: ScalarType, field: ScalarType): string => {
  * relation's heading; an insert's and a put's is the fields a member writes, no field PostgreSQL generates or grizzle
  * draws or accumulates, an instant left out or stated (write/frontend/instants.ts). Each head column enters the field it is
  * written into at the field's own type (ir/scalar.ts entersColumn), as a generated field's term and a fold's
- * accumulator do: the same carrier, contract, roster, numeric typmod, span endpoint and width, and vector dimensions,
+ * accumulator do: the same carrier, domain, roster, numeric typmod, range endpoint and width, and vector dimensions,
  * an exact value only into an exact field of its carrier, never a computed numeric, which no field stores, and a closed
  * id's subset within the field's; a
  * text's pattern and byte bound alone are the column's domain's, which PostgreSQL validates where the value is written. Anything else is

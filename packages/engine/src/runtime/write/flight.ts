@@ -95,7 +95,7 @@ export interface ServedWrite {
 	 * carriers' fills among them, and the statement of each read-back that runs after the last stratum; a statement's
 	 * facts cut into batched executions (bind.ts batchedExecutions) send it once per execution, and a statement whose
 	 * facts are none is not sent. No call sends another: no emptying, no carrier's own statement, no bookkeeping of the
-	 * rule judge's deltas (contract C6).
+	 * rule judge's deltas (domain C6).
 	 */
 	readonly sends: number
 	readonly written: ReadonlyArray<WrittenHeading>

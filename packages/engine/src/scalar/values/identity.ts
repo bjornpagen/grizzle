@@ -53,14 +53,14 @@ import {
 	type Inet,
 	netValueOf
 } from "#compiler/scalar/values/net.ts"
-import { recordText } from "#compiler/scalar/values/record.ts"
 import {
-	admitSpan,
-	compareSpan,
-	isSpanOf,
-	type Span,
-	spanText
-} from "#compiler/scalar/values/span.ts"
+	admitRange,
+	compareRange,
+	isRangeOf,
+	type RangeValue,
+	rangeText
+} from "#compiler/scalar/values/range.ts"
+import { recordText } from "#compiler/scalar/values/record.ts"
 import { parseSearchDocument } from "#compiler/scalar/values/tsvector.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { admitEncodable, isVector, Vector } from "#compiler/scalar/values/vector.ts"
@@ -166,9 +166,9 @@ export interface CarrierHost {
 	readonly code: string
 	/** A set's host value is its handles. */
 	readonly bits: ReadonlySet<string>
-	readonly range4: Span<number>
-	readonly range8: Span<bigint>
-	readonly rangeDate: Span<CalendarDate>
+	readonly range4: RangeValue<number>
+	readonly range8: RangeValue<bigint>
+	readonly rangeDate: RangeValue<CalendarDate>
 	readonly vector: Vector
 	/**
 	 * A search document's host value is the text PostgreSQL prints for it (tsvector_out): its lexemes in their one order,
@@ -464,9 +464,9 @@ const coercions: Admitters = {
 	sha256: (value) => Result.map(toSha256(value), (digest) => Uint8Array.from(digest)),
 	code: (value, spec) => admitSubsetHandle(value, spec.roster, spec.only),
 	bits: (value, spec) => admitHandles(value, spec.roster),
-	range4: (value, spec) => admitSpan("int4", value, spec.width),
-	range8: (value, spec) => admitSpan("int8", value, spec.width),
-	rangeDate: (value, spec) => admitSpan("date", value, spec.width),
+	range4: (value, spec) => admitRange("int4", value, spec.width),
+	range8: (value, spec) => admitRange("int8", value, spec.width),
+	rangeDate: (value, spec) => admitRange("date", value, spec.width),
 	vector: (value, spec) => admitVector(value, spec.dimensions),
 	tsvector: (value) => parseSearchDocument(value),
 	exactInteger: (value, spec) => integerAt(value, spec.typmod),
@@ -576,9 +576,9 @@ const hostChecks: { readonly [C in Carrier]: (value: unknown) => value is Carrie
 	sha256: (value) => value instanceof Uint8Array,
 	code: isString,
 	bits: isStringSet,
-	range4: isSpanOf(isNumber),
-	range8: isSpanOf(isBigint),
-	rangeDate: isSpanOf((value): value is CalendarDate => toCalendarDate(value).ok),
+	range4: isRangeOf(isNumber),
+	range8: isRangeOf(isBigint),
+	rangeDate: isRangeOf((value): value is CalendarDate => toCalendarDate(value).ok),
 	vector: isVector,
 	tsvector: isString,
 	exactInteger: isBigint,
@@ -614,9 +614,9 @@ const canonicalTexts: CanonicalTexts = {
 	sha256: (v) => sha256Text(v),
 	code: (v, spec) => String(codeOf(spec.roster, v)),
 	bits: (v, spec) => handlesText(spec.roster, v),
-	range4: (v) => spanText(v),
-	range8: (v) => spanText(v),
-	rangeDate: (v) => spanText(v),
+	range4: (v) => rangeText(v),
+	range8: (v) => rangeText(v),
+	rangeDate: (v) => rangeText(v),
 	vector: (v) => Vector.componentText(v),
 	tsvector: (v) => v,
 	exactInteger: (v) => String(v),
@@ -682,7 +682,7 @@ const variantText = (value: VariantValue, spec: SpecExtras["variant"]): string =
  *   every host site that takes two facts of one identity as one checks (`sameFact`).
  * - `compareValues` is PostgreSQL's B-tree order for the type, the host's one comparison, the evaluator's
  *   (scalar/compute/evaluate.ts) and the stored values' alike: float and numeric total orders with NaN last, text in
- *   code point order, uuid and bytes by bytes, inet and cidr as network_cmp orders them (values/net.ts), closed ids by code, which is roster order (ir/codes.ts HandleOrder), spans
+ *   code point order, uuid and bytes by bytes, inet and cidr as network_cmp orders them (values/net.ts), closed ids by code, which is roster order (ir/codes.ts HandleOrder), ranges
  *   by start then end, vectors as vector_cmp, and sets by their bit strings, which no language order reads, since a set
  *   has no ordering.
  * - `factIdentity` admits a whole fact against its heading and gives it its identity, each field's canonical text in
@@ -756,9 +756,9 @@ const comparators: Comparators = {
 	sha256: (x, y) => compareBytes(x, y),
 	code: (x, y, order) => sign(rankOf(order.roster, x) - rankOf(order.roster, y)),
 	bits: (x, y, order) => compareSets(x, y, order.roster),
-	range4: (x, y) => compareSpan(x, y),
-	range8: (x, y) => compareSpan(x, y),
-	rangeDate: (x, y) => compareSpan(x, y),
+	range4: (x, y) => compareRange(x, y),
+	range8: (x, y) => compareRange(x, y),
+	rangeDate: (x, y) => compareRange(x, y),
 	vector: (x, y) => Vector.compare(x, y),
 	tsvector: (x, y) => compareCodePoints(x, y),
 	exactInteger: (x, y) => compareOrdered(x, y),
@@ -805,7 +805,7 @@ const compareVariants = (
  * one host value, so two values are equal exactly where they are one host value (compareValues's 0 of them): an
  * integer, a boolean, a uuid's, a date's, an inet's and a cidr's text, a text and a search document's printed text, whose order compares
  * code points, and a closed id's handle, whose order ranks it in its roster. A numeric's and money's are objects; a double's NaN is equal to itself in
- * PostgreSQL's order and to no value in the host's identity; bytes, a digest, a set, a span and a vector are objects; so each of
+ * PostgreSQL's order and to no value in the host's identity; bytes, a digest, a set, a range and a vector are objects; so each of
  * those is equal by its order. Each carrier states it here, so a new one is a case to decide.
  */
 export const equalByIdentity: { readonly [C in Carrier]: boolean } = {

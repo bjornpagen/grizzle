@@ -81,7 +81,7 @@ export const parentRow = (n: number): Row => ({
 	]
 })
 
-/** What the contract makes of `n` children under `reader`: the children, an Option, the one child, or a defect. */
+/** What the specification makes of `n` children under `reader`: the children, an Option, the one child, or a defect. */
 type Expected =
 	| { readonly kind: "children"; readonly n: number }
 	| { readonly kind: "option"; readonly child: Option.Option<{ readonly c: string }> }

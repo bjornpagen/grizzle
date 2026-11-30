@@ -24,7 +24,7 @@ import {
 	type NonIdentityCarrier,
 	nativeNames,
 	nonIdentityCarrierOf,
-	type SpanCarrier
+	type RangeCarrier
 } from "#compiler/ir/scalar.ts"
 import type { TextQueryParser } from "#compiler/ir/search.ts"
 import {
@@ -58,7 +58,7 @@ export type IeeeOp = "add" | "sub" | "mul" | "div" | "sqrt" | "round"
  * partial without deciding, and the lowering and the SQL rendering dispatch on it exhaustively:
  * - `total`: defined everywhere as PostgreSQL computes it: comparisons, boolean composition, numeric arithmetic within
  *   the digit bounds every numeric expression has (typing.ts), sign, char_length, octet_length, a bytes value's digest,
- *   span endpoints, widening casts;
+ *   range endpoints, widening casts;
  * - `exact`: integer or money arithmetic computed exactly: its value is an exact integer or exact money
  *   (ir/scalar.ts ExactType), never the overflowing native result, so the overload's catalog result is its PostgreSQL
  *   identity only, and SQL rendering computes it over its operands widened into the exact space
@@ -433,10 +433,10 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 
 /**
  * What a scalar function is, one record each (computeSpecs): how many arguments it takes, a count or any number of
- * one or more (least and greatest); whether a contract predicate or a row check admits it, which is whether the host
+ * one or more (least and greatest); whether a domain predicate or a row check admits it, which is whether the host
  * evaluates its nodes for the DomainLiteral check (evaluate.ts), beside comparisons, boolean composition,
  * Logic.cond, Logic.when and casts; and the nodes it lowers to (typing.ts), the node of its own name or the nodes it
- * composes: Num.numeric is a cast into numeric, Range.width a span's upper endpoint less its lower,
+ * composes: Num.numeric is a cast into numeric, Range.width a range's upper endpoint less its lower,
  * Bits.singleton a set with one more handle over the empty set.
  */
 export interface ComputeSpec {
@@ -760,7 +760,7 @@ const comparisonSymbols = { eq: "=", ne: "<>", lt: "<", le: "<=", gt: ">", ge: "
 
 /**
  * A comparison over two operands of one carrier, by its pg_operator.oprcode: a range comparison is one polymorphic
- * catalog operator for both range carriers, listed once per carrier (spanOverloads); pgvector's are the extension's
+ * catalog operator for both range carriers, listed once per carrier (rangeOverloads); pgvector's are the extension's
  * operators.
  */
 const comparison = (cmp: Comparison, carrier: Carrier): FixedOverload => {
@@ -1437,10 +1437,10 @@ const booleanNot: FixedOverload = frozen({
 	reads: "value"
 })
 
-/** A span's lower or upper endpoint, which never returns NULL: a grizzle span is bounded and nonempty. */
+/** A range's lower or upper endpoint, which never returns NULL: a grizzle range is bounded and nonempty. */
 const endpoint = (
 	fn: "lower" | "upper",
-	range: SpanCarrier,
+	range: RangeCarrier,
 	point: IntCarrier | "date"
 ): FixedOverload =>
 	frozen({
@@ -1484,7 +1484,7 @@ const endpoint = (
  *   set of characters "cutBefore:text" and "cutFrom:text", a pattern's test
  *   "isXsdPattern:text", and a float's identity image "floatBits:float8" and "floatBits:float4";
  * - a range-polymorphic operator or function, one catalog object for both range carriers: its code and the carrier
- *   (ir/expr.ts rangeOp), listed by both in spanOverloads;
+ *   (ir/expr.ts rangeOp), listed by both in rangeOverloads;
  * - a cast: "cast:<source>-><target>" over its carriers, as castOverloads lists it.
  *
  * What the registry admits is the catalogue, not the catalog: same-type operands only, because the scalar operations
@@ -1833,7 +1833,7 @@ const catalogOverloads = {
 	"greatest:uuid": extreme("greatest", "uuid", opId("uuid_gt")),
 	/**
 	 * date - date, the integer count of days between them, which no two dates a CalendarDate spells overflow: a date
-	 * span's width alone (compute/typing.ts width), since grizzle admits no date arithmetic.
+	 * range's width alone (compute/typing.ts width), since grizzle admits no date arithmetic.
 	 */
 	date_mi: infix("sub", "-", "date", "int4", total, "value"),
 	date_pli: datePlus,
@@ -2057,7 +2057,7 @@ const catalogOverloads = {
 } as const satisfies Readonly<Record<string, Overload>>
 
 /** The range-polymorphic overloads the registry lists: the range comparisons and the endpoint functions. */
-const listedSpanCodes = [
+const listedRangeCodes = [
 	"lower(anyrange)",
 	"upper(anyrange)",
 	"range_eq",
@@ -2068,24 +2068,24 @@ const listedSpanCodes = [
 	"range_ge"
 ] as const satisfies ReadonlyArray<RangeOpCode>
 
-const listedSpanCarriers = [
+const listedRangeCarriers = [
 	"range4",
 	"range8",
 	"rangeDate"
-] as const satisfies ReadonlyArray<SpanCarrier>
+] as const satisfies ReadonlyArray<RangeCarrier>
 
-/** A range comparison at each span carrier. */
-const spanComparison = (
+/** A range comparison at each range carrier. */
+const rangeComparison = (
 	op: "eq" | "ne" | "lt" | "le" | "gt" | "ge"
-): { readonly [C in SpanCarrier]: Overload } => ({
+): { readonly [C in RangeCarrier]: Overload } => ({
 	range4: comparison(op, "range4"),
 	range8: comparison(op, "range8"),
 	rangeDate: comparison(op, "rangeDate")
 })
 
 /** Each range-polymorphic overload by its code and the range carrier it is instantiated at (ir/expr.ts rangeOp). */
-const spanOverloads: {
-	readonly [K in (typeof listedSpanCodes)[number]]: { readonly [C in SpanCarrier]: Overload }
+const rangeOverloads: {
+	readonly [K in (typeof listedRangeCodes)[number]]: { readonly [C in RangeCarrier]: Overload }
 } = {
 	"lower(anyrange)": {
 		range4: endpoint("lower", "range4", "int4"),
@@ -2097,12 +2097,12 @@ const spanOverloads: {
 		range8: endpoint("upper", "range8", "int8"),
 		rangeDate: endpoint("upper", "rangeDate", "date")
 	},
-	range_eq: spanComparison("eq"),
-	range_ne: spanComparison("ne"),
-	range_lt: spanComparison("lt"),
-	range_le: spanComparison("le"),
-	range_gt: spanComparison("gt"),
-	range_ge: spanComparison("ge")
+	range_eq: rangeComparison("eq"),
+	range_ne: rangeComparison("ne"),
+	range_lt: rangeComparison("lt"),
+	range_le: rangeComparison("le"),
+	range_gt: rangeComparison("gt"),
+	range_ge: rangeComparison("ge")
 }
 
 /** A registered cast: its node, and the host conversion the evaluator runs for it. */
@@ -2337,7 +2337,7 @@ const listedOp = (id: OpId, overload: Overload): NativeOp =>
 
 /**
  * The binary coercion a cast node names where it drops only a refinement PostgreSQL never checks on the way (a
- * contract's base, a numeric typmod, a text refinement, a span width: types.ts wideningOf): defined everywhere.
+ * domain's base, a numeric typmod, a text refinement, a range width: types.ts wideningOf): defined everywhere.
  */
 export const binaryCoercion: DefinedOp = definedOp(opId("coercion"))
 
@@ -2353,9 +2353,9 @@ export const connectiveOps: { readonly [C in "and" | "or" | "not"]: DefinedOp } 
 
 /**
  * A range-polymorphic operator or function at a range carrier, as an expression names it: every one the IR holds (the
- * comparisons, the Allen atoms' operators, the endpoints) is defined on every span.
+ * comparisons, the Allen atoms' operators, the endpoints) is defined on every range.
  */
-export const definedRangeOp = (code: RangeOpCode, carrier: SpanCarrier): DefinedOp =>
+export const definedRangeOp = (code: RangeOpCode, carrier: RangeCarrier): DefinedOp =>
 	definedOp(rangeOp(code, carrier))
 
 /** A listed comparison's identity: every comparison is total (comparison), so it is defined on every value. */
@@ -2425,9 +2425,9 @@ const catalogOp = (id: keyof typeof catalogOverloads): NativeOp =>
 /** Every native node: the catalog identities, the range-polymorphic overloads, then the casts. */
 export const nativeOps: ReadonlyArray<NativeOp> = Object.freeze([
 	...Object.entries(catalogOverloads).map(([id, overload]) => listedOp(opId(id), overload)),
-	...listedSpanCodes.flatMap((code) =>
-		listedSpanCarriers.map((carrier) =>
-			listedOp(rangeOp(code, carrier), spanOverloads[code][carrier])
+	...listedRangeCodes.flatMap((code) =>
+		listedRangeCarriers.map((carrier) =>
+			listedOp(rangeOp(code, carrier), rangeOverloads[code][carrier])
 		)
 	),
 	...carriers.flatMap((source) =>

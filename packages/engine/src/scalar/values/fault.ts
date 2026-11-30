@@ -210,7 +210,7 @@ export const numericOwnBound: { readonly digits: number; readonly scale: number 
  * The cosine domain, the norms between cosineNormMin and cosineNormMax inclusive, as vector_norm computes them: the
  * norms of the vectors pgvector's cosine_distance is a number in [0, 2] for. pgvector 0.8.7's VectorCosineSimilarity
  * (src/vector.c) accumulates the dot product and both squared norms in binary32 floats, in any order and with fused
- * multiply-adds (the Makefile's -fassociative-math -ffp-contract=fast), and returns similarity / sqrt(norma * normb),
+ * multiply-adds (the Makefile's -fassociative-math -ffp-domain=fast), and returns similarity / sqrt(norma * normb),
  * clamped to [-1, 1] unless it is NaN. A zero norma or normb makes it 0 / 0, NaN, and an infinite one Infinity /
  * Infinity or 0, so the distance is NaN or not the vectors'; and HNSW's vector_cosine_ops never indexes a vector whose
  * vector_norm is not positive (src/hnswutils.c HnswCheckNorm), so an approximate search would miss it. Within the

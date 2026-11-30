@@ -58,7 +58,7 @@ export type InsertsFact =
 
 /**
  * One foreign key of a relation: the relation it references, that relation's columns it references by their texts
- * (RelationFacts), a declared key of it, law columns among them where a law's key is, a PERIOD key's span left out,
+ * (RelationFacts), a declared key of it, law columns among them where a law's key is, a PERIOD key's range left out,
  * which its check reads by overlap; and what an update of the referenced key does to the rows that reference it:
  * carried to them (ON UPDATE CASCADE, a family's owner axis), or refused while any references it (NO ACTION).
  * PostgreSQL checks it by reads no statement shows: an insert or update of a referencing row reads the referenced row,
@@ -313,7 +313,7 @@ export interface MemberFacts {
 
 /**
  * A change member of a role with no READ COMMITTED form: its name, and the relation a write of it has none for, an
- * insert of complete facts into a span primary key, whose exclusion constraint arbitrates by ON CONFLICT DO NOTHING
+ * insert of complete facts into a range primary key, whose exclusion constraint arbitrates by ON CONFLICT DO NOTHING
  * alone, so no statement of the insert tells a requested fact it met from one it made (core/errors.ts
  * NoReadCommittedForm). Its role runs SERIALIZABLE from the first round, by the condition `form` (certify.ts).
  */

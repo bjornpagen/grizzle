@@ -143,7 +143,7 @@ export const aWindowsSeeksHoldTheTuplesPastItsBoundaryEachInOneInTheFetchOrderOn
 					file: "packages/engine/src/lower/shapes/page/seek.ts",
 					original: "\trun.direction === next.direction &&\n",
 					replacement: "",
-					why: "A run of keys spans both directions: a keyset of mixed directions is one row comparison, whose one operator compares the descending key as ascending, and the seek holds the tuples before the boundary."
+					why: "A run of keys ranges both directions: a keyset of mixed directions is one row comparison, whose one operator compares the descending key as ascending, and the seek holds the tuples before the boundary."
 				},
 				{
 					file: "packages/engine/src/lower/shapes/page/seek.ts",

@@ -51,7 +51,7 @@ import { present } from "#test/support/unit/lower/support.ts"
  */
 
 /**
- * The range endpoints and contract bases the fixture states, and its scalar types: each the one the registry builds
+ * The range endpoints and domain bases the fixture states, and its scalar types: each the one the registry builds
  * (fixtures/ir/scalar.ts), so every capability a lowering reads is production's.
  */
 export const E = { int4: plainType("int4"), int8: plainType("int8") } as const
@@ -71,9 +71,9 @@ export const T = {
 	text: wildcardText,
 	code: scalarOf(f.regex("^[a-z]+$", "u"), {}),
 	kind: scalarOf(f.closedId("Kind"), { Kind: ["Automatic", "Manual"] }),
-	range8: scalarOf(f.span(f.bigint, undefined), {}),
+	range8: scalarOf(f.range(f.bigint, undefined), {}),
 	vector3: scalarOf({ kind: "vector", dimensions: 3 }, {}),
-	cents: scalarOf(f.contract("Cents", f.bigint, undefined), {})
+	cents: scalarOf(f.domain("Cents", f.bigint, undefined), {})
 } as const
 
 /** The ledger schema: stored relations by name, heading and primary key. */

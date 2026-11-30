@@ -18,7 +18,7 @@ export type RowPlace =
  * - `ValueRefused`: the row at `row` is refused at `at` by the codec's fault, as the write refuses a fact: a row of
  *   another shape than its relation's addition (`factShape` at its shape, or at a field it lacks), a NULL
  *   (`nullValue`), or a value its field's type does not hold (scalar/values/identity.ts admitValue);
- * - `DomainRefused`: the row at `row` holds at `field` a value outside its type's contract or patterns, which its
+ * - `DomainRefused`: the row at `row` holds at `field` a value outside its type's domain or patterns, which its
  *   domain's CHECK refuses once PostgreSQL stores it, as rowEvaluator's admit refuses it;
  * - `Uncompiled`: the insert of the relation's families refused as it compiled, `error` its CompileError, which a
  *   decoder compiles where it first decodes the relation (program/decode.ts).

@@ -36,9 +36,9 @@ export type FieldDomain =
 	| { readonly kind: "integer"; readonly bits: 16 | 32 | 64 }
 	| { readonly kind: "boolean" }
 	| { readonly kind: "handle"; readonly closed: string }
-	| { readonly kind: "span"; readonly bits: 32 | 64 }
+	| { readonly kind: "range"; readonly bits: 32 | 64 }
 	| {
-			readonly kind: "contract"
+			readonly kind: "domain"
 			readonly name: string
 			readonly bits: 16 | 32 | 64
 			readonly min: number
@@ -88,12 +88,12 @@ export type LawSpec =
 			readonly fields: Arr.NonEmptyReadonlyArray<string>
 	  }
 	| {
-			readonly kind: "spanKey"
+			readonly kind: "rangeKey"
 			readonly relation: string
 			readonly scalars: ReadonlyArray<string>
-			readonly span: string
-			/** Where key() lists the span among the key's fields: before its scalars or after them. */
-			readonly spanAt: "first" | "last"
+			readonly range: string
+			/** Where key() lists the range among the key's fields: before its scalars or after them. */
+			readonly rangeAt: "first" | "last"
 	  }
 	| {
 			readonly kind: "check"
@@ -106,7 +106,7 @@ export type LawSpec =
 			readonly kind: "covered"
 			readonly source: SideSpec
 			readonly target: SideSpec
-			readonly span: { readonly source: string; readonly target: string }
+			readonly range: { readonly source: string; readonly target: string }
 	  }
 
 /** Where a context reads its fields in the verified token's payload: the top level, or one named claim object. */
@@ -289,7 +289,7 @@ export const declaring = (
 
 /** The law identity the compiler gave one declared law. */
 export interface LawIds {
-	readonly kind: "key" | "spanKey" | "check" | "contained" | "covered"
+	readonly kind: "key" | "rangeKey" | "check" | "contained" | "covered"
 	readonly law: LawId
 }
 
@@ -308,15 +308,15 @@ export interface InstalledNames {
 	/** Each relation's table, in the schema of the level declaring it. */
 	readonly tables: Readonly<Record<string, ObjectName>>
 	readonly columns: Readonly<Record<string, Readonly<Record<string, string>>>>
-	/** Each relation's primary-key law. A span primary key is a span-key law. */
+	/** Each relation's primary-key law. A range primary key is a range-key law. */
 	readonly primaryKeys: Readonly<Record<string, LawId>>
 	/** The law identities of each `BaseSpec.laws` entry, aligned by index and of the same kind. */
 	readonly laws: ReadonlyArray<LawIds>
 	/**
-	 * The CHECK laws of each contract and refined-text DOMAIN, by its domain's name, as PostgreSQL alone reports them to a
+	 * The CHECK laws of each domain and refined-text DOMAIN, by its domain's name, as PostgreSQL alone reports them to a
 	 * direct writer or reader, by the domain and never the column (the installation's constraint map, every law the CHECK
-	 * serves: a contract's one, a text domain's each field's it types): a written value
-	 * outside a contract's range or a text's pattern passes grizzle's encoder (it checks the base type) and is refused
+	 * serves: a domain's one, a text domain's each field's it types): a written value
+	 * outside a domain's range or a text's pattern passes grizzle's encoder (it checks the base type) and is refused
 	 * by the domain's CHECK as its statement casts it, before row constraints and policies.
 	 */
 	readonly domains: Readonly<Record<string, Arr.NonEmptyReadonlyArray<LawId>>>
@@ -361,7 +361,7 @@ export type Fill =
 /**
  * A head field of a writable entry: the field of T it writes, and how an UPDATE in place of T's row stands toward it,
  * as grizzle's analysis classifies it (schema/entry.ts HeadField). `keyed`: in a key of T, its primary key or a key or
- * span key a law states, the identity an UPDATE matches by; it wins over the others. `claimFixed`: outside every key,
+ * range key a law states, the identity an UPDATE matches by; it wins over the others. `claimFixed`: outside every key,
  * its head variable bound by a field of a positive context match of the rule (a head context term such as
  * `Session.sub`, or a variable a context match binds), so every fact of the world holds the claim's value there; one
  * bound to the claim only through a join is not. `free`: any other. A role holds column UPDATE on a query entry's free
@@ -394,7 +394,7 @@ export type StaleSource =
 
 /**
  * Why a wild token payload is wild. `refinement-edge`: a claim at the edge of its field's refinement, a text at its
- * pattern's or a contract's integer at its bounds, on either side, which the host's encoder admits and PostgreSQL judges.
+ * pattern's or a domain's integer at its bounds, on either side, which the host's encoder admits and PostgreSQL judges.
  */
 export type TokenWild =
 	| "not-json"
@@ -443,14 +443,14 @@ export type ClaimsSetting =
 /**
  * How a read of a context refuses a hand-set claim (packages/engine/src/sql/print.ts contextClaims): with a SQLSTATE
  * alone, 22P02 or 22003 for a claim no value of its base type, 23514 for a closed id's code its roster's domain refuses;
- * or on a law domain's CHECK as the claim is cast to it, 23514 on the domain's law, for a contract's integer past its
+ * or on a law domain's CHECK as the claim is cast to it, 23514 on the domain's law, for a domain's integer past its
  * bounds or a text past its pattern.
  */
 export type RefusedClaim =
 	| { readonly kind: "state"; readonly sqlstate: ClaimRefusal }
 	| {
 			readonly kind: "check"
-			readonly domain: Extract<FieldDomain, { readonly kind: "contract" | "text" }>
+			readonly domain: Extract<FieldDomain, { readonly kind: "domain" | "text" }>
 	  }
 
 /**
@@ -802,7 +802,7 @@ type TransientReason =
 	| "SerializationFailure"
 	| "Deadlock"
 	| "PutTargetConflict"
-	| "SpanKeyChange"
+	| "RangeKeyChange"
 	| "UnseenOccupant"
 
 /** A read-back: a role relation over the post-change state, and the change's own delta on it. */
@@ -1180,7 +1180,7 @@ export type ObjectKind =
  * started under, a feature of a name the installation drew from the kernel dictionary, and a base object or a role
  * entry named after a PostgreSQL type; how a read
  * went (its path, the key a page's order is completed by and where it starts, an attachment that nested rows, a
- * recursive read that chained past one step, a span read through a world, a context field of a domain decoded from
+ * recursive read that chained past one step, a range read through a world, a context field of a domain decoded from
  * the token and read); the SQLSTATE a direct writer's read met for a hand-set claim its field's type refuses, by the
  * field's domain; how each read-back stood to the change; the law family a refused write met, the path it took and
  * what its witness showed; and the shape of relation an accepted write through a world changed.
@@ -1201,7 +1201,7 @@ export type WorldFeature =
 	| "attach:nested"
 	| "reach:chained"
 	| "reach:union-refused"
-	| "read:span"
+	| "read:range"
 	| `claim:${ClaimDomain}`
 	| `claim-refused:${ClaimDomain}:${ClaimRefusal}`
 	| `claim-refused-read:${RefinedClaim}:${ClaimReadAt}`
@@ -1233,9 +1233,9 @@ export type ReadBackClass = "untouched" | "written" | "beside" | "undetermined"
 
 /**
  * The family of the law a refusal names (docs/schema.md "Rules"): a key or a no-overlap key (a primary or a candidate one), a
- * row check, a contract's or a pattern's domain CHECK, a containment, or a coverage.
+ * row check, a domain's or a pattern's domain CHECK, a containment, or a coverage.
  */
-export type LawFamily = "key" | "span-key" | "check" | "domain" | "contained" | "covered"
+export type LawFamily = "key" | "range-key" | "check" | "domain" | "contained" | "covered"
 
 /**
  * How a refused write reached its law: a Db's ChangeSet writing through a query entry, a partial world, or through whole
@@ -1244,22 +1244,22 @@ export type LawFamily = "key" | "span-key" | "check" | "domain" | "contained" | 
 export type LawPath = "entry" | "whole" | "direct"
 
 /**
- * A shape of relation a write through a world meets: keyed WITHOUT OVERLAPS (a span in its primary key), or a pure set
+ * A shape of relation a write through a world meets: keyed WITHOUT OVERLAPS (a range in its primary key), or a pure set
  * (every field in its primary key).
  */
-export type WriteShape = "span-key" | "pure-set"
+export type WriteShape = "range-key" | "pure-set"
 
-/** The domain kinds a context field takes (docs/access.md "Permissions"): never a span. */
-type ClaimDomain = Exclude<FieldDomain["kind"], "span">
+/** The domain kinds a context field takes (docs/access.md "Permissions"): never a range. */
+type ClaimDomain = Exclude<FieldDomain["kind"], "range">
 
 /**
  * The SQLSTATEs a hand-set claim its field refuses meets where a statement reads it (docs/access.md "Direct SQL access"): no
- * value of its type, an integer past its range, a value its contract, pattern or roster refuses.
+ * value of its type, an integer past its range, a value its domain, pattern or roster refuses.
  */
 export type ClaimRefusal = Extract<SqlState, "22P02" | "22003" | "23514">
 
-/** The domain kinds of a refined claim, the ones whose refusal is 23514: a contract, a pattern and a roster. */
-export type RefinedClaim = Extract<ClaimDomain, "contract" | "text" | "handle">
+/** The domain kinds of a refined claim, the ones whose refusal is 23514: a domain, a pattern and a roster. */
+export type RefinedClaim = Extract<ClaimDomain, "domain" | "text" | "handle">
 
 /** Where a statement reads a claim: delivered into an output column, or only in a filter. */
 export type ClaimReadAt = "output" | "filter"

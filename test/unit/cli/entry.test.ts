@@ -3,7 +3,7 @@
  * it loads, run as the program itself refuses and runs nothing, where since 06ac8e5d5 it defined the command line and
  * exited 0, so a script that ran it read every command as having succeeded.
  *
- * Oracle: the command line's contract for its entry points: main.ts run as the program exits 2 naming the bin, its
+ * Oracle: the command line's specification for its entry points: main.ts run as the program exits 2 naming the bin, its
  * one line on stderr and nothing on stdout, and the bin answers each command line with the command line's own report,
  * never main.ts's refusal and never nothing.
  *

@@ -127,12 +127,12 @@ const keyRoles = (
 
 /**
  * What a column holds, by its field's type: a scalar of few values, a closed id's roster code or a boolean (fewValued);
- * a scalar of many values; or a span. A GiST index names btree_gist's class for a scalar,
- * whose equality and comparison operators search a B-tree's conditions, and the range type's own for a span; it places
- * an entry by its first column of many values, a scalar's or a span's, so a column of few values places none, and a
+ * a scalar of many values; or a range. A GiST index names btree_gist's class for a scalar,
+ * whose equality and comparison operators search a B-tree's conditions, and the range type's own for a range; it places
+ * an entry by its first column of many values, a scalar's or a range's, so a column of few values places none, and a
  * scan descends once per value of one before that column that its condition leaves unbound.
  */
-export type Holds = "few" | "many" | "span"
+export type Holds = "few" | "many" | "range"
 
 /** What serving reads of an index (see engine.ts `planIndexes`): its relation, access method, keys in index order, and whether it
  * holds at most one row per key. */
@@ -283,7 +283,7 @@ interface Placements {
 	readonly others: ReadonlyArray<IndexPlacement>
 }
 
-/** The columns of `fixed` that place an entry, of many values or a span: any may be a GiST index's first column of many
+/** The columns of `fixed` that place an entry, of many values or a range: any may be a GiST index's first column of many
  * values. */
 const placingOf = (fixed: ReadonlyArray<IndexKey>, columns: Columns): ReadonlyArray<IndexKey> =>
 	fixed.filter((k) => columns.holds(k.column) !== "few")
@@ -299,7 +299,7 @@ const gistLed = (
 ): ReadonlyArray<IndexPlacement> =>
 	isNonEmpty(placingOf(blocks[0], columns)) &&
 	blocks.every((block) =>
-		block.every((k) => columns.holds(k.column) !== "span" && k.opclass.kind === "default")
+		block.every((k) => columns.holds(k.column) !== "range" && k.opclass.kind === "default")
 	)
 		? [{ kind: "blocks", method: "gist", blocks, directed: undefined }]
 		: []
@@ -388,13 +388,13 @@ const orderedPlacements = (keys: Keys, fixed: number): Placements => {
 	}
 }
 
-/** A GiST probe binding every column, a scalar by equality through btree_gist and a span by overlap or equality: a GiST
- * index holding them all, placed by one of theirs of many values, a span's at least, or a unique index all of whose keys
- * the probe binds and the index applies the probe to, a GiST index any, a B-tree its scalars. A probe binding no span
+/** A GiST probe binding every column, a scalar by equality through btree_gist and a range by overlap or equality: a GiST
+ * index holding them all, placed by one of theirs of many values, a range's at least, or a unique index all of whose keys
+ * the probe binds and the index applies the probe to, a GiST index any, a B-tree its scalars. A probe binding no range
  * and no scalar of many values places no GiST entry: no request extraction or the law model makes is one. */
 const gistPlacements = (keys: Keys, columns: Columns, label: string): Placements => {
 	const lead = placingOf(keys, columns)
-	const scalars = keys.filter((k) => columns.holds(k.column) !== "span")
+	const scalars = keys.filter((k) => columns.holds(k.column) !== "range")
 	return {
 		own: isNonEmpty(lead)
 			? { kind: "placed", lead, bound: keys }
@@ -448,7 +448,7 @@ const nearestPlacements = (keys: Keys): Placements => ({
 })
 
 /** What each workload use asks of a B-tree (`accessUses` names them): every column fixed by equality, or by membership
- * too, which a B-tree alone serves, an equality prefix and one range column, or an order; none of a span predicate, GiST's, or an approximate retrieval, HNSW's, which
+ * too, which a B-tree alone serves, an equality prefix and one range column, or an order; none of a range predicate, GiST's, or an approximate retrieval, HNSW's, which
  * extraction never asks of a B-tree. */
 const btreeNeeds: Readonly<
 	Record<AccessUse, "lookup" | "membership" | "range" | "order" | "none">

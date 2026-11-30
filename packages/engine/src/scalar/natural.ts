@@ -9,15 +9,15 @@ import { isInstantDesc } from "#compiler/ir/instant.ts"
 import { baseOf, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
-import { contractParts } from "#compiler/scalar/contract.ts"
+import { domainParts } from "#compiler/scalar/domain.ts"
 import { int8 } from "#compiler/scalar/pg.ts"
 import { defineField, describeFieldOrThrow } from "#compiler/scalar/registry.ts"
 
 /**
- * natural's admission: the contract `natural` over int8, whose values are never below zero, which it declares it
- * proves, admitted by the one path every contract is.
+ * natural's admission: the domain `natural` over int8, whose values are never below zero, which it declares it
+ * proves, admitted by the one path every domain is.
  */
-const parts = contractParts(naturalName, int8, [
+const parts = domainParts(naturalName, int8, [
 	(v: unknown) => computeCore.ge(v, 0n),
 	{ proves: ["nonnegative"] }
 ])
@@ -27,8 +27,8 @@ const column: Column<bigint> = int8.column
 
 /**
  * natural: a count, a bigint never below zero, and the one field type a law side may read pred of. It is the builtin
- * contract `natural` over int8, `CHECK (VALUE >= 0)`, so it lowers to its PostgreSQL domain as every contract
- * does, and a schema that declares another contract under its name declares a conflicting descriptor. Its host type is
+ * domain `natural` over int8, `CHECK (VALUE >= 0)`, so it lowers to its PostgreSQL domain as every domain
+ * does, and a schema that declares another domain under its name declares a conflicting descriptor. Its host type is
  * bigint, unbranded: its column is int8's, and it is no brand constructor. `natural: true` is the member its type
  * is told apart by (types/fields NaturalField).
  */
@@ -64,30 +64,30 @@ const naturalText = fieldText(parts.desc)
 
 /**
  * Whether a field descriptor is natural's: the one a law side may read pred of. Identity is the canonical text, so a
- * contract declared with natural's very name, base, predicate and facts is natural, and any other is not. pred is exact
+ * domain declared with natural's very name, base, predicate and facts is natural, and any other is not. pred is exact
  * to natural, never to a refinement of it: pred(x) is typed as x's own type (types/schema TermTypeOf), which holds only
  * for a type closed under x - 1 above zero, as natural is and a refinement such as ge(5) is not.
  */
 export const isNaturalDesc = (desc: FieldDesc): boolean => fieldText(desc) === naturalText
 
 /**
- * What drawn refuses a type for: grizzle draws a natural, or a value of a contract over an integer, whose own CHECK
+ * What drawn refuses a type for: grizzle draws a natural, or a value of a domain over an integer, whose own CHECK
  * bounds every value drawn into it.
  */
 export const drawnTypes: Refused =
 	"drawn(type): natural or a domain over an integer, the types a family's index and count are of"
 
 /**
- * Whether grizzle draws values of a type, by its descriptor: a contract over an integer, int2, int4 or int8, at its last
+ * Whether grizzle draws values of a type, by its descriptor: a domain over an integer, int2, int4 or int8, at its last
  * level, natural's among them, but instant, the database's clock's. A drawn value is exact, counted from 0, and enters
- * its column as every value does: the column's carrier and the contract's CHECK refuse one they do not hold. It is the
+ * its column as every value does: the column's carrier and the domain's CHECK refuse one they do not hold. It is the
  * one rule over the types grizzle draws: drawn(type)'s (schema/relation.ts drawnField, analysis/schema.ts) and a
  * series' key's (schema/statements.ts admitSeries, schema/own.ts).
  */
 export const isDrawnType = (desc: FieldDesc): boolean =>
 	desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)
 
-/** Whether a descriptor is of an integer at its last level: smallint, integer or bigint, through every contract over it. */
+/** Whether a descriptor is of an integer at its last level: smallint, integer or bigint, through every domain over it. */
 const isIntegerDesc = (desc: FieldDesc): boolean => {
 	switch (desc.kind) {
 		case "domain":
@@ -114,12 +114,12 @@ const isIntegerDesc = (desc: FieldDesc): boolean => {
 
 /**
  * Where a drawn type's values, drawn exactly in bigint, are narrowed into a carrier below bigint, smallint's or
- * integer's (isDrawnType): its greatest value, and the contract whose law a value past it breaks, the type's own; none
+ * integer's (isDrawnType): its greatest value, and the domain whose law a value past it breaks, the type's own; none
  * for a type of bigint's carrier, natural's among them, whose values are drawn in their own carrier.
  */
 export interface DrawnNarrowing {
 	readonly greatest: bigint
-	readonly contract: string
+	readonly domain: string
 }
 
 export const drawnNarrowing = (type: ScalarType): DrawnNarrowing | undefined => {
@@ -127,7 +127,7 @@ export const drawnNarrowing = (type: ScalarType): DrawnNarrowing | undefined => 
 	return carrier === "int2" || carrier === "int4"
 		? {
 				greatest: integerRanges[carrier][1],
-				contract: defined(type.contract, "a drawn type below int8 is a domain").name
+				domain: defined(type.domain, "a drawn type below int8 is a domain").name
 			}
 		: undefined
 }

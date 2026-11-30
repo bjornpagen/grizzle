@@ -24,7 +24,7 @@ import type { ConstraintName, DomainName, Identifier } from "#compiler/core/ids.
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import { type ContractFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
+import { type DomainFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
 import { exprClosure, predicateTree } from "#compiler/ir/expr.ts"
 import type { DomainCheck, DomainCheckTerm, LawField, TableRelation } from "#compiler/ir/law.ts"
 import {
@@ -39,7 +39,7 @@ import { type ParamDecl, type PhysicalReason, paramColumns } from "#compiler/ir/
 import { exprsOf, type HeadingColumn, type RelNode } from "#compiler/ir/rel.ts"
 import {
 	baseOf,
-	type ContractInfo,
+	type DomainInfo,
 	type PlainType,
 	patternsText,
 	regexOf,
@@ -51,7 +51,7 @@ import { domainCheck, type LawModel } from "#compiler/laws/model/model.ts"
 import { type InstallBuilder, isVectorRef } from "#compiler/physical/ddl/context.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
 import { calledLibrary } from "#compiler/physical/ddl/library.ts"
-import type { ContractSource, InstallNames } from "#compiler/physical/ddl/names.ts"
+import type { DomainSource, InstallNames } from "#compiler/physical/ddl/names.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { fieldEntry } from "#compiler/schema/declared-entries.ts"
 import { declareRelation, type Owned, type OwnedRelation } from "#compiler/schema/own.ts"
@@ -71,21 +71,16 @@ import { digestedHooks, digestedTypes } from "#compiler/sql/type-schemas.ts"
 import { domainValue, membershipTerms, textDomainDefinition } from "#compiler/text/membership.ts"
 import type { DeclaredEntry, StatedLaw } from "#compiler/types/changeset/changeset.ts"
 
-/** The regex of a column that a structural text domain types: refined text outside any contract. */
+/** The regex of a column that a structural text domain types: refined text outside any domain. */
 export const structuralRegex = (t: ScalarType): RegexRef | undefined =>
-	t.carrier === "text" && t.contract === undefined ? regexOf(t.text) : undefined
+	t.carrier === "text" && t.domain === undefined ? regexOf(t.text) : undefined
 
 /** A domain columns are typed by: its name, the identity it was minted from, and its object, when the installation
  * creates one. */
 export interface UsedType {
 	readonly name: ObjectName
 	readonly identity: Identity<
-		| "contractDomain"
-		| "textDomain"
-		| "rosterDomain"
-		| "bitsDomain"
-		| "digestDomain"
-		| "variantDomain"
+		"domain" | "textDomain" | "rosterDomain" | "bitsDomain" | "digestDomain" | "variantDomain"
 	>
 	readonly node: Node<"setup"> | undefined
 }
@@ -98,20 +93,20 @@ export interface TypeUse {
 
 export const emptyUse = (): TypeUse => ({ domains: new Map(), vector: false })
 
-/** The domains a column of type `t` names: a contract's and the domains its domain rests on (restingDomains), a text
- * refinement's, a closed id's roster domain, a set's bits domain and a digest's domain. A span column names none: it is
- * its range, a builtin, whatever contract its endpoints are of, so a role uses an endpoint contract only where a column
- * of its own is typed by the contract itself. */
+/** The domains a column of type `t` names: a domain's and the domains its domain rests on (restingDomains), a text
+ * refinement's, a closed id's roster domain, a set's bits domain and a digest's domain. A range column names none: it is
+ * its range, a builtin, whatever domain its endpoints are of, so a role uses an endpoint domain only where a column
+ * of its own is typed by the domain itself. */
 const typeDomains = (b: InstallBuilder, t: ScalarType, use: TypeUse): void => {
-	const { contract } = t
-	if (contract !== undefined) {
-		const name = b.names.contractDomain(contract.name)
+	const { domain } = t
+	if (domain !== undefined) {
+		const name = b.names.domain(domain.name)
 		use.domains.set(nameKey(name), {
 			name,
-			identity: b.names.contractNamed(contract.name),
+			identity: b.names.domainNamed(domain.name),
 			node: b.typeNamed(name)
 		})
-		restingDomains(b, contract.base, use)
+		restingDomains(b, domain.base, use)
 		return
 	}
 	carrierDomains(b, t, use)
@@ -127,13 +122,13 @@ const typeDomains = (b: InstallBuilder, t: ScalarType, use: TypeUse): void => {
 }
 
 /**
- * The domains a contract's domain rests on, as its base is installed (ir/physical.ts domainBase): an inner contract's,
+ * The domains a declared domain rests on, as its base is installed (ir/physical.ts domainBase): an inner domain's,
  * down its own chain, or its base carrier's own domain, a closed id's roster domain, a set's bits domain or the digest
- * domain; never a refinement's text domain, whose pattern the contract's own CHECK carries over `text`, nor a span's
+ * domain; never a refinement's text domain, whose pattern the domain's own CHECK carries over `text`, nor a range's
  * endpoints', which its range holds as a builtin. A domain no column rests on is named by nothing of a role's.
  */
 const restingDomains = (b: InstallBuilder, base: ScalarType, use: TypeUse): void => {
-	if (base.contract === undefined) {
+	if (base.domain === undefined) {
 		carrierDomains(b, base, use)
 		return
 	}
@@ -224,7 +219,7 @@ export interface FieldPatternLaw {
 /**
  * The pattern laws of a schema's law model: one per field of a stored relation that a structural text domain types
  * (structuralRegex), by relation name, each relation's fields in declared order. A tautology erases (text/refinement.ts),
- * a contract's pattern is its contract's law, and a closed relation, a derived relation or a context field stores no
+ * a domain's pattern is its domain's law, and a closed relation, a derived relation or a context field stores no
  * field, so none of them states one. The installation lists its text domains' laws from these
  * (physical/install/compile.ts) and lawsOf lists their laws (program/laws.ts), so the two can never disagree.
  */
@@ -264,7 +259,7 @@ export const patternLawId = (
 ): Identifier<"patternLaw"> =>
 	identifierOf(identity.patternLaw(domain, p.relation.name, p.field.name))
 
-/** A stored field a variant types (no contract is over a variant), and its law: its relation, the field, the variant and
+/** A stored field a variant types (no domain is over a variant), and its law: its relation, the field, the variant and
  * the law, by the relation's and the field's names and the variant's. */
 export interface FieldVariantLaw {
 	readonly relation: TableRelation
@@ -276,7 +271,7 @@ export interface FieldVariantLaw {
 /**
  * The variant laws of a schema's law model: one per field of a stored relation a variant types, by relation name, each
  * relation's fields in declared order. The installation lists the variant's domain's law at each such field's column,
- * and each domain of an arm's field, a contract's or a text pattern's, the same law at that column
+ * and each domain of an arm's field, a domain's or a text pattern's, the same law at that column
  * (physical/install/plan.ts), and lawsOf lists their laws (program/laws.ts), so the two can never disagree.
  */
 export const fieldVariantLaws = (model: LawModel): ReadonlyArray<FieldVariantLaw> =>
@@ -339,7 +334,7 @@ const compareUses: Comparator<TextDomainUse> = thenBy(
 /**
  * A domain's physical definition, its CREATE DOMAIN but for the names it is created and checked under: its base type,
  * its collation and its CHECK's predicate, where it has one. Its digest is what the domain is named by
- * (definitionDigest), so two contracts or refinements of one definition share one domain, and a changed definition is
+ * (definitionDigest), so two domains or refinements of one definition share one domain, and a changed definition is
  * a new domain.
  */
 export interface DomainDefinition {
@@ -415,7 +410,7 @@ export interface ParamDomainUse {
 }
 
 /** The patterns a pattern domain checks of a value of `t` at `place`: its pattern where it is refined text outside any
- * contract (structuralRegex), none otherwise, a contract's being its domain's. */
+ * domain (structuralRegex), none otherwise, a domain's being its domain's. */
 const placeUses = (place: ParamPlace, t: ScalarType): ReadonlyArray<ParamDomainUse> => {
 	const regex = structuralRegex(t)
 	return regex === undefined ? [] : [{ place, regex }]
@@ -433,72 +428,75 @@ export const paramDomainUses = (params: ReadonlyArray<ParamDecl>): ReadonlyArray
 	)
 
 /**
- * A contract an artifact of the installation types a value by where no stored field of the base declares it, with
+ * A domain an artifact of the installation types a value by where no stored field of the base declares it, with
  * where: a served program's (a parameter's, a field of a relation parameter's facts among them, or any value its checked
  * IR holds), a declared function's result's, a persistent expression's, a derived definition's or a law's. Every
- * placeholder of a parameter is cast to its contract's domain (lower/conservative/context.ts paramTypeRef), and every
- * read of a function's value casts it to its field's (lower/conservative/call), so the installation gives the contract
+ * placeholder of a parameter is cast to its declared domain (lower/conservative/context.ts paramTypeRef), and every
+ * read of a function's value casts it to its field's (lower/conservative/call), so the installation gives the domain
  * a domain as it gives a stored field's (physical/install/plan.ts planInstallation).
  */
-export interface ParamContract {
-	readonly contract: ContractInfo
+export interface ParamDeclaredDomain {
+	readonly domain: DomainInfo
 	readonly loc: SourceLoc
 }
 
-/** The contracts a value of `t` is checked under, innermost first: each contract its base chain names, then its own. */
-const innerFirstContracts = (t: ScalarType): ReadonlyArray<ContractInfo> => {
-	const { contract } = t
-	if (contract !== undefined) {
-		return [...innerFirstContracts(contract.base), contract]
+/** The domains a value of `t` is checked under, innermost first: each domain its base chain names, then its own. */
+const innerFirstDomains = (t: ScalarType): ReadonlyArray<DomainInfo> => {
+	const { domain } = t
+	if (domain !== undefined) {
+		return [...innerFirstDomains(domain.base), domain]
 	}
-	return t.carrier === "variant" ? armTypes(t).flatMap(innerFirstContracts) : []
+	return t.carrier === "variant" ? armTypes(t).flatMap(innerFirstDomains) : []
 }
 
 /** The types of a variant's arms' fields, in order, which its composite's attributes are typed by. */
 const armTypes = (t: ScalarType): ReadonlyArray<ScalarType> =>
 	t.carrier === "variant" ? t.variant.arms.flatMap((arm) => arm.fields.map((f) => f.type)) : []
 
-/** The contracts a value of `t` is typed by (innerFirstContracts), each placed at `loc`. */
-export const typeContracts = (t: ScalarType, loc: SourceLoc): ReadonlyArray<ParamContract> =>
-	innerFirstContracts(t).map((contract): ParamContract => ({ contract, loc }))
+/** The domains a value of `t` is typed by (innerFirstDomains), each placed at `loc`. */
+export const typeDeclaredDomains = (
+	t: ScalarType,
+	loc: SourceLoc
+): ReadonlyArray<ParamDeclaredDomain> =>
+	innerFirstDomains(t).map((domain): ParamDeclaredDomain => ({ domain, loc }))
 
 /**
- * The contracts the declared parameters `params` of the program `program` are typed by (ParamContract): each column a
+ * The domains the declared parameters `params` of the program `program` are typed by (ParamDeclaredDomain): each column a
  * parameter binds (ir/products.ts paramColumns), a scalar's, a clock reading's and each field of a relation's facts,
- * down its type's base chain, innermost first, so a contract follows the contracts its base names.
+ * down its type's base chain, innermost first, so a domain follows the domains its base names.
  */
-const paramContracts = (
+const paramDomains = (
 	program: string,
 	params: ReadonlyArray<ParamDecl>
-): ReadonlyArray<ParamContract> =>
+): ReadonlyArray<ParamDeclaredDomain> =>
 	params.flatMap((p) => {
 		const loc = SourceLoc(`parameter ${p.name} of program ${program}`, [])
-		return paramColumns(p).flatMap((c) => typeContracts(c.type, loc))
+		return paramColumns(p).flatMap((c) => typeDeclaredDomains(c.type, loc))
 	})
 
 /**
  * The types the programs an installation serves name, which it installs: each pattern parameter's own pattern domain at
- * its place (ParamDomainUse); each contract a parameter is typed by (`contracts`, ParamContract), as the programs'
- * declarations name them, each held to its name's one definition (paramContractsDefined); each contract the programs'
+ * its place (ParamDomainUse); each domain a parameter is typed by (`domains`, ParamDeclaredDomain), as the programs'
+ * declarations name them, each held to its name's one definition (paramDomainsDefined); each domain the programs'
  * checked IR types a value by (`typed`, dagObjects), a function's result's or a query's own cast target among them,
  * which names the domain of its name's definition; and every structural text refinement the programs type a value by
  * (`texts`), a parameter's, a column's of any node of theirs and an expression's (dagObjects), whose domain each
  * statement of theirs may name (a carrier's column, a cast, a delivered value's check); and every library function
- * their expressions call (`library`), so no served statement names a domain or calls a function the installation lacks. A served program that types a value by a refinement or a contract new to the
+ * their expressions call (`library`), so no served statement names a domain or calls a function the installation lacks. A served program that types a value by a refinement or a domain new to the
  * installation is a change of the installation, which generate drafts a migration for, as it drafts any other domain.
  */
 export interface ServedTypes {
-	readonly domains: ReadonlyArray<ParamDomainUse>
-	readonly contracts: ReadonlyArray<ParamContract>
-	readonly typed: ReadonlyArray<ParamContract>
+	readonly patternDomains: ReadonlyArray<ParamDomainUse>
+	readonly domains: ReadonlyArray<ParamDeclaredDomain>
+	readonly typed: ReadonlyArray<ParamDeclaredDomain>
 	readonly texts: ReadonlyArray<RegexRef>
 	readonly library: ReadonlyArray<LibraryFn>
 }
 
 /** No served type: what a plan serving no program is given. */
 export const noServedTypes: ServedTypes = {
+	patternDomains: [],
 	domains: [],
-	contracts: [],
 	typed: [],
 	texts: [],
 	library: []
@@ -506,8 +504,8 @@ export const noServedTypes: ServedTypes = {
 
 /** The types every one of `served` names, each kind in their order: what the programs of a plan serve together. */
 export const servedTogether = (served: ReadonlyArray<ServedTypes>): ServedTypes => ({
+	patternDomains: served.flatMap((p) => p.patternDomains),
 	domains: served.flatMap((p) => p.domains),
-	contracts: served.flatMap((p) => p.contracts),
 	typed: served.flatMap((p) => p.typed),
 	texts: served.flatMap((p) => p.texts),
 	library: served.flatMap((p) => p.library)
@@ -522,9 +520,9 @@ export const servedTypesOf = (
 ): ServedTypes => {
 	const held = dagObjects(SourceLoc(`program ${program}`, []), params, roots)
 	return {
-		domains: paramDomainUses(params),
-		contracts: paramContracts(program, params),
-		typed: held.contracts,
+		patternDomains: paramDomainUses(params),
+		domains: paramDomains(program, params),
+		typed: held.domains,
 		texts: held.texts,
 		library: held.library
 	}
@@ -532,8 +530,8 @@ export const servedTypesOf = (
 
 /**
  * The structural text refinement a value of `t` is typed by: its own pattern where it is refined text outside any
- * contract (structuralRegex), and none for any other value. A contract's value is its contract's domain's, which
- * carries its base's pattern in its own CHECK over `text` (ir/physical.ts domainBase), so a contract over a refined
+ * domain (structuralRegex), and none for any other value. A domain's value is its declared domain's, which
+ * carries its base's pattern in its own CHECK over `text` (ir/physical.ts domainBase), so a domain over a refined
  * text names no text domain; a value read at the base is a value of the base's own type, which the node or expression
  * holding it names; a variant's are its arms' fields', which its composite's attributes are typed by. So the
  * installation holds a text domain only where something types a value by it.
@@ -547,7 +545,7 @@ export const typeRefinements = (t: ScalarType): ReadonlyArray<RegexRef> => {
  * domains it types its values by and the library functions its expressions call. */
 export interface DagObjects {
 	readonly texts: ReadonlyArray<RegexRef>
-	readonly contracts: ReadonlyArray<ParamContract>
+	readonly domains: ReadonlyArray<ParamDeclaredDomain>
 	readonly library: ReadonlyArray<LibraryFn>
 }
 
@@ -555,7 +553,7 @@ export interface DagObjects {
  * The objects a checked DAG needs of its installation, a program's, a derived definition's or a law's violation
  * query's, one reachability walk for every kind: each structural text refinement it types a value by
  * (typeRefinements), each pattern key once, a refinement a built-in source gives (r.tokens' token, Text.collapse's
- * language) and a declared function's result's among them, and each contract (typeContracts) at `loc`, each name once,
+ * language) and a declared function's result's among them, and each domain (typeDeclaredDomains) at `loc`, each name once,
  * of each column its declared parameters `params` bind, of each column of every node `roots` reach and of each
  * expression a node holds; and each library function an expression calls (physical/ddl/library.ts calledLibrary), a
  * law's Xml.isPattern over a derived relation among them, or a split's lowering calls (ir/physical.ts splitLibrary), a
@@ -568,7 +566,7 @@ export const dagObjects = (
 	roots: ReadonlyArray<RelNode>
 ): DagObjects => {
 	const texts = new Map<string, RegexRef>()
-	const contracts = new Map<string, ParamContract>()
+	const domains = new Map<string, ParamDeclaredDomain>()
 	const library = new Set<LibraryFn>()
 	const add = (t: ScalarType): void => {
 		for (const regex of typeRefinements(t)) {
@@ -576,9 +574,9 @@ export const dagObjects = (
 				texts.set(regex.key, regex)
 			}
 		}
-		for (const c of typeContracts(t, loc)) {
-			if (!contracts.has(c.contract.name)) {
-				contracts.set(c.contract.name, c)
+		for (const c of typeDeclaredDomains(t, loc)) {
+			if (!domains.has(c.domain.name)) {
+				domains.set(c.domain.name, c)
 			}
 		}
 	}
@@ -608,17 +606,17 @@ export const dagObjects = (
 	}
 	return {
 		texts: [...texts.values()],
-		contracts: [...contracts.values()],
+		domains: [...domains.values()],
 		library: [...library].toSorted(compareStrings)
 	}
 }
 
 /**
- * A contract outside the base whose domain an installation installs for its served parameters, in installed terms:
- * its declared name, the digest of its domain's definition, which names the domain (InstallNames.contractNamed), and
- * whether the domain has a CHECK, which a refusal by it reports as the contract's law.
+ * A domain outside the base whose domain an installation installs for its served parameters, in installed terms:
+ * its declared name, the digest of its domain's definition, which names the domain (InstallNames.domainNamed), and
+ * whether the domain has a CHECK, which a refusal by it reports as the domain's law.
  */
-export interface InstalledContract {
+export interface InstalledDomain {
 	readonly name: DeclaredName
 	readonly digest: DomainDigest
 	readonly checked: boolean
@@ -627,12 +625,12 @@ export interface InstalledContract {
 /**
  * The served types an installation installs (ServedTypes in installed terms, its text domains beside them in
  * snapshot.json's derived.textDomains), as snapshot.json records them: each parameter's pattern domain by its
- * identifier, in code point order, and each contract outside the base an artifact or a served program types a value by
- * (InstalledContract), base first. A served compile under the snapshot casts a value only to these.
+ * identifier, in code point order, and each domain outside the base an artifact or a served program types a value by
+ * (InstalledDomain), base first. A served compile under the snapshot casts a value only to these.
  */
 export interface InstalledParams {
-	readonly domains: ReadonlyArray<string>
-	readonly contracts: ReadonlyArray<InstalledContract>
+	readonly patternDomains: ReadonlyArray<string>
+	readonly domains: ReadonlyArray<InstalledDomain>
 }
 
 /** A parameter's pattern domain as a refusal by it names the parameter: its place and its patterns. */
@@ -748,10 +746,10 @@ const theoryTable = (o: OwnedRelation): string => {
  * theory's relations; `columns`, the other columns the installation types by a pattern (a derived relation's view
  * column, a role view's, a context field a role reads); and `refinements`, the refinements its artifacts type a value
  * by where no column is (a persistent expression's, a declared function's result's, a served program's), each a domain
- * whether or not any column carries its pattern. A contract's base is none of them: the contract's domain carries its
+ * whether or not any column carries its pattern. A domain's base is none of them: the declared domain carries its
  * pattern in its own CHECK over `text` (typeRefinements), so a domain exists only where something names it.
  *
- * A text refinement that is neither a tautology nor wrapped in a contract is a structural domain shared by every field
+ * A text refinement that is neither a tautology nor wrapped in a domain is a structural domain shared by every field
  * whose pattern recognizes the same values: `CREATE DOMAIN <schema>.<domain> AS text COLLATE pg_catalog.pg_c_utf8
  * CONSTRAINT <check> CHECK (VALUE IS NULL OR (<membership>) IS TRUE)`. A closed relation's refined text payload counts
  * as a use, which the closed facts' validation casts to its domain. A context field an installed role reads has the
@@ -883,13 +881,13 @@ export const addTextDomains = (
 	})
 
 /**
- * A contract's domain's definition: over the domain of the contract its base is, a closed id's roster domain, or the
+ * A declared domain's definition: over the domain its base is, a closed id's roster domain, or the
  * unrefined base type, with its CHECK, the pattern test and the predicate as one conjunction, or none. Its digest names
- * the contract's domain (contractDigest), so the one definition both names and installs it.
+ * the declared domain (declaredDomainDigest), so the one definition both names and installs it.
  */
-const contractDefinition = (
+const domainDefinition = (
 	names: PhysicalNames,
-	contract: { readonly name: string; readonly base: ScalarType; readonly check: DomainCheck }
+	domain: { readonly name: string; readonly base: ScalarType; readonly check: DomainCheck }
 ): DomainDefinition => {
 	const terms = (t: DomainCheckTerm): NonEmptyReadonlyArray<Expr> => {
 		switch (t.kind) {
@@ -899,13 +897,13 @@ const contractDefinition = (
 				return [
 					lowerPersistent(names, unwrap(predicateTree(t.predicate)), {
 						reads: { kind: "domain" },
-						loc: SourceLoc(`the predicate of domain ${contract.name}`, [])
+						loc: SourceLoc(`the predicate of domain ${domain.name}`, [])
 					})
 				]
 		}
 	}
-	const { type, collation } = domainBase(names, contract.base)
-	const check = contract.check
+	const { type, collation } = domainBase(names, domain.base)
+	const check = domain.check
 	return {
 		base: type,
 		collation,
@@ -913,15 +911,15 @@ const contractDefinition = (
 	}
 }
 
-/** One contract's domain as an object in Setup, named by its definition (InstallNames.contractNamed), after the schema
- * and after the type its base names, which is added before it: an inner contract's domain, a roster's domain, or the
- * vector extension. A contract of a definition another's domain holds adds its reasons to that domain. Its name. */
-const addContractDomain = (
+/** One declared domain as an object in Setup, named by its definition (InstallNames.domainNamed), after the schema
+ * and after the type its base names, which is added before it: an inner declared domain, a roster's domain, or the
+ * vector extension. A domain of a definition another's domain holds adds its reasons to that domain. Its name. */
+const addDomain = (
 	b: InstallBuilder,
-	contract: { readonly name: DeclaredName; readonly base: ScalarType; readonly check: DomainCheck },
+	domain: { readonly name: DeclaredName; readonly base: ScalarType; readonly check: DomainCheck },
 	reasons: ReadonlyArray<PhysicalReason>
 ): ObjectName => {
-	const named = b.names.contractNamed(contract.name)
+	const named = b.names.domainNamed(domain.name)
 	const name: ObjectName = { schema: b.schema, name: identifierOf(named) }
 	const known = b.typeNamed(name)
 	if (known !== undefined) {
@@ -929,7 +927,7 @@ const addContractDomain = (
 		return name
 	}
 	const ddl = createDomain(
-		contractDefinition(b.names, contract),
+		domainDefinition(b.names, domain),
 		{ schema: b.schema, name: b.name(named) },
 		() => b.name(identity.domainCheck(named))
 	)
@@ -940,34 +938,34 @@ const addContractDomain = (
 	return name
 }
 
-/** The contract domains, in contract name order, each after the schema and after the types its base names, each
- * definition once: two contracts of one definition share one domain. Every contract is a law, and the law
+/** The declared domains, in domain name order, each after the schema and after the types its base names, each
+ * definition once: two domains of one definition share one domain. Every domain is a law, and the law
  * model's domain native holds its base and decides its CHECK.
  *
- * A contract is `CREATE DOMAIN <schema>.<domain> AS <base>`, named by its definition's digest. Its base is an inner
- * contract's domain, a closed id's roster domain, or the unrefined base type, `text COLLATE pg_catalog.pg_c_utf8` for a
+ * A domain is `CREATE DOMAIN <schema>.<domain> AS <base>`, named by its definition's digest. Its base is an inner
+ * declared domain, a closed id's roster domain, or the unrefined base type, `text COLLATE pg_catalog.pg_c_utf8` for a
  * text base. Its CHECK is the law model's (`DomainCheck`): `check`, the pattern test and the predicate as one
- * conjunction, or none for a brand-only contract over an unrefined base. No domain carries NOT NULL; every column does.
+ * conjunction, or none for a brand-only domain over an unrefined base. No domain carries NOT NULL; every column does.
  * The CHECK's wrapper, `VALUE IS NULL OR (...) IS TRUE`, is the printer's, so the domain admits NULL. */
-export const addContractDomains = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
+export const addDomains = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 	const domains = b.natives
 		.flatMap((n) => (n.namespace === "domain" ? [n] : []))
 		.toSorted((x, y) => compareStrings(x.object.name, y.object.name))
 	const byName = new Map(domains.map((d) => [d.object.name, d] as const))
 	const added = new Map<string, ObjectName>()
-	/** A contract's domain, after the domain of the contract its base is. */
+	/** A declared domain, after the domain its base is. */
 	const add = (domain: (typeof domains)[number]): ObjectName => {
 		const { object } = domain
 		const known = added.get(object.name)
 		if (known !== undefined) {
 			return known
 		}
-		const baseContract = object.base.contract
-		const inner = baseContract === undefined ? undefined : byName.get(baseContract.name)
+		const baseDomain = object.base.domain
+		const inner = baseDomain === undefined ? undefined : byName.get(baseDomain.name)
 		if (inner !== undefined) {
 			add(inner)
 		}
-		const name = addContractDomain(
+		const name = addDomain(
 			b,
 			{ name: object.name, base: object.base, check: object.check },
 			lawReasons(object.lawIds)
@@ -978,37 +976,37 @@ export const addContractDomains = (b: InstallBuilder): ReadonlyArray<ObjectName>
 	return domains.map(add)
 }
 
-/** A contract the base does not declare that the installation gives a domain, a context field's or a served
+/** A domain the base does not declare that the installation gives a domain, a context field's or a served
  * parameter's: its declared name (which names its law, analysis/theory/theory.ts domainLawIdentity), its type, and its
- * CHECK. Its domain is named by its definition, as a base contract's is (InstallNames.contractNamed). */
-export interface OutsideContract {
+ * CHECK. Its domain is named by its definition, as a base domain's is (InstallNames.domainNamed). */
+export interface OutsideDomain {
 	readonly name: DeclaredName
-	readonly contract: ContractInfo
+	readonly domain: DomainInfo
 	readonly check: DomainCheck
 }
 
-/** The contracts outside the base an installation gives a domain (outsideContracts): its context fields', then its
+/** The domains outside the base an installation gives a domain (outsideDomains): its context fields', then its
  * served parameters' that no context field declares. */
-export interface OutsideContracts {
-	readonly context: ReadonlyArray<OutsideContract>
-	readonly params: ReadonlyArray<OutsideContract>
+export interface OutsideDomains {
+	readonly context: ReadonlyArray<OutsideDomain>
+	readonly params: ReadonlyArray<OutsideDomain>
 }
 
 /**
- * The digest of a contract's domain's definition over `names`, read in no schema (type-schemas.ts digestedHooks): what
- * InstallNames names the domain by. A definition over another domain, a contract's or a roster's, or calling a function
- * of the installation's library names the installation's schema, so the one contract would name its domain apart in
+ * The digest of a declared domain's definition over `names`, read in no schema (type-schemas.ts digestedHooks): what
+ * InstallNames names the domain by. A definition over another domain, a domain's or a roster's, or calling a function
+ * of the installation's library names the installation's schema, so the one domain would name its domain apart in
  * two installations of two names.
  */
-export const contractDigest = (
+export const declaredDomainDigest = (
 	names: PhysicalNames,
-	contract: DeclaredName,
-	source: ContractSource
+	domain: DeclaredName,
+	source: DomainSource
 ): DomainDigest =>
 	definitionDigest(
 		inNoSchema(
 			names.installed,
-			contractDefinition(names, { name: contract, base: source.base, check: source.check })
+			domainDefinition(names, { name: domain, base: source.base, check: source.check })
 		)
 	)
 
@@ -1025,21 +1023,21 @@ const inNoSchema = (
 	}
 }
 
-/** The contracts outside the base an installation gives a domain (OutsideContracts), each once with its CHECK, in
- * base-first order (a contract after the contracts its base chain names): every contract the context fields of
- * `fields` name, down each contract's base chain, then every contract `params` lists (ParamContract), each contract an
+/** The domains outside the base an installation gives a domain (OutsideDomains), each once with its CHECK, in
+ * base-first order (a domain after the domains its base chain names): every domain the context fields of
+ * `fields` name, down each domain's base chain, then every domain `params` lists (ParamDeclaredDomain), each domain an
  * artifact of the installation or a served program types a value by (physical/install/plan.ts artifactObjects,
- * ServedTypes `contracts`), that the base does not declare. Each gets its domain whether a column carries it or not:
- * Db.open's admission validates each claim against a context contract's, every placeholder of a parameter is cast to
- * its contract's, and every read of a declared function's value to its field's. Each is named by the contract's name as a base contract's is: a declared name of the schema's one
- * namespace of relations, rosters and contracts, so one the declared-name rule refuses, or one converting as a base
- * relation's, roster's or contract's does, is refused (core/identity.ts DeclaredNamespace).
+ * ServedTypes `domains`), that the base does not declare. Each gets its domain whether a column carries it or not:
+ * Db.open's admission validates each claim against a context domain's, every placeholder of a parameter is cast to
+ * its domain's, and every read of a declared function's value to its field's. Each is named by the domain's name as a base domain's is: a declared name of the schema's one
+ * namespace of relations, rosters and domains, so one the declared-name rule refuses, or one converting as a base
+ * relation's, roster's or domain's does, is refused (core/identity.ts DeclaredNamespace).
  *
- * One contract name has one definition, so one domain. A context field's contract the base declares is the base's:
- * its definition must be the base's, or the context is refused, as two context fields' contracts of one name must be
- * one definition. A parameter's contract the base or a context field declares, or another parameter before it, is
- * theirs, its definition held to theirs once the installation's names are read (paramContractsDefined). */
-export const outsideContracts = (
+ * One domain name has one definition, so one domain. A context field's domain the base declares is the base's:
+ * its definition must be the base's, or the context is refused, as two context fields' domains of one name must be
+ * one definition. A parameter's domain the base or a context field declares, or another parameter before it, is
+ * theirs, its definition held to theirs once the installation's names are read (paramDomainsDefined). */
+export const outsideDomains = (
 	owned: Owned,
 	fields: ReadonlyArray<{
 		readonly context: string
@@ -1048,30 +1046,25 @@ export const outsideContracts = (
 		readonly type: ScalarType
 		readonly loc: SourceLoc
 	}>,
-	params: ReadonlyArray<ParamContract>
-): Result.Result<OutsideContracts, CompileError> =>
+	params: ReadonlyArray<ParamDeclaredDomain>
+): Result.Result<OutsideDomains, CompileError> =>
 	catchRefusal(() => {
-		const context: Array<OutsideContract> = []
+		const context: Array<OutsideDomain> = []
 		const planned = new Map<string, string>()
 		const types = DeclaredNamespace.of("relation, roster and domain")
 		for (const r of Object.values(owned.relations)) {
 			unwrap(declareRelation(types, r, r.kind === "closed" ? "closed relation" : "relation", r.loc))
 		}
-		for (const c of Object.values(owned.contracts)) {
+		for (const c of Object.values(owned.domains)) {
 			unwrap(types.declare(c.name, "domain", c.loc))
 		}
-		const plan = (
-			desc: ContractFieldDesc,
-			info: ContractInfo,
-			loc: SourceLoc,
-			what: string
-		): void => {
-			const baseContract = info.base.contract
-			if (desc.base.kind === "domain" && baseContract !== undefined) {
-				plan(desc.base, baseContract, loc, what)
+		const plan = (desc: DomainFieldDesc, info: DomainInfo, loc: SourceLoc, what: string): void => {
+			const baseDomain = info.base.domain
+			if (desc.base.kind === "domain" && baseDomain !== undefined) {
+				plan(desc.base, baseDomain, loc, what)
 			}
 			const text = unwrap(descText(desc))
-			const declared = owned.contracts[info.name]
+			const declared = owned.domains[info.name]
 			const prior =
 				declared === undefined ? planned.get(info.name) : unwrap(descText(declared.desc))
 			if (prior !== undefined) {
@@ -1088,63 +1081,63 @@ export const outsideContracts = (
 			planned.set(info.name, text)
 			context.push({
 				name: unwrap(types.declare(info.name, "domain", loc)),
-				contract: info,
+				domain: info,
 				check: domainCheck(info)
 			})
 		}
 		for (const f of fields) {
-			const info = f.type.contract
+			const info = f.type.domain
 			if (f.desc.kind === "domain" && info !== undefined) {
 				plan(f.desc, info, f.loc, `context field ${f.context}.${f.field}`)
 			}
 		}
-		const served: Array<OutsideContract> = []
-		const named = new Set<string>([...Object.keys(owned.contracts), ...planned.keys()])
-		for (const { contract, loc } of params) {
-			if (named.has(contract.name)) {
+		const served: Array<OutsideDomain> = []
+		const named = new Set<string>([...Object.keys(owned.domains), ...planned.keys()])
+		for (const { domain, loc } of params) {
+			if (named.has(domain.name)) {
 				continue
 			}
-			named.add(contract.name)
+			named.add(domain.name)
 			served.push({
-				name: unwrap(types.declare(contract.name, "domain", loc)),
-				contract,
-				check: domainCheck(contract)
+				name: unwrap(types.declare(domain.name, "domain", loc)),
+				domain,
+				check: domainCheck(domain)
 			})
 		}
 		return { context, params: served }
 	})
 
 /**
- * `params` (ParamContract) under the installation's names `names`, refused at the first whose contract's definition is
- * not the one its name's domain is named by (InstallNames.contractNamed): one contract name is one definition, the
- * base's, a context field's (`context`) or the first parameter's that names it (outsideContracts).
+ * `params` (ParamDeclaredDomain) under the installation's names `names`, refused at the first whose domain's definition is
+ * not the one its name's domain is named by (InstallNames.domainNamed): one domain name is one definition, the
+ * base's, a context field's (`context`) or the first parameter's that names it (outsideDomains).
  */
-export const paramContractsDefined = (
+export const paramDomainsDefined = (
 	names: InstallNames,
 	owned: Owned,
-	context: ReadonlyArray<OutsideContract>,
-	params: ReadonlyArray<ParamContract>
-): Result.Result<ReadonlyArray<ParamContract>, CompileError> => {
-	const held = new Set<ContractInfo>()
-	for (const { contract, loc } of params) {
-		if (held.has(contract)) {
+	context: ReadonlyArray<OutsideDomain>,
+	params: ReadonlyArray<ParamDeclaredDomain>
+): Result.Result<ReadonlyArray<ParamDeclaredDomain>, CompileError> => {
+	const held = new Set<DomainInfo>()
+	for (const { domain, loc } of params) {
+		if (held.has(domain)) {
 			continue
 		}
-		held.add(contract)
-		const own = identity.contractDomain(
-			contractDigest(names, contract.name, { base: contract.base, check: domainCheck(contract) })
+		held.add(domain)
+		const own = identity.domain(
+			declaredDomainDigest(names, domain.name, { base: domain.base, check: domainCheck(domain) })
 		)
-		if (own.canonical !== names.contractNamed(contract.name).canonical) {
+		if (own.canonical !== names.domainNamed(domain.name).canonical) {
 			const by =
-				owned.contracts[contract.name] !== undefined
+				owned.domains[domain.name] !== undefined
 					? "by the base"
-					: context.some((c) => c.name === contract.name)
+					: context.some((c) => c.name === domain.name)
 						? "by a context field"
 						: "by another parameter"
 			return Result.err(
 				malformedDescription(
 					loc,
-					`one definition per domain name; domain ${contract.name} is defined otherwise ${by}`
+					`one definition per domain name; domain ${domain.name} is defined otherwise ${by}`
 				)
 			)
 		}
@@ -1152,19 +1145,19 @@ export const paramContractsDefined = (
 	return Result.ok(params)
 }
 
-/** The domains of the contracts outside the base (OutsideContracts) as objects in Setup, base first, each after the
- * domain of a contract its base is: the context fields', then the served parameters'. */
-export const addOutsideContractDomains = (
+/** The domains outside the base (OutsideDomains) as objects in Setup, base first, each after the
+ * domain its base is: the context fields', then the served parameters'. */
+export const addOutsideDomains = (
 	b: InstallBuilder,
-	contracts: OutsideContracts
+	domains: OutsideDomains
 ): ReadonlyArray<ObjectName> => [
-	...contracts.context.map((c) =>
-		addContractDomain(b, { name: c.name, base: c.contract.base, check: c.check }, [
+	...domains.context.map((c) =>
+		addDomain(b, { name: c.name, base: c.domain.base, check: c.check }, [
 			enforcement(`domain ${c.name} of a context field`)
 		])
 	),
-	...contracts.params.map((c) =>
-		addContractDomain(b, { name: c.name, base: c.contract.base, check: c.check }, [
+	...domains.params.map((c) =>
+		addDomain(b, { name: c.name, base: c.domain.base, check: c.check }, [
 			enforcement(`domain ${c.name} of a served parameter`)
 		])
 	)

@@ -34,7 +34,7 @@ export const digestedTypes: TypeSchema = typeSchema("")
  * schema, pg_catalog's or an extension's, which is the environment's, as it stands. So one definition digests alike in
  * every installation, whatever its schemas are named, as a constant's content does: a fresh install of a migrated
  * history under another name names its objects as the history did. It is the one way a definition built over the
- * installation's names is read for its identity: a contract's domain's (physical/ddl/domains.ts contractDigest) and a
+ * installation's names is read for its identity: a declared domain's (physical/ddl/domains.ts declaredDomainDigest) and a
  * row function's (physical/ddl/row-functions.ts identified). A parameter's pattern domain is defined in no schema
  * outright (physical/ddl/domains.ts paramDomainIdentity), since its identity is minted before any installation's
  * names.

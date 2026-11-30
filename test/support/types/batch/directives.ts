@@ -12,9 +12,9 @@ export const lineKey = (p: FileLine): string => `${p.file}:${p.line}`
 
 /**
  * What a directive claims of the line under it, which the type-test batch (batch.ts) disarms to check that the line
- * raises exactly that, and nothing stronger than the contract the directive states:
+ * raises exactly that, and nothing stronger than the claim the directive states:
  * - `code`, `// @ts-expect-error -- TSnnnn: <why>`: the line raises exactly code nnnn and prints no refusal, where the
- *   code is itself the contract, as TS2590 is of TypeScript's union limit;
+ *   code is itself the claim, as TS2590 is of TypeScript's union limit;
  * - `refusal`, `// @ts-expect-error -- refusal: <message>`: the line does not compile, and a diagnostic of it prints the
  *   refusal grizzle's type names, `Refusal<"<message>">`, one of the vocabulary (core/refusals.ts), whatever its code;
  * - `refused`, `// @ts-expect-error -- refused: <why>`: the line does not compile, whatever diagnostic the checker

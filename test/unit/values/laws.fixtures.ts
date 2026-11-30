@@ -21,7 +21,7 @@ import { int4, int8, numeric } from "#compiler/public/fields.ts"
 import { str } from "#compiler/public/text.ts"
 import { Numeric, type DecimalParts, type FiniteParts } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
-import { makeSpan } from "#compiler/scalar/values/span.ts"
+import { makeRange } from "#compiler/scalar/values/range.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { textLookup } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -259,7 +259,7 @@ const otherDescs: Arr.NonEmptyReadonlyArray<FieldDesc> = [
 export type Constructor =
 	| "Numeric.fromString"
 	| "Money.fromCanonical"
-	| "makeSpan"
+	| "makeRange"
 	| "Vector.canonical"
 	| "scalarTypeOf"
 	| "scalarTypeOf, a finite check"
@@ -342,7 +342,7 @@ const constructedGen: Gen<Constructed> = oneOf<Constructed>([
 	(source): Constructed => {
 		const start = source.draw(bigint(-10n, 10n))
 		const width = source.draw(bigint(1n, 10n))
-		return { by: "makeSpan", value: succeeded(makeSpan("int8", start, start + width)) }
+		return { by: "makeRange", value: succeeded(makeRange("int8", start, start + width)) }
 	},
 	map(vectorGen, (xs): Constructed => ({
 		by: "Vector.canonical",

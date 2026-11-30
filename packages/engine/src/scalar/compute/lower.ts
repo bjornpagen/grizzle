@@ -42,7 +42,7 @@ import type {
 	PreconditionProof
 } from "#compiler/ir/proof.ts"
 import {
-	type ContractInfo,
+	type DomainInfo,
 	type RegexRef,
 	type ScalarType,
 	baseOf,
@@ -84,7 +84,7 @@ import {
 	boundsOfType,
 	type ClosedRelations,
 	closedHeadingOf,
-	contractLevels,
+	domainLevels,
 	type ExtensionDesc,
 	factsOfType,
 	type HeldLeaf,
@@ -119,7 +119,7 @@ import {
 	unprovedFact,
 	withinGuards
 } from "#compiler/scalar/compute/typing.ts"
-import { castSpelling } from "#compiler/scalar/contract.ts"
+import { castSpelling } from "#compiler/scalar/domain.ts"
 import {
 	type LexicalTarget,
 	binary64MaxExponent,
@@ -198,7 +198,7 @@ export class Lowered implements Effects {
 }
 
 /**
- * The emitter of a lowering no DAG receives (a contract predicate, a generated field, a fold's combine): each
+ * The emitter of a lowering no DAG receives (a domain predicate, a generated field, a fold's combine): each
  * expression built over its arguments (ir/expr.ts builtExpr) under a fresh label `prefix#n`.
  */
 export const exprEmitter = (prefix: string): ((spec: ExprSpec) => ScalarExpr) => {
@@ -218,7 +218,7 @@ interface LowerCommon<R extends Refs> {
 	readonly loc: SourceLoc
 	/**
 	 * Records a node and returns its entry, built over its arguments' entries (ir/expr.ts builtExpr): a DagBuilder's
-	 * `record`, or a contract predicate's table.
+	 * `record`, or a domain predicate's table.
 	 */
 	readonly emit: (spec: ExprSpec) => ScalarExpr
 	/** The node a leaf reference records at each use (typing.ts LeafRead). */
@@ -238,7 +238,7 @@ interface LowerCommon<R extends Refs> {
 
 /**
  * Where a term is compiled (typing.ts LowerSite): in a query (its filters and outputs), which alone lowers the
- * predicates of other packages, or in a check (a contract predicate or a row check, which reads only its VALUE or row
+ * predicates of other packages, or in a check (a domain predicate or a row check, which reads only its VALUE or row
  * and becomes a CHECK). Each judges a literal against its refinements, by its patterns, and analyzes a language the
  * term computes.
  */
@@ -352,11 +352,11 @@ const lexicalPremise = (
 }
 
 /**
- * The refinement of a regex-refined text type with no contract, whose cast a language included in it proves: undefined
- * for any other type, whose contract's predicate the operand's bounds decide.
+ * The refinement of a regex-refined text type with no domain, whose cast a language included in it proves: undefined
+ * for any other type, whose domain's predicate the operand's bounds decide.
  */
 const refinementOf = (target: ScalarType): RegexRef | undefined =>
-	target.contract === undefined ? regexRefOf(target) : undefined
+	target.domain === undefined ? regexRefOf(target) : undefined
 
 /**
  * The pattern a parse's guard matches its text against: the target's lexical form, every double's decimal text, or
@@ -393,10 +393,10 @@ const lexicalRemedy = (
 
 /**
  * The test a guard of `precondition` puts over an operand of type `operand`: a fact's own test, Num.within for a
- * magnitude, Text.matches for a text's language or a parse's form (parseRemedy). A contract proves its predicate of an operand by
+ * magnitude, Text.matches for a text's language or a parse's form (parseRemedy). A domain proves its predicate of an operand by
  * its bounds, which Num.within narrows over a number and no scalar test over a text, a boolean, a uuid or a date,
- * so over those only a value of the contract's type proves it. A fact the contract of an operand that has its type's
- * facts implies without declaring it is remedied by the declaration (undeclaredBy), since a contract's facts are
+ * so over those only a value of the domain's type proves it. A fact the domain of an operand that has its type's
+ * facts implies without declaring it is remedied by the declaration (undeclaredBy), since a domain's facts are
  * exactly the ones it declares; an operation's result has none of them, so no declaration remedies it.
  */
 const guardTest = (
@@ -409,12 +409,12 @@ const guardTest = (
 		case "nonzero":
 		case "nonnegative":
 		case "finite": {
-			const contract = hasTypeFacts(operand.node)
+			const domain = hasTypeFacts(operand.node)
 				? undeclaredBy(operand.nominal, precondition.kind)
 				: undefined
-			return contract === undefined
+			return domain === undefined
 				? factTests[precondition.kind]
-				: { kind: "proves", contract: contract.name }
+				: { kind: "proves", domain: domain.name }
 		}
 		case "fits":
 		case "powerRange":
@@ -471,7 +471,7 @@ const factTests: { readonly [F in Fact]: GuardTest } = {
 }
 
 /**
- * Whether a node's values have every fact its type states (factsOfType): a column, a parameter, the contract's VALUE, a
+ * Whether a node's values have every fact its type states (factsOfType): a column, a parameter, the domain's VALUE, a
  * literal, a cast into the type and a variant's operation, whose arm field is its attribute's, typed by the field's own
  * type, do; an operation's result, a conditional's and a closed read's have their SQL type's alone (settle).
  */
@@ -498,20 +498,20 @@ const hasTypeFacts = (node: TypedNode): boolean => {
 }
 
 /**
- * The outermost contract level of `t` whose predicate implies `fact` (unprovedFact), where `t` does not declare it: the
- * contract whose `proves` the fact belongs in. Undefined where `t` declares the fact, an operation having dropped it,
+ * The outermost domain level of `t` whose predicate implies `fact` (unprovedFact), where `t` does not declare it: the
+ * domain whose `proves` the fact belongs in. Undefined where `t` declares the fact, an operation having dropped it,
  * or where no level's predicate implies it.
  */
-const undeclaredBy = (t: ScalarType, fact: Fact): ContractInfo | undefined =>
+const undeclaredBy = (t: ScalarType, fact: Fact): DomainInfo | undefined =>
 	factsOfType(t)[fact] === undefined
-		? contractLevels(t).find(
+		? domainLevels(t).find(
 				(c) => c.predicate !== undefined && unprovedFact(c.base, c.predicate, [fact]) === undefined
 			)
 		: undefined
 
 /**
  * The remedy a refusal of `precondition` names: its guard test, and the Logic.when to write over `operand` around
- * `operation`, or the fact to add to a contract's `proves`.
+ * `operation`, or the fact to add to a domain's `proves`.
  */
 const guardOf = (
 	precondition: PreconditionKind,
@@ -525,7 +525,7 @@ const guardOf = (
 		case "proves":
 			return {
 				remedy,
-				text: `domain ${remedy.contract}'s predicate implies it, and a domain's facts are the ones it declares: domain("${remedy.contract}", <base>, <predicate>, { proves: [..., "${precondition}"] })`
+				text: `domain ${remedy.domain}'s predicate implies it, and a domain's facts are the ones it declares: domain("${remedy.domain}", <base>, <predicate>, { proves: [..., "${precondition}"] })`
 			}
 		case "nonzero":
 			return { remedy, text: when(`Num.nonzero(${operand})`) }
@@ -732,9 +732,9 @@ class Lowering<R extends Refs> {
 	}
 
 	/**
-	 * The proof of a domain cast's coercion into its target's contract or regex refinement, which PostgreSQL validates:
+	 * The proof of a domain cast's coercion into its target's domain or regex refinement, which PostgreSQL validates:
 	 * a literal judged before any SQL (DomainLiteral), a parameter PostgreSQL checks as it binds it
-	 * (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each contract level's predicate;
+	 * (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each domain level's predicate;
 	 * else PartialOperation.
 	 */
 	domainProof(node: Extract<TypedNode, { readonly kind: "domainCast" }>): OperationProof {
@@ -753,7 +753,7 @@ class Lowering<R extends Refs> {
 
 	/**
 	 * Whether a literal's or a parameter's check covers `to`'s refinements: its own type carries them, which its
-	 * admission judged (a literal adopting a contract, DomainLiteral) or its binding checks (a parameter of its declared
+	 * admission judged (a literal adopting a domain, DomainLiteral) or its binding checks (a parameter of its declared
 	 * type); or, a literal, it is judged against them here, a violation DomainLiteral. Undecided, the cast is proved as
 	 * any value's is.
 	 */
@@ -775,7 +775,7 @@ class Lowering<R extends Refs> {
 			return stop(
 				"DomainLiteral",
 				at,
-				`a literal of ${typeLabel(to)}: the literal violates its ${to.contract === undefined ? "regex refinement" : "domain"}`
+				`a literal of ${typeLabel(to)}: the literal violates its ${to.domain === undefined ? "regex refinement" : "domain"}`
 			)
 		}
 		return member === true
@@ -797,7 +797,7 @@ class Lowering<R extends Refs> {
 
 	/**
 	 * The proof of one precondition over `args`: a fact precondition by its operand's fact alone, the facts its
-	 * TypeScript type states, so a contract proves only the facts it declares; a magnitude one by the operand's bounds;
+	 * TypeScript type states, so a domain proves only the facts it declares; a magnitude one by the operand's bounds;
 	 * or the PartialOperation refusal naming the guard to write.
 	 */
 	prove(
@@ -875,7 +875,7 @@ class Lowering<R extends Refs> {
 				if (
 					a?.bounds === undefined ||
 					interval === undefined ||
-					!contractHolds(target, a.nominal, a.bounds)
+					!domainHolds(target, a.nominal, a.bounds)
 				) {
 					return refuse(0)
 				}
@@ -1090,18 +1090,18 @@ export const fitRange = (target: ScalarType): readonly [Exact, Exact] | undefine
 }
 
 /**
- * Whether every contract level of `to` that `from` lacks holds of every value of `b`: each level's predicate decided
+ * Whether every domain level of `to` that `from` lacks holds of every value of `b`: each level's predicate decided
  * true over the interval (predicateDecided). A level whose predicate the interval cannot decide is not proved.
  */
-export const contractHolds = (to: ScalarType, from: ScalarType, b: Bounds): boolean => {
-	const had = new Set(contractLevels(from).map((c) => c.name))
-	return contractLevels(to).every(
+export const domainHolds = (to: ScalarType, from: ScalarType, b: Bounds): boolean => {
+	const had = new Set(domainLevels(from).map((c) => c.name))
+	return domainLevels(to).every(
 		(c) => had.has(c.name) || c.predicate === undefined || predicateDecided(c.predicate, b) === true
 	)
 }
 
 /**
- * A contract predicate's value over every value of an interval, where the interval decides it: its comparisons and
+ * A domain predicate's value over every value of an interval, where the interval decides it: its comparisons and
  * BETWEEN of VALUE with literals, under and, or and not. Anything else decides nothing (undefined).
  */
 const predicateDecided = (table: ExprTable, b: Bounds): boolean | undefined => {
@@ -1373,9 +1373,9 @@ const lowered = <R extends Refs>(
  * Lowering of scalar expression descriptions to the scalar IR, total by construction: a description typed once, site
  * free (typing.ts typeOf), and emitted where it is compiled, each node with what the site and judgement decide of it.
  *
- * The caller supplies the sink the nodes go to (a DagBuilder's `expr`, or a contract predicate's table) and the leaves
- * (rule variables, a check's fields, a contract's VALUE, parameters), so the same lowering serves query filters and
- * outputs, contract predicates and row checks. One semantics, at every site: no node raises on a value its operands
+ * The caller supplies the sink the nodes go to (a DagBuilder's `expr`, or a domain predicate's table) and the leaves
+ * (rule variables, a check's fields, a domain's VALUE, parameters), so the same lowering serves query filters and
+ * outputs, domain predicates and row checks. One semantics, at every site: no node raises on a value its operands
  * admit (registry.ts Totality). Integer and money arithmetic is exact (an exact integer or exact money, its digits
  * bounded by its operands'); float arithmetic is IEEE 754; numeric arithmetic stays inside numeric's
  * numericMaxIntegerDigits by its operands' digit bounds (a numeric field's by its typmod, a computed numeric's by the
@@ -1383,16 +1383,16 @@ const lowered = <R extends Refs>(
  * limit, numeric's, which PostgreSQL enforces with 22003 (scalar/values/fault.ts resultDigits); and a partial
  * operation (a divisor, a root, a
  * narrowing cast, a domain cast, power, width_bucket, min_scale) stands only with the proof of its precondition
- * (ir/proof.ts PreconditionProof): its operands' facts (a literal's value, a contract's declaration, a Logic.when
+ * (ir/proof.ts PreconditionProof): its operands' facts (a literal's value, a domain's declaration, a Logic.when
  * guard, the facts a term's TypeScript type states), or, for what rests on magnitudes no type states, the bound domain
- * (bounds.ts). Otherwise it is PartialOperation, naming the guard to write. A literal adopting a contract or a regex
+ * (bounds.ts). Otherwise it is PartialOperation, naming the guard to write. A literal adopting a domain or a regex
  * refinement is checked against it here, the DomainLiteral check.
  *
  * The sites differ only in what they hold:
  * - "query": queries and scalar outputs, which lower the predicates of other packages and refuse a text function,
  *   a concatenation but in an equation, and a regex read or a translation of a text no pattern bounds within the bytes
  *   PostgreSQL allocates for.
- * - "check": contract predicates and row checks, which read only their VALUE or row and admit the operations the host
+ * - "check": domain predicates and row checks, which read only their VALUE or row and admit the operations the host
  *   evaluates for the DomainLiteral check (registry.ts computeSpecs, check); float arithmetic, whose IEEE rendering
  *   binds operands in a subquery, and money arithmetic, which reads money through its STABLE cast, are refused there,
  *   since a CHECK holds neither.
@@ -1405,7 +1405,7 @@ export const lowerTerm = <R extends Refs>(
 ): Result.Result<Lowered, CompileError> => lowered(env, (typing) => typeOf(desc, typing))
 
 /**
- * Lowers a term a function returns unchanged, the argument of min or max: delivered with the contract the term has
+ * Lowers a term a function returns unchanged, the argument of min or max: delivered with the domain the term has
  * (typing.ts typeReturned).
  */
 export const lowerReturned = <R extends Refs>(

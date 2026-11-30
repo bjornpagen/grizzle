@@ -114,8 +114,8 @@ export const caseGen: Gen<BeyondCase> = (source) => {
 
 /** The decision restated as it was before a guard carried its canonical text: two guards equal by encoding both. */
 export const subsumes = (w: UniqueObject | PrimaryKeyObject, u: UniqueObject): boolean =>
-	w.kind !== "span" &&
-	u.kind !== "span" &&
+	w.kind !== "range" &&
+	u.kind !== "range" &&
 	Arr.every(w.equal, (f) => Arr.some(u.equal, (e) => e === f)) &&
 	(w.kind === "key" ||
 		Arr.every(w.within, (g) =>

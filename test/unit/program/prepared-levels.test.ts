@@ -11,7 +11,7 @@
  * lacking one's placed for its refusal, and then at SERIALIZABLE; every entry held its prepared write, so every front
  * end lived through certification (metis's full installation: 213, 1,198 MB as its changes began).
  *
- * The boxes, exhausted: logins of one or two roles, each writing a span primary key (Room), its mutable twin (Hold),
+ * The boxes, exhausted: logins of one or two roles, each writing a range primary key (Room), its mutable twin (Hold),
  * whose inserts and puts have no READ COMMITTED form, and a scalar key (Plain), whose have, each role's workload one or
  * two of the four programs (Room's insert, Hold's put, Plain's insert and put): every login of one or two such roles
  * for the compile's work (110), every one-role login for its heap (10). The heap is read by node:v8 queryObjects, a

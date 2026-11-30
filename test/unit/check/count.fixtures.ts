@@ -106,7 +106,7 @@ export const modelOf = (c: CountCase): Observed => {
 
 /** A checked type as the box tells types: natural, bigint, or another. */
 const sideOf = (t: ScalarType): Side | "another" =>
-	t.contract?.name === "natural"
+	t.domain?.name === "natural"
 		? "natural"
 		: sameScalarType(t, plainType("int8"))
 			? "int8"

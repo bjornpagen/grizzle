@@ -42,12 +42,12 @@ const SamePair = relation("Pair", { a: Cents, b: Cents }, ["a"])
 export type SamePairRow = RowScalars<typeof SamePair>
 
 /**
- * A check the vocabulary composes: arithmetic over a contract field, a cast to numeric, or charLength and a handle test.
+ * A check the vocabulary composes: arithmetic over a domain field, a cast to numeric, or charLength and a handle test.
  */
 export type Composed = "arithmetic" | "a cast" | "charLength and a handle"
 
 /**
  * A check a JavaScript caller writes against the wrong row: a number for a bigint field, a handle off the roster, or two
- * contracts of different identity meeting.
+ * domains of different identity meeting.
  */
-export type Refused = "a number for a bigint" | "a handle off the roster" | "two contracts meeting"
+export type Refused = "a number for a bigint" | "a handle off the roster" | "two domains meeting"

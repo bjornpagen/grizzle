@@ -1,20 +1,20 @@
 /**
  * A served compile under a snapshot casts a parameter only to a type the snapshot's installation installs
  * (physical/install/plan.ts ParamSource `recorded`): a program whose parameter is cast to a pattern domain or to the
- * domain of a contract outside the base that the installation does not install is refused where it is compiled, as
+ * domain outside the base that the installation does not install is refused where it is compiled, as
  * UninstalledDomain, never by PostgreSQL where it runs (42704, type does not exist).
  *
  * Over generated public schemas (test/support/oracle/public), each extended by a drawn law level (laws.ts), and logins
  * drawn over them (test/support/served-login.ts liveLoginGen: reads of the case's queries, whose relation parameters
  * take stored headings; a read through the first role's query entry at the key a parameter binds, typed as the entry's
- * key field; perhaps a clocked read, its `now` typed by a contract outside the base), each login is compiled as
+ * key field; perhaps a clocked read, its `now` typed by a domain outside the base), each login is compiled as
  * `grizzle generate` compiles it, and then again under the snapshot.json of an installation serving the same login with
  * some of its programs dropped, as drawn: a role's clocked read, its reads of the case's queries, its reads of its own
  * world.
  *
  * - Oracle: the types the login's programs cast their parameters to, read from its file compiled under its own snapshot
  *   (every parameter its roles' statements declare, test/support/served-reach.ts declaredBy: each pattern parameter's
- *   own pattern domain, at its place, and each contract outside the base down a parameter's type), against the
+ *   own pattern domain, at its place, and each domain outside the base down a parameter's type), against the
  *   parameter types the dropped installation's snapshot.json records (derived.params). The compile under that snapshot
  *   is refused as UninstalledDomain exactly when the login casts a parameter to one it lacks, or as UninstalledIndex
  *   where a program it compiles before reads through an index the dropped installation does not hold (deploy/snapshot/
@@ -59,10 +59,10 @@ export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsI
 		needs: {},
 		situations: [
 			"an uninstalled pattern domain refused",
-			"an uninstalled contract refused",
+			"an uninstalled domain refused",
 			"a dropped program whose parameter types the installation installs, compiled",
 			"a pattern parameter installed, compiled",
-			"a contract parameter outside the base installed, compiled",
+			"a domain parameter outside the base installed, compiled",
 			"a parameter's pattern domain over a field's structural domain"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -108,7 +108,7 @@ export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsI
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original: "\tparams: installation.installedParams",
-				replacement: "\tparams: { domains: [], contracts: [] }",
+				replacement: "\tparams: { patternDomains: [], domains: [] }",
 				why: "snapshot.json records no parameter type, so a login does not compile under its own snapshot; the own-workload property fails."
 			},
 			{
@@ -128,9 +128,9 @@ export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsI
 			{
 				file: "packages/engine/src/physical/install/plan.ts",
 				original:
-					"\t\t\toutsideContracts(owned, fields, [...planned.contracts, ...planned.typed, ...own.contracts])\n",
-				replacement: "\t\t\toutsideContracts(owned, fields, own.contracts)\n",
-				why: "The contracts outside the base the served programs type a value by, their parameters' among them, are left out of the installation's outside contracts (physical/install/plan.ts planInstallation), so no domain of them is installed or recorded; the own-workload property fails, a login refused as UninstalledDomain under its own snapshot."
+					"\t\t\toutsideDomains(owned, fields, [...planned.domains, ...planned.typed, ...own.domains])\n",
+				replacement: "\t\t\toutsideDomains(owned, fields, own.domains)\n",
+				why: "The domains outside the base the served programs type a value by, their parameters' among them, are left out of the installation's outside domains (physical/install/plan.ts planInstallation), so no domain of them is installed or recorded; the own-workload property fails, a login refused as UninstalledDomain under its own snapshot."
 			}
 		]
 	})

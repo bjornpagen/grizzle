@@ -2,7 +2,7 @@
  * The worked examples, migrated version by version through the real apply runner, on PostgreSQL 19.
  *
  * The fixtures are a dictionary of realistic schemas, each a family of levels: Work and its Reports extension, Payroll
- * and its Reporting, and every other example (Plans, the queue, the ledger, the graph, vector search, spans and
+ * and its Reporting, and every other example (Plans, the queue, the ledger, the graph, vector search, ranges and
  * calendars) a family of one level. A history is drawn as a walk over one family's levels, two to four versions, each
  * at any level, so it adds an extension's derived relation and its worlds, drops them, and drafts a version again after
  * itself, which changes nothing. Each history is drafted from the empty

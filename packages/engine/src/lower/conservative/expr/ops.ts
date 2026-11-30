@@ -457,10 +457,10 @@ const totalForm = (
  * (scalar/compute/registry.ts), whose entries test/pg/compute verifies against pg_proc, so no overload has a
  * second spelling: an IR carrying a non-canonical OpId (a prosrc name, a bare "between") is UnsupportedOperation.
  *
- * Span and vector operations are not here: their lowerings are the span/ and vector/ plug-ins.
+ * Range and vector operations are not here: their lowerings are the range/ and vector/ plug-ins.
  *
  * Every form takes its operands as its overload reads them (operandsAsRead): queries, the DDL of CHECKs and
- * expression indexes, and span fallbacks all lower their scalar expressions here, so no display-scale reading reaches
+ * expression indexes, and range fallbacks all lower their scalar expressions here, so no display-scale reading reaches
  * PostgreSQL with an operand it could see a display scale of. A Text.matches node's pattern reaches `~` as its ARE,
  * which its operands already are (expr/index.ts patternAre).
  */

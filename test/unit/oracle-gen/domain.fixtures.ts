@@ -63,19 +63,19 @@ export type TypeFeature =
 	| "edge classes"
 	| "a type that is its own key type"
 	| "a computed numeric"
-	| "a contract's predicate"
+	| "a domain's predicate"
 
-/** How a key field keeps its type: as a span or as a scalar. */
-type Keep = "span" | "scalar"
+/** How a key field keeps its type: as a range or as a scalar. */
+type Keep = "range" | "scalar"
 
 /**
- * Every type, computed numerics included, with and without its edge classes, each key kept as a span or as a scalar.
+ * Every type, computed numerics included, with and without its edge classes, each key kept as a range or as a scalar.
  */
 export const typeBox: Gen<readonly [ScalarType, boolean, Keep]> = (source) =>
 	[
 		source.draw(element(types)),
 		source.draw(boolean),
-		source.draw(element<Keep>(["span", "scalar"]))
+		source.draw(element<Keep>(["range", "scalar"]))
 	] as const
 
 /** A type, a value class and a spelling of it, and whether its edge classes are drawn. */

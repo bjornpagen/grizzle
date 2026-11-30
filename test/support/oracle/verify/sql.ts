@@ -267,15 +267,15 @@ interface SelectContext extends BodyContext {
 }
 
 /**
- * A key's column, and whether it is the key's span: a temporal key's WITHOUT OVERLAPS column or a PERIOD reference's.
+ * A key's column, and whether it is the key's range: a temporal key's WITHOUT OVERLAPS column or a PERIOD reference's.
  */
-interface SpanColumn {
+interface RangeColumn {
 	readonly column: string
-	readonly span: boolean
+	readonly range: boolean
 }
 
-const keySpan = (c: KeyColumn): SpanColumn => ({ column: c.column, span: c.withoutOverlaps })
-const periodSpan = (c: ForeignKeyColumn): SpanColumn => ({ column: c.column, span: c.period })
+const keyRange = (c: KeyColumn): RangeColumn => ({ column: c.column, range: c.withoutOverlaps })
+const periodRange = (c: ForeignKeyColumn): RangeColumn => ({ column: c.column, range: c.period })
 
 const formatPath = (path: ReadonlyArray<string | number>): string => {
 	let out = ""
@@ -1734,13 +1734,13 @@ class StatementAuditor {
 	}
 
 	/**
-	 * A span key's span, and a PERIOD reference's span, is the last column. A key's columns, and a foreign key's
+	 * A range key's range, and a PERIOD reference's range, is the last column. A key's columns, and a foreign key's
 	 * referenced columns, are each listed once (42701, 42830); a foreign key's referencing columns may list a column more
 	 * than once, which PostgreSQL accepts (`repeats` "admitted"). That each is a column of its table is the printer's
 	 * scope check (sql/scope.ts).
 	 */
 	keyColumns(
-		columns: ReadonlyArray<SpanColumn>,
+		columns: ReadonlyArray<RangeColumn>,
 		at: string,
 		repeats: "refused" | "admitted"
 	): void {
@@ -1752,8 +1752,8 @@ class StatementAuditor {
 					this.report("columnList", `key column "${c.column}" is listed twice`, i)
 				}
 				seen.add(c.column)
-				if (c.span && i !== columns.length - 1) {
-					this.report("columnList", `the span "${c.column}" is not the key's last column`, i)
+				if (c.range && i !== columns.length - 1) {
+					this.report("columnList", `the range "${c.column}" is not the key's last column`, i)
 				}
 			}
 		})
@@ -1764,13 +1764,13 @@ class StatementAuditor {
 		switch (constraint.kind) {
 			case "primaryKey":
 			case "unique":
-				this.keyColumns(Arr.map(constraint.columns, keySpan), "columns", "refused")
+				this.keyColumns(Arr.map(constraint.columns, keyRange), "columns", "refused")
 				return
 			case "foreignKey": {
-				this.keyColumns(Arr.map(constraint.columns, periodSpan), "columns", "admitted")
+				this.keyColumns(Arr.map(constraint.columns, periodRange), "columns", "admitted")
 				this.objectName(constraint.references, "referenced table", "references")
 				this.keyColumns(
-					Arr.map(constraint.referencedColumns, periodSpan),
+					Arr.map(constraint.referencedColumns, periodRange),
 					"referencedColumns",
 					"refused"
 				)
@@ -1792,7 +1792,7 @@ class StatementAuditor {
 				return
 			case "exclude":
 				this.keyColumns(
-					Arr.map(constraint.elements, (e) => ({ column: e.column, span: false })),
+					Arr.map(constraint.elements, (e) => ({ column: e.column, range: false })),
 					"elements",
 					"refused"
 				)

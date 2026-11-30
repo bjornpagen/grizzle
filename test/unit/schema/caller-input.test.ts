@@ -2,10 +2,10 @@
  * Caller input a builder refuses as such, never as an internal defect: a union of carriers no column reads.
  *
  * Each case draws one or two rosters, their names from two so they may meet, and two carriers: a field of any drawn
- * type, a contract over a closed id among them, a closed id or a set over a drawn roster, each also an arm of its own,
+ * type, a domain over a closed id among them, a closed id or a set over a drawn roster, each also an arm of its own,
  * or a head literal's constant column. Oracle: the column rule stated over the carriers' sketches alone, a second statement of schema/record.ts
  * columnsMeet: a set meets only a set of a roster of its name, since no head literal is a set; a closed id, its
- * contract's included, meets only a closed id of a roster of its name or a head literal; and any other two meet here
+ * domain's included, meets only a closed id of a roster of its name or a head literal; and any other two meet here
  * (the checker judges their SQL types).
  *
  * That a context's claims are scalar fields its caller writes is the worlds suite's (test/unit/schema/worlds.test.ts,
@@ -50,7 +50,7 @@ export const callerInputRefusesAUnionOfCarriersThatMeetNoColumnAndUnitesEveryOth
 				"refused",
 				"a set meets a set of its roster's name",
 				"a closed id meets a head literal",
-				"a contract over a closed id",
+				"a domain over a closed id",
 				"two rosters of one name",
 				"closed ids of two rosters"
 			] satisfies ReadonlyArray<Reached<UnionFeature>>,
@@ -85,10 +85,10 @@ export const callerInputRefusesAUnionOfCarriersThatMeetNoColumnAndUnitesEveryOth
 					for (const s of [c.x, c.y]) {
 						if (
 							s.kind === "field" &&
-							s.field.kind === "contract" &&
+							s.field.kind === "domain" &&
 							s.field.base.kind === "closedId"
 						) {
-							k.note("a contract over a closed id")
+							k.note("a domain over a closed id")
 						}
 					}
 					const united = () => carrierUnion({ v: carrierOf(c.x) }, { v: carrierOf(c.y) })

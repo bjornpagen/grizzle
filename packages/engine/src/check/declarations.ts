@@ -1,7 +1,7 @@
 import { refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 
-/** What a query declares once by name (DuplicateIdentity): a contract a descriptor it carries states, a context it matches. */
+/** What a query declares once by name (DuplicateIdentity): a domain a descriptor it carries states, a context it matches. */
 type DeclarationKind = "domain" | "context"
 
 /** A name's declaration: its descriptor's canonical text, and where it stands. */
@@ -20,8 +20,8 @@ export interface Declared {
 /**
  * The names one query declares once, a table of each kind (DuplicateIdentity): a name's first declaration holds it, an
  * equal one again is nothing, and another text is DuplicateIdentity at the later declaration, naming the first. A
- * query's check declares its contracts (analysis/schema.ts queryFieldType) and its contexts (check/checker.ts) in one,
- * as a generated field's typing declares its contracts in one of its own.
+ * query's check declares its domains (analysis/schema.ts queryFieldType) and its contexts (check/checker.ts) in one,
+ * as a generated field's typing declares its domains in one of its own.
  */
 export class DeclarationTable {
 	readonly #declared: Readonly<Record<DeclarationKind, Map<string, Declaration>>> = {

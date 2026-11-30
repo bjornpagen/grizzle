@@ -11,9 +11,9 @@
  * (`grizzle uninstall`), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
  * init migration `grizzle migrate` installs; a served file is written again by `grizzle generate`.
  *
- * @formatConstant grizzle's artifact format: 9
+ * @formatConstant grizzle's artifact format: 10
  */
-export const artifactFormat = 9
+export const artifactFormat = 10
 
 /** The member of a snapshot.json or a served file that records its format (artifactFormat). */
 export const formatKey = "format"
@@ -40,8 +40,8 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "e0fb46738747d7e08efddd68c068a988d65931ed7150d88db9aa889040107f41",
-	served: "40b2f91e65a79d46c7d92f0e8b95d085c016b5f9ad560776a35461ad4039365f"
+	snapshot: "b5ccc7f2cc100a1415a2896f762d0a9a3df061cb3ae4eea3400d026be463a67b",
+	served: "cc4741ed853194a8c26ea4894501b22b903bbc658504500edde313282e04c4dc"
 }
 
 /**

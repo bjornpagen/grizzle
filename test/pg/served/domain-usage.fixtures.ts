@@ -29,7 +29,7 @@ import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * What a case calls: a put of the notes through a carrier of its fields, a contract's, a closed id's and a set's, or
+ * What a case calls: a put of the notes through a carrier of its fields, a domain's, a closed id's and a set's, or
  * a read of them by a refined and a closed id parameter beside the session's claim of a closed id.
  */
 export type Call = "a write of every kind of domain" | "a read by refined and closed id parameters"
@@ -43,7 +43,7 @@ export type DomainUsageFeature = `${Call} by a role holding USAGE on no domain`
 
 const wordsKey = Symbol("Words")
 /**
- * The installation under `name`: the notes, `Note(k, n, tier, tags)`, `n` of the contract Words at least 0, `tier` a
+ * The installation under `name`: the notes, `Note(k, n, tier, tags)`, `n` of the domain Words at least 0, `tier` a
  * closed id of the roster Tier and `tags` a set over it, mutable inside the unit of their key; the session's claim of
  * a closed id of Tier, Desk; and the login `desk` of a writer of the notes serving a put of them from a relation
  * parameter, whose deletion and insert read a carrier of every field, and a read of them by Words and Tier parameters

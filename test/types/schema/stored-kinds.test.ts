@@ -13,7 +13,7 @@ import { storedKindsProgram } from "#test/types/schema/stored-kinds.ts"
 
 /** Admits every write of a stored document or computed numeric the rule admits, and refuses every other with the refusal its directive names. */
 export const storedKinds = boxAgreement(finite(word(storedKindsBox)), {
-	box: "an insert of host rows stating a stored document from a read's or a string, a parameter, a relation parameter's column and a contract of a document's type, and an insert stating a stored computed numeric from a Numeric, a read's sum or a bigint, and one compared with a numeric",
+	box: "an insert of host rows stating a stored document from a read's or a string, a parameter, a relation parameter's column and a domain of a document's type, and an insert stating a stored computed numeric from a Numeric, a read's sum or a bigint, and one compared with a numeric",
 	situations: [],
 	notes: () => [],
 	checking: "disarmed",

@@ -872,7 +872,7 @@ type SearchSource<A extends AnyArm, K extends number> = A["stage"] extends keyof
 		: RefusedSearch<SearchRefusals["attach"], K>
 
 /**
- * A search over a rule's head of carriers Hc: refused over a head that folds or produces spans, whose node the checker
+ * A search over a rule's head of carriers Hc: refused over a head that folds or produces ranges, whose node the checker
  * reads as no projection of the rule (check/approximate/trace.ts sourceShape), and otherwise ranked by a distance of Hc.
  */
 type HeadSearch<Hc, K extends number> = [CarriersOfKind<Hc, Aggregate<unknown, never>>] extends [
@@ -1137,8 +1137,8 @@ type SameKeys<A, B> = [keyof A] extends [keyof B]
 	: false
 /**
  * Whether two arms' constants at a field tell their rows apart, as the checker compares the literals typed at the
- * field: unless each is one value the types carry, and the two are one value. A contract's constant is read as its
- * base's value (LiteralOf), so a Type.literal of a contract, whose type is the whole branded base, is no one value.
+ * field: unless each is one value the types carry, and the two are one value. A domain's constant is read as its
+ * base's value (LiteralOf), so a Type.literal of a domain, whose type is the whole branded base, is no one value.
  */
 type Apart<X, Y> = [OneKnown<LiteralOf<X>>] extends [never]
 	? true

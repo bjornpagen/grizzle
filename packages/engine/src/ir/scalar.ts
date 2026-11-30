@@ -19,7 +19,7 @@ import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
 
 /**
  * The native carriers grizzle admits. range4, range8 and rangeDate are int4range, int8range and daterange,
- * the only span carriers; date is a calendar day; inet and cidr are PostgreSQL's network address types, an address
+ * the only range carriers; date is a calendar day; inet and cidr are PostgreSQL's network address types, an address
  * with its network's mask and a network (scalar/values/net.ts); bytes is bytea, a value stored and read back whole (BytesType); tsvector
  * is a search document, a value PostgreSQL alone computes and matches (SearchType); there is
  * no timestamp, interval, JSON or array carrier. exactInteger and exactMoney are the exact arithmetic carriers
@@ -104,7 +104,7 @@ export const fewValued: Readonly<Record<Carrier, boolean>> = {
  * text follows DateStyle, a float's extra_float_digits and its -0, a money's lc_monetary, a bytea's bytea_output, an
  * inet's and a cidr's network_show, which states every mask where inet_out omits a whole one; a
  * numeric prints its stored scale where the codec trims it, a set prints bit_out's binary where the codec writes hex,
- * and a vector, a date span and an exact carrier are none a route compares.
+ * and a vector, a date range and an exact carrier are none a route compares.
  */
 export const routable: Readonly<Record<Carrier, boolean>> = {
 	int2: true,
@@ -134,18 +134,18 @@ export const routable: Readonly<Record<Carrier, boolean>> = {
 	variant: false
 }
 
-/** The span carriers over integer endpoints, range4 over int4 and range8 over int8. */
-export const integerSpanCarriers = ["range4", "range8"] as const satisfies ReadonlyArray<Carrier>
+/** The range carriers over integer endpoints, range4 over int4 and range8 over int8. */
+export const integerRangeCarriers = ["range4", "range8"] as const satisfies ReadonlyArray<Carrier>
 
-/** The span carriers: those over integer endpoints, and rangeDate over date endpoints. */
-export const spanCarriers = [
-	...integerSpanCarriers,
+/** The range carriers: those over integer endpoints, and rangeDate over date endpoints. */
+export const rangeCarriers = [
+	...integerRangeCarriers,
 	"rangeDate"
 ] as const satisfies ReadonlyArray<Carrier>
 
 /**
  * The operation capability vocabulary: storage, equality, ordering, hashing used for bucketing, the
- * aggregate overload families, span endpoints, expression-index eligibility, GiST, the set algebra of a set over a
+ * aggregate overload families, range endpoints, expression-index eligibility, GiST, the set algebra of a set over a
  * roster (union, intersection, difference, cardinality, subset and disjointness, and the singleton of a closed id of
  * it), the containment of PostgreSQL's network address types (`<<=`, `<<` and `&&`), PostgreSQL's full text search of a search document (its match and its ranks), and the admitted extension
  * operation. A CapabilitySet is sorted and duplicate-free, so its canonical form is its identity.
@@ -203,23 +203,23 @@ export interface VectorTypmod {
 }
 
 /**
- * A nominal contract: a domain over its base with an optional predicate and the facts it proves. Compatibility is by
- * contract identity (name and base), never by predicate equality: sameScalarType ignores the predicate and the facts. The predicate
- * is the domain's one constraint, <contract>__check, an ExprTable in normal form (expr.ts predicateTable), so its
+ * A nominal domain: a domain over its base with an optional predicate and the facts it proves. Compatibility is by
+ * domain identity (name and base), never by predicate equality: sameScalarType ignores the predicate and the facts. The predicate
+ * is the domain's one constraint, <domain>__check, an ExprTable in normal form (expr.ts predicateTable), so its
  * canonical text, which fingerprints include, does not depend on allocation order. The base is a value domain of the
- * contract's own carrier.
- * The name is a declared name, parsed where the contract is built (scalar/registry.ts contractOver) and where a
- * descriptor is decoded (scalar-shape.ts): the contract's identity as a type. Its domain is named by its physical
- * definition (core/identity.ts identity.contractDomain), which contracts of one definition share.
+ * domain's own carrier.
+ * The name is a declared name, parsed where the domain is built (scalar/registry.ts domainOver) and where a
+ * descriptor is decoded (scalar-shape.ts): the domain's identity as a type. Its domain is named by its physical
+ * definition (core/identity.ts identity.domain), which domains of one definition share.
  */
-export interface ContractInfo {
+export interface DomainInfo {
 	readonly name: DeclaredName
-	readonly base: ContractBase
+	readonly base: DomainBase
 	readonly predicate: ExprTable | undefined
 	/**
-	 * The facts every value of the contract has, which its declaration states and its build proved from its predicate
-	 * (scalar/contract.ts): sorted, each once. A term of the contract carries them in its TypeScript type, so a divisor
-	 * of a nonzero contract needs no guard.
+	 * The facts every value of the domain has, which its declaration states and its build proved from its predicate
+	 * (scalar/domain.ts): sorted, each once. A term of the domain carries them in its TypeScript type, so a divisor
+	 * of a nonzero domain needs no guard.
 	 */
 	readonly facts: ReadonlyArray<Fact>
 }
@@ -570,42 +570,42 @@ const rosterCodeLabels = {
 
 /** The integer carriers. */
 export type IntegerCarrier = "int2" | "int4" | "int8"
-export type SpanCarrier = (typeof spanCarriers)[number]
-/** The carriers whose descriptor holds nothing beside its carrier, its capabilities and its contract. */
+export type RangeCarrier = (typeof rangeCarriers)[number]
+/** The carriers whose descriptor holds nothing beside its carrier, its capabilities and its domain. */
 export type BareCarrier = "float4" | "float8" | "money" | "bool" | "uuid" | "date" | "inet" | "cidr"
 
 /**
  * The descriptor is a union tagged by carrier: each plain variant holds exactly the fields its carrier has, and a
- * contract's holds its carrier, its capabilities and the contract alone, its base holding every other field
- * (ContractType). A field is read off a plain variant the carrier narrowed to, or through its total accessor
- * (textOf, rosterOf, spanOf, numericTypmodOf, vectorTypmodOf), which reads a contract's through its base, or by its
- * `contract`, which every descriptor states, undefined for a plain one.
+ * domain's holds its carrier, its capabilities and the domain alone, its base holding every other field
+ * (DomainType). A field is read off a plain variant the carrier narrowed to, or through its total accessor
+ * (textOf, rosterOf, rangeOf, numericTypmodOf, vectorTypmodOf), which reads a domain's through its base, or by its
+ * `domain`, which every descriptor states, undefined for a plain one.
  */
 interface IntegerType<C extends IntegerCarrier = IntegerCarrier> {
 	readonly carrier: C
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
-/** numeric(p, s): what a field, a cast, a parameter and a typed literal declare, a contract's base among them. */
+/** numeric(p, s): what a field, a cast, a parameter and a typed literal declare, a domain's base among them. */
 interface NumericTypmodType {
 	readonly carrier: "numeric"
 	readonly caps: CapabilitySet
 	readonly typmod: NumericTypmod
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
 /**
  * PostgreSQL's numeric of no typmod, with the bound what makes it proved: an aggregate's, an operation's or a
  * conversion's result, a computed numeric, with its making's, and numeric's declaration, a field, a parameter, a
- * declared function's argument or result or a contract's base, with numeric's own limits, which PostgreSQL enforces
+ * declared function's argument or result or a domain's base, with numeric's own limits, which PostgreSQL enforces
  * (scalar/registry.ts numericOwnLimits). No declaration states a narrower bound.
  */
 export interface NumericValueType {
 	readonly carrier: "numeric"
 	readonly caps: CapabilitySet
 	readonly typmod: undefined
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly bound: NumericBound
 }
 
@@ -614,13 +614,13 @@ type NumericType = NumericTypmodType | NumericValueType
 interface BareType {
 	readonly carrier: BareCarrier
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
 export interface TextType {
 	readonly carrier: "text"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly text: TextInfo
 }
 
@@ -635,57 +635,57 @@ export interface TextType {
 interface CodeType {
 	readonly carrier: "code"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly roster: Roster
 	readonly only: NonEmptyReadonlyArray<string> | undefined
 }
 
 /**
  * A set over a roster's codes: bit(n), n every code the roster has minted, holes included, position i code i. No
- * contract is over one, and no field is a span or vector of one.
+ * domain is over one, and no field is a range or vector of one.
  */
 interface BitsType {
 	readonly carrier: "bits"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly roster: Roster
 }
 
 /**
  * bytea: a value written and read back whole, of the storage capability alone (scalar/registry.ts nativeCapabilities),
- * so no key, rule, computation, parameter or filter reads one, and no contract is over one.
+ * so no key, rule, computation, parameter or filter reads one, and no domain is over one.
  */
 interface BytesType {
 	readonly carrier: "bytes"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
 /**
  * sha256: a SHA-256 digest, exactly sha256Octets bytes (core/sha256.ts), stored as bytea under the installation's digest
  * domain, whose CHECK holds its length (physical/ddl/context.ts digestDomain), and held on the host as its bytes
  * (scalar/values/sha256.ts Sha256). It is what Crypto.sha256 yields, and, unlike bytes, a value of bounded length that
- * bytea's B-tree and hash classes compare by its bytes, so a key, a reference and a comparison read it. No contract is
+ * bytea's B-tree and hash classes compare by its bytes, so a key, a reference and a comparison read it. No domain is
  * over one: its one predicate is its length, which its domain holds.
  */
 interface DigestType {
 	readonly carrier: "sha256"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
-interface SpanType {
-	readonly carrier: SpanCarrier
+interface RangeType {
+	readonly carrier: RangeCarrier
 	readonly caps: CapabilitySet
-	readonly contract: undefined
-	readonly span: SpanInfo
+	readonly domain: undefined
+	readonly range: RangeInfo
 }
 
 interface VectorType {
 	readonly carrier: "vector"
 	readonly caps: CapabilitySet
 	readonly typmod: VectorTypmod
-	readonly contract: undefined
+	readonly domain: undefined
 }
 
 /**
@@ -694,12 +694,12 @@ interface VectorType {
  * documents of two configurations are two types: a generated field's parse of its row's texts (searchDocument), or a
  * field its caller writes from a document a read delivered (tsvector). It is of storage and textSearch alone
  * (scalar/native.ts): written and read back whole as the text PostgreSQL prints, matched and ranked by PostgreSQL, and
- * nothing more, so no key, rule, comparison, parameter or host computation reads one, and no contract is over one.
+ * nothing more, so no key, rule, comparison, parameter or host computation reads one, and no domain is over one.
  */
 export interface SearchType {
 	readonly carrier: "tsvector"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly configuration: TextSearchConfiguration
 }
 
@@ -712,13 +712,13 @@ export interface SearchType {
  * numeric (exactMoney at scale 2). A field of each, exactInteger or exactMoney (scalar/exact.ts), is the type at
  * numeric's own limit, numericMaxIntegerDigits, so it holds every value any operation delivers: a numeric column
  * CHECKed to the values its host spells (physical/numeric/storage.ts exactNumeric), whose arithmetic past the limit
- * PostgreSQL refuses (22003), as numeric's. No contract is over one; Type.cast narrows one into a storage carrier
+ * PostgreSQL refuses (22003), as numeric's. No domain is over one; Type.cast narrows one into a storage carrier
  * where the value is proved to fit.
  */
 interface ExactType {
 	readonly carrier: ExactValueCarrier
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly digits: number
 }
 
@@ -738,7 +738,7 @@ export interface VariantArm {
 	readonly fields: ReadonlyArray<ArmField>
 	/**
 	 * The arm's check, a predicate over the variant's VALUE that reads that arm's fields alone (ir/desc.ts VariantArmDesc
-	 * `check`), an ExprTable in normal form as a contract's predicate is, which the variant's domain's CHECK holds under
+	 * `check`), an ExprTable in normal form as a domain's predicate is, which the variant's domain's CHECK holds under
 	 * the arm's code (physical/ddl/variants.ts); none for an arm of no check, and none in a descriptor read outside a
 	 * schema, which types it where the schema compiles (scalar/registry.ts variantAt).
 	 */
@@ -770,16 +770,16 @@ export interface VariantInfo {
  * NaN one, a text by its bytes; and its order is the tag's code, then the arm's fields in declared order: keys,
  * references, DISTINCT, UNION, GROUP BY and ORDER BY read a variant column as they read any column. It has equality
  * and hashing and no stated order (scalar/native.ts); a completed order breaks ties by it (scalar/registry.ts
- * breaksTies). No contract is over one.
+ * breaksTies). No domain is over one.
  */
 export interface VariantType {
 	readonly carrier: "variant"
 	readonly caps: CapabilitySet
-	readonly contract: undefined
+	readonly domain: undefined
 	readonly variant: VariantInfo
 }
 
-/** A type with no contract: what a contract is over at its last level (baseOf), and every operation's result. */
+/** A type with no domain: what a domain is over at its last level (baseOf), and every operation's result. */
 export type PlainType =
 	| IntegerType<"int2">
 	| IntegerType<"int4">
@@ -791,54 +791,54 @@ export type PlainType =
 	| DigestType
 	| CodeType
 	| BitsType
-	| SpanType
+	| RangeType
 	| VectorType
 	| SearchType
 	| ExactType
 	| VariantType
 
 /**
- * The plain value domains a contract is over at its last level: every value type a field declares but an exact value, a
+ * The plain value domains a domain is over at its last level: every value type a field declares but an exact value, a
  * set, bytes, a digest, a search document and a variant.
  */
-type ContractedType = Exclude<
+type DomainableType = Exclude<
 	PlainType,
 	ExactType | BitsType | BytesType | DigestType | SearchType | VariantType
 >
 
-/** The carriers a contract is over. */
-export type ContractCarrier = ContractedType["carrier"]
+/** The carriers a domain is over. */
+export type DomainCarrier = DomainableType["carrier"]
 
 /**
- * A contract's descriptor, of carrier C, its base's, which a switch on carriers reads it by: the contract, whose base
- * holds its capabilities, its typmod, its text refinement, its roster and its span (capsOf, textOf, …), which this
+ * A domain's descriptor, of carrier C, its base's, which a switch on carriers reads it by: the domain, whose base
+ * holds its capabilities, its typmod, its text refinement, its roster and its range (capsOf, textOf, …), which this
  * descriptor never repeats, so nothing holds two copies of one field to keep alike.
  */
-export interface ContractType<C extends ContractCarrier = ContractCarrier> {
+export interface DomainType<C extends DomainCarrier = DomainCarrier> {
 	readonly carrier: C
-	readonly contract: ContractInfo
+	readonly domain: DomainInfo
 }
 
-/** A contract's descriptor of each carrier a contract is over. */
-type ContractTypes = { readonly [C in ContractCarrier]: ContractType<C> }[ContractCarrier]
+/** A domain's descriptor of each carrier a domain is over. */
+type DomainTypes = { readonly [C in DomainCarrier]: DomainType<C> }[DomainCarrier]
 
 /**
- * The value domains a contract is over: every value type a field declares, numeric of no typmod at numeric's own limits
+ * The value domains a domain is over: every value type a field declares, numeric of no typmod at numeric's own limits
  * among them, never an exact value, arithmetic's own type, whose field holds what an operation delivers as it is, nor a
  * set over a roster, whose holes and padding no
- * predicate over it could keep apart, nor bytes, which no predicate reads; a contract's among them, so a contract is
+ * predicate over it could keep apart, nor bytes, which no predicate reads; a domain's among them, so a domain is
  * over another.
  */
-export type ContractBase = ContractedType | ContractTypes
+export type DomainBase = DomainableType | DomainTypes
 
 /**
- * What a field descriptor declares (scalar/registry.ts scalarTypeOf): a value domain a contract may be over, a set over
+ * What a field descriptor declares (scalar/registry.ts scalarTypeOf): a value domain a domain may be over, a set over
  * a roster, bytes, a digest, a search document, or an exact value at numeric's own limit (ExactType). An exact value's
  * narrower digit bound and a computed numeric's narrower bound are a value's making, which no declaration states. How a
  * field is written, by its sequence among the ways, is the field's writing, never its type.
  */
 export type DeclaredType =
-	| ContractBase
+	| DomainBase
 	| BitsType
 	| BytesType
 	| DigestType
@@ -846,34 +846,34 @@ export type DeclaredType =
 	| ExactType
 	| VariantType
 
-/** A date: a calendar day, or a contract over one, as a span's endpoint, a closed id's payload or a field. */
-export type DateType = (BareType & { readonly carrier: "date" }) | ContractType<"date">
+/** A date: a calendar day, or a domain over one, as a range's endpoint, a closed id's payload or a field. */
+export type DateType = (BareType & { readonly carrier: "date" }) | DomainType<"date">
 
-/** Whether a type is a date's, a date itself or a contract over one. */
+/** Whether a type is a date's, a date itself or a domain over one. */
 export const isDateType = (t: ScalarType): t is DateType => t.carrier === "date"
 
 /**
- * A bounded, half-open span over an endpoint of its carrier (range4 over int4, range8 over int8, rangeDate over date),
- * a contract over one among them, with an optional fixed positive width, of the endpoint's units: a count of days over
- * date. Every value of a span type is nonempty and bounded, so lower() and upper() never return NULL: a stored column
- * carries the span shape CHECK (physical/span/storage.ts), a literal has start < end (expr.ts literalProblem), a
- * parameter or fact is admitted only as one (scalar/values/span.ts makeSpan), a producer never delivers an empty piece,
- * and no operation of the catalogue returns a span. The Allen reading of endpoint predicates (check/allen.ts) rests on
+ * A bounded, half-open range over an endpoint of its carrier (range4 over int4, range8 over int8, rangeDate over date),
+ * a domain over one among them, with an optional fixed positive width, of the endpoint's units: a count of days over
+ * date. Every value of a range type is nonempty and bounded, so lower() and upper() never return NULL: a stored column
+ * carries the range shape CHECK (physical/range/storage.ts), a literal has start < end (expr.ts literalProblem), a
+ * parameter or fact is admitted only as one (scalar/values/range.ts makeRange), a producer never delivers an empty piece,
+ * and no operation of the catalogue returns a range. The Allen reading of endpoint predicates (check/allen.ts) rests on
  * it.
  */
-export interface SpanInfo {
+export interface RangeInfo {
 	readonly endpoint:
 		| IntegerType<"int4">
 		| IntegerType<"int8">
-		| ContractType<"int4">
-		| ContractType<"int8">
+		| DomainType<"int4">
+		| DomainType<"int8">
 		| DateType
 	readonly width: bigint | undefined
 }
 
-/** Whether a type is numeric of no typmod, a computed numeric or numeric's, and no contract. */
+/** Whether a type is numeric of no typmod, a computed numeric or numeric's, and no domain. */
 export const isNumericValue = (t: ScalarType): t is NumericValueType =>
-	t.carrier === "numeric" && t.contract === undefined && t.typmod === undefined
+	t.carrier === "numeric" && t.domain === undefined && t.typmod === undefined
 
 /** Whether a type is an exact arithmetic result, which no declaration states. */
 export const isExactValue = (t: ScalarType): t is ExactType =>
@@ -883,20 +883,20 @@ export const isExactValue = (t: ScalarType): t is ExactType =>
  * The scalar type IR.
  *
  * A ScalarType is the canonical native carrier identity of a value plus everything that changes its meaning:
- * numeric typmod or a computed numeric's bound, contract identity, text refinement, closed roster, span endpoint, vector
+ * numeric typmod or a computed numeric's bound, domain identity, text refinement, closed roster, range endpoint, vector
  * dimensions, an exact value's digit bound, and the operation capability set. Two descriptors are the
- * same type exactly when they agree in each of these, a contract by its identity (sameScalarType).
+ * same type exactly when they agree in each of these, a domain by its identity (sameScalarType).
  *
  * There is no nullable type: every ScalarType denotes a non-null domain, and absence is zero rows.
  */
-export type ScalarType = PlainType | ContractTypes
+export type ScalarType = PlainType | DomainTypes
 
-/** The name of natural, the builtin contract over bigint whose values are never below zero (scalar/natural.ts). */
+/** The name of natural, the builtin domain over bigint whose values are never below zero (scalar/natural.ts). */
 export const naturalName = "natural"
 
-/** A contract contributes its base: the plain type a contract is over at its last level, every other type itself. */
+/** A domain contributes its base: the plain type a domain is over at its last level, every other type itself. */
 export const baseOf = (t: ScalarType): PlainType =>
-	t.contract === undefined ? t : baseOf(t.contract.base)
+	t.domain === undefined ? t : baseOf(t.domain.base)
 
 /**
  * A float type's carrier, real's or double precision's, whose two zeros are one value under PostgreSQL's equality and
@@ -972,7 +972,7 @@ export const isNonIdentity = (carrier: Carrier): carrier is NonIdentityCarrier =
 	!equalityIsIdentityOf[carrier]
 
 /**
- * A type's carrier where its equality is no identity (equalityIsIdentityOf), a contract's its base's; undefined for a
+ * A type's carrier where its equality is no identity (equalityIsIdentityOf), a domain's its base's; undefined for a
  * type whose equality is identity. The one fact of it: what a merge and a navigation deliver of a term several equal
  * values may stand for (scalar/compute/registry.ts canonicalSpec), and wherever an equality is read as fixing a value,
  * read it.
@@ -985,16 +985,16 @@ export const nonIdentityCarrierOf = (t: ScalarType): NonIdentityCarrier | undefi
 /** Whether a type's equality is identity (nonIdentityCarrierOf). */
 export const equalityIsIdentity = (t: ScalarType): boolean => nonIdentityCarrierOf(t) === undefined
 
-/** The capabilities of a descriptor, a contract's its base's. */
+/** The capabilities of a descriptor, a domain's its base's. */
 export const capsOf = (t: ScalarType): CapabilitySet => baseOf(t).caps
 
-/** The text refinement of a text descriptor, a contract's its base's. */
+/** The text refinement of a text descriptor, a domain's its base's. */
 export const textOf = (t: ScalarType): TextInfo | undefined => {
 	const b = baseOf(t)
 	return b.carrier === "text" ? b.text : undefined
 }
 
-/** The regex reference of a type's text refinement (regexOf), through any depth of contracts: none for every other type. */
+/** The regex reference of a type's text refinement (regexOf), through any depth of domains: none for every other type. */
 export const regexRefOf = (t: ScalarType): RegexRef | undefined => {
 	const text = textOf(t)
 	return text === undefined ? undefined : regexOf(text)
@@ -1006,7 +1006,7 @@ export const textBoundsOf = (t: ScalarType): TextBounds | undefined => {
 	return text === undefined ? undefined : textInfoBounds(text)
 }
 
-/** The roster of a closed id or of a set over a roster, a contract's its base's. */
+/** The roster of a closed id or of a set over a roster, a domain's its base's. */
 export const rosterOf = (t: ScalarType): Roster | undefined => {
 	const b = baseOf(t)
 	return b.carrier === "code" || b.carrier === "bits" ? b.roster : undefined
@@ -1040,7 +1040,7 @@ export const variantOnly = (variant: VariantInfo): NonEmptyReadonlyArray<string>
 		: mapNonEmpty(variant.arms, (arm) => arm.handle)
 
 /**
- * The subset of its roster's handles a closed id holds, read through its contracts: none for a closed id of every
+ * The subset of its roster's handles a closed id holds, read through its domains: none for a closed id of every
  * handle, and for every other type.
  */
 export const onlyOf = (t: ScalarType): NonEmptyReadonlyArray<string> | undefined => {
@@ -1048,26 +1048,26 @@ export const onlyOf = (t: ScalarType): NonEmptyReadonlyArray<string> | undefined
 	return base.carrier === "code" ? base.only : undefined
 }
 
-/** The range carrier of a span descriptor. */
-export const spanCarrierOf = (t: ScalarType): SpanCarrier | undefined =>
+/** The range carrier of a range descriptor. */
+export const rangeCarrierOf = (t: ScalarType): RangeCarrier | undefined =>
 	t.carrier === "range4" || t.carrier === "range8" || t.carrier === "rangeDate"
 		? t.carrier
 		: undefined
 
-/** Whether a carrier is a span's. */
-export const isSpanCarrier = (carrier: Carrier): carrier is SpanCarrier =>
+/** Whether a carrier is a range's. */
+export const isRangeCarrier = (carrier: Carrier): carrier is RangeCarrier =>
 	carrier === "range4" || carrier === "range8" || carrier === "rangeDate"
 
-/** The span of a range descriptor, a contract's its base's. */
-export const spanOf = (t: ScalarType): SpanInfo | undefined => {
+/** The range of a range descriptor, a domain's its base's. */
+export const rangeOf = (t: ScalarType): RangeInfo | undefined => {
 	const b = baseOf(t)
 	return b.carrier === "range4" || b.carrier === "range8" || b.carrier === "rangeDate"
-		? b.span
+		? b.range
 		: undefined
 }
 
 /**
- * The typmod of a numeric descriptor, numeric(p, s), a contract's its base's; undefined for numeric of no typmod and
+ * The typmod of a numeric descriptor, numeric(p, s), a domain's its base's; undefined for numeric of no typmod and
  * every other carrier.
  */
 export const numericTypmodOf = (t: ScalarType): NumericTypmod | undefined => {
@@ -1076,7 +1076,7 @@ export const numericTypmodOf = (t: ScalarType): NumericTypmod | undefined => {
 }
 
 /**
- * The typmod of a type whose values are integers held as bigints, numeric(p, 0) (isIntegerTypmod), a contract over one
+ * The typmod of a type whose values are integers held as bigints, numeric(p, 0) (isIntegerTypmod), a domain over one
  * among them; none for every other type.
  */
 export const integerTypmodOf = (t: ScalarType): NumericTypmod | undefined => {
@@ -1084,7 +1084,7 @@ export const integerTypmodOf = (t: ScalarType): NumericTypmod | undefined => {
 	return typmod !== undefined && isIntegerTypmod(typmod) ? typmod : undefined
 }
 
-/** The typmod of a vector descriptor, vector(n), a contract's its base's. */
+/** The typmod of a vector descriptor, vector(n), a domain's its base's. */
 export const vectorTypmodOf = (t: ScalarType): VectorTypmod | undefined => {
 	const b = baseOf(t)
 	return b.carrier === "vector" ? b.typmod : undefined
@@ -1095,7 +1095,7 @@ export const exactDigitsOf = (t: ScalarType): number | undefined =>
 	t.carrier === "exactInteger" || t.carrier === "exactMoney" ? t.digits : undefined
 
 /**
- * The bound of numeric of no typmod, a contract's its base's: a computed numeric's proved one, numeric's numeric's
+ * The bound of numeric of no typmod, a domain's its base's: a computed numeric's proved one, numeric's numeric's
  * own limits; undefined for numeric(p, s) and every other carrier.
  */
 export const numericBoundOf = (t: ScalarType): NumericBound | undefined => {
@@ -1153,7 +1153,7 @@ const sameVariant = (a: VariantInfo, b: VariantInfo): boolean =>
 /**
  * Two plain types of one carrier and capability set are one where their carrier's fields are: its numeric typmod or
  * computed bound, its vector dimensions, a search document's configuration, its exact digit bound, its text refinement
- * (patterns and language key), its roster or its span.
+ * (patterns and language key), its roster or its range.
  */
 const samePlain = (a: PlainType, b: PlainType): boolean => {
 	if (a.carrier !== b.carrier || !sameOrder(a.caps, b.caps)) {
@@ -1193,8 +1193,8 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 		case "rangeDate":
 			return (
 				(b.carrier === "range4" || b.carrier === "range8" || b.carrier === "rangeDate") &&
-				a.span.width === b.span.width &&
-				sameScalarType(a.span.endpoint, b.span.endpoint)
+				a.range.width === b.range.width &&
+				sameScalarType(a.range.endpoint, b.range.endpoint)
 			)
 		case "int2":
 		case "int4":
@@ -1214,36 +1214,36 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 }
 
 /**
- * Type identity: two plain types field by field (samePlain), and two contracts by their identity, their names and
- * bases, whatever predicate either carries, a contract and a plain type never one. Source locations never appear
+ * Type identity: two plain types field by field (samePlain), and two domains by their identity, their names and
+ * bases, whatever predicate either carries, a domain and a plain type never one. Source locations never appear
  * inside a descriptor.
  */
 export const sameScalarType = (a: ScalarType, b: ScalarType): boolean =>
 	a === b ||
-	(a.contract === undefined || b.contract === undefined
-		? a.contract === undefined && b.contract === undefined && samePlain(a, b)
+	(a.domain === undefined || b.domain === undefined
+		? a.domain === undefined && b.domain === undefined && samePlain(a, b)
 		: a.carrier === b.carrier &&
-			a.contract.name === b.contract.name &&
-			sameScalarType(a.contract.base, b.contract.base))
+			a.domain.name === b.domain.name &&
+			sameScalarType(a.domain.base, b.domain.base))
 
 /**
  * A type without the refinement its column's domain alone enforces, which the TypeScript type of its values leaves
  * unnamed: a text's pattern and byte bound, leaving the text of every value. Every other part of a type is its values'
- * own: a contract, natural among them, whose identity the field classes keep (analysis/theory/classes.ts), a numeric
- * typmod, which rounds, an integer width, a roster, a span's endpoint and width, and a vector's dimensions.
+ * own: a domain, natural among them, whose identity the field classes keep (analysis/theory/classes.ts), a numeric
+ * typmod, which rounds, an integer width, a roster, a range's endpoint and width, and a vector's dimensions.
  *
  * A value enters a stored column of type `t` at `enteredType(t)`, whoever writes it, the caller, PostgreSQL's generation
  * or grizzle's fill, and the column's domain refuses one outside `t`, an outcome on that pattern's rule.
  */
 export const enteredType = (t: ScalarType): ScalarType =>
-	t.carrier === "text" && t.contract === undefined && t.text !== "wildcard"
+	t.carrier === "text" && t.domain === undefined && t.text !== "wildcard"
 		? Object.freeze({ ...t, text: "wildcard" })
 		: t
 
 /**
  * Subsumption: every value of `sub` is a value of `sup` as it stands, so an expression of `sub` stands wherever `sup` is
- * asked for, with no node of its own: `sup` is `sub` itself, an ancestor along `sub`'s contract chain (a domain's base,
- * or a wider contract it refines), or the text a refined text refines (enteredType: the text of a pattern or a byte
+ * asked for, with no node of its own: `sup` is `sub` itself, an ancestor along `sub`'s domain chain (a domain's base,
+ * or a wider domain it refines), or the text a refined text refines (enteredType: the text of a pattern or a byte
  * bound). PostgreSQL compares a domain's value as its base's, relabelled where it matches an index, so a cast up to
  * such a `sup` is no conversion and the IR builds none (ir/expr.ts builtExpr), where it hid the stored column from
  * every walk that reads a comparison's columns: metis carryEnter's `stage: Type.base(number)`, and every foreign key
@@ -1251,7 +1251,7 @@ export const enteredType = (t: ScalarType): ScalarType =>
  * judge.
  */
 export const subsumes = (sup: ScalarType, sub: ScalarType): boolean => {
-	for (let t: ScalarType | undefined = sub; t !== undefined; t = t.contract?.base) {
+	for (let t: ScalarType | undefined = sub; t !== undefined; t = t.domain?.base) {
 		if (sameScalarType(sup, t) || sameScalarType(sup, enteredType(t))) {
 			return true
 		}
@@ -1268,7 +1268,7 @@ const sameEnteredType = (a: ScalarType, b: ScalarType): boolean =>
 
 /** The type of every handle of a closed id's roster, for a closed id of a subset; every other type as it is. */
 const everyHandle = (t: ScalarType): ScalarType =>
-	t.contract === undefined && t.carrier === "code" && t.only !== undefined
+	t.domain === undefined && t.carrier === "code" && t.only !== undefined
 		? Object.freeze({ ...t, only: undefined })
 		: t
 
@@ -1309,12 +1309,12 @@ export const subsetWithin = (target: ScalarType, value: ScalarType): boolean => 
 }
 
 /**
- * Whether a value of this type is refined beyond its base: a contract, or text with a specific pattern. A comparison
+ * Whether a value of this type is refined beyond its base: a domain, or text with a specific pattern. A comparison
  * parameter is never cast to such a type.
  */
 export const isRefined = (t: ScalarType): boolean => {
 	const text = textOf(t)
-	return t.contract !== undefined || (text !== undefined && regexOf(text) !== undefined)
+	return t.domain !== undefined || (text !== undefined && regexOf(text) !== undefined)
 }
 
 /** Whether a field of type `t` is a float, which a variant's layout gives a zero-sign attribute (ir/codes.ts FieldLayout). */
@@ -1325,7 +1325,7 @@ export const isFloatType = (t: ScalarType): boolean => {
 
 /**
  * Whether a value of this type is held to a domain beyond its base's values, which the host judges as PostgreSQL's
- * domain does (scalar/compute/evaluate.ts membership): a refined type's contract and patterns, and a variant's domain,
+ * domain does (scalar/compute/evaluate.ts membership): a refined type's domain and patterns, and a variant's domain,
  * which holds its tagged arm's fields each to its own type and the arm's check. Every admission and decode of a row on
  * the host judges exactly these fields.
  */
@@ -1371,11 +1371,11 @@ const refinementText = (regex: RegexRef): string => {
 
 /**
  * A short human label for printing and diagnostics, never emitted SQL (the physical package owns domain identifiers):
- * "numeric(10,2)", "contract Cents over bigint", "code Kind", "bits Kind", "text ~ /^[a-z]+$/u".
+ * "numeric(10,2)", "domain Cents over bigint", "code Kind", "bits Kind", "text ~ /^[a-z]+$/u".
  */
 export const typeLabel = (t: ScalarType): string => {
-	if (t.contract !== undefined) {
-		return `domain ${t.contract.name} over ${typeLabel(t.contract.base)}`
+	if (t.domain !== undefined) {
+		return `domain ${t.domain.name} over ${typeLabel(t.domain.base)}`
 	}
 	switch (t.carrier) {
 		case "int2":

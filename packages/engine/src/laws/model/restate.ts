@@ -108,7 +108,7 @@ const restatedLiteral = (
 		case "date":
 		case "inet":
 		case "cidr":
-		case "span":
+		case "range":
 		case "vector":
 		case "pattern":
 			return value
@@ -116,7 +116,7 @@ const restatedLiteral = (
 }
 
 /** What a predicate is restated in: its relation's fields' previous names and the rosters they are over, each by its
- * name in the target, the roster a contract's VALUE is over, and the target's closed relations, whose fields type the
+ * name in the target, the roster a domain's VALUE is over, and the target's closed relations, whose fields type the
  * terms a closed read meets and yields. */
 interface Scope {
 	readonly field: (name: string) => string | undefined
@@ -133,7 +133,7 @@ const fieldRoster = (field: LawField | undefined): string | undefined =>
 const keyRoster = (relation: TheoryRelation, at: number): string | undefined =>
 	fieldRoster(relation.primaryFields[at])
 
-/** The roster a field descriptor's values are handles of, or sets over: a closed id's or a set's, a contract's base's. */
+/** The roster a field descriptor's values are handles of, or sets over: a closed id's or a set's, a domain's base's. */
 const descRoster = (t: FieldDesc): string | undefined => {
 	switch (t.kind) {
 		case "closedId":
@@ -170,7 +170,7 @@ const rosterFns: ReadonlySet<ComputeFn> = new Set<ComputeFn>([
 ])
 
 /** The roster an expression's value is a handle of or a set over, in the target's names, where its typing says: a
- * field's, a typed literal's, a cast's, a contract's VALUE's, a closed relation's field a read yields or the set of its
+ * field's, a typed literal's, a cast's, a domain's VALUE's, a closed relation's field a read yields or the set of its
  * last key field a row read yields, and what a conditional, a guard or a set function yields; none for any other
  * value. */
 const rosterIn = (e: ExprDesc, scope: Scope): string | undefined => {
@@ -251,7 +251,7 @@ const restatedValue = (
 }
 
 /** A field descriptor as the previous snapshot spells it: each roster by its previous name, a variant's arms by their
- * handles' previous names, a contract's predicate restated over its VALUE (restatedExpr); none where a roster or a
+ * handles' previous names, a domain's predicate restated over its VALUE (restatedExpr); none where a roster or a
  * handle is new. */
 const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined => {
 	switch (t.kind) {
@@ -443,8 +443,8 @@ const restatedExpr = (
 		}
 		case "pointIn": {
 			const point = own(e.point)
-			const span = own(e.span)
-			return point === undefined || span === undefined ? undefined : { ...e, point, span }
+			const range = own(e.range)
+			return point === undefined || range === undefined ? undefined : { ...e, point, range }
 		}
 		case "closedAt": {
 			const closed = scope.closed(e.relation)

@@ -20,7 +20,7 @@ import { Vector } from "#compiler/scalar/values/vector.ts"
 
 /**
  * A literal operand for a term of type `t`, as the Description boundary carries it (ir/desc.ts LiteralDesc): the
- * host value of t's base, since a literal compared with or written into a contract term adopts the contract.
+ * host value of t's base, since a literal compared with or written into a domain term adopts the domain.
  * The host representation is checked here, at construction: a JavaScript number is never a
  * numeric literal, an exact decimal string is parsed into its Numeric, a uuid takes its canonical lowercase spelling,
  * text must be storable, a handle must be in the roster, a vector must have the type's dimensions, and the
@@ -61,7 +61,7 @@ const assigned = (base: PlainType, literal: LiteralDesc): Result.Result<LiteralD
 /**
  * A caller's value written into a field of type `t` as a literal, a closed relation's fact or an accumulated field's
  * start: the literal literalDescFor reads, as PostgreSQL's assignment of it into the column stores it (`assigned`),
- * then held to `t` as every literal of its type is (scalar/compute/literal.ts irLiteral): an integer's range, a span's
+ * then held to `t` as every literal of its type is (scalar/compute/literal.ts irLiteral): an integer's range, a range's
  * order and endpoints, a roster's handles and a vector's dimensions. A literal compared with a term is read as written
  * instead (literalDescFor), since PostgreSQL resolves an untyped literal opposite a numeric column as numeric of no
  * typmod, rounded to no scale.
@@ -160,7 +160,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 			if (!ok(start) || !ok(end)) {
 				return Result.err("rangeEndpoint")
 			}
-			return Result.ok({ span: { start, end } })
+			return Result.ok({ range: { start, end } })
 		}
 		case "vector":
 			return Result.flatMap(Vector.admit(value, base.typmod.dims), Vector.canonical)

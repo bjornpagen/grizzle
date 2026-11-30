@@ -34,14 +34,14 @@ import { argumentsOf } from "#test/support/list.ts"
  * where the case is unit-local, as the installation infers it (analysis/derived/storage.ts).
  *
  * A case is a base schema and one to three levels of derived relations over it.
- * Everything is a sketch of small numbers built through the builders (relation, closed, contract, schema,
+ * Everything is a sketch of small numbers built through the builders (relation, closed, domain, schema,
  * schema.extend, derived, query, v, match, where, not, find, the five aggregates, Logic.cond, orderBy, take), so the
  * Descriptions under test are the ones the builder records. Each choice is reduced modulo what is in scope and a
  * choice with nothing to choose from degrades to a simpler valid form, so every sketch builds a schema the compiler
  * installs and shrinking keeps it installable:
  *
  * - a base of one to three relations over a palette of field types (uuid, integer, bigint, boolean, a bounded refined
- *   text, a Cents contract over bigint, the handle of a closed roster, numeric(6, 2) and double precision), each keyed
+ *   text, a Cents domain over bigint, the handle of a closed roster, numeric(6, 2) and double precision), each keyed
  *   by a nonempty prefix of its fields, plus the roster itself, matchable as a relation;
  * - levels of derived relations: level n's definitions read the base and every level below it, never their
  *   own level, and are declared in a record whose order is not their alphabetical order, so declared order and name
@@ -59,7 +59,7 @@ import { argumentsOf } from "#test/support/list.ts"
  *
  * The kinds track what each derived column holds, so a higher level binds it to variables of the right kind:
  * count is natural, sum and mean take the native result types, min and max keep their input's kind,
- * the contract included. An aggregate's computed numeric result ("num"), PostgreSQL's numeric of no typmod, carries the
+ * the domain included. An aggregate's computed numeric result ("num"), PostgreSQL's numeric of no typmod, carries the
  * bound its definition proves, a mean's at numeric's display scale, a B-tree datum of some 520 bytes, so a key over
  * several such columns outgrows a B-tree entry (UnrepresentableKey): it is never a group or plain head column, which a
  * key holds, and is read only as an aggregate's argument. Raw text comparison needs display-deterministic data:
@@ -150,7 +150,7 @@ const literal: ReadonlySet<Kind> = new Set([
 ])
 
 /**
- * The native result kinds: a contract contributes its base type to sum and mean. The sum of an integer of any width
+ * The native result kinds: a domain contributes its base type to sum and mean. The sum of an integer of any width
  * is an exact numeric (README: "the r.sum of an integer is an exact Numeric"), so only a float's sum is a float.
  */
 const sumKind = (k: Kind): Kind => (k === "f8" ? "f8" : "num")

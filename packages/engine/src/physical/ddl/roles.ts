@@ -898,7 +898,7 @@ const writePlan = (
 	/** The entry's probes (see `addWorlds`), exactly those of T's unique objects (write/insert/unique.ts
 	 * RelationUniques.probes) an entry's precheck calls: whether T holds a fact that conflicts with the submitted values
 	 * at one of its unique objects and lies outside the entry's membership, which the policy's own predicate decides
-	 * over that row. One key probe per key of T, at the key's values (overlapping at a span field), and one unique probe
+	 * over that row. One key probe per key of T, at the key's values (overlapping at a range field), and one unique probe
 	 * per unique object of T no key subsumes, such as a key over a selected side, at the values of the fields it reads,
 	 * within its guards on both sides. Each reads T and what the membership reads as the owner, as one rendering
 	 * gives it to the installation and the certifier alike (write/entry/render.ts renderProbes). */
@@ -1974,7 +1974,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   T is read as another relation's column of that name;
  * - per writable query entry, one key probe per key of T, primary and candidate, `<schema>.<key probe>(<the key's fields
  *   at their base types>) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER`, owned by the
- *   owner: whether T holds a fact at the submitted key values (overlapping at a span field) that lies outside the
+ *   owner: whether T holds a fact at the submitted key values (overlapping at a range field) that lies outside the
  *   entry's membership, which the policy's own predicate decides over that row; and one unique probe, alike, per
  *   unique object of T no key subsumes (write/insert/unique.ts OutsideProbe), such as a key over a selected side, over
  *   the fields the object reads: whether such a fact conflicts with the submitted values there, within
@@ -2000,7 +2000,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   them; PostgreSQL checks EXECUTE on every function of a plan as the plan starts, a branch never taken included, and
  *   the function reads and writes nothing, so holding it confers nothing. EXECUTE on every constant its statements evaluate,
  *   through constants' bodies and domains' base types and CHECKs alike (`roleExecutes`): the domains its relations'
- *   columns and its carriers' fields are typed by (`use.domains`), down a contract's base chain, roster, bits and
+ *   columns and its carriers' fields are typed by (`use.domains`), down a domain's base chain, roster, bits and
  *   structural text domains alike; every statement on a table it writes or updates an owner's count in, its column
  *   types, defaults, CHECKs,
  *   generated columns and index expressions, each cast to a domain in them included; its policies' predicates; its

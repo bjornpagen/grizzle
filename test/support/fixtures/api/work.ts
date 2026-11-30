@@ -18,7 +18,7 @@ import {
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { Cents, toCents } from "#test/support/fixtures/api/contracts.ts"
+import { Cents, toCents } from "#test/support/fixtures/api/domains.ts"
 import { Id } from "#test/support/ids.ts"
 
 export const Kind = closed.ordered("Kind", ["Automatic", "Manual"])

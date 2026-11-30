@@ -1,16 +1,16 @@
 /**
  * A closed read at an absent key is judged by the rule that reads it, never refused by a cast, on PostgreSQL 19.
  *
- * The documented contract: `C.at` at a key its closed relation holds no row at reads NULL, `C.row` of a prefix the
+ * The documented domain: `C.at` at a key its closed relation holds no row at reads NULL, `C.row` of a prefix the
  * relation completes nowhere reads the empty set and of a NULL prefix NULL, `C.has` of a key no row holds is false and
  * of a NULL key value NULL, and the rule's three-valued logic decides.
  * A row check holds where its predicate is true, a selection keeps the rows it is true of, and a generated field's
  * NULL term is refused by its column's NOT NULL. Every domain admits NULL, so no cast to a roster's, a set's, a
- * contract's or a pattern's domain refuses a read first.
+ * domain's or a pattern's domain refuses a read first.
  *
  * Each case draws a world: rosters Kind and Flag of one to three and one to eight handles, so a set over Flag is padded
  * by seven bits down to none; Pick, keyed by a kind, whose payload is a flag, an integer, a numeric(3, 1), a text, a
- * contract over an integer and a refined text, holding a drawn subset of the kinds; FlagRel, a set of (from, to) flags,
+ * domain over an integer and a refined text, holding a drawn subset of the kinds; FlagRel, a set of (from, to) flags,
  * whose row of a flag is its completions, empty for a flag it completes nowhere; FlagW, a flag's integer weight,
  * holding a drawn subset of the flags; Allowed, a set of (kind, flag) pairs; and Slot, keyed by a kind and a flag,
  * whose payload is a flag, holding a drawn subset of the pairs. A read is Pick.at of a payload field at the row's kind,
@@ -32,7 +32,7 @@
  * - a key over a selection's integer, under a drawn predicate: a law column `CASE WHEN φ THEN n END`, which grizzle's
  *   writer probes by a query that lowers the selection again. Each drawn row is written at every kind, so a row the
  *   selection keeps and one it leaves unknown share their integer;
- * - a generated field of each read, each its own relation: a closed id, an integer, a numeric, a text, a contract and
+ * - a generated field of each read, each its own relation: a closed id, an integer, a numeric, a text, a domain and
  *   a refined text read by Pick.at; a set and an integer read by FlagRel.row and FlagW.at at the own and at the picked
  *   flag; the singleton of the own and of the picked flag; the union of the own flag's FlagRel.row with the picked
  *   flag's singleton; and the conditionals over `C.has`, which store their literal where the key is absent or NULL;
@@ -42,28 +42,28 @@
  *   selection makes true. On the server, each stored member's after set to its other branch (its before where the
  *   selection is true, its stepped value where it is false or unknown) must be refused by the fold's CHECK, 23514,
  *   wherever its integer is not 0. Coverage requires a member stepped by a selection that is one set read, true at the
- *   empty set of a flag completed nowhere, which the host's fill reads as the contract does; the generator constructs it
+ *   empty set of a flag completed nowhere, which the host's fill reads as the domain does; the generator constructs it
  *   for a case whose turn aims at it (emptySetFoldGen).
  *
  * Each drawn row is written into each relation by grizzle's writer through the full world's served workload, one
  * insert per call: into a generated relation through the one insert of them all whose call holds the row in that
  * relation alone, and into each other relation through its own. The oracle is the
- * documented contract restated over the world's rows: Kleene's three-valued logic over reads that are NULL exactly at
+ * documented domain restated over the world's rows: Kleene's three-valued logic over reads that are NULL exactly at
  * an absent key or a NULL argument. A lawful row is accepted; an unlawful one is `invariant-rejected` naming its
  * relation's one law; and every stored generated value is the read's, a set its exact bits. A domain's refusal of a
  * NULL is a 23514 on a roster's or a set's domain, which grizzle's writer dies with as its own defect, or names a
- * contract's or a pattern's law: neither is what the domain names.
+ * domain's or a pattern's law: neither is what the domain names.
  *
  * The planted bugs: a domain CHECK that refuses NULL refuses the downstream case and every generated closed id, set,
- * contract or pattern field at an absent key; a C.row of a prefix completed nowhere read as NULL refuses a subset
- * check and a generated set the contract stores empty; a host evaluator that reads a closed read at an absent key as
+ * domain or pattern field at an absent key; a C.row of a prefix completed nowhere read as NULL refuses a subset
+ * check and a generated set the domain stores empty; a host evaluator that reads a closed read at an absent key as
  * unsupported refuses a fold write whose selection it leaves unknown; a fold CHECK that steps where `NOT φ` fails,
  * not where φ holds, refuses the host's fill of such a member; a singleton whose bit is set at its code plus one, or
  * counted from the right, stores another set and decides a membership otherwise; a singleton of a NULL id read as
- * the empty set, on the host or in PostgreSQL, decides a membership the contract leaves unknown and stores a set where
- * the contract refuses the row; a C.has read as NULL at an absent key, on the host or in PostgreSQL, refuses the
- * guard's row the contract holds and skips a fold's member its negation makes true; and a C.has of a NULL key value read
- * as false holds a negated presence the contract leaves unknown.
+ * the empty set, on the host or in PostgreSQL, decides a membership the domain leaves unknown and stores a set where
+ * the domain refuses the row; a C.has read as NULL at an absent key, on the host or in PostgreSQL, refuses the
+ * guard's row the domain holds and skips a fold's member its negation makes true; and a C.has of a NULL key value read
+ * as false holds a negated presence the domain leaves unknown.
  *
  * The world's Flag has one to eight handles, so a set over it is a whole byte (eight flags) or padded,
  * and a singleton meets the first and the last code; the downstream shape a diagonal closed relation once spelled, a
@@ -111,7 +111,7 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 					),
 			oracle: {
 				kind: "specification",
-				name: "the documented contract over the world's rows: C.at NULL at an absent key, C.row empty where nothing completes its prefix and NULL at a NULL prefix, C.has false at an absent key and NULL at a NULL key value, Kleene's three-valued logic, a selection holding where it is true, and a generated field's NULL refused by its NOT NULL"
+				name: "the documented domain over the world's rows: C.at NULL at an absent key, C.row empty where nothing completes its prefix and NULL at a NULL prefix, C.has false at an absent key and NULL at a NULL key value, Kleene's three-valued logic, a selection holding where it is true, and a generated field's NULL refused by its NOT NULL"
 			},
 			budget: { runs: 24, steered: 64 },
 			kept: [

@@ -11,7 +11,7 @@
  * at `cu`; and Deep, as Flat, its items DeepItem(q, due, at, v, parts) nesting
  * DeepPart(q, due, at, bt, w), every member carrying (q, due). Its full world's login serves `lease`, `flat` and
  * `deep`, each clocked in micros: an insert of its depth's owner from the call's rows, `until` computed as the reading
- * plus `budget`, and an owner's `due` as the reading plus `delay`, each a Span, a contract bounded by its predicate,
+ * plus `budget`, and an owner's `due` as the reading plus `delay`, each a Range, a domain bounded by its predicate,
  * under a guard into bigint; each reads the reading back, `now`, in its transaction. The schema is installed and served
  * as `grizzle generate` drafts it, once per member, each case on a clone of that installation of its own.
  *
@@ -36,7 +36,7 @@
  * 0, a Deep at queue 0.
  *
  * A key over a computed field: Slot(env, at, v) keyed (env, at), its insert computing `at` as the call's parameter `t`
- * cast into Span, den's served rows' (environment, at). Every row of one call holds the call's one `at`, which the host
+ * cast into Range, den's served rows' (environment, at). Every row of one call holds the call's one `at`, which the host
  * never holds, so the host compares a call's rows at their environment alone, two rows of one environment and two
  * values two facts of one key, and leaves a stored fact at the key to the statement's arbiter (write/normalize
  * normalize.ts computedChecks, runtime/write/normalize.ts KeyCompares). Property, per case: one or two calls of `slot`
@@ -71,7 +71,7 @@ import {
 	type SlotRow,
 	slotSituations,
 	slottingGen,
-	toSpan,
+	toRange,
 	unqueuedOf
 } from "#test/pg/write/computed/computed.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
@@ -145,8 +145,8 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 							const names = o.installed.installation.names
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
-								const budget = toSpan(c.budget)
-								const delay = toSpan(c.delay)
+								const budget = toRange(c.budget)
+								const delay = toRange(c.delay)
 								const answer = yield* writeAnswerOf(
 									c.depth === 0
 										? db.workload.lease.once({
@@ -226,7 +226,7 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 												(r: Readonly<Record<string, bigint>>) => Arr.map(fields, (f) => r[f] ?? 0n)
 											)
 										),
-										`${table} holds the call's rows, each computed field the reading ${now} plus its span`
+										`${table} holds the call's rows, each computed field the reading ${now} plus its range`
 									)
 								}
 							}).pipe(Effect.scoped, withLayer(o.served.layer))
@@ -262,7 +262,7 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 				file: "packages/engine/src/sql/print.ts",
 				original: '"transaction_timestamp"',
 				replacement: '"clock_timestamp"',
-				why: "The clock is read when a statement evaluates it, not when the call's transaction began: the computed values are the instant the write's statement ran, which the read-back's later statement does not read, so no row holds the reading plus its span."
+				why: "The clock is read when a statement evaluates it, not when the call's transaction began: the computed values are the instant the write's statement ran, which the read-back's later statement does not read, so no row holds the reading plus its range."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
@@ -340,7 +340,7 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 									const expected = slotAnswer(stored, call)
 									const answer = yield* writeAnswerOf(
 										db.workload.slot.once({
-											params: { t: toSpan(call.t) },
+											params: { t: toRange(call.t) },
 											facts: { insert: { Slot: call.rows } }
 										})
 									)

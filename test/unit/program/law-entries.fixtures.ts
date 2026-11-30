@@ -69,7 +69,7 @@ export interface EntriesCase {
  * The catalog entry its author declares, an index into `catalog`, or none, at each declaration a law no statement states
  * comes from, on the relation Catalogued: the relation itself, for its primary key's law; its generated field `g`, for
  * its generated law; the refined text type of its two fields `a` and `b`, for their pattern laws, one entry for the
- * type; the contract of its field `n`, for the contract's law; grizzle's own contract natural, the type of its field
+ * type; the domain of its field `n`, for the domain's law; grizzle's own domain natural, the type of its field
  * `m`, for natural's law; and the refined text type of CatalogLine's pieces, whose concat fold accumulates them into
  * CatalogLine's and CatalogDoc's accumulated fields, for the pattern laws of the written field and the accumulated
  * ones alike.
@@ -78,7 +78,7 @@ export interface Catalogued {
 	readonly key: Option.Option<number>
 	readonly generated: Option.Option<number>
 	readonly text: Option.Option<number>
-	readonly contract: Option.Option<number>
+	readonly domain: Option.Option<number>
 	readonly natural: Option.Option<number>
 	readonly joined: Option.Option<number>
 }
@@ -105,7 +105,7 @@ export const entriesCaseGen: Gen<EntriesCase> = (source) => {
 			key: source.draw(entryGen),
 			generated: source.draw(entryGen),
 			text: source.draw(entryGen),
-			contract: source.draw(entryGen),
+			domain: source.draw(entryGen),
 			natural: source.draw(entryGen),
 			joined: source.draw(entryGen)
 		}
@@ -118,8 +118,8 @@ const cataloguedPattern = { source: "^[a-z]{1,8}$", flags: "u" } as const
 /** The pattern of CatalogLine's pieces, which their concat fold accumulates into texts of the same pattern. */
 const joinedPattern = { source: "^[a-z]*$", flags: "u" } as const
 
-/** The name of Catalogued's contract, apart from every contract lawsOf's schemas declare. */
-const cataloguedContract = "Catalogued_units"
+/** The name of Catalogued's domain, apart from every domain lawsOf's schemas declare. */
+const cataloguedDomain = "Catalogued_units"
 
 /** A declaration with the entry `at` names, law(...)'s, or as it is where `at` names none. */
 const declaredAs = <S extends object>(at: Option.Option<number>, declaration: S): S =>
@@ -128,10 +128,10 @@ const declaredAs = <S extends object>(at: Option.Option<number>, declaration: S)
 		onSome: (i) => lawBuilder(catalogAt(i), declaration)
 	})
 
-const contractKey = Symbol("contract")
+const domainKey = Symbol("domain")
 /**
  * The relations the case's Catalogued declarations are made at (Catalogued), with the entries it declares: Catalogued,
- * keyed by its id, two fields `a` and `b` of one refined text type, a field `n` of a contract, a field `m` of natural, a
+ * keyed by its id, two fields `a` and `b` of one refined text type, a field `n` of a domain, a field `m` of natural, a
  * written integer `k` and a field `g` generated from it; and CatalogDoc and its ordered CatalogLines, whose pieces, of
  * one refined text type, a concat fold accumulates into each line's `before` and `after` and each document's `text`.
  */
@@ -144,8 +144,8 @@ const cataloguedOf = (
 } => {
 	const text = declaredAs(c.text, regexField(cataloguedPattern.source, [cataloguedPattern.flags]))
 	const units = declaredAs(
-		c.contract,
-		domain<typeof contractKey>()(cataloguedContract, int8, (u) => Logic.ge(u, 0n))
+		c.domain,
+		domain<typeof domainKey>()(cataloguedDomain, int8, (u) => Logic.ge(u, 0n))
 	)
 	const count = declaredAs(c.natural, natural)
 	const joined = declaredAs(
@@ -189,7 +189,7 @@ const cataloguedOf = (
 			...at(c.key, Catalogued),
 			...at(c.generated, Catalogued.fields.g),
 			...at(c.text, text),
-			...at(c.contract, units),
+			...at(c.domain, units),
 			...at(c.natural, count),
 			...at(c.joined, joined)
 		]
@@ -203,7 +203,7 @@ export const cataloguedDeclarations = (c: Catalogued): ReadonlyArray<object> =>
 /**
  * The laws Catalogued's declarations state with no statement, each by its identity text, with the catalog entry its
  * case declares: its primary key's, its generated field's, its two fields' pattern laws, the type's one entry at both,
- * and its contract's.
+ * and its domain's.
  */
 export const cataloguedEntries = (c: Catalogued): ReadonlyArray<readonly [string, number]> => {
 	const stated = (
@@ -224,7 +224,7 @@ export const cataloguedEntries = (c: Catalogued): ReadonlyArray<readonly [string
 		...stated(c.generated, { kind: "generated", relation: "Catalogued", field: "g" }),
 		...stated(c.text, pattern("Catalogued", "a", cataloguedPattern)),
 		...stated(c.text, pattern("Catalogued", "b", cataloguedPattern)),
-		...stated(c.contract, { kind: "domain", domain: cataloguedContract }),
+		...stated(c.domain, { kind: "domain", domain: cataloguedDomain }),
 		...stated(c.natural, { kind: "domain", domain: "natural" }),
 		...stated(c.joined, pattern("CatalogLine", "piece", joinedPattern)),
 		...stated(c.joined, pattern("CatalogLine", "before", joinedPattern)),

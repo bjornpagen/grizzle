@@ -721,7 +721,7 @@ export class InputRejected extends Data.TaggedError("InputRejected")<{
 
 /**
  * PostgreSQL refused a read by laws of the schema: a value a refinement's domain refuses as a statement casts it, a
- * parameter's value outside its contract as PostgreSQL binds it among them, which nothing on the host checks.
+ * parameter's value outside its domain as PostgreSQL binds it among them, which nothing on the host checks.
  * `refused` names the laws the domain discharges as a write's outcome names them, each refused by the domain:
  * `every` where it discharges one, `some` where several, at least one of which the value breaks.
  */
@@ -924,10 +924,10 @@ export class PutTargetConflict extends Data.TaggedError("PutTargetConflict")<{
 }
 
 /**
- * A put's insert into a span primary key of `relation` met an occupant at the key a concurrent transaction committed
+ * A put's insert into a range primary key of `relation` met an occupant at the key a concurrent transaction committed
  * after the put deleted the fact at the key.
  */
-export class SpanKeyChange extends Data.TaggedError("SpanKeyChange")<{
+export class RangeKeyChange extends Data.TaggedError("RangeKeyChange")<{
 	readonly relation: string
 }> {
 	override get message(): string {
@@ -961,7 +961,7 @@ export type TransientReason =
 	| SerializationFailure
 	| Deadlock
 	| PutTargetConflict
-	| SpanKeyChange
+	| RangeKeyChange
 	| UnseenOccupant
 
 /**

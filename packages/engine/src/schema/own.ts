@@ -57,7 +57,7 @@ import {
 	type CompareOp,
 	conjunctsOf,
 	type ContextDesc,
-	type ContractFieldDesc,
+	type DomainFieldDesc,
 	declaredNaming,
 	decodeRoleOver,
 	definitionFields,
@@ -234,15 +234,15 @@ export type OwnedRelation =
 	  })
 
 /**
- * An owned contract: its declared name, its type-level brand, its descriptor, and its level, the lowest level of a
+ * An owned domain: its declared name, its type-level brand, its descriptor, and its level, the lowest level of a
  * stored relation whose fields hold its values (the root's for natural, which every schema owns): the lowest level
  * whose schema, owned alone, owns it, and so states its law. Ownership names no installed object for it: its domain is
  * named by the domain's physical definition, which only the installation's names spell (physical/ddl/names.ts
- * InstallNames.contractNamed), so contracts of one definition share one domain.
+ * InstallNames.domainNamed), so domains of one definition share one domain.
  */
-export interface OwnedContract {
+export interface OwnedDeclaredDomain {
 	readonly name: DeclaredName
-	readonly desc: ContractFieldDesc
+	readonly desc: DomainFieldDesc
 	readonly loc: SourceLoc
 	readonly level: number
 }
@@ -250,7 +250,7 @@ export interface OwnedContract {
 /**
  * An owned variant (ir/scalar.ts VariantType): its declared name, its descriptor, where it was first used, and its level,
  * the lowest level of a stored relation whose fields hold its values. Its name is one of the schema's one namespace of
- * relations, rosters, contracts and variants, since the installation names its domain by it (core/identity.ts
+ * relations, rosters, domains and variants, since the installation names its domain by it (core/identity.ts
  * identity.variantDomain), and one name is one declaration.
  */
 export interface OwnedVariant {
@@ -272,9 +272,9 @@ export interface OwnedVariant {
  *   (MalformedDescription), including a derived relation outside an extension, a derived level that disagrees with
  *   what the definition reads, a definition that reads its own level or above, and a definition that reads a parameter
  *   or a context;
- * - a relation, closed relation or contract name reused with a conflicting descriptor (DuplicateIdentity);
+ * - a relation, closed relation or domain name reused with a conflicting descriptor (DuplicateIdentity);
  * - a roster handle longer than a name's 63 bytes, and a closed relation's row value of a closedId field, at
- *   any contract depth, or a selection or row check literal compared with one, that is not a handle of its roster
+ *   any domain depth, or a selection or row check literal compared with one, that is not a handle of its roster
  *   (MalformedDescription);
  * - a side term pred of a field that is not natural, a selection or row check that reads anything but its own row,
  *   and a key over a closed relation (MalformedDescription);
@@ -310,7 +310,7 @@ export interface Owned extends OwnedSchema {
 	 * Each level of the schema, root first and the schema itself last: its declared name, the identity at the naming door
 	 * of the PostgreSQL schema its relations install in, and its own fingerprint, the owned fingerprint of the schema
 	 * whose top it is. An owned relation's `level` indexes it. The root's schema also holds what is the installation's
-	 * own, every level's alike: its migrations ledger, its functions and its contract and text domains.
+	 * own, every level's alike: its migrations ledger, its functions and its domain and text domains.
 	 */
 	readonly levels: NonEmptyReadonlyArray<OwnedLevel>
 	readonly relations: Readonly<Record<string, OwnedRelation>>
@@ -339,10 +339,10 @@ export interface Owned extends OwnedSchema {
 	readonly unitOf: ReadonlyMap<string, UnitMember>
 	/**
 	 * The catalog entries the schema's declarations declare for the laws no statement states: a relation's primary key's,
-	 * a generated field's, a refined text's pattern law's and a contract's (schema/declared-entries.ts DeclaredEntries).
+	 * a generated field's, a refined text's pattern law's and a domain's (schema/declared-entries.ts DeclaredEntries).
 	 */
 	readonly declared: DeclaredEntries
-	readonly contracts: Readonly<Record<string, OwnedContract>>
+	readonly domains: Readonly<Record<string, OwnedDeclaredDomain>>
 	/** Every variant a stored relation's field holds, by its declared name (OwnedVariant). */
 	readonly variants: Readonly<Record<string, OwnedVariant>>
 	/** Every function a level declares, by its declared name (schema/function-own.ts). */
@@ -402,7 +402,7 @@ export type OwnedStatement =
 
 /**
  * Every identity ownership minted, each once, in relation name order: the installation's, each relation's and its
- * fields', sequences', keys' and checks'. A contract's domain is the installation's to name. The installation's census
+ * fields', sequences', keys' and checks'. A declared domain is the installation's to name. The installation's census
  * and its comments read them (physical/install/comments.ts).
  */
 /** The identity of the relation PostgreSQL installs for `r` (Installed): none for a closed relation, and none for a
@@ -737,11 +737,11 @@ export const wholeViewOf = (relation: OwnedRelation): Identity<"wholeView"> => {
 const textOf = (value: unknown): WellFormedText => unwrap(descText(value))
 
 /**
- * natural as every schema owns it (Owner #collectFields), its descriptor a contract's, its canonical text read once,
+ * natural as every schema owns it (Owner #collectFields), its descriptor a domain's, its canonical text read once,
  * where the module loads, so no schema's ownership encodes it again.
  */
 const naturalOwned = ((): {
-	readonly desc: ContractFieldDesc
+	readonly desc: DomainFieldDesc
 	readonly text: string
 	readonly loc: SourceLoc
 } => {
@@ -752,8 +752,8 @@ const naturalOwned = ((): {
 	return { desc, text: textOf(desc), loc: SourceLoc("natural", []) }
 })()
 
-/** natural's contract descriptor, which every schema holds whatever its fields (Owner #collectFields). */
-export const naturalContract: ContractFieldDesc = naturalOwned.desc
+/** natural's domain descriptor, which every schema holds whatever its fields (Owner #collectFields). */
+export const naturalDomain: DomainFieldDesc = naturalOwned.desc
 
 const scopeOf = (side: SideDesc): SideScope => ({
 	relation: side.relation,
@@ -838,7 +838,7 @@ const headingOf = (
 /**
  * Visits every descriptor a relation's declaration types a field by, field by field in heading order, each at any depth
  * (ir/desc.ts nestedFields) with its field's name and its field's own descriptor: the one walk ownership checks a
- * schema's fields and collects its contracts by (Owner #collectFields) and a level's content collects the contracts it
+ * schema's fields and collects its domains by (Owner #collectFields) and a level's content collects the domains it
  * holds by (levels.ts levelContent). A derived relation's declaration types none: its fields are its definition's.
  */
 export const visitDeclaredFields = (
@@ -856,7 +856,7 @@ export const visitDeclaredFields = (
 /** An ordinary relation's Description. */
 type OrdinaryRelationOf = Extract<RelationDesc, { readonly kind: "relation" }>
 
-/** The roster a closed relation's closed-id field `field` is over, through any depth of contracts. */
+/** The roster a closed relation's closed-id field `field` is over, through any depth of domains. */
 const fieldRosterOf = (r: AdmittedClosedRelation, field: string): string | undefined => {
 	const desc = r.fields[field]
 	return desc === undefined ? undefined : closedIdBase(desc)?.roster
@@ -1162,12 +1162,12 @@ export const statementLabel = (s: StatementDesc): string => {
 }
 
 /**
- * A primary key's layout, or its fault where it is a span alone: PostgreSQL's PRIMARY KEY needs a column before WITHOUT
- * OVERLAPS (42601), and an exclusion constraint is no primary key, so only a candidate key can be a span alone.
+ * A primary key's layout, or its fault where it is a range alone: PostgreSQL's PRIMARY KEY needs a column before WITHOUT
+ * OVERLAPS (42601), and an exclusion constraint is no primary key, so only a candidate key can be a range alone.
  */
 const primaryLayout = (layout: KeyLayout): Result.Result<KeyLayout, KeyFault> =>
 	layout.gist !== undefined && layout.fields.length === 1
-		? Result.err({ kind: "spanAlone", field: layout.gist.span })
+		? Result.err({ kind: "rangeAlone", field: layout.gist.range })
 		: Result.ok(layout)
 
 /**
@@ -1239,12 +1239,12 @@ const fixedField = (e: ExprDesc): string | undefined => {
 	return e.left.kind === "literal" && e.right.kind === "field" ? e.right.field : undefined
 }
 
-/** Whether a field is a span, through any depth of contracts: a containment pairing one is a coverage law. */
-const spanned = (desc: FieldDesc | undefined): boolean =>
+/** Whether a field is a range, through any depth of domains: a containment pairing one is a coverage law. */
+const ranged = (desc: FieldDesc | undefined): boolean =>
 	desc !== undefined && bareDesc(desc).kind === "range"
 
 /**
- * Whether a side of an ordinary relation reads its facts by fields of no span, every fact or a selection of them: the
+ * Whether a side of an ordinary relation reads its facts by fields of no range, every fact or a selection of them: the
  * side a foreign key's columns are, each column a field of the row or, selected, a generated column PostgreSQL computes
  * from it.
  */
@@ -1254,7 +1254,7 @@ const fieldSide = (side: SideDesc, entry: RelationEntry): boolean => {
 	return (
 		fields !== undefined &&
 		desc.kind === "relation" &&
-		!fields.some((f) => spanned(desc.fields[f.field]?.type))
+		!fields.some((f) => ranged(desc.fields[f.field]?.type))
 	)
 }
 
@@ -1351,13 +1351,13 @@ class Owner {
 	/** Each ordinary relation's namespace of row checks, filled as its check statements are owned. */
 	readonly #checkNames = new Map<string, DeclaredNamespace>()
 	/**
-	 * Each contract by its name: its first descriptor, that descriptor's canonical text, where it was first used, and the
-	 * lowest level of a relation that uses it (OwnedContract `level`).
+	 * Each domain by its name: its first descriptor, that descriptor's canonical text, where it was first used, and the
+	 * lowest level of a relation that uses it (OwnedDeclaredDomain `level`).
 	 */
-	readonly #contracts = new Map<
+	readonly #domains = new Map<
 		string,
 		{
-			readonly desc: ContractFieldDesc
+			readonly desc: DomainFieldDesc
 			readonly text: string
 			readonly loc: SourceLoc
 			readonly level: number
@@ -1423,7 +1423,7 @@ class Owner {
 			relations,
 			(level) => this.#levelName(level)
 		)
-		const contracts = this.#ownContracts()
+		const domains = this.#ownDomains()
 		const variants = this.#ownVariants()
 		const functions = unwrap(ownFunctions(this.#levels))
 		const canonical = this.#canonicalDesc()
@@ -1446,7 +1446,7 @@ class Owner {
 			units,
 			unitOf,
 			declared: this.#lawEntries,
-			contracts,
+			domains,
 			variants,
 			functions,
 			fieldIds,
@@ -1559,26 +1559,26 @@ class Owner {
 	}
 
 	/**
-	 * Fields: closed references and sets resolve to declared rosters of the field's level or below, contract names
+	 * Fields: closed references and sets resolve to declared rosters of the field's level or below, domain names
 	 * are not reused with a conflicting descriptor, and str.pattern types a closed relation's own field alone. A derived relation's fields are its definition's, which derived
 	 * analysis reads. How many columns a table holds is PostgreSQL's limit, checked where the installation emits the
 	 * table (physical/ddl/context.ts). natural is every schema's first, whatever its fields: it is the type of every
 	 * count (scalar/aggregate.ts countOverload), and every query over the schema may count.
 	 */
 	/**
-	 * A contract a declaration at `level` types a value by, at `loc`: a relation's field, or a derived definition's cast
-	 * or typed literal, whose heading's field it may type (analysis/derived/fields.ts inferredFields), so every contract a
-	 * derived relation's field can carry is the schema's, its domain installed. One name holds one contract, at the lowest
+	 * A domain a declaration at `level` types a value by, at `loc`: a relation's field, or a derived definition's cast
+	 * or typed literal, whose heading's field it may type (analysis/derived/fields.ts inferredFields), so every domain a
+	 * derived relation's field can carry is the schema's, its domain installed. One name holds one domain, at the lowest
 	 * level that declares it.
 	 */
-	#ownContract(
+	#ownDomain(
 		d: Extract<FieldDesc, { readonly kind: "domain" }>,
 		loc: SourceLoc,
 		level: number
 	): void {
-		const prior = this.#contracts.get(d.name)
+		const prior = this.#domains.get(d.name)
 		if (prior === undefined) {
-			this.#contracts.set(d.name, { desc: d, text: textOf(d), loc, level })
+			this.#domains.set(d.name, { desc: d, text: textOf(d), loc, level })
 		} else if (prior.text !== textOf(d)) {
 			refuseWith({
 				_tag: "DuplicateIdentity",
@@ -1586,19 +1586,19 @@ class Owner {
 				duplicate: { kind: "domain", name: d.name, earlier: prior.loc }
 			})
 		} else if (level < prior.level) {
-			this.#contracts.set(d.name, { ...prior, level })
+			this.#domains.set(d.name, { ...prior, level })
 		}
 	}
 
 	#collectFields(): void {
-		this.#contracts.set(naturalOwned.desc.name, { ...naturalOwned, level: 0 })
+		this.#domains.set(naturalOwned.desc.name, { ...naturalOwned, level: 0 })
 		const ordered = [...this.#relations.values()].toSorted((a, b) =>
 			a.desc.name < b.desc.name ? -1 : 1
 		)
 		for (const entry of ordered) {
 			if (entry.desc.kind === "derived") {
-				for (const d of queryUses(entry.desc.query).contracts) {
-					this.#ownContract(
+				for (const d of queryUses(entry.desc.query).domains) {
+					this.#ownDomain(
 						d,
 						labeledChildLoc(entry.desc.loc, "query", `derived ${entry.desc.name}`),
 						entry.level
@@ -1640,7 +1640,7 @@ class Owner {
 					}
 				}
 				if (d.kind === "domain") {
-					this.#ownContract(d, locOf(field), entry.level)
+					this.#ownDomain(d, locOf(field), entry.level)
 				}
 			})
 			switch (entry.desc.kind) {
@@ -1985,7 +1985,7 @@ class Owner {
 		return entry
 	}
 
-	/** The closed relation a closedId descriptor references, through any depth of contracts. */
+	/** The closed relation a closedId descriptor references, through any depth of domains. */
 	#rosterOf(desc: FieldDesc | undefined): RosterDesc | undefined {
 		const base = desc === undefined ? undefined : closedIdBase(desc)
 		if (base === undefined) {
@@ -1996,7 +1996,7 @@ class Owner {
 	}
 
 	/**
-	 * A row check's literals compared with a closedId field, at any contract depth, are handles of its roster. Only a
+	 * A row check's literals compared with a closedId field, at any domain depth, are handles of its roster. Only a
 	 * comparison, a range and a set membership compare a field with literals.
 	 */
 	#checkPredicateHandles(
@@ -2073,7 +2073,7 @@ class Owner {
 	/**
 	 * A statement reaches an ordinary relation of a level below its own only where no write of that level changes: as
 	 * one side of a containment whose other side is a relation of its own level or above, the lower side's terms fields of
-	 * no span, selected or not, into a target, below or not, that holds a key (`#keyOf`), which PostgreSQL holds as a
+	 * no range, selected or not, into a target, below or not, that holds a key (`#keyOf`), which PostgreSQL holds as a
 	 * deferred foreign key judged at COMMIT, its law columns, a selection's or a fixed field's, generated columns
 	 * PostgreSQL computes on the row however it is written, into a UNIQUE the key implies, which refuses nothing the key
 	 * admits, or by the rule judge at COMMIT, so no write of the lower level is compiled or drawn otherwise and each meets
@@ -2084,7 +2084,7 @@ class Owner {
 	 * (types/changeset Law `above`), and changes nothing of how that write is compiled or drawn. A process over the lower
 	 * level holds none of the levels above it and compiles its writes alone, so every other reach is LevelRefused: a key,
 	 * mutable, a family, a tree or a fold over a lower relation, and a containment with both sides on lower
-	 * relations, whose foreign key would order the lower level's own statements, reaching one by a pred or span term, or
+	 * relations, whose foreign key would order the lower level's own statements, reaching one by a pred or range term, or
 	 * into a target no key holds. A roster's, a closed relation's and a derived relation's rows no write changes.
 	 */
 	#checkLevels(s: StatementEntry): void {
@@ -2163,7 +2163,7 @@ class Owner {
 
 	/**
 	 * Whether `side` holds a key of `entry`'s ordinary relation: its terms fields, and its fields and the fields its
-	 * selection fixes, each by a conjunct `field = literal`, none of them a span, together holding the relation's primary
+	 * selection fixes, each by a conjunct `field = literal`, none of them a range, together holding the relation's primary
 	 * key or a candidate key a key statement of its level or below declares. Its other conjuncts narrow the facts it reads
 	 * and hold nothing apart. The UNIQUE over them a foreign key into it references is that key's own, or one over a
 	 * superkey of it or over its selected columns, which refuses nothing the key admits.
@@ -2179,7 +2179,7 @@ class Owner {
 			return false
 		}
 		const fields = [...new Set([...terms, ...fixed])]
-		if (fields.some((f) => spanned(desc.fields[f]?.type))) {
+		if (fields.some((f) => ranged(desc.fields[f]?.type))) {
 			return false
 		}
 		const held = (key: ReadonlyArray<string>): boolean => key.every((f) => fields.includes(f))
@@ -2374,7 +2374,7 @@ class Owner {
 	/** The slots of a count: its owner an ordinary relation of the statement's level or below, and its count a field. */
 	/**
 	 * A raced relation's primary key, which every insertion into it races at: one with a payload beside it, since at a
-	 * key that is the whole heading every row met is an exact repeat; no span, whose exclusion constraint PostgreSQL
+	 * key that is the whole heading every row met is an exact repeat; no range, whose exclusion constraint PostgreSQL
 	 * arbitrates by DO NOTHING alone, which yields no row met; and no field the database or grizzle draws, so no
 	 * insertion meets stored rows at another key (write/insert/unique.ts generatedArbiter).
 	 */
@@ -2387,12 +2387,12 @@ class Owner {
 				`${statementLabel(s.desc)} over a relation with a field beside its primary key; ${r.name}'s key is its whole heading, so every row an insertion meets there is an exact repeat`
 			)
 		}
-		const spans = key.filter((f) => spanned(r.fields[f]?.type))
-		if (spans.length > 0) {
+		const ranges = key.filter((f) => ranged(r.fields[f]?.type))
+		if (ranges.length > 0) {
 			refuse(
 				"MalformedDescription",
 				s.desc.loc,
-				`${statementLabel(s.desc)} over a primary key of no range; ${r.name}.${spans.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met`
+				`${statementLabel(s.desc)} over a primary key of no range; ${r.name}.${ranges.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met`
 			)
 		}
 		const drawn = key.filter((f) => {
@@ -2442,7 +2442,7 @@ class Owner {
 		this.#requireFields(owner, [slots.count], s)
 	}
 
-	/** The schema's one namespace of relations, derived relations, rosters, contracts and variants (PostgreSQL's relation
+	/** The schema's one namespace of relations, derived relations, rosters, domains and variants (PostgreSQL's relation
 	 * and type namespaces, which grizzle treats as one). */
 	readonly #schemaNames = DeclaredNamespace.of("relation, roster, domain and variant")
 
@@ -2660,11 +2660,11 @@ class Owner {
 		return fields
 	}
 
-	/** Each contract by its declared name, a contract's name its type-level brand alone (OwnedContract). */
-	#ownContracts(): Readonly<Record<string, OwnedContract>> {
-		const out: Record<string, OwnedContract> = {}
+	/** Each domain by its declared name, a domain's name its type-level brand alone (OwnedDeclaredDomain). */
+	#ownDomains(): Readonly<Record<string, OwnedDeclaredDomain>> {
+		const out: Record<string, OwnedDeclaredDomain> = {}
 		const names = DeclaredNamespace.of("domain")
-		for (const [declared, c] of byName(this.#contracts)) {
+		for (const [declared, c] of byName(this.#domains)) {
 			const name = declareName(names, declared, "domain", c.loc)
 			out[name] = { name, desc: c.desc, loc: c.loc, level: c.level }
 		}
@@ -2673,7 +2673,7 @@ class Owner {
 
 	/**
 	 * Each variant by its declared name (OwnedVariant), each name declared in the schema's one namespace beside its
-	 * relations, rosters and contracts, so no variant's domain takes another object's name.
+	 * relations, rosters and domains, so no variant's domain takes another object's name.
 	 */
 	#ownVariants(): Readonly<Record<string, OwnedVariant>> {
 		const out: Record<string, OwnedVariant> = {}

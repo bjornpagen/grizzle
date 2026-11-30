@@ -169,7 +169,7 @@ import {
 } from "#compiler/sql/transform.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
- * of the rows no index bounds, a filter beside a binding; a span's is its own kind (BindColumn `span`). */
+ * of the rows no index bounds, a filter beside a binding; a range's is its own kind (BindColumn `range`). */
 type Holds = "many" | "few"
 
 /**
@@ -180,7 +180,7 @@ type Holds = "many" | "few"
  *   network's (an inet or a cidr, whose containment GiST serves under inet_ops), a vector's (whose distance HNSW serves
  *   under the cosine class `cosine`, and whose own `=` pgvector's B-tree class keys); bound by `=`, `IN`, `= ANY` and,
  *   past the equalities, ranged by `<`, `<=`, `>=`, `>` and BETWEEN;
- * - a span's, which no B-tree keys: GiST under range_ops serves its Allen relations, its scalar prefix through
+ * - a range's, which no B-tree keys: GiST under range_ops serves its Allen relations, its scalar prefix through
  *   btree_gist;
  * - a search document's, which no B-tree keys: GIN serves its match.
  * - a byte string's (`bytes`), which no B-tree entry holds: a read binding it alone asks for it as a scalar's, which a
@@ -202,8 +202,8 @@ export type BindColumn =
 			readonly cosine: IndexOpclass
 	  }
 	| {
-			/** A span: GiST serves its Allen relations, a B-tree its equality and its order (range_ops). */
-			readonly kind: "span"
+			/** A range: GiST serves its Allen relations, a B-tree its equality and its order (range_ops). */
+			readonly kind: "allen"
 			readonly column: IndexColumn
 			readonly holds: Holds
 	  }
@@ -1027,16 +1027,16 @@ const rangeSideOf = (
 
 /**
  * The operators each kind of column is matched by against a value its level fixes beside the equality a B-tree serves
- * (BindColumn): a span's Allen relations, the range operators GiST's range_ops serves (pointIn's `@>` among them),
+ * (BindColumn): a range's Allen relations, the range operators GiST's range_ops serves (pointIn's `@>` among them),
  * never its `=`, an equality like any column's, which joins its read's bindings and the B-tree seek or lookup they ask
  * (range_ops' B-tree class); a network's containments, which inet_ops serves on either side; a search document's
  * match. Any other operator on such a column is a filter, never an access.
  */
 const matchOperators = {
-	span: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-"]),
+	allen: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-"]),
 	network: new Set(["<<=", "<<", "&&"]),
 	search: new Set(["@@"])
-} as const satisfies Readonly<Record<"span" | "network" | "search", ReadonlySet<string>>>
+} as const satisfies Readonly<Record<"allen" | "network" | "search", ReadonlySet<string>>>
 
 /**
  * A match of `alias`'s column of `kind` a conjunct states (`matchOperators`): the column on one side, through a
@@ -1220,7 +1220,7 @@ type Classified =
 			readonly use: RangeUse
 	  }
 	| {
-			readonly kind: "span"
+			readonly kind: "allen"
 			readonly eq: ReadonlyArray<Binding>
 			readonly column: string
 			readonly conjunct: Expr
@@ -1397,7 +1397,7 @@ const accessRequest = (
 				columnsOf(access.eq).length,
 				access.use
 			)
-		case "span":
+		case "allen":
 			return keyedRequest(
 				table,
 				"gist",
@@ -2153,7 +2153,7 @@ const oneRowLimit = (e: Expr): boolean => countOf(e) === 1n
  * the take's level reads the stored table its ORDER BY orders, which its read is bound by in that order (`orderedOf`),
  * one descent of the index and k entries, where each fenced projection kept PostgreSQL from reading the index in the
  * take's order and it read every row of the unit and sorted them (STOREDFIX: Latest's upkeep loop read 23 rows where
- * 7 bound it, and Span's 24 where 8 did, growing with the unit). None where no projection folds.
+ * 7 bound it, and Range's 24 where 8 did, growing with the unit). None where no projection folds.
  */
 const takenThrough = (
 	taken: SelectCore,
@@ -4069,7 +4069,7 @@ class Binder {
 	 * row under its alias: its inner read under a fresh alias of the scope, every value and filter read under `here` and
 	 * the inner read, and its level the read of its table through the index its bound columns lead, a key's, a group's
 	 * or a met row's, the group's order after them, at the columns it delivers. A table the catalog holds no B-tree
-	 * column of it binds, a span key's probe read by its overlap among them, is a level of its own the plan states no scan
+	 * column of it binds, a range key's probe read by its overlap among them, is a level of its own the plan states no scan
 	 * of, PostgreSQL's choice by cost.
 	 */
 	#driven(
@@ -4466,10 +4466,10 @@ class Binder {
 						[...columnsOf(access.eq), access.key.column]
 					)
 				}
-				case "span":
+				case "allen":
 					return indexed(
 						{
-							kind: "span",
+							kind: "allen",
 							bound: sought(access.eq),
 							column: access.column,
 							condition: moved(access.conjunct)
@@ -4524,7 +4524,7 @@ class Binder {
 	 * - its level's index order: a take's or a page's ORDER BY of its B-tree columns past the ones its equalities fix,
 	 *   after them (`ordered`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then
 	 *   filters;
-	 * - a span's Allen relation, after its equalities through btree_gist (`span`), a span's own equality among them, as
+	 * - a range's Allen relation, after its equalities through btree_gist (`range`), a range's own equality among them, as
 	 *   range_ops' GiST class serves it, and a membership of none: a GiST
 	 *   index searches no array (gist.c amsearcharray), so its scan reads `IN` or `= ANY` as a filter beside them;
 	 * - the one range past its equalities, of the column bounded on both sides first, then the least by name, where a
@@ -4584,13 +4584,13 @@ class Binder {
 				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
 			}
 		}
-		const span = matched("span")
-		if (span !== undefined) {
+		const allen = matched("allen")
+		if (allen !== undefined) {
 			return {
-				kind: "span",
+				kind: "allen",
 				eq: bindings.filter((b) => b.op === "="),
-				column: span.column,
-				conjunct: span.conjunct
+				column: allen.column,
+				conjunct: allen.conjunct
 			}
 		}
 		const ranges = conjuncts.flatMap((c) => {

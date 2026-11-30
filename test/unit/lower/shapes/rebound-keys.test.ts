@@ -6,7 +6,7 @@
  * (ir/rel.ts regionVarClasses), the key analysis's crossing and the restriction walk among them
  * (lower/shapes/share/keys.ts), so every read the region makes of a fold reaches it at that variable. metis, before: its
  * submit's call's `sittings` learner, of the text its guards delivered, was bound to the ledger's learner of LearnerId by
- * a filter's equality, which joined no class, so ItemDuration and the presentations' spans under it were keyed at each
+ * a filter's equality, which joined no class, so ItemDuration and the presentations' ranges under it were keyed at each
  * item and stage alone, every learner's moments of the stage scanned once per item, 403k pages and 4.2 s a call at
  * 41,227 sittings; and its review read each question's latest attempt at the member's key and, by a filter, the
  * learner, every learner's latest attempt of the item.
@@ -15,7 +15,7 @@
  * member binding the call's sittings to the ledger, or by an attachment's child stating the fold's learner and stage
  * equal to its head's (rebound-keys.fixtures.ts), metis's test-run-call `durations` and review over two folds.
  *
- * Oracle: specification, every read of the spans fold reads it at the learner and the stage, and a read or a write at the
+ * Oracle: specification, every read of the ranges fold reads it at the learner and the stage, and a read or a write at the
  * item's too. Kept: metis's submit statement 12, the write at another refinement; its review's latest attempt, the
  * attachment at another refinement.
  *
@@ -30,7 +30,7 @@ import {
 	boxGen,
 	type Feature,
 	requiredOf,
-	spanReadsOf
+	rangeReadsOf
 } from "#test/unit/lower/shapes/rebound-keys.fixtures.ts"
 
 /** A fold a region reads at a variable it equates with another of another refinement is read at that variable. */
@@ -49,18 +49,18 @@ export const aFoldReadAtAVariableEquatedWithAnotherOfAnotherRefinementIsReadAtIt
 		check: (_, k: Case<Feature>) => (box) =>
 			Effect.sync(() => {
 				k.note(`${box.heading}, ${box.program}`)
-				const reads = spanReadsOf(box)
-				assert.ok(reads.length > 0, `${Formatter.format(box)}: the program reads the spans fold`)
+				const reads = rangeReadsOf(box)
+				assert.ok(reads.length > 0, `${Formatter.format(box)}: the program reads the ranges fold`)
 				for (const columns of reads) {
 					assert.ok(
 						Arr.every(requiredOf(box), (c) => columns.includes(c)),
-						`${Formatter.format(box)}: the spans fold is read at ${Arr.join(requiredOf(box), ", ")}; it is read at ${columns.length === 0 ? "every row" : Arr.join(columns, ", ")}`
+						`${Formatter.format(box)}: the ranges fold is read at ${Arr.join(requiredOf(box), ", ")}; it is read at ${columns.length === 0 ? "every row" : Arr.join(columns, ", ")}`
 					)
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "every read of the spans fold reads it at the learner and the stage, and a read or a write at the item's too"
+			name: "every read of the ranges fold reads it at the learner and the stage, and a read or a write at the item's too"
 		},
 		box: "the learner typed as the ledger keys it or at another refinement, read by a read, a write's member or an attachment's child, over metis's durations of its two folds",
 		kept: [],
@@ -70,14 +70,14 @@ export const aFoldReadAtAVariableEquatedWithAnotherOfAnotherRefinementIsReadAtIt
 				original:
 					'\treturn last > 0 && steps.slice(0, last).every((step) => step.bound.rank === "key")\n',
 				replacement: "\treturn last > 0\n",
-				why: "A region evaluated once reads its row sites at its rows' values whatever comes before them, many rows among them: the read's spans fold, a site of its region's chain, is read at every row, where the key analysis read it at child, package, path and stage."
+				why: "A region evaluated once reads its row sites at its rows' values whatever comes before them, many rows among them: the read's ranges fold, a site of its region's chain, is read at every row, where the key analysis read it at child, package, path and stage."
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
 				original: "\t\tthis.#filters = [...this.#filters, ...owed]\n",
 				replacement:
 					"\t\tthis.#filters = [...this.#filters, ...joined, ...owed]\n\t\tthis.#equated.length = 0\n",
-				why: "A variable's hidden twin, and two variables the where equates, are equated by the rule's filter, which joins no class of the region: the key analysis's crossing never reaches the ledger's learner from the call's sittings, nor the restriction walk from the attachment's head, and the spans fold is read at the item and the stage alone, every learner's moments read."
+				why: "A variable's hidden twin, and two variables the where equates, are equated by the rule's filter, which joins no class of the region: the key analysis's crossing never reaches the ledger's learner from the call's sittings, nor the restriction walk from the attachment's head, and the ranges fold is read at the item and the stage alone, every learner's moments read."
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",

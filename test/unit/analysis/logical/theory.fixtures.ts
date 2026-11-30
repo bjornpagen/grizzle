@@ -87,12 +87,12 @@ export const byText: Order.Order<ReadonlyArray<unknown>> = Order.mapInput(
 	(row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "\u0000")
 )
 
-export type SpanFeature = "no span field" | "one span field" | "several span fields"
+export type RangeFeature = "no range field" | "one range field" | "several range fields"
 
 /**
  * A field's base carrier, as a containment's pairing keeps it in one class (scalar/compute/types.ts sameCarrier): its
- * carrier with its contracts stripped at every level, natural's among them, a closed id's or a set's roster, a span's
- * endpoint as declared, contract and all, a vector's dimensions; never a numeric's typmod or a text's refinement.
+ * carrier with its domains stripped at every level, natural's among them, a closed id's or a set's roster, a range's
+ * endpoint as declared, domain and all, a vector's dimensions; never a numeric's typmod or a text's refinement.
  */
 export const carrierOf = (desc: FieldDesc): string => {
 	switch (desc.kind) {
@@ -113,7 +113,7 @@ export const carrierOf = (desc: FieldDesc): string => {
 		case "bit":
 			return `${desc.kind} of ${desc.roster}`
 		case "range":
-			return `span over ${endpointOf(desc.endpoint)}`
+			return `range over ${endpointOf(desc.endpoint)}`
 		case "vector":
 			return `vector(${desc.dimensions})`
 		case "search":
@@ -123,13 +123,13 @@ export const carrierOf = (desc: FieldDesc): string => {
 	}
 }
 
-/** A span's endpoint as its SQL type names it: a contract's name over its base, which a span over its base is not. */
+/** A range's endpoint as its SQL type names it: a domain's name over its base, which a range over its base is not. */
 const endpointOf = (desc: FieldDesc): string =>
-	desc.kind === "domain" ? `contract ${desc.name} over ${endpointOf(desc.base)}` : carrierOf(desc)
+	desc.kind === "domain" ? `domain ${desc.name} over ${endpointOf(desc.base)}` : carrierOf(desc)
 
 /**
- * A drawn type's names, each a side's own: a contract `C<side><depth>` but natural, the builtin, and a roster `R<side>`,
- * so two sides share a contract or a roster exactly when one is the other's twin.
+ * A drawn type's names, each a side's own: a domain `C<side><depth>` but natural, the builtin, and a roster `R<side>`,
+ * so two sides share a domain or a roster exactly when one is the other's twin.
  */
 export const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 	const rename = (desc: FieldDesc, depth: number): FieldDesc => {
@@ -171,12 +171,12 @@ type Pairing =
 	| "a twin"
 	| "another typmod or refinement"
 	| "another roster"
-	| "a contract over it or its base"
+	| "a domain over it or its base"
 	| "drawn apart"
 
 /**
- * The type one contract level from `a`: a contract's base, or a contract `Cb` of its own over any other type a contract
- * is over; undefined for a set, which no contract is over.
+ * The type one domain level from `a`: a domain's base, or a domain `Cb` of its own over any other type a domain
+ * is over; undefined for a set, which no domain is over.
  */
 const refinementOf = (a: DeclaredSketch): DeclaredSketch | undefined => {
 	if (a.desc.kind === "domain") {
@@ -192,7 +192,7 @@ const refinementOf = (a: DeclaredSketch): DeclaredSketch | undefined => {
 
 /**
  * The contained side's type: its twin; another typmod or refinement of it; its roster's handles under a roster of its
- * own; a contract over it, or its base where it is a contract, natural's int8 among them; or a type drawn apart.
+ * own; a domain over it, or its base where it is a domain, natural's int8 among them; or a type drawn apart.
  */
 export const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSketch]> =>
 	weighted([
@@ -201,7 +201,7 @@ export const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSke
 			1,
 			(): readonly [Pairing, DeclaredSketch] => {
 				const refined = refinementOf(a)
-				return refined === undefined ? ["a twin", a] : ["a contract over it or its base", refined]
+				return refined === undefined ? ["a twin", a] : ["a domain over it or its base", refined]
 			}
 		],
 		[

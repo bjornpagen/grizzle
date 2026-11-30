@@ -51,7 +51,7 @@ import { wild } from "#test/support/kernel/naming.ts"
  * The search: the facts each constructor that admits or converts takes (a server's report, a reason's relation and
  * constraint, an engine's transient reason and bound, an outcome's counts, read-backs, refusal and witness) are
  * drawn, built with the public constructor (an outcome with the adapter's), and the value carries each fact as given,
- * an empty report field saying nothing as an absent one does (the README's contract). Where the adapter classifies
+ * an empty report field saying nothing as an absent one does (the README's specification). Where the adapter classifies
  * the same facts from its own input (pg's DatabaseError, a SQLSTATE SERIALIZABLE or the fence refuses with, a unique
  * violation a statement lists as an abort, an engine reason or bound), its value is deeply equal to the public
  * construction, prototypes included, and an instance of the public constructor for its tag.
@@ -131,7 +131,7 @@ const constructors: {
 	ServedLoginRefused: gRuntime.ServedLoginRefused,
 	ServerError: Failures.ServerError,
 	SocketFailed: Failures.SocketFailed,
-	SpanKeyChange: Failures.SpanKeyChange,
+	RangeKeyChange: Failures.RangeKeyChange,
 	StaleSnapshot: Execution.StaleSnapshot,
 	StartupRefused: Failures.StartupRefused,
 	TlsRefused: Failures.TlsRefused,
@@ -431,7 +431,7 @@ const transientGen: Gen<DrawnReason> = (source) => {
 			{ _tag: "SerializationFailure" },
 			{ _tag: "Deadlock" },
 			{ _tag: "PutTargetConflict", relation },
-			{ _tag: "SpanKeyChange", relation },
+			{ _tag: "RangeKeyChange", relation },
 			{ _tag: "UnseenOccupant", relation, constraint }
 		])
 	)
@@ -598,8 +598,8 @@ export const publicReason = (reason: DrawnReason): Failures.TransientReason => {
 			return new Failures.Deadlock()
 		case "PutTargetConflict":
 			return new Failures.PutTargetConflict({ relation: reason.relation })
-		case "SpanKeyChange":
-			return new Failures.SpanKeyChange({ relation: reason.relation })
+		case "RangeKeyChange":
+			return new Failures.RangeKeyChange({ relation: reason.relation })
 		case "UnseenOccupant": {
 			const built = new Failures.UnseenOccupant(reason)
 			assert.equal<string>(built.constraint, reason.constraint)
@@ -621,7 +621,7 @@ export const engineReason = (reason: DrawnReason): EngineReason => {
 		case "SerializationFailure":
 		case "Deadlock":
 		case "PutTargetConflict":
-		case "SpanKeyChange":
+		case "RangeKeyChange":
 			return reason
 	}
 }
@@ -685,7 +685,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"transient SerializationFailure",
 	"transient Deadlock",
 	"transient PutTargetConflict",
-	"transient SpanKeyChange",
+	"transient RangeKeyChange",
 	"transient UnseenOccupant",
 	"bound MessageBound",
 	"bound LiteralBound",

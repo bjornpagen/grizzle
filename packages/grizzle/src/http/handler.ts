@@ -535,7 +535,7 @@ const attestingOf = (
  * The answers httpHandler serves, each request's with its progress (HttpAnswer): its config read and its route table
  * built as httpHandler's are, once, and each answer's body its events framed (sse.ts sseStream), their frames counted as
  * they join it. Each request comes from outside any fiber and runs under the handler's own services
- * (services.ts ownServices), its layers among them, never under the span the handler was built in.
+ * (services.ts ownServices), its layers among them, never under the trace the handler was built in.
  */
 export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLogin>]>(
 	config: HttpConfig<Ls>
@@ -580,7 +580,7 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 /**
  * httpHandler(config): a fetch-style handler serving every member of every role of the config's served logins, one
  * route each, `POST /<login>/<role>/<program>` (routes.ts), built in an Effect that requires each login's DbLayer and
- * captures the context it runs in once, the span it runs in left behind (services.ts ownServices), so the handler lives
+ * captures the context it runs in once, the trace it runs in left behind (services.ts ownServices), so the handler lives
  * as long as the caller's runtime or layer scope, grizzle builds no runtime of its own, and no request is traced under
  * the handler's build.
  *

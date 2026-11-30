@@ -9,7 +9,7 @@
  * beside it a reader of Work that writes nothing; and beside that login, as a drawn direct writer, none or a login whose
  * one role has no change member and inserts, or writes, a drawn nonempty set of the same relations, as psql does. The
  * relations written cover every kind of field and law Work holds: a closed id, a set and texts (Tag), a serial
- * (Ticket), a contract (Budget), a plain relation (Task), an immutable family owner (Order, Pool) and a tree (Node).
+ * (Ticket), a domain (Budget), a plain relation (Task), an immutable family owner (Order, Pool) and a tree (Node).
  *
  * Properties, over the draft's own plan as generate and check compile it (draftSchema, then eachServedFile):
  *

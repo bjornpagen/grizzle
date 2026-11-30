@@ -30,7 +30,7 @@ import {
 import {
 	exactNumericBound,
 	wildcardText,
-	withoutSpanWidth
+	withoutRangeWidth
 } from "#compiler/scalar/compute/types.ts"
 import type { PlainCarrier } from "#compiler/scalar/native.ts"
 import { type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
@@ -41,8 +41,8 @@ export { wildcardText } from "#compiler/scalar/compute/types.ts"
 export { numericOwnLimits } from "#compiler/scalar/registry.ts"
 export { plainType } from "#compiler/scalar/native.ts"
 
-/** No schema's declarations: what a type of no contract and no variant is described under (schema/field-desc.ts). */
-export const undeclared: Declarations = { contract: () => undefined, variant: () => undefined }
+/** No schema's declarations: what a type of no domain and no variant is described under (schema/field-desc.ts). */
+export const undeclared: Declarations = { domain: () => undefined, variant: () => undefined }
 
 /**
  * The declared type of `desc`, a closed id's or a set's roster read from `rosters` (roster name to its handles in
@@ -161,14 +161,14 @@ const exactWidening = (
 }
 
 /**
- * Whether `to` is `from`'s value type with only refinements dropped that PostgreSQL never checks on the way: a contract
- * (its base), a numeric typmod (plain numeric), a text refinement (wildcard text), a span's fixed width, a binary
+ * Whether `to` is `from`'s value type with only refinements dropped that PostgreSQL never checks on the way: a domain
+ * (its base), a numeric typmod (plain numeric), a text refinement (wildcard text), a range's fixed width, a binary
  * coercible cast, total and immutable; or an integer or money value lifted into the exact carrier of its family that
  * holds every one of its values, an exact conversion.
  */
 export const widensTo = (from: ScalarType, to: ScalarType): boolean => {
 	const v = baseOf(from)
-	if (sameScalarType(to, v) || sameScalarType(to, withoutSpanWidth(v))) {
+	if (sameScalarType(to, v) || sameScalarType(to, withoutRangeWidth(v))) {
 		return true
 	}
 	const exact = exactWidening(v)

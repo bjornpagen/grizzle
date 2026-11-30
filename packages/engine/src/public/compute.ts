@@ -1,7 +1,7 @@
 import { callFields, callRows, callTerm } from "#compiler/query/build/call.ts"
 import { compute as C } from "#compiler/scalar/compute/builders.ts"
 import { guarded } from "#compiler/scalar/compute/term.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type {
 	CryptoApi,
 	DistanceApi,
@@ -100,7 +100,7 @@ export const Range: RangeApi = Object.freeze<RangeApi>({
 })
 
 /** A range's host value, its start and its end, as a read delivers one and a write takes it, half-open: [start, end). */
-export type Range<E> = Span<E>
+export type Range<E> = RangeValue<E>
 
 /**
  * Text: text's lengths, concatenation, prefixes, suffixes and containment, patterns in grizzle's grammar and their

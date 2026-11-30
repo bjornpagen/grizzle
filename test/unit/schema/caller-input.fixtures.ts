@@ -94,7 +94,7 @@ export const closedIdsOfTwoRostersGen: Gen<UnionCase> = (source) => {
 	}
 }
 
-/** The kind of a carrier: a contract's is its base's. */
+/** The kind of a carrier: a domain's is its base's. */
 export const kindOf = (
 	c: CarrierSketch,
 	rosters: Arr.NonEmptyReadonlyArray<RosterSketch>
@@ -109,7 +109,7 @@ export const kindOf = (
 			return { kind: "code", roster: roster(f.roster) }
 		case "bits":
 			return { kind: "bits", roster: roster(f.roster) }
-		case "contract":
+		case "domain":
 			return f.base.kind === "closedId"
 				? { kind: "code", roster: roster(f.base.roster) }
 				: { kind: "plain" }
@@ -117,7 +117,7 @@ export const kindOf = (
 		case "numeric":
 		case "uuid":
 		case "text":
-		case "span":
+		case "range":
 		case "vector":
 			return { kind: "plain" }
 	}
@@ -149,6 +149,6 @@ export type UnionFeature =
 	| "refused"
 	| "a set meets a set of its roster's name"
 	| "a closed id meets a head literal"
-	| "a contract over a closed id"
+	| "a domain over a closed id"
 	| "two rosters of one name"
 	| "closed ids of two rosters"

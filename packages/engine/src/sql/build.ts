@@ -140,7 +140,7 @@ export const types = {
 	regconfig: builtinType("regconfig"),
 	/** pg_catalog's one-byte "char", the type of a search document's weight label. */
 	char: builtinType("char"),
-	/** A span of time, which a zone's wall clock reads an instant's milliseconds into (physical/ddl/library.ts). */
+	/** A range of time, which a zone's wall clock reads an instant's milliseconds into (physical/ddl/library.ts). */
 	interval: builtinType("interval"),
 	jsonb: builtinType("jsonb"),
 	/** A transaction's 64-bit id, pg_current_xact_id()'s, which a sealed unit's founding table holds its founder by

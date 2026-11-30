@@ -426,7 +426,7 @@ export const compileInputWorkload = (
 
 /**
  * The types the declared parameters `params` of the one program `program` cast them to (physical/ddl/domains.ts
- * servedTypesOf, over the parameters alone): each pattern parameter's own pattern domain and each contract outside the
+ * servedTypesOf, over the parameters alone): each pattern parameter's own pattern domain and each domain outside the
  * base, what an oracle case's login states beside its workload (oracle/install/drafted.ts oraclePlanUnder).
  */
 export const declaredTypes = (program: string, params: ReadonlyArray<ParamDecl>): ServedTypes =>
@@ -436,7 +436,7 @@ export const declaredTypes = (program: string, params: ReadonlyArray<ParamDecl>)
  * The artifacts of the installation that serves the one program `program`, whose declared parameters are `params`, over
  * `artifacts`' law model and codes: planned as generate plans the installation of a workload (physical/install/plan.ts
  * ParamSource `planned`), with the types those parameters cast to (declaredTypes) and nothing else of a workload, so a
- * write compiled over them (program/write-world.ts writeOptionsOf) names only a pattern domain or contract the
+ * write compiled over them (program/write-world.ts writeOptionsOf) names only a pattern domain or domain the
  * installation installs, and the catalog stays the bare migration's otherwise.
  */
 export const servingArtifacts = (

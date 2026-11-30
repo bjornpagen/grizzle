@@ -19,7 +19,7 @@ const instant = (days: number, hours: number): bigint =>
 	base + BigInt(days) * day + BigInt(hours) * hour
 /** Midnight of a day. */
 const midnight = (days: number): bigint => instant(days, 0)
-const span = (start: bigint, end: bigint) => ({ start, end })
+const range = (start: bigint, end: bigint) => ({ start, end })
 
 const names: ReadonlyArray<string> = [
 	"Ada Byron",
@@ -185,21 +185,21 @@ const runGen: Gen<RunSketch> = (source) => ({
  * by construction:
  *
  * - keys: every id is fresh, every candidate key distinct (an employee code is unique across the state, an account
- *   unique per line), and the spans of one employee in a span-keyed relation never overlap;
+ *   unique per line), and the ranges of one employee in a range-keyed relation never overlap;
  * - containments: every referenced id names a fact the state holds, a levy line carries its levy's own rate, a
  *   shift has a timesheet for its week, a reissue replaces a voided run;
  * - families: a timesheet's shifts, a line's deposits and an employer's approvers are each a counted family of their
  *   owner, every member under an owner the state holds, whose drawn values the loader fills;
  * - mirrors: every employee has a tax profile, every off-cycle line a reason and only those, and each employee's
  *   assignments cover exactly the time their employment covers (each spell is split into one or two assignments);
- * - span coverage: leave lies inside employment, salary inside salaried employment, an approved shift inside
+ * - range coverage: leave lies inside employment, salary inside salaried employment, an approved shift inside
  *   employment;
  * - alternatives: a paid run has a payment and no voiding, a voided run a voiding and no payment, a draft or approved
  *   run neither; an approved or paid run has an approval;
  * - capacities: every employer lists an approver, a run is replaced at most once, a line has at most four deposits
  *   and at most one remainder, its deposits sum to exactly its net, its net is at most its gross, and the approved
  *   shifts of a week fit its timesheet's ceiling;
- * - contracts and refinements: amounts are nonnegative, codes, accounts, digests and EINs match their patterns.
+ * - domains and refinements: amounts are nonnegative, codes, accounts, digests and EINs match their patterns.
  *
  * The suite loads a state as the owner in one transaction and makes every deferred law judge it at once (SET
  * CONSTRAINTS ALL IMMEDIATE), so a state the generator gets wrong fails loudly instead of feeding the comparison.
@@ -313,7 +313,7 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 			spells.push({ start, end })
 			Employment.push({
 				employee,
-				during: span(midnight(start), midnight(end)),
+				during: range(midnight(start), midnight(end)),
 				basis: s.salaried ? "salaried" : "hourly"
 			})
 			/** One or two assignments covering the spell exactly. */
@@ -321,13 +321,13 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 			const split = s.split % 3 !== 0 && cut < end
 			Assignment.push({
 				employee,
-				during: span(midnight(start), midnight(split ? cut : end)),
+				during: range(midnight(start), midnight(split ? cut : end)),
 				costCenter: at(costCenters, s.costCenter)
 			})
 			if (split) {
 				Assignment.push({
 					employee,
-					during: span(midnight(cut), midnight(end)),
+					during: range(midnight(cut), midnight(end)),
 					costCenter: at(costCenters, s.costCenter + 1)
 				})
 			}
@@ -336,7 +336,7 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 				const to = s.salary === 3 && end - 1 > from ? end - 1 : end
 				Salary.push({
 					employee,
-					during: span(midnight(from), midnight(to)),
+					during: range(midnight(from), midnight(to)),
 					annual: at(annualGrid, s.split)
 				})
 			}
@@ -344,7 +344,7 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 				const from = start + (s.leave === 2 && s.length > 1 ? 1 : 0)
 				Leave.push({
 					employee,
-					during: span(midnight(from), midnight(from + 1 > end ? end : from + 1)),
+					during: range(midnight(from), midnight(from + 1 > end ? end : from + 1)),
 					reason: at(reasons, s.leave)
 				})
 			}
@@ -365,7 +365,7 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 			const week = firstWeek + BigInt(Math.floor(sh.day / 7))
 			Shift.push({
 				employee,
-				during: span(instant(sh.day, 9), instant(sh.day, 9 + hours)),
+				during: range(instant(sh.day, 9), instant(sh.day, 9 + hours)),
 				week,
 				status: sh.approved ? "approved" : "pending"
 			})
@@ -405,7 +405,7 @@ export const resolvePayroll = (sketch: PayrollSketch): PayrollFacts => {
 		PayRun.push({
 			id: run,
 			employer,
-			period: span(midnight(r.start), midnight(r.start + r.length)),
+			period: range(midnight(r.start), midnight(r.start + r.length)),
 			stage
 		})
 		if (stage === "approved" || stage === "paid" || r.approval) {

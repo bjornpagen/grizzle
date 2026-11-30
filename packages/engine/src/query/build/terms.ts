@@ -7,7 +7,7 @@ import { isList } from "#compiler/core/record.ts"
 import { type CompareOp, connectiveExpr, type LiteralDesc } from "#compiler/ir/desc.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
-import { type ScalarType, spanCarrierOf, spanOf, typeLabel } from "#compiler/ir/scalar.ts"
+import { type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
 import { type AggregateName, aggregateOverload } from "#compiler/scalar/aggregate.ts"
 import { computeCore, scalarTerm } from "#compiler/scalar/compute/builders.ts"
 import {
@@ -41,11 +41,11 @@ import {
 } from "#compiler/scalar/compute/term.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
-import { describeFieldOrThrow, spanType, type SqlTag } from "#compiler/scalar/registry.ts"
-import { spanColumn } from "#compiler/scalar/span.ts"
+import { rangeColumn } from "#compiler/scalar/range.ts"
+import { describeFieldOrThrow, rangeType, type SqlTag } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
 import { malformed } from "#compiler/schema/protocol.ts"
 import type { HeadValue } from "#compiler/types/query/terms.ts"
@@ -67,7 +67,7 @@ interface AggregateValue<out T, out S extends SqlTag, out N extends AggregateNam
 	readonly aggregate: N
 }
 
-/** A producer: its function F, and the carrier of the spans it yields, its operand's. */
+/** A producer: its function F, and the carrier of the ranges it yields, its operand's. */
 interface ProducerValue<
 	out T,
 	out S extends SqlTag,
@@ -120,7 +120,7 @@ const carriedTerm = <T, S extends SqlTag>(
  * operand is not an untyped term, so a JavaScript caller's mismatch that the TypeScript signatures forbid is refused at
  * construction, exactly as grizzle refuses it. A literal never stands first; a literal
  * opposite a term is a value of that term's base, checked for its host representation now and against
- * any contract or regex refinement by the checker (DomainLiteral). `r.not` is relational negation only;
+ * any domain or regex refinement by the checker (DomainLiteral). `r.not` is relational negation only;
  * a mask is an Allen mask over the thirteen basic relations, nonempty because the empty
  * mask can never hold. Aggregates and producers are head terms only.
  *
@@ -231,9 +231,9 @@ const operand = (value: unknown, anchor: Typing, label: string): OpenExpr => {
 /**
  * How a variable pairs with the field a binding binds it to: a match's of one identity (types.ts compatible), the rule
  * each later column it binds meets (check/checker.ts #compatibleBinding) and the identity a comparison's operands meet
- * by, so a match binds a contract to no field of its bare base, nor a base one to a field of the contract, exactly
+ * by, so a match binds a domain to no field of its bare base, nor a base one to a field of the domain, exactly
  * where Logic.eq of the two is refused; a negation's of one base carrier (types.ts sameCarrier), as the checker
- * correlates it (#correlatedBinding): a negation tests the inclusion a containment states, a contract on either side
+ * correlates it (#correlatedBinding): a negation tests the inclusion a containment states, a domain on either side
  * refining the values.
  */
 export const matchPairing = compatible
@@ -361,9 +361,9 @@ const connective =
 export const and = connective("and")
 export const or = connective("or")
 
-const spanTerm = (value: unknown, label: string): TermOf => {
+const rangeTerm = (value: unknown, label: string): TermOf => {
 	const t = firstTerm(value, label)
-	if (t.typing.kind === "typed" && spanCarrierOf(t.typing.type) === undefined) {
+	if (t.typing.kind === "typed" && rangeCarrierOf(t.typing.type) === undefined) {
 		throw malformed(
 			label,
 			"a range term: range(int4), range(int8) or a range over a domain on them"
@@ -372,14 +372,14 @@ const spanTerm = (value: unknown, label: string): TermOf => {
 	return t
 }
 
-/** The span opposite a span term: a span term of the same span type, a span parameter among them. */
-const spanOperand = (value: unknown, anchor: Typing, label: string): OpenExpr => {
+/** The range opposite a range term: a range term of the same range type, a range parameter among them. */
+const rangeOperand = (value: unknown, anchor: Typing, label: string): OpenExpr => {
 	const other = termOf(value)
 	if (other === undefined) {
 		throw malformed(label, "a range term or a range parameter, r.param(name, range(...))")
 	}
 	if (other.typing.kind === "typed") {
-		if (spanCarrierOf(other.typing.type) === undefined) {
+		if (rangeCarrierOf(other.typing.type) === undefined) {
 			throw malformed(label, "a range term")
 		}
 		if (anchor.kind === "typed" && !compatible(other.typing.type, anchor.type)) {
@@ -393,7 +393,7 @@ const spanOperand = (value: unknown, anchor: Typing, label: string): OpenExpr =>
 }
 
 export const allen = (left: unknown, mask: unknown, right: unknown): PredicateValue => {
-	const l = spanTerm(left, "r.allen")
+	const l = rangeTerm(left, "r.allen")
 	if (typeof mask !== "number" || !Number.isInteger(mask) || mask < 1 || mask > allenMaskMax) {
 		throw malformed(
 			"r.allen",
@@ -404,19 +404,19 @@ export const allen = (left: unknown, mask: unknown, right: unknown): PredicateVa
 		kind: "allen",
 		left: l.expr,
 		mask,
-		right: spanOperand(right, l.typing, "r.allen")
+		right: rangeOperand(right, l.typing, "r.allen")
 	})
 }
 
-/** A point in a span term or a span parameter of the point's endpoint type. */
-export const pointIn = (point: unknown, span: unknown): PredicateValue => {
+/** A point in a range term or a range parameter of the point's endpoint type. */
+export const pointIn = (point: unknown, range: unknown): PredicateValue => {
 	const p = firstTerm(point, "r.pointIn")
-	const s = termOf(span)
+	const s = termOf(range)
 	if (s === undefined) {
 		throw malformed("r.pointIn", "a range term or a range parameter, r.param(name, range(...))")
 	}
 	if (s.typing.kind === "typed") {
-		const info = spanOf(s.typing.type)
+		const info = rangeOf(s.typing.type)
 		if (info === undefined) {
 			throw malformed("r.pointIn", "a range term")
 		}
@@ -424,7 +424,7 @@ export const pointIn = (point: unknown, span: unknown): PredicateValue => {
 			throw malformed("r.pointIn", "a point of the range's endpoint type")
 		}
 	}
-	return predicateValue({ kind: "pointIn", point: p.expr, span: s.expr })
+	return predicateValue({ kind: "pointIn", point: p.expr, range: s.expr })
 }
 
 /**
@@ -442,15 +442,15 @@ const carried = (value: unknown, label: string): TermCarrier => {
 	return carrier
 }
 
-/** Producers: head terms yielding zero or more spans per binding, of their left operand's span type. */
+/** Producers: head terms yielding zero or more ranges per binding, of their left operand's range type. */
 const producer = <T, S extends SqlTag, F extends "intersection" | "difference">(
 	fn: F,
 	left: TermCarrier<T, S>,
 	right: unknown
 ): ProducerValue<T, S, F> => {
-	const l = spanTerm(left, `r.${fn}`)
+	const l = rangeTerm(left, `r.${fn}`)
 	carried(left, `r.${fn}`)
-	const r = spanOperand(right, l.typing, `r.${fn}`)
+	const r = rangeOperand(right, l.typing, `r.${fn}`)
 	return registerHead(
 		Object.freeze({ ...builtMark, produces: fn, column: left.column, sql: left.sql }),
 		{ kind: "producer", fn, args: [l.expr, r] },
@@ -469,27 +469,27 @@ export const difference = <T, S extends SqlTag>(
 ): ProducerValue<T, S, "difference"> => producer("difference", left, right)
 
 export const pack = <T, S extends SqlTag>(
-	spans: TermCarrier<T, S>
+	ranges: TermCarrier<T, S>
 ): ProducerValue<T, S, "pack"> => {
-	const s = spanTerm(spans, "r.pack")
-	carried(spans, "r.pack")
+	const s = rangeTerm(ranges, "r.pack")
+	carried(ranges, "r.pack")
 	return registerHead(
-		Object.freeze({ ...builtMark, produces: "pack", column: spans.column, sql: spans.sql }),
+		Object.freeze({ ...builtMark, produces: "pack", column: ranges.column, sql: ranges.sql }),
 		{ kind: "producer", fn: "pack", args: [s.expr] },
 		s.typing
 	)
 }
 
 /**
- * r.range(start, end): the span from a start to an end, zero or one fact per binding (lower/conservative/producers/ends.ts),
- * its spans over the start's type, delivered by the start's column read as a span's endpoints (scalar/span.ts
- * spanColumn). The start is a term of a span endpoint's type, integer, bigint, date or a contract over one, an instant
+ * r.range(start, end): the range from a start to an end, zero or one fact per binding (lower/conservative/producers/ends.ts),
+ * its ranges over the start's type, delivered by the start's column read as a range's endpoints (scalar/range.ts
+ * rangeColumn). The start is a term of a range endpoint's type, integer, bigint, date or a domain over one, an instant
  * never; the end a term of its type, a typed constant among them (Type.literal), which the checker meets with it.
  */
-export const spanFromEnds = <T, S extends SqlTag>(
+export const rangeFromEnds = <T, S extends SqlTag>(
 	start: TermCarrier<T, S>,
 	end: unknown
-): ProducerValue<Span<T>, "range", "range"> => {
+): ProducerValue<RangeValue<T>, "range", "range"> => {
 	const s = firstTerm(start, "r.range")
 	carried(start, "r.range")
 	const e = termExpr(end)
@@ -503,20 +503,20 @@ export const spanFromEnds = <T, S extends SqlTag>(
 		if (s.typing.kind !== "typed") {
 			return untyped
 		}
-		const spanned = spanType(s.typing.type, undefined, captureLoc("r.range", []))
-		if (!spanned.ok || isInstantType(s.typing.type)) {
+		const ranged = rangeType(s.typing.type, undefined, captureLoc("r.range", []))
+		if (!ranged.ok || isInstantType(s.typing.type)) {
 			throw malformed(
 				"r.range",
 				`a start of a range endpoint's type, int4, int8, date or a domain over one, not ${typeLabel(s.typing.type)}`
 			)
 		}
-		return typed(spanned.value)
+		return typed(ranged.value)
 	})()
 	return registerHead(
 		Object.freeze({
 			...builtMark,
 			produces: "range",
-			column: spanColumn(start.column),
+			column: rangeColumn(start.column),
 			sql: "range"
 		}),
 		{ kind: "producer", fn: "range", args: [s.expr, e] },
@@ -559,7 +559,7 @@ const aggregateValue = <T, S extends SqlTag, N extends AggregateName>(
 
 /**
  * count is bigint; sum and mean take their result type's plain column off the SUM and AVG tables keyed by their
- * argument's SQL type (scalar/compute/tables.ts); min and max deliver their argument's column, contract included.
+ * argument's SQL type (scalar/compute/tables.ts); min and max deliver their argument's column, domain included.
  */
 export const count = (extra: ReadonlyArray<unknown>): AggregateValue<bigint, "int8", "count"> => {
 	if (extra.length > 0) {

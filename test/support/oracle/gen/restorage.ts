@@ -46,7 +46,7 @@ export const CurrentRestorage = Context.Reference<Restorage>(
 
 /**
  * The storage order a second reading stores a harness's facts in: another one (the storage-order relation), or the
- * first reading's, where the harness observes what the order decides, so no other order is a relation of its contract.
+ * first reading's, where the harness observes what the order decides, so no other order is a relation of its specification.
  */
 export type StorageOrder =
 	| { readonly kind: "permuted" }

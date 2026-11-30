@@ -270,13 +270,13 @@ const judgedIdentity = (
 
 /**
  * The relations the native objects of a law are built on, each by a statement of its own that fails over data breaking
- * it: a key's or a span key's, a check's, a containment's or a coverage's source; none for a containment into a closed
+ * it: a key's or a range key's, a check's, a containment's or a coverage's source; none for a containment into a closed
  * roster, which its field's type enforces.
  */
 const builtOn = (base: BaseSpec, law: LawSpec): ReadonlyArray<string> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return [law.relation]
 		case "contained":
@@ -288,8 +288,8 @@ const builtOn = (base: BaseSpec, law: LawSpec): ReadonlyArray<string> => {
 	}
 }
 
-/** Whether a native law is built as a unique index: a key's or a span key's. */
-const uniqueIndexed = (law: LawSpec): boolean => law.kind === "key" || law.kind === "spanKey"
+/** Whether a native law is built as a unique index: a key's or a range key's. */
+const uniqueIndexed = (law: LawSpec): boolean => law.kind === "key" || law.kind === "rangeKey"
 
 /** The files of a folder drafted from one installation to another, in the order the runner runs them (FolderFile). */
 export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderFile> => {
@@ -732,7 +732,7 @@ export const migrateBranches = (
 }
 
 /**
- * `grizzle drift` (docs/operations.md "Migrations"): with every folder applied, the catalog's departures from the contract. With
+ * `grizzle drift` (docs/operations.md "Migrations"): with every folder applied, the catalog's departures from the snapshot. With
  * folders pending it resumes them first, oldest first: stopped at a law a folder's data breaks, it is refused with that
  * SQLSTATE, the folders before it landed and the rest pending; every one applied, the last one's installation is
  * current (landedOn) and its drift is checked.

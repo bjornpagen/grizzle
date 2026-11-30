@@ -53,13 +53,13 @@ import type { ProgramCase, Root } from "#test/support/oracle/public/program.ts"
  * - perhaps a query entry, `Mine`, over one relation, which it writes too, reading a context of two claims: `key`,
  *   typed as a field of the entry's relation, which selects the relation's facts the entry holds, and `held`, typed as a
  *   field of any relation of the schema, its very descriptor, so its domain is that field's domain: a pattern's, or a
- *   checked contract's of the level;
+ *   checked domain's of the level;
  * - its workload's ChangeSets, each an insert into one relation it writes or into `Mine`, every relation closed, the facts the
  *   call's;
  * - its workload's reads, some of the case's queries, an ordered one read whole or paged;
  * - perhaps a clocked read (clockedRead): the schema's first relation's facts at or after `now`, a parameter typed
- *   by the checked contract `Instant` over bigint, which the member binds to the database's clock in milliseconds, so
- *   its statement casts the reading to the contract's domain.
+ *   by the checked domain `Instant` over bigint, which the member binds to the database's clock in milliseconds, so
+ *   its statement casts the reading to the declared domain.
  *
  * A login of the live suites (liveLoginGen) holds besides, in its first role, constructed rather than drawn: the query
  * entry, and a read through it, `Mine`'s facts at the key a parameter binds; and a read of the law level's derived
@@ -142,7 +142,7 @@ export interface RoleShape {
 
 const instantKey = Symbol("Instant")
 /**
- * The type of a clocked read's `now` (see the header): a checked contract over bigint, an instant in milliseconds, never
+ * The type of a clocked read's `now` (see the header): a checked domain over bigint, an instant in milliseconds, never
  * negative, whose domain's CHECK a reading cast to it meets.
  */
 const Instant = domain<typeof instantKey>()("Instant", int8, (m) => Logic.ge(m, 0n))
@@ -202,28 +202,25 @@ const carriesClaim = (f: DeclaredField): boolean =>
 const claimFields = (drawn: DrawnSchema): ReadonlyArray<FieldAt> =>
 	Arr.map(Arr.filter(declaredFields(drawn), carriesClaim), (f) => f.at)
 
-/** Whether a field's type is a checked contract, whose domain holds its predicate as a CHECK. */
-const checkedContract = (f: DeclaredField): boolean =>
+/** Whether a field's type is a checked domain, whose domain holds its predicate as a CHECK. */
+const checkedDomain = (f: DeclaredField): boolean =>
 	f.decl.type.kind === "domain" && f.decl.type.predicate !== undefined
 
 /**
- * A role writing through its query entry alone, its `held` claim typed as a checked contract and the entry's target a
- * relation declaring no checked contract's field: the contract's domain types no column the role writes, so a write
+ * A role writing through its query entry alone, its `held` claim typed as a checked domain and the entry's target a
+ * relation declaring no checked domain's field: the declared domain types no column the role writes, so a write
  * through the entry meets that domain's CHECK when it casts the claim (test/unit/served/refusals.test.ts). The key, the
  * held claim and the write's op are drawn among those that qualify; none where no field qualifies for either.
  */
-export const contractClaimRoleGen =
+export const domainClaimRoleGen =
 	(drawn: DrawnSchema): Gen<Option.Option<RoleShape>> =>
 	(source) => {
 		const fields = declaredFields(drawn)
-		const contracted = new Set(Arr.map(Arr.filter(fields, checkedContract), (f) => f.at.relation))
-		const [heldFirst, ...heldRest] = Arr.filter(
-			fields,
-			(f) => checkedContract(f) && carriesClaim(f)
-		)
+		const domainTyped = new Set(Arr.map(Arr.filter(fields, checkedDomain), (f) => f.at.relation))
+		const [heldFirst, ...heldRest] = Arr.filter(fields, (f) => checkedDomain(f) && carriesClaim(f))
 		const [keyFirst, ...keyRest] = Arr.filter(
 			fields,
-			(f) => carriesClaim(f) && !contracted.has(f.at.relation)
+			(f) => carriesClaim(f) && !domainTyped.has(f.at.relation)
 		)
 		if (heldFirst === undefined || keyFirst === undefined) {
 			return Option.none()

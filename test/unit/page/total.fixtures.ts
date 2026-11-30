@@ -221,8 +221,8 @@ export const orderedQuery = (o: OrderedCase): OrderedQuery | undefined => {
 }
 
 /**
- * The registry's rule on every relation a page's statements deliver: a plain-carrier, contract-free, non-serial,
- * typmod-free column is its carrier's plain type, and a contract-free wildcard text the wildcard text
+ * The registry's rule on every relation a page's statements deliver: a plain-carrier, domain-free, non-serial,
+ * typmod-free column is its carrier's plain type, and a domain-free wildcard text the wildcard text
  * (scalar/compute/types.ts).
  */
 export const registryTypes = (artifacts: ReadonlyArray<PageArtifact>): void => {
@@ -235,7 +235,7 @@ export const registryTypes = (artifacts: ReadonlyArray<PageArtifact>): void => {
 					const t = column.type
 					if (
 						isPlainCarrier(t.carrier) &&
-						t.contract === undefined &&
+						t.domain === undefined &&
 						numericTypmodOf(t) === undefined
 					) {
 						assert.ok(
@@ -243,7 +243,7 @@ export const registryTypes = (artifacts: ReadonlyArray<PageArtifact>): void => {
 							`${column.name}: the registry's ${t.carrier}`
 						)
 					}
-					if (textOf(t) === "wildcard" && t.contract === undefined) {
+					if (textOf(t) === "wildcard" && t.domain === undefined) {
 						assert.ok(
 							sameScalarType(t, wildcardText),
 							`${column.name}: the registry's wildcard text`

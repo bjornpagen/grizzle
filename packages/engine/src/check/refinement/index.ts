@@ -39,8 +39,8 @@ const numericGuarantees = (ba: PlainType, bb: PlainType): boolean => {
 }
 
 /**
- * Whether every value of type `a` is proved to be a value of type `b`: one carrier and nominal identity, the contract
- * chain included (compatible: within one checked schema a contract name names one domain), one numeric typmod, a
+ * Whether every value of type `a` is proved to be a value of type `b`: one carrier and nominal identity, the domain
+ * chain included (compatible: within one checked schema a domain name names one domain), one numeric typmod, a
  * computed numeric's bound holding `a`'s values (types.ts exactNumericBound), and, for text, `b` the canonical wildcard,
  * or `a`'s language within its byte bound proved inside `b`'s and within `b`'s bound by their automata, read from
  * `patterns` (scalar/regex/inclusion.ts languageIncludes): a LearnerId of 69 bytes is a Timeback user of 255
@@ -78,8 +78,8 @@ const sameNumericGuarantees = (a: ScalarType, b: ScalarType): boolean =>
 	numericGuarantees(baseOf(b), baseOf(a))
 
 /**
- * The common type of two compatible arm types, the least upper bound grizzle can state of them: one contract identity,
- * which compatible arms share, the contract's domain guaranteeing both arms' values; for two texts, the one whose
+ * The common type of two compatible arm types, the least upper bound grizzle can state of them: one domain identity,
+ * which compatible arms share, the declared domain guaranteeing both arms' values; for two texts, the one whose
  * language within its bound holds the other's (guarantees), the outer one, and the wildcard where neither does. A
  * union's column delivers one of its arms' own refinements or none: a language holding both that neither arm declares
  * (their union, a byte-bounded text of any characters) is no type of the schema's, whose domain no installation holds,
@@ -90,7 +90,7 @@ const combine = (x: ScalarType, y: ScalarType, patterns: PatternDfas): ScalarTyp
 	if (sameScalarType(x, y)) {
 		return x
 	}
-	if (x.contract !== undefined) {
+	if (x.domain !== undefined) {
 		return x
 	}
 	if (x.carrier === "text" && y.carrier === "text") {
@@ -111,8 +111,8 @@ const combine = (x: ScalarType, y: ScalarType, patterns: PatternDfas): ScalarTyp
 /**
  * Refinement propagation and the refinement validation sites.
  *
- * Every text value in the checked IR carries a specific pattern or the canonical wildcard, and every contract value its
- * contract. This module owns what the checker cannot decide locally about those guarantees:
+ * Every text value in the checked IR carries a specific pattern or the canonical wildcard, and every domain value its
+ * domain. This module owns what the checker cannot decide locally about those guarantees:
  *
  * - Propagation. An unchanged projection, match, import, DISTINCT, and text min and max keep their input's
  *   guarantees, because the checker gives them the input column's own type. A computed value carries the scalar
@@ -145,14 +145,14 @@ export const refinement: RefinementPlugin = {
 }
 
 /**
- * Whether a value of `t` needs PostgreSQL's validation where it enters a refined position: a contract whose domain, or
- * whose base's domain, carries a CHECK, or text with a specific pattern. A brand-only contract over an unrefined base
+ * Whether a value of `t` needs PostgreSQL's validation where it enters a refined position: a domain whose domain, or
+ * whose base's domain, carries a CHECK, or text with a specific pattern. A brand-only domain over an unrefined base
  * has no constraint to evaluate.
  */
 export const hasConstraint = (t: ScalarType): boolean => {
-	const { contract } = t
-	if (contract !== undefined) {
-		return contract.predicate !== undefined || hasConstraint(contract.base)
+	const { domain } = t
+	if (domain !== undefined) {
+		return domain.predicate !== undefined || hasConstraint(domain.base)
 	}
 	return t.carrier === "text" && regexOf(t.text) !== undefined
 }

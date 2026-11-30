@@ -41,10 +41,10 @@ export interface TermCarrier<out T = unknown, out S extends SqlTag = SqlTag> {
  * Term and Predicate (`type`, `params`, `origin`) exist only in the types. A parameter (r.param) is a term over
  * `{ kind: "param", name, type }` of its descriptor's type, which stands wherever a term of that type stands. An
  * expression is open (ir/open.ts OpenExpr): a query variable, a parent variable or an interior stage in it is the builder's reference object until the
- * rule that uses it spells it, and a row check or a contract parses it into a Description's. This is the protocol the field
- * package's contract predicates (scalar/contract.ts), the query builder and the row checks build terms with, so a
- * scalar expression over a contract's VALUE is compared as any term is:
- * `contract("Body", text, (v) => Logic.le(Text.charLength(v), 2000))`.
+ * rule that uses it spells it, and a row check or a domain parses it into a Description's. This is the protocol the field
+ * package's domain predicates (scalar/domain.ts), the query builder and the row checks build terms with, so a
+ * scalar expression over a domain's VALUE is compared as any term is:
+ * `domain("Body", text, (v) => Logic.le(Text.charLength(v), 2000))`.
  *
  * Terms and predicates are admitted by identity, as queries and sources are. Every builder that makes one registers
  * the frozen value here with its expression and type (registerTerm, registerPredicate), and termExpr, termOf and

@@ -80,7 +80,7 @@ const closingOf = (
 ): Closing => {
 	const column = fieldColumnType(names, type)
 	const retyped =
-		type.contract !== undefined || baseOf(type).carrier === "code"
+		type.domain !== undefined || baseOf(type).carrier === "code"
 			? delivered === undefined || !sameTypeRef(delivered, column.type)
 			: numericTypmodOf(type) !== undefined ||
 				vectorTypmodOf(type) !== undefined ||
@@ -232,11 +232,11 @@ export const derivedReading = (
  * the installer grants USAGE by. The inferred type is the type the lowering emits, with five exceptions this module
  * closes in the outermost SELECT:
  *
- * - a contract: the lowering delivers a contract value at its domain where it reads it from a column of the domain
+ * - a domain: the lowering delivers a domain value at its domain where it reads it from a column of the domain
  *   or an aggregate lowering casts it there, and at the base type elsewhere: every arm of a set operation casts a
- *   refined column to its base (union/arms.ts), and a literal or a recursive state is base-typed. Every contract column
+ *   refined column to its base (union/arms.ts), and a literal or a recursive state is base-typed. Every domain column
  *   the statement does not deliver at its domain (delivered.ts deliveredTypes) is cast to the domain; the cast changes
- *   no value, because the checker proved the contract;
+ *   no value, because the checker proved the domain;
  * - a closed id: the lowering delivers a code at its roster domain where it reads it from a column of the domain, and
  *   as a smallint elsewhere: a code literal is base-typed (ir/physical.ts baseTypeRef), so a closed relation's facts,
  *   a VALUES source of code literals, deliver smallint. Every closed id column the statement does not deliver at its
@@ -244,7 +244,7 @@ export const derivedReading = (
  *   handle's under the installation's codebook;
  * - a typmod: PostgreSQL's MIN and MAX return their input type without its typmod, so `min` of a numeric(10, 2) field
  *   is a numeric column of no typmod, while the value, an input unchanged, is the field's. Every column whose
- *   inferred type carries a typmod (a numeric precision and scale, a vector's dimensions) and no contract is cast to
+ *   inferred type carries a typmod (a numeric precision and scale, a vector's dimensions) and no domain is cast to
  *   that type; the cast changes no value;
  * - a pattern: a literal is typed by its base type, so a literal of refined text, or any refined text value
  *   the lowering does not read from a domain-typed column, is plain `text`. Every column whose inferred type carries a

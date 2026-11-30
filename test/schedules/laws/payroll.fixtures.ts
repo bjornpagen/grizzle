@@ -12,7 +12,7 @@ import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { closedField } from "#test/support/closed/stored.ts"
-import { toInstant } from "#test/support/fixtures/api/contracts.ts"
+import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as P from "#test/support/fixtures/api/payroll.ts"
 import { ada, stateA, t0 } from "#test/support/fixtures/golden/payroll.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
@@ -35,7 +35,7 @@ const day = 86_400_000_000n
 
 type Reason = "vacation" | "sick" | "unpaid"
 
-/** A Leave of ada's: its span in days since t0, inside her employment, [t0, t0 + 9 days), and its reason. */
+/** A Leave of ada's: its range in days since t0, inside her employment, [t0, t0 + 9 days), and its reason. */
 interface Leave {
 	readonly start: number
 	readonly end: number
@@ -66,18 +66,18 @@ const otherReasons: Readonly<Record<Reason, readonly [Reason, Reason]>> = {
 	unpaid: ["vacation", "sick"]
 }
 
-/** A requested Leave, ending a day before the employment does, so a span apart from it always fits after it. */
+/** A requested Leave, ending a day before the employment does, so a range apart from it always fits after it. */
 const leaveGen: Gen<Leave> = (source) => {
 	const start = source.draw(int(0, 7))
 	return { start, end: source.draw(int(start + 1, 8)), reason: source.draw(element(reasons)) }
 }
 
-/** How the writer's Leave stands to the requested one, the dictionary of what the span key branches on. */
+/** How the writer's Leave stands to the requested one, the dictionary of what the range key branches on. */
 const standings = [
 	"the same Leave",
-	"the same span for another reason",
-	"an overlapping span",
-	"a span apart"
+	"the same range for another reason",
+	"an overlapping range",
+	"a range apart"
 ] as const
 
 /** The writer's Leave, standing to the requested one as drawn. */
@@ -87,15 +87,15 @@ const standingGen =
 		switch (source.draw(element(standings))) {
 			case "the same Leave":
 				return requested
-			case "the same span for another reason":
+			case "the same range for another reason":
 				return { ...requested, reason: source.draw(element(otherReasons[requested.reason])) }
-			case "an overlapping span":
+			case "an overlapping range":
 				return {
 					start: requested.start,
 					end: source.draw(int(requested.start + 1, 9)),
 					reason: source.draw(element(reasons))
 				}
-			case "a span apart":
+			case "a range apart":
 				return {
 					start: requested.end,
 					end: source.draw(int(requested.end + 1, 9)),
@@ -261,7 +261,7 @@ const leaveCases: ReadonlyArray<{
 	readonly reaches: ReadonlyArray<LeaveFeature>
 }> = [
 	{
-		why: "the span key's exact repeat: the insert waits on an identical Leave in flight, which commits, so its exclusion check meets the repeat and its retry is unchanged",
+		why: "the range key's exact repeat: the insert waits on an identical Leave in flight, which commits, so its exclusion check meets the repeat and its retry is unchanged",
 		value: {
 			requested: { start: 5, end: 9, reason: "vacation" },
 			direct: { start: 5, end: 9, reason: "vacation" },

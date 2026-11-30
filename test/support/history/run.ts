@@ -8,10 +8,10 @@ import {
 	type HostFact,
 	type HostSchema,
 	type HostState,
-	isSpan,
+	isRange,
 	type HostOp,
 	relationOf,
-	hostSpan,
+	hostRange,
 	type HostValue
 } from "#test/support/laws/model.ts"
 
@@ -92,7 +92,7 @@ const closedOf = (env: HistoryEnv, relation: string, field: string): ClosedField
 
 /** A value as a literal at its column: a closed id as its handle's code, which its column stores. */
 const literal = (closed: ClosedField | undefined, x: HostValue): string => {
-	if (isSpan(x)) {
+	if (isRange(x)) {
 		return `int4range(${x.start}, ${x.end})`
 	}
 	if (typeof x !== "string") {
@@ -102,7 +102,7 @@ const literal = (closed: ClosedField | undefined, x: HostValue): string => {
 }
 
 /**
- * A value's host form from its text, by the kind its field's domain draws: an integer, a boolean, a span, or a text.
+ * A value's host form from its text, by the kind its field's domain draws: an integer, a boolean, a range, or a text.
  */
 const hostValue = (sample: HostValue | undefined, text: string): HostValue => {
 	if (sample === undefined) {
@@ -114,12 +114,12 @@ const hostValue = (sample: HostValue | undefined, text: string): HostValue => {
 	if (typeof sample === "boolean") {
 		return text === "true"
 	}
-	if (isSpan(sample)) {
+	if (isRange(sample)) {
 		const bounds = regex("^\\[(-?[0-9]+),(-?[0-9]+)\\)$").exec(text)
 		if (bounds === null) {
-			throw new Error(`a span spelled ${text}`)
+			throw new Error(`a range spelled ${text}`)
 		}
-		return hostSpan(Number(bounds[1]), Number(bounds[2]))
+		return hostRange(Number(bounds[1]), Number(bounds[2]))
 	}
 	return text
 }
@@ -363,7 +363,7 @@ export const directClassifier = (env: HistoryEnv): DirectClassifier => ({
 
 /**
  * A direct SERIALIZABLE writer's PostgreSQL error as an outcome: 40001 and 40P01 abort it; a native constraint's
- * violation refuses it with the law the constraint reports: a foreign key, a unique key, a row check, a span key's
+ * violation refuses it with the law the constraint reports: a foreign key, a unique key, a row check, a range key's
  * exclusion. Every law is native (fin.md §7), so no 23000 is a law's. Any other error is a defect of the history.
  * PostgreSQL states the violating key only in prose.
  */

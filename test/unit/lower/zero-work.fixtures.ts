@@ -263,7 +263,7 @@ export const features: Arr.NonEmptyReadonlyArray<Feature> = [
 
 /**
  * A float aggregate's argument by its form, and what it holds of the two zeros (lower/conservative/group
- * ArgumentZeros): a double or a real field, which may hold -0; a field of a contract over double precision above zero,
+ * ArgumentZeros): a double or a real field, which may hold -0; a field of a domain over double precision above zero,
  * never zero, or at or above zero, which admits -0 since -0 >= 0; an integer cast to double precision, whose zero is
  * +0, and a real cast to it, which keeps a -0; a Logic.cond of an integer's cast and the literal 0, of it and the
  * literal -0, and of a double and 0.

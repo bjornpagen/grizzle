@@ -134,7 +134,7 @@ const worldEntries = (checked: CheckedSchema<RoleWorld>) =>
 /**
  * What a role's world views need of the installation that creates them (physical/ddl/domains.ts ServedTypes): the
  * objects of each query entry's definition (dagObjects), as a derived definition's are an installation's own, every
- * structural text refinement and contract it types a value by and every library function it calls, the type of each
+ * structural text refinement and domain it types a value by and every library function it calls, the type of each
  * claim of a context it reads among them, which its body casts the claim to (lower/conservative/claims judgedType).
  * They are read from the definitions roleWorldViews lowers, so the plan a role's compile lowers its views under, which
  * generate plans from its logins' workloads beside them (program/workload/compile.ts planWorkload), names every domain a
@@ -146,7 +146,7 @@ export const worldViewTypes = (checked: CheckedSchema<RoleWorld>): ServedTypes =
 	)
 	return {
 		...noServedTypes,
-		typed: held.flatMap((h) => h.contracts),
+		typed: held.flatMap((h) => h.domains),
 		texts: held.flatMap((h) => h.texts),
 		library: held.flatMap((h) => h.library)
 	}

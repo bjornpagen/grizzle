@@ -30,7 +30,7 @@ const s3 = base + 2n * day + 9n * hour
 const s4 = s3 + 8n * hour
 const w1 = 2922n
 
-const span = (start: bigint, end: bigint) => ({ start, end })
+const range = (start: bigint, end: bigint) => ({ start, end })
 const dec = (exact: string): Numeric => Numeric.of(exact)
 
 type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>
@@ -49,28 +49,28 @@ const onboardFacts: Facts = {
 	ReportsTo: [{ employee: bo, manager: ada }],
 	Approver: [{ employer: acme, approver: ada }],
 	Employment: [
-		{ employee: ada, during: span(t0, t9), basis: "salaried" },
-		{ employee: bo, during: span(t0, t9), basis: "hourly" }
+		{ employee: ada, during: range(t0, t9), basis: "salaried" },
+		{ employee: bo, during: range(t0, t9), basis: "hourly" }
 	],
 	Assignment: [
-		{ employee: ada, during: span(t0, t9), costCenter: "CC-0100" },
-		{ employee: bo, during: span(t0, t5), costCenter: "CC-0100" },
-		{ employee: bo, during: span(t5, t9), costCenter: "CC-0200" }
+		{ employee: ada, during: range(t0, t9), costCenter: "CC-0100" },
+		{ employee: bo, during: range(t0, t5), costCenter: "CC-0100" },
+		{ employee: bo, during: range(t5, t9), costCenter: "CC-0200" }
 	],
-	Salary: [{ employee: ada, during: span(t0, t9), annual: 12_000_000n }],
+	Salary: [{ employee: ada, during: range(t0, t9), annual: 12_000_000n }],
 	/** 40 hours. */
 	Timesheet: [{ employee: bo, week: w1, ceiling: 144_000_000_000n }]
 }
 
 const logShiftsFacts: Facts = {
 	Shift: [
-		{ employee: bo, during: span(s1, s2), week: w1, status: "pending" },
-		{ employee: bo, during: span(s3, s4), week: w1, status: "pending" }
+		{ employee: bo, during: range(s1, s2), week: w1, status: "pending" },
+		{ employee: bo, during: range(s3, s4), week: w1, status: "pending" }
 	]
 }
 
 const draftLinesFacts: Facts = {
-	PayRun: [{ id: run1, employer: acme, period: span(p0, p1), stage: "draft" }],
+	PayRun: [{ id: run1, employer: acme, period: range(p0, p1), stage: "draft" }],
 	PayLine: [
 		{ id: l1, run: run1, employee: ada, gross: 500_000n, net: 390_000n, offCycle: false },
 		{ id: l2, run: run1, employee: bo, gross: 120_000n, net: 98_000n, offCycle: true }

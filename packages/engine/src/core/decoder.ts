@@ -170,12 +170,12 @@ const constants = <A>(values: NonEmptyReadonlyArray<A>, conversion: CellConversi
 	Object.freeze({ kind: "constant", values, conversion })
 
 /**
- * A column over its base's that delivers a host type H of the base's values A: a contract's, whose host type its
- * consumer declares (public/fields.ts contract), and an instant's (scalar/instant.ts). It is the one place grizzle
+ * A column over its base's that delivers a host type H of the base's values A: a domain's, whose host type its
+ * consumer declares (public/fields.ts domain), and an instant's (scalar/instant.ts). It is the one place grizzle
  * claims a host type over a base's column without a check: grizzle trusts its own database, whose every stored value of
- * the contract its domain admitted, and a host value of H passed its consumer's own mint before any write took it. H
+ * the domain its domain admitted, and a host value of H passed its consumer's own mint before any write took it. H
  * has no runtime form, so every value the base's column holds, the handles of a closed base and the literals of head
- * literals included, is the claim's own value; a conversion and a refined text stay their base's. No contract is over a
+ * literals included, is the claim's own value; a conversion and a refined text stay their base's. No domain is over a
  * set, bytes or a variant, so any of them is a defect here.
  */
 export const hostColumn = <A, H extends A>(base: Column<A>): Column<H> => {

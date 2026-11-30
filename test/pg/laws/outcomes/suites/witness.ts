@@ -157,7 +157,7 @@ const clubKeyGen: Gen<ClubKey> = (source) => ({
  * A statement-time native violation as a case draws it, each kind over values of its own: a member at a stored email
  * (the candidate key), a second captain of the stored club (the selected side's key, a UNIQUE over its law columns), two
  * captains of a new club in one input, which the insert's own statement holds apart before PostgreSQL meets them, a
- * club whose seats are below one (the table CHECK) or above the contract's bound (the contract domain), or whose code is
+ * club whose seats are below one (the table CHECK) or above the domain's bound (the declared domain), or whose code is
  * past the refinement's twenty characters (the text refinement domain), and a member of the stored club whose code is
  * past them (the same domain, Member's code its own law).
  */
@@ -175,7 +175,7 @@ export type NativeCase =
 			readonly emails: readonly [string, string]
 	  }
 	| { readonly kind: "a table CHECK"; readonly club: ClubKey; readonly seats: number }
-	| { readonly kind: "a contract domain"; readonly club: ClubKey; readonly seats: number }
+	| { readonly kind: "a declared domain"; readonly club: ClubKey; readonly seats: number }
 	| { readonly kind: "a text refinement domain"; readonly club: ClubKey }
 	| {
 			readonly kind: "a text refinement domain another relation shares"
@@ -223,7 +223,7 @@ export const nativeCaseGen: Gen<NativeCase> = oneOf<NativeCase>([
 		seats: source.draw(oneOf([element([0, int4Min]), int(int4Min, 0)]))
 	}),
 	(source) => ({
-		kind: "a contract domain",
+		kind: "a declared domain",
 		club: source.draw(clubKeyGen),
 		seats: source.draw(oneOf([element([501, int4Max]), int(501, int4Max)]))
 	}),
@@ -258,7 +258,7 @@ const club = (
  * The Clubs schema (schemas.ts) installs under a fresh schema name, every law native. A writer session in its full
  * world provokes each kind of violation, and PostgreSQL's error fields are read as the server sent them; the same
  * change through a served write must be refused with the law the host names and the witness the host names: a native
- * violation at its statement (a candidate key, a selected side's UNIQUE, a table CHECK, a contract domain, a text
+ * violation at its statement (a candidate key, a selected side's UNIQUE, a table CHECK, a declared domain, a text
  * refinement domain at Club's code, and the same domain at Member's code), each drawn over values of its own, is raised
  * under the constraint the naming door names for its law, and the served write reports the law and the key of the fact it
  * states that breaks it: a unique object's refusal, which the insert protocol finds in its own rows, probing a unique
@@ -288,10 +288,10 @@ export const nativeCase = (
 			"the codes of Region"
 		)
 		const region = (handle: ClubKey["region"]): string => String(codeOf(regions, handle))
-		/** The contract's domain CHECK, read through the naming door. */
-		const seats = clubs.contract("Seats")
+		/** The declared domain CHECK, read through the naming door. */
+		const seats = clubs.domain("Seats")
 		if (seats.kind !== "checked") {
-			return assert.fail("Seats is a checked contract")
+			return assert.fail("Seats is a checked domain")
 		}
 
 		return yield* Effect.gen(function* () {
@@ -411,13 +411,13 @@ export const nativeCase = (
 						}
 					}
 					case "a table CHECK":
-					case "a contract domain":
+					case "a declared domain":
 					case "a text refinement domain": {
 						const seatsValue = k.kind === "a text refinement domain" ? 10 : k.seats
 						const law =
 							k.kind === "a table CHECK"
 								? positiveSeats
-								: k.kind === "a contract domain"
+								: k.kind === "a declared domain"
 									? seatsLaw
 									: clubCodeLaw
 						return {
@@ -428,7 +428,7 @@ export const nativeCase = (
 							constraint:
 								k.kind === "a table CHECK"
 									? clubs.constraintOf(law, "TableCheck")
-									: k.kind === "a contract domain"
+									: k.kind === "a declared domain"
 										? seats.constraint
 										: undefined,
 							/** The club the ChangeSet states is the row that breaks the law, which the host names. */
@@ -438,7 +438,7 @@ export const nativeCase = (
 								values: { region: k.club.region, number: k.club.number, code: k.club.code }
 							}),
 							/**
-							 * Outside the contract or the refinement through the unchecked brand constructor, or a
+							 * Outside the domain or the refinement through the unchecked brand constructor, or a
 							 * code of this language read as any string: only PostgreSQL checks them.
 							 */
 							applied: writeAnswerOf(

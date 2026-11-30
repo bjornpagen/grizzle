@@ -18,7 +18,7 @@ import {
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
 import { JAN } from "#test/support/platform/generate.ts"
-import { platformSpan } from "#test/support/platform/model.ts"
+import { platformRange } from "#test/support/platform/model.ts"
 
 const opFeatures = ["prior spend", "cap put", "caps given", "duplicate"] as const
 
@@ -79,7 +79,7 @@ export const capSketchGen: Gen<CapSketch> = weighted([
 ])
 
 /** Request n's window: a minute apart, each half a minute long, inside the month. */
-const windowOf = (n: number) => platformSpan(JAN + 60n * BigInt(n), JAN + 60n * BigInt(n) + 30n)
+const windowOf = (n: number) => platformRange(JAN + 60n * BigInt(n), JAN + 60n * BigInt(n) + 30n)
 
 export const resolveCap =
 	(k: CapSketch): Gen<Race> =>

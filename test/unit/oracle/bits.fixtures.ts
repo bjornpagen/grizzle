@@ -47,14 +47,14 @@ const roster = Roster.of(
 const set: ScalarType = {
 	carrier: "bits",
 	caps: capabilitiesOf("bits"),
-	contract: undefined,
+	domain: undefined,
 	roster
 }
 
 const code: ScalarType = {
 	carrier: "code",
 	caps: capabilitiesOf("code"),
-	contract: undefined,
+	domain: undefined,
 	roster,
 	only: undefined
 }
@@ -62,7 +62,7 @@ const code: ScalarType = {
 const plain = (carrier: "bool" | "int8"): ScalarType => ({
 	carrier,
 	caps: capabilitiesOf(carrier),
-	contract: undefined
+	domain: undefined
 })
 
 const literal = (mask: number, label: string): ScalarExpr =>

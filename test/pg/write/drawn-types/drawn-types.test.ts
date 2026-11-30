@@ -1,20 +1,20 @@
 /**
- * A family drawn over a contract over an integer, on PostgreSQL 19: `drawn(c)`, c natural or a contract whose base is
+ * A family drawn over a domain over an integer, on PostgreSQL 19: `drawn(c)`, c natural or a domain whose base is
  * int2, int4 or int8, types an ordered family's count and its index by c, its column c's domain over c's base, so a
  * field of c elsewhere, metis's test number, is contained in the family's held numbers and they in it under the
  * containment's one identity rule. Each kind of the box (drawn-types.fixtures.ts) is a series, its issued numbers and
- * the tests that hold the held ones: natural; a contract from 0 to 3 over smallint, integer and bigint; metis's
- * contract over integer from 0 to 2,147,483,647; and a contract over smallint from 0, bounded by its carrier alone.
+ * the tests that hold the held ones: natural; a domain from 0 to 3 over smallint, integer and bigint; metis's
+ * domain over integer from 0 to 2,147,483,647; and a domain over smallint from 0, bounded by its carrier alone.
  *
  * Property, per case: one call issues numbers to a fresh series, which the host draws, stating a test for every held
- * number it issues. It is accepted exactly where the series' count stays within the kind's greatest, its contract's
+ * number it issues. It is accepted exactly where the series' count stays within the kind's greatest, its domain's
  * bound and its carrier's, and then the series counts every number, each number reads back as its place from 0, a
  * JavaScript integer over smallint and integer and a bigint over bigint, as the column's carrier is read; past the
- * contract's bound it is `refused` on the kind's contract, the one law a count past the bound breaks, and past the
+ * domain's bound it is `refused` on the kind's domain, the one law a count past the bound breaks, and past the
  * carrier its input is refused before any statement; either way the tables hold nothing. No value is ever wrapped, and
  * no call fails otherwise. Oracle: the model (expectedOf), every value compared as an integer.
  *
- * Features: each kind, a count at its contract's and at its carrier's bound, a call past each refused, a series of no
+ * Features: each kind, a count at its domain's and at its carrier's bound, a call past each refused, a series of no
  * numbers, the containments in each direction.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -27,7 +27,7 @@ import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import type { WriteOutcome } from "#compiler/live/program.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
-	contractOf,
+	domainOf,
 	Drawn,
 	type DrawnFeature,
 	drawnInstall,
@@ -59,19 +59,19 @@ import { withLayer } from "#test/support/with-layer.ts"
 const featuresOf = (c: Issuing, expected: Expected): ReadonlyArray<DrawnFeature> => {
 	const kind: Readonly<Record<Kind, DrawnFeature>> = {
 		Natural: "natural",
-		Small: "a contract over smallint",
-		Whole: "a contract over integer",
-		Big: "a contract over bigint",
+		Small: "a domain over smallint",
+		Whole: "a domain over integer",
+		Big: "a domain over bigint",
 		Wide: "metis's test number",
-		Tall: "a contract over smallint"
+		Tall: "a domain over smallint"
 	}
 	const { most, carrier } = kinds[c.kind]
 	const count = c.issues.length
 	const reached: ReadonlyArray<readonly [boolean, DrawnFeature]> = [
 		[true, kind[c.kind]],
-		[count === most, "a count at its contract's bound"],
+		[count === most, "a count at its domain's bound"],
 		[count === carrier, "a count at its carrier's bound"],
-		[expected.kind === "refused", "a count past its contract's bound, refused"],
+		[expected.kind === "refused", "a count past its domain's bound, refused"],
 		[expected.kind === "input", "a count past its carrier's bound, refused"],
 		[count === 0, "a series of no numbers"],
 		[
@@ -84,14 +84,14 @@ const featuresOf = (c: Issuing, expected: Expected): ReadonlyArray<DrawnFeature>
 
 /**
  * A call's answer as the property reads it, whatever its kind: accepted, with the numbers its read-back decodes; refused,
- * with the contracts whose laws the refusal names; or any other answer, which no case meets.
+ * with the domains whose laws the refusal names; or any other answer, which no case meets.
  */
 type Answer =
 	| {
 			readonly kind: "accepted"
 			readonly rows: ReadonlyArray<{ readonly number: number | bigint; readonly issue: string }>
 	  }
-	| { readonly kind: "refused"; readonly contracts: ReadonlyArray<string>; readonly text: string }
+	| { readonly kind: "refused"; readonly domains: ReadonlyArray<string>; readonly text: string }
 	| { readonly kind: "input"; readonly text: string }
 	| { readonly kind: "other"; readonly text: string }
 
@@ -121,7 +121,7 @@ const answerOf = (answer: WriteAnswer<WriteOutcome<Issued>>): Answer => {
 		case "refused":
 			return {
 				kind: "refused",
-				contracts: Arr.flatMap(refusedEntries(answer.refused), (l) =>
+				domains: Arr.flatMap(refusedEntries(answer.refused), (l) =>
 					l.law.kind === "domain" ? [l.law.domain] : []
 				),
 				text: Formatter.format(answer.refused)
@@ -132,8 +132,8 @@ const answerOf = (answer: WriteAnswer<WriteOutcome<Issued>>): Answer => {
 	}
 }
 
-/** A drawn family over a contract over an integer counts and indexes by the contract, refused past its bound. */
-export const aFamilyDrawnOverAContractOverAnIntegerCountsAndIndexesByItsTypeAndIsRefusedPastItsBound =
+/** A drawn family over a domain over an integer counts and indexes by the domain, refused past its bound. */
+export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsRefusedPastItsBound =
 	property.explore(issuingGen, {
 		needs: { fixture: Substrate.fresh(drawnTemplate) },
 		situations,
@@ -280,8 +280,8 @@ export const aFamilyDrawnOverAContractOverAnIntegerCountsAndIndexesByItsTypeAndI
 									)
 									if (answer.kind === "refused") {
 										assert.ok(
-											answer.contracts.includes(contractOf[c.kind]),
-											`${c.kind}: the refusal names the contract ${contractOf[c.kind]}: ${answer.text}`
+											answer.domains.includes(domainOf[c.kind]),
+											`${c.kind}: the refusal names the domain ${domainOf[c.kind]}: ${answer.text}`
 										)
 									}
 									assert.deepEqual(
@@ -329,7 +329,7 @@ export const aFamilyDrawnOverAContractOverAnIntegerCountsAndIndexesByItsTypeAndI
 				),
 		oracle: {
 			kind: "specification",
-			name: "each number its place from 0 and the count their number, compared as integers; refused on the contract past the kind's greatest count"
+			name: "each number its place from 0 and the count their number, compared as integers; refused on the domain past the kind's greatest count"
 		},
 		kept: [],
 		kills: [
@@ -346,30 +346,30 @@ export const aFamilyDrawnOverAContractOverAnIntegerCountsAndIndexesByItsTypeAndI
 					'\tfieldEntries.set(value, { kind: "written", writing: { kind: "drawn" } })\n\tregisterWrittenField(value, type)\n',
 				replacement:
 					'\tfieldEntries.set(value, { kind: "written", writing: { kind: "drawn" } })\n\tregisterWrittenField(value, naturalDescriptor)\n',
-				why: "drawn(c) is installed as natural, an int8 column of natural's domain whatever c: a test of a number of a contract over smallint or integer is refused in a containment with the drawn numbers, natural's base carrier int8 against the contract's, the sides' field types differing, so the schema installs no template and no case runs."
+				why: "drawn(c) is installed as natural, an int8 column of natural's domain whatever c: a test of a number of a domain over smallint or integer is refused in a containment with the drawn numbers, natural's base carrier int8 against the domain's, the sides' field types differing, so the schema installs no template and no case runs."
 			},
 			{
 				file: "packages/engine/src/scalar/compute/literal.ts",
 				original: '\tcarrier === "int2" || carrier === "int4" ? Number(value) : value',
 				replacement: "\tvalue",
-				why: "pred's 0 and 1 are bigints whatever the drawn type: a family over a contract over smallint or integer reads its last member at a literal its type refuses, so the schema installs no template and no case runs."
+				why: "pred's 0 and 1 are bigints whatever the drawn type: a family over a domain over smallint or integer reads its last member at a literal its type refuses, so the schema installs no template and no case runs."
 			}
 		]
 	})
 
 /**
  * A put that moves members into a group the family's statement draws in SQL, past its stored members, is refused on the
- * drawn contract where the group's count passes its carrier, and accepted where it meets it.
+ * drawn domain where the group's count passes its carrier, and accepted where it meets it.
  *
  * Owner 1 holds two members and owner 2 32,766 or 32,767, each inserted fresh, which the host draws; then one put moves
  * one or two of owner 1's members into owner 2's group, a re-placement the family's statement draws past owner 2's
  * stored members (write/family/additions.ts appendScan). Property: where owner 2's count stays within smallint's
  * 32,767, the put is accepted and each group's indexes are 0 to its count less one; past it, the put is `refused` on
- * the contract DrawnTall, the statement's guard raising its refusal before PostgreSQL would narrow the count into the
+ * the domain DrawnTall, the statement's guard raising its refusal before PostgreSQL would narrow the count into the
  * column (22003), and the tables hold what they held. No count is wrapped, and no call fails otherwise. Oracle: the
  * family's rule, a group's indexes 0 … n − 1 and its count n, against smallint's carrier.
  */
-export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDrawnContractNeverNarrowed =
+export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDrawnDomainNeverNarrowed =
 	property.exhaust(finite(moveGen), {
 		box: "owner 2's group of 32,766 or 32,767 members, one or two of owner 1's two members put into it",
 		needs: { fixture: Substrate.fresh(drawnTemplate) },
@@ -460,9 +460,9 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 										assert.ok(
 											Arr.some(
 												refusedEntries(answer.refused),
-												(l) => l.law.kind === "domain" && l.law.domain === contractOf.Tall
+												(l) => l.law.kind === "domain" && l.law.domain === domainOf.Tall
 											),
-											`the refusal names the contract ${contractOf.Tall}: ${Formatter.format(answer.refused)}`
+											`the refusal names the domain ${domainOf.Tall}: ${Formatter.format(answer.refused)}`
 										)
 									}
 									assert.deepEqual(after, before, "a refused move leaves both groups as they were")
@@ -487,7 +487,7 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 				),
 		oracle: {
 			kind: "specification",
-			name: "the family's rule, a group's indexes 0 … n − 1 and its count n, against smallint's carrier: a count past it refused on the contract"
+			name: "the family's rule, a group's indexes 0 … n − 1 and its count n, against smallint's carrier: a count past it refused on the domain"
 		},
 		kept: [],
 		kills: [
@@ -495,7 +495,7 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\t{ when: refuse, result: count }\n\t\t],",
 				replacement: "\t\t],",
-				why: "The family's statement narrows a count past its carrier unguarded: a move into a group of 32,767 fails with PostgreSQL's 22003 instead of the contract's refusal."
+				why: "The family's statement narrows a count past its carrier unguarded: a move into a group of 32,767 fails with PostgreSQL's 22003 instead of the domain's refusal."
 			}
 		]
 	})

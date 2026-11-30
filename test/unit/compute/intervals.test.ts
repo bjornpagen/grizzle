@@ -1,6 +1,6 @@
 /**
  * The intervals the bound domain states of a term over two integers and of a series' element (scalar/compute/bounds.ts),
- * over an exhaustive box: x within [a, b] and y within [c, d], each end from -3 to 3, each a bigint contract whose
+ * over an exhaustive box: x within [a, b] and y within [c, d], each end from -3 to 3, each a bigint domain whose
  * predicate is its interval; Type.base of x, GREATEST and LEAST of their bases, an exact integer's division of x by y,
  * and a series from x to y (r.series's element, seriesBounds).
  *

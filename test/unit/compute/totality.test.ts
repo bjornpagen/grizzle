@@ -9,7 +9,7 @@
  * never meet an undefined operation in what it admits. A refusal of a precondition that rests on magnitudes (a
  * narrowing's range) is the bound domain's residue, admitted either way. A parameter is a term of its declared type,
  * whose value compilation never sees: a partial operation over a plain one is refused for exactly the fact it needs, and
- * over one of a contract declaring that fact (which its binding checks of every value) admitted. Over columns and
+ * over one of a domain declaring that fact (which its binding checks of every value) admitted. Over columns and
  * parameters, a computeCore.when guard's branch is computed exactly where the guard holds and its other value elsewhere,
  * the host evaluator judging every row.
  *
@@ -54,7 +54,7 @@ export const totalityRefusesAPartialOperationOverLiteralsExactlyWhereTheirValues
 					c.note(`over a ${source}`)
 					/**
 					 * The operand whose fact the operation needs: a literal, whose own value states its facts, a parameter of
-					 * the field, or one of a contract declaring the fact, met as its base, which keeps the facts it declares.
+					 * the field, or one of a domain declaring the fact, met as its base, which keeps the facts it declares.
 					 */
 					const needed =
 						source === "literal"

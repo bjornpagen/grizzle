@@ -294,7 +294,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 											r.number,
 											Arr.join(sorted(Arr.map(r.events, (e) => rowText([e.step, e.kind]))), "/")
 										]),
-										spans: yield* readOf(w.spans.once({ params: {}, facts: {} }), (r) => [
+										ranges: yield* readOf(w.ranges.once({ params: {}, facts: {} }), (r) => [
 											r.child,
 											r.stage,
 											r.at,

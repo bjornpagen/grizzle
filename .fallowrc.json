@@ -242,12 +242,12 @@
 				"patterns": ["packages/engine/src/runtime/records.ts"]
 			},
 			{
-				// A consumer's contract's checked mint (contract/parser.ts), its checker derived from the contract value where
+				// A consumer's domain's checked mint (domain/parser.ts), its checker derived from the domain value where
 				// the parser is built: the runtime's judgment of a value's domain beside the scalar typing, the predicate
-				// lowering and the text-language analysis a schema's compile types the contract by, and no SQL printer, so the
-				// contract entry loads no install, check or planning zone and the runtime entry none of this.
-				"name": "contract",
-				"patterns": ["packages/engine/src/contract/**"]
+				// lowering and the text-language analysis a schema's compile types the domain by, and no SQL printer, so the
+				// domain entry loads no install, check or planning zone and the runtime entry none of this.
+				"name": "domain",
+				"patterns": ["packages/engine/src/domain/**"]
 			},
 			{
 				// What a served layer and its Dbs run beside the core: the statement helpers a read's and a write's runtime share
@@ -276,7 +276,7 @@
 				]
 			},
 			{
-				// The value core: the exact values a browser decodes into and builds (Decimal, Money, Vector, Span, uuid, a calendar date, an inet or cidr, a search document's text in its one form) and their carrier limits, over browser-core alone.
+				// The value core: the exact values a browser decodes into and builds (Numeric, Money, Vector, Range, uuid, a calendar date, an inet or cidr, a search document's text in its one form) and their carrier limits, over browser-core alone.
 				"name": "values",
 				"patterns": [
 					"packages/engine/src/ir/carriers.ts",
@@ -287,7 +287,7 @@
 					"packages/engine/src/scalar/values/float.ts",
 					"packages/engine/src/scalar/values/money.ts",
 					"packages/engine/src/scalar/values/net.ts",
-					"packages/engine/src/scalar/values/span.ts",
+					"packages/engine/src/scalar/values/range.ts",
 					"packages/engine/src/scalar/values/tsvector.ts",
 					"packages/engine/src/scalar/values/uuid.ts",
 					"packages/engine/src/scalar/values/vector.ts"
@@ -327,7 +327,7 @@
 			{
 				"name": "dsl-scalar",
 				"patterns": [
-					"packages/engine/src/scalar/{aggregate,bytes,closed-id,contract,date,exact,instant,lexical,literal,minted,native,natural,pg,registry,search,sha256,span,uuid,variant-digest,vector}.ts",
+					"packages/engine/src/scalar/{aggregate,bytes,closed-id,domain,date,exact,instant,lexical,literal,minted,native,natural,pg,registry,search,sha256,range,uuid,variant-digest,vector}.ts",
 					"packages/engine/src/scalar/compute/{bounds,builders,cast,closed,evaluate,float,literal,native,numeric,registry,spelling,tables,term,types,typing}.ts",
 					"packages/engine/src/scalar/regex/{admit,matcher,pattern,patterns,stretch,translate,whitespace}.ts",
 					"packages/engine/src/scalar/values/{bits,bytes,convert,identity,integer,record,sha256}.ts"
@@ -335,7 +335,7 @@
 			},
 			{
 				// The text-language analysis of declared and computed patterns (text/refinement.ts, text/bounds.ts), which
-				// states the bytes a check prints in as data of its own and loads no SQL, so a contract's parser runs it.
+				// states the bytes a check prints in as data of its own and loads no SQL, so a domain's parser runs it.
 				"name": "dsl-text-language",
 				"patterns": ["packages/engine/src/text/{bounds,refinement}.ts"]
 			},
@@ -550,17 +550,17 @@
 				"patterns": ["packages/engine/src/plan/runtime.ts"]
 			},
 			{
-				// The engine's contract facade: a consumer's contract's checked mint and its types, which the contract entry
+				// The engine's domain facade: a consumer's domain's checked mint and its types, which the domain entry
 				// reads the engine through.
-				"name": "plan-contract",
-				"patterns": ["packages/engine/src/plan/contract.ts"]
+				"name": "plan-domain",
+				"patterns": ["packages/engine/src/plan/domain.ts"]
 			},
 			{
 				"name": "plan",
 				"patterns": ["packages/engine/src/plan/**"]
 			},
 			{
-				// The shell's contract parser (adapter/public/domain.ts), the contract entry's one module.
+				// The shell's domain parser (adapter/public/domain.ts), the domain entry's one module.
 				"name": "adapter-domain",
 				"patterns": ["packages/grizzle/src/adapter/public/domain.ts"]
 			},
@@ -577,7 +577,7 @@
 				"patterns": ["packages/grizzle/src/runtime.ts"]
 			},
 			{
-				// @bjornpagen/grizzle/domain: a consumer's contract's checked mint, apart from the runtime entry.
+				// @bjornpagen/grizzle/domain: a consumer's domain's checked mint, apart from the runtime entry.
 				"name": "domain-entry",
 				"patterns": ["packages/grizzle/src/domain.ts"]
 			},
@@ -1812,16 +1812,16 @@
 			},
 			{
 				"from": "adapter-domain",
-				"allow": ["adapter-runtime", "contract", "grizzle-text", "plan-contract"],
+				"allow": ["adapter-runtime", "domain", "grizzle-text", "plan-domain"],
 				"allowTypeOnly": ["types"]
 			},
 			{
-				"from": "plan-contract",
-				"allow": ["contract"],
+				"from": "plan-domain",
+				"allow": ["domain"],
 				"allowTypeOnly": ["types"]
 			},
 			{
-				"from": "contract",
+				"from": "domain",
 				"allow": [
 					"browser-core",
 					"codec",
@@ -2215,7 +2215,7 @@
 		},
 		{
 			"file": "packages/engine/src/core/identity.ts",
-			"exports": ["DeclaredName", "Part", "SpanCheck"]
+			"exports": ["DeclaredName", "Part", "RangeCheck"]
 		},
 		{ "file": "packages/text/src/base/invariant.ts", "exports": ["defined"] },
 		{ "file": "packages/engine/src/core/record.ts", "exports": ["isList"] },
@@ -2254,7 +2254,7 @@
 				"baseOf",
 				"carriers",
 				"rosterOf",
-				"spanCarrierOf",
+				"rangeCarrierOf",
 				"textOf"
 			]
 		},

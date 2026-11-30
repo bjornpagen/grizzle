@@ -26,7 +26,7 @@ import { printCase } from "#test/support/oracle/public/print.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
 import {
 	compiledLogin,
-	contractClaimRoleGen,
+	domainClaimRoleGen,
 	drawnLogin,
 	type DrawnSchema,
 	loginGen,
@@ -53,7 +53,7 @@ export type Feature =
 	| "a concurrent change classified alike"
 	| "a fact outside a written query entry classified alike"
 	| "a statement writing some of the role's written relations"
-	| "a write reading a context field whose contract domain types only unwritten stored columns"
+	| "a write reading a context field whose declared domain types only unwritten stored columns"
 	| "a write reading a context field whose pattern domain types only unwritten stored columns"
 
 /**
@@ -77,7 +77,7 @@ const nativeStates: Arr.NonEmptyReadonlyArray<string> = [
 /** The reasons a write statement raises a concurrent change for. */
 const changeReasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = [
 	"PutTargetConflict",
-	"SpanKeyChange"
+	"RangeKeyChange"
 ]
 
 /** The codes the installation holds for `roster`, every roster a column or a cast value of it holds among them. */
@@ -329,7 +329,7 @@ const refusalsOf = (
 
 /**
  * The CHECK of the domain a written query entry's `held` claim is cast to (served-login.ts EntryShape), its stored
- * field's domain, a contract's or a pattern's, where it types only stored columns of relations the role does not write:
+ * field's domain, a domain's or a pattern's, where it types only stored columns of relations the role does not write:
  * a statement writing through the entry reads its context and casts each claim to its domain.
  */
 const claimsOf = (
@@ -356,7 +356,7 @@ const claimsOf = (
 	}
 	const table = artifacts.names.relation(held.relation).name
 	const column = artifacts.names.column(held.relation, held.field)
-	const { contract } = type
+	const { domain } = type
 	return Arr.flatMap(artifacts.constraintLaws, (c): ReadonlyArray<Refusal> =>
 		c.kind === "domainConstraint" &&
 		Arr.some(c.uses, (u) => u.table === table && u.column === column) &&
@@ -372,9 +372,8 @@ const claimsOf = (
 						},
 						at: [writes.name],
 						feature:
-							contract !== undefined &&
-							c.owner === artifacts.names.contractDomain(contract.name).name
-								? "a write reading a context field whose contract domain types only unwritten stored columns"
+							domain !== undefined && c.owner === artifacts.names.domain(domain.name).name
+								? "a write reading a context field whose declared domain types only unwritten stored columns"
 								: "a write reading a context field whose pattern domain types only unwritten stored columns"
 					}
 				]
@@ -442,11 +441,11 @@ export const differential = (
 	})
 
 /** The requirement a drawn login seldom meets, which a case whose turn aims at it is constructed to meet. */
-export const contractClaim: Feature =
-	"a write reading a context field whose contract domain types only unwritten stored columns"
+export const domainClaim: Feature =
+	"a write reading a context field whose declared domain types only unwritten stored columns"
 
-/** How a case draws its login: as drawn, or aimed at a write casting a context claim to a checked contract's domain. */
-type Login = "drawn" | "contract claim"
+/** How a case draws its login: as drawn, or aimed at a write casting a context claim to a checked declared domain. */
+type Login = "drawn" | "domain claim"
 
 /** A case's sketch: its schema's, its law level, and how it draws its login. */
 type Sketch = readonly [CaseSketch, LawLevel, Login]
@@ -458,7 +457,7 @@ export const sketchGen =
 
 /**
  * The login a case's roles are, as its sketch says: drawn ones, or the one role constructed to cast a context claim to
- * a checked contract's domain that types only unwritten columns (served-login.ts contractClaimRoleGen), where the
+ * a checked declared domain that types only unwritten columns (served-login.ts domainClaimRoleGen), where the
  * schema holds such a claim and an entry target apart from it.
  */
 export const loginOf = (
@@ -469,8 +468,8 @@ export const loginOf = (
 	switch (login) {
 		case "drawn":
 			return draw(loginGen(drawn))
-		case "contract claim":
-			return Option.match(draw(contractClaimRoleGen(drawn)), {
+		case "domain claim":
+			return Option.match(draw(domainClaimRoleGen(drawn)), {
 				onNone: () => draw(loginGen(drawn)),
 				onSome: (role): Arr.NonEmptyReadonlyArray<RoleShape> => [role]
 			})

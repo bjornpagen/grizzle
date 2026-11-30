@@ -142,7 +142,7 @@ const payloadType = (name: string, field: string): ScalarType =>
 
 /**
  * A field a union's arm delivers as its `value`, and the type the model reads it at: a language (two spellings of
- * the slug language are one), the wildcard, a numeric typmod as its integer and fraction digits, a contract by its
+ * the slug language are one), the wildcard, a numeric typmod as its integer and fraction digits, a domain by its
  * name, or a plain bigint.
  */
 type Token =
@@ -150,7 +150,7 @@ type Token =
 	| { readonly kind: "wildcard" }
 	| { readonly kind: "numeric"; readonly digits: number; readonly scale: number }
 	| {
-			readonly kind: "contract"
+			readonly kind: "domain"
 			readonly name: "Cents" | "Brand" | "Handle"
 			readonly base: "bigint" | "text"
 	  }
@@ -258,28 +258,28 @@ export const deliverers: Arr.NonEmptyReadonlyArray<Deliverer> = [
 		"Article",
 		"amount",
 		false,
-		{ kind: "contract", name: "Cents", base: "bigint" },
+		{ kind: "domain", name: "Cents", base: "bigint" },
 		fieldType(Article, "amount")
 	),
 	deliverer(
 		"TierPlan",
 		"budget",
 		true,
-		{ kind: "contract", name: "Cents", base: "bigint" },
+		{ kind: "domain", name: "Cents", base: "bigint" },
 		payloadType("TierPlan", "budget")
 	),
 	deliverer(
 		"TierPlan",
 		"rank",
 		true,
-		{ kind: "contract", name: "Brand", base: "bigint" },
+		{ kind: "domain", name: "Brand", base: "bigint" },
 		payloadType("TierPlan", "rank")
 	),
 	deliverer(
 		"TierPlan",
 		"handle",
 		true,
-		{ kind: "contract", name: "Handle", base: "text" },
+		{ kind: "domain", name: "Handle", base: "text" },
 		payloadType("TierPlan", "handle")
 	),
 	deliverer("Sheet", "count", false, { kind: "bigint" }, fieldType(Sheet, "count"))
@@ -312,16 +312,16 @@ export const meet = (a: Token, b: Token): Token | undefined => {
 						scale: Math.max(a.scale, b.scale)
 					}
 				: undefined
-		case "contract":
-			return b.kind === "contract" && b.name === a.name ? a : undefined
+		case "domain":
+			return b.kind === "domain" && b.name === a.name ? a : undefined
 		case "bigint":
 			return b.kind === "bigint" ? a : undefined
 	}
 }
 
-/** The deliverers of an uncontracted text: the slugs spelled two ways, the state names, the codes and the wildcard. */
+/** The deliverers of a bare text: the slugs spelled two ways, the state names, the codes and the wildcard. */
 export const textDeliverers: Arr.NonEmptyReadonlyArray<Deliverer> = nonEmptyList(
-	Arr.filter(deliverers, (d) => d.type.carrier === "text" && d.type.contract === undefined),
+	Arr.filter(deliverers, (d) => d.type.carrier === "text" && d.type.domain === undefined),
 	"the text deliverers"
 )
 
@@ -348,7 +348,7 @@ const carrierOf = (t: Token): "text" | "numeric" | "bigint" => {
 			return "text"
 		case "numeric":
 			return "numeric"
-		case "contract":
+		case "domain":
 			return t.base
 		case "bigint":
 			return "bigint"
@@ -357,7 +357,7 @@ const carrierOf = (t: Token): "text" | "numeric" | "bigint" => {
 
 /**
  * Whether every value of `a` is a value of `b`, by the documented rule (check/refinement guarantees): one carrier and
- * one nominal identity, so a contract guarantees only itself and nothing else guarantees it; one numeric typmod; and
+ * one nominal identity, so a domain guarantees only itself and nothing else guarantees it; one numeric typmod; and
  * for text, `b` the wildcard or a language holding `a`'s: its own, or the slugs, which hold a state's draft and
  * published.
  */
@@ -365,8 +365,8 @@ export const guaranteed = (a: Token, b: Token): boolean => {
 	if (carrierOf(a) !== carrierOf(b)) {
 		return false
 	}
-	if (a.kind === "contract" || b.kind === "contract") {
-		return a.kind === "contract" && b.kind === "contract" && a.name === b.name
+	if (a.kind === "domain" || b.kind === "domain") {
+		return a.kind === "domain" && b.kind === "domain" && a.name === b.name
 	}
 	if (a.kind === "numeric" && b.kind === "numeric") {
 		return a.digits === b.digits && a.scale === b.scale
@@ -383,7 +383,7 @@ export type LatticeFeature =
 	| "one language"
 	| "two languages"
 	| "the wildcard"
-	| "a contract"
+	| "a domain"
 	| "one typmod"
 	| "two typmods"
 	| "another carrier"
@@ -392,8 +392,8 @@ export const latticeFeature = (a: Token, b: Token): LatticeFeature => {
 	if (carrierOf(a) !== carrierOf(b)) {
 		return "another carrier"
 	}
-	if (a.kind === "contract" || b.kind === "contract") {
-		return "a contract"
+	if (a.kind === "domain" || b.kind === "domain") {
+		return "a domain"
 	}
 	if (a.kind === "numeric" && b.kind === "numeric") {
 		return a.digits === b.digits && a.scale === b.scale ? "one typmod" : "two typmods"
@@ -419,7 +419,7 @@ export const armOf = (d: Deliverer) =>
 				],
 				where: [],
 				head: {
-					id: typedLit("00000000-0000-4000-8000-000000000001", f.contract("Id", f.uuid, undefined)),
+					id: typedLit("00000000-0000-4000-8000-000000000001", f.domain("Id", f.uuid, undefined)),
 					value: ref(d.relation, d.field)
 				},
 				interiors: [],
@@ -464,7 +464,7 @@ export const featureOf = (a: Deliverer, b: Deliverer, met: Token | undefined): U
 
 /**
  * A payload field type of a drawn closed relation: its descriptor, whether its domain carries a CHECK (a pattern, a
- * contract's predicate or its base's), and a value of it as a closed row states it, with its TypedLiteral.
+ * domain's predicate or its base's), and a value of it as a closed row states it, with its TypedLiteral.
  */
 interface Payload {
 	readonly name: string
@@ -491,19 +491,19 @@ const payloads: Arr.NonEmptyReadonlyArray<Payload> = [
 	},
 	{
 		name: "cents",
-		descriptor: f.contract("Cents", f.bigint, ge(value, literal(0n))),
+		descriptor: f.domain("Cents", f.bigint, ge(value, literal(0n))),
 		checked: true,
 		value: (s) => intValue(s.draw(bigint(0n, 10_000n)))
 	},
 	{
 		name: "brand",
-		descriptor: f.contract("Brand", f.bigint, undefined),
+		descriptor: f.domain("Brand", f.bigint, undefined),
 		checked: false,
 		value: (s) => intValue(s.draw(bigint(-10_000n, 10_000n)))
 	},
 	{
 		name: "handle",
-		descriptor: f.contract("Handle", slugDesc, le(charLength(value), literal(20))),
+		descriptor: f.domain("Handle", slugDesc, le(charLength(value), literal(20))),
 		checked: true,
 		value: (s) => textValue(s.draw(slugText))
 	},

@@ -443,7 +443,7 @@ export interface Extras {
 	readonly coded: Coded
 }
 
-/** The coded pair: CodeTarget keyed by a field of the contract Code over refined text, and CodeSource whose field of
+/** The coded pair: CodeTarget keyed by a field of the domain Code over refined text, and CodeSource whose field of
  * Code references it, with fixed rows, under the native foreign key of their containment. */
 export type Coded = { readonly kind: "absent" } | { readonly kind: "present" }
 
@@ -453,8 +453,8 @@ export const noExtras: Extras = {
 	coded: { kind: "absent" }
 }
 
-/** The contract over refined text the coded pair is keyed by. */
-const codeType = scalarOfSpec({ carrier: "contract", name: "Code" })
+/** The domain over refined text the coded pair is keyed by. */
+const codeType = scalarOfSpec({ carrier: "domain", name: "Code" })
 
 const codedRelations = { target: "CodeTarget", source: "CodeSource" } as const
 
@@ -587,10 +587,10 @@ const integerBounds = {
 	int8: [-9223372036854775808n, 9223372036854775807n]
 } as const satisfies { readonly [C in IntegerCarrier]: readonly [LiteralDesc, LiteralDesc] }
 
-/** The bounds a check on a field of `type` compares with: its integer carrier's; a contract or any other carrier draws
+/** The bounds a check on a field of `type` compares with: its integer carrier's; a domain or any other carrier draws
  * no check. */
 const boundsOf = (type: ScalarType): readonly [LiteralDesc, LiteralDesc] | undefined => {
-	if (type.contract !== undefined) {
+	if (type.domain !== undefined) {
 		return undefined
 	}
 	switch (type.carrier) {

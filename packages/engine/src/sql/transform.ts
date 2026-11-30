@@ -578,7 +578,7 @@ export class Transform {
 					? access
 					: { ...access, bound, conditions }
 			}
-			case "span":
+			case "allen":
 			case "network": {
 				const bound = mapList(access.bound, (b) => this.seekBinding(b))
 				const condition = this.expr(access.condition)
@@ -2077,7 +2077,7 @@ class Visit {
 										this.expr(c)
 									}
 									return
-								case "span":
+								case "allen":
 								case "network":
 									for (const b of access.bound) {
 										this.expr(b.condition)

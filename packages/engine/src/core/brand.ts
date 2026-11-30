@@ -38,8 +38,8 @@ export interface HostMark<K extends symbol> {
 
 /**
  * A consumer's host type over a base host type A: A's values under the consumer's key K, `typeof key` for
- * `const key = Symbol(name)` in the consumer's module. It is a contract's host type (public/fields.ts contract), so a
- * write of the contract takes only values of it, and a read delivers it. A value of it is minted only by mintOf(key), so
+ * `const key = Symbol(name)` in the consumer's module. It is a domain's host type (public/fields.ts domain), so a
+ * write of the domain takes only values of it, and a read delivers it. A value of it is minted only by mintOf(key), so
  * only the module that holds the key mints one, and grizzle's decoder, which trusts its own database.
  */
 export type Marked<A, K extends symbol> = A & HostMark<K>
@@ -54,7 +54,7 @@ export type HostMint<K extends symbol> = <A>(value: A) => Marked<A, K>
 const hosted: <A, K extends symbol>(value: A) => asserts value is Marked<A, K> = () => undefined
 
 /**
- * A key as a JavaScript caller passes it to a mint, mintOf's and every database-side one's (scalar/contract.ts
+ * A key as a JavaScript caller passes it to a mint, mintOf's and every database-side one's (scalar/domain.ts
  * admitMintKey), `label` naming where: a symbol of its module's own, never a registered one, which Symbol.for gives any
  * module by its name, so it is the capability a mint needs; anything else is no key.
  */

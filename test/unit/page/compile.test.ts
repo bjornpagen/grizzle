@@ -9,7 +9,7 @@
  * can be asked for, and a take with no order after it is no page at all. An unbounded union pages, and the generated
  * page oracle (test/pg/page/generated.ts) holds that side.
  *
- * Oracle: the compiler's contract, a specification: every bounded heterogeneous union is refused, by its tag.
+ * Oracle: the compiler's specification, a specification: every bounded heterogeneous union is refused, by its tag.
  *
  * Features: each union, and each order over the take: the union's own, and its key reversed.
  *

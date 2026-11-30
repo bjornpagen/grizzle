@@ -1,19 +1,19 @@
 /**
- * The deleted host validators against PostgreSQL 19: every value the old bind-time check of a parameter's contract and
+ * The deleted host validators against PostgreSQL 19: every value the old bind-time check of a parameter's domain and
  * pattern refused (test/support/oracle/refinement.ts refinedMember, the test-only copy of codec/scalar.ts's deleted
  * check) PostgreSQL refuses through the new path, as it binds the parameter, by the same rule, and classified as the
  * refusal grizzle reports; and nothing else.
  *
  * - Differential: one schema declares a pattern on a stored field (Slug), a pattern no field declares (Tag), a bound
- *   contract over bigint (Cents) and an exact rate contract over numeric(7, 6) (Rate). Each lookup reads one of them as
+ *   domain over bigint (Cents) and an exact rate domain over numeric(7, 6) (Rate). Each lookup reads one of them as
  *   a scalar parameter or as a field of a relation parameter's facts, its placeholder cast to the parameter's own
- *   pattern domain or to the contract's domain, which installing the lookups' workload creates for every pattern a
+ *   pattern domain or to the declared domain, which installing the lookups' workload creates for every pattern a
  *   parameter names (physical/access/extension.ts workloadExtension). Every drawn value is of its base carrier, which the host
  *   parses and binds, refusing nothing a refinement refuses, and is run: PostgreSQL refuses it with 23514 exactly where the old check refused it, the reported data type the
  *   domain it was cast to, and the role's classifier (witness/classify.ts domainRefusal, through the served witness)
  *   reads the refusal as the one grizzle reports: a pattern's as ParamRejected at the parameter's place (a scalar's
- *   name, or a relation parameter's and its field's) and the pattern as its type spells it, a contract's as LawRejected naming the
- *   contract's law, `every` of it. A value inside its rule matches exactly its rows.
+ *   name, or a relation parameter's and its field's) and the pattern as its type spells it, a domain's as LawRejected naming the
+ *   domain's law, `every` of it. A value inside its rule matches exactly its rows.
  *
  * The one refusal the host made that PostgreSQL never makes is deleted on purpose and stated here, not searched: two
  * facts one stratum deletes at one key (docs/reads-and-writes.md "A relation's rows are a set").
@@ -144,7 +144,7 @@ export const theDeletedHostValidatorsAgainstPostgreSQL19PostgreSQLRefusesExactly
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the old host check of a parameter's contract and pattern, and the classifier's reading of PostgreSQL's report"
+			name: "the old host check of a parameter's domain and pattern, and the classifier's reading of PostgreSQL's report"
 		},
 		kept: [],
 		kills: [

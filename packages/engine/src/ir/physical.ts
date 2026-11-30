@@ -124,10 +124,10 @@ export interface PhysicalNames {
 	 */
 	readonly rosterNames: (roster: HeldName) => QualifiedFunctionRef
 	/**
-	 * The domain of a contract, by its declared name: the naming door's (core/identity.ts identity.contractDomain), by
-	 * the digest of its physical definition, which contracts of one definition share.
+	 * The domain, by its declared name: the naming door's (core/identity.ts identity.domain), by
+	 * the digest of its physical definition, which domains of one definition share.
 	 */
-	readonly contractDomain: (contract: DeclaredName) => {
+	readonly domain: (domain: DeclaredName) => {
 		readonly schema: TypeSchema
 		readonly name: DomainName
 	}
@@ -158,7 +158,7 @@ export interface PhysicalNames {
 	readonly digestDomain: { readonly schema: TypeSchema; readonly name: DomainName }
 	/**
 	 * A variant's composite and its domain over it, by the variant's declared name: the naming door's (core/identity.ts
-	 * identity.variantRow, identity.variantDomain), in the installation's types schema, as a contract's domain is. A
+	 * identity.variantRow, identity.variantDomain), in the installation's types schema, as a declared domain is. A
 	 * variant column, cast and parameter are typed by the domain; a value set aside from its domain, a law column's or
 	 * a literal's, by the composite (baseTypeRef).
 	 */
@@ -353,7 +353,7 @@ export const qualifiedType = (name: TypeName): TypeRef => namedType(name.schema,
 
 /**
  * The PostgreSQL base type of a scalar: what a literal in a persistent expression, and a cast that must not reach a
- * domain, is typed by. It drops every refinement, so it never names a contract's, a text refinement's or a roster's
+ * domain, is typed by. It drops every refinement, so it never names a domain's, a text refinement's or a roster's
  * domain; the installer types columns by those (fieldColumnType). A closed id is its code, a smallint.
  * A set over a roster is its roster's bits domain, bit(n) with n its roster's codes, holes included, rounded up to whole
  * bytes, under the CHECK that admits only live codes' bits: a bare bit(n) would pad or cut a set of another size silently, so no set is ever
@@ -441,15 +441,15 @@ export interface ColumnType {
 }
 
 /**
- * The type a column or a cast of this scalar names: the contract's domain, the text refinement's structural domain, or
+ * The type a column or a cast of this scalar names: the declared domain, the text refinement's structural domain, or
  * the base. It is the one physical type of a value of `t` wherever grizzle types one: a stored or view column, a
  * carrier's column, a cast, and a declared function's result as each read of it casts it (lower/conservative/call),
  * that cast being the one check PostgreSQL makes of what the function's body returned.
  */
 export const fieldColumnType = (names: PhysicalNames, t: ScalarType): ColumnType => {
-	const { contract } = t
-	if (contract !== undefined) {
-		return { type: qualifiedType(names.contractDomain(contract.name)), collation: undefined }
+	const { domain } = t
+	if (domain !== undefined) {
+		return { type: qualifiedType(names.domain(domain.name)), collation: undefined }
 	}
 	const regex = t.carrier === "text" ? regexOf(t.text) : undefined
 	if (regex !== undefined) {
@@ -459,7 +459,7 @@ export const fieldColumnType = (names: PhysicalNames, t: ScalarType): ColumnType
 }
 
 /**
- * The type a value of `t` is stored and cast as once its contract and text refinement are set aside: a closed id's
+ * The type a value of `t` is stored and cast as once its domain and text refinement are set aside: a closed id's
  * roster domain, its codes' range proof; a digest's domain, its length's; a variant's domain, its arms'; or the base
  * type.
  */
@@ -506,11 +506,11 @@ const collated = (type: TypeRef): ColumnType => ({
 
 /**
  * The type of a column a law adds (a constant tag, a partial term, a family's drawn column): its held field's type's
- * base, the fixed collation for text, and never a contract's, a pattern's or a roster's domain.
+ * base, the fixed collation for text, and never a domain's, a pattern's or a roster's domain.
  *
  * - A fold's hidden accumulator holds the fold's running value, filled in its carrier (runtime/write/fill.ts), which the
- *   plane's contract need not admit between members: a sum under an upper bound can pass the bound and come back under
- *   it, so the contract's domain would refuse a state whose laws hold.
+ *   plane's domain need not admit between members: a sum under an upper bound can pass the bound and come back under
+ *   it, so the declared domain would refuse a state whose laws hold.
  * - Every other law column holds a value of its field's type, or NULL outside its selection: a field's own, which its
  *   column's domain checked; the law model's literal of the type; pred of a natural, x - 1 where x > 0; or a natural
  *   the host draws, a successor, an index or a parent start. A domain would only judge again, on every row, what
@@ -521,12 +521,12 @@ const collated = (type: TypeRef): ColumnType => ({
 export const lawColumnType = (names: PhysicalNames, t: ScalarType): ColumnType =>
 	collated(baseTypeRef(names, t))
 
-/** A contract domain's base: an inner contract's domain, a closed id's roster domain, or the unrefined base type,
+/** A declared domain's base: an inner declared domain, a closed id's roster domain, or the unrefined base type,
  * `text` collated for a refined text base, whose pattern the outer domain's own CHECK carries. */
 export const domainBase = (names: PhysicalNames, base: ScalarType): ColumnType => {
-	const { contract } = base
-	if (contract !== undefined) {
-		return { type: qualifiedType(names.contractDomain(contract.name)), collation: undefined }
+	const { domain } = base
+	if (domain !== undefined) {
+		return { type: qualifiedType(names.domain(domain.name)), collation: undefined }
 	}
 	return collated(refinedBase(names, base))
 }

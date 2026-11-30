@@ -29,7 +29,7 @@ export type RecursiveStage = Extract<ResolvedStage, { readonly kind: "recursive"
 export type ApproximateStage = Extract<ResolvedStage, { readonly kind: "approx" }>
 
 /**
- * The contract between the checker and its plug-in directories.
+ * The domain between the checker and its plug-in directories.
  *
  * check/index.ts dispatches three families to fixed plug-in directories: recursion/, approximate/ and refinement/. The
  * dispatch is written once; each directory implements its family behind it and never edits the dispatch. This module
@@ -106,7 +106,7 @@ export interface ApproximatePlugin {
 	) => RelNode
 }
 
-/** refinement/: the text refinement and contract guarantees a checked value carries. */
+/** refinement/: the text refinement and domain guarantees a checked value carries. */
 export interface RefinementPlugin {
 	/**
 	 * The type of a column that several arms of one union deliver: the guarantees common to every arm, each text's

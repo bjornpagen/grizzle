@@ -8,7 +8,7 @@
  * parameter types is the one the served compile's over planned types would build. edullm's ledger compiled each of its
  * ChangeSets' front ends twice, its `evaluate`'s 190 s each time.
  *
- * The box, drawn (prepared-levels.fixtures.ts): a login of one to three roles, each writing a span primary key (Room),
+ * The box, drawn (prepared-levels.fixtures.ts): a login of one to three roles, each writing a range primary key (Room),
  * its mutable twin (Hold) and a scalar key (Plain), its workload one to all four of Room's insert, Hold's put, Plain's
  * insert and Plain's put, planned and then compiled at READ COMMITTED, and SERIALIZABLE where a member has no READ
  * COMMITTED form.

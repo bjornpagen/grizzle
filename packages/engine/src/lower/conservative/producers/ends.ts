@@ -17,18 +17,18 @@ import type { OperandSelect } from "#compiler/sql/ast.ts"
 import { binary, call, target } from "#compiler/sql/build.ts"
 
 /**
- * r.range(start, end): the span from a start to an end, two endpoints of one type, zero or one span per binding.
+ * r.range(start, end): the range from a start to an end, two endpoints of one type, zero or one range per binding.
  *
  *   SELECT DISTINCT r2.c1, int8range(r2.c2, r2.c3) FROM (<input>) AS r2(c1, c2, c3) WHERE r2.c2 < r2.c3
  *
  * The endpoints' range constructor, int4range, int8range or daterange, with its default bounds, the start included and
- * the end excluded, so the produced span is [start, end), and `start < end` holds exactly when it is nonempty: an end
- * at or before its start, or a NULL endpoint, yields no fact rather than an empty, NULL or unbounded pseudo-span. One
+ * the end excluded, so the produced range is [start, end), and `start < end` holds exactly when it is nonempty: an end
+ * at or before its start, or a NULL endpoint, yields no fact rather than an empty, NULL or unbounded pseudo-range. One
  * binding yields at most one fact, so the produced heading is keyed by any input key among the carried columns, as an
  * intersection's is (ir/rel.ts piecesPerBinding).
  */
 export const endsQuery = (
-	node: ProducerNode<"spanFromEnds">,
+	node: ProducerNode<"rangeFromEnds">,
 	cx: LowerContext,
 	env: Env,
 	form: ProducerForm

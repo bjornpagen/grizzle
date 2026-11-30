@@ -117,7 +117,7 @@ export type ClosedReadNode =
 
 /**
  * What an evaluated expression's leaves read, each value its type's host value (scalar/values/identity.ts CarrierHost),
- * the codec's own: a contract predicate's VALUE, a row's columns, each by its name, its value, NULL, or undefined where
+ * the codec's own: a domain predicate's VALUE, a row's columns, each by its name, its value, NULL, or undefined where
  * the row holds none, which the evaluation then refuses as unsupported; and the closed relations a closed read applies,
  * `closed(read, args)` at its key values `args`, none of them NULL: C.at's cell, the value of its field at the key, NULL
  * where the relation holds no tuple there; C.row's set, the completions of the key prefix, empty where none completes
@@ -626,7 +626,7 @@ type Apply = (args: ReadonlyArray<HostValue>, patterns: PatternReads) => SqlResu
  * the hex digest worked out where the value was admitted (scalar/values/bytes.ts AdmittedBytes), and a text's, the
  * digest of its UTF-8 as core/sha256.ts sha256Digest hashes a well-formed text, which every text a check reads is, a
  * date's epoch day, an epoch day's date and a date some days after another by the proleptic Gregorian day count
- * (ir/date.ts), span endpoints, LEAST
+ * (ir/date.ts), range endpoints, LEAST
  * and GREATEST by the type's order, and a set's union, intersection, difference, cardinality, subset and
  * disjointness, and a set with one more handle, over its handles. Each case reads its operands as the host values of
  * the carriers its overload takes (identity.ts hostOf); the IR's typing guarantees them, so another is a defect. `and`,
@@ -1320,7 +1320,7 @@ const variantExpr = (
  * however many expressions read it (compiledNode): each literal converted to its host value, each operator resolved to
  * its native operation and staged over its operands' types (operation), each comparison's order read and each cast
  * resolved, so an evaluation reads no table, converts no literal and resolves no operator. An expression the table does
- * not hold, an operator the registry does not list, a parameter and a VALUE outside a contract predicate are
+ * not hold, an operator the registry does not list, a parameter and a VALUE outside a domain predicate are
  * unsupported where they are evaluated, as a branch the evaluation does not take never reads them.
  */
 const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId): CompiledExpr => {
@@ -1454,7 +1454,7 @@ const compiledTables = new WeakMap<ExprTable, CompiledExpr>()
 /**
  * The host's evaluation of a table's root expression (CompiledExpr), compiled where the table is first evaluated
  * (compiledTable) and kept with the table: a table is immutable, so every later evaluation of it, over any row, reads
- * the same compiled form, and interprets nothing. The one evaluation of a contract predicate over its VALUE and of a
+ * the same compiled form, and interprets nothing. The one evaluation of a domain predicate over its VALUE and of a
  * generation expression, a row check, a selection or a guard over its row.
  */
 export const compiledExpr = (table: ExprTable): CompiledExpr => {
@@ -1490,7 +1490,7 @@ export const rowlessValue = (form: ScalarExpr, closed: EvalLeaves["closed"]): Sq
 }
 
 /**
- * How a literal's admission judges its type's refinements: against the contract's predicates and the regex refinements,
+ * How a literal's admission judges its type's refinements: against the domain's predicates and the regex refinements,
  * by `patterns`, or not at all, where a builder only shapes a term (compute/typing.ts literal).
  */
 type LiteralJudgment =
@@ -1506,16 +1506,16 @@ interface LiteralRefusal {
 /**
  * The pure evaluator of a check's scalar expression IR over exact carriers: the language's one semantics, on the host.
  *
- * The places grizzle evaluates an expression outside PostgreSQL are a literal that adopts a contract, which the compiler
- * checks against the contract's predicate at compile time (a refusal is CompileError DomainLiteral), constant folding
+ * The places grizzle evaluates an expression outside PostgreSQL are a literal that adopts a domain, which the compiler
+ * checks against the domain's predicate at compile time (a refusal is CompileError DomainLiteral), constant folding
  * of a comparison, BETWEEN or IN over literals (lower/optimize/simplify/boolean.ts, by comparisonHolds), a constant
  * subterm of a persistent expression (physical/ddl/expr.ts), and a write's fills and witness over its rows
- * (runtime/write/fill.ts, runtime/write/witness.ts). A contract predicate reads only its VALUE through a check's
+ * (runtime/write/fill.ts, runtime/write/witness.ts). A domain predicate reads only its VALUE through a check's
  * vocabulary (registry.ts computeSpecs, check), whose every operation is total or proved where it stands, so its evaluation never
  * meets an undefined operation, and this evaluator covers exactly that: comparisons, BETWEEN, IN, boolean composition,
  * integer arithmetic exactly, money exactly, numeric as numeric.c computes it, floats as IEEE 754, abs, sign and neg,
  * gcd and lcm of integers, char_length, a text's concatenation, prefix and suffix tests, regex match and translation,
- * span endpoints, a set's algebra, conditionals, guards and the casts between them, and the closed reads its leaves
+ * range endpoints, a set's algebra, conditionals, guards and the casts between them, and the closed reads its leaves
  * answer (EvalLeaves closed). Any other operation, and any read its leaves do not hold, is `unsupported`, never an
  * approximation. The host never substitutes JavaScript arithmetic for a SQL expression in a query.
  *
@@ -1532,7 +1532,7 @@ interface LiteralRefusal {
  * The one admission of a literal at a typed slot, in one order wherever it appears, bound by a match, compared, cast or
  * computed: its host kind and range against the base type first, as it meets the type (literal.ts LiteralMeeting: a
  * stored value coerced to a typmod, a compared one held to it as written), MalformedDescription when it is none of the
- * base's values whatever contract the type carries; then a value of the base against the contract's predicates and the
+ * base's values whatever domain the type carries; then a value of the base against the domain's predicates and the
  * regex refinements, DomainLiteral when they refuse it and UnsupportedOperation when the check cannot be evaluated.
  */
 export const admitLiteral = (
@@ -1554,7 +1554,7 @@ export const admitLiteral = (
 }
 
 /**
- * A value of `type`'s base held to `type`'s refinements at every level, a contract's predicate and a pattern: the
+ * A value of `type`'s base held to `type`'s refinements at every level, a domain's predicate and a pattern: the
  * DomainLiteral judgment, which admitLiteral makes after the value's base, and which a closed relation's admitted cell
  * meets alone, its base proved where it was admitted (ir/desc.ts AdmittedClosedRelation). A type with no refinement
  * holds every value of its base.
@@ -1577,17 +1577,17 @@ export const refined = (
 	if (!member.value) {
 		return Result.err({
 			reason: "DomainLiteral",
-			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.contract === undefined ? "regex refinement" : "domain"}`
+			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.domain === undefined ? "regex refinement" : "domain"}`
 		})
 	}
 	return Result.ok(literal)
 }
 
-/** A contract predicate's read of what it holds none of: a column and a closed relation, which it never reads. */
+/** A domain predicate's read of what it holds none of: a column and a closed relation, which it never reads. */
 const noRead = (): undefined => undefined
 
 /**
- * Whether a contract's predicate holds of `v`, its VALUE, regex membership read by `patterns`: a contract without one
+ * Whether a domain's predicate holds of `v`, its VALUE, regex membership read by `patterns`: a domain without one
  * constrains nothing.
  */
 const predicateHolds = (
@@ -1606,7 +1606,7 @@ const predicateHolds = (
 }
 
 /**
- * Whether a value of a contract's base satisfies the contract at every level: each level's base refinement (a regex),
+ * Whether a value of a domain's base satisfies the domain at every level: each level's base refinement (a regex),
  * then its predicate, innermost first, as PostgreSQL checks a domain over a domain. Each predicate reads its VALUE and
  * regex membership by `patterns`. A variant's value is judged as its domain's CHECK judges it (variantMembership).
  */
@@ -1620,16 +1620,16 @@ const membership = (
 		return variantMembership(hostOf("variant", v), base.variant, patterns)
 	}
 	const levels: Array<ScalarType> = []
-	for (let at: ScalarType | undefined = t; at !== undefined; at = at.contract?.base) {
+	for (let at: ScalarType | undefined = t; at !== undefined; at = at.domain?.base) {
 		levels.push(at)
 	}
 	for (const level of levels.toReversed()) {
-		const { contract } = level
-		const pattern = contract === undefined ? regexRefOf(level) : undefined
+		const { domain } = level
+		const pattern = domain === undefined ? regexRefOf(level) : undefined
 		if (pattern !== undefined && !regexHolds(patterns, pattern, v)) {
 			return Result.ok(false)
 		}
-		const holds = predicateHolds(contract?.predicate, v, patterns)
+		const holds = predicateHolds(domain?.predicate, v, patterns)
 		if (!holds.ok || !holds.value) {
 			return holds
 		}
@@ -1640,7 +1640,7 @@ const membership = (
 /**
  * Whether a variant's value is a member of its domain, as the domain's CHECK holds it (physical/ddl/variants.ts
  * armCheck), from the one VariantInfo the CHECK is printed from: each field of its tagged arm a member of that field's
- * own type (a contract's, a pattern's), as the CHECK's cast of the field's attribute to its column's type judges it,
+ * own type (a domain's, a pattern's), as the CHECK's cast of the field's attribute to its column's type judges it,
  * then the arm's check, a predicate over the value. The value's codec admitted its shape, its tag a live handle of the
  * roster and each of the arm's fields a value of its base, so the other arms' fields are absent.
  */

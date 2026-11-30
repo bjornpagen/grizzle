@@ -12,13 +12,13 @@ import { entriesFrom } from "#test/support/types/query/budget/generate.ts"
 
 /**
  * The growing-schema ChangeSet program, one type test of write inference at scale. It writes one TypeScript program
- * over the public barrels with `relations` relations, each with a contract column, and for each relation a ChangeSet
+ * over the public barrels with `relations` relations, each with a domain column, and for each relation a ChangeSet
  * with a read-back applied through the handle of a workload over the full role Writer that serves it alone, each call
  * giving its insert's facts, beside the queries it writes from. The query shapes at scale are the growing-schema query
  * program's (test/support/types/query/budget/generate.ts); this one holds what it lacks.
  *
  * Beside it stands its twin (batch/twins.ts): the same declarations over the first and the last relation's
- * neighbourhoods alone. A contract host through a query head, a relation's fact and candidate keys, and the relations a
+ * neighbourhoods alone. A domain host through a query head, a relation's fact and candidate keys, and the relations a
  * ChangeSet writes, inferred at the first and the last relation, are the twin's; and a ChangeSet in a workload over a
  * role that does not write its relation, and a query's rows inserted into another relation, are refused at scale as
  * over the twin.

@@ -1075,7 +1075,7 @@ class Checker {
 					? [
 							{
 								rule: "a domain cast targets a refined type",
-								message: "a contract or regex-refined target for a domain cast"
+								message: "a domain or regex-refined target for a domain cast"
 							}
 						]
 					: operationProofHolds(expr.proof, [{ kind: "domain" }], {
@@ -1591,7 +1591,7 @@ class Checker {
 			const a = vars.get(e.a)
 			const b = vars.get(e.b)
 			/**
-			 * Whether the two are of one carrier, contract identity, roster, vector dimension count and range endpoint
+			 * Whether the two are of one carrier, domain identity, roster, vector dimension count and range endpoint
 			 * (types.ts compatible), so one operator compares them; their refinements and typmods may differ: the checker
 			 * binds a variable's column of another refinement to a hidden variable of that column's type and equates the
 			 * two (check/checker.ts RuleCheck `#equated`), whose values lie in both.
@@ -2473,7 +2473,7 @@ const attachFields = {
 	judged: S.literalsShape(["array", "option", "one"])
 } as const
 
-/** A producer decodes by the producer it names; those of two arguments, two spans or a span's two ends, read one
+/** A producer decodes by the producer it names; those of two arguments, two ranges or a range's two ends, read one
  * shape. */
 const twoArgumentProducer = S.structStated(
 	{ ...common, input: nodeIdShape, args: S.pairShape(exprIdShape), ...produced },
@@ -2654,14 +2654,14 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		{}
 	),
 	Produce: S.tagged<TableOf<"Produce">>()("producer", {
-		spanPack: S.structStated(
+		rangePack: S.structStated(
 			{ ...common, input: nodeIdShape, args: S.single(exprIdShape), ...produced },
 			commonStated,
 			{}
 		),
-		spanIntersection: twoArgumentProducer,
-		spanDifference: twoArgumentProducer,
-		spanFromEnds: twoArgumentProducer
+		rangeIntersection: twoArgumentProducer,
+		rangeDifference: twoArgumentProducer,
+		rangeFromEnds: twoArgumentProducer
 	}),
 	Recursive: S.structStated(
 		{

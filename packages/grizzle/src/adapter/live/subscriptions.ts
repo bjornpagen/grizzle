@@ -306,7 +306,7 @@ export const makeSubscriptions = (
 		 * The generation's source opened in a scope of its own, which closes once the generation is lost, its source's
 		 * refusal or a loss while it opens losing it; the scope of the fiber that runs it is the layer's, whose end
 		 * interrupts it and loses it. It runs under the layer's own services, in place of the context of the read whose
-		 * registering started it, so the source every later read shares is traced under no read's span and holds none of
+		 * registering started it, so the source every later read shares is traced under no read's trace and holds none of
 		 * its services.
 		 */
 		const run = (generation: Generation): Effect.Effect<void> =>

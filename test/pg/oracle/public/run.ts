@@ -1479,7 +1479,7 @@ const directFacts = (c: ProgramCase): FactSet =>
 	)
 
 /**
- * Stores the case's facts through a direct SQL writer, as the README's direct-writer contract admits one: a session of
+ * Stores the case's facts through a direct SQL writer, as the README's direct-writer specification admits one: a session of
  * the case's login that takes on its role and writes every fact in one SERIALIZABLE transaction, each value in the input
  * spelling its fact drew, so the database holds two spellings of one value where the case planted them.
  */
@@ -1707,7 +1707,7 @@ const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
  *    which must accept every one, or, where a fact holds a twin spelling, which a change member cannot store, by a
  *    direct SQL writer of the case's role at SERIALIZABLE, each value as its fact spells it.
  * 4. Every read runs through every call of its member that answers it, each compared with the reference's
- *    answer under the contract's equivalence (answer.ts):
+ *    answer under the specification's equivalence (answer.ts):
  *    - a query: its member's once (an ordered root's, a paged member's, the window of its every row), its value read
  *      twice, and once again, its one row where its value is keyed by no field, a query proved at most one row, and,
  *      for an ordered root, its windows forward and backward and its pages by position, each concatenated, every window

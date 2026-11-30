@@ -6,13 +6,13 @@
  * - every law is one Forbid node over its violation query, and the violation queries mean what the laws say: evaluated
  *   by the reference evaluator they are empty on lawful facts and name exactly the violating witnesses, a model of each
  *   law's meaning written from its statement;
- * - union-find classes over containment pairings keep carrier, contract and roster identity, refuse incompatible
+ * - union-find classes over containment pairings keep carrier, domain and roster identity, refuse incompatible
  *   pairings, and keep a typmod or a refinement inside one class, over pairs of generated field types;
  * - evidence carries its validity context: keys and checks immediate, a containment into a closed relation immediate,
  *   every other containment committed-snapshot only unless law specialization says otherwise;
  * - law identities are deterministic, independent of declaration order and of unrelated statements, come from the
  *   lawId option, must be distinct, and equivalent declarations, however often stated, are one law of one statement;
- * - a containment pairing more than one span field is UnsupportedLawFamily (the span law families themselves are
+ * - a containment pairing more than one range field is UnsupportedLawFamily (the range law families themselves are
  *   unit/laws/recognition's).
  *
  * Features: each search's verdicts, pairings and contexts.
@@ -65,45 +65,45 @@ import {
 	people,
 	rt,
 	sided,
-	type SpanFeature,
+	type RangeFeature,
 	t,
 	violatedSorted
 } from "#test/unit/analysis/logical/theory.fixtures.ts"
 
-/** Span laws refuses a containment pairing more than one span field, whatever else it pairs, and admits one. */
-export const spanLawsRefusesAContainmentPairingMoreThanOneSpanFieldWhateverElseItPairsAndAdmitsOne =
+/** Range laws refuses a containment pairing more than one range field, whatever else it pairs, and admits one. */
+export const rangeLawsRefusesAContainmentPairingMoreThanOneRangeFieldWhateverElseItPairsAndAdmitsOne =
 	property.exhaust(
 		finite((source) => {
-			const spans = source.draw(int(0, 3))
-			return [spans, source.draw(int(spans === 0 ? 1 : 0, 2))] as const
+			const ranges = source.draw(int(0, 3))
+			return [ranges, source.draw(int(ranges === 0 ? 1 : 0, 2))] as const
 		}),
 		{
 			needs: {},
 			situations: [
-				"no span field",
-				"one span field",
-				"several span fields"
-			] satisfies ReadonlyArray<Reached<SpanFeature>>,
+				"no range field",
+				"one range field",
+				"several range fields"
+			] satisfies ReadonlyArray<Reached<RangeFeature>>,
 			check:
-				(_, c: Case<SpanFeature>) =>
-				([spans, uuids]) =>
+				(_, c: Case<RangeFeature>) =>
+				([ranges, uuids]) =>
 					Effect.sync(() => {
-						const span = f.span(f.bigint, undefined)
-						const spanFields = Arr.map(
-							upTo(spans, (i) => i + 1),
+						const range = f.range(f.bigint, undefined)
+						const rangeFields = Arr.map(
+							upTo(ranges, (i) => i + 1),
 							(i) => `s${i}`
 						)
 						const uuidFields = Arr.map(
 							upTo(uuids, (i) => i + 1),
 							(i) => `u${i}`
 						)
-						const fields = [...spanFields, ...uuidFields]
+						const fields = [...rangeFields, ...uuidFields]
 						const declared = Rec.fromEntries([
-							...Arr.map(spanFields, (name) => [name, span] as const),
+							...Arr.map(rangeFields, (name) => [name, range] as const),
 							...Arr.map(uuidFields, (name) => [name, f.uuid] as const)
 						])
 						const desc: SchemaDesc = {
-							name: "Spans",
+							name: "Ranges",
 							relations: [
 								relation("Two", { id: f.uuid, ...declared }, ["id"]),
 								relation("Other", { id: f.uuid, ...declared }, ["id"])
@@ -111,23 +111,23 @@ export const spanLawsRefusesAContainmentPairingMoreThanOneSpanFieldWhateverElseI
 							statements: [contained(on("Two", fields), on("Other", fields))],
 							bases: []
 						}
-						if (spans > 1) {
-							c.note("several span fields")
+						if (ranges > 1) {
+							c.note("several range fields")
 							refused(theoryResultOf(desc), "UnsupportedLawFamily")
 							return
 						}
-						c.note(spans === 1 ? "one span field" : "no span field")
+						c.note(ranges === 1 ? "one range field" : "no range field")
 						succeeded(theoryResultOf(desc))
 					}),
-			oracle: { kind: "specification", name: "a coverage law pairs one span field" },
-			box: "a containment of zero to three span fields beside zero to two uuid fields",
+			oracle: { kind: "specification", name: "a coverage law pairs one range field" },
+			box: "a containment of zero to three range fields beside zero to two uuid fields",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/analysis/theory/laws.ts",
 					original: "\t\tif (more.length > 0) {",
 					replacement: "\t\tif (more.length > 1) {",
-					why: "A containment pairing two span fields admitted (analysis/theory/laws.ts); the span pairings property fails."
+					why: "A containment pairing two range fields admitted (analysis/theory/laws.ts); the range pairings property fails."
 				}
 			]
 		}
@@ -135,13 +135,13 @@ export const spanLawsRefusesAContainmentPairingMoreThanOneSpanFieldWhateverElseI
 
 /**
  * Field-compatibility classes admit a containment's pairing of two fields exactly when their base carriers are one,
- * keeping a contract, a typmod and a refinement inside one class: natural or a contract over int8 pairs with
+ * keeping a domain, a typmod and a refinement inside one class: natural or a domain over int8 pairs with
  * int8, either side refining the other, and int4 never with int8, nor a closed id with another roster's.
  *
  * Budget: 300 runs and 1000 steered cases, what its suite stated before it became a property
  * (test/unit/analysis/logical/theory.test.ts:284 at 8cad5bce, its runs and its coverage's cases).
  */
-export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactlyWhenTheirBaseCarriersAreOneKeepingAContractATypmodAndARefinementInsideOneClass =
+export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactlyWhenTheirBaseCarriersAreOneKeepingADomainATypmodAndARefinementInsideOneClass =
 	property.explore(
 		(source) => {
 			const a = sided(source.draw(declaredGen), "a")
@@ -156,7 +156,7 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 				"a twin",
 				"another typmod or refinement",
 				"another roster",
-				"a contract over it or its base",
+				"a domain over it or its base",
 				"drawn apart"
 			] satisfies ReadonlyArray<Reached<ClassFeature>>,
 			check:
@@ -198,7 +198,7 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 					}),
 			oracle: {
 				kind: "specification",
-				name: "a containment's class keeps a base carrier and roster identity, its contracts stripped, never a typmod or a refinement"
+				name: "a containment's class keeps a base carrier and roster identity, its domains stripped, never a typmod or a refinement"
 			},
 			kept: [],
 			kills: [
@@ -206,7 +206,7 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 					file: "packages/engine/src/analysis/theory/theory.ts",
 					original: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tsameCarrier,\n",
 					replacement: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tcompatible,\n",
-					why: "A containment pairs fields of one nominal identity, as a family does: natural or a contract over a type is refused against the type, where their base carrier is one; the classes property fails."
+					why: "A containment pairs fields of one nominal identity, as a family does: natural or a domain over a type is refused against the type, where their base carrier is one; the classes property fails."
 				},
 				{
 					file: "packages/engine/src/scalar/compute/types.ts",

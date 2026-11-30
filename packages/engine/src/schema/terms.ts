@@ -253,7 +253,7 @@ export const rowHelpers = Object.freeze({
 	or: connective("or"),
 	not: (p: unknown): PredicateValue =>
 		predicateValue({ kind: "not", arg: predicateOperand(p, "not") }),
-	/** char_length over text: admitted in contract predicates and row checks only, never in a query. */
+	/** char_length over text: admitted in domain predicates and row checks only, never in a query. */
 	charLength: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "charLength")
 		if (arg.type !== undefined && !isTextDesc(arg.type.desc)) {
@@ -261,7 +261,7 @@ export const rowHelpers = Object.freeze({
 		}
 		return rowTerm({ kind: "compute", fn: "charLength", args: [arg.expr] }, integerType)
 	},
-	/** octet_length over text: admitted in contract predicates and row checks only, never in a query. */
+	/** octet_length over text: admitted in domain predicates and row checks only, never in a query. */
 	octetLength: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "octetLength")
 		if (arg.type !== undefined && !isTextDesc(arg.type.desc)) {
@@ -270,7 +270,7 @@ export const rowHelpers = Object.freeze({
 		return rowTerm({ kind: "compute", fn: "octetLength", args: [arg.expr] }, integerType)
 	},
 	/**
-	 * A text's UTF-16 code units, JavaScript's String.length: admitted in contract predicates and row checks only, never
+	 * A text's UTF-16 code units, JavaScript's String.length: admitted in domain predicates and row checks only, never
 	 * in a query, over a text its type or a guard bounds within the bytes PostgreSQL's regex engine reads.
 	 */
 	utf16Length: (s: unknown): RowTerm => {
@@ -347,7 +347,7 @@ export const derivedRowScalars = (
 
 /**
  * The ExprDesc a check's callback returned, refusing anything but a predicate and any input a row check cannot have:
- * a parameter, a query variable, a parent column, a contract's VALUE or a relational negation. Its builders checked
+ * a parameter, a query variable, a parent column, a domain's VALUE or a relational negation. Its builders checked
  * every node where they made it (scalar/compute/term.ts), so what remains is read as it is, its references closed
  * (rowExpr), never decoded again.
  */
@@ -478,8 +478,8 @@ const rowExpr = (expr: OpenExpr): ExprDesc | ForeignInput => {
 			if (point instanceof ForeignInput) {
 				return point
 			}
-			const span = rowExpr(expr.span)
-			return span instanceof ForeignInput ? span : Object.freeze({ ...expr, point, span })
+			const range = rowExpr(expr.range)
+			return range instanceof ForeignInput ? range : Object.freeze({ ...expr, point, range })
 		}
 		case "and":
 		case "or":
@@ -527,7 +527,7 @@ const rowExprsNonEmpty = (
 
 /**
  * What each kind of node reads beyond a row check's row, by itself: a query variable, a parameter, a parent column, a
- * contract's value or a relational negation; any other kind reads nothing beyond the row but through its children.
+ * domain's value or a relational negation; any other kind reads nothing beyond the row but through its children.
  */
 const rowForeign: { readonly [K in ExprDesc["kind"]]: string | undefined } = {
 	var: "a query variable",

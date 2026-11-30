@@ -188,6 +188,6 @@ export type PlainCarrier =
 	| "cidr"
 	| "sha256"
 
-/** The plain result type of a carrier, frozen: no contract. */
+/** The plain result type of a carrier, frozen: no domain. */
 export const plainType = (carrier: PlainCarrier): ScalarType =>
-	Object.freeze({ carrier, caps: capabilitySet(nativeCapabilities[carrier]), contract: undefined })
+	Object.freeze({ carrier, caps: capabilitySet(nativeCapabilities[carrier]), domain: undefined })

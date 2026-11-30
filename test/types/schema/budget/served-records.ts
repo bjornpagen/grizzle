@@ -116,7 +116,7 @@ const step = 10
  *   (271ffecf2); at PIN 3's merge (2026-11-26), measured as this test measures it with each count logged at the old base
  *   1323e214, at BRAND-P3 97c889164588 and at the merge: flat records 10,108, 10,188 and 10,179, records of an array of
  *   options 31,901, 31,993 and 31,984, BRAND-P3's 80 and 92 more the cost of a consumer's mark (core/brand.ts Marked), a
- *   type-level intersection on every contract-typed field of the units' rows, 9 of each fewer at the merge than at
+ *   type-level intersection on every domain-typed field of the units' rows, 9 of each fewer at the merge than at
  *   BRAND-P3's own tree, so 71 and 83 more than the base.
  * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
  *   tree: a change that makes a login's check of a served read of records cost more fails here and moves the bound in

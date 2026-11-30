@@ -19,7 +19,7 @@ import {
 	inDomain,
 	isIntegerDomain,
 	knownNonEmpty,
-	outsideContract,
+	outsideDomain,
 	pastType,
 	pool,
 	sameDomain
@@ -113,7 +113,7 @@ const boxPool = (
 ): Arr.NonEmptyReadonlyArray<HostValue> => {
 	const values = pool(base, domain)
 	const cut =
-		domain.kind === "integer" || domain.kind === "contract"
+		domain.kind === "integer" || domain.kind === "domain"
 			? scope.subjects + 1
 			: domain.kind === "boolean" || domain.kind === "handle"
 				? values.length
@@ -149,7 +149,7 @@ const installLiterals = (install: InstallSpec): ReadonlyArray<HostValue> => {
 			case "covered":
 				return [...Rec.values(law.source.where), ...Rec.values(law.target.where)]
 			case "key":
-			case "spanKey":
+			case "rangeKey":
 				return []
 		}
 	})
@@ -397,7 +397,7 @@ const tokenWildsFor = (contexts: ReadonlyArray<ContextSpec>): ReadonlyArray<Toke
 			: []),
 		...(any ? (["field-missing", "field-wrong-type"] as const) : []),
 		...(has(isIntegerDomain) ? (["unsafe-integer"] as const) : []),
-		...(has((d) => (d.kind === "integer" || d.kind === "contract") && d.bits === 64)
+		...(has((d) => (d.kind === "integer" || d.kind === "domain") && d.bits === 64)
 			? (["int8-not-digits"] as const)
 			: []),
 		...(has((d) => d.kind === "uuid" || d.kind === "text" || d.kind === "handle")
@@ -405,9 +405,7 @@ const tokenWildsFor = (contexts: ReadonlyArray<ContextSpec>): ReadonlyArray<Toke
 			: []),
 		"proto-key",
 		"huge-payload",
-		...(has((d) => d.kind === "text" || d.kind === "contract")
-			? (["refinement-edge"] as const)
-			: []),
+		...(has((d) => d.kind === "text" || d.kind === "domain") ? (["refinement-edge"] as const) : []),
 		"extra-fields",
 		"verify-throws",
 		"verify-not-object"
@@ -454,7 +452,7 @@ const wildText = (wild: TokenWild, contexts: ReadonlyArray<ContextSpec>, empty: 
 			const domain = field?.domain
 			return domain?.kind === "text"
 				? at(treeText({ kind: "string", value: patternEdges(domain)[0].value }))
-				: domain?.kind === "contract"
+				: domain?.kind === "domain"
 					? at(String(domain.max + 1))
 					: empty
 		}
@@ -659,13 +657,13 @@ const entryFacts = (
 	])
 }
 
-/** A contract field of a heading and the value just past its bounds; none for a heading without a contract. */
+/** A domain field of a heading and the value just past its bounds; none for a heading without a domain. */
 const refusedField = (
 	heading: ReadonlyArray<FieldSpec>
 ): Option.Option<{ readonly at: FieldSpec; readonly outside: HostValue }> =>
 	Option.flatMap(
-		Arr.findFirst(heading, (f) => f.domain.kind === "contract"),
-		(at) => Option.map(Arr.head(outsideContract(at.domain)), (outside) => ({ at, outside }))
+		Arr.findFirst(heading, (f) => f.domain.kind === "domain"),
+		(at) => Option.map(Arr.head(outsideDomain(at.domain)), (outside) => ({ at, outside }))
 	)
 
 /**
@@ -761,7 +759,7 @@ const directStarts = (
 /**
  * The apply actions of a session in the box: each written entry's op kinds over its facts (an insert, and a delete and a
  * put where its relation is open: entryKinds), one fact per op, one op per fact kind, and inserts of a fact past a
- * contract's bounds and past an integer type's range; and the role's union and ordered writes.
+ * domain's bounds and past an integer type's range; and the role's union and ordered writes.
  */
 const applyActions = (
 	state: ModelState,
@@ -1084,11 +1082,11 @@ const directClaims = (
 
 /**
  * A value a field's domain refuses at its CHECK as a statement casts it, before row security and the row's
- * constraints: one past a contract's bounds, or a text its pattern refuses; none for a domain without a CHECK.
+ * constraints: one past a domain's bounds, or a text its pattern refuses; none for a domain without a CHECK.
  */
 const checkRefused = (domain: FieldDomain): Option.Option<HostValue> => {
-	if (domain.kind === "contract") {
-		return Arr.head(outsideContract(domain))
+	if (domain.kind === "domain") {
+		return Arr.head(outsideDomain(domain))
 	}
 	return domain.kind === "text"
 		? Option.map(
@@ -1633,7 +1631,7 @@ const baseLiterals = (base: BaseSpec): ReadonlySet<string> =>
 					case "covered":
 						return [...Rec.values(law.source.where), ...Rec.values(law.target.where)]
 					case "key":
-					case "spanKey":
+					case "rangeKey":
 					case "check":
 						return []
 				}

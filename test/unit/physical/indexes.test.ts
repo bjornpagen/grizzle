@@ -1,10 +1,10 @@
 /**
- * The index request engine's own contract (physical/indexes/engine.ts), judged from its plan and the statements that
- * create its indexes. Over drawn requests on a schema with a plain table, a span key's GiST index and a reverse lookup,
+ * The index request engine's own specification (physical/indexes/engine.ts), judged from its plan and the statements that
+ * create its indexes. Over drawn requests on a schema with a plain table, a range key's GiST index and a reverse lookup,
  * in a drawn order:
  *
  * - a membership lookup (AccessUse `membership lookup`, a key bound by `IN` or `= ANY`) lands on a B-tree, the one
- *   access method that searches an array, never on the span key's GiST index led by its keys;
+ *   access method that searches an array, never on the range key's GiST index led by its keys;
  * - every request lands on exactly one planned index, of its relation, an installed one where its equalities bind every
  *   key of an installed unique B-tree, that leads with the columns it binds by equality, a law's request of two blocks
  *   (a unit-local law's, its unit's key first, physical/ddl/rules.ts requestsOf) with each block's in turn, never an
@@ -25,7 +25,7 @@
  * Whether the index a request lands on serves it, and whether a created index is needed, is PostgreSQL's to judge in the
  * database suites: nothing here states which index serves which request.
  *
- * Oracle: the engine's contract stated over the requests: one index each, the arrival order's metamorphic invariance,
+ * Oracle: the engine's specification stated over the requests: one index each, the arrival order's metamorphic invariance,
  * and the refusal each planted request names.
  *
  * Features: served by an installed or a created index, several requests on one created index, a GiST key serving a
@@ -324,7 +324,7 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: '\t\tcase "membership":\n\t\t\treturn membershipPlacements(keys)\n',
 				replacement: '\t\tcase "membership":\n\t\t\treturn equalityPlacements(keys, columns)\n',
-				why: "A lookup binding a key by membership lands on a GiST index led by its keys, whose scan reads `= ANY` as a filter (amsearcharray false): serving's probe of DatetimePl bound bool IN (0, 1, 0) beside a span's equality, read through the GiST index of (pg_create_physical_replication_slot, span_40, tick_0, fixed_0, bool), bool outside its index condition (Law 2)."
+				why: "A lookup binding a key by membership lands on a GiST index led by its keys, whose scan reads `= ANY` as a filter (amsearcharray false): serving's probe of DatetimePl bound bool IN (0, 1, 0) beside a range's equality, read through the GiST index of (pg_create_physical_replication_slot, range_40, tick_0, fixed_0, bool), bool outside its index condition (Law 2)."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",

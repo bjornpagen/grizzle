@@ -28,7 +28,7 @@ export interface WorkloadPhysical {
 	readonly schema: SchemaFingerprint
 	/**
 	 * The types its programs name (physical/ddl/domains.ts ServedTypes): each pattern parameter's own pattern domain,
-	 * each contract a parameter is typed by and each text refinement its programs type a value by, so installing the
+	 * each domain a parameter is typed by and each text refinement its programs type a value by, so installing the
 	 * workload installs the domains its statements name.
 	 */
 	readonly params: ServedTypes

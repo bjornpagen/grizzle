@@ -1,7 +1,7 @@
 /**
  * What a level may state about the levels below it, against the rule restated as the oracle: a process over a lower
  * level holds none of the code above it, so a level reaches a lower ordinary relation only as one side of a containment
- * whose other side is its own, the lower side's terms fields with no span, every fact or a selection, into a side holding
+ * whose other side is its own, the lower side's terms fields with no range, every fact or a selection, into a side holding
  * a key the target relation declares (a foreign key PostgreSQL judges, its selected terms generated columns it computes;
  * test/unit/laws/lowered-rules draws the superkeys and constants), or as a row check over it, the level's own CHECK on
  * the lower table, and never by a key, `mutable`, `race` or a family.

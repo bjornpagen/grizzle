@@ -127,8 +127,8 @@ const manifestOwner = "manifest"
 /** The relation kind that names a home, LOM's `ispartof`, as the relation element's characters, collapsed. */
 const partOf = "ispartof"
 
-/** An element's span when its one descendant is its text node: itself and one node. */
-const soleTextSpan = 2n
+/** An element's range when its one descendant is its text node: itself and one node. */
+const soleTextRange = 2n
 
 /**
  * The levels and laws of the curriculum, under `name` (the module's header). A package's content is replaced and its
@@ -194,8 +194,8 @@ const curriculumLevels = (name: string, homed: boolean) => {
 			.where(r.eq(catalogTextKind, nodeKinds.text))
 			.where(r.eq(entryKind, nodeKinds.entry))
 			.where(r.eq(entryTextKind, nodeKinds.text))
-			.where(r.eq(Type.base(catalogEnd), Num.add(Type.base(catalog), soleTextSpan)))
-			.where(r.eq(Type.base(entryEnd), Num.add(Type.base(entryNode), soleTextSpan)))
+			.where(r.eq(Type.base(catalogEnd), Num.add(Type.base(catalog), soleTextRange)))
+			.where(r.eq(Type.base(entryEnd), Num.add(Type.base(entryNode), soleTextRange)))
 			.where(r.eq(Text.collapse(relationValue), partOf))
 			.where(r.eq(Text.collapse(catalogText), catalogOf[kind]))
 			.find({ package: pkg, catalog: catalogOf[kind], entry, relation: related })

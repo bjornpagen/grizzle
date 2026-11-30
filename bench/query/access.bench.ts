@@ -91,7 +91,7 @@ const Entry = relation(
 /**
  * R04, R18 and R39: index-recognizable predicates, typed single-assignment SQL and prefix search (R18, R39).
  *
- * One relation, Entry(id, account, kind, amount, code), whose amount is a contract over bigint (a domain column) and
+ * One relation, Entry(id, account, kind, amount, code), whose amount is a domain over bigint (a domain column) and
  * whose code is bounded text holding Latin, CJK and supplementary-plane code points. Its workload asks for the access
  * paths the queries need, and nothing else installs an index. The same fixture serves R05's keyset pages
  * (page.bench.ts), a file of its own, so a page failure records only R05's verdict:
@@ -511,7 +511,7 @@ export default defineGate({
 				gates: ["R04", "R18"],
 				conditions: {
 					workload:
-						"Entry filtered by kind = Open and amount in [lo, hi), amount a contract over bigint",
+						"Entry filtered by kind = Open and amount in [lo, hi), amount a domain over bigint",
 					schemaState: installed,
 					dataDistribution: data,
 					parameters: { lo: "1000", hi: "3000" },

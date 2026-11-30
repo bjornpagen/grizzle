@@ -1,7 +1,7 @@
 /**
  * The apply runner's ledger as a state machine, on PostgreSQL 19.
  *
- * The model is the documented contract: a migrations
+ * The model is the documented domain: a migrations
  * directory of three drafted folders (Shop v1 to v3: the first drafted beside an abandoned schema, whose rows it leaves
  * behind, a loss only the reviewer decides; a placeholder, a law with its Validate files, a concurrent index in a
  * no-transaction file, a handle appended to a roster, a serial field, removed objects dropped in Publish), and a
@@ -34,7 +34,7 @@
  * command the model's state allows, and its parameters in that state, so every drawn program is a sequence of real
  * actions, and a shrunk one is still one.
  *
- * Oracle: the model, the documented contract as a second implementation, against the real database read back. A list a
+ * Oracle: the model, the documented domain as a second implementation, against the real database read back. A list a
  * refusal names is compared as what it is, never by its order: missing folders, markers and edits as sets, losses as a
  * multiset of places, since a file may record several.
  *
@@ -81,7 +81,7 @@ export const ledgerMachine = property.explore(
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the ledger model, the documented contract as a state machine, against the database read back"
+			name: "the ledger model, the documented domain as a state machine, against the database read back"
 		},
 		kept: [],
 		kills: [

@@ -8,19 +8,19 @@ import { Array as Arr } from "effect"
  * pick shrinks toward 0, toward the first option. A sketch whose options are known when it is drawn draws the option
  * itself (`element`), and a kept case states it; a pick is for a list its resolver computes.
  *
- * The span of a pick: 0..0xffff.
+ * The range of a pick: 0..0xffff.
  */
-export const pickSpan = 0x1_0000
+export const pickRange = 0x1_0000
 
 /** A pick: a whole number in 0..0xffff. */
-export const pickGen: Gen<number> = int(0, pickSpan - 1)
+export const pickGen: Gen<number> = int(0, pickRange - 1)
 
 /** The index a pick selects among `n` options: ⌊pick·n/65536⌋, so pick 0 is the first option. */
 export const pickIndex = (pick: number, n: number): number => {
 	if (!Number.isInteger(n) || n < 1) {
 		throw new Error(`a pick selects among at least one option, not ${n}`)
 	}
-	return Math.floor((pick * n) / pickSpan)
+	return Math.floor((pick * n) / pickRange)
 }
 
 /**
@@ -31,7 +31,7 @@ export const pickOf = (index: number, count: number): number => {
 	if (!Number.isInteger(index) || index < 0 || index >= count) {
 		throw new Error(`no option ${index} of ${count}`)
 	}
-	return Math.ceil((index * pickSpan) / count)
+	return Math.ceil((index * pickRange) / count)
 }
 
 /** The option a pick selects. */

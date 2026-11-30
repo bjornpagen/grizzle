@@ -5,7 +5,7 @@
  *
  * - **Law 1, plan identity.** Planned under its scope's advice, in force as production puts it in force (`Vehicle`), a
  *   statement's generated advice is the advice grizzle carries for it, atom for atom; every atom it carries is reported
- *   `matched`, with no flag; and no node is disabled. The comparison is CARRY-CONTRACT §3's: a generated atom whose
+ *   `matched`, with no flag; and no node is disabled. The comparison is CARRY-DOMAIN §3's: a generated atom whose
  *   targets grizzle named (an alias the scope minted, at the top level or a level it minted) is one of the carried, and
  *   every other is a NO_GATHER of a relation at a level PostgreSQL named (a sublink's one item, `"*RESULT*"`). The laws
  *   cover every statement over grizzle's own relations: a read of PostgreSQL's system catalogs stays cost-chosen, with
@@ -867,7 +867,7 @@ const scopeSends = ["every", "sent"] as const
 export type ScopeSends = (typeof scopeSends)[number]
 
 /**
- * An advice scope as the laws read it (CARRY-CONTRACT §4, sql/naming.ts AdviceScope): its label; the advice grizzle
+ * An advice scope as the laws read it (CARRY-DOMAIN §4, sql/naming.ts AdviceScope): its label; the advice grizzle
  * carries for it; its plan's names, each item's alias and its target once for each item it scans (a whole view's alias,
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
  * for each level; its reads, each by its target with the columns its index condition binds, a TID scan's its ctid; the
@@ -1706,7 +1706,7 @@ export type PgClassState = (typeof pgClassStates)[number]
 
 /**
  * The rows a table in the `large` state is counted at: a million, past every cost tie a population of a few pages and
- * one of millions straddle, as the plan contracts sized their tables (test/pg/contracts/observed.ts).
+ * one of millions straddle, as the plan bounds sized their tables (test/pg/plan-bounds/observed.ts).
  *
  * @limitKind measured
  * @owner the plan laws (test/support/advice.ts)

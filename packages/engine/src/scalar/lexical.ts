@@ -183,11 +183,11 @@ export const parseTargetOf = (form: ParseForm, type: ScalarType): LexicalTarget 
 }
 
 /**
- * The lexical target of a type: its own carrier's, a contract's none, since a parse yields its carrier's value and a
- * contract over it is entered by a domain cast after; undefined for a type no lexical form names.
+ * The lexical target of a type: its own carrier's, a domain's none, since a parse yields its carrier's value and a
+ * domain over it is entered by a domain cast after; undefined for a type no lexical form names.
  */
 export const lexicalTargetOf = (type: ScalarType): LexicalTarget | undefined => {
-	if (type.contract !== undefined) {
+	if (type.domain !== undefined) {
 		return undefined
 	}
 	switch (type.carrier) {

@@ -287,7 +287,7 @@ type ReadOptions =
 
 /** How an input is read as the facts of its fields' relation, field by field. */
 interface CastInto {
-	/** write: into the column's type, a contract's or a refinement's domain included, as an insert writes it
+	/** write: into the column's type, a domain's or a refinement's domain included, as an insert writes it
 	 * (`writeValue`). compare: into the column's base type with its typmod only, the cast that
 	 * can change a value, for a deletion, which only compares the input against stored facts: a value outside a
 	 * domain cannot be stored, so it matches no fact instead of raising the domain's check. */
@@ -631,7 +631,7 @@ export const readInputFields = (
  * The logical keys describe the member's values before the statement casts them into the relation's types, and a
  * member column typed only compatibly changes value under that cast, such as numeric(12,4) into numeric(10,2), where
  * 1.001 and 1.002 both become 1.00. So a logical key proves the cast member unique only when every one of
- * its columns already has its field's base type and typmod, so the cast cannot change it; a contract's or a
+ * its columns already has its field's base type and typmod, so the cast cannot change it; a domain's or a
  * refinement's domain only checks a value and never changes it. Otherwise the proof does not hold and the same-key
  * check stays: an elision fires only with its evidence. */
 export const keyUniqueByEvidence = (node: RelNode, relation: RelationInfo): KeyUniqueness => {

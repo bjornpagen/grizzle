@@ -158,7 +158,7 @@ const mixed = (n: number): number => {
  */
 export const sweptColors = (
 	ir: LiveNode
-): { readonly count: number; readonly spans: ReadonlyArray<number> } => {
+): { readonly count: number; readonly ranges: ReadonlyArray<number> } => {
 	const sets = Arr.map(printedSets(ir), (node) => printableIntervals(node.set))
 	const events = new Map<number, [number, number]>([[0, [0, 0]]])
 	const flip = (at: number, set: number): void => {
@@ -199,7 +199,7 @@ export const sweptColors = (
 	}
 	return {
 		count: new Set(Arr.map(inside, keyOf)).size,
-		spans: Arr.map(sets, (set) => {
+		ranges: Arr.map(sets, (set) => {
 			const held = new Set<string>()
 			for (const [lo, hi] of set) {
 				for (let i = firstFrom(lo); i < inside.length && defined(inside[i], "a point") <= hi; i++) {

@@ -80,14 +80,14 @@ interface Member {
 }
 
 /** Each a of two values in each class, so a class holds facts their a tells apart: 0 up to twice the classes. */
-const span = 2 * classes
-const aGen = int(0, span - 1)
+const range = 2 * classes
+const aGen = int(0, range - 1)
 
 /** A b or a v: two values, the fewest at which two facts agree at it or differ. */
 const smallGen = int(1, 2)
 
 /** The other a of `a`'s class. */
-const otherOf = (a: number): number => (a + classes) % span
+const otherOf = (a: number): number => (a + classes) % range
 
 const factGen = (source: Source): BucketFact => ({
 	a: source.draw(aGen),

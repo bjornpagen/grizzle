@@ -1,7 +1,7 @@
 /**
- * Key text bounded by bytes, against PostgreSQL 19: a text whose contract bounds its octet_length at
+ * Key text bounded by bytes, against PostgreSQL 19: a text whose domain bounds its octet_length at
  * keyTextBytes(companions) sits in a key beside those companions in any order, its widest value inserting with no
- * "index row size exceeds btree maximum" (54000), and a value one byte longer is refused by the contract's domain CHECK
+ * "index row size exceeds btree maximum" (54000), and a value one byte longer is refused by the declared domain CHECK
  * (23514), before any index sees it.
  *
  * Each case draws the key's other fields, uuid, natural, integer, smallint, boolean and a closed id, the order of the
@@ -21,7 +21,7 @@
  * exactly the most the B-tree holds, so a budget one byte too large fails the insert there (54000). The generator
  * builds that layout on purpose, beside its free draws.
  *
- * Oracle: PostgreSQL itself, its B-tree item limit (54000) and the contract domain's CHECK (23514).
+ * Oracle: PostgreSQL itself, its B-tree item limit (54000) and the declared domain's CHECK (23514).
  *
  * Features: the text's place in the key, a closed id beside it, the width of the bounding code point, the tight
  * budget, met in the entry that carries the null bitmap, and each kind of field a companion is handed as.
@@ -217,12 +217,12 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 						session.query(`INSERT INTO ${table} (${columns}) VALUES (${values(past)})`, [])
 					)
 					const error = refused._tag === "Failure" ? pgErrorFields(refused.failure) : undefined
-					const keyTextDomain = namesOf(installed).contract("KeyText")
+					const keyTextDomain = namesOf(installed).domain("KeyText")
 					assert.equal(error?.code, "23514", "one byte past the budget is the domain's to refuse")
 					assert.equal(
 						error?.constraint,
 						keyTextDomain.kind === "checked" ? keyTextDomain.constraint : undefined,
-						"the contract's domain CHECK refuses it"
+						"the declared domain CHECK refuses it"
 					)
 				}),
 				Substrate,
@@ -230,7 +230,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 			),
 	oracle: {
 		kind: "postgresql",
-		name: "the B-tree item limit, 54000, and the contract domain's CHECK, 23514"
+		name: "the B-tree item limit, 54000, and the declared domain's CHECK, 23514"
 	},
 	kept: [
 		{

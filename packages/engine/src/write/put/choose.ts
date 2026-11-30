@@ -29,7 +29,7 @@ type PairReason =
 	| "removedRead"
 	| "netting"
 	| "candidateKey"
-	| "spanKey"
+	| "rangeKey"
 	| "unproved"
 
 /** What an update in place may assume of its relation, proved where its choice is made: the payload its UPDATE sets,
@@ -38,7 +38,7 @@ export interface InPlace {
 	readonly payload: NonEmptyReadonlyArray<LawField>
 }
 
-/** A primary key compared for equality, which an ON CONFLICT DO UPDATE's arbiter is: never a span key, an exclusion
+/** A primary key compared for equality, which an ON CONFLICT DO UPDATE's arbiter is: never a range key, an exclusion
  * constraint it takes not (see `choosePutTargets`). */
 export type KeyArbiter = Extract<PrimaryKeyObject, { readonly kind: "key" }>
 
@@ -77,8 +77,8 @@ export type PutChoice = {
 
 /**
  * The fields a stored occupant a put's fact collides with at the primary key may differ from it in, which the put's
- * displacing deletion compares (write/delete/exact.ts): a key's span, at which the fact collides with every occupant of
- * its scalars whose span overlaps its own, then the payload (`payloadOf`); none for a pure set keyed by scalars alone,
+ * displacing deletion compares (write/delete/exact.ts): a key's range, at which the fact collides with every occupant of
+ * its scalars whose range overlaps its own, then the payload (`payloadOf`); none for a pure set keyed by scalars alone,
  * whose one colliding occupant is the fact itself, so its put displaces nothing.
  */
 export const differingOf = (
@@ -87,7 +87,7 @@ export const differingOf = (
 	const key = primaryKeyShape(relation)
 	const payload = payloadOf(relation)
 	const fields = [
-		...(key.kind === "span" ? [key.span] : []),
+		...(key.kind === "range" ? [key.range] : []),
 		...(payload.kind === "keyed" ? payload.fields : [])
 	]
 	return isNonEmpty(fields) ? fields : undefined
@@ -175,9 +175,9 @@ export const inPlaceOf = (info: ActionInfo, payload: Payload): ReadonlyArray<Law
  * refuses a put of an immutable owner.
  *
  * The pair's deletion displaces every occupant the put's fact collides with at the primary key and differs from
- * (`differingOf`, write/delete/exact.ts): at a scalar key the occupant at its key, at a key holding a span each occupant
- * of its scalars whose span overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it, so a put of a span key
- * holds its fact over every point of its span, as a put of a scalar key holds its fact at its key.
+ * (`differingOf`, write/delete/exact.ts): at a scalar key the occupant at its key, at a key holding a range each occupant
+ * of its scalars whose range overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it, so a put of a range key
+ * holds its fact over every point of its range, as a put of a scalar key holds its fact at its key.
  *
  * Any other put lowers to the DELETE-then-insert pair (deleteThenInsert) when:
  *
@@ -219,12 +219,12 @@ export const inPlaceOf = (info: ActionInfo, payload: Payload): ReadonlyArray<Law
  *   unique values takes no part in a swap, and a swap or a true collision lies among the moved rows, which the pair
  *   handles as it does any. Where existingKeysProof proves every row carries a stored fact's key and, from that same
  *   fact, every such field, a described put in a stratum that deletes nothing of the relation, no value moves and the
- *   put is the UPDATE ... FROM alone, a put of a test by its own name; a span key keeps the pair (candidateKey), and so
+ *   put is the UPDATE ... FROM alone, a put of a test by its own name; a range key keeps the pair (candidateKey), and so
  *   does a put of a relation a read-back reads a delta of: the split's delta is its statements', the update's and the
  *   insert half's added rows, the displacing deletion's and the update's removed, and a read-back reads the rows of
  *   one statement (write/schedule/plan.ts ReadBackCrossesStatements), as the pair's added rows are its insert's;
  * - it is described and nothing below proves a better target;
- * - its relation's primary key contains a span field and the put would be an ON CONFLICT DO UPDATE: the key is an
+ * - its relation's primary key contains a range field and the put would be an ON CONFLICT DO UPDATE: the key is an
  *   exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for the inferred form, and only
  *   DO NOTHING by name). UPDATE ... FROM inserts nothing and stays admissible.
  *
@@ -328,7 +328,7 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 										arbiter: primary,
 										slot: reads.slot
 									})
-								: pair("spanKey")
+								: pair("rangeKey")
 					}
 					if (deletions.length === 0 && existingKeysProof(reads.node, relation, kept)) {
 						return chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })

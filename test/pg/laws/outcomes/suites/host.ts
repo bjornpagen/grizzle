@@ -350,7 +350,7 @@ export type AccountFeature =
  *
  * Accounts holds, on one relation, every native refusal the host judges a stated fact against: a row CHECK over a
  * written field (Positive), a row CHECK over a generated field (WithinRate, units at most the rate), a row CHECK over two
- * vector fields (Distinct, from <> to), which the host evaluates over the vectors' own host values, a contract's domain
+ * vector fields (Distinct, from <> to), which the host evaluates over the vectors' own host values, a declared domain
  * (Units, at most 1000), a pattern's domain (^[a-z]{1,8}$), which the code and the alias share, each its own law, and a
  * generated column's NOT NULL (rate, Rate.at("rate", tier), which Rate holds no row of for gold). Each case writes one
  * to four accounts, inserted or put, each drawn inside or outside each rule.

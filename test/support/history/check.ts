@@ -31,7 +31,7 @@ const concurrentReasons = [
 	"Deadlock",
 	"UnseenOccupant",
 	"PutTargetConflict",
-	"SpanKeyChange"
+	"RangeKeyChange"
 ] as const satisfies ReadonlyArray<TransientTag>
 
 /** Why a direct writer's transaction committed nothing: 40001 or 40P01. */
@@ -64,7 +64,7 @@ interface RecordedHead {
 	/** The writer whose operations run in order on one connection. */
 	readonly writer: string
 	readonly ops: ReadonlyArray<HostOp>
-	/** The operation's span on the exploration's event clock: its first move's issue and its last step's finish. */
+	/** The operation's range on the exploration's event clock: its first move's issue and its last step's finish. */
 	readonly start: number
 	readonly end: number
 }
@@ -225,7 +225,7 @@ const departure = (r: Recorded, expected: Expected): string | undefined => {
 }
 
 /**
- * Whether a direct writer's refusal by a key or a span key at `state`, its place, is an occupant its snapshot did not
+ * Whether a direct writer's refusal by a key or a range key at `state`, its place, is an occupant its snapshot did not
  * hold: a fact one of `later`, the committed operations after it in the order, made present while overlapping it in real
  * time, so committed after its snapshot, colliding under the law with a fact it writes. PostgreSQL checks a unique
  * index or an exclusion constraint against every committed row, whatever the snapshot, and makes the violation 40001
@@ -245,7 +245,7 @@ const unseenOccupant = (
 	}
 	const refused = r.outcome.laws
 	const found = Arr.findFirst(h.host.laws, (l) =>
-		(l.kind === "key" || l.kind === "spanKey") && refused.includes(l.law)
+		(l.kind === "key" || l.kind === "rangeKey") && refused.includes(l.law)
 			? Option.some(l)
 			: Option.none()
 	)
@@ -408,7 +408,7 @@ const serialOrder = (
  * The after-the-fact check of a generated history, Elle-style.
  *
  * A history is what concurrent writers did, every one at SERIALIZABLE: each operation's host operations, its writer
- * (grizzle, or direct SQL), its outcome, and its span on the exploration's event clock, from its first move to its last
+ * (grizzle, or direct SQL), its outcome, and its range on the exploration's event clock, from its first move to its last
  * step's finish. The checks:
  *
  * 1. every law's violation query, evaluated by the host, is empty on the committed
@@ -427,7 +427,7 @@ const serialOrder = (
  *    at their statement), and its witness names only violating facts by their keys: none for a native violation a
  *    direct writer meets, whose key PostgreSQL states only in prose, some for every other. SSI orders the committed
  *    transactions; a refused transaction committed nothing, and only the order it read in is asked of it. A direct
- *    writer's key or span key refusal is explained there too by a fact a committed operation after it in the order and
+ *    writer's key or range key refusal is explained there too by a fact a committed operation after it in the order and
  *    overlapping it in real time made present at the key of a fact it writes (unseenOccupant): PostgreSQL meets a key
  *    committed after the writer's snapshot at the statement, and only SSI's dangerous structures turn that into 40001.
  *

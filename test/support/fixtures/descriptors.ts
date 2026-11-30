@@ -1,6 +1,6 @@
 /**
- * Field descriptors as a JavaScript caller builds them: the public contract and span over the admission cores
- * (scalar/contract.ts contractParts, scalar/span.ts spanParts), every argument unknown, so a test passes what the
+ * Field descriptors as a JavaScript caller builds them: the public domain and range over the admission cores
+ * (scalar/domain.ts domainParts, scalar/range.ts rangeParts), every argument unknown, so a test passes what the
  * public types forbid and meets the refusals the admission cores raise. Each defines its descriptor through the
  * registry (scalar/registry.ts defineField), so the schema builders admit it as a builder-made descriptor.
  */
@@ -9,7 +9,8 @@ import { type Column, hostColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { descText, type ExprDesc } from "#compiler/ir/desc.ts"
-import { admitContractCall, contractParts } from "#compiler/scalar/contract.ts"
+import { admitDomainCall, domainParts } from "#compiler/scalar/domain.ts"
+import { rangeColumn, rangeParts } from "#compiler/scalar/range.ts"
 import {
 	bareEnv,
 	carrierSql,
@@ -17,9 +18,8 @@ import {
 	defineField,
 	describeField
 } from "#compiler/scalar/registry.ts"
-import { spanColumn, spanParts } from "#compiler/scalar/span.ts"
 
-interface ContractDescriptor extends Descriptor {
+interface DomainDescriptor extends Descriptor {
 	readonly name: string
 	/** The descriptor the caller passed, unchanged: a str.regex field keeps its pattern. */
 	readonly base: object
@@ -27,19 +27,19 @@ interface ContractDescriptor extends Descriptor {
 }
 
 /**
- * A contract's descriptor from its admitted parts, with the contract's members; its column is the base's, read as the
+ * A domain's descriptor from its admitted parts, with the domain's members; its column is the base's, read as the
  * host type (core/decoder.ts hostColumn). `rest` is what follows the base. describeField admitted `base`, so it is an
  * object or a function: the public `base` member is the caller's descriptor itself, and an unowned str.regex field keeps
  * its pattern.
  */
-export const admitContract = (
+export const admitDomain = (
 	name: unknown,
 	base: unknown,
 	rest: ReadonlyArray<unknown>
-): ContractDescriptor => {
-	const parts = contractParts(name, base, rest)
+): DomainDescriptor => {
+	const parts = domainParts(name, base, rest)
 	if (base === null || (typeof base !== "object" && typeof base !== "function")) {
-		throw malformedDescription(captureLoc(`contract ${parts.name} base`, []), "a field descriptor")
+		throw malformedDescription(captureLoc(`domain ${parts.name} base`, []), "a field descriptor")
 	}
 	const column: Column<unknown> = hostColumn(parts.base.column)
 	return defineField(
@@ -52,17 +52,17 @@ export const admitContract = (
 	)
 }
 
-/** contract()(name, base) or contract()(name, base, predicate), the second call, as a JavaScript caller calls it. */
-export const contractDescriptor = (
+/** domain()(name, base) or domain()(name, base, predicate), the second call, as a JavaScript caller calls it. */
+export const domainDescriptor = (
 	name: unknown,
 	base: unknown,
 	...rest: ReadonlyArray<unknown>
-): ContractDescriptor => admitContract(name, base, rest)
+): DomainDescriptor => admitDomain(name, base, rest)
 
-/** contract(...first), the first call, as a JavaScript caller calls it, then its second (contractDescriptor). */
-export const contractCall = (...first: ReadonlyArray<unknown>): typeof contractDescriptor => {
-	admitContractCall(first)
-	return contractDescriptor
+/** domain(...first), the first call, as a JavaScript caller calls it, then its second (domainDescriptor). */
+export const domainCall = (...first: ReadonlyArray<unknown>): typeof domainDescriptor => {
+	admitDomainCall(first)
+	return domainDescriptor
 }
 
 /**
@@ -70,9 +70,9 @@ export const contractCall = (...first: ReadonlyArray<unknown>): typeof contractD
  * given, as given, and its Description the normalized width. Its column converts endpoints with the admitted
  * endpoint's column.
  */
-export const spanDescriptor = (endpoint: unknown, ...rest: ReadonlyArray<unknown>) => {
-	const parts = spanParts(endpoint, rest)
-	const column = spanColumn(parts.endpoint.column)
+export const rangeDescriptor = (endpoint: unknown, ...rest: ReadonlyArray<unknown>) => {
+	const parts = rangeParts(endpoint, rest)
+	const column = rangeColumn(parts.endpoint.column)
 	return defineField(
 		{},
 		carrierSql.range4,

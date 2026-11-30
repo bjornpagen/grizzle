@@ -440,7 +440,7 @@ export const takeBoundParametersBindsABoundParameterAtItsDeclaredTypeAndRefusesO
 				original:
 					"\t\t\t\treturn this.params.scalar(bound.param, p.type, this.baseTypeRef(p.type))",
 				replacement:
-					'\t\t\t\treturn this.params.scalar(bound.param, { carrier: "int4", caps: p.type.caps, contract: undefined }, types.integer)',
+					'\t\t\t\treturn this.params.scalar(bound.param, { carrier: "int4", caps: p.type.caps, domain: undefined }, types.integer)',
 				why: "A take's bound parameter is bound as int4 whatever its declaration; the bound parameter search fails."
 			}
 		]

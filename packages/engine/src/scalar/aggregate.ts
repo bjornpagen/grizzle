@@ -23,7 +23,7 @@ export type AggregateName = "count" | "sum" | "mean" | "min" | "max"
 
 /**
  * Whether an aggregate of one argument returns one of its values unchanged, so its result is of the type its argument's
- * term has, contract included: min and max do, over boolean as bool_and and bool_or; sum and mean compute a value.
+ * term has, domain included: min and max do, over boolean as bool_and and bool_or; sum and mean compute a value.
  */
 export const returnsInput: { readonly [N in Exclude<AggregateName, "count">]: boolean } = {
 	sum: false,
@@ -348,8 +348,8 @@ const refusedAggregate = (loc: SourceLoc, capability: string): Result.Result<nev
  * | exact integer    | exact integer    | numeric          |
  * | exact money      | exact money      | refused          |
  *
- * r.count is bigint. A contract input contributes its base to r.sum and r.mean, whose result is no contract until an
- * explicit cast; r.min and r.max return an input unchanged and keep its type, contract included. Numeric sums and
+ * r.count is bigint. A domain input contributes its base to r.sum and r.mean, whose result is no domain until an
+ * explicit cast; r.min and r.max return an input unchanged and keep its type, domain included. Numeric sums and
  * means carry no typmod: each is a computed numeric whose bound its argument's gives, a sum's integer digits widened by
  * the rows' (rowDigits) and a mean's scale PostgreSQL's division's (numericMaxDisplayScale), refused as ResourceBound
  * where it passes numeric's integer digits; an exact sum is refused there too. Over boolean, r.min is bool_and and r.max is bool_or, matching false < true.
@@ -438,7 +438,7 @@ export const unaryOverload = (
 			lowering: entry.lowering
 		}))
 	}
-	/** min and max keep the input's type, contract included. */
+	/** min and max keep the input's type, domain included. */
 	const kept = arg
 	if (c === "bool") {
 		const sql = name === "min" ? "bool_and" : "bool_or"

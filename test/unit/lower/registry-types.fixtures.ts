@@ -20,7 +20,7 @@ export const registryTyped = (column: HeadingColumn): void => {
 	const type = column.type
 	if (
 		isPlainCarrier(type.carrier) &&
-		type.contract === undefined &&
+		type.domain === undefined &&
 		numericTypmodOf(type) === undefined
 	) {
 		assert.ok(
@@ -28,7 +28,7 @@ export const registryTyped = (column: HeadingColumn): void => {
 			`${column.name}: the registry's ${type.carrier}`
 		)
 	}
-	if (textOf(type) === "wildcard" && type.contract === undefined) {
+	if (textOf(type) === "wildcard" && type.domain === undefined) {
 		assert.ok(sameScalarType(type, wildcardText), `${column.name}: the registry's wildcard text`)
 	}
 }

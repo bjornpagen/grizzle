@@ -34,13 +34,13 @@ import {
 	foldGen,
 	latestBound,
 	runFold,
-	runSpan,
+	runRange,
 	runUpkeep,
-	type SpanFeature,
-	spanGen,
+	type RangeFeature,
+	rangeGen,
 	unmovedBound,
-	spanMomentFirst,
-	spanShownFirst,
+	rangeMomentFirst,
+	rangeShownFirst,
 	type UpkeepFeature,
 	upkeepBoundTemplate,
 	upkeepGen
@@ -119,10 +119,10 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 
 /**
  * A successor's upkeep reads one row of the relation its fold reads for each row before it, however many rows past the
- * cut the unit holds (analysis/theory/successor.ts): Span, each item shown with its session's least later moment
- * (ledger's presentedSpans), stored at (child, s), re-derives the session a moment touched at its COMMIT, each item's
+ * cut the unit holds (analysis/theory/successor.ts): Range, each item shown with its session's least later moment
+ * (ledger's presentedRanges), stored at (child, s), re-derives the session a moment touched at its COMMIT, each item's
  * end the one moment past it, read by one descent of Moment's key order (analysis/theory/navigate.ts #chain), whichever
- * match the rule states first. Over SpanBound (upkeep-bound.fixtures.ts), each case shows one or four items in session 1
+ * match the rule states first. Over RangeBound (upkeep-bound.fixtures.ts), each case shows one or four items in session 1
  * with four moments after them, beside 2,048 other learners' sessions, committed, and measures the judge's work at a
  * later moment's COMMIT; then adds sixteen or sixty-four moments more, committed, and measures again.
  *
@@ -132,23 +132,23 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
  *
  * Oracle: a bound and invariance, as above: each statement does the same work beside four moments and beside the many.
  * A fold over
- * every moment past each item, the rule as written, reads the added moments for every item (ledger's presentedSpans,
+ * every moment past each item, the rule as written, reads the added moments for every item (ledger's presentedRanges,
  * 180 to 244 pages a write).
  */
 export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverManyItsUnitHolds =
-	property.exhaust(finite(spanGen), {
-		needs: { shown: Substrate.fresh(spanShownFirst), moment: Substrate.fresh(spanMomentFirst) },
+	property.exhaust(finite(rangeGen), {
+		needs: { shown: Substrate.fresh(rangeShownFirst), moment: Substrate.fresh(rangeMomentFirst) },
 		situations: [
 			"the successor's upkeep ran, shown first",
 			"the successor's upkeep ran, moment first"
-		] satisfies ReadonlyArray<Reached<SpanFeature>>,
+		] satisfies ReadonlyArray<Reached<RangeFeature>>,
 		check:
 			({ shown, moment }, c) =>
 			(drawn) =>
 				Effect.gen(function* () {
 					const { substrate, value } = yield* drawn.order === "shown first" ? shown : moment
 					const session = yield* substrate.session({ ...ownerSession(), label: "successor bound" })
-					yield* runSpan(value, session, drawn, c)
+					yield* runRange(value, session, drawn, c)
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "universal",
@@ -161,7 +161,7 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 					"test/pg/derived/upkeep-bound.test.ts#aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverManyItsUnitHolds:-:0.0.0"
 				),
 				reason:
-					"STOREDFIX's measure on main 587fd269: Span's upkeep loop read 24 rows of Moment where 8 bound it, the take of the one moment past the cut reading Moment through two fenced pass-through projections, so PostgreSQL sorted every moment past the item",
+					"STOREDFIX's measure on main 587fd269: Range's upkeep loop read 24 rows of Moment where 8 bound it, the take of the one moment past the cut reading Moment through two fenced pass-through projections, so PostgreSQL sorted every moment past the item",
 				since: "2026-11-27"
 			}
 		],
@@ -170,7 +170,7 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\t\t\tconst successor = successorAt(read)\n",
 				replacement: "\t\t\tconst successor: Successor | undefined = undefined\n",
-				why: "A successor read by its rows past the cut, folded: ledger's presentedSpans' upkeep reads every later moment of the sitting for each presentation, 180 to 244 pages a write where one descent per presentation reads a few."
+				why: "A successor read by its rows past the cut, folded: ledger's presentedRanges' upkeep reads every later moment of the sitting for each presentation, 180 to 244 pages a write where one descent per presentation reads a few."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
@@ -182,7 +182,7 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 				file: "packages/engine/src/analysis/theory/successor.ts",
 				original: '\tconst dir = fn === "min" ? "asc" : "desc"\n',
 				replacement: '\tconst dir = fn === "min" ? "desc" : "asc"\n',
-				why: "A least fold read by the greatest row past its cut: each presentation's span ends at the sitting's last moment, a span covering every later presentation's."
+				why: "A least fold read by the greatest row past its cut: each presentation's range ends at the sitting's last moment, a range covering every later presentation's."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -198,7 +198,7 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
  * unit holds: Latest, each session's latest moment (ledger's latestMoments), its fold of Moment's last key field at the
  * session read as Moment's last row there, one descent (analysis/theory/navigate.ts extremeOf); Unmoved, each session
  * showing an item at an instant no moment stands at, its head the session alone, read by one witness (oneWitness). Over
- * SpanBound, each case holds four items and four moments in session 1 beside 2,048 other learners' sessions, committed,
+ * RangeBound, each case holds four items and four moments in session 1 beside 2,048 other learners' sessions, committed,
  * measures the judge's work at a later moment's COMMIT, adds sixteen or sixty-four rows to the session, later moments or
  * unmoved items, committed, and measures again.
  *

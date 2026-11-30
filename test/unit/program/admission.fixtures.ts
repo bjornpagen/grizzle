@@ -17,7 +17,7 @@ const slotKey = Symbol("Slot")
 const tallyKey = Symbol("Tally")
 /**
  * The fields of the relation every case admits a row of: one at each site a value sits, each integer type, a text, a
- * date, a numeric of a typmod and a bytes value, plainly and under a contract whose predicate the host judges (a refined
+ * date, a numeric of a typmod and a bytes value, plainly and under a domain whose predicate the host judges (a refined
  * field, the domain loop's), so a value the input function refuses reaches both the column's type and its domain.
  */
 export const cellFields = {

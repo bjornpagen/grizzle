@@ -15,7 +15,7 @@
  *   branch compiles exactly when the conjunction lies inside the parse's form, a case neither pattern alone proves among
  *   them;
  * - **its size:** its CHECK prints in no more bytes than its members' own tests joined by AND, so a conjunction's
- *   installation is linear in its members, conjunctions of classes over XML's name ranges, which span the planes as an
+ *   installation is linear in its members, conjunctions of classes over XML's name ranges, which range the planes as an
  *   NCName's do, among them.
  *
  * Oracles: ECMAScript's membership of every member; brute force over every short text and walks of the inner members;

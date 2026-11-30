@@ -373,7 +373,7 @@ export class AnalyzedPatterns extends CompilePatterns implements PatternAutomata
  * sql/print.ts prints), as data: `VALUE IN (<literal>, <literal>)` of a finite language's members, `VALUE = <literal>`
  * of its one member (sql/build.ts isIn), `VALUE ~ <literal>` of each ARE joined by ` AND `, each literal its text
  * between quotes, a quote inside doubled, cast to text. It is what
- * choose compares two equivalent checks' bytes by, read here without the printer, so the text analysis, which a contract's
+ * choose compares two equivalent checks' bytes by, read here without the printer, so the text analysis, which a domain's
  * parser runs where it is built, loads no SQL printer; test/unit/text/check-bytes.test.ts holds it to the printer's text.
  */
 const checkSpelling = {
@@ -407,7 +407,7 @@ const memberBytes = literalBytes("")
 /**
  * The UTF-8 bytes a check's predicate over VALUE prints in (checkSpelling), what choose compares two equivalent checks
  * by. Every CHECK prints its predicate in one place whatever its form, alone inside `CHECK (VALUE IS NULL OR (...) IS
- * TRUE)` or as a term of a contract's conjunction, so the predicates' bytes order the statements as the statements' own
+ * TRUE)` or as a term of a domain's conjunction, so the predicates' bytes order the statements as the statements' own
  * bytes do.
  */
 export const predicateBytes = (check: PatternCheck): number => {

@@ -143,7 +143,7 @@ export const judgedGeneration = (field: Pick<WitnessField, "writing">): ExprTabl
  * How a CHECK of a table that states laws judges a row: its row predicate (`CHECK ((p) IS TRUE)`); its containment into
  * a closed relation, its guard's conjuncts, its pairs, each a field of the row with the field of the closed side it
  * meets, unless one reads a law column, which the host leaves unjudged, and the side's key and payload fields and rows;
- * or a span field's endpoint at a contract's level.
+ * or a range field's endpoint at a domain's level.
  */
 export type CheckTest =
 	| { readonly kind: "row"; readonly predicate: ExprTable }
@@ -175,7 +175,7 @@ export interface LawCheckData {
 }
 
 /** A unique or exclusion object of a written relation, as the witness reads it: its installed constraint's name and the
- * fields a conflict at it names, its compared fields then its span (laws/model/uniques.ts witnessFields), by name. */
+ * fields a conflict at it names, its compared fields then its range (laws/model/uniques.ts witnessFields), by name. */
 export interface WitnessUnique {
 	readonly name: ConstraintName
 	readonly fields: NonEmptyReadonlyArray<string>
@@ -184,7 +184,7 @@ export interface WitnessUnique {
 /**
  * A relation the ChangeSet writes, as the witness judges its rows: its name and installed table, its fields, its declared
  * keys by their fields' names, the primary key first, its unique and exclusion objects, the law columns its families
- * draw on it by key with their types, and every CHECK of its table that states laws, the law model's and its spans'
+ * draw on it by key with their types, and every CHECK of its table that states laws, the law model's and its ranges'
  * endpoint CHECKs.
  */
 export interface WitnessTable {
@@ -965,7 +965,7 @@ const checked = (e: Evaluated): Verdict => {
  * is a value of every level below `at` and not of `at`. A value outside a lower level is that level's refusal.
  */
 const breaksLevel = (judge: Judge, value: HostValue, at: ScalarType): Verdict => {
-	const below = at.contract?.base
+	const below = at.domain?.base
 	const inner = below === undefined ? true : judge.member(value, below)
 	const whole = judge.member(value, at)
 	if (inner === undefined || whole === undefined || !inner) {
@@ -974,9 +974,9 @@ const breaksLevel = (judge: Judge, value: HostValue, at: ScalarType): Verdict =>
 	return whole ? "holds" : "breaks"
 }
 
-/** The levels of a type, outermost first: the type, then each contract's base. */
+/** The levels of a type, outermost first: the type, then each domain's base. */
 const levels = (t: ScalarType): ReadonlyArray<ScalarType> => {
-	const base = t.contract?.base
+	const base = t.domain?.base
 	return base === undefined ? [t] : [t, ...levels(base)]
 }
 
@@ -1025,7 +1025,7 @@ const closedContainment = (
 	return "breaks"
 }
 
-/** A span's endpoints as the host holds them, each an endpoint value. */
+/** A range's endpoints as the host holds them, each an endpoint value. */
 const endpointsOf = (value: unknown): ReadonlyArray<unknown> =>
 	typeof value === "object" && value !== null && "start" in value && "end" in value
 		? [value.start, value.end]
@@ -1066,7 +1066,7 @@ interface LawCheck {
 
 /**
  * Every CHECK of `relation`'s table that states laws, as the host judges it (`LawCheckData`): its row CHECKs, its
- * containments into closed relations, and its spans' endpoint CHECKs of a contract. Its span shape, width and date range
+ * containments into closed relations, and its ranges' endpoint CHECKs of a domain. Its range shape, width and date range
  * CHECKs state none: the codec refuses what they would before any SQL.
  */
 const lawChecks = (judge: Judge, relation: WitnessTable): ReadonlyArray<LawCheck> =>
@@ -1172,19 +1172,19 @@ const brokenLaws = (
 }
 
 /**
- * Whether one level of a type is the one a domain's law states of a column it types: a contract's level its contract's
- * law, the column's structural text level, which no contract wraps, its field's pattern law, and a variant column's
- * one level, which no contract wraps, its field's variant law, whichever domain raised it, the variant's own or an arm
+ * Whether one level of a type is the one a domain's law states of a column it types: a domain's level its domain's
+ * law, the column's structural text level, which no domain wraps, its field's pattern law, and a variant column's
+ * one level, which no domain wraps, its field's variant law, whichever domain raised it, the variant's own or an arm
  * field's, each of which a member of the variant is a member of (scalar/compute/evaluate.ts variantMembership). No
  * other law is a type level's.
  */
 const levelStates = (level: ScalarType, law: StatedLaw): boolean => {
 	switch (law.kind) {
 		case "domain":
-			return level.contract?.name === law.domain
+			return level.domain?.name === law.domain
 		case "pattern":
 		case "variant":
-			return level.contract === undefined
+			return level.domain === undefined
 		case "primaryKey":
 		case "key":
 		case "check":
@@ -1355,9 +1355,9 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
  *   whose NOT NULLs the CHECK's refusal proves held (refusedByNotNull);
  * - a containment into a closed relation, a table CHECK: a fact its guard is true of, never one it leaves unknown, that
  *   no row of the target's side meets at every pair;
- * - a span's endpoint CHECK of a contract: a fact whose span has an endpoint inside every level below the contract
- *   and outside the contract;
- * - a domain's CHECK, a contract's, a pattern's or a variant's: a fact one of whose columns the domain types in the
+ * - a range's endpoint CHECK of a domain: a fact whose range has an endpoint inside every level below the domain
+ *   and outside the domain;
+ * - a domain's CHECK, a domain's, a pattern's or a variant's: a fact one of whose columns the domain types in the
  *   statement's tables holds a value inside every level below its law's and outside its law's own, a variant column's
  *   value outside its variant, each field of its arm judged by its own type and the arm's check, whichever of the
  *   domains its CHECK casts to raised, a generated field the value PostgreSQL generates into its domain from the row
@@ -1473,11 +1473,11 @@ export const aboveJudgement = (
 }
 
 /**
- * The first field of `judged` whose value is outside its domain, its contract and its patterns or its variant's, as
+ * The first field of `judged` whose value is outside its domain, its domain and its patterns or its variant's, as
  * PostgreSQL holds each value before it computes anything of it: the one judgment of a value's domain on the host,
- * every admission's, an evaluated row's (program/evaluate.ts admission), a decoded row's (program/decode.ts) and a parsed contract value's (contract/parser.ts), each value read by
+ * every admission's, an evaluated row's (program/evaluate.ts admission), a decoded row's (program/decode.ts) and a parsed domain value's (domain/parser.ts), each value read by
  * `held`, the value its field's type admitted. None when every value is inside its domain. The judge evaluates every
- * contract, pattern and arm check a schema's types state, so one it does not is a defect.
+ * domain, pattern and arm check a schema's types state, so one it does not is a defect.
  */
 export const outsideDomain = <F extends JudgedField>(
 	judge: Judge,

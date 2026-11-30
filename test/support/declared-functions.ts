@@ -52,7 +52,7 @@ const valueTypes = [
 ] as const
 export type ValueType = (typeof valueTypes)[number]
 
-/** Each value type's field: a base type, a refined text, or the natural contract. */
+/** Each value type's field: a base type, a refined text, or the natural domain. */
 const fieldOf: { readonly [T in ValueType]: FieldBase } = {
 	integer: int4,
 	bigint: int8,

@@ -420,7 +420,7 @@ export const baseNeed = {
 						servedShop.schema,
 						testCompile
 					)
-				).params.domains,
+				).params.patternDomains,
 				(use) => identifierOf(paramDomainIdentity(use.place, use.regex))
 			),
 			"the pattern domains the served parameters name"

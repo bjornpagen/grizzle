@@ -87,7 +87,7 @@ export const laterCommitBelow: Schedule = {
 }
 
 /** Where a writer's steps stand in a schedule, by their positions: its begin and its commit. */
-interface Span {
+interface Range {
 	readonly begin: number
 	readonly commit: number
 }
@@ -95,7 +95,7 @@ interface Span {
 /** Each writer's steps' positions in `schedule`, and the observer's snapshot's. */
 const positionsOf = (
 	schedule: Schedule
-): { readonly writers: ReadonlyArray<Span>; readonly snapshot: number } => {
+): { readonly writers: ReadonlyArray<Range>; readonly snapshot: number } => {
 	const begins = new Map<number, number>()
 	const commits = new Map<number, number>()
 	const snapshot = { at: 0 }

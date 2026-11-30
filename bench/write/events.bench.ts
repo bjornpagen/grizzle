@@ -31,7 +31,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * R12: treat trigger queue size as a transaction resource, measured as repeated checks of one key per transaction and
  * the deferred-event queue cost.
  *
- * R12 states no gate paragraph, so its gate is the performance contract's "measurement that can disprove the
+ * R12 states no gate paragraph, so its gate is the performance bound's "measurement that can disprove the
  * performance assumption". The assumptions measured:
  * - the AFTER-trigger event list grows with the events a transaction queues, in chunks of at most 1MB under
  *   TopTransactionContext, with no spill: its memory is read from the backend's AfterTriggerEvents

@@ -87,7 +87,7 @@ export const roleAsideName = (temporaries: TemporaryCensus, role: string): strin
 }
 
 /** Whether a constraint of each kind is a key: a constraint with an index of its own, which takes the constraint's
- * name, a primary key, a candidate key or a span key's exclusion constraint. */
+ * name, a primary key, a candidate key or a range key's exclusion constraint. */
 export const ownsIndex: { readonly [K in TableConstraint["kind"]]: boolean } = {
 	primaryKey: true,
 	unique: true,
@@ -133,10 +133,10 @@ export const relationAside = (
  *
  * PostgreSQL keeps one name space per schema for types, where each table's row type lives
  * beside the domains, and one for relations, tables among them. The naming door gives tables,
- * derived relations, rosters' domains and contracts' domains their declared names, one name space for all four, so a
+ * derived relations, rosters' domains and declared domains their declared names, one name space for all four, so a
  * migration may give a name to an object of another kind than the one holding it before:
  * - a roster's domain taking a removed table's name;
- * - a table taking a removed contract's domain's;
+ * - a table taking a removed declared domain's;
  * - a derived relation taking a stored one's.
  * The holder stands until the end of the migration, so the taker could be neither created nor renamed into the name.
  * Two such takers may also swap names (a table A renamed to B while a domain B is renamed to A), a cycle that no order

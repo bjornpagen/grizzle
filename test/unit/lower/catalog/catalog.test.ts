@@ -2,7 +2,7 @@
  * The compile-target catalog's recognizers (lower/shapes/catalog, rules R26-R31, R41, R42) without a database: each
  * applies exactly where its module's documented preconditions hold, and the composition is kept, applying none of its
  * own, where one fails. Every query is the language's own composition of a construct, checked by the real checker
- * (test/support/pg/catalog/queries.ts), and every search is exhaustive over the shapes the compositions' parameters span.
+ * (test/support/pg/catalog/queries.ts), and every search is exhaustive over the shapes the compositions' parameters range.
  *
  * - R26 in any spelling: the inclusive lexicographic order is recognized in every spelling and direction and orders its
  *   window as spelled; the strict order and a conjunction of field comparisons are kept.
@@ -20,7 +20,7 @@
  * Oracle: each module's documented preconditions turned into a checker (a specification), the set of entries a rewrite
  * applied compared to the set they admit; determinism is the universal law that one input rewrites alike. What a
  * rewritten query delivers is unit/lower/catalog/reference's and pg/catalog/agreement's; the prose of a kept
- * composition's reason is no contract.
+ * composition's reason is no part of the specification.
  *
  * Features: each verdict of each search's shape classes ("recognized" and "kept" per spelling, "windowed" and "kept"
  * per head, "rewritten" and "probed" per neighbor kind), every one required of the space.

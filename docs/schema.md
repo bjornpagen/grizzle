@@ -181,7 +181,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   domain is installed whether or not a field is natural. A count meets a natural field, parameter or literal and is
   written into a natural field as it is; a count beside a `int8` is two types, so type that side `natural`, which
   is what it holds, and an arithmetic's exact integer meets a count as `Type.base(count)`. A negative value is an
-  outcome on the law `{ kind: "contract", contract: "natural" }`. No other domain may be named `natural`.
+  outcome on the law `{ kind: "domain", domain: "natural" }`. No other domain may be named `natural`.
 - **`exactInteger` and `exactMoney`** are the types integer and money arithmetic deliver, of any size, as stored
   fields: an exact integer, a `bigint`, and exact money, a `Money` of any count of cents, so a query's
   `Num.add(balance, amount)`, `Num.mul(a, b)` or a sum over money is written into one as it is, by a ChangeSet member,
@@ -792,7 +792,7 @@ definition too.
   its rules. An aggregate (`r.count()`, `r.min(x)` and the others) is read by a unit-local rule, below, and by a rule
   its probes judge where the law reads it inside one unit: its terms hold the unit fields of every relation the
   aggregate's body matches, so a probe folds again only groups whose rows one unit holds. Any other is refused
-  (`UnsupportedLawFamily`), naming the relation whose unit is left free and the remedy: where the groups span units, as
+  (`UnsupportedLawFamily`), naming the relation whose unit is left free and the remedy: where the groups cross units, as
   a count of every learner's attempts at an item does, group within a unit, adding the unit's fields to the grouping;
   where the groups lie inside one unit and the law's terms leave it free, as a key at the item alone over each learner's
   count of an item does, bind the unit's fields in the law. Its probe would fold every group at its terms again at each
@@ -1873,7 +1873,7 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor])
   domains, the constants and grizzle's functions. Every reference across schemas is qualified.
 - **One installation.** The config lists `Ledger`, its top level, and both levels install together: one migrations
   directory, `migrations/qti/`, named by the root, one snapshot recording each level and one ledger. A migration
-  spans every level, so a change of `Qti` that a view or foreign key of `Ledger` reads drops and recreates it in one
+  covers every level, so a change of `Qti` that a view or foreign key of `Ledger` reads drops and recreates it in one
   transaction, and a rename of a `Qti` table or field reaches `Ledger`'s foreign keys and views in place. A level added
   on top later is the next migration of the same installation. A relation moved to another level is a new table there:
   `--drop` the old one, as for any stored relation.

@@ -299,11 +299,11 @@ export type CellRead =
 	| "a negative int4"
 
 /**
- * PostgreSQL's `substring(S FROM from FOR span)` of a bit string's text: the positions from `from`, 1-based, for
- * `span`, cut to those inside S, so empty past either end.
+ * PostgreSQL's `substring(S FROM from FOR range)` of a bit string's text: the positions from `from`, 1-based, for
+ * `range`, cut to those inside S, so empty past either end.
  */
-const substring = (text: string, from: number, span: number): string =>
-	Str.slice(Math.max(from - 1, 0), Math.max(from - 1 + span, 0))(text)
+const substring = (text: string, from: number, range: number): string =>
+	Str.slice(Math.max(from - 1, 0), Math.max(from - 1 + range, 0))(text)
 
 /** PostgreSQL's cast of a bit string to int4: one binary numeral, its 32 bits read signed, and 0 when empty. */
 const int4 = (text: string): number => (text === "" ? 0 : Number.parseInt(text, 2) | 0)
@@ -342,7 +342,7 @@ export const oneHots: Gen<Option.Option<number>> = (s) =>
 /**
  * A cell's read places each bit of the string where PostgreSQL's substring and int4 cast place it: on every one-hot
  * string of three words, at every width from 1 to 32, the string's length rounded up to whole cells of that width
- * (the contract's strings: a constant is exactly its cells times w bits), and every index from before the start to
+ * (the specification's strings: a constant is exactly its cells times w bits), and every index from before the start to
  * past the end. A read copies each bit of its window to one place, so the one-hot strings determine it on every
  * string. Oracle: PostgreSQL's substring and int4 restated on the text.
  */

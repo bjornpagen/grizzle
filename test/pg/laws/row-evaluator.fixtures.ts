@@ -60,7 +60,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A row of a case: a row of the language, and two values of refined types, each inside its domain or outside it: `p` a
- * text of the pattern ^[a-c]{0,3}$, and `u` an integer of the contract Units, u ≤ 5.
+ * text of the pattern ^[a-c]{0,3}$, and `u` an integer of the domain Units, u ≤ 5.
  */
 export interface EvalRow {
 	readonly item: Item
@@ -89,7 +89,7 @@ export interface EvalCase {
  */
 export type Feature =
 	| "a row its pattern refuses"
-	| "a row its contract refuses"
+	| "a row its domain refuses"
 	| "a row both its domains refuse"
 	| `a generated ${StoredSort}`
 	| "a NULL generated value refused by its NOT NULL"
@@ -111,7 +111,7 @@ export type Feature =
 /** Every situation a witness must reach. */
 export const required: NonEmptyReadonlyArray<Feature> = [
 	"a row its pattern refuses",
-	"a row its contract refuses",
+	"a row its domain refuses",
 	"a row both its domains refuse",
 	"a generated int",
 	"a generated big",
@@ -422,7 +422,7 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 		const session = yield* substrate.session({ ...ownerSession(), label: "row evaluator writer" })
 		const domainOf = (domain: string) => `${quoteIdent(names.schema)}.${quoteIdent(domain)}`
 		const pattern = names.textDomain(Gen, "p")
-		const units = names.contract("Units")
+		const units = names.domain("Units")
 		if (units.kind !== "checked") {
 			return assert.fail("Units installs a domain whose CHECK holds its predicate")
 		}
@@ -510,7 +510,7 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 						? "a row both its domains refuse"
 						: refusing[0].field === "p"
 							? "a row its pattern refuses"
-							: "a row its contract refuses"
+							: "a row its domain refuses"
 				)
 				continue
 			}

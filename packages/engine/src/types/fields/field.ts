@@ -19,8 +19,8 @@ import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { NumericHostOf } from "#compiler/scalar/values/convert.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
 import type {
 	CallArgs,
@@ -64,7 +64,7 @@ export interface FieldBase extends Built, FieldMarked, Domained<unknown>, Langua
 }
 
 /**
- * Field descriptors, nominal contracts and host value types. The descriptors are the runtime values of
+ * Field descriptors, nominal domains and host value types. The descriptors are the runtime values of
  * packages/engine/src/scalar, typed here, and the host classes are the exact carriers of packages/engine/src/scalar/values.
  *
  * A descriptor's host type is the type of its column (core/decoder.ts): the conversion of a cell's text its builder
@@ -110,26 +110,26 @@ export type ExactMoneyField = Field<Money, "exact money">
 /**
  * The SQL types of storage alone, the type level's reading of a capability set of storage only (scalar/registry.ts
  * storedOnly): the SQL types of the stored-only fields, bytes the one such field. A value of one is written and read back
- * whole, so no key, side, computation, parameter, filter, contract or written-by-PostgreSQL field takes one.
+ * whole, so no key, side, computation, parameter, filter, domain or written-by-PostgreSQL field takes one.
  */
 export type StoredOnlySql = ByteaField["sql"]
 
 /**
  * The refusal of a descriptor or term of SQL type Sql where it is stored only (StoredOnlySql), which no key, rule,
- * computation, parameter, filter, contract or written-by-PostgreSQL field takes; nothing for any other.
+ * computation, parameter, filter, domain or written-by-PostgreSQL field takes; nothing for any other.
  */
 export type NotStoredOnly<Sql> = [Sql] extends [StoredOnlySql]
 	? Refusal<"bytea is stored only, written and read back whole: no key, rule, computation, parameter or filter reads them">
 	: unknown
 
-/** A contract's base that is no digest, whose one predicate is its length, which its domain holds (ir/scalar.ts DigestType). */
+/** A domain's base that is no digest, whose one predicate is its length, which its domain holds (ir/scalar.ts DigestType). */
 export type NotDigest<Sql> = [Sql] extends ["sha256"]
 	? Refusal<"a digest is never a domain's base: its one predicate is its length, which its domain holds">
 	: unknown
 
 /**
  * The refusal of a descriptor of SQL type Sql where it is a search document's, tsvector, which PostgreSQL alone makes
- * and a field holds as a read delivered it (tsvector), so no parameter, relation parameter's column or contract's
+ * and a field holds as a read delivered it (tsvector), so no parameter, relation parameter's column or domain's
  * base is of it; nothing for any other.
  */
 export type NotSearchDocument<Sql> = [Sql] extends ["tsvector"]
@@ -137,8 +137,8 @@ export type NotSearchDocument<Sql> = [Sql] extends ["tsvector"]
 	: unknown
 
 /**
- * Whether a column's type is a bare uuid: of SQL type uuid, its values every Uuid, with no brand, which a contract over
- * uuid gives them (Domain), so no contract names whose id it holds.
+ * Whether a column's type is a bare uuid: of SQL type uuid, its values every Uuid, with no brand, which a domain over
+ * uuid gives them (Domain), so no domain names whose id it holds.
  */
 type BareUuid<F> = [F] extends [{ readonly sql: "uuid" }]
 	? [Uuid] extends [FieldHost<F>]
@@ -148,7 +148,7 @@ type BareUuid<F> = [F] extends [{ readonly sql: "uuid" }]
 
 /**
  * The refusal of each column of `Fields` that is a bare uuid (BareUuid), nothing for any other: an id says whose it is,
- * a contract over uuid, so a Clerk user's id is never written where a Stripe customer's belongs (scalar/minted.ts
+ * a domain over uuid, so a Clerk user's id is never written where a Stripe customer's belongs (scalar/minted.ts
  * unnamedIdRefusal, which the relation builders refuse at run time).
  */
 export type NamedIds<Fields> = {
@@ -264,16 +264,16 @@ export interface NaturalField extends Field<
 export type { Instant } from "#compiler/scalar/instant.ts"
 
 /**
- * The identity an instant's terms meet at: a bigint of the database's clock, the domain of the builtin contract
- * `instant` over int8, proved nonnegative, a name no other contract takes (OneDomainName), so an instant meets
- * only instants, never a count, a caller's bigint or a contract over one. Its values are Instant, the bigints a read
+ * The identity an instant's terms meet at: a bigint of the database's clock, the domain of the builtin domain
+ * `instant` over int8, proved nonnegative, a name no other domain takes (OneDomainName), so an instant meets
+ * only instants, never a count, a caller's bigint or a domain over one. Its values are Instant, the bigints a read
  * delivers (InstantField).
  */
 export type InstantDomain = Instant & DeclaresAll<"nonnegative">
 
 /**
  * The refusal of a type of domain D where a caller states a value of it, a parameter, a relation parameter's column, a
- * literal or a typed constant, a cast's target, a contract's base or a span's endpoint: an instant's (InstantDomain),
+ * literal or a typed constant, a cast's target, a domain's base or a range's endpoint: an instant's (InstantDomain),
  * which is the database's clock's alone; nothing for any other, nor for a domain the types do not know, `any` or
  * `never`, which states no instant.
  */
@@ -289,7 +289,7 @@ export type NotInstant<D> = [D] extends [never]
  * instant.stored: a field of instant's type its caller writes as it is, a copy of an instant a read delivered, which the
  * database draws nothing of. Its host type is Instant, so a host writes only an instant it read, never a bigint of its
  * own; its domain is InstantDomain, so a term of it meets only another instant's, and no parameter, literal, cast,
- * contract or span is of its type (NotInstant).
+ * domain or range is of its type (NotInstant).
  */
 export type StoredInstantField = Field<
 	Instant,
@@ -319,17 +319,17 @@ export interface InstantField extends StoredInstantField {
 export type WritingTag = "generated" | "drawn" | "accumulated" | "place"
 
 /**
- * A span's width is upper - lower, a value of the endpoint's base type: over a contract
- * endpoint such as span(Cents, 15n) it is a bare bigint, not a Cents; for every unbranded
+ * A range's width is upper - lower, a value of the endpoint's base type: over a domain
+ * endpoint such as range(Cents, 15n) it is a bare bigint, not a Cents; for every unbranded
  * endpoint that is the endpoint type itself. BaseOf is a conditional type, so the variance is measured rather than
- * annotated: a RangeField is covariant in its endpoint exactly where BaseOf is. Its host is the span of its endpoint's
- * host, Endpoint, and its domain the span of its endpoint's domain, EndpointDomain: over a contract, the contract's
- * domain with the facts it declares, so a span over Cents meets a point of Cents (r.pointIn) as the engine does.
+ * annotated: a RangeField is covariant in its endpoint exactly where BaseOf is. Its host is the range of its endpoint's
+ * host, Endpoint, and its domain the range of its endpoint's domain, EndpointDomain: over a domain, the domain's
+ * domain with the facts it declares, so a range over Cents meets a point of Cents (r.pointIn) as the engine does.
  */
 export interface RangeField<Endpoint, EndpointDomain> extends Field<
-	Span<Endpoint>,
+	RangeValue<Endpoint>,
 	"range",
-	Span<EndpointDomain>
+	RangeValue<EndpointDomain>
 > {
 	readonly width?: RangeWidthOf<Endpoint>
 }
@@ -337,8 +337,8 @@ export interface RangeField<Endpoint, EndpointDomain> extends Field<
 /**
  * A literal compared with a term of language T. Over Numeric it is a Numeric, a bigint, or an exact decimal string
  * checked at construction; a JavaScript number is never a numeric literal; and nothing over an instant, which is the
- * database's alone. A literal compared with a contract's term is a value of the contract's base, its host type
- * unmarked (BaseOf): a comparison makes no value of the contract, so `r.eq(score, 0.5)` forges nothing. Without BaseOf,
+ * database's alone. A literal compared with a domain's term is a value of the domain's base, its host type
+ * unmarked (BaseOf): a comparison makes no value of the domain, so `r.eq(score, 0.5)` forges nothing. Without BaseOf,
  * `T extends Numeric ? Numeric | bigint | string : T` would make `r.eq(cents, 5n)` fail to typecheck.
  */
 export type LiteralOf<T> = [T] extends [InstantDomain]
@@ -351,9 +351,9 @@ export type LiteralOf<T> = [T] extends [InstantDomain]
 
 /**
  * A literal that becomes a value of a type of language T: a typed constant's (Type.literal), a conditional's other arm
- * and a variant arm's field. Over a host type a consumer marks (core/brand.ts Marked), a contract's, it is a literal of
+ * and a variant arm's field. Over a host type a consumer marks (core/brand.ts Marked), a domain's, it is a literal of
  * its base under the consumer's keys, which only the consumer's mint makes, `toCents(5n)`, so no program makes a value
- * of the contract from a value of its base; over any other type it is the literal a comparison takes (LiteralOf).
+ * of the domain from a value of its base; over any other type it is the literal a comparison takes (LiteralOf).
  */
 export type ValueLiteralOf<T> = [HostKeysOf<T>] extends [never]
 	? LiteralOf<T>
@@ -363,7 +363,7 @@ export type Infer<F> = FieldHost<F>
 export type SqlOf<F> = F extends Field<unknown, infer Sql> ? Sql : never
 
 /**
- * The key a consumer's contract F holds beyond its base's, its own (Domain K), which a contract over another holds
+ * The key a consumer's domain F holds beyond its base's, its own (Domain K), which a domain over another holds
  * apart from its base's (types/fields KeyApart); never for any other type, natural and instant among them, whose values
  * no consumer owns.
  */
@@ -373,7 +373,7 @@ export type OwnKeyOf<F> = F extends { readonly base: infer B }
 
 /**
  * The keys a database-side mint into F takes, every key F's host type is marked by: its own key, then its base's, down
- * its chain, one for each consumer's contract of it, as the host makes a value of F only through each of their mints
+ * its chain, one for each consumer's domain of it, as the host makes a value of F only through each of their mints
  * (`toOuter(toCents(0n))`); none for a type no consumer owns.
  */
 export type MintKeys<F> = F extends { readonly base: infer B }
@@ -384,9 +384,9 @@ export type MintKeys<F> = F extends { readonly base: infer B }
 
 /**
  * What a database-side mint into F takes after its own arguments, Type.cast's, drawn's and accumulated's: F's keys
- * (MintKeys), as mintOf takes each on the host, so a module that does not hold them makes no value of the contract in a
+ * (MintKeys), as mintOf takes each on the host, so a module that does not hold them makes no value of the domain in a
  * query, a cast or a field grizzle fills; nothing for any other type the types know; and any keys for a field of a host
- * type they do not, a generic caller's, which the field's own descriptor judges (scalar/contract.ts admitMintKey).
+ * type they do not, a generic caller's, which the field's own descriptor judges (scalar/domain.ts admitMintKey).
  */
 export type MintKey<F> =
 	MintKeys<F> extends readonly []
@@ -395,25 +395,25 @@ export type MintKey<F> =
 			: readonly []
 		: MintKeys<F>
 
-/** The facts a contract declares: each named fact proved; none declared is the empty declaration. */
+/** The facts a domain declares: each named fact proved; none declared is the empty declaration. */
 export type DeclaredFacts<Proved extends ReadonlyArray<keyof Facts>> = {
 	readonly [K in Proved[number]]: true
 }
 
-/** What a contract's domain carries of the facts it declares: one Declares per fact, nothing where it declares none. */
+/** What a declared domain carries of the facts it declares: one Declares per fact, nothing where it declares none. */
 type DeclaredDomain<Proved extends ReadonlyArray<keyof Facts>> = [Proved[number]] extends [never]
 	? unknown
 	: DeclaresAll<Proved[number]>
 
 /**
- * A nominal contract: base descriptor, optional total predicate, PostgreSQL domain. Its host type is its base's under
+ * A nominal domain: base descriptor, optional total predicate, PostgreSQL domain. Its host type is its base's under
  * its consumer's key K (core/brand.ts Marked), so a write of it, a fact's field, a parameter's argument or a closed
  * row's, takes only a value the key's mint made (mintOf), and a read delivers one through its column, the one
  * conversion grizzle makes unchecked, since it trusts its own database (core/decoder.ts hostColumn). It is no function:
  * no value of it is made but by its consumer. The database checks its base type and its predicate on every write. Its
  * values have its base's facts and the facts it declares its predicate proves (Proved), which compilation proves from
  * the predicate; its domain, its identity, is its base's under its name, with the declared facts (Declares), so two
- * contracts over one base are distinct types and every value of its type has its facts, read from a query's heading
+ * domains over one base are distinct types and every value of its type has its facts, read from a query's heading
  * too.
  */
 export interface Domain<
@@ -431,13 +431,13 @@ export interface Domain<
 	readonly base: B
 }
 
-/** Any consumer's contract, whatever its name, base, key and declared facts. */
+/** Any consumer's domain, whatever its name, base, key and declared facts. */
 export type AnyDomain = Domain<string, FieldBase, symbol>
 
 /**
  * Not a field of a writing of its own. A caller's descriptor carries no `writing` member, so an absent optional `never`
  * admits it and refuses a drawn field's, an accumulated field's and a generated field's. A
- * contract's base is one (types/fields DomainConstructor), so no contract's chain holds a field of a writing of its
+ * domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a writing of its
  * own.
  */
 export interface NoWriting {
@@ -446,7 +446,7 @@ export interface NoWriting {
 
 /**
  * Not a roster's descriptor: closedId(X) carries its roster under `roster`, which an absent optional `never` refuses,
- * so a member of a roster is X.handle(member). A contract over a closedId carries its base, never a roster, and passes.
+ * so a member of a roster is X.handle(member). A domain over a closedId carries its base, never a roster, and passes.
  */
 export interface NotRoster {
 	readonly roster?: never
@@ -456,20 +456,20 @@ export interface NotRoster {
 type PlainIntegerField<Host, Sql extends SqlTag> = Field<Host, Sql> & NoWriting
 
 /**
- * Span endpoints: int4, int8 and contracts over them. A contract over
+ * RangeValue endpoints: int4, int8 and domains over them. A domain over
  * int8 is a Field<bigint & Brand, "int8">, and Field is covariant in its host type, so the two plain arms admit
- * every contract over an admitted base. int2 is no endpoint.
+ * every domain over an admitted base. int2 is no endpoint.
  */
 export type IntegerLike = PlainIntegerField<number, "int4"> | PlainIntegerField<bigint, "int8">
 
 /**
- * Span endpoints: the integer ones (IntegerLike), date and a contract over date, whose host is a CalendarDate, branded
+ * RangeValue endpoints: the integer ones (IntegerLike), date and a domain over date, whose host is a CalendarDate, branded
  * or not.
  */
 export type RangeEndpointLike = IntegerLike | Field<CalendarDate, "date">
 
 /**
- * A span's width over endpoints of host type E, upper - lower: a count of days, a JavaScript integer, over dates; a
+ * A range's width over endpoints of host type E, upper - lower: a count of days, a JavaScript integer, over dates; a
  * value of the endpoint's base type otherwise.
  */
 export type RangeWidthOf<E> = [BaseOf<E>] extends [CalendarDate] ? number : BaseOf<E>
@@ -670,7 +670,7 @@ type SqlOfField<F> = F extends { readonly sql: infer S extends SqlTag } ? S : ne
 
 /**
  * What make takes for each field of an arm: a term of the field's type, or a literal that becomes a value of it
- * (ValueOperand), a contract's host value among them.
+ * (ValueOperand), a domain's host value among them.
  */
 export type ArmOperands<Fields> = {
 	readonly [F in keyof Fields]: ValueOperand<
@@ -710,7 +710,7 @@ export interface UnwrittenField {
 }
 
 /**
- * The refusal of a type grizzle draws no value of, nothing for one it does (DrawnField): natural, or a contract whose
+ * The refusal of a type grizzle draws no value of, nothing for one it does (DrawnField): natural, or a domain whose
  * base is an integer, int2, int4 or int8, whose own CHECK bounds every value drawn into it.
  */
 export type DrawnType<F> = [F] extends [NaturalField]
@@ -726,9 +726,9 @@ export type DrawnType<F> = [F] extends [NaturalField]
 		: Refusal<"drawn(type): natural or a domain over an integer, the types a family's index and count are of">
 
 /**
- * A value of the type F grizzle draws, natural or a contract over an integer (DrawnType): a family's index or count, or
- * a tree's start or end. Its column, SQL type, domain, facts and language are F's, so a contract's is read and paired
- * as every field of the contract is, and `field` is F, a natural's telling a field pred reads (NaturalIn). In a Fact,
+ * A value of the type F grizzle draws, natural or a domain over an integer (DrawnType): a family's index or count, or
+ * a tree's start or end. Its column, SQL type, domain, facts and language are F's, so a domain's is read and paired
+ * as every field of the domain is, and `field` is F, a natural's telling a field pred reads (NaturalIn). In a Fact,
  * never in an Addition.
  */
 export interface DrawnField<out F extends FieldBase = NaturalField>
@@ -784,7 +784,7 @@ export interface AccumulatedField<out F extends FieldBase>
 /**
  * A field PostgreSQL writes from its row (relation.generated): a STORED generated column of the declared type F. It
  * carries F's column, SQL type, domain, facts and language, so it is read as every field of F is; it is no descriptor a
- * builder made (no Built brand), so no contract, span, closed id, cast or parameter takes it as a type. O is the origin
+ * builder made (no Built brand), so no domain, range, closed id, cast or parameter takes it as a type. O is the origin
  * of its term, the fields of its row it reads (Generating), the one carrier of what a generation reads at the type
  * level: unknown where no term's origin is traced, a field of any reads.
  */

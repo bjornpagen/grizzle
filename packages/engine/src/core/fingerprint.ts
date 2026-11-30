@@ -371,8 +371,8 @@ declare const domainDigestBrand: unique symbol
 
 /**
  * The digest of a domain's physical definition, its base type and its checks, minted only by domainDigest: what the
- * naming door names a contract's or a text refinement's domain by (core/identity.ts), so two contracts, or two
- * refinements, of one definition share one domain, and nominal distinctness stays the contract's type-level brand.
+ * naming door names a domain's or a text refinement's domain by (core/identity.ts), so two domains, or two
+ * refinements, of one definition share one domain, and nominal distinctness stays the domain's type-level brand.
  */
 export type DomainDigest = string & { readonly [domainDigestBrand]: true }
 

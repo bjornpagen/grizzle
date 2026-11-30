@@ -13,7 +13,7 @@ export type { SideDesc as LawSide } from "#compiler/ir/desc.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { VariantValue } from "#compiler/scalar/values/identity.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { Vector } from "#compiler/scalar/values/vector.ts"
 import type { Identical } from "#compiler/types/core/identical.ts"
 import type {
@@ -228,7 +228,7 @@ type MistypedCarriers<Hc, R> =
  * fact of the relation (MemberCheck), or a term of F's identity and SQL type exactly, whatever its values, facts and
  * language: the part of the checker's comparison of a member column with its field (check/member.ts
  * checkMemberHeading, ir/scalar.ts sameEnteredType) its type states. A numeric typmod, a computed numeric's bound and a
- * span's width are runtime values, which the checker compares alone.
+ * range's width are runtime values, which the checker compares alone.
  */
 type WritesAt<X, F> =
 	IsRetyped<X> extends true
@@ -1809,7 +1809,7 @@ type DeltaCheck<S, R> =
 /**
  * delta.met names what delta.added and delta.removed name but a family's members, whose additions their family
  * statement writes, so no insertion of them meets a stored fact at an arbiter key. A relation whose primary key holds a
- * span is refused where the ChangeSet compiles: its exclusion constraint arbitrates by ON CONFLICT DO NOTHING ON
+ * range is refused where the ChangeSet compiles: its exclusion constraint arbitrates by ON CONFLICT DO NOTHING ON
  * CONSTRAINT alone, so no statement tells a fact an insertion met from one it made.
  */
 type MetCheck<S, R> =
@@ -2011,9 +2011,9 @@ export type KeyHost =
 	| boolean
 	| Numeric
 	| Money
-	| Span<number>
-	| Span<bigint>
-	| Span<CalendarDate>
+	| RangeValue<number>
+	| RangeValue<bigint>
+	| RangeValue<CalendarDate>
 	| Vector
 	| Uint8Array
 	| VariantValue
@@ -2155,31 +2155,31 @@ export type RefusingObject =
  * What a law states, as the schema states it: its identity, which an application matches on directly, and which OwnLaw
  * names with its catalog entry (LawEntry).
  *
- * - `primaryKey`: a relation's primary key, by its fields (a span field makes it a nonoverlap key);
+ * - `primaryKey`: a relation's primary key, by its fields (a range field makes it a nonoverlap key);
  * - `key`: a key statement, key(side), by its side: a candidate key of the relation when the side reads every fact
- *   and its terms are fields (a span field makes it a nonoverlap key), and otherwise a key over the facts the side
+ *   and its terms are fields (a range field makes it a nonoverlap key), and otherwise a key over the facts the side
  *   reads. A side (ir/desc.ts SideDesc, the public LawSide) is its relation, its terms in the order the statement pairs
  *   them, each a field or pred of a natural field, and its selection's conjuncts, each a row predicate in its
  *   canonical form (schema/own.ts canonicalSelection), in canonical order: none reads every fact;
  * - `check`: a relation's row check, by its name;
  * - `contained`: a containment, a foreign key included, from its source side into its target side (a mirrors is two);
- * - `coverage`: a containment whose sides pair a span field, the source's span covered by the target's;
+ * - `coverage`: a containment whose sides pair a range field, the source's range covered by the target's;
  * - `family`: an ordered or counted family, by its member side and its owner's slots: each owner's members indexed by
  *   exactly 0 … n − 1;
  * - `tree`: a tree, by its member side, its slots and its root fields: the rows of each value of its root fields one
  *   tree in pre-order;
  * - `fold`: a fold, by its family's slots, its monoid and its step and end sides: each owner's ends its members'
  *   combination;
- * - `contract`: a contract's predicate, by its name;
+ * - `domain`: a domain's predicate, by its name;
  * - `pattern`: a stored field's text refinement (str.regex, str.and), by its relation and field, with its patterns
  *   spelled as that field declares them, one for str.regex and every joined one in order for str.and: one law per
  *   field, so two fields of one language, which share one domain, are two laws, and a refusal names the field whose
  *   value broke it. A conjunction is one law, as its domain is one CHECK testing every pattern, which PostgreSQL
  *   refuses as a whole: no refusal tells which pattern a value missed;
  * - `variant`: a stored field's variant (variant(...)), by its relation and field, with the variant's name: its value is a value of one of the
- *   variant's arms, each field of that arm a value of its type, a contract's and a pattern's among them, and the arm's
+ *   variant's arms, each field of that arm a value of its type, a domain's and a pattern's among them, and the arm's
  *   check holding of it: one law per field, as a pattern's is, so a refusal names the field whose value broke it,
- *   whichever domain PostgreSQL reports, the variant's own or the contract's or pattern's domain of an arm's field;
+ *   whichever domain PostgreSQL reports, the variant's own or the domain's or pattern's domain of an arm's field;
  * - `generated`: a generated field, by its relation and field: its term has a value at every row, which a closed read
  *   `C.at` at a key its closed relation holds no row at does not, so PostgreSQL refuses the row by the column's NOT NULL;
  * - `sealed`: a sealed unit's seal, sealed(unit(name, heading)), by the unit's name: every row of every relation under
@@ -2241,7 +2241,7 @@ export type StatedLaw =
  * - `declared`: the schema's author states it at the law's statement, `law({ name, source }, statement)`, each text as
  *   written: a catalog's name for the law, say, and the specification section it reads;
  * - `derived`: the schema's author states none, and grizzle derives both from the law's declaration as its statement
- *   states it (runtime/law-entry.ts derivedEntry): `name` the law as grizzle names it, a check and a contract by their
+ *   states it (runtime/law-entry.ts derivedEntry): `name` the law as grizzle names it, a check and a domain by their
  *   own names, and `source` the statement that states it, as grizzle spells it.
  */
 export interface LawEntry {

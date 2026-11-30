@@ -2,7 +2,7 @@
  * factsDecoder (engine program/decode.ts): decode admits a value as a top-level relation's rows exactly where the insert's
  * own admission admits it, and refuses it where that refuses it, at the same row and field by the same fault. Over drawn
  * rows of a schema with a flat relation of every carrier an export's rows hold (a closed id, a set, a bytes value, a
- * numeric of a typmod, a contract and a pattern among them), an ordered family nested in its owner and a tree nested to
+ * numeric of a typmod, a domain and a pattern among them), an ordered family nested in its owner and a tree nested to
  * any depth, each case plants at most one fault: rows that are no array, a row of another shape (no record, a NULL, a
  * key extra, missing or renamed, a NULL field, a nesting that does not split), a value its field's type refuses, or one
  * its domain refuses, at a top-level row or a nested member. Each top-level relation's rows are decoded, and the same
@@ -198,14 +198,14 @@ export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFiel
 				original:
 					'\t\t\treturn isJudged(type) ? [{ name, type, writing: { kind: "caller" } }] : []',
 				replacement: "\t\t\treturn []",
-				why: "decode holds no field to its contract or pattern: a value outside its domain is decoded, where rowEvaluator refuses the row the insert stores and PostgreSQL's domain CHECK refuses it."
+				why: "decode holds no field to its domain or pattern: a value outside its domain is decoded, where rowEvaluator refuses the row the insert stores and PostgreSQL's domain CHECK refuses it."
 			},
 			{
 				file: "packages/engine/src/program/decode.ts",
 				original: "\t\t\t\t\t\t\t\t\tfor (const { level: at, read } of reading.reads) {",
 				replacement:
 					"\t\t\t\t\t\t\t\t\tfor (const { level: at, read } of reading.reads.slice(-1)) {",
-				why: "decode judges the domains of a row's own level alone: a nested member's or a tree child's value outside its contract is decoded, so decode and the insert disagree on that one contract."
+				why: "decode judges the domains of a row's own level alone: a nested member's or a tree child's value outside its domain is decoded, so decode and the insert disagree on that one domain."
 			},
 			{
 				file: "packages/engine/src/scalar/values/identity.ts",

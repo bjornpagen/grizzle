@@ -96,7 +96,7 @@ type RelationValue = Relation<
 >
 
 const tickKey = Symbol("Tick")
-/** The contract a tick field declares: one value, so every relation's tick field is one domain. */
+/** The domain a tick field declares: one value, so every relation's tick field is one domain. */
 const tick = domain<typeof tickKey>()("Tick", int8)
 
 const descriptor = (kind: FieldKind, roster: RosterValue): FieldBase => {
@@ -127,9 +127,9 @@ const descriptor = (kind: FieldKind, roster: RosterValue): FieldBase => {
 			return Id
 		case "handle":
 			return closedId(roster)
-		case "span4":
+		case "range4":
 			return range(int4)
-		case "span8":
+		case "range8":
 			return range(int8)
 		case "tick":
 			return tick
@@ -139,7 +139,7 @@ const descriptor = (kind: FieldKind, roster: RosterValue): FieldBase => {
 }
 
 /**
- * The descriptor a parameter is declared with: its field's own (a contract's, a typmod's) for a field declaration, and
+ * The descriptor a parameter is declared with: its field's own (a domain's, a typmod's) for a field declaration, and
  * for a base declaration a generated descriptor of its type's carrier, the roster's for a handle, and unbounded text
  * for text. A base parameter's type is a compared column's base (compareParamType), and compatibility reads the carrier
  * and roster, never a text's refinement nor a numeric's typmod; a parameter is checked against its declared type at
@@ -327,7 +327,7 @@ export const hostValue = (literal: TypedLiteral, type: ScalarType): unknown => {
 			return literal.handle
 		case "handles":
 			return new Set(literal.handles)
-		case "span":
+		case "range":
 			return {
 				start: type.carrier === "range8" ? literal.start : Number(literal.start),
 				end: type.carrier === "range8" ? literal.end : Number(literal.end)
@@ -619,7 +619,7 @@ const ruleCallback =
 				)
 			),
 			...Arr.map(rule.allens, (a) => r.allen(term(a.left), a.mask, term(a.right))),
-			...Arr.map(rule.pointIns, (p) => r.pointIn(term(p.point), term(p.span))),
+			...Arr.map(rule.pointIns, (p) => r.pointIn(term(p.point), term(p.range))),
 			...Arr.map(rule.connectives, (j) => {
 				const args = Arr.map(j.args, comparison)
 				return j.kind === "and" ? r.and(args) : r.or(args)

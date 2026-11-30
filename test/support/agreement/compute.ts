@@ -9,7 +9,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { type RosterOrder, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { type RosterOrder, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import * as computeApi from "#compiler/public/compute.ts"
 import { Bit, bytea, Numeric, Money, sha256 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -85,7 +85,7 @@ const families = {
 	boolean: ["flag"],
 	uuid: ["id"],
 	date: ["day"],
-	span: ["centsSpan", "intSpan", "daySpan", "divisorSpan"],
+	range: ["centsRange", "intRange", "dayRange", "divisorRange"],
 	vector: ["vec", "wide"],
 	set: ["tones", "shades"],
 	code: ["tone", "hue"]
@@ -202,7 +202,7 @@ type ValueCtor = (typeof values)[number]
 
 /**
  * What stands opposite a first operand: its own field, a parameter of it, a JavaScript value, a typed literal of it,
- * another field, a computed term over it, or the base of a contract over its type.
+ * another field, a computed term over it, or the base of a domain over its type.
  */
 const otherKinds = [
 	"same operand",
@@ -297,11 +297,11 @@ const computeRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
 const computeInferences = [
 	"an exact integer",
 	"exact money",
-	"a contract kept",
-	"a contract dropped",
+	"a domain kept",
+	"a domain dropped",
 	"a guarded partial operation",
 	"a guarded parameter",
-	"a contract's proved fact",
+	"a domain's proved fact",
 	"a parameter typed"
 ] as const
 type Inference = (typeof computeInferences)[number]
@@ -450,53 +450,53 @@ const digestNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<DigestNo
 }
 
 /**
- * What a case over a constant of a contract reached where its contract refuses the value (DomainLiteral): a radicand,
- * a power's operand and a dividend, which the types read as values its contract judges, so the case's claim is that
+ * What a case over a constant of a domain reached where its domain refuses the value (DomainLiteral): a radicand,
+ * a power's operand and a dividend, which the types read as values its domain judges, so the case's claim is that
  * refusal alone.
  */
-const contractNotes = [
-	"a radicand its contract refuses",
-	"a power's operand its contract refuses",
-	"a dividend its contract refuses"
+const domainNotes = [
+	"a radicand its domain refuses",
+	"a power's operand its domain refuses",
+	"a dividend its domain refuses"
 ] as const
-type ContractNote = (typeof contractNotes)[number]
+type DomainNote = (typeof domainNotes)[number]
 
-/** What a square root, a power or a quotient over a constant of a contract reached (contractNotes): none for others. */
-const contractNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<ContractNote> => {
+/** What a square root, a power or a quotient over a constant of a domain reached (domainNotes): none for others. */
+const domainNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<DomainNote> => {
 	if (
 		spec.kind !== "term" ||
 		spec.term.kind !== "apply" ||
-		!byContract(verdict) ||
-		!Arr.some(spec.term.args, (o) => o.kind === "typed" && contractTyped.has(o.field))
+		!byDomain(verdict) ||
+		!Arr.some(spec.term.args, (o) => o.kind === "typed" && domainTyped.has(o.field))
 	) {
 		return []
 	}
-	const note = contractNoteOf[spec.term.fn]
+	const note = domainNoteOf[spec.term.fn]
 	return note === undefined ? [] : [note]
 }
 
 /**
- * Whether the engine refuses a case for a contract's predicate (DomainLiteral), as its verdict reads: the types
+ * Whether the engine refuses a case for a domain's predicate (DomainLiteral), as its verdict reads: the types
  * decide it, both sides refuse it for different reasons (contested), or the types admit it, a literal's value.
  */
-const byContract = (verdict: Verdict): boolean => {
+const byDomain = (verdict: Verdict): boolean => {
 	switch (verdict.kind) {
 		case "admitted":
 			return false
 		case "decided":
 			return verdict.note === engineDecides.literal
 		case "refused":
-			return verdict.claim.kind === "refusal" && verdict.claim.refusal === contractRefusal
+			return verdict.claim.kind === "refusal" && verdict.claim.refusal === domainRefusal
 		case "contested":
 			return true
 	}
 }
 
-/** The note of each partial operation over a constant its contract refuses that a case reaches (contractNotes). */
-const contractNoteOf: { readonly [F in ApplyFn]?: ContractNote } = {
-	sqrt: "a radicand its contract refuses",
-	power: "a power's operand its contract refuses",
-	quot: "a dividend its contract refuses"
+/** The note of each partial operation over a constant its domain refuses that a case reaches (domainNotes). */
+const domainNoteOf: { readonly [F in ApplyFn]?: DomainNote } = {
+	sqrt: "a radicand its domain refuses",
+	power: "a power's operand its domain refuses",
+	quot: "a dividend its domain refuses"
 }
 
 /** The exact carriers' SQL types and the plain SQL types of their families. */
@@ -591,7 +591,7 @@ export type ComputeNote =
 	| DigestNote
 	| MapNote
 	| CapturedNote
-	| ContractNote
+	| DomainNote
 	| ContestedNote
 	| FamilyNote
 	| "admitted"
@@ -711,8 +711,8 @@ type TextField = (typeof families.text)[number]
 
 /**
  * The fields of Cell Tuning (./compute-schema.ts) holds a payload of at each tone, of one type each: its integers, its
- * numeric and the contracts over an integer, one that declares nonnegative and one nonzero, each of a predicate that is
- * its declared fact alone, so a guard's bound one refuses lacks a fact the types read (contractRefusal).
+ * numeric and the domains over an integer, one that declares nonnegative and one nonzero, each of a predicate that is
+ * its declared fact alone, so a guard's bound one refuses lacks a fact the types read (domainRefusal).
  */
 const tunedFields = ["small", "int", "big", "dec", "cents", "divisor"] as const
 type TunedField = (typeof tunedFields)[number]
@@ -892,7 +892,7 @@ const fieldOf = (o: Operand): FieldName | undefined =>
 /**
  * The JavaScript values of the dictionary a field's language holds, as their host types read them: numbers for the
  * number fields, bigints for the bigint fields, a decimal's for numeric, Money for money, strings for a text, a uuid, a
- * date or a closed id, a boolean for a flag, a set for a set; the dictionary itself for a span or a vector, which none
+ * date or a closed id, a boolean for a flag, a set for a set; the dictionary itself for a range or a vector, which none
  * of it is.
  */
 const languageLits = (field: FieldName): Arr.NonEmptyReadonlyArray<Lit> => {
@@ -1030,7 +1030,7 @@ const kinOf = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
 /**
  * An operand opposite `first`: the same field, a parameter of it, a JavaScript value, a typed literal of it, another
  * field, of its family half the time (kinOf), so both verdicts are common, a computed term over it, or the base of a
- * contract over its type, which keeps the facts the contract declares.
+ * domain over its type, which keeps the facts the domain declares.
  */
 const otherOperand = (d: Drawing, first: Operand, depth: number): Operand =>
 	otherOperandOf(d, first, depth).operand
@@ -1078,13 +1078,13 @@ const drawnOpposite = (d: Drawing, field: FieldName, depth: number): Operand => 
 			return { kind: "term", term: computedOver(d, field) }
 		case "based operand": {
 			d.note("base")
-			const contracts = contractsOver[field]
+			const domains = domainsOver[field]
 			return {
 				kind: "term",
 				term: {
 					kind: "apply",
 					fn: "base",
-					args: [{ kind: "field", field: contracts === undefined ? field : d.from(contracts) }]
+					args: [{ kind: "field", field: domains === undefined ? field : d.from(domains) }]
 				}
 			}
 		}
@@ -1092,10 +1092,10 @@ const drawnOpposite = (d: Drawing, field: FieldName, depth: number): Operand => 
 }
 
 /**
- * The contract fields of Cell over each field's type, whose base meets the field: a contract's base opposite its base's
+ * The domain fields of Cell over each field's type, whose base meets the field: a domain's base opposite its base's
  * values.
  */
-const contractsOver: { readonly [F in FieldName]?: Arr.NonEmptyReadonlyArray<FieldName> } = {
+const domainsOver: { readonly [F in FieldName]?: Arr.NonEmptyReadonlyArray<FieldName> } = {
 	int: ["divisor"],
 	big: ["cents", "epoch"],
 	dec: ["rate"],
@@ -1171,9 +1171,9 @@ const alignedCond = (whenTrue: Operand): TermSpec => {
 
 /**
  * An operation's operands aimed at its precondition or at the type its result infers, half the time: an integer, or the
- * contract itself, divided by the base or the value of a contract that declares nonzero; a numeric divided by a typed
+ * domain itself, divided by the base or the value of a domain that declares nonzero; a numeric divided by a typed
  * constant of it; a double precision constant, whose value proves its facts, or a Rate constant, whose value its
- * contract judges first, raised to a power or a Rate constant's square root, of a value in Rate or out of it; money
+ * domain judges first, raised to a power or a Rate constant's square root, of a value in Rate or out of it; money
  * minus money, an exact money; LEAST and GREATEST of an exact integer and an integer, in either order.
  */
 const aimedOperands: {
@@ -1235,8 +1235,8 @@ const exactBeside = (d: Drawing): readonly [Operand, Operand] => {
 }
 
 /**
- * The values of the dictionary that spell a decimal, a numeric's base reads each: those a contract over it judges, in
- * the contract and out of it.
+ * The values of the dictionary that spell a decimal, a numeric's base reads each: those a domain over it judges, in
+ * the domain and out of it.
  */
 const baseDecimals = (): Arr.NonEmptyReadonlyArray<Lit> => {
 	const held = Arr.filter(
@@ -1254,7 +1254,7 @@ const baseDecimals = (): Arr.NonEmptyReadonlyArray<Lit> => {
 
 /**
  * Whether a field's refinements refuse a value of its base as a constant, in a world (World), as compilation judges it
- * (DomainLiteral): a contract's predicate, or a text's regex refinement.
+ * (DomainLiteral): a domain's predicate, or a text's regex refinement.
  */
 const literalRefused = (world: World, field: FieldName, value: unknown): boolean => {
 	const built = Result.try(() =>
@@ -1277,7 +1277,7 @@ const literalRefused = (world: World, field: FieldName, value: unknown): boolean
 }
 
 /**
- * An integer, or the contract itself, divided by the base or the value of a contract that declares nonzero, or a field
+ * An integer, or the domain itself, divided by the base or the value of a domain that declares nonzero, or a field
  * of a column's type divided by that column of Heads read back through a query's heading, whose facts are its type's.
  */
 const provedDivisor = (d: Drawing): Arr.NonEmptyReadonlyArray<Operand> => {
@@ -1646,7 +1646,7 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 
 /**
  * The fields a cast over a field's values converts into where PostgreSQL may have the cast: the numeric family's
- * among themselves, money and the contracts over them; a text's into the types with a lexical form and its contract;
+ * among themselves, money and the domains over them; a text's into the types with a lexical form and its domain;
  * and any other into the field itself.
  */
 const castTargets = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
@@ -1664,24 +1664,24 @@ const castTarget = (d: Drawing, field: FieldName): FieldName =>
 	d.from([0, 1]) === 0 ? d.from(castTargets(field)) : d.from(allFields)
 
 /**
- * The endpoint field of a span field an operand reads: Cents for centsSpan, an integer for intSpan, a date for daySpan,
- * Divisor, which declares nonzero, for divisorSpan.
+ * The endpoint field of a range field an operand reads: Cents for centsRange, an integer for intRange, a date for dayRange,
+ * Divisor, which declares nonzero, for divisorRange.
  */
 const endpointOf = (s: Operand): Option.Option<FieldName> => {
 	const field = fieldOf(s)
-	return field === "centsSpan"
+	return field === "centsRange"
 		? Option.some("cents")
-		: field === "intSpan"
+		: field === "intRange"
 			? Option.some("int")
-			: field === "daySpan"
+			: field === "dayRange"
 				? Option.some("day")
-				: field === "divisorSpan"
+				: field === "divisorRange"
 					? Option.some("divisor")
 					: Option.none()
 }
 
 /**
- * A cast under its aim: a narrowing into an integer, a value into a contract over its base, a text parsed into a type
+ * A cast under its aim: a narrowing into an integer, a value into a domain over its base, a text parsed into a type
  * with a lexical form, or an operand of the families casts read into a target related to it.
  */
 const castOf = (d: Drawing, aim: CastAim): TermSpec => {
@@ -1692,13 +1692,13 @@ const castOf = (d: Drawing, aim: CastAim): TermSpec => {
 				x: firstOperand(d, ["integer", "integer", "numeric", "float"], 1),
 				to: d.from(["small", "int", "big"] as const)
 			}
-		case "contract": {
+		case "domain": {
 			const base = d.from(["int", "big", "dec", "text"] as const)
-			const contracts = contractsOver[base]
+			const domains = domainsOver[base]
 			return {
 				kind: "cast",
 				x: d.from([0, 1, 2]) === 0 ? d.param(base) : { kind: "field", field: base },
-				to: contracts === undefined ? base : d.from(contracts)
+				to: domains === undefined ? base : d.from(domains)
 			}
 		}
 		case "parse":
@@ -1730,14 +1730,14 @@ const termKinds = [
 ] as const
 type TermKind = (typeof termKinds)[number]
 
-/** What a cast aims at: a narrowing into an integer, a contract over its base, a parse, or a target related to it. */
-const castAims = ["narrowing", "contract", "parse", "related"] as const
+/** What a cast aims at: a narrowing into an integer, a domain over its base, a parse, or a target related to it. */
+const castAims = ["narrowing", "domain", "parse", "related"] as const
 type CastAim = (typeof castAims)[number]
 
 /**
  * A term's root: a cast under its aim, a when of one branch, a division by a column read through a heading (its facts
  * its column type's, so admitted or refused as the type declares nonzero), a partial operation over a constant its
- * contract refuses, a CASE of an exact branch beside a bigint literal, which fits it or not, or any other term
+ * domain refuses, a CASE of an exact branch beside a bigint literal, which fits it or not, or any other term
  * construct. Each aim and branch is a root of its own, so the floor draws each often enough to meet what it aims at.
  */
 type TermRoot =
@@ -1766,7 +1766,7 @@ const termRootName = (root: TermRoot): { readonly feature: TermKind; readonly na
 		case "heading":
 			return { feature: "div", name: headingNote }
 		case "domain":
-			return { feature: "sqrt", name: "a partial operation over a value its contract refuses" }
+			return { feature: "sqrt", name: "a partial operation over a value its domain refuses" }
 		case "exact literal":
 			return { feature: "cond", name: "a literal beside an exact branch" }
 		case "term":
@@ -1775,7 +1775,7 @@ const termRootName = (root: TermRoot): { readonly feature: TermKind; readonly na
 }
 
 /**
- * A term of one kind: an operation, a cast under its aim, a span's endpoint, a conditional or a guarded branch of one
+ * A term of one kind: an operation, a cast under its aim, a range's endpoint, a conditional or a guarded branch of one
  * kind, whose guard is the one the branch needs half the time.
  */
 const termOf = (d: Drawing, root: TermRoot): TermSpec => {
@@ -1810,7 +1810,7 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 			d.note(fn)
 			const refused = Arr.filter(baseDecimals(), (l) => literalRefused(written, "rate", l.value))
 			if (!Arr.isReadonlyArrayNonEmpty(refused)) {
-				throw new Error("the dictionary holds no decimal Rate's contract refuses")
+				throw new Error("the dictionary holds no decimal Rate's domain refuses")
 			}
 			const value: Operand = { kind: "typed", field: "rate", lit: d.from(refused) }
 			return {
@@ -1843,7 +1843,7 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 		case "term": {
 			const kind = root.root
 			if (kind === "lower" || kind === "upper" || kind === "width") {
-				const s = firstOperand(d, ["span"], 0)
+				const s = firstOperand(d, ["range"], 0)
 				const own = endpointOf(s)
 				return {
 					kind: "endpoint",
@@ -1852,7 +1852,7 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 					to:
 						Option.isSome(own) && d.from([0, 1]) === 0
 							? own.value
-							: d.from([...families.span, ...families.integer, "day"])
+							: d.from([...families.range, ...families.integer, "day"])
 				}
 			}
 			if (kind === "cond") {
@@ -2334,7 +2334,7 @@ class Rendering {
 	usesHead = false
 	readonly fields = new Set<FieldName>()
 
-	/** A conditional's other arm beside a branch of the contract field `field`: a literal there is the field's mint's. */
+	/** A conditional's other arm beside a branch of the domain field `field`: a literal there is the field's mint's. */
 	arm(o: Operand, field: FieldName | undefined): string {
 		return o.kind === "literal" ? valueText(o.lit.text, field) : this.operand(o)
 	}
@@ -2377,9 +2377,9 @@ class Rendering {
 			case "endpoint":
 				return `${spelling[t.fn]}(${this.operand(t.s)}, Cell.fields.${t.to})`
 			case "cond":
-				return `Logic.cond(${this.pred(t.p)}, ${this.operand(t.whenTrue)}, ${this.arm(t.otherwise, contractOfOperand(t.whenTrue))})`
+				return `Logic.cond(${this.pred(t.p)}, ${this.operand(t.whenTrue)}, ${this.arm(t.otherwise, domainOfOperand(t.whenTrue))})`
 			case "when":
-				return `Logic.when(${this.guard(t.guard)}, (${readsSubject(t.body) ? "g" : "_g"}) => ${this.term(t.body)}, ${this.arm(t.otherwise, contractOfTerm(t.body))})`
+				return `Logic.when(${this.guard(t.guard)}, (${readsSubject(t.body) ? "g" : "_g"}) => ${this.term(t.body)}, ${this.arm(t.otherwise, domainOfTerm(t.body))})`
 		}
 	}
 
@@ -2580,7 +2580,7 @@ class Building {
 
 /**
  * The relation, schema and heading query a case is built over: the population's, as its programs write them, or the
- * same as the types read their contracts (compute-schema.ts AsTyped), each contract its declared facts alone.
+ * same as the types read their domains (compute-schema.ts AsTyped), each domain its declared facts alone.
  */
 interface World {
 	readonly Cell: typeof Cell
@@ -2686,10 +2686,10 @@ type Imported =
 	| "Zoned"
 
 /**
- * The field of Cell each contract is the type of, through which the program names the contract's host type: its id's
+ * The field of Cell each domain is the type of, through which the program names the domain's host type: its id's
  * the tests' Id over uuid, the one uuid a case reads, and each of the catalogue's.
  */
-const contractFields: Readonly<Record<string, FieldName>> = {
+const domainFields: Readonly<Record<string, FieldName>> = {
 	[idName]: "id",
 	Cents: "cents",
 	EpochDay: "epoch",
@@ -2698,10 +2698,10 @@ const contractFields: Readonly<Record<string, FieldName>> = {
 	Body: "body"
 }
 
-/** The fields of Cell whose type is a contract. */
-const contractTyped: ReadonlySet<FieldName> = new Set(Rec.values(contractFields))
+/** The fields of Cell whose type is a domain. */
+const domainTyped: ReadonlySet<FieldName> = new Set(Rec.values(domainFields))
 
-/** The mint of each contract field's values, as the program names it (./compute-schema.ts, test/support/ids.ts). */
+/** The mint of each domain field's values, as the program names it (./compute-schema.ts, test/support/ids.ts). */
 const mints: Readonly<Record<string, string>> = {
 	id: "toId",
 	cents: "toCents",
@@ -2711,7 +2711,7 @@ const mints: Readonly<Record<string, string>> = {
 	body: "toBody"
 }
 
-/** The key of each contract field's contract, as the program names it, which a cast into the field's type takes. */
+/** The key of each domain field's domain, as the program names it, which a cast into the field's type takes. */
 const keyNames: Readonly<Record<string, string>> = {
 	id: "idKey",
 	cents: "centsKey",
@@ -2721,7 +2721,7 @@ const keyNames: Readonly<Record<string, string>> = {
 	body: "bodyKey"
 }
 
-/** A cast into `to`'s type as the program spells it: its key after the target where `to` is a contract field. */
+/** A cast into `to`'s type as the program spells it: its key after the target where `to` is a domain field. */
 const castText = (x: string, to: FieldName): string => {
 	const key = keyNames[to]
 	return key === undefined
@@ -2729,23 +2729,23 @@ const castText = (x: string, to: FieldName): string => {
 		: `Type.cast(${x}, Cell.fields.${to}, ${key})`
 }
 
-/** The engine's reading of a cast of `x` into `target`, `to`'s type: under its key where `to` is a contract field. */
+/** The engine's reading of a cast of `x` into `target`, `to`'s type: under its key where `to` is a domain field. */
 const castInto = (x: unknown, target: unknown, to: FieldName): unknown => {
 	const key = cellKeys[to]
 	return key === undefined ? computeCore.cast(x, target) : computeCore.cast(x, target, key)
 }
 
-/** The contract field an operand's values are of, where its type is a contract's, and none where it is not or unread. */
-const contractOfOperand = (o: Operand): FieldName | undefined => {
+/** The domain field an operand's values are of, where its type is a domain's, and none where it is not or unread. */
+const domainOfOperand = (o: Operand): FieldName | undefined => {
 	switch (o.kind) {
 		case "field":
 		case "param":
 		case "typed":
-			return contractTyped.has(o.field) ? o.field : undefined
+			return domainTyped.has(o.field) ? o.field : undefined
 		case "term":
-			return contractOfTerm(o.term)
+			return domainOfTerm(o.term)
 		case "heading":
-			return contractTyped.has(headFields[o.column]) && o.column !== "base" && o.column !== "cast"
+			return domainTyped.has(headFields[o.column]) && o.column !== "base" && o.column !== "cast"
 				? headFields[o.column]
 				: undefined
 		case "literal":
@@ -2756,26 +2756,26 @@ const contractOfOperand = (o: Operand): FieldName | undefined => {
 }
 
 /**
- * The contract field a term's values are of: a cast's or an endpoint's target, a conditional's branch's, LEAST's and
+ * The domain field a term's values are of: a cast's or an endpoint's target, a conditional's branch's, LEAST's and
  * GREATEST's first operand's; arithmetic and every other operation delivers its base.
  */
-const contractOfTerm = (t: TermSpec): FieldName | undefined => {
+const domainOfTerm = (t: TermSpec): FieldName | undefined => {
 	switch (t.kind) {
 		case "apply":
-			return t.fn === "least" || t.fn === "greatest" ? contractOfOperand(t.args[0]) : undefined
+			return t.fn === "least" || t.fn === "greatest" ? domainOfOperand(t.args[0]) : undefined
 		case "cast":
 		case "endpoint":
-			return contractTyped.has(t.to) ? t.to : undefined
+			return domainTyped.has(t.to) ? t.to : undefined
 		case "cond":
-			return contractOfOperand(t.whenTrue)
+			return domainOfOperand(t.whenTrue)
 		case "when":
-			return contractOfTerm(t.body)
+			return domainOfTerm(t.body)
 	}
 }
 
 /**
- * A literal's text where it becomes a value of a contract field, its mint's call over it, and as it is anywhere else:
- * a typed constant of a contract and a conditional's literal arm beside a contract's branch take its mint's value.
+ * A literal's text where it becomes a value of a domain field, its mint's call over it, and as it is anywhere else:
+ * a typed constant of a domain and a conditional's literal arm beside a domain's branch take its mint's value.
  */
 const valueText = (text: string, field: FieldName | undefined): string => {
 	const mint = field === undefined ? undefined : mints[field]
@@ -2784,15 +2784,15 @@ const valueText = (text: string, field: FieldName | undefined): string => {
 
 /**
  * The host type a value of the engine's type `t` has, as the program spells it, with the names it imports: a term's
- * identity, a contract's domain with the facts it declares and a closed id's handles with their roster's brand, or the
- * values a column delivers, a contract's host value and bare handles.
+ * identity, a declared domain with the facts it declares and a closed id's handles with their roster's brand, or the
+ * values a column delivers, a domain's host value and bare handles.
  */
 const hostText = (t: ScalarType, uses: Set<Imported>, position: "term" | "delivered"): string => {
-	const named = t.contract
+	const named = t.domain
 	if (named !== undefined) {
-		const field = contractFields[named.name]
+		const field = domainFields[named.name]
 		if (field === undefined) {
-			throw new Error(`a contract no field of Cell is the type of: ${named.name}`)
+			throw new Error(`a domain no field of Cell is the type of: ${named.name}`)
 		}
 		if (position === "term") {
 			uses.add("DomainOf")
@@ -2837,7 +2837,7 @@ const hostText = (t: ScalarType, uses: Set<Imported>, position: "term" | "delive
 		case "range8":
 		case "rangeDate":
 			uses.add("Range")
-			return `Range<${hostText(t.span.endpoint, uses, position)}>`
+			return `Range<${hostText(t.range.endpoint, uses, position)}>`
 		case "vector":
 			uses.add("Vector")
 			return `Vector<${t.typmod.dims}>`
@@ -2899,7 +2899,7 @@ interface Admitted {
 
 /**
  * What the engine decides that no type states, so the types admit a case the engine refuses for it: a precondition
- * compilation alone proves (a value fitting its target's range, a contract holding of a value, a text inside a
+ * compilation alone proves (a value fitting its target's range, a domain holding of a value, a text inside a
  * pattern's language or a lexical form, a generated field's term sharing a value with its declared text type, a value inside width_bucket's domain, a power's result inside its type's
  * range), a text function's place in a query
  * (a concatenation beside an equation, a translation of a long text, a length outside a predicate), the digits of an
@@ -2936,8 +2936,8 @@ const computeDecided: Arr.NonEmptyReadonlyArray<DecidedNote> = [
 ]
 
 /**
- * A case both sides refuse, the engine for a contract's predicate, which no type reads, and the types for what the case
- * is refused for once the predicate is read as the facts the contract declares (contractVerdict): a declared class,
+ * A case both sides refuse, the engine for a domain's predicate, which no type reads, and the types for what the case
+ * is refused for once the predicate is read as the facts the domain declares (domainVerdict): a declared class,
  * whose two messages differ.
  */
 const contestedNote = "decided: a domain's value"
@@ -2945,7 +2945,7 @@ type ContestedNote = typeof contestedNote
 
 /**
  * Which of the engine's decisions no type states a refusal is, where it is one: a precondition compilation alone
- * proves, a literal's value against its contract or pattern, a bare literal compared with a term that does not hold it
+ * proves, a literal's value against its domain or pattern, a bare literal compared with a term that does not hold it
  * as written (scalar/compute/literal.ts oppositeLiteralProblem: its digits where it has more than the term's type
  * holds, its value otherwise), and, by the engine's words, a decimal's digits, a pattern
  * term's values, a translate's map, a text function's place and a match guard's patterns that no text of its subject
@@ -3034,7 +3034,7 @@ const decidedOr = (thrown: unknown, term: Admitted["term"]): Verdict => {
 }
 
 /**
- * Whether a refusal is a contract's predicate refusing a value (DomainLiteral), and not a text's regex refinement,
+ * Whether a refusal is a domain's predicate refusing a value (DomainLiteral), and not a text's regex refinement,
  * whose membership the types do not read of a value: the engine's alone, a literal's value.
  */
 const isDomainLiteral = (thrown: unknown): boolean =>
@@ -3042,18 +3042,18 @@ const isDomainLiteral = (thrown: unknown): boolean =>
 	thrown.reason._tag === "DomainLiteral" &&
 	Str.endsWith("violates its domain")(thrown.reason.capability)
 
-/** The Refusal the types state of a value its contract refuses where they decide it (scalar.ts Refutes). */
-const contractRefusal: ComputeRefusal =
+/** The Refusal the types state of a value its domain refuses where they decide it (scalar.ts Refutes). */
+const domainRefusal: ComputeRefusal =
 	"a value its domain refuses: it lacks a fact the domain declares"
 
 /**
- * The verdict on a case the engine refuses for a contract's predicate (DomainLiteral), by the engine's verdict on the
- * case as the types read its contracts (AsTyped), each its declared facts alone. Refused there for a contract too, the
+ * The verdict on a case the engine refuses for a domain's predicate (DomainLiteral), by the engine's verdict on the
+ * case as the types read its domains (AsTyped), each its declared facts alone. Refused there for a domain too, the
  * value lacks a declared fact, which the types decide, and both sides refuse it alike. Refused there for anything else,
  * both sides refuse, the types for that, whose message the engine does not reach (contested). Admitted or decided there,
  * only a predicate the types cannot read refuses it: a literal's value, the engine's alone.
  */
-const contractVerdict = (
+const domainVerdict = (
 	spec: CaseSpec & { readonly kind: "term" | "predicate" | "aggregate" },
 	fields: ReadonlySet<FieldName>,
 	term: Admitted["term"]
@@ -3063,7 +3063,7 @@ const contractVerdict = (
 		return { kind: "decided", note: engineDecides.literal, term }
 	}
 	if (isDomainLiteral(typed.error)) {
-		return { kind: "refused", claim: { kind: "refusal", refusal: contractRefusal } }
+		return { kind: "refused", claim: { kind: "refusal", refusal: domainRefusal } }
 	}
 	const read = decidedOr(typed.error, term)
 	return read.kind === "refused"
@@ -3072,7 +3072,7 @@ const contractVerdict = (
 }
 
 /**
- * A scalar parameter's ParamType: its domain and SQL type, and its host value where they differ, as for a contract,
+ * A scalar parameter's ParamType: its domain and SQL type, and its host value where they differ, as for a domain,
  * whose domain is its base's under its name and whose host value is its key's mint's, and a closed id, whose domain
  * brands its handles by its roster while a caller binds them bare.
  */
@@ -3084,15 +3084,15 @@ const paramTypeText = (t: ScalarType, uses: Set<Imported>): string => {
 }
 
 /**
- * Whether a type's host value is no value of its domain: a contract's, but natural's, whose host is under its key and
- * whose domain under its name, and a span's through its endpoint's.
+ * Whether a type's host value is no value of its domain: a domain's, but natural's, whose host is under its key and
+ * whose domain under its name, and a range's through its endpoint's.
  */
 const hostApart = (t: ScalarType): boolean => {
-	const span = spanOf(t)
-	if (span !== undefined) {
-		return hostApart(span.endpoint)
+	const range = rangeOf(t)
+	if (range !== undefined) {
+		return hostApart(range.endpoint)
 	}
-	return t.contract !== undefined && t.contract.name !== "natural"
+	return t.domain !== undefined && t.domain.name !== "natural"
 }
 
 const paramsOf = (
@@ -3225,7 +3225,7 @@ const engineVerdict = (
 			return compiled.success.ok
 				? { kind: "admitted", admitted: { term: undefined, out: undefined, params: [] } }
 				: isDomainLiteral(compiled.success.error)
-					? { kind: "refused", claim: { kind: "refusal", refusal: contractRefusal } }
+					? { kind: "refused", claim: { kind: "refusal", refusal: domainRefusal } }
 					: decidedOr(compiled.success.error, undefined)
 		}
 		case "member":
@@ -3250,7 +3250,7 @@ const engineVerdict = (
 			const template = compileTemplate(built.success.query, undefined, testCompile)
 			if (!template.ok) {
 				return isDomainLiteral(template.error)
-					? contractVerdict(spec, fields, term)
+					? domainVerdict(spec, fields, term)
 					: decidedOr(template.error, term)
 			}
 			return {
@@ -3281,17 +3281,17 @@ const verdictOf = (
 		!(
 			judged.kind === "refused" &&
 			judged.claim.kind === "refusal" &&
-			judged.claim.refusal === contractRefusal
+			judged.claim.refusal === domainRefusal
 		)
 		? {
 				kind: "contested",
-				claim: { kind: "refusal", refusal: contractRefusal }
+				claim: { kind: "refusal", refusal: domainRefusal }
 			}
 		: judged
 }
 
 /**
- * Whether a case holds a constant its contract refuses where the types decide it (scalar.ts Refutes): Type.literal
+ * Whether a case holds a constant its domain refuses where the types decide it (scalar.ts Refutes): Type.literal
  * refuses it as its own call, before any call over it, where the engine reaches it only once it has built every call
  * and taken their operands' types. So the constant's refusal is the case's whatever the engine names first.
  */
@@ -3300,13 +3300,13 @@ const refutesConstant = (spec: CaseSpec): boolean =>
 		operandsOf(spec),
 		(o) =>
 			o.kind === "typed" &&
-			contractTyped.has(o.field) &&
+			domainTyped.has(o.field) &&
 			literalRefused(AsTyped, o.field, o.lit.value)
 	)
 
 /**
- * Whether a case holds a range guard whose bound its subject's contract refuses where the types decide it
- * (ContractAdmits): the guard, judged as a case of its own, is refused for that alone. Num.within refuses the bound
+ * Whether a case holds a range guard whose bound its subject's domain refuses where the types decide it
+ * (DomainAdmits): the guard, judged as a case of its own, is refused for that alone. Num.within refuses the bound
  * as its own call, and every call over it, a when's branch reading its subject among them, takes a refused call's
  * result, which states no refusal of its own; the engine reaches the bound only once it has built every call. So the
  * bound's refusal is the case's whatever the engine names first.
@@ -3324,7 +3324,7 @@ const refutesBound = (spec: CaseSpec, fields: ReadonlySet<FieldName>): boolean =
 		return (
 			(own.kind === "refused" || own.kind === "contested") &&
 			own.claim.kind === "refusal" &&
-			own.claim.refusal === contractRefusal
+			own.claim.refusal === domainRefusal
 		)
 	})
 
@@ -3406,7 +3406,7 @@ const branchedVerdict = (
 	})
 }
 
-/** A refusal a case's branch states of its own: refused alike on both sides, or contested (contractVerdict). */
+/** A refusal a case's branch states of its own: refused alike on both sides, or contested (domainVerdict). */
 interface BranchRefusal {
 	readonly kind: "refused" | "contested"
 	readonly claim: Claim
@@ -3617,7 +3617,7 @@ const unseenBy = (unseen: UnseenBound, l: Lit): boolean => {
  * How a JavaScript value a case writes at a type is read. As written: the engine reads every value the types admit
  * there. Stood in: the engine may refuse a value whose class the types admit, for one of `refusals`, or the types
  * cannot see a range bound's value, for one of `unseen`, and either way the case is judged with the type's own
- * stand-in in the value's place: a value inside the type's domain and its contract's that the engine reads, at a number
+ * stand-in in the value's place: a value inside the type's domain and its domain's that the engine reads, at a number
  * above zero, so a range's low end at it proves every fact, and at a text a pattern in the grammar.
  */
 type Reading =
@@ -3668,10 +3668,10 @@ const refinedTextReading: Reading = {
 }
 
 /**
- * A contract over text's reading: a string no pattern spells stands in as "x", and one its predicate refuses stands as
- * written, read over the contracts as the types read them instead (contractVerdict).
+ * A domain over text's reading: a string no pattern spells stands in as "x", and one its predicate refuses stands as
+ * written, read over the domains as the types read them instead (domainVerdict).
  */
-const contractTextReading: Reading = {
+const domainTextReading: Reading = {
 	kind: "stood in",
 	standIn: { text: '"x"', value: "x" },
 	refusals: ["pattern"],
@@ -3696,11 +3696,11 @@ const readings: { readonly [F in FieldName]: Reading } = {
 	epoch: asWritten,
 	rate: numericReading,
 	divisor: integerReading,
-	body: contractTextReading,
-	centsSpan: asWritten,
-	intSpan: asWritten,
-	daySpan: asWritten,
-	divisorSpan: asWritten,
+	body: domainTextReading,
+	centsRange: asWritten,
+	intRange: asWritten,
+	dayRange: asWritten,
+	divisorRange: asWritten,
 	vec: asWritten,
 	wide: asWritten,
 	tone: asWritten,
@@ -3760,8 +3760,8 @@ const sourceAnchor = (at: FieldName | undefined): FieldName | undefined =>
  * cannot see (unseenBound), which makes the reading strict. A when's guarded parameter stands at its guard subject's
  * field, the `subject` its branch is read under, as a branch's operands are drawn opposite it (guardedBody), so a
  * value opposite the parameter is stood in as one opposite the subject is. None where nothing is replaced. A value a
- * contract's predicate refuses stands as written, whatever its sign: the case is read over the contracts as the types
- * read them instead (contractVerdict).
+ * domain's predicate refuses stands as written, whatever its sign: the case is read over the domains as the types
+ * read them instead (domainVerdict).
  */
 const standInsOf = (
 	spec: CaseSpec
@@ -4018,9 +4018,9 @@ const operandsOf = (spec: CaseSpec): ReadonlyArray<Operand> => {
 /** What the program infers of an admitted case, as the engine typed it. */
 const inferencesOf = (spec: CaseSpec, admitted: Admitted): ReadonlyArray<Inference> => {
 	const operands = operandsOf(spec)
-	const contractOperand = Arr.some(operands, (o) => {
+	const domainOperand = Arr.some(operands, (o) => {
 		const field = fieldOf(o)
-		return field !== undefined && contractTyped.has(field)
+		return field !== undefined && domainTyped.has(field)
 	})
 	const term = admitted.term
 	const guardedBody =
@@ -4039,14 +4039,14 @@ const inferencesOf = (spec: CaseSpec, admitted: Admitted): ReadonlyArray<Inferen
 		...(term?.sql === "exact integer" ? ["an exact integer" as const] : []),
 		...(term?.sql === "exact money" ? ["exact money" as const] : []),
 		...(term !== undefined && Str.startsWith("DomainOf<")(term.type)
-			? ["a contract kept" as const]
+			? ["a domain kept" as const]
 			: []),
-		...(term !== undefined && contractOperand && !Str.startsWith("DomainOf<")(term.type)
-			? ["a contract dropped" as const]
+		...(term !== undefined && domainOperand && !Str.startsWith("DomainOf<")(term.type)
+			? ["a domain dropped" as const]
 			: []),
 		...(guardedBody ? ["a guarded partial operation" as const] : []),
 		...(guardedParam ? ["a guarded parameter" as const] : []),
-		...(provedFact ? ["a contract's proved fact" as const] : []),
+		...(provedFact ? ["a domain's proved fact" as const] : []),
 		...(Arr.isReadonlyArrayNonEmpty(admitted.params) ? ["a parameter typed" as const] : [])
 	]
 }
@@ -4072,7 +4072,7 @@ const caseOf = ({ spec, reached }: Drawn): ComputeCase => {
 	for (const note of capturedNotesOf(spec, verdict)) {
 		notes.add(note)
 	}
-	for (const note of contractNotesOf(spec, verdict)) {
+	for (const note of domainNotesOf(spec, verdict)) {
 		notes.add(note)
 	}
 	for (const note of familyNotesOf(spec, verdict)) {
@@ -4181,7 +4181,7 @@ const computeRequired: ReadonlyArray<Reached<ComputeNote>> = [
 	[headingNote, "admitted"],
 	[headingNote, "refused"],
 	...exactLiteralNotes,
-	...contractNotes,
+	...domainNotes,
 	contestedNote,
 	...Arr.map(
 		Arr.filter(computeFeatures, (f) => f !== "literal first"),
@@ -4219,7 +4219,7 @@ const computeCases: Gen<ComputeCase> = caseGen(Option.none())
 
 /**
  * The notes a term root is drawn for beside its construct: a column read through a heading, a partial operation over a
- * value its contract refuses, and a literal beside an exact branch; none for any other root.
+ * value its domain refuses, and a literal beside an exact branch; none for any other root.
  */
 const notesOfRoot = (root: Root): ReadonlyArray<ComputeNote> => {
 	if (root.kind !== "term") {
@@ -4229,7 +4229,7 @@ const notesOfRoot = (root: Root): ReadonlyArray<ComputeNote> => {
 		case "heading":
 			return [headingNote]
 		case "domain":
-			return [...contractNotes, "decided: a domain's value", "decided: a literal's value"]
+			return [...domainNotes, "decided: a domain's value", "decided: a literal's value"]
 		case "exact literal":
 			return exactLiteralNotes
 		case "cast":
@@ -4521,8 +4521,8 @@ const domainKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = 
 ]
 
 /**
- * The program whose bare literal opposite a contract's term in arithmetic the engine once read at the base, where the
- * types read it as a value of the contract, as README reads a value opposite a term: Divisor's term plus 0, which
+ * The program whose bare literal opposite a domain's term in arithmetic the engine once read at the base, where the
+ * types read it as a value of the domain, as README reads a value opposite a term: Divisor's term plus 0, which
  * Divisor refuses, so both sides refuse it, the types naming the fact it lacks. Every run holds it.
  */
 const arithmeticKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [

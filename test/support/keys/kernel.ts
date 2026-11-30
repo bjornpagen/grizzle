@@ -884,10 +884,10 @@ export class KeyKernel {
 				if (n.kind !== "Produce" || !within(r.input.key, n.carried)) {
 					return ["not a carried key of the produce's input"]
 				}
-				const from = n.producer === "spanIntersection" ? r.input.key : [...r.input.key, n.out]
+				const from = n.producer === "rangeIntersection" ? r.input.key : [...r.input.key, n.out]
 				return sameSet(d.from, from)
 					? [...checked.proof(r.input, n.input)]
-					: ["not the carried key and its span"]
+					: ["not the carried key and its range"]
 			}
 			case "numbered":
 				return n.kind === "Window" &&

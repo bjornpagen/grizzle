@@ -24,8 +24,8 @@ import {
 	smallRequired
 } from "#test/unit/adapter/batch.fixtures.ts"
 
-/** A flight keeps its contract at every interruption point of every flight of one statement per part. */
-export const aFlightKeepsItsContractAtEveryInterruptionPointOfEveryFlightOfOneStatementPerPart =
+/** A flight keeps its promise at every interruption point of every flight of one statement per part. */
+export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneStatementPerPart =
 	property.exhaust(finite(smallCases), {
 		needs: {},
 		situations: smallRequired satisfies ReadonlyArray<Reached<FlightFeature>>,
@@ -77,12 +77,12 @@ export const aFlightKeepsItsContractAtEveryInterruptionPointOfEveryFlightOfOneSt
 	})
 
 /**
- * A flight keeps its contract at every interruption point of drawn flights.
+ * A flight keeps its promise at every interruption point of drawn flights.
  *
  * Budget: its suite's count before the conversion (unit/adapter/flight: 500 independent cases and 224 steered, Vitest
  * at grizzle 4ca3036a).
  */
-export const aFlightKeepsItsContractAtEveryInterruptionPointOfDrawnFlights = property.explore(
+export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = property.explore(
 	drawnFlights,
 	{
 		needs: {},
@@ -99,7 +99,7 @@ export const aFlightKeepsItsContractAtEveryInterruptionPointOfDrawnFlights = pro
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/adapter/batch.test.ts#aFlightKeepsItsContractAtEveryInterruptionPointOfDrawnFlights:-:0.1.0.0.0.0.0.0.0.1.5.1.0.2.1.0.0.1.1.0.0"
+					"test/unit/adapter/batch.test.ts#aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights:-:0.1.0.0.0.0.0.0.0.1.5.1.0.2.1.0.0.1.1.0.0"
 				),
 				reason:
 					"an alongside call in a rollback frame whose first flight meets a refused statement and then a lost connection: the refusal decides, and no second flight goes out over the ended session (071f77302 sent the end over it and failed the call as ConnectionLost)",

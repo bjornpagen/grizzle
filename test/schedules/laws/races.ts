@@ -75,7 +75,7 @@ import {
 import { messageOf } from "#test/support/message.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
-import { pickFrom, pickGen, pickOf, pickSpan } from "#test/support/pick.ts"
+import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
 import {
 	every,
 	exploreEnv,
@@ -225,7 +225,7 @@ interface Threatened {
 const threatened = (law: HostLaw): ReadonlyArray<Threatened> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return []
 		case "contained":
@@ -234,8 +234,8 @@ const threatened = (law: HostLaw): ReadonlyArray<Threatened> => {
 			return [
 				{
 					law: law.law,
-					anchor: { ...law.target, fields: [...law.target.fields, law.span.target] },
-					source: { ...law.source, fields: [...law.source.fields, law.span.source] }
+					anchor: { ...law.target, fields: [...law.target.fields, law.range.target] },
+					source: { ...law.source, fields: [...law.source.fields, law.range.source] }
 				}
 			]
 	}
@@ -338,7 +338,7 @@ const retired = (env: RaceModel, state: HostState, anchor: Placed): ReadonlyArra
 const seedRedraws = 64
 const seedStride = 40_503
 const strided = (picks: ReadonlyArray<number>, k: number): ReadonlyArray<number> =>
-	Arr.map(picks, (p, i) => (p + k * (i + 1) * seedStride) % pickSpan)
+	Arr.map(picks, (p, i) => (p + k * (i + 1) * seedStride) % pickRange)
 
 const sameKey = (env: RaceModel, relation: string, a: HostFact, b: HostFact): boolean =>
 	Arr.every(relationOf(env.host, relation).key, (k) => sameValue(a[k], b[k]))

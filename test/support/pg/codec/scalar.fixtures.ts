@@ -146,9 +146,9 @@ const integerNumericGen = (precision: number): Gen<bigint> => {
 
 /**
  * Two distinct endpoints, the lower first: the second endpoint, where it repeats the first, is moved to its `neighbour`,
- * so every draw is a span by construction.
+ * so every draw is a range by construction.
  */
-const span =
+const range =
 	<E extends number | bigint>(
 		endpoint: Gen<E>,
 		neighbour: (endpoint: E) => E
@@ -298,11 +298,11 @@ export const cases: Arr.NonEmptyReadonlyArray<Case> = [
 		type: scalarOf({ kind: "bit", roster: `Set${w}` }, { [`Set${w}`]: setHandles(w) }),
 		values: map(subset(setHandles(w), { min: 0, max: w }), (hs) => new Set(hs))
 	})),
-	{ label: "int4range", type: scalars.range4, values: span(int4Gen, int4Neighbour) },
-	{ label: "int8range", type: scalars.range8, values: span(int8Gen, int8Neighbour) },
+	{ label: "int4range", type: scalars.range4, values: range(int4Gen, int4Neighbour) },
+	{ label: "int8range", type: scalars.range8, values: range(int8Gen, int8Neighbour) },
 	{ label: "vector(3)", type: scalars.vector3, values: vectorGen(3) },
 	{ label: "vector(16)", type: scalars.vector16, values: vectorGen(16) },
-	{ label: "contract Cents", type: scalars.cents, values: int8Gen }
+	{ label: "domain Cents", type: scalars.cents, values: int8Gen }
 ]
 
 /** The carrier a round trip's case names, by its label. */
@@ -333,7 +333,7 @@ export type RoundTripFeature = `round-trips ${string}`
 /**
  * Whether two host values are one value, compared by their structure and never through grizzle's encoder, whose texts
  * are what the round trip tests: a set by its handles, a numeric and money by their own equality, a vector component by
- * component and a span by its ends, each double by Object.is, everything else by identity.
+ * component and a range by its ends, each double by Object.is, everything else by identity.
  */
 const sameHost = (a: unknown, b: unknown): boolean => {
 	if (a instanceof Set && b instanceof Set) {
@@ -503,7 +503,7 @@ export const readingOver = (names: SqlNames) => {
 			if (c.type.carrier === "money") {
 				return `(${column})::money`
 			}
-			if (c.type.contract !== undefined) {
+			if (c.type.domain !== undefined) {
 				return `(${column})::${c.sql}`
 			}
 			return column
@@ -527,7 +527,7 @@ export const factOf = (id: string) => (source: Source) => ({
 	kind: source.draw(element(kindHandles)),
 	kinds: new Set(source.draw(subset(kindHandles, { min: 0, max: kindHandles.length }))),
 	label: source.draw(textGen),
-	during: source.draw(span(int8Gen, int8Neighbour)),
+	during: source.draw(range(int8Gen, int8Neighbour)),
 	value: source.draw(vectorGen(16))
 })
 

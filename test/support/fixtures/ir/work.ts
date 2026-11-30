@@ -32,7 +32,7 @@ import {
 	value
 } from "#test/support/fixtures/ir/desc.ts"
 
-const CentsDesc = f.contract("Cents", f.bigint, ge(value, literal(0n)))
+const CentsDesc = f.domain("Cents", f.bigint, ge(value, literal(0n)))
 const Name = f.wildcard
 /** The account name's anchored pattern bounds it to 200 code points, so a B-tree on it is representable. */
 const AccountName = f.regex("^.{1,200}$", "su")

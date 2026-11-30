@@ -14,7 +14,7 @@
  *   builder too, and a translation's subject unbounded in a query, which a collapse of the same subject compiles), each
  *   by its reason and the place it states, and the term without its fault compiles.
  * - casts by inclusion: a translated finite language, its image exactly its members mapped, cast into a drawn text
- *   type compiles exactly when ECMAScript's test of the target holds of every image member; a contract's predicate,
+ *   type compiles exactly when ECMAScript's test of the target holds of every image member; a domain's predicate,
  *   which no language proves, refuses the cast; a collapse is cast into the collapsed texts; any text is no refined
  *   text's; and a language whose own automaton passes the analysis bounds is refused naming them, as text and as a
  *   numeric's lexical form, as is a translated language whose inclusion passes them. Its languages are drawn within
@@ -456,7 +456,7 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 		situations: [
 			"an image inside the target",
 			"an image outside the target",
-			"a contract's predicate unproved",
+			"a domain's predicate unproved",
 			"any text outside the target",
 			"a collapse inside the collapsed texts",
 			"a refinement past the analysis bounds",
@@ -504,7 +504,7 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 					const to: FieldDesc =
 						target.kind === "a text type"
 							? textTypeOf(target.source, "u")
-							: target.kind === "a contract over a text type"
+							: target.kind === "a domain over a text type"
 								? {
 										kind: "domain",
 										name: "Short",
@@ -521,9 +521,9 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 									? textTypeOf(collapsedTarget, "su")
 									: { kind: "numeric", precision: target.precision, scale: target.scale }
 					const cast = lowerWith("check", { kind: "cast", arg, to }, castVars, false, baseParams)
-					if (target.kind === "a contract over a text type") {
+					if (target.kind === "a domain over a text type") {
 						refused(cast, "PartialOperation", label)
-						k.note("a contract's predicate unproved")
+						k.note("a domain's predicate unproved")
 						return
 					}
 					if (operand.kind === "a language past the bounds") {

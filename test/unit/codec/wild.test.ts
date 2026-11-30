@@ -27,7 +27,7 @@ import {
 	rowCaseGen,
 	slotCases,
 	unstableCases,
-	unstableSpan,
+	unstableRange,
 	wildAims,
 	written
 } from "#test/support/unit/codec/wild.fixtures.ts"
@@ -158,25 +158,25 @@ export const admissionReadsAValueOnceAdmitsAGettersFirstAnswerAndEncodesFromItHo
 					const end = int4Max
 					const range4 = decoded(written.range4[0]).type
 					const codec = scalarCodec(range4, kindCodes)
-					const unstable = unstableSpan(first, then, end)
-					const encoded = codec.encode(unstable.span)
+					const unstable = unstableRange(first, then, end)
+					const encoded = codec.encode(unstable.range)
 					assert.deepEqual(encoded, Result.ok(paramText(`[${first},${end})`)))
 					assert.equal(unstable.reads(), 1, "the getter is read once")
 					/** A fact's field: read once, and its admitted value is the first answer. */
-					const heading = [{ name: "span", spec: carrierSpecOf(range4, kindCodes) }]
-					const fieldReads = unstableSpan(first, then, end)
+					const heading = [{ name: "range", spec: carrierSpecOf(range4, kindCodes) }]
+					const fieldReads = unstableRange(first, then, end)
 					let factReads = 0
-					const fact = Object.defineProperty({}, "span", {
+					const fact = Object.defineProperty({}, "range", {
 						enumerable: true,
 						get: () => {
 							factReads++
-							return factReads === 1 ? fieldReads.span : undefined
+							return factReads === 1 ? fieldReads.range : undefined
 						}
 					})
 					const admitted = factIdentity(heading, fact)
 					assert.ok(admitted.ok)
 					assert.equal(factReads, 1, "the fact's field is read once")
-					assert.deepEqual(admitted.value.fact["span"], { start: first, end })
+					assert.deepEqual(admitted.value.fact["range"], { start: first, end })
 				}),
 		oracle: {
 			kind: "specification",
@@ -234,10 +234,10 @@ export const factIdentityRefusesEveryFactWithAWordAndItsFieldOrAdmitsEveryFieldA
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/values/span.ts",
+				file: "packages/engine/src/scalar/values/range.ts",
 				original: '\t\tif (typeof value !== "bigint" || value < int8Min || value > int8Max) {',
 				replacement: '\t\tif (typeof value !== "bigint" || value >= int8Min || value > int8Max) {',
-				why: "Operator mutant (comparison) at packages/engine/src/scalar/values/span.ts:51 in the int8 range endpoint: `<` becomes `>=`, so every int8 endpoint at or above the minimum is refused as rangeEndpoint; a fact of Live fields is refused and the property fails (lane CATCH, grizzle a673cd7a)."
+				why: "Operator mutant (comparison) at packages/engine/src/scalar/values/range.ts:51 in the int8 range endpoint: `<` becomes `>=`, so every int8 endpoint at or above the minimum is refused as rangeEndpoint; a fact of Live fields is refused and the property fails (lane CATCH, grizzle a673cd7a)."
 			}
 		]
 	})

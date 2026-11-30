@@ -103,7 +103,7 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 					original:
 						'\t\t\treturn withinGuards(baseOf(operand.nominal).carrier) ? { kind: "within" } : { kind: "typed" }',
 					replacement: '\t\t\treturn { kind: "within" }',
-					why: "A contract's guard is Num.within whatever its operand's type, so the text and boolean contract casts name a guard no scalar test writes over them; the refusal property fails."
+					why: "A domain's guard is Num.within whatever its operand's type, so the text and boolean domain casts name a guard no scalar test writes over them; the refusal property fails."
 				},
 				{
 					file: "packages/engine/src/scalar/compute/typing.ts",

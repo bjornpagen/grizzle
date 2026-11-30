@@ -11,17 +11,17 @@ import {
 export type { ProducerForm } from "#compiler/lower/conservative/producers/shared.ts"
 
 /**
- * A Produce node in a given form: the conservative baseline here, the optimized form in lower/shapes/spans.
+ * A Produce node in a given form: the conservative baseline here, the optimized form in lower/shapes/ranges.
  *
- * Span producers in the conservative lowering.
+ * Range producers in the conservative lowering.
  *
- * A Produce node yields zero or more facts per binding of its input, the carried columns and one produced span, so a
- * producer never delivers a NULL or empty pseudo-span:
+ * A Produce node yields zero or more facts per binding of its input, the carried columns and one produced range, so a
+ * producer never delivers a NULL or empty pseudo-range:
  *
- * - spanIntersection: `a * b` under `a && b`, zero or one span (intersection.ts);
- * - spanDifference: range_minus_multi as a LATERAL FROM producer, zero, one or two spans (difference.ts);
- * - spanPack: unnest of the grouped range_agg, one span per maximal covered component of each group (pack.ts);
- * - spanFromEnds: the endpoints' range constructor under `start < end`, zero or one span (ends.ts).
+ * - rangeIntersection: `a * b` under `a && b`, zero or one range (intersection.ts);
+ * - rangeDifference: range_minus_multi as a LATERAL FROM producer, zero, one or two ranges (difference.ts);
+ * - rangePack: unnest of the grouped range_agg, one range per maximal covered component of each group (pack.ts);
+ * - rangeFromEnds: the endpoints' range constructor under `start < end`, zero or one range (ends.ts).
  *
  * Each closes its produced heading with SELECT DISTINCT, the oracle baseline's boundary at every set boundary:
  * different bindings can produce the same piece. A node lowers to a set, or, realized plain where its consumers make
@@ -31,13 +31,13 @@ export const produceQuery =
 	(form: ProducerForm): NodeLowerer<"Produce"> =>
 	(node, cx, env) => {
 		switch (node.producer) {
-			case "spanIntersection":
+			case "rangeIntersection":
 				return intersectionQuery(node, cx, env, form)
-			case "spanDifference":
+			case "rangeDifference":
 				return differenceQuery(node, cx, env, form)
-			case "spanPack":
+			case "rangePack":
 				return packQuery(node, cx, env, form)
-			case "spanFromEnds":
+			case "rangeFromEnds":
 				return endsQuery(node, cx, env, form)
 		}
 	}

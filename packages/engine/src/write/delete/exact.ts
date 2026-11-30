@@ -290,9 +290,9 @@ const buildDelete = <T extends StatementText>(
 
 /**
  * The stored rows, read through `stored`, a fact of the held rows collides with at the relation's primary key: equal at
- * every key field (write/probe.ts joinedAtKey), or, at a key holding a span, equal at its scalar fields and overlapping at
- * its span (`&&`), the comparison its WITHOUT OVERLAPS makes, so the occupants a put's fact displaces are those its key's
- * law would refuse beside it. A primary key WITHOUT OVERLAPS holds a scalar field before its span (42601), so the scalars
+ * every key field (write/probe.ts joinedAtKey), or, at a key holding a range, equal at its scalar fields and overlapping at
+ * its range (`&&`), the comparison its WITHOUT OVERLAPS makes, so the occupants a put's fact displaces are those its key's
+ * law would refuse beside it. A primary key WITHOUT OVERLAPS holds a scalar field before its range (42601), so the scalars
  * reach the rows by the key's index.
  */
 const collidingAtKey = (
@@ -308,9 +308,9 @@ const collidingAtKey = (
 	if (shape.kind === "scalar") {
 		return joinedAtKey(w, supply, relation.name, storedAt, heldAt, keys)
 	}
-	const scalars = keys.filter((k) => k.field.name !== shape.span.name)
-	const span = keys.find((k) => k.field.name === shape.span.name)
-	if (!isNonEmpty(scalars) || span === undefined) {
+	const scalars = keys.filter((k) => k.field.name !== shape.range.name)
+	const range = keys.find((k) => k.field.name === shape.range.name)
+	if (!isNonEmpty(scalars) || range === undefined) {
 		defect(
 			`a range key of ${relation.name} without a scalar field before its range, or without its range`
 		)
@@ -319,8 +319,8 @@ const collidingAtKey = (
 		joinedAtKey(w, supply, relation.name, storedAt, heldAt, scalars),
 		binary(
 			"&&",
-			col(storedAt, w.names.column(relation.name, span.field.name)),
-			col(held, span.column)
+			col(storedAt, w.names.column(relation.name, range.field.name)),
+			col(held, range.column)
 		)
 	)
 }
@@ -392,9 +392,9 @@ const keyGeneratedLeading = (
  * The deletion a put implies removes every current occupant a member collides with at the primary key that differs from
  * it, and the insert protocol follows as a later statement, because a same-key deletion and addition cannot share one
  * statement's snapshot: DELETE FROM r USING (input) AS q WHERE (r.key) = (q.key) AND (r.payload) <> (q.payload). At a
- * key holding a span a member collides with each occupant of its scalars whose span overlaps its own, which the key's
- * WITHOUT OVERLAPS would refuse beside it, so the member displaces all of them, its span compared with theirs beside its
- * payload: WHERE (r.scalars) = (q.scalars) AND r.span && q.span AND (r.span, r.payload) <> (q.span, q.payload)
+ * key holding a range a member collides with each occupant of its scalars whose range overlaps its own, which the key's
+ * WITHOUT OVERLAPS would refuse beside it, so the member displaces all of them, its range compared with theirs beside its
+ * payload: WHERE (r.scalars) = (q.scalars) AND r.range && q.range AND (r.range, r.payload) <> (q.range, q.payload)
  * (`collidingAtKey`). An occupant equal to its member stays, so an identical put deletes nothing and its insert is an
  * exact repeat. A pure set keyed by scalars alone has no field an occupant at a member's key can differ in, so its put
  * displaces nothing and has no deletion (write/put/choose.ts differingOf).

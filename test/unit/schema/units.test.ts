@@ -3,12 +3,12 @@
  * the stored relations whose primary key leads with its heading's fields, by name and type in order, each relation under
  * one unit at most, stated at or below its members' level; every relation under a sealed unit is closed, it is stated
  * one way, sealed or not, and it states its seal law;
- * a series owns over an immutable relation keyed by one field of a type grizzle draws, natural or a contract over an
+ * a series owns over an immutable relation keyed by one field of a type grizzle draws, natural or a domain over an
  * integer (scalar/natural.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
  * groups: R keyed leading with the unit's field, with a field of its name and another type, with it second, or with a
  * field of another name; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
- * its member's level or above it; a series over a relation keyed by one natural, by one contract over int4 bounded
- * as an int4 serial is, by a natural beside another field, by a bare bigint, or by a contract over a uuid, mutable or
+ * its member's level or above it; a series over a relation keyed by one natural, by one domain over int4 bounded
+ * as an int4 serial is, by a natural beside another field, by a bare bigint, or by a domain over a uuid, mutable or
  * not; and a sealed unit over three closed relations, with one of them mutable, over two relations keyed by its key
  * alone, or stated both sealed and not. The oracle restates the rules per case: which schemas own, R's unit and the
  * fields holding its key, the series' law, and the sealed unit's relations and seal law.
@@ -44,7 +44,7 @@ import {
 	unitOfR
 } from "#test/unit/schema/units.fixtures.ts"
 
-/** A unit holds exactly the relations whose primary key leads with its heading, one unit a relation, stated at or below them, a sealed unit holds closed relations alone and states its seal law, and a series owns over an immutable relation keyed by one natural or contract over an integer, stating its predecessor law; every other case is refused. */
+/** A unit holds exactly the relations whose primary key leads with its heading, one unit a relation, stated at or below them, a sealed unit holds closed relations alone and states its seal law, and a series owns over an immutable relation keyed by one natural or domain over an integer, stating its predecessor law; every other case is refused. */
 export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARelationAndASeriesStatesItsPredecessorLaw =
 	property.exhaust(finite(unitCaseGen), {
 		needs: {},
@@ -135,9 +135,9 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/schema.md "Units" restated per case: membership by a key leading with the heading by name and type, no nesting, one name one heading, a unit at or below its members, a sealed unit over closed relations stated one way and stating its seal, a series over an immutable relation keyed by one natural or contract over an integer, stating each number\'s predecessor'
+			name: 'docs/schema.md "Units" restated per case: membership by a key leading with the heading by name and type, no nesting, one name one heading, a unit at or below its members, a sealed unit over closed relations stated one way and stating its seal, a series over an immutable relation keyed by one natural or domain over an integer, stating each number\'s predecessor'
 		},
-		box: "R keyed leading with a unit's field, with its name at another type, with it second, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above; a series keyed by one natural, by an int4 contract, wide, by a bigint or by a uuid contract, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
+		box: "R keyed leading with a unit's field, with its name at another type, with it second, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above; a series keyed by one natural, by an int4 domain, wide, by a bigint or by a uuid domain, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
 		kept: [],
 		kills: [
 			{
@@ -182,13 +182,13 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					"if (field === undefined || rest.length > 0 || !isDrawnType(fieldOf(rel, field, label))) {",
 				replacement:
 					"if (field === undefined || rest.length > 0 || !isNaturalDesc(fieldOf(rel, field, label))) {",
-				why: "A series keyed by natural alone (schema/statements.ts admitSeries), so a contract over an integer, an int4 test number, is refused where drawn(c) takes it."
+				why: "A series keyed by natural alone (schema/statements.ts admitSeries), so a domain over an integer, an int4 test number, is refused where drawn(c) takes it."
 			},
 			{
 				file: "packages/engine/src/scalar/natural.ts",
 				original: 'desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)',
 				replacement: 'desc.kind === "domain" && !isInstantDesc(desc)',
-				why: "A drawn type any contract but instant (scalar/natural.ts isDrawnType), so a series keyed by a contract over a uuid is admitted."
+				why: "A drawn type any domain but instant (scalar/natural.ts isDrawnType), so a series keyed by a domain over a uuid is admitted."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",

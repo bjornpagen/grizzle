@@ -207,8 +207,8 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 					original:
 						"\t\tfield: defineField({}, typing.carrier.sql, desc.value, { column }, builderLoc(at, []), env)",
 					replacement:
-						'\t\tfield: defineField({}, typing.carrier.sql, desc.value.kind === "contract" ? desc.value.base : desc.value, { column }, builderLoc(at, []), env)',
-					why: "A contract column is stored as its base type, losing its brand and check: account and cents are no longer their own fields."
+						'\t\tfield: defineField({}, typing.carrier.sql, desc.value.kind === "domain" ? desc.value.base : desc.value, { column }, builderLoc(at, []), env)',
+					why: "A domain column is stored as its base type, losing its brand and check: account and cents are no longer their own fields."
 				},
 				{
 					file: "packages/engine/src/program/records.ts",

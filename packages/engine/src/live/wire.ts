@@ -14,7 +14,7 @@ import { literal } from "@bjornpagen/grizzle-text/regex/words"
  * spelling names one value, but an inet's and a cidr's, which arrive as any text PostgreSQL reads as the value and
  * leave as the one text inet_out and cidr_out print. `parse` refuses exactly what has no exact value of the declared type (a malformed uuid, an
  * unknown handle, 1.005 at scale 2, a float4 no binary32 number is), and nothing the schema's laws decide: those are
- * PostgreSQL's, a span's order and width and a vector's norm among them, and the schema names each such law of a type
+ * PostgreSQL's, a range's order and width and a vector's norm among them, and the schema names each such law of a type
  * among its gaps (`schemaGaps`), so no schema admits a value silently.
  *
  * The module is runtime-free and browser-safe: it imports the value core and core leaves alone.
@@ -69,7 +69,7 @@ import {
 	isCidrText,
 	isInetText
 } from "#compiler/scalar/values/net.ts"
-import { isSpanOf, type Span } from "#compiler/scalar/values/span.ts"
+import { isRangeOf, type RangeValue } from "#compiler/scalar/values/range.ts"
 import { parseSearchDocument } from "#compiler/scalar/values/tsvector.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { isVector, Vector } from "#compiler/scalar/values/vector.ts"
@@ -91,10 +91,10 @@ export type WireSchema = { readonly [keyword: string]: Json }
  * value its schema admits:
  *
  * - the exact parse (`parse`, as the host's parseValue): a float4's or a vector component's binary32 exactness, a
- *   span's start before its end, a fixed-width span's width, a vector's norm in the cosine domain, and an inet's or a
+ *   range's start before its end, a fixed-width range's width, a vector's norm in the cosine domain, and an inet's or a
  *   cidr's text (`network`), which texts PostgreSQL's inet_in and cidr_in read and a cidr's address clear right of its
  *   mask, which no pattern here restates, each refused as the WireFaultKind of its name before any SQL;
- * - PostgreSQL, a refusal grizzle classifies by the law it names: a contract's predicate, a text's byte bound, and a
+ * - PostgreSQL, a refusal grizzle classifies by the law it names: a domain's predicate, a text's byte bound, and a
  *   text pattern no ECMA-262 regex states;
  * - nothing, for what a refusal reports: the members of each law it names (types/changeset Law, whose union of kinds no
  *   schema here restates), and which key of its relation a witness's values are.
@@ -122,7 +122,7 @@ export const gapsKeyword = "x-grizzle-gaps"
 /**
  * Why `parse` refused a caller's JSON: no JSON of the spelling's kind; a malformed spelling; a value outside the type's
  * range; a decimal past the type's scale; a number no binary32 is; an unknown handle; a set's member twice; a vector of
- * another dimension count, or whose norm lies outside the cosine domain; a span whose start is not before its end, or
+ * another dimension count, or whose norm lies outside the cosine domain; a range whose start is not before its end, or
  * of another width than its type fixes; a text PostgreSQL's text cannot hold; a text no search document is in
  * tsvectorout's one form, or one past tsvectorin's limits; members other than a record's own. A
  * fault a schema cannot state is named as its gap is (schemaGaps), so a schema-valid value the parse refuses names one
@@ -157,7 +157,7 @@ type WireNumeric =
 	| { readonly kind: "typmod"; readonly precision: number; readonly scale: number }
 	| { readonly kind: "bound"; readonly digits: number; readonly scale: number }
 
-/** A span's width as the wire states it: any, or fixed, its units' decimal spelling. */
+/** A range's width as the wire states it: any, or fixed, its units' decimal spelling. */
 export type WireWidth =
 	| { readonly kind: "free" }
 	| { readonly kind: "fixed"; readonly units: string }
@@ -228,9 +228,9 @@ interface WireHost {
 	readonly sha256: Uint8Array
 	readonly code: string
 	readonly bits: ReadonlySet<string>
-	readonly range4: Span<number>
-	readonly range8: Span<bigint>
-	readonly rangeDate: Span<CalendarDate>
+	readonly range4: RangeValue<number>
+	readonly range8: RangeValue<bigint>
+	readonly rangeDate: RangeValue<CalendarDate>
 	readonly vector: Vector
 	readonly tsvector: string
 	readonly exactInteger: bigint
@@ -535,16 +535,16 @@ const handlesOf = (
 }
 
 /**
- * A span a caller's JSON spells: a record of exactly `start` and `end`, each read by `endpoint`, its start before its
+ * A range a caller's JSON spells: a record of exactly `start` and `end`, each read by `endpoint`, its start before its
  * end, and, for a fixed width, its end that many units past its start, each endpoint's units read by `units`: every
- * value a span type holds, nonempty and bounded (ir/scalar.ts SpanInfo).
+ * value a range type holds, nonempty and bounded (ir/scalar.ts RangeInfo).
  */
-const spanOf = <E>(
+const rangeOf = <E>(
 	json: unknown,
 	endpoint: (json: unknown) => Result.Result<E, WireFaultKind>,
 	units: (value: E) => bigint,
 	width: WireWidth
-): Result.Result<Span<E>, WireFaultKind> => {
+): Result.Result<RangeValue<E>, WireFaultKind> => {
 	if (!isPlainRecord(json)) {
 		return Result.err("json")
 	}
@@ -553,7 +553,7 @@ const spanOf = <E>(
 		return Result.err("members")
 	}
 	return Result.flatMap(endpoint(json["start"]), (start) =>
-		Result.flatMap(endpoint(json["end"]), (end): Result.Result<Span<E>, WireFaultKind> => {
+		Result.flatMap(endpoint(json["end"]), (end): Result.Result<RangeValue<E>, WireFaultKind> => {
 			const length = units(end) - units(start)
 			if (length <= 0n) {
 				return Result.err("rangeOrder")
@@ -565,8 +565,8 @@ const spanOf = <E>(
 	)
 }
 
-/** A span's schema: a record of exactly `start` and `end`, each `endpoint`, with the span's laws as gaps. */
-const spanSchema = (endpoint: WireSchema, width: WireWidth): WireSchema =>
+/** A range's schema: a record of exactly `start` and `end`, each `endpoint`, with the range's laws as gaps. */
+const rangeSchema = (endpoint: WireSchema, width: WireWidth): WireSchema =>
 	withGaps(
 		{
 			type: "object",
@@ -577,10 +577,10 @@ const spanSchema = (endpoint: WireSchema, width: WireWidth): WireSchema =>
 		width.kind === "fixed" ? ["rangeOrder", "rangeWidth"] : ["rangeOrder"]
 	)
 
-/** A span's JSON: its two endpoints, each `endpoint`'s. */
-const spanJson = <E>(span: Span<E>, endpoint: (value: E) => WireJson): WireJson => ({
-	start: endpoint(span.start),
-	end: endpoint(span.end)
+/** A range's JSON: its two endpoints, each `endpoint`'s. */
+const rangeJson = <E>(range: RangeValue<E>, endpoint: (value: E) => WireJson): WireJson => ({
+	start: endpoint(range.start),
+	end: endpoint(range.end)
 })
 
 /** The trusted JSON of the server's own frames: a record where its spelling is one, a defect elsewhere. */
@@ -603,8 +603,8 @@ export const trustedMember = (
 	return value
 }
 
-/** A span the server's own JSON spells: its two endpoints, each read by `endpoint`. */
-const trustedSpan = <E>(json: WireJson, endpoint: (json: WireJson) => E): Span<E> => {
+/** A range the server's own JSON spells: its two endpoints, each read by `endpoint`. */
+const trustedRange = <E>(json: WireJson, endpoint: (json: WireJson) => E): RangeValue<E> => {
 	const record = trustedRecord(json)
 	return Object.freeze({
 		start: endpoint(trustedMember(record, "start")),
@@ -876,32 +876,32 @@ const carrierWire: CarrierWires = {
 		is: (value): value is ReadonlySet<string> => value instanceof Set && [...value].every(isString)
 	},
 	range4: {
-		schema: (spec) => spanSchema(int4Wire.schema({ carrier: "int4" }), spec.width),
-		encode: (value) => spanJson(value, (endpoint) => endpoint),
+		schema: (spec) => rangeSchema(int4Wire.schema({ carrier: "int4" }), spec.width),
+		encode: (value) => rangeJson(value, (endpoint) => endpoint),
 		parse: (json, spec) =>
-			spanOf(json, (endpoint) => smallIntegerOf(endpoint, int4Min, int4Max), BigInt, spec.width),
-		decode: (json) => trustedSpan(json, trustedNumber),
-		is: isSpanOf(isNumber)
+			rangeOf(json, (endpoint) => smallIntegerOf(endpoint, int4Min, int4Max), BigInt, spec.width),
+		decode: (json) => trustedRange(json, trustedNumber),
+		is: isRangeOf(isNumber)
 	},
 	range8: {
-		schema: (spec) => spanSchema(spelled(integers(int8Min, int8Max)), spec.width),
-		encode: (value) => spanJson(value, (endpoint) => endpoint.toString()),
+		schema: (spec) => rangeSchema(spelled(integers(int8Min, int8Max)), spec.width),
+		encode: (value) => rangeJson(value, (endpoint) => endpoint.toString()),
 		parse: (json, spec) =>
-			spanOf(
+			rangeOf(
 				json,
 				(endpoint) => bigIntegerOf(endpoint, int8Range),
 				(value) => value,
 				spec.width
 			),
-		decode: (json) => trustedSpan(json, (endpoint) => BigInt(trustedString(endpoint))),
-		is: isSpanOf(isBigint)
+		decode: (json) => trustedRange(json, (endpoint) => BigInt(trustedString(endpoint))),
+		is: isRangeOf(isBigint)
 	},
 	rangeDate: {
-		schema: (spec) => spanSchema(dateWire.schema({ carrier: "date" }), spec.width),
-		encode: (value) => spanJson(value, (endpoint): WireJson => endpoint),
-		parse: (json, spec) => spanOf(json, dateOf, (value) => BigInt(dayNumber(value)), spec.width),
-		decode: (json) => trustedSpan(json, (endpoint) => convertDate(trustedString(endpoint))),
-		is: isSpanOf(isCalendarDate)
+		schema: (spec) => rangeSchema(dateWire.schema({ carrier: "date" }), spec.width),
+		encode: (value) => rangeJson(value, (endpoint): WireJson => endpoint),
+		parse: (json, spec) => rangeOf(json, dateOf, (value) => BigInt(dayNumber(value)), spec.width),
+		decode: (json) => trustedRange(json, (endpoint) => convertDate(trustedString(endpoint))),
+		is: isRangeOf(isCalendarDate)
 	},
 	vector: {
 		schema: (spec) =>

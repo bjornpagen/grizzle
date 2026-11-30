@@ -18,7 +18,7 @@ import { upTo } from "#test/support/up-to.ts"
 /** The concurrent changes a write's refusal channel reads back. */
 export const reasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = [
 	"PutTargetConflict",
-	"SpanKeyChange"
+	"RangeKeyChange"
 ]
 
 /**

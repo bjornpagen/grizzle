@@ -43,12 +43,12 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *   roster names, in each block, both refuse, as both refuse each setting of the other transport's kind in a transport
  *   (a CA beside a Unix socket, a directory beside a network host). Each call stands on one line, so its refusal is the
  *   line's, wherever the checker reports it.
- * - The channels the reader cannot see, each a type-only contract stated with its reason (typeOnly): a password is a
+ * - The channels the reader cannot see, each a type-only domain stated with its reason (typeOnly): a password is a
  *   Redacted or an Effect yielding one that fails only with CredentialError and needs no service; verify fails only
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
  *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
  *   missing the verify a login reading a context needs, a network transport's without a password, and a Unix socket's
- *   with one, and the types admit exactly what the reader admits and every contract holds. Each is stated as whether
+ *   with one, and the types admit exactly what the reader admits and every domain holds. Each is stated as whether
  *   DbLayer.make's parameter takes the config's type (Takes): a call would raise the Effect language service's
  *   restatement of the checker's refusal beside it.
  * - A config is of the login it names: a valid config of one login is taken for its own and never for the other
@@ -151,7 +151,7 @@ type Driver = "pg" | "unpipelined"
 const drivers: Arr.NonEmptyReadonlyArray<Driver> = ["pg", "unpipelined"]
 
 /**
- * The type-only contracts: the channels and the pipeline mode no reader of a JavaScript value can see, each with its
+ * The type-only domains: the channels and the pipeline mode no reader of a JavaScript value can see, each with its
  * reason, and whether a drawn config keeps it.
  */
 const typeOnly = {
@@ -391,7 +391,7 @@ const settingLines = (
 
 /**
  * A config left out one setting, or given a stranger key, as one DbLayer.make call on one line, under its directive
- * where the reader refuses it: the contract is that the call does not compile, wherever the checker reports it.
+ * where the reader refuses it: the claim is that the call does not compile, wherever the checker reports it.
  */
 const callOf = (
 	name: string,

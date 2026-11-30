@@ -49,7 +49,7 @@ export const shapeGen: Gen<Shape> = (source) => ({
 
 /**
  * The fold's texts: the wildcard, or a pattern of at most a hundred ASCII letters, whose byte bound fits an axis entry
- * beside any sequence's key. Each is a text of no contract, so a lowering of one is of its type.
+ * beside any sequence's key. Each is a text of no domain, so a lowering of one is of its type.
  */
 const textOf = (b: Bound): FieldDesc =>
 	b === "unbounded" ? f.wildcard : f.regex("^[a-z]{0,100}$", "u")

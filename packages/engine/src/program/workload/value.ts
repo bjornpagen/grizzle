@@ -210,7 +210,7 @@ const clockBinding = (binding: unknown): ClockBinding => {
 /**
  * What clocked(program, binding) takes after its binding, `rest`, as a JavaScript caller passes it (types/db
  * ClockKeysOf): none, or a record of keys by the names of parameters the binding binds, each a value mintOf would take
- * (core/brand.ts admitHostKey), which a parameter of a consumer's contract needs, since the reading is cast to its
+ * (core/brand.ts admitHostKey), which a parameter of a consumer's domain needs, since the reading is cast to its
  * domain at bind. Whose each key is, and which parameter needs one, the types judge.
  */
 const admitClockKeys = (binding: ClockBinding, rest: ReadonlyArray<unknown>): void => {
@@ -237,7 +237,7 @@ const admitClockKeys = (binding: ClockBinding, rest: ReadonlyArray<unknown>): vo
  * clocked(program, binding, keys): the workload member that serves `program`, a query, an ordered query or a ChangeSet,
  * with each parameter `binding` names bound to the database's clock in its unit: the instant the call's transaction
  * began, transaction_timestamp(), one value in every statement of the call, which no call supplies, cast to the
- * parameter's type, a consumer's contract's under its key in `keys` (admitClockKeys). A clocked read is an answered one
+ * parameter's type, a consumer's domain's under its key in `keys` (admitClockKeys). A clocked read is an answered one
  * (answeredMember) with its clock, read at that instant and never live, since time passing is no change: its handle
  * answers `once` alone. Whether each name is a bigint parameter of the program is the compile's to judge (check/clock.ts
  * clockParams); a program that is none of the three, a paged one among them, and a binding of no parameter or of a

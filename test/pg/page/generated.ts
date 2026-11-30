@@ -129,7 +129,7 @@ type PageSkip =
 	| "walk over the request bound"
 
 /**
- * The window sizes a case draws from, one per direction: up to seven, so a D of more than seven rows spans several
+ * The window sizes a case draws from, one per direction: up to seven, so a D of more than seven rows ranges several
  * windows at every size.
  */
 const pageSizes = [1, 2, 3, 4, 5, 6, 7] as const
@@ -1239,7 +1239,7 @@ const checkPositions = (
 
 /**
  * What a case reached besides its skip and its relation parameters: its query's node kinds, the shapes of the template
- * it pages through, and its D, paired with its heading groups where it spans several
+ * it pages through, and its D, paired with its heading groups where it ranges several
  * pages by position at the forward size `forward`. A distinct is read from the statements' ASTs, never their text.
  */
 const coverage = (
@@ -1573,7 +1573,7 @@ export const generatedProperty = (
 		perturb: "all",
 		oracle: {
 			kind: "second-implementation",
-			name: "the baseline lowering's ordered answer, cut into windows by the window contract"
+			name: "the baseline lowering's ordered answer, cut into windows by the window domain"
 		},
 		budget,
 		kept,

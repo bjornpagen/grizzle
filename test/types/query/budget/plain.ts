@@ -104,7 +104,7 @@ const step = 20
  *   at REPLAYFIX's exact-bound car (2026-11-26, over ousxtqsu on train C's 1170fa12 and its empty-level car), every type
  *   budget run with each program's count logged, width 8, load in the hundreds: one rule 1,409 a query, a union of two
  *   rules 3,793, a union of sixteen rules 52,744; at BRAND-P3 (2026-11-26, over the merged tree 1323e2141f08), where
- *   P's id is the tests' Id, a contract whose host type is its base's under its consumer's key (core/brand.ts Marked),
+ *   P's id is the tests' Id, a domain whose host type is its base's under its consumer's key (core/brand.ts Marked),
  *   a union of two rules 3,832, 39 more, and a union of sixteen rules 53,609, 865 more, the price of reading the arms'
  *   id under its key's mark where the union meets their carriers (types/core BaseOf, Unmarked); one rule within 1,409;
  *   at the merged tree of every lane (52df3631e, 2026-11-26), one rule

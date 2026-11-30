@@ -1,9 +1,9 @@
 /**
  * Objects named like PostgreSQL's own types, migrated under every search path an owner's sessions can start under.
  *
- * A relation, a closed relation, a contract or a derived relation declared under a name a pg_catalog type holds
+ * A relation, a closed relation, a domain or a derived relation declared under a name a pg_catalog type holds
  * creates a type of that name in the installation's schema: the relation's and the derived relation's row types, the
- * closed relation's enum, the contract's domain. Where that schema comes before pg_catalog on a session's path, the
+ * closed relation's enum, the declared domain. Where that schema comes before pg_catalog on a session's path, the
  * bare name resolves to the installation's type, so every type and function grizzle prints, migrates, replays or reads
  * must name pg_catalog's own absolutely, whatever the path.
  *
@@ -11,8 +11,8 @@
  * name converts to, each taken by each of the four objects once, the four of a case each named after a different type,
  * under the owner's ordinary path and under the installation's schemas first (test/support/ambient.ts), the second
  * migrate as the installation's own owner login, under the same path. A case's schema holds the named objects and the
- * types they shadow: a holder relation of text, uuid, money, numeric, real, double precision, a span and a handle of
- * the closed relation, mutable, with a contract field; a relation contained in it, keyed by its holder first, in a unit
+ * types they shadow: a holder relation of text, uuid, money, numeric, real, double precision, a range and a handle of
+ * the closed relation, mutable, with a domain field; a relation contained in it, keyed by its holder first, in a unit
  * of the holder; and, a level up, the stored derived relation counting each holder's entries, each entry matched by its
  * key, so the count folds over keyed rows. Its login's writer and reader hold every relation whole. Each case is built
  * under the name the substrate allocates (catalog-names.fixtures.ts versionOf) and drafted with its login as `grizzle
@@ -85,7 +85,7 @@ export const catalogNames = property.exhaust(finite(caseGen), {
 		kind: "postgresql",
 		name: "PostgreSQL resolves every printed name under the session's path; drift and the installed-catalog checker match; a second migrate applies nothing"
 	},
-	box: "every qualified catalog type's declared name on each of a relation, a closed relation, a contract and a derived relation, under the ordinary and the installation-first path",
+	box: "every qualified catalog type's declared name on each of a relation, a closed relation, a domain and a derived relation, under the ordinary and the installation-first path",
 	kept: [],
 	kills: [
 		{

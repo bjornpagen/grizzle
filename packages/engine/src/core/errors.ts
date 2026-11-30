@@ -261,7 +261,7 @@ const boundText = (bound: CompileBound): string => {
 /**
  * What a partial operation needs of its operands beyond their types (scalar/compute/registry.ts Precondition, by
  * kind): a nonzero divisor, a nonnegative radicand, a finite operand, an operand of no fraction digits, a value that
- * fits its target, a contract that
+ * fits its target, a domain that
  * holds, a text inside a refinement's language, power's base's sign and its result's range, width_bucket's domain, a
  * parse's lexical form, a regex function's subject within the bytes PostgreSQL's regex engine reads, an instant within
  * PostgreSQL's timestamptz range.
@@ -289,11 +289,11 @@ export type PreconditionKind =
  * str.bytes bound or a form's, Num.within(Text.octetLength(x), 0, bytes), where octetLength stands; for an operand's
  * fraction digits, which no guard bounds, a value whose type has none, an integer's, numeric(p, 0)'s or a parse into
  * the integer target itself (`integral`);
- * and, where no scalar test proves the precondition of the operand's type (a contract's predicate over a text, a
+ * and, where no scalar test proves the precondition of the operand's type (a domain's predicate over a text, a
  * boolean, a uuid or a date), none: a value of the target's own type, a parameter its binding checks or a literal its
  * admission judges.
- * Where a fact precondition's operand is of a contract whose predicate implies the fact but does not declare it, the
- * remedy is no guard but the declaration: the fact added to that contract's `proves`, since a contract's facts are
+ * Where a fact precondition's operand is of a domain whose predicate implies the fact but does not declare it, the
+ * remedy is no guard but the declaration: the fact added to that domain's `proves`, since a domain's facts are
  * exactly the ones it declares.
  */
 export type GuardTest =
@@ -309,7 +309,7 @@ export type GuardTest =
 	| { readonly kind: "octets"; readonly bytes: number }
 	| { readonly kind: "integral" }
 	| { readonly kind: "typed" }
-	| { readonly kind: "proves"; readonly contract: string }
+	| { readonly kind: "proves"; readonly domain: string }
 
 /**
  * The remedy a PartialOperation names: its remedy over the operand, and the sentence that states it, the guard to write
@@ -391,7 +391,7 @@ const accessText = (role: string, access: RoleAccess): string => {
 
 /**
  * A name declared twice differently, a DuplicateIdentity's, with where the earlier declaration is: a relation, a
- * declared function, a contract, a variant, a context matched with another descriptor, or a scope name two calls to v
+ * declared function, a domain, a variant, a context matched with another descriptor, or a scope name two calls to v
  * give in one rule, which no type tells apart.
  */
 export type Duplicate =
@@ -487,7 +487,7 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  * - `PartialOperation`: an operation defined only where its precondition holds, which neither the operands' facts and
  *   bounds nor a Logic.cond around it proves: `operation` names it, `operand` the operand the precondition reads, and
  *   `guard` the remedy, its test over the operand by the operand's type (GuardTest): the Logic.when to write, whose
- *   other branch is the caller's value for the undefined case, or the fact its contract's predicate implies and its
+ *   other branch is the caller's value for the undefined case, or the fact its domain's predicate implies and its
  *   `proves` leaves out.
  * - `RecursionRefused`: recursion admission refused (check/recursion), for `cause`.
  * - `DerivedRefused`: derived analysis refused a derived relation (analysis/derived), for `cause`.
@@ -537,7 +537,7 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  *   `misdeclared` says (Misdeclaration): the converse of UndeclaredDrop, each declaration standing for exactly the
  *   change it names.
  * - `NoReadCommittedForm`: the write at `at` inserts into `relation` and is compiled for READ COMMITTED, where the
- *   insert has no form: its primary key holds a span, whose exclusion constraint arbitrates an INSERT by ON CONFLICT DO
+ *   insert has no form: its primary key holds a range, whose exclusion constraint arbitrates an INSERT by ON CONFLICT DO
  *   NOTHING alone, so no statement of the insert tells a requested fact it met from one it made, where SERIALIZABLE
  *   arbitrates every object and classifies what it met (write/insert/protocol.ts Arbitration `every`). Certification
  *   reads it as the condition `form` of the role it compiles (analysis/isolation/certify.ts), which then runs
@@ -795,7 +795,7 @@ export type CompileReasonTag = CompileReason["_tag"]
 
 /**
  * A domain a statement casts a value to that its installation does not install (UninstalledDomain): the domain of the
- * contract `contract`, or the structural text domain of `pattern`, which none of the installation's artifacts and no
+ * domain `domain`, or the structural text domain of `pattern`, which none of the installation's artifacts and no
  * program of its served workload types a value by; or the pattern domain of the parameter `param` over `pattern`, the
  * patterns' text, which no program of the installation's served workload declares at that place.
  */
@@ -1003,7 +1003,7 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 		? { _tag: tag, at, what: text }
 		: { _tag: tag, at, capability: text }
 
-/** Why an insert into `relation`, whose primary key holds a span, has no READ COMMITTED form (NoReadCommittedForm). */
+/** Why an insert into `relation`, whose primary key holds a range, has no READ COMMITTED form (NoReadCommittedForm). */
 export const noReadCommittedFormText = (relation: string): string =>
 	`an insert into ${relation}, whose primary key holds a range, has no READ COMMITTED form: its exclusion constraint arbitrates by ON CONFLICT DO NOTHING alone, so no statement tells a requested fact it met from one it made, and it runs SERIALIZABLE`
 
@@ -1398,7 +1398,7 @@ export type CodecFault = ValueFault | "nullValue"
  * - `Deadlock`: SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held.
  * - `PutTargetConflict`: a put into `relation` deleted the fact at its key, and a concurrent transaction then committed
  *   a fact at that key: met as a conflict on the put's insert, or as the unique violation a MERGE raised there.
- * - `SpanKeyChange`: a put's insert into a span primary key of `relation` met an occupant at the key a concurrent
+ * - `RangeKeyChange`: a put's insert into a range primary key of `relation` met an occupant at the key a concurrent
  *   transaction committed after the put deleted the fact at the key.
  * - `UnseenOccupant`: an insert into `relation` raised a unique violation on `constraint`, a unique object besides its
  *   primary key, from an occupant this transaction's snapshot did not see: a concurrent transaction's, committed or in
@@ -1408,7 +1408,7 @@ export type TransientReason =
 	| { readonly _tag: "SerializationFailure" }
 	| { readonly _tag: "Deadlock" }
 	| { readonly _tag: "PutTargetConflict"; readonly relation: string }
-	| { readonly _tag: "SpanKeyChange"; readonly relation: string }
+	| { readonly _tag: "RangeKeyChange"; readonly relation: string }
 	| {
 			readonly _tag: "UnseenOccupant"
 			readonly relation: string
@@ -1421,7 +1421,7 @@ const transientTagRoster: { readonly [T in TransientTag]: T } = {
 	SerializationFailure: "SerializationFailure",
 	Deadlock: "Deadlock",
 	PutTargetConflict: "PutTargetConflict",
-	SpanKeyChange: "SpanKeyChange",
+	RangeKeyChange: "RangeKeyChange",
 	UnseenOccupant: "UnseenOccupant"
 }
 

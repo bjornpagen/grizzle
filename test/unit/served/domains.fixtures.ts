@@ -1,5 +1,5 @@
 /**
- * What the property of domains.test.ts reads: its box of refined text types and contracts, the places that name them,
+ * What the property of domains.test.ts reads: its box of refined text types and domains, the places that name them,
  * the reads of them a served program makes, and the compiles it checks.
  */
 
@@ -37,7 +37,7 @@ const refinementNames = ["an alternation", "a character class", "a byte-bounded 
 
 export type Refinement = (typeof refinementNames)[number]
 
-/** The places a case names the refinement and the contract at. */
+/** The places a case names the refinement and the domain at. */
 const placements = ["a function's result alone", "a stored field too"] as const
 
 /**
@@ -59,8 +59,8 @@ const reads = [
 	"a function's rows found",
 	"a field of a function's row found",
 	"a function's value found",
-	"a function's contract value found",
-	"a query's own contract found",
+	"a function's domain value found",
+	"a query's own domain found",
 	"a function's rows carried",
 	"a text's tokens found",
 	"a text's tokens carried"
@@ -92,19 +92,19 @@ export const caseGen: Gen<TextDomainCase> = (source) => ({
 const Word = str.bytes(64, str.regex("^.*$", "su"))
 
 const countKey = Symbol("Count")
-/** A contract the functions' results carry: grizzle's exact integer of QTI's range, edullm's QtiInteger. */
+/** A domain the functions' results carry: grizzle's exact integer of QTI's range, edullm's QtiInteger. */
 const Count = domain<typeof countKey>()("Count", numeric(613, 0))
 
 const rankKey = Symbol("Rank")
-/** A contract only a query declares, the target of its checked cast. */
+/** A domain only a query declares, the target of its checked cast. */
 const Rank = domain<typeof rankKey>()("Rank", int4)
 
 /**
  * The case's login: Item(item), the items a function is called at; Doc(doc, list), lists of tokens; Out(item, value),
- * what a carrying ChangeSet writes, mutable inside the unit of its item, which its deletes need; Coded(item, code, count), a stored field of the refinement and one of the contract
- * where the case places them; and four functions whose results are of the refinement or the contract, `judge` returning
+ * what a carrying ChangeSet writes, mutable inside the unit of its item, which its deletes need; Coded(item, code, count), a stored field of the refinement and one of the domain
+ * where the case places them; and four functions whose results are of the refinement or the domain, `judge` returning
  * rows of (code, count), whose count no read finds but every read's cast checks, `judgeRow` one row of a field of such
- * rows, `judgeOne` a value of the refinement and `countOne` one of the contract, each body returning a member, each
+ * rows, `judgeOne` a value of the refinement and `countOne` one of the domain, each body returning a member, each
  * function whose result holds Count declared under Count's key, since its body makes Count's values.
  */
 const loginOf = (c: TextDomainCase) => {
@@ -281,12 +281,12 @@ const loginOf = (c: TextDomainCase) => {
 						const { item: at } = v(Item, "item")
 						return r.match(Item, { item: at }).find({ code: Fn.call(judgeOne, { item: at }) })
 					})
-				case "a query's own contract found":
+				case "a query's own domain found":
 					return query(s).rule((r) => {
 						const { item: at } = v(Item, "item")
 						return r.match(Item, { item: at }).find({ rank: Type.cast(at, Rank, rankKey) })
 					})
-				case "a function's contract value found":
+				case "a function's domain value found":
 					return query(s).rule((r) => {
 						const { item: at } = v(Item, "item")
 						return r.match(Item, { item: at }).find({ count: Fn.call(countOne, { item: at }) })
@@ -308,7 +308,7 @@ const loginOf = (c: TextDomainCase) => {
  * again under its snapshot as a Db does, each naming a domain only where its installation's set holds it (an
  * UninstalledDomain refusal otherwise), so every domain the case's statements name is one the installation creates;
  * every row type a function's signature installs holds each value field at its base, no domain, `text` for a refined text
- * and the contract's base for a contract, its refinement checked where a read casts the call's value to its domain; and
+ * and the domain's base for a domain, its refinement checked where a read casts the call's value to its domain; and
  * no role holds USAGE on a domain. It answers whether the case's ChangeSet carries a field of such a domain.
  */
 export const checkCase = (c: TextDomainCase) =>

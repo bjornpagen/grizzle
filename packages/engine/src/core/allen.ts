@@ -1,5 +1,5 @@
 /**
- * The Allen mask's format, which every layer that reads a mask shares: the thirteen basic relations between two spans,
+ * The Allen mask's format, which every layer that reads a mask shares: the thirteen basic relations between two ranges,
  * in bit order, and the greatest mask they give. What a relation is, and every operation on a mask, is allen/mask.ts's.
  */
 

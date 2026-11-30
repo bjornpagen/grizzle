@@ -66,7 +66,7 @@ export interface Unevaluated {
 
 /**
  * A row PostgreSQL refuses before it computes anything of it: the value of `field` is outside its type's refinements,
- * a contract's predicate or a pattern, which its domain's CHECK refuses (23514).
+ * a domain's predicate or a pattern, which its domain's CHECK refuses (23514).
  */
 export interface DomainRefused<R> {
 	readonly _tag: "DomainRefused"
@@ -87,9 +87,9 @@ export interface ValueRefused<R> {
 }
 
 /**
- * A value the contract `contract` refuses on the host (contract/parser.ts domainParserOf), as PostgreSQL refuses it
+ * A value the domain `domain` refuses on the host (domain/parser.ts domainParserOf), as PostgreSQL refuses it
  * before it stores it: one of no value of its base's type, which the type's input function refuses, by the codec's fault
- * (ValueRefused's); or one outside its domain, its predicate or its base's refinements, a pattern or a contract below
+ * (ValueRefused's); or one outside its domain, its predicate or its base's refinements, a pattern or a domain below
  * it, which the domain's CHECK refuses (23514, DomainRefused's).
  */
 export type DomainParseRefused<Name extends string> =
@@ -111,7 +111,7 @@ export interface RowEvaluation<S, R> {
 
 /**
  * A row of R its relation's domains admit (program/evaluate.ts rowEvaluator's admit): `row` the row as the caller stated
- * it, every value of a refined field inside its type's contract and patterns, as PostgreSQL holds the row before it
+ * it, every value of a refined field inside its type's domain and patterns, as PostgreSQL holds the row before it
  * computes anything of it. Only admit makes one, and each source of R evaluates it, so its domains are judged once.
  */
 export interface AdmittedRow<R> {

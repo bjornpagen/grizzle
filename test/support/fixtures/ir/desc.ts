@@ -132,7 +132,7 @@ export const textDesc = (
 	return { kind: "text", patterns, bytes: undefined, language: language.value }
 }
 
-/** natural: the builtin contract over bigint, never below zero, that pred reads (scalar/natural.ts). */
+/** natural: the builtin domain over bigint, never below zero, that pred reads (scalar/natural.ts). */
 const naturalDesc: FieldDesc = {
 	kind: "domain",
 	name: "natural",
@@ -146,7 +146,7 @@ const naturalDesc: FieldDesc = {
 	facts: ["nonnegative"]
 }
 
-/** instant: the builtin contract over bigint of the database's clock, natural's very definition under its own name
+/** instant: the builtin domain over bigint of the database's clock, natural's very definition under its own name
  * (scalar/instant.ts). */
 const instantDesc: FieldDesc = { ...naturalDesc, name: "instant" }
 
@@ -179,15 +179,15 @@ export const f = {
 	regex: (source: string, flags: "u" | "su"): FieldDesc => textDesc(source, flags),
 	/** str.regex("^.*$", "su"): the explicit wildcard. */
 	wildcard: fieldDesc(textDesc("^.*$", "su")),
-	/** A contract that declares no fact its predicate proves, as contract(name, base, predicate) without `proves`. */
-	contract: (name: string, base: FieldDesc, predicate: ExprDesc | undefined): FieldDesc => ({
+	/** A domain that declares no fact its predicate proves, as domain(name, base, predicate) without `proves`. */
+	domain: (name: string, base: FieldDesc, predicate: ExprDesc | undefined): FieldDesc => ({
 		kind: "domain",
 		name,
 		base,
 		predicate,
 		facts: []
 	}),
-	span: (endpoint: FieldDesc, width: bigint | undefined): FieldDesc => ({
+	range: (endpoint: FieldDesc, width: bigint | undefined): FieldDesc => ({
 		kind: "range",
 		endpoint,
 		width

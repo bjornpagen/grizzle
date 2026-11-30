@@ -29,7 +29,7 @@ import {
 	horizonOf,
 	placedGen,
 	snapshotText,
-	span
+	range
 } from "#test/unit/live/placement.fixtures.ts"
 
 /**
@@ -62,14 +62,14 @@ export const aDecodedTransactionPlacedInTheLeadersSnapshotStandsWhereItsFullIdSt
 							? "an id running in the snapshot"
 							: "an id the snapshot sees"
 				)
-				if (full / BigInt(span) !== horizon / BigInt(span)) {
+				if (full / BigInt(range) !== horizon / BigInt(range)) {
 					c.note("an id in another epoch than the horizon's")
 				}
 				const text = snapshotText(horizon, running)
 				const read = parseSnapshot(text)
 				assert.ok(read.ok, `pg_snapshot's text ${text} reads as a snapshot`)
 				assert.equal(
-					placement(read.value, Number(full % BigInt(span))),
+					placement(read.value, Number(full % BigInt(range))),
 					expected,
 					`transaction ${full} in snapshot ${text}`
 				)

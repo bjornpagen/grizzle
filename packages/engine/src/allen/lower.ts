@@ -36,7 +36,7 @@ export const allenForm = (mask: AllenMask): AllenForm =>
 			: { kind: "formula", formula: allenFormula(mask) }
 
 /**
- * How one lowering spells a formula over span operands of type T: a literal, the range operator `op` over its two
+ * How one lowering spells a formula over range operands of type T: a literal, the range operator `op` over its two
  * operands in the operator's order, negated or not; and the conjunction and disjunction of two or more parts.
  */
 export interface FormulaBuilder<T> {
@@ -52,12 +52,12 @@ const joined = <T>(parts: ReadonlyArray<T>, join: (parts: ReadonlyArray<T>) => T
 }
 
 /**
- * An Allen mask between two span expressions as a predicate, in every lowering that writes one: a table formula over
- * the spans `left` (A) and `right` (B), through one lowering's builder.
+ * An Allen mask between two range expressions as a predicate, in every lowering that writes one: a table formula over
+ * the ranges `left` (A) and `right` (B), through one lowering's builder.
  *
  * The formula comes from the shipped table; no formula is derived at compile time. Each literal is one range operator
- * between the two spans, so the predicate uses no lower() or upper() and every disjunct carries an unnegated operator a
- * GiST index on the left span can drive, the negated ones being rechecked on the candidate rows. The mask is never
+ * between the two ranges, so the predicate uses no lower() or upper() and every disjunct carries an unnegated operator a
+ * GiST index on the left range can drive, the negated ones being rechecked on the candidate rows. The mask is never
  * widened to a broader operator and filtered by endpoints.
  *
  * A mask is one of three forms (allenForm): the empty mask holds for no pair, the full mask for every pair, and every
@@ -65,7 +65,7 @@ const joined = <T>(parts: ReadonlyArray<T>, join: (parts: ReadonlyArray<T>) => T
  * disjunction are spelled: the IR's (allenExpr, which the checker's r.allen and the optimizer's Allen normal form both
  * write), from which every lowering prints the predicate.
  *
- * The two operands are any span-valued expressions: columns, a span parameter bound as the base range type, or a range
+ * The two operands are any range-valued expressions: columns, a range parameter bound as the base range type, or a range
  * literal. The caller orders them as `r.allen(left, mask, right)` does.
  *
  * Each literal's operands are in its atom's order, a conjunction of one literal is that literal, a formula of one

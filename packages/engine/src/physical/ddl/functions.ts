@@ -66,7 +66,7 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
  *   below the installation's own names a variant (sql/ast.ts CreateDeclaredFunction `namedAlone`), and which the
  *   function's object depends on;
  *   EXECUTE revoked from PUBLIC; then handed over to the owner (sql/ast.ts HandOverFunction). A value's type is its field's base type: PostgreSQL holds a function's arguments and result to
- *   their declared types exactly, so a contract's or a pattern's domain is a statement's to check where it reads the
+ *   their declared types exactly, so a domain's or a pattern's domain is a statement's to check where it reads the
  *   value, never the signature's.
  *
  * Every object is created in Setup, after its level's schema, so a law, a stored table or a world that calls a

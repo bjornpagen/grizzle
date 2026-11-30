@@ -57,7 +57,7 @@ import {
 	descOf,
 	octetLengthAtMost,
 	rawClosedId,
-	rawContract,
+	rawDomain,
 	rawPg,
 	regex,
 	type Row,
@@ -624,7 +624,7 @@ export interface LengthSketch {
 	readonly conjuncts: Arr.NonEmptyReadonlyArray<LengthConjunct>
 	/** The conjuncts after the first written as a conjunction of their own. */
 	readonly nested: boolean
-	/** The contract's base: the wildcard, or ^[A-Z]{k}$ of k bytes. */
+	/** The domain's base: the wildcard, or ^[A-Z]{k}$ of k bytes. */
 	readonly base: { readonly kind: "wildcard" } | { readonly kind: "letters"; readonly k: number }
 }
 
@@ -670,7 +670,7 @@ export type LengthFeature =
 
 /**
  * A key field as drawn, over pg_type's sizes and alignments: a fixed-width type, numeric(p, s), numeric of no typmod,
- * text of a bounded pattern (ASCII, or any code point), the wildcard, or a contract over the wildcard bounding
+ * text of a bounded pattern (ASCII, or any code point), the wildcard, or a domain over the wildcard bounding
  * char_length or octet_length.
  */
 type FixedType =
@@ -691,8 +691,8 @@ export type KeyFieldSketch =
 	| { readonly kind: "ascii text"; readonly length: number }
 	| { readonly kind: "any text"; readonly length: number }
 	| { readonly kind: "wildcard" }
-	| { readonly kind: "bounded contract"; readonly length: number }
-	| { readonly kind: "octet contract"; readonly bytes: number }
+	| { readonly kind: "bounded domain"; readonly length: number }
+	| { readonly kind: "octet domain"; readonly bytes: number }
 
 /** A datum's longest bytes and its type's alignment, and whether its type is fixed-width (typlen > 0) or a varlena. */
 export interface Datum {
@@ -747,9 +747,9 @@ export const datumOf = (f: KeyFieldSketch): Datum | undefined => {
 		case "ascii text":
 			return varlena(f.length)
 		case "any text":
-		case "bounded contract":
+		case "bounded domain":
 			return varlena(4 * f.length)
-		case "octet contract":
+		case "octet domain":
 			return varlena(f.bytes)
 		case "wildcard":
 			return undefined
@@ -812,10 +812,10 @@ export const keyFieldDescriptor = (f: KeyFieldSketch, i: number): FieldBase => {
 			return regex(`^.{0,${f.length}}$`, "su")
 		case "wildcard":
 			return wildcard
-		case "bounded contract":
-			return rawContract(`Line${i}`, wildcard, charLengthAtMost(f.length))
-		case "octet contract":
-			return rawContract(`Octets${i}`, wildcard, octetLengthAtMost(f.bytes))
+		case "bounded domain":
+			return rawDomain(`Line${i}`, wildcard, charLengthAtMost(f.length))
+		case "octet domain":
+			return rawDomain(`Octets${i}`, wildcard, octetLengthAtMost(f.bytes))
 	}
 }
 
@@ -855,8 +855,8 @@ export const keyFieldGen: Gen<KeyFieldSketch> = weighted([
 	[2, map(int(0, 40), (length): KeyFieldSketch => ({ kind: "ascii text", length }))],
 	[1, map(int(0, 40), (length): KeyFieldSketch => ({ kind: "any text", length }))],
 	[1, constant<KeyFieldSketch>({ kind: "wildcard" })],
-	[2, map(int(0, 700), (length): KeyFieldSketch => ({ kind: "bounded contract", length }))],
-	[2, map(int(0, 2800), (bytes): KeyFieldSketch => ({ kind: "octet contract", bytes }))]
+	[2, map(int(0, 700), (length): KeyFieldSketch => ({ kind: "bounded domain", length }))],
+	[2, map(int(0, 2800), (bytes): KeyFieldSketch => ({ kind: "octet domain", bytes }))]
 ])
 
 /**
@@ -899,8 +899,8 @@ export const sizedFields = (s: KeySizeSketch): ReadonlyArray<KeyFieldSketch> => 
 	return [
 		...s.fields,
 		s.boundary.octets
-			? { kind: "octet contract", bytes: room }
-			: { kind: "bounded contract", length: Math.floor(room / 4) }
+			? { kind: "octet domain", bytes: room }
+			: { kind: "bounded domain", length: Math.floor(room / 4) }
 	]
 }
 
@@ -1030,14 +1030,14 @@ export const gistKeyBytes = (family: Exclude<GistFamily, "vector">, bytes: numbe
 export const gistTupleBytes = (keys: ReadonlyArray<number>): number =>
 	maxalign(Arr.reduce(keys, indexTupleHeader, (size, k) => size + 7 + k))
 
-/** A span key's scalar component as drawn: a fixed type, or ASCII text of a bounded pattern. */
-type SpanScalar =
+/** A range key's scalar component as drawn: a fixed type, or ASCII text of a bounded pattern. */
+type RangeScalar =
 	| { readonly kind: "fixed"; readonly type: FixedType }
 	| { readonly kind: "text"; readonly length: number }
 
-/** A span key's fixed scalar's family. */
-export const spanScalarFamily = (
-	s: Extract<SpanScalar, { readonly kind: "fixed" }>
+/** A range key's fixed scalar's family. */
+export const rangeScalarFamily = (
+	s: Extract<RangeScalar, { readonly kind: "fixed" }>
 ): FixedGistFamily => {
 	switch (s.type) {
 		case "smallint":
@@ -1066,7 +1066,7 @@ export const scalars = (n: number): Record<string, FieldBase> =>
 		Arr.map(indices(n), (i) => [`f${pipe(String(i), Str.padStart(2, "0"))}`, rawPg.boolean])
 	)
 
-/** A key's other field beside its text, for keyTextBytes: a fixed-width type, or a text an octet_length contract bounds. */
+/** A key's other field beside its text, for keyTextBytes: a fixed-width type, or a text an octet_length domain bounds. */
 type Companion =
 	| { readonly kind: "fixed"; readonly type: FixedType }
 	| { readonly kind: "octets"; readonly bytes: number }
@@ -1077,7 +1077,7 @@ const companionDatum = (c: Companion): Datum =>
 const companionDescriptor = (c: Companion, i: number): FieldBase =>
 	c.kind === "fixed"
 		? fixedDescriptor(c.type)
-		: rawContract(`Beside${i}`, wildcard, octetLengthAtMost(c.bytes))
+		: rawDomain(`Beside${i}`, wildcard, octetLengthAtMost(c.bytes))
 
 const companionGen: Gen<Companion> = weighted<Companion>([
 	[4, map(element(fixedTypes), (type): Companion => ({ kind: "fixed", type }))],
@@ -1114,10 +1114,10 @@ type KeyArm = "declared key" | "key over a selection"
 
 type BudgetArm = KeyArm | "ordered axis" | "tree axis"
 
-/** How the text's bound is written: a contract over its octet_length, or str.bytes, which feeds the budget directly. */
-type Spelling = "a contract" | "str.bytes"
+/** How the text's bound is written: a domain over its octet_length, or str.bytes, which feeds the budget directly. */
+type Spelling = "a domain" | "str.bytes"
 
-const spellings: Arr.NonEmptyReadonlyArray<Spelling> = ["a contract", "str.bytes"]
+const spellings: Arr.NonEmptyReadonlyArray<Spelling> = ["a domain", "str.bytes"]
 
 type BudgetCase =
 	| {
@@ -1160,20 +1160,20 @@ export type BudgetFeature =
 	| "text between"
 	| "a text beside it"
 
-/** The key of KeyText, the fixture's own contract, which a mint of its values takes (keyText). */
+/** The key of KeyText, the fixture's own domain, which a mint of its values takes (keyText). */
 const keyTextKey = Symbol("KeyText")
 
 /**
  * A text bounded at `bytes`, over the wildcard, and the keys a field grizzle fills with its values takes
- * (scalar/contract.ts admitMintKey): by a contract over its octet_length, KeyText, a consumer's, accumulated under its
+ * (scalar/domain.ts admitMintKey): by a domain over its octet_length, KeyText, a consumer's, accumulated under its
  * key, or by str.bytes, under none.
  */
 const keyText = (
 	bytes: number,
 	spelling: Spelling
 ): { readonly field: FieldBase; readonly mint: ReadonlyArray<symbol> } =>
-	spelling === "a contract"
-		? { field: rawContract("KeyText", wildcard, octetLengthAtMost(bytes)), mint: [keyTextKey] }
+	spelling === "a domain"
+		? { field: rawDomain("KeyText", wildcard, octetLengthAtMost(bytes)), mint: [keyTextKey] }
 		: { field: str.bytes(bytes, wildcard), mint: [] }
 
 /** The installation of a schema value: every index its law model plans, each entry proved or refused. */
@@ -1380,17 +1380,17 @@ export const keyFeatures = (s: BudgetCase): ReadonlyArray<BudgetFeature> => {
 	}
 }
 
-export const spanScalarGen: Gen<SpanScalar> = weighted([
-	[3, map(element(fixedTypes), (type): SpanScalar => ({ kind: "fixed", type }))],
-	[1, map(int(0, 40), (length): SpanScalar => ({ kind: "text", length }))]
+export const rangeScalarGen: Gen<RangeScalar> = weighted([
+	[3, map(element(fixedTypes), (type): RangeScalar => ({ kind: "fixed", type }))],
+	[1, map(int(0, 40), (length): RangeScalar => ({ kind: "text", length }))]
 ])
 
-export type SpanKeyFeature =
-	| "two spans"
-	| "the span alone, refused as a primary key"
-	| "span first"
-	| "span inside"
-	| "span last"
+export type RangeKeyFeature =
+	| "two ranges"
+	| "the range alone, refused as a primary key"
+	| "range first"
+	| "range inside"
+	| "range last"
 	| "int4range"
 	| "int8range"
 
@@ -1433,7 +1433,7 @@ export const gistDatumGen: Gen<{ readonly family: GistFamily; readonly bytes: nu
 
 /**
  * The key's other fields: bounded scalar types, each with a btree_gist operator class, so a key of at most three of
- * them, a span and nothing else is always representable.
+ * them, a range and nothing else is always representable.
  */
 const scalarKeyFields: Arr.NonEmptyReadonlyArray<FieldBase> = [
 	Id,
@@ -1447,12 +1447,12 @@ const scalarKeyFields: Arr.NonEmptyReadonlyArray<FieldBase> = [
 interface VectorKeySketch {
 	/** Picks into scalarKeyFields: the key's other fields, k0..k2. */
 	readonly scalars: ReadonlyArray<FieldBase>
-	/** The key also holds during: span(int8). */
-	readonly span: boolean
+	/** The key also holds during: range(int8). */
+	readonly range: boolean
 	/** The vector's dimension. */
 	readonly dimensions: number
-	/** The vector under bareContract("Embedding", vector(d)). */
-	readonly contract: boolean
+	/** The vector under bareDomain("Embedding", vector(d)). */
+	readonly domain: boolean
 	/** In the primary key, or in a candidate key(on(R, ...)). */
 	readonly primary: boolean
 }
@@ -1464,22 +1464,22 @@ interface VectorKeySketch {
  */
 export const vectorKeySketchGen: Gen<VectorKeySketch> = (source) => ({
 	scalars: source.draw(array(element(scalarKeyFields), { min: 1, max: 3 })),
-	span: source.draw(boolean),
+	range: source.draw(boolean),
 	dimensions: source.draw(
 		weighted([
 			[1, int(1, vectorMaxDimensions)],
 			[1, int(1, 64)]
 		])
 	),
-	contract: source.draw(boolean),
+	domain: source.draw(boolean),
 	primary: source.draw(boolean)
 })
 
 export type VectorKeyFeature =
 	| "vector in the primary key"
 	| "vector in a candidate key"
-	| "contract over a vector"
-	| "vector beside a span refused"
+	| "domain over a vector"
+	| "vector beside a range refused"
 	| "a vector key admitted"
 	| "a vector key above the B-tree limit"
 

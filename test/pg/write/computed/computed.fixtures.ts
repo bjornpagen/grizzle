@@ -20,15 +20,15 @@ import { check, contained, fin, on, ordered, relation, schema } from "#compiler/
 import { clocked } from "#compiler/public/workload.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
-const spanKey = Symbol("Span")
-/** A span of time a call adds to its clock's reading, bounded, so the sum fits a bigint under its guard. */
-const Span = domain<typeof spanKey>()("Span", int8, (d) =>
+const rangeKey = Symbol("Range")
+/** A range of time a call adds to its clock's reading, bounded, so the sum fits a bigint under its guard. */
+const Range = domain<typeof rangeKey>()("Range", int8, (d) =>
 	Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)])
 )
-export const toSpan = mintOf(spanKey)
+export const toRange = mintOf(rangeKey)
 
-/** A row of Span's, so the installation holds its domain, which the calls' parameters bind through. */
-const Spans = relation("Spans", { span: Span }, ["span"])
+/** A row of Range's, so the installation holds its domain, which the calls' parameters bind through. */
+const Ranges = relation("Ranges", { range: Range }, ["range"])
 
 /** Depth 0: a lease, its `until` computed. */
 const Lease = relation("Lease", { id: int4, until: int8 }, ["id"])
@@ -78,13 +78,13 @@ const DeepPart = relation(
 
 /**
  * A plain relation keyed over a field its insert computes, as den's served rows are keyed by their environment and the
- * instant the call casts its parameter into: Slot(env, at, v) keyed (env, at), `at` a Span, nesting nothing.
+ * instant the call casts its parameter into: Slot(env, at, v) keyed (env, at), `at` a Range, nesting nothing.
  */
-const Slot = relation("Slot", { env: int4, at: Span, v: int4 }, ["env", "at"])
+const Slot = relation("Slot", { env: int4, at: Range, v: int4 }, ["env", "at"])
 
 export const Computed = schema(
 	"Computed",
-	[Spans, Lease, Flat, FlatItem, Deep, DeepItem, DeepPart, Slot],
+	[Ranges, Lease, Flat, FlatItem, Deep, DeepItem, DeepPart, Slot],
 	[
 		ordered(on(FlatItem, "q", "due", "at"), fin(Flat, "items")),
 		contained(on(FlatItem, "q", "due", "cu"), on(Flat, "q", "due", "until")),
@@ -99,7 +99,7 @@ export const Computed = schema(
 const after = <const By extends string>(by: By) =>
 	Logic.when(
 		Num.within(
-			Num.add(Type.base(param("now", int8)), Type.base(param(by, Span))),
+			Num.add(Type.base(param("now", int8)), Type.base(param(by, Range))),
 			0n,
 			9223372036854775807n
 		),
@@ -130,11 +130,11 @@ const programs = Object.freeze({
 			.read("reading", reading),
 		{ now: "micros" }
 	),
-	/** Slot's rows, `at` its key field computed as the call's parameter `t` cast into Span, as den's is. */
+	/** Slot's rows, `at` its key field computed as the call's parameter `t` cast into Range, as den's is. */
 	slot: ChangeSet.empty(Computed).insertAllComputed(
 		{ Slot: [] },
 		{
-			at: Type.cast(Type.base(param("t", Span)), Span, spanKey)
+			at: Type.cast(Type.base(param("t", Range)), Range, rangeKey)
 		}
 	)
 })

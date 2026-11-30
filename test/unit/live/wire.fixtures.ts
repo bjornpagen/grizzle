@@ -58,7 +58,7 @@ export type Feature =
 	| "a scale past the precision"
 	| "zero of a numeric below one"
 	| "a float's NaN or infinity"
-	| "a fixed-width span"
+	| "a fixed-width range"
 	| "a set of handles"
 	| "a negative zero"
 	| "a JSON refused by schema and parse alike"
@@ -70,7 +70,7 @@ const handlesGen: Gen<Arr.NonEmptyReadonlyArray<string>> = (source) => [
 	...upTo(source.draw(int(0, 4)), (i) => `h${i + 1}`)
 ]
 
-/** A span's width: free, or a fixed count of its endpoint's units. */
+/** A range's width: free, or a fixed count of its endpoint's units. */
 const widthGen: Gen<WireWidth> = oneOf<WireWidth>([
 	constant({ kind: "free" }),
 	(source) => ({ kind: "fixed", units: String(source.draw(int(1, 40))) })
@@ -186,8 +186,8 @@ const dayRange = { first: dayNumber("0001-01-01"), last: dayNumber("9999-12-31")
 const dateGen: Gen<CalendarDate> = (source) =>
 	dateOfDayNumber(BigInt(source.draw(int(dayRange.first, dayRange.last))))
 
-/** A span's endpoints over `lo..hi` units, start before end, `width` apart where fixed. */
-const spanUnits =
+/** A range's endpoints over `lo..hi` units, start before end, `width` apart where fixed. */
+const rangeUnits =
 	(lo: bigint, hi: bigint, width: WireWidth): Gen<readonly [bigint, bigint]> =>
 	(source) => {
 		const length = width.kind === "fixed" ? BigInt(width.units) : source.draw(bigint(1n, 1000n))
@@ -266,16 +266,16 @@ const valueOf =
 				return new Set(Arr.filter(spec.handles, (handle) => chosen.includes(handle)))
 			}
 			case "range4": {
-				const [start, end] = source.draw(spanUnits(BigInt(int4Min), BigInt(int4Max), spec.width))
+				const [start, end] = source.draw(rangeUnits(BigInt(int4Min), BigInt(int4Max), spec.width))
 				return Object.freeze({ start: Number(start), end: Number(end) })
 			}
 			case "range8": {
-				const [start, end] = source.draw(spanUnits(int8Min, int8Max, spec.width))
+				const [start, end] = source.draw(rangeUnits(int8Min, int8Max, spec.width))
 				return Object.freeze({ start, end })
 			}
 			case "rangeDate": {
 				const [start, end] = source.draw(
-					spanUnits(BigInt(dayRange.first), BigInt(dayRange.last), spec.width)
+					rangeUnits(BigInt(dayRange.first), BigInt(dayRange.last), spec.width)
 				)
 				return Object.freeze({ start: dateOfDayNumber(start), end: dateOfDayNumber(end) })
 			}
@@ -343,7 +343,7 @@ export const featuresOf = (c: WireCase): ReadonlyArray<Feature> => {
 		(spec.carrier === "range4" || spec.carrier === "range8" || spec.carrier === "rangeDate") &&
 		spec.width.kind === "fixed"
 	) {
-		own.push("a fixed-width span")
+		own.push("a fixed-width range")
 	}
 	if (spec.carrier === "bits") {
 		own.push("a set of handles")

@@ -1813,9 +1813,9 @@ export const joinFlights = <A>(
 	parts: ReadonlyArray<Flight<A, UnreadableAnswer>>
 ): Flight<ReadonlyArray<A>, UnreadableAnswer> => {
 	const statements: Array<BatchStatement> = []
-	const spans: Array<{ readonly part: Flight<A, UnreadableAnswer>; readonly from: number }> = []
+	const ranges: Array<{ readonly part: Flight<A, UnreadableAnswer>; readonly from: number }> = []
 	for (const part of parts) {
-		spans.push({ part, from: statements.length })
+		ranges.push({ part, from: statements.length })
 		for (const statement of part.statements) {
 			statements.push(statement)
 		}
@@ -1823,7 +1823,7 @@ export const joinFlights = <A>(
 	return {
 		statements,
 		read: (outcomes) =>
-			Effect.forEach(spans, ({ part, from }) =>
+			Effect.forEach(ranges, ({ part, from }) =>
 				Effect.mapError(
 					part.read(outcomes.slice(from, from + part.statements.length)),
 					(unreadable) =>

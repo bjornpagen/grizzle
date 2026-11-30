@@ -1,7 +1,7 @@
 /**
  * An insert's computed fields (ChangeSet.insertAllComputed) are evaluated once per call: the record is checked as
  * the head of an insert member that matches nothing (write/frontend/compile.ts strataComputed), so den's lease, the
- * millis reading plus a Span, a contract its predicate bounds, casts into bigint with no guard (core/clock.ts
+ * millis reading plus a Range, a domain its predicate bounds, casts into bigint with no guard (core/clock.ts
  * clockReadingRange), and the one statement that writes its rows evaluates it by one MATERIALIZED CTE of a row
  * (write/insert/stamp.ts callValuesCte), which every row carrying one of its fields joins: a plain insert's own
  * statement (stampedInput), and a nested insert's family statement, which writes the owner and every member

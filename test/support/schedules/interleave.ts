@@ -286,10 +286,10 @@ export interface Interleaving {
 	readonly commits: ReadonlyArray<string>
 	readonly state: StateRows
 	/**
-	 * Each session's span on the run's event clock, which counts every move issued and every step finished: from its
-	 * first move to its last step's finish. A span that ends before another begins ran entirely before it.
+	 * Each session's range on the run's event clock, which counts every move issued and every step finished: from its
+	 * first move to its last step's finish. A range that ends before another begins ran entirely before it.
 	 */
-	readonly spans: Readonly<Record<string, { readonly start: number; readonly end: number }>>
+	readonly ranges: Readonly<Record<string, { readonly start: number; readonly end: number }>>
 	/** Every step observed blocked on another session's lock, in the order observed. */
 	readonly waits: ReadonlyArray<BlockedStep>
 	/** Every deadlock PostgreSQL broke, one per step that answered 40P01, in the order those steps ended. */
@@ -947,7 +947,7 @@ const interleavingOf = (
 			]
 		})
 	)
-	const spans = Record.fromEntries(
+	const ranges = Record.fromEntries(
 		Arr.flatMap(txns, (t) => {
 			const own = Arr.filter(run.order, (m) => m.session === t.session)
 			const [first] = own
@@ -962,7 +962,7 @@ const interleavingOf = (
 		results,
 		commits,
 		state,
-		spans,
+		ranges,
 		waits: Arr.flatMap(run.order, (m) =>
 			Option.toArray(
 				Option.map(m.waited, (waited) => ({

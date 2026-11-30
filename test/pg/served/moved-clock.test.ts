@@ -6,7 +6,7 @@
  * judges, and a row is stamped, at the instant the test states, and no test sleeps.
  *
  * Moved holds Lease(id, until) and Mark(id, at), `at` an instant its insert stamps. Its login serves `take`, clocked in
- * microseconds: a lease inserted with `until` computed as the reading plus `budget`, a Span, and its mark stamped, the
+ * microseconds: a lease inserted with `until` computed as the reading plus `budget`, a Range, and its mark stamped, the
  * reading read back in the call's transaction; and `live`, clocked in microseconds: each lease whose `until` is past the
  * call's reading, with that reading. A case's login is served from its file compiled for a moved clock, over a clone of
  * Moved installed as `grizzle generate` drafts it.
@@ -43,7 +43,7 @@ import {
 	movingGen,
 	situations,
 	takenAt,
-	toSpan
+	toRange
 } from "#test/pg/served/moved-clock.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -73,7 +73,7 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 								const db = yield* Db.openMoved(moved.login.roles.app, {}, Ref.get(instant))
 								const answer = yield* db.workload.take
 									.once({
-										params: { budget: toSpan(c.budget) },
+										params: { budget: toRange(c.budget) },
 										facts: { insert: { Lease: [{ id: 1 }], Mark: [{ id: 1 }] } }
 									})
 									.pipe(writeAnswerOf)

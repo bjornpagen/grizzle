@@ -4,7 +4,7 @@ import { lawsRefuse, projection, selected } from "#test/support/laws/model.ts"
 import {
 	fieldsOfSource,
 	inDomain,
-	outsideContract,
+	outsideDomain,
 	pastType,
 	pool,
 	pooled
@@ -99,14 +99,14 @@ const visible = (
 	})
 
 /**
- * Whether a fact of a relation holds a value its integer field's domain refuses: one past a contract's bounds, which
+ * Whether a fact of a relation holds a value its integer field's domain refuses: one past a domain's bounds, which
  * the domain's CHECK refuses, or past its integer type's range, which the encoder refuses.
  */
 const domainRefused = (state: ModelState, relation: string, fact: HostFact): boolean =>
 	Arr.some(fieldsOfSource(state.install.base, relation), (f) => {
 		const v = fact[f.name]
 		return (
-			(f.domain.kind === "contract" || f.domain.kind === "integer") &&
+			(f.domain.kind === "domain" || f.domain.kind === "integer") &&
 			v !== undefined &&
 			!inDomain(state.install.base, f.domain, v)
 		)
@@ -392,17 +392,17 @@ const searchedKinds: ReadonlyArray<readonly [InvalidKind, "stale" | "wild"]> = [
 	["fact:outside-world", "wild"]
 ]
 
-/** A contract field of a heading and the value just past its bounds; none for a heading without a contract. */
+/** A domain field of a heading and the value just past its bounds; none for a heading without a domain. */
 const refusedField = (
 	heading: ReadonlyArray<FieldSpec>
 ): Option.Option<{ readonly at: FieldSpec; readonly outside: HostValue }> =>
 	Option.flatMap(
-		Arr.findFirst(heading, (f) => f.domain.kind === "contract"),
-		(at) => Option.map(Arr.head(outsideContract(at.domain)), (outside) => ({ at, outside }))
+		Arr.findFirst(heading, (f) => f.domain.kind === "domain"),
+		(at) => Option.map(Arr.head(outsideDomain(at.domain)), (outside) => ({ at, outside }))
 	)
 
 /**
- * The values of a heading's fields just past their domains that a Db write may carry: past a contract's bounds, which
+ * The values of a heading's fields just past their domains that a Db write may carry: past a domain's bounds, which
  * the domain's CHECK refuses as the statement casts it, and past an integer type's range, which the encoder refuses
  * before any SQL.
  */
@@ -410,7 +410,7 @@ const refusedValues = (
 	heading: ReadonlyArray<FieldSpec>
 ): ReadonlyArray<{ readonly at: FieldSpec; readonly outside: HostValue }> =>
 	Arr.flatMap(heading, (at) =>
-		Arr.map([...outsideContract(at.domain), ...pastType(at.domain)], (outside) => ({ at, outside }))
+		Arr.map([...outsideDomain(at.domain), ...pastType(at.domain)], (outside) => ({ at, outside }))
 	)
 
 /**
@@ -633,7 +633,7 @@ export const liveOpGen = (
  * The ops through an entry of a writer's role, stratified. Live: liveFacts' (a delete's from the facts it meets, inside
  * or outside the entry, a put's from its rows, an insert's from the pools). Wild: a fact twice in one input, a deletion of more distinct facts than the limit (where the heading
  * has a field to count them through: additions past it would first meet a key they share), a value just past a
- * contract's bounds or an integer type's range (each the classifier confirms for the entry), and inserts of a fact that
+ * domain's bounds or an integer type's range (each the classifier confirms for the entry), and inserts of a fact that
  * breaks a law or that the entry cannot hold; stale: inserts of a fact holding a key outside the entry, or referring to a hidden or a deleted fact.
  * Each searched kind is offered exactly when one of the candidates (the entry's rows and the facts outside it, each with
  * one field changed, and facts from the pools) is classified so, and draws only those: every draw is of its kind.
@@ -711,7 +711,7 @@ export const opStrata = (
 const dedupe = (facts: ReadonlyArray<HostFact>): ReadonlyArray<HostFact> => uniqueFacts(facts)
 
 /**
- * A fact of a relation of the base from the pools, the stored facts, a stored fact with one field changed, or with a contract field just outside its bounds.
+ * A fact of a relation of the base from the pools, the stored facts, a stored fact with one field changed, or with a domain field just outside its bounds.
  */
 export const baseFactGen = (state: ModelState, relation: string): Gen<HostFact> => {
 	const heading = fieldsOfSource(state.install.base, relation)

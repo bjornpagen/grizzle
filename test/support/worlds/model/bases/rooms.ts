@@ -19,10 +19,10 @@ const uuid: FieldDomain = { kind: "uuid" }
 const subject: FieldDomain = textDomain("^u_[a-z]{1,8}$", "u")
 
 /** Hours, half-open: a room's opening hours and a booking's stay. */
-const hours: FieldDomain = { kind: "span", bits: 32 }
+const hours: FieldDomain = { kind: "range", bits: 32 }
 
-/** A room's seats: a contract over a 32-bit integer whose domain holds 0 to 9. */
-const seats: FieldDomain = { kind: "contract", name: "Seats", bits: 32, min: 0, max: 9 }
+/** A room's seats: a domain over a 32-bit integer whose domain holds 0 to 9. */
+const seats: FieldDomain = { kind: "domain", name: "Seats", bits: 32, min: 0, max: 9 }
 
 /** What an event is: a talk, which has its talk's details, or a meeting, which has none. */
 const eventKind: ClosedSpec = { name: "Kind", members: ["Talk", "Meeting"] }
@@ -40,7 +40,7 @@ const talks: SideSpec = { relation: "Event", fields: ["id"], where: { kind: "Tal
 
 /**
  * The rooms base, one relation per shape a write through a world meets and a law of every family docs/schema.md "Rules" lists:
- * rooms, whose seats are a contract (a domain CHECK) and at least one (a row check); each room's opening hours, a
+ * rooms, whose seats are a domain (a domain CHECK) and at least one (a row check); each room's opening hours, a
  * mutable pure set keyed WITHOUT OVERLAPS, so a room's openings never share an hour, and each in a room (a containment,
  * deferred, since a room has a field outside its id); bookings, a mutable relation keyed WITHOUT OVERLAPS by room and
  * stay, each covered by its room's openings (a coverage, a PERIOD foreign key) and at most one per user and room (a
@@ -131,7 +131,7 @@ export const roomsBase: BaseSpec = {
 			kind: "covered",
 			source: side("Booking", ["room"]),
 			target: side("Opening", ["room"]),
-			span: { source: "during", target: "hours" }
+			range: { source: "during", target: "hours" }
 		},
 		{ kind: "key", relation: "Booking", fields: ["by", "room"] },
 		{ kind: "contained", source: side("Talk", ["event"]), target: talks },
@@ -171,7 +171,7 @@ const what = variable("kind")
 /**
  * The rooms base's worlds, two of them partial. The signed-in `booker`, in the login `web`, writes its own bookings,
  * events and talks, each `by` filled from the token's subject, and reads every opening whole: a booking meets another
- * user's booking it cannot see at the span key, its room's openings at the coverage and its own other booking of the
+ * user's booking it cannot see at the range key, its room's openings at the coverage and its own other booking of the
  * room at the candidate key; an event of kind Talk meets its talk at the containments between them; it reads which room
  * adjoins which whole. The `keeper`, in the login `ops`, writes rooms through a query entry of every room, the openings
  * of rooms of at least two seats and the rooms that suit talks (a pure set's entry whose kind its fill fixes), and

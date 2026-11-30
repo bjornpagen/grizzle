@@ -139,7 +139,7 @@ export const servesReverseProbe =
  *    set's size lies within it and so within q's first set, which z holds; x of a size within s's lies in s, which has a
  *    set of every size between its ends, every one comparable with x, so x is the one of its size; and x is no larger
  *    than s's last set, a request riding no other being ranked below one whose first set it starts below only where its
- *    last set lies below too. Each pair of order keys r and q share enters their chain at a size within s's span, so s
+ *    last set lies below too. Each pair of order keys r and q share enters their chain at a size within s's range, so s
  *    orders it too and r and q agree with s and so with each other; except where s fixes the first key r and q both
  *    order, its first set that key alone, which the check reads as it reads any other component. The check is the
  *    orientation's every two-step path, and decides every component exactly whatever its requests.

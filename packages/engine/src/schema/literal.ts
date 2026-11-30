@@ -54,7 +54,7 @@ export const untypedLiteral = (value: unknown, label: string): LiteralDesc => {
 	if (isPlainRecord(value) && Object.hasOwn(value, "start") && Object.hasOwn(value, "end")) {
 		const { start, end } = value
 		if (typeof start === "bigint" && typeof end === "bigint" && start < end) {
-			return { span: { start, end } }
+			return { range: { start, end } }
 		}
 		if (
 			typeof start === "number" &&
@@ -63,7 +63,7 @@ export const untypedLiteral = (value: unknown, label: string): LiteralDesc => {
 			Number.isInteger(end) &&
 			start < end
 		) {
-			return { span: { start, end } }
+			return { range: { start, end } }
 		}
 	}
 	throw malformed(

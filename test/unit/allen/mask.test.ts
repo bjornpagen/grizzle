@@ -1,8 +1,8 @@
 /**
  * The Allen masks (allen/mask.ts):
  *
- * - Named masks: over every ordered pair of spans of a window, each named mask holds of the pair exactly when what it
- *   names holds of the spans' points. Oracle: the specification, each name's meaning over points.
+ * - Named masks: over every ordered pair of ranges of a window, each named mask holds of the pair exactly when what it
+ *   names holds of the ranges' points. Oracle: the specification, each name's meaning over points.
  * - Entry points: every integer from one below the thirteen bits to one past them, the numbers that are no integer and
  *   values of other kinds: parseAllenMask and checkedMask accept exactly the masks, -0 as the empty one; complement,
  *   converse and r.allen refuse every other number as MalformedDescription; complement is the thirteen bits' complement
@@ -30,7 +30,7 @@ import {
 	fullAllenMask,
 	parseAllenMask
 } from "#compiler/allen/mask.ts"
-import { classify, spanText } from "#test/support/oracle/allen.ts"
+import { classify, rangeText } from "#test/support/oracle/allen.ts"
 import {
 	allenTerm,
 	type EntryFeature,
@@ -42,13 +42,13 @@ import {
 	namedMasks,
 	refusedMalformed,
 	relationsOf,
-	spans
+	ranges
 } from "#test/unit/allen/mask.fixtures.ts"
 
-/** The named Allen masks hold of two spans exactly when what each names holds of their points. */
-export const theNamedAllenMasksHoldOfTwoSpansExactlyWhenWhatEachNamesHoldsOfTheirPoints =
+/** The named Allen masks hold of two ranges exactly when what each names holds of their points. */
+export const theNamedAllenMasksHoldOfTwoRangesExactlyWhenWhatEachNamesHoldsOfTheirPoints =
 	property.exhaust(
-		finite((source) => [source.draw(element(spans)), source.draw(element(spans))] as const),
+		finite((source) => [source.draw(element(ranges)), source.draw(element(ranges))] as const),
 		{
 			needs: {},
 			situations: Arr.flatMap(namedMasks, (n): Arr.NonEmptyReadonlyArray<NamedFeature> => [
@@ -65,16 +65,16 @@ export const theNamedAllenMasksHoldOfTwoSpansExactlyWhenWhatEachNamesHoldsOfThei
 							assert.equal(
 								Arr.contains(relationsOf(named[n]), relation),
 								holds,
-								`${n} of ${spanText(a)} and ${spanText(b)}, which are ${relation}`
+								`${n} of ${rangeText(a)} and ${rangeText(b)}, which are ${relation}`
 							)
 							c.note(`${n} ${holds ? "held" : "failed"}`)
 						}
 					}),
 			oracle: {
 				kind: "specification",
-				name: "each named mask's meaning over the spans' points, against the pair's one basic relation by its endpoint conditions"
+				name: "each named mask's meaning over the ranges' points, against the pair's one basic relation by its endpoint conditions"
 			},
-			box: "every ordered pair of spans [a, b) with -3 <= a < b <= 8",
+			box: "every ordered pair of ranges [a, b) with -3 <= a < b <= 8",
 			kept: [],
 			kills: [
 				{

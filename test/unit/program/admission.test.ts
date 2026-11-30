@@ -4,7 +4,7 @@
  * holding NUL, a date no calendar holds, a numeric past its typmod or a bytes value that is no Uint8Array, is the
  * admission's typed refusal, ValueRefused at its field by the codec's fault, never a throw, and the row every field of
  * which its type admits is admitted, a bytes field among them. Each bad input is drawn at each site a value sits: each
- * integer type, a text, a date, a numeric and a bytes value, plainly and under a contract whose predicate the host
+ * integer type, a text, a date, a numeric and a bytes value, plainly and under a domain whose predicate the host
  * judges, a refined field the domain loop reads; and at every site a NULL, an undefined and a row that lacks the field,
  * which a write's fact refuses as factShape at it: qti-pie's PUBFACTS lane admitted pantry's import rows of Node, a
  * tree's nested rows as an insert states them, without the `start`, `at` and `attrs` grizzle draws and accumulates or
@@ -47,7 +47,7 @@ const evaluator = Result.getOrThrow(rowEvaluator(Admissions))
  */
 export const admissionRefusesEveryValueItsColumnsTypeRefusesAtItsFieldByTheCodecsFaultNeverThrowing =
 	property.exhaust(finite(badInputGen), {
-		box: "every bad input of every class (a fraction, an integer of the other host, one past and one below an integer type's range, a NUL, an impossible date, a numeric past its scale and its precision) at every site (each integer type, a text, a date and a numeric, plainly and under a refined contract)",
+		box: "every bad input of every class (a fraction, an integer of the other host, one past and one below an integer type's range, a NUL, an impossible date, a numeric past its scale and its precision) at every site (each integer type, a text, a date and a numeric, plainly and under a refined domain)",
 		needs: {},
 		situations: [],
 		check: (_, c: Case<string>) => (input) =>

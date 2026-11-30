@@ -10,34 +10,34 @@ import {
 } from "#test/support/stratum-order.ts"
 
 /**
- * A span, half-open [start, end) with start < end. Every span is built start first, so two equal spans have one text.
+ * A range, half-open [start, end) with start < end. Every range is built start first, so two equal ranges have one text.
  */
-export interface Span {
+export interface HostRange {
 	readonly start: number
 	readonly end: number
 }
 
-export type HostValue = number | boolean | string | Span
+export type HostValue = number | boolean | string | HostRange
 export type HostFact = Readonly<Record<string, HostValue>>
 
-export const hostSpan = (start: number, end: number): Span => ({ start, end })
+export const hostRange = (start: number, end: number): HostRange => ({ start, end })
 
-/** Whether a value is a span. */
-export const isSpan = (x: HostValue): x is Span => typeof x === "object" && "start" in x
+/** Whether a value is a range. */
+export const isRange = (x: HostValue): x is HostRange => typeof x === "object" && "start" in x
 
-/** A value as PostgreSQL's output function spells it: a span as int4range's canonical text. */
+/** A value as PostgreSQL's output function spells it: a range as int4range's canonical text. */
 export const valueText = (x: HostValue): string =>
 	typeof x !== "object" ? String(x) : `[${x.start},${x.end})`
 
-const overlaps = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end
+const overlaps = (a: HostRange, b: HostRange): boolean => a.start < b.end && b.start < a.end
 
-/** Whether two values are one value: spans by their endpoints, every other value as itself. */
+/** Whether two values are one value: ranges by their endpoints, every other value as itself. */
 export const sameValue = (a: HostValue | undefined, b: HostValue | undefined): boolean =>
 	a === undefined || b === undefined ? a === b : valueText(a) === valueText(b)
 
 /**
  * A value as PostgreSQL spells it, whether a host value or one grizzle decoded into a witness, whose range endpoints may
- * be bigints. An object that is no span is no value, a defect of whoever handed it over.
+ * be bigints. An object that is no range is no value, a defect of whoever handed it over.
  */
 const anyText = (x: unknown): string => {
 	if (typeof x !== "object" || x === null) {
@@ -46,7 +46,7 @@ const anyText = (x: unknown): string => {
 	if ("start" in x && "end" in x) {
 		return `[${String(x.start)},${String(x.end)})`
 	}
-	throw new Error("a value that is no span, which PostgreSQL spells no way")
+	throw new Error("a value that is no range, which PostgreSQL spells no way")
 }
 
 /** Whether two records of key values hold the same fields at the same values, as PostgreSQL spells them. */
@@ -140,15 +140,15 @@ export type HostLaw =
 	  }
 	| {
 			/**
-			 * A span key over a side: no two facts its selection reads agree on its scalars with overlapping spans. A
-			 * primary or candidate span key reads every fact; a projected one, key(on(select(R, φ), ..., span)), only those
+			 * A range key over a side: no two facts its selection reads agree on its scalars with overlapping ranges. A
+			 * primary or candidate range key reads every fact; a projected one, key(on(select(R, φ), ..., range)), only those
 			 * φ holds of, as the key over a coverage's selected target its PERIOD foreign key references.
 			 */
-			readonly kind: "spanKey"
+			readonly kind: "rangeKey"
 			readonly law: LawId
 			readonly relation: string
 			readonly scalars: ReadonlyArray<string>
-			readonly span: string
+			readonly range: string
 			readonly selection: HostSelection
 	  }
 	| {
@@ -175,22 +175,22 @@ export type HostLaw =
 			 */
 			readonly kind: "covered"
 			readonly law: LawId
-			/** The paired scalar fields of each side; `span` names each side's span field. */
+			/** The paired scalar fields of each side; `range` names each side's range field. */
 			readonly source: HostSide
 			readonly target: HostSide
-			readonly span: { readonly source: string; readonly target: string }
+			readonly range: { readonly source: string; readonly target: string }
 	  }
 
 /**
  * What one fact of a law's referring side needs of its referred side: a containment's or a coverage's source a target
- * fact at its values (a coverage's at its scalars and its span).
+ * fact at its values (a coverage's at its scalars and its range).
  */
 export const needs = (
 	law: HostLaw
 ): ReadonlyArray<{ readonly from: HostSide; readonly to: HostSide }> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return []
 		case "contained":
@@ -198,8 +198,8 @@ export const needs = (
 		case "covered":
 			return [
 				{
-					from: { ...law.source, fields: [...law.source.fields, law.span.source] },
-					to: { ...law.target, fields: [...law.target.fields, law.span.target] }
+					from: { ...law.source, fields: [...law.source.fields, law.range.source] },
+					to: { ...law.target, fields: [...law.target.fields, law.range.target] }
 				}
 			]
 	}
@@ -239,16 +239,16 @@ const isJudged = (schema: HostSchema, law: HostLaw): boolean =>
 	law.kind === "contained" && relationOf(schema, law.target.relation).mutable
 
 /**
- * Whether a law is checked at the statement that breaks it: a key, a span key, a row check, and a containment whose
+ * Whether a law is checked at the statement that breaks it: a key, a range key, a row check, and a containment whose
  * foreign key is immediate, one into a closed (`isJudged`), unselected target it references whole, every field of the
  * target among the fields it pairs, and on no cycle of containments, so no lawful ChangeSet replaces the referenced row
- * in passing. A coverage's PERIOD foreign key references its target's span as a period, never as a plain column, and is
+ * in passing. A coverage's PERIOD foreign key references its target's range as a period, never as a plain column, and is
  * deferred.
  */
 export const isImmediate = (schema: HostSchema, law: HostLaw): boolean => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return true
 		case "covered":
@@ -269,7 +269,7 @@ export const isImmediate = (schema: HostSchema, law: HostLaw): boolean => {
 export const lawRelations = (law: HostLaw): ReadonlyArray<string> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return [law.relation]
 		case "contained":
@@ -369,24 +369,24 @@ export const emptyState = (schema: HostSchema): HostState =>
 const factsIn = (state: HostState, relation: string): ReadonlyArray<HostFact> =>
 	state.get(relation) ?? []
 
-/** A span field of a fact. */
-const spanOf = (fact: HostFact, field: string): Span => {
+/** A range field of a fact. */
+const rangeOf = (fact: HostFact, field: string): HostRange => {
 	const x = fact[field]
-	if (x === undefined || !isSpan(x)) {
+	if (x === undefined || !isRange(x)) {
 		throw new Error(
-			x === undefined ? `${field} is absent` : `${field} is not a span: ${valueText(x)}`
+			x === undefined ? `${field} is absent` : `${field} is not a range: ${valueText(x)}`
 		)
 	}
 	return x
 }
 
-/** Spans in the order of their starts. */
-const byStart: Order.Order<Span> = Order.mapInput(Order.Number, (t: Span) => t.start)
+/** Ranges in the order of their starts. */
+const byStart: Order.Order<HostRange> = Order.mapInput(Order.Number, (t: HostRange) => t.start)
 
-/** Whether the union of `spans` covers `s`. */
-const coveredBy = (s: Span, spans: ReadonlyArray<Span>): boolean => {
+/** Whether the union of `ranges` covers `s`. */
+const coveredBy = (s: HostRange, ranges: ReadonlyArray<HostRange>): boolean => {
 	let reached = s.start
-	for (const t of Arr.sort(spans, byStart)) {
+	for (const t of Arr.sort(ranges, byStart)) {
 		if (t.start > reached) {
 			break
 		}
@@ -402,16 +402,16 @@ const coveredBy = (s: Span, spans: ReadonlyArray<Span>): boolean => {
 
 /**
  * Whether two facts of a relation collide under a key-like law: equal at a key's fields, or equal
- * at a span key's scalars with overlapping spans.
+ * at a range key's scalars with overlapping ranges.
  */
 export const collide = (law: HostLaw, a: HostFact, b: HostFact): boolean => {
 	if (law.kind === "key") {
 		return projection(a, law.fields) === projection(b, law.fields)
 	}
-	if (law.kind === "spanKey") {
+	if (law.kind === "rangeKey") {
 		return (
 			projection(a, law.scalars) === projection(b, law.scalars) &&
-			overlaps(spanOf(a, law.span), spanOf(b, law.span))
+			overlaps(rangeOf(a, law.range), rangeOf(b, law.range))
 		)
 	}
 	return false
@@ -425,7 +425,7 @@ interface Identified {
 
 /**
  * Whether two facts of `relation` collide at its primary key: equal at its fields, or, where the schema states it as a
- * span key, equal at its scalars with overlapping spans (`collide`), which its WITHOUT OVERLAPS refuses together.
+ * range key, equal at its scalars with overlapping ranges (`collide`), which its WITHOUT OVERLAPS refuses together.
  */
 const primaryCollision = (
 	schema: HostSchema,
@@ -435,10 +435,10 @@ const primaryCollision = (
 		Arr.findFirst(
 			schema.laws,
 			(law) =>
-				law.kind === "spanKey" &&
+				law.kind === "rangeKey" &&
 				law.relation === relation.name &&
 				law.selection.kind === "every" &&
-				Arr.join(Arr.sort([...law.scalars, law.span], Order.String), "\u0000") ===
+				Arr.join(Arr.sort([...law.scalars, law.range], Order.String), "\u0000") ===
 					Arr.join(Arr.sort(relation.key, Order.String), "\u0000")
 		),
 		{
@@ -452,8 +452,8 @@ const primaryCollision = (
  * One relation's facts after a stratum's members of it, `mine`, over its facts before, `current`, each fact identified
  * once: a ChangeSet's facts are a set by identity, so identical facts stated twice, in one member or across members, are
  * one fact, and two facts that share a key with different identities both stay, for the relation's key law to refuse.
- * A put deletes every current occupant its facts collide with at the primary key (`primaryCollision`): at a span key
- * each of its scalars whose span overlaps a fact's. The additions join the state its removals leave.
+ * A put deletes every current occupant its facts collide with at the primary key (`primaryCollision`): at a range key
+ * each of its scalars whose range overlaps a fact's. The additions join the state its removals leave.
  */
 const relationAfter = (
 	schema: HostSchema,
@@ -521,7 +521,7 @@ export type Witnessed =
 	| { readonly kind: "keyed"; readonly relation: string; readonly key: ReadonlyArray<string> }
 
 /**
- * A key's or a span key's witness names the refused fact by the law's own key fields, as a write statement's refusal
+ * A key's or a range key's witness names the refused fact by the law's own key fields, as a write statement's refusal
  * raises them (packages/engine/src/write/refusal.ts): a candidate key's by its fields, never by the primary key. A row
  * check's names the fact that breaks it by its relation's primary key, as the host judges the facts a ChangeSet states
  * (packages/engine/src/runtime/write/witness.ts); a containment's and a coverage's name none.
@@ -530,8 +530,8 @@ export const witnessOf = (law: HostLaw, schema: HostSchema): Witnessed => {
 	switch (law.kind) {
 		case "key":
 			return { kind: "keyed", relation: law.relation, key: law.fields }
-		case "spanKey":
-			return { kind: "keyed", relation: law.relation, key: [...law.scalars, law.span] }
+		case "rangeKey":
+			return { kind: "keyed", relation: law.relation, key: [...law.scalars, law.range] }
 		case "check":
 			return { kind: "keyed", relation: law.relation, key: relationOf(schema, law.relation).key }
 		case "contained":
@@ -610,7 +610,7 @@ const violationOf = (
 			const facts = Arr.filter(factsIn(state, law.relation), (f) => selected(f, law.selection))
 			return of(facts.length < 2 ? [] : sharingAKey(facts, law.fields))
 		}
-		case "spanKey": {
+		case "rangeKey": {
 			const facts = Arr.filter(factsIn(state, law.relation), (f) => selected(f, law.selection))
 			const bad = Arr.filter(facts, (f, i) =>
 				Arr.some(facts, (g, j) => i !== j && collide(law, f, g))
@@ -643,11 +643,11 @@ const violationOf = (
 					return false
 				}
 				const at = projection(f, law.source.fields)
-				const spans = Arr.map(
+				const ranges = Arr.map(
 					Arr.filter(targets, (t) => projection(t, law.target.fields) === at),
-					(t) => spanOf(t, law.span.target)
+					(t) => rangeOf(t, law.range.target)
 				)
-				return !coveredBy(spanOf(f, law.span.source), spans)
+				return !coveredBy(rangeOf(f, law.range.source), ranges)
 			})
 			return of(bad)
 		}
@@ -662,7 +662,7 @@ const sameFieldSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boole
 
 /**
  * The law a schema states for a relation's primary key: a key over exactly its key's fields that reads every fact, or a
- * span key whose scalars and span are its key's fields; none when the schema states neither.
+ * range key whose scalars and range are its key's fields; none when the schema states neither.
  */
 const primaryKeyLawOf = (schema: HostSchema, relation: HostRelation): HostLaw | undefined =>
 	Option.getOrUndefined(
@@ -673,10 +673,10 @@ const primaryKeyLawOf = (schema: HostSchema, relation: HostRelation): HostLaw | 
 					law.relation === relation.name &&
 					law.selection.kind === "every" &&
 					sameFieldSet(law.fields, relation.key)) ||
-				(law.kind === "spanKey" &&
+				(law.kind === "rangeKey" &&
 					law.relation === relation.name &&
 					law.selection.kind === "every" &&
-					sameFieldSet([...law.scalars, law.span], relation.key))
+					sameFieldSet([...law.scalars, law.range], relation.key))
 		)
 	)
 
@@ -734,14 +734,14 @@ const byLaw = (found: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
  *
  * - `key`: a primary, candidate or projected key, immediate; two facts its selection reads at one value of its fields
  *   are a violation;
- * - `spanKey`: a primary, candidate or projected span key, immediate; two facts its selection reads equal on its scalar
- *   fields whose spans overlap are a violation (spans are half-open, so adjacent spans do not overlap);
+ * - `rangeKey`: a primary, candidate or projected range key, immediate; two facts its selection reads equal on its scalar
+ *   fields whose ranges overlap are a violation (ranges are half-open, so adjacent ranges do not overlap);
  * - `check`: a row check, immediate; a fact the predicate refuses is a violation, reported natively without a key;
  * - `contained`: every source fact, among those its selector admits, has a target fact, among those the target's
  *   selector admits, equal on the paired fields (contained, and either half of mirrors: a tagged header's arm in its
  *   parent selected by its handles, and the parent selected by each armed handle in that handle's arm);
- * - `covered`: every source fact its selector admits has its span covered by the union of the spans of the target
- *   facts its selector admits that equal it on the paired scalar fields, fragments included (a span coverage law, a
+ * - `covered`: every source fact its selector admits has its range covered by the union of the ranges of the target
+ *   facts its selector admits that equal it on the paired scalar fields, fragments included (a range coverage law, a
  *   PERIOD foreign key).
  *
  * Every law is native (fin.md §7, "The residual families after Fin"): grizzle installs no law function and no
@@ -749,10 +749,10 @@ const byLaw = (found: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
  *
  * A ChangeSet of enumerated members is one add-wins transition S' = (S \ D) ∪ A, with put the deletion of the current
  * occupants at its facts' keys plus their insertion. Its outcome follows from S': a violation of an immediate law (a
- * key, a span key, a row check, a containment into a target it references whole, isImmediate) is refused with one of
+ * key, a range key, a row check, a containment into a target it references whole, isImmediate) is refused with one of
  * the immediate laws violated, raised at its statement before any deferred law; otherwise a
  * violation of any other law is refused with one of the violated laws; otherwise it is accepted, or no-change when S'
- * is S. A key's or a span key's refusal names the violating facts by the law's own fields (witnessOf); a deferred
+ * is S. A key's or a range key's refusal names the violating facts by the law's own fields (witnessOf); a deferred
  * containment's or coverage's, refused at COMMIT, may name a source fact it leaves unmatched by its primary key
  * (Violation `unmatched`); every other native violation, whose key PostgreSQL reports only in prose, carries none.
  *
@@ -796,7 +796,7 @@ export const sameState = (schema: HostSchema, a: HostState, b: HostState): boole
 
 /**
  * A schema as a stratum's order reads it (stratum-order.ts): where each relation's facts meet, at its key where a field
- * lies outside it, else, a pure set's, at another key or a span key of it, else nowhere; and the containments whose
+ * lies outside it, else, a pure set's, at another key or a range key of it, else nowhere; and the containments whose
  * foreign key is immediate (isImmediate).
  */
 const orderSchemaOf = (schema: HostSchema): OrderSchema => ({
@@ -813,7 +813,7 @@ const orderSchemaOf = (schema: HostSchema): OrderSchema => ({
 								(l.kind === "key" &&
 									l.relation === r.name &&
 									!(l.selection.kind === "every" && primary(l.fields))) ||
-								(l.kind === "spanKey" && l.relation === r.name)
+								(l.kind === "rangeKey" && l.relation === r.name)
 					  )
 					? "unique"
 					: "nowhere"

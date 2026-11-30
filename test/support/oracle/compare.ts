@@ -252,12 +252,12 @@ export const compareMultisets = (
 const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	a.length === b.length && Arr.every(a, (c, i) => c === b[i])
 
-/** A type as text for a report: its carrier, typmod and contract. */
+/** A type as text for a report: its carrier, typmod and domain. */
 const typeText = (t: ScalarType): string => {
 	const base = baseOf(t)
 	const typmod = numericTypmodOf(base)
-	const { contract } = t
-	return `${contract === undefined ? "" : `${contract.name} over `}${base.carrier}${typmod === undefined ? "" : `(${typmod.precision}, ${typmod.scale})`}`
+	const { domain } = t
+	return `${domain === undefined ? "" : `${domain.name} over `}${base.carrier}${typmod === undefined ? "" : `(${typmod.precision}, ${typmod.scale})`}`
 }
 
 /**

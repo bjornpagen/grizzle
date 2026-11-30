@@ -863,7 +863,7 @@ export type FlightFeature =
 	| "statement refused"
 
 /**
- * Flights as values, and the contract they keep (packages/grizzle/src/adapter/wire/batch.ts; docs/errors-and-concurrency.md "Errors and outcomes" and "Transactions and concurrency"), as a
+ * Flights as values, and the domain they keep (packages/grizzle/src/adapter/wire/batch.ts; docs/errors-and-concurrency.md "Errors and outcomes" and "Transactions and concurrency"), as a
  * model the unit fuzzer (test/unit/adapter/batch.test.ts) and the server check (test/pg/adapter/flight.test.ts) share.
  *
  * A case is a call and what the server does with each statement of it: a Db's flight framed as a read, a write or an

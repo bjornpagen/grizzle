@@ -16,7 +16,7 @@
  *   Oracle: a differential with parseValue.
  *
  * Features: every carrier, a numeric under a typmod and a computed numeric, a negative scale, a scale past the
- * precision, zero of a numeric below one, NaN and the infinities of a float, a fixed-width span, a set of handles, a
+ * precision, zero of a numeric below one, NaN and the infinities of a float, a fixed-width range, a set of handles, a
  * negative zero, a JSON refused by schema and parse alike, a JSON a schema admits and the parse refuses as a gap.
  *
  * Kept: the live test phase's counterexamples at 729f76a6, a vector holding a -0 component, which the oracle compared
@@ -63,7 +63,7 @@ export const theWiresOneTableEncodesEveryValueOfATypeToJSONItsSchemaAdmitsWhichT
 			"a scale past the precision",
 			"zero of a numeric below one",
 			"a float's NaN or infinity",
-			"a fixed-width span",
+			"a fixed-width range",
 			"a set of handles",
 			"a negative zero"
 		] satisfies ReadonlyArray<Reached<Feature>>,

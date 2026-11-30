@@ -1,6 +1,6 @@
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
-import { isSpan } from "#test/support/laws/model.ts"
+import { isRange } from "#test/support/laws/model.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import type {
@@ -14,21 +14,21 @@ import type {
 
 import { regex } from "arkregex"
 /**
- * A domain PostgreSQL installs as a DOMAIN whose CHECK is a law of its own: a contract keeps its integers in
+ * A domain PostgreSQL installs as a DOMAIN whose CHECK is a law of its own: a domain keeps its integers in
  * [min, max], a refined text its pattern.
  */
-export type LawDomain = Extract<FieldDomain, { readonly kind: "contract" | "text" }>
+export type LawDomain = Extract<FieldDomain, { readonly kind: "domain" | "text" }>
 
 /**
- * The key `InstalledNames.domains` holds a law domain's CHECK law under, as the base declares the domain: a contract's
- * name, a refined text's regex literal `/pattern/flags`. A contract's name is an identifier, so no contract's key
+ * The key `InstalledNames.domains` holds a law domain's CHECK law under, as the base declares the domain: a domain's
+ * name, a refined text's regex literal `/pattern/flags`. A domain's name is an identifier, so no domain's key
  * begins with the slash every text's does.
  */
 export const domainLawKey = (domain: LawDomain): string =>
-	domain.kind === "contract" ? domain.name : `/${domain.pattern}/${domain.flags}`
+	domain.kind === "domain" ? domain.name : `/${domain.pattern}/${domain.flags}`
 
 /**
- * A fault of a value's base type: a value of another type altogether, an integer or a span past its type's range, a
+ * A fault of a value's base type: a value of another type altogether, an integer or a range past its type's range, a
  * handle outside its roster, or a text PostgreSQL cannot hold. grizzle's encoder refuses it before any SQL, and
  * PostgreSQL's input function as it reads a direct writer's literal.
  */
@@ -36,7 +36,7 @@ export type EncodingFault = "type" | "range" | "roster" | "unholdable"
 
 /**
  * Why a value is not one of its field's domain: a fault of its base type, or a value of the base type that its law
- * domain's CHECK refuses, an integer past its contract's bounds or a text past its pattern. grizzle's encoder checks
+ * domain's CHECK refuses, an integer past its domain's bounds or a text past its pattern. grizzle's encoder checks
  * the base type alone and admits such a value; the domain's CHECK refuses it as a statement casts it.
  */
 type DomainFault =
@@ -77,7 +77,7 @@ const domainFault = (
 				return typeFault
 			}
 			return fits(value, domain.bits) ? undefined : rangeFault
-		case "contract":
+		case "domain":
 			if (typeof value !== "number") {
 				return typeFault
 			}
@@ -91,8 +91,8 @@ const domainFault = (
 			return typeof value === "string" && rosterMembers(base, domain.closed).includes(value)
 				? undefined
 				: rosterFault
-		case "span":
-			if (!isSpan(value)) {
+		case "range":
+			if (!isRange(value)) {
 				return typeFault
 			}
 			return fits(value.start, domain.bits) &&
@@ -107,7 +107,7 @@ const domainFault = (
  * Whether a value is one of its field's domain, domainFault admitting it: what grizzle admits as a literal of the field
  * in a query, its builder refusing a fault of the base type (MalformedDescription: a uuid of another form, an integer
  * past its type, a handle outside its roster, a text holding U+0000) and its compile a value the field's law domain
- * refuses (DomainLiteral: a text past its pattern, an integer past its contract).
+ * refuses (DomainLiteral: a text past its pattern, an integer past its domain).
  */
 export const inFieldDomain = (base: BaseSpec, domain: FieldDomain, value: HostValue): boolean =>
 	domainFault(base, domain, value) === undefined
@@ -167,9 +167,9 @@ export const factCells = (
 			: []
 	)
 
-/** Whether a field's domain is a law domain: a contract or a refined text. */
+/** Whether a field's domain is a law domain: a domain or a refined text. */
 export const lawDomainOf = (domain: FieldDomain): LawDomain | undefined =>
-	domain.kind === "contract" || domain.kind === "text" ? domain : undefined
+	domain.kind === "domain" || domain.kind === "text" ? domain : undefined
 
 /** The law domains of a base's relation fields, each once. */
 export const lawDomainsOf = (base: BaseSpec): ReadonlyArray<LawDomain> => [
@@ -185,7 +185,7 @@ export const lawDomainsOf = (base: BaseSpec): ReadonlyArray<LawDomain> => [
 
 /**
  * The laws a law domain's CHECK names where PostgreSQL alone reports it, to a direct writer or reader, by the domain and
- * never the column: every law the installation's constraint map gives the DOMAIN's CHECK. Every contract has its one; a
+ * never the column: every law the installation's constraint map gives the DOMAIN's CHECK. Every domain has its one; a
  * refined text has them where the installation installs a DOMAIN for it that types a stored field, and none for a
  * pattern that admits every text or one only a context field carries.
  */
@@ -213,15 +213,15 @@ export const checkLaws = (
 }
 
 /**
- * The law a Db's refusal names for a field of `relation` whose law domain's CHECK refuses its value: a contract's law,
+ * The law a Db's refusal names for a field of `relation` whose law domain's CHECK refuses its value: a domain's law,
  * or the field's own pattern law, which the host decides by the column, never another field the pattern's domain types.
  */
 export const fieldLaw = (names: InstalledNames, relation: string, checked: CheckedField): LawId => {
-	if (checked.domain.kind === "contract") {
+	if (checked.domain.kind === "domain") {
 		const [law, ...more] = checkLaws(names, checked.domain)
 		if (more.length > 0) {
 			throw new Error(
-				`the contract ${checked.domain.name}'s domain names ${more.length + 1} laws, where it states one`
+				`the domain ${checked.domain.name}'s domain names ${more.length + 1} laws, where it states one`
 			)
 		}
 		return law

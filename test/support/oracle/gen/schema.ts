@@ -174,11 +174,11 @@ export const allKeys = (relation: GenRelation): ReadonlyArray<KeySet> => [
 export const relationHeading = (relation: GenRelation): Heading =>
 	Arr.map(relation.columns, (c) => ({ name: c.name, type: c.type }))
 
-/** Whether a type is a span, which only a span key keeps in a key. */
-const isSpanType = (type: ScalarType): boolean =>
+/** Whether a type is a range, which only a range key keeps in a key. */
+const isRangeType = (type: ScalarType): boolean =>
 	type.carrier === "range4" || type.carrier === "range8"
 
-/** Whether a type is a vector, which btree_gist has no operator class for, so no span key holds one beside its span. */
+/** Whether a type is a vector, which btree_gist has no operator class for, so no range key holds one beside its range. */
 const isVectorType = (type: ScalarType): boolean => type.carrier === "vector"
 
 export const closedIdType = (closed: Pick<GenClosed, "name" | "handles">): ScalarType =>
@@ -199,16 +199,16 @@ export const relationNamed = (schema: GenSchema, name: string): GenRelation => {
 }
 
 /**
- * The closed relation declaring a roster's payload of a pattern or a contract, `<roster>Payload`, keyed by the roster's
+ * The closed relation declaring a roster's payload of a pattern or a domain, `<roster>Payload`, keyed by the roster's
  * handle, one row per live handle: a Closed node's payload is the query's own, and the installation holds a text domain
- * only for a pattern something it installs declares, and a contract's domain only for a contract one does, as a closed
- * relation's field does (a uuid's payload is the tests' Id, a contract). A query delivers such a payload value through
+ * only for a pattern something it installs declares, and a declared domain only for a domain one does, as a closed
+ * relation's field does (a uuid's payload is the tests' Id, a domain). A query delivers such a payload value through
  * min or max, or compares a parameter with it, both of which the delivery checks by a cast to its domain. None for a
  * roster with no such payload; every other payload type needs no declared domain.
  */
 const payloadPatterns = (c: GenClosed): ReadonlyArray<RelationDesc> => {
 	const patterned = Arr.flatMap(c.payload, (col, i) =>
-		col.type.contract !== undefined || (col.type.carrier === "text" && col.type.text !== "wildcard")
+		col.type.domain !== undefined || (col.type.carrier === "text" && col.type.text !== "wildcard")
 			? [{ col, at: i + 1 }]
 			: []
 	)
@@ -315,8 +315,8 @@ interface RelationSketch {
 	 * lines them up: a target key field no column of the relation matches retypes the first unused column to it.
 	 */
 	readonly fk: { readonly enabled: boolean; readonly target: number; readonly typed: boolean }
-	/** Whether the primary key is a span key, where the limits draw them and the relation holds a span field. */
-	readonly spanKey: boolean
+	/** Whether the primary key is a range key, where the limits draw them and the relation holds a range field. */
+	readonly rangeKey: boolean
 }
 
 export interface SchemaSketch {
@@ -334,7 +334,7 @@ export interface SchemaLimits {
 	/** The most palette entries a case draws its column types from (the closed rosters' enums are added to it). */
 	readonly maxPalette: number
 	/**
-	 * Whether the palette draws the extended flavors too (domain.ts carrierDraws): contracts over bigint and over refined
+	 * Whether the palette draws the extended flavors too (domain.ts carrierDraws): domains over bigint and over refined
 	 * text, and unbounded text with TOAST-sized values.
 	 */
 	readonly extended: boolean
@@ -350,11 +350,11 @@ export interface SchemaLimits {
 	 */
 	readonly containments: "drawn" | "often" | "none"
 	/**
-	 * Whether a relation's primary key may be a span key ("spanKeys"): one span field kept as a range, the key's last
+	 * Whether a relation's primary key may be a range key ("rangeKeys"): one range field kept as a range, the key's last
 	 * field, beside at least one scalar field, whose facts never overlap per scalar value; a containment into it is a
-	 * PERIOD foreign key. "scalar" keys every span field by its endpoint's type.
+	 * PERIOD foreign key. "scalar" keys every range field by its endpoint's type.
 	 */
-	readonly keys: "scalar" | "spanKeys"
+	readonly keys: "scalar" | "rangeKeys"
 }
 
 export const defaultSchemaLimits: SchemaLimits = {
@@ -431,7 +431,7 @@ const relationSketchGen = (limits: SchemaLimits): Gen<RelationSketch> => {
 		keyMasks: source.draw(array(int(0, 31), { min: 0, max: 2 })),
 		mutable: source.draw(boolean),
 		fk: source.draw(fk),
-		spanKey: limits.keys === "spanKeys" ? source.draw(boolean) : false
+		rangeKey: limits.keys === "rangeKeys" ? source.draw(boolean) : false
 	})
 }
 
@@ -484,7 +484,7 @@ const sameKey = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
  *
  * A pick past the base types names an extended type; a sketch drawn without them never makes one.
  *
- * The span key's span field is no other key's.
+ * The range key's range field is no other key's.
  *
  * A candidate key that contains the primary key is implied by it; a repeated key is one key.
  */
@@ -554,25 +554,25 @@ export const resolveSchema =
 					? [elementAt(pkColumns.length === 0 ? all : pkColumns, 0, "the key columns")]
 					: pkColumns
 			/**
-			 * A span key keeps the relation's first span field a range as its last field, beside the drawn key's other
+			 * A range key keeps the relation's first range field a range as its last field, beside the drawn key's other
 			 * fields but its vectors, or the first other field no vector when the drawn key has none; a relation with no
-			 * such field has no span key.
+			 * such field has no range key.
 			 */
-			const spanField = rs.spanKey
+			const rangeField = rs.rangeKey
 				? Option.map(
-						Arr.findFirst(picked, (c) => isSpanType(c.type)),
+						Arr.findFirst(picked, (c) => isRangeType(c.type)),
 						(c) => c.name
 					)
 				: Option.none()
 			const gistScalars = Arr.filter(
 				picked,
-				(c) => !Option.contains(spanField, c.name) && !isVectorType(c.type)
+				(c) => !Option.contains(rangeField, c.name) && !isVectorType(c.type)
 			)
-			const spanScalars = Arr.filter(drawnKey, (f) => Arr.some(gistScalars, (c) => c.name === f))
+			const rangeScalars = Arr.filter(drawnKey, (f) => Arr.some(gistScalars, (c) => c.name === f))
 			const scalars =
-				spanScalars.length > 0 ? spanScalars : Arr.map(gistScalars, (c) => c.name).slice(0, 1)
-			const span = scalars.length > 0 ? spanField : Option.none()
-			const primaryKey = Option.match(span, {
+				rangeScalars.length > 0 ? rangeScalars : Arr.map(gistScalars, (c) => c.name).slice(0, 1)
+			const range = scalars.length > 0 ? rangeField : Option.none()
+			const primaryKey = Option.match(range, {
 				onNone: () => drawnKey,
 				onSome: (field) => [...scalars, field]
 			})
@@ -584,7 +584,7 @@ export const resolveSchema =
 				if (key.length === 0) {
 					continue
 				}
-				if (Option.exists(span, (field) => key.includes(field))) {
+				if (Option.exists(range, (field) => key.includes(field))) {
 					continue
 				}
 				if (Arr.every(primaryKey, (c) => key.includes(c))) {
@@ -601,7 +601,7 @@ export const resolveSchema =
 				keyed.has(c.name)
 					? {
 							name: c.name,
-							type: keyFieldType(c.type, Option.contains(span, c.name) ? "span" : "scalar")
+							type: keyFieldType(c.type, Option.contains(range, c.name) ? "range" : "scalar")
 						}
 					: c
 			)
@@ -620,10 +620,10 @@ export const resolveSchema =
 					).type
 					/**
 					 * A target key field is of a key field's type, so a column retyped to it stays representable in a key. A
-					 * span key's span field pairs with a span field outside the relation's keys, retyped to it where none
+					 * range key's range field pairs with a range field outside the relation's keys, retyped to it where none
 					 * matches: the containment is a PERIOD foreign key.
 					 */
-					const period = isSpanType(pkType)
+					const period = isRangeType(pkType)
 					const free = (c: GenColumn) => !used.has(c.name) && !(period && keyed.has(c.name))
 					const match = Option.orElse(
 						Arr.findFirst(columns, (c) => free(c) && sameScalarType(c.type, pkType)),
@@ -659,14 +659,14 @@ export const resolveSchema =
 	}
 
 /**
- * Whether a containment is a span coverage, a PERIOD foreign key: its target's key ends in a span field (a span key),
- * so each source fact's span is covered by the union of the spans of the target facts of its scalar fields, and need
+ * Whether a containment is a range coverage, a PERIOD foreign key: its target's key ends in a range field (a range key),
+ * so each source fact's range is covered by the union of the ranges of the target facts of its scalar fields, and need
  * equal none of them.
  */
-export const spanCoverage = (schema: GenSchema, containment: GenContainment): boolean => {
+export const rangeCoverage = (schema: GenSchema, containment: GenContainment): boolean => {
 	const target = relationNamed(schema, containment.to.relation)
 	const last = containment.to.fields[containment.to.fields.length - 1]
-	return Arr.some(target.columns, (c) => c.name === last && isSpanType(c.type))
+	return Arr.some(target.columns, (c) => c.name === last && isRangeType(c.type))
 }
 
 /** The containment out of a relation, when it has one. */

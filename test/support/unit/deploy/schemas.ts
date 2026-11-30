@@ -29,9 +29,9 @@ import { parsedName } from "#test/support/kernel/naming.ts"
 
 /** The evolving schemas of the deployment tests: each version exercises migration object rules against the one
  * before it. */
-const Cents = f.contract("Cents", f.bigint, ge(value, literal(0n)))
-/** The contract's predicate tightened: its domain's one constraint replaced in place. */
-const CentsV2 = f.contract("Cents", f.bigint, ge(value, literal(1n)))
+const Cents = f.domain("Cents", f.bigint, ge(value, literal(0n)))
+/** The domain's predicate tightened: its domain's one constraint replaced in place. */
+const CentsV2 = f.domain("Cents", f.bigint, ge(value, literal(1n)))
 
 const Kind = closed.ordered("Kind", ["Automatic", "Manual"])
 const Priority = closed.ordered("Priority", ["low", "high"])
@@ -71,7 +71,7 @@ export const openTask: ReadonlyArray<AuthoredStatementDesc> = [
 ]
 
 /** Version 2: each kind's arm over existing tables (the arm's containment in its kind's tasks and theirs in the arm),
- * a field added, a candidate key, a row check, the contract tightened, a roster added, and Task open. */
+ * a field added, a candidate key, a row check, the domain tightened, a roster added, and Task open. */
 export const shopV2: SchemaDesc = {
 	name: "Shop",
 	relations: [

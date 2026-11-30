@@ -234,8 +234,8 @@ const withoutRosters: EncodeOptions = { omit: (_key, value) => value instanceof 
 /**
  * A field's type as the snapshot records it: every property of the type but its rosters, beside the name of the roster
  * it is over. A roster's handles are its codes, which the roster's own record holds, so a column keeps its recorded type
- * when its roster grows; and the type's is the only roster a type holds, since its contract's predicate resolves no
- * other (scalar/contract.ts).
+ * when its roster grows; and the type's is the only roster a type holds, since its domain's predicate resolves no
+ * other (scalar/domain.ts).
  */
 const recordedType = (type: ScalarType): string =>
 	recordedDigest("scalar-type", { type, roster: rosterOf(type)?.closed }, withoutRosters)
@@ -562,15 +562,15 @@ interface TargetInput {
  * outcome names it. A lower level's theory is the one its schema states owned alone, the levels below it included; the
  * top's is the installation's own. A law is what it is, whatever else the schema states (analysis/theory/theory.ts
  * lawStatement), so a level's schema states exactly the installation's laws stated by what that schema holds: a
- * statement of it, the primary key of a relation of it, a contract a relation of it uses. Each law is so first stated
+ * statement of it, the primary key of a relation of it, a domain a relation of it uses. Each law is so first stated
  * at the lowest level of what states it: what declares it (ir/law.ts LawSource), its primary key's relation's, its
- * contract's (OwnedContract level) or its statement's (Owned statementLevels), and every statement merged into it, read
+ * domain's (OwnedDeclaredDomain level) or its statement's (Owned statementLevels), and every statement merged into it, read
  * off the installation's theory, so no lower level's schema is owned, checked or given a theory again.
  */
 const levelsOf = (installation: Installation): ReadonlyArray<SnapshotLevel> => {
 	const owned = installation.owned
 	const theory = installation.laws.theory
-	/** The level of each law no statement declares: a primary key's, its relation's; a contract's, its own. */
+	/** The level of each law no statement declares: a primary key's, its relation's; a domain's, its own. */
 	const undeclared = new Map<string, number>([
 		...theory.primaryKeys.map((p) => [p.law.id, p.relation.level] as const),
 		...theory.laws.flatMap((law) =>
@@ -579,7 +579,7 @@ const levelsOf = (installation: Installation): ReadonlyArray<SnapshotLevel> => {
 	])
 	const statementLevel = (statement: number): number =>
 		defined(owned.statementLevels[statement], "a law's statement is a statement of its schema")
-	/** The level of what declares `law` (ir/law.ts LawSource): its relation, its contract or its statement. */
+	/** The level of what declares `law` (ir/law.ts LawSource): its relation, its domain or its statement. */
 	const declaredAt = (law: (typeof theory.laws)[number]): number => {
 		switch (law.source.kind) {
 			case "relation":
@@ -669,7 +669,7 @@ const holdsOf = (plan: LawColumnPlan): LawColumnHolds => {
 	}
 }
 
-/** The key columns of a primary key's, a unique key's or a span key's constraint, a B-tree's ascending, a GiST's none. */
+/** The key columns of a primary key's, a unique key's or a range key's constraint, a B-tree's ascending, a GiST's none. */
 const constraintKeys = (constraint: TableConstraint): NonEmptyReadonlyArray<KeyAt> => {
 	switch (constraint.kind) {
 		case "primaryKey":
@@ -1511,8 +1511,8 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): RecordOf<S> => ({
 const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 	live: d.live,
 	params: {
-		domains: d.params.domains,
-		contracts: d.params.contracts.map((c) => ({
+		patternDomains: d.params.patternDomains,
+		domains: d.params.domains.map((c) => ({
 			name: c.name,
 			digest: c.digest,
 			checked: c.checked

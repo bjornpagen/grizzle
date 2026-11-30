@@ -11,7 +11,7 @@ import type { TextRows } from "#test/support/substrate/substrate.ts"
  * ONLY and DEFERRABLE, never a BEGIN followed by a SET TRANSACTION, which no client sends. A direct transaction's first
  * move is its BEGIN together with its first statement (schedules/interleave.ts), which is faithful in real time too:
  * PostgreSQL takes a transaction's snapshot at its first statement, not at its BEGIN, so a transaction that commits
- * between the two is visible to it, and its span begins with that statement.
+ * between the two is visible to it, and its range begins with that statement.
  */
 export type DirectAction =
 	| { readonly _tag: "Sql"; readonly sql: string }

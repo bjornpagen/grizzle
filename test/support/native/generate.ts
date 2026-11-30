@@ -23,9 +23,9 @@ import {
 	phiHolds,
 	type Row,
 	RULE_KINDS,
-	spanLawsOf,
-	type SpanRule,
-	type SpanRuleKind,
+	rangeLawsOf,
+	type RangeRule,
+	type RangeRuleKind,
 	type Value,
 	type Rule,
 	type RuleKind,
@@ -50,10 +50,10 @@ const FIXED: Readonly<Record<string, Row>> = {
 }
 
 /**
- * The spans a box draws: two adjacent halves, which overlap nothing but meet, and the whole they cover together, which
+ * The ranges a box draws: two adjacent halves, which overlap nothing but meet, and the whole they cover together, which
  * overlaps both.
  */
-const SPANS: NonEmptyReadonlyArray<Value> = [
+const RANGES: NonEmptyReadonlyArray<Value> = [
 	{ start: 0, end: 2 },
 	{ start: 2, end: 4 },
 	{ start: 0, end: 4 }
@@ -65,11 +65,11 @@ const VALUES: Readonly<Record<string, Readonly<Record<string, NonEmptyReadonlyAr
 	Item: { owner: [0, 1], code: [0, 1], live: [true, false], at: [0, 1, 2] },
 	Profile: { owner: [0, 1] },
 	Seat: { owner: [0, 1] },
-	Visit: { owner: [0, 1], during: SPANS, live: [true, false] },
-	Shift: { owner: [0, 1], during: SPANS, live: [true, false] }
+	Visit: { owner: [0, 1], during: RANGES, live: [true, false] },
+	Shift: { owner: [0, 1], during: RANGES, live: [true, false] }
 }
 
-/** The natural fields' box reaches below zero, where the contract refuses and pred is undefined. */
+/** The natural fields' box reaches below zero, where the domain refuses and pred is undefined. */
 const NATURAL_VALUES: Readonly<
 	Record<string, Readonly<Record<string, NonEmptyReadonlyArray<Value>>>>
 > = { Owner: { slots: [-1, 0] }, Item: { at: [-1, 0, 1] } }
@@ -294,17 +294,17 @@ export const boxGen =
 		return { entry, state: source.draw(boxStateGen(boxOf(entry.rule))) }
 	}
 
-/** Each span rule with its selection, a boolean field. */
-export const SPAN_BOX_RULES: NonEmptyReadonlyArray<SpanRule> = [
-	{ rule: "a span key" },
-	{ rule: "a span key over a selected side", phi: live },
+/** Each range rule with its selection, a boolean field. */
+export const RANGE_BOX_RULES: NonEmptyReadonlyArray<RangeRule> = [
+	{ rule: "a range key" },
+	{ rule: "a range key over a selected side", phi: live },
 	{ rule: "a coverage" },
 	{ rule: "a coverage from a selected side", phi: live },
 	{ rule: "a coverage into a selected side", phi: live }
 ]
 
-/** The span box of `laws`: each relation they read, varying exactly the fields they read over the box's values. */
-const spanBoxesOf = (laws: ReadonlyArray<Law>): ReadonlyArray<RelationBox> =>
+/** The range box of `laws`: each relation they read, varying exactly the fields they read over the box's values. */
+const rangeBoxesOf = (laws: ReadonlyArray<Law>): ReadonlyArray<RelationBox> =>
 	Arr.map([...readsOf(laws)], ([relation, fields]): RelationBox => ({
 		relation,
 		varies: Arr.flatMap([...fields], (field) => {
@@ -315,15 +315,15 @@ const spanBoxesOf = (laws: ReadonlyArray<Law>): ReadonlyArray<RelationBox> =>
 	}))
 
 /**
- * Every case of the span box over `entries`, one per rule of SPAN_BOX_RULES with what the suite carries for it (its
+ * Every case of the range box over `entries`, one per rule of RANGE_BOX_RULES with what the suite carries for it (its
  * installation): each entry, then each state of its rule's box, at most two rows of Visit and of Shift, each varying
- * the fields its laws read, owner over two values and the span over two adjacent halves and their whole.
+ * the fields its laws read, owner over two values and the range over two adjacent halves and their whole.
  */
-export const spanBoxGen =
-	<E extends { readonly rule: SpanRule }>(entries: NonEmptyReadonlyArray<E>): Gen<BoxCase<E>> =>
+export const rangeBoxGen =
+	<E extends { readonly rule: RangeRule }>(entries: NonEmptyReadonlyArray<E>): Gen<BoxCase<E>> =>
 	(source) => {
 		const entry = source.draw(element(entries))
-		return { entry, state: source.draw(boxStateGen(spanBoxesOf(spanLawsOf(entry.rule)))) }
+		return { entry, state: source.draw(boxStateGen(rangeBoxesOf(rangeLawsOf(entry.rule)))) }
 	}
 
 /** The comparisons a selection draws, the simplest first. */
@@ -354,7 +354,7 @@ const OWNER: Readable = {
 
 /**
  * The literals a selection compares a field with: the values the states draw, and one past each end, never below zero
- * for a natural field, whose contract a literal compared with it must satisfy.
+ * for a natural field, whose domain a literal compared with it must satisfy.
  */
 const literalOf = (field: string): Gen<number> => (NATURALS.has(field) ? int(0, 3) : int(-1, 3))
 
@@ -691,14 +691,14 @@ const restatedRule = (r: Rule): Rule => {
 	}
 }
 
-/** A span rule with its selection restated (`restated`). */
-const restatedSpanRule = (r: SpanRule): SpanRule => {
+/** A range rule with its selection restated (`restated`). */
+const restatedRangeRule = (r: RangeRule): RangeRule => {
 	switch (r.rule) {
-		case "a span key over a selected side":
+		case "a range key over a selected side":
 		case "a coverage from a selected side":
 		case "a coverage into a selected side":
 			return { rule: r.rule, phi: restated(r.phi) }
-		case "a span key":
+		case "a range key":
 		case "a coverage":
 			return r
 	}
@@ -715,15 +715,15 @@ const ITEM_PAIRS = [
 	"mirrors over a selected side"
 ] as const satisfies NonEmptyReadonlyArray<RuleKind>
 
-/** The span rules whose laws read a selected side of one relation. */
-const SPAN_PAIRS = [
-	"a span key over a selected side",
+/** The range rules whose laws read a selected side of one relation. */
+const RANGE_PAIRS = [
+	"a range key over a selected side",
 	"a coverage from a selected side",
 	"a coverage into a selected side"
-] as const satisfies NonEmptyReadonlyArray<SpanRuleKind>
+] as const satisfies NonEmptyReadonlyArray<RangeRuleKind>
 
 /** Every kind of rule a pair states twice over selections of one relation. */
-export const PAIR_KINDS = [...ITEM_PAIRS, ...SPAN_PAIRS] as const
+export const PAIR_KINDS = [...ITEM_PAIRS, ...RANGE_PAIRS] as const
 
 export type PairKind = (typeof PAIR_KINDS)[number]
 
@@ -734,7 +734,7 @@ const STATED: NonEmptyReadonlyArray<Stated> = ["apart", "restated"]
 
 /**
  * Two rules of one kind over selections of one relation, and a state of their schema: over the four relations, its
- * state built toward both rules' laws as an explored state is; over visits and shifts, a state of both rules' span box.
+ * state built toward both rules' laws as an explored state is; over visits and shifts, a state of both rules' range box.
  */
 export type Pair = {
 	readonly kind: PairKind
@@ -742,13 +742,13 @@ export type Pair = {
 	readonly state: State
 } & (
 	| { readonly on: "items"; readonly first: Rule; readonly second: Rule }
-	| { readonly on: "spans"; readonly first: SpanRule; readonly second: SpanRule }
+	| { readonly on: "ranges"; readonly first: RangeRule; readonly second: RangeRule }
 )
 
 /** The fields a selection over visits or shifts reads: each holds an id, an owner and whether it is live. */
-const SPAN: Readable = { numbers: ["owner", "id"], booleans: ["live"], pairs: [["id", "owner"]] }
+const RANGE: Readable = { numbers: ["owner", "id"], booleans: ["live"], pairs: [["id", "owner"]] }
 
-const spanPhi = phiGen(SPAN, PHI_DEPTH)
+const rangePhi = phiGen(RANGE, PHI_DEPTH)
 
 const itemPairGen: Gen<Pair> = (source) => {
 	const kind = source.draw(element(ITEM_PAIRS))
@@ -759,20 +759,22 @@ const itemPairGen: Gen<Pair> = (source) => {
 	return { kind, stated, state, on: "items", first, second }
 }
 
-const spanPairGen: Gen<Pair> = (source) => {
-	const kind = source.draw(element(SPAN_PAIRS))
+const rangePairGen: Gen<Pair> = (source) => {
+	const kind = source.draw(element(RANGE_PAIRS))
 	const stated = source.draw(element(STATED))
-	const first: SpanRule = { rule: kind, phi: source.draw(spanPhi) }
-	const second: SpanRule =
-		stated === "apart" ? { rule: kind, phi: source.draw(spanPhi) } : restatedSpanRule(first)
-	const state = source.draw(boxStateGen(spanBoxesOf([...spanLawsOf(first), ...spanLawsOf(second)])))
-	return { kind, stated, state, on: "spans", first, second }
+	const first: RangeRule = { rule: kind, phi: source.draw(rangePhi) }
+	const second: RangeRule =
+		stated === "apart" ? { rule: kind, phi: source.draw(rangePhi) } : restatedRangeRule(first)
+	const state = source.draw(
+		boxStateGen(rangeBoxesOf([...rangeLawsOf(first), ...rangeLawsOf(second)]))
+	)
+	return { kind, stated, state, on: "ranges", first, second }
 }
 
 /** A pair of either family, in proportion to their kinds. */
 export const pairGen: Gen<Pair> = weighted<Pair>([
 	[ITEM_PAIRS.length, itemPairGen],
-	[SPAN_PAIRS.length, spanPairGen]
+	[RANGE_PAIRS.length, rangePairGen]
 ])
 
 /** A fin box's owner: none, or one of a count. */

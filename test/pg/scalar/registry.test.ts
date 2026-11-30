@@ -16,7 +16,7 @@
  * Oracle: PostgreSQL itself, its catalog and the type a column's declaration stores.
  *
  * Features: "a type"; numeric's "admitted" and "refused"; vector's "refused below", "admitted" and "refused above"; and the carriers' "a
- * native capability excluded", "a spannable carrier", "a discrete range named as a limit" and "no discrete range".
+ * native capability excluded", "a rangeable carrier", "a discrete range named as a limit" and "no discrete range".
  */
 
 import { assert, contains, defined, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -45,7 +45,7 @@ import {
 	storedAt,
 	typnamesOf,
 	typmodGen,
-	unspanned
+	rangeless
 } from "#test/pg/scalar/registry.fixtures.ts"
 import { vectorSchemaOf } from "#test/support/pg/codec/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -201,12 +201,12 @@ export const descriptorsAgainstThePostgreSQL19CatalogAcceptsExactlyTheVectorDime
 	)
 
 /** Descriptors against the PostgreSQL 19 catalog claims only native capabilities, leaves out only the documented exclusions, and has range endpoints exactly where a built-in discrete range exists or its limit is named. */
-export const descriptorsAgainstThePostgreSQL19CatalogClaimsOnlyNativeCapabilitiesLeavesOutOnlyTheDocumentedExclusionsAndHasSpanEndpointsExactlyWhereABuiltInDiscreteRangeExistsOrItsLimitIsNamed =
+export const descriptorsAgainstThePostgreSQL19CatalogClaimsOnlyNativeCapabilitiesLeavesOutOnlyTheDocumentedExclusionsAndHasRangeEndpointsExactlyWhereABuiltInDiscreteRangeExistsOrItsLimitIsNamed =
 	property.exhaust(finite(word(carrierWords)), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [
 			"a native capability excluded",
-			"a spannable carrier",
+			"a rangeable carrier",
 			"a discrete range named as a limit",
 			"no discrete range"
 		] satisfies ReadonlyArray<Reached<CarrierFeature>>,
@@ -236,26 +236,26 @@ export const descriptorsAgainstThePostgreSQL19CatalogClaimsOnlyNativeCapabilitie
 					}
 					/**
 					 * A carrier may be a range endpoint only where PostgreSQL has a built-in range over its
-					 * type with a canonical function, so that a span's text is canonical: a discrete range.
-					 * Each carrier with one is a range endpoint or is named in `unspanned` with its limit,
+					 * type with a canonical function, so that a range's text is canonical: a discrete range.
+					 * Each carrier with one is a range endpoint or is named in `rangeless` with its limit,
 					 * never neither and never both, so a ranged carrier the registry gains is refused here
-					 * until it is declared spannable or its limit is stated.
+					 * until it is declared rangeable or its limit is stated.
 					 */
 					const [row] = yield* db.values(
 						"SELECT EXISTS (SELECT FROM pg_catalog.pg_range r WHERE r.rngsubtype = $1::text::regtype AND r.rngcanonical <> 0)::text",
 						[types[carrier]]
 					)
 					const discrete = defined(row, carrier)[0] === "true"
-					const spannable = claimedBy(carrier).includes("rangeEndpoint")
-					const limited = unspanned[carrier] !== undefined
+					const rangeable = claimedBy(carrier).includes("rangeEndpoint")
+					const limited = rangeless[carrier] !== undefined
 					assert.deepEqual(
-						{ spannable, limited },
-						{ spannable: discrete && !limited, limited: discrete && !spannable },
+						{ rangeable, limited },
+						{ rangeable: discrete && !limited, limited: discrete && !rangeable },
 						`${carrier}: a discrete range is a range endpoint or a named limit, exactly one`
 					)
 					c.note(
-						spannable
-							? "a spannable carrier"
+						rangeable
+							? "a rangeable carrier"
 							: limited
 								? "a discrete range named as a limit"
 								: "no discrete range"

@@ -52,23 +52,23 @@ import {
 } from "#compiler/physical/ddl/constants.ts"
 import type { InstallSettings } from "#compiler/physical/ddl/context.ts"
 import {
-	contractDigest,
+	declaredDomainDigest,
 	type FieldPatternLaw,
 	fieldPatternLaws,
 	type FieldVariantLaw,
 	fieldVariantLaws,
 	type InstalledParams,
 	noServedTypes,
-	type OutsideContract,
-	type OutsideContracts,
-	outsideContracts,
-	paramContractsDefined,
+	type OutsideDomain,
+	type OutsideDomains,
+	outsideDomains,
+	paramDomainsDefined,
 	type ParamDomainUse,
 	type ServedTypes,
 	patternLawId,
 	variantLawId,
 	dagObjects,
-	type ParamContract,
+	type ParamDeclaredDomain,
 	planTextDomains,
 	structuralRegex,
 	type TextColumnUse,
@@ -78,12 +78,12 @@ import {
 	textDomainIdentity,
 	textDomainNames,
 	type TextDomainPlan,
-	typeContracts,
+	typeDeclaredDomains,
 	typeRefinements
 } from "#compiler/physical/ddl/domains.ts"
 import { libraryCalls } from "#compiler/physical/ddl/library.ts"
 import {
-	type ContractSource,
+	type DomainSource,
 	type InstallNames,
 	installNames,
 	namedRole,
@@ -98,10 +98,10 @@ import {
 } from "#compiler/physical/ddl/roles.ts"
 import { sealConstraintLaws } from "#compiler/physical/ddl/seal.ts"
 import {
-	type SpanColumn,
-	spanColumns,
-	spanConstraintLaws
-} from "#compiler/physical/span/storage.ts"
+	type RangeColumn,
+	rangeColumns,
+	rangeConstraintLaws
+} from "#compiler/physical/range/storage.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import { constraintLawsOf } from "#compiler/runtime/write/laws.ts"
 import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
@@ -166,12 +166,12 @@ const closedRelationsOf = (model: LawModel): ReadonlyArray<ClosedTheoryRelation>
 /**
  * The objects an installation's own artifacts need beyond its stored fields' (artifactObjects): the columns outside the
  * stored relations a pattern types, the structural text refinements its artifacts type a value by where no column is,
- * the contracts they type a value by that no stored field of the base declares, and the library functions they call.
+ * the domains they type a value by that no stored field of the base declares, and the library functions they call.
  */
 interface ArtifactObjects {
 	readonly columns: ReadonlyArray<TextColumnUse>
 	readonly texts: ReadonlyArray<RegexRef>
-	readonly contracts: ReadonlyArray<ParamContract>
+	readonly domains: ReadonlyArray<ParamDeclaredDomain>
 	readonly library: ReadonlyArray<LibraryFn>
 }
 
@@ -180,13 +180,13 @@ const modelObjects = new WeakMap<LawModel, ArtifactObjects>()
 
 /**
  * The objects an installation's own artifacts over `model` need beyond its stored fields', each of which it installs
- * (planTextDomains, outsideContracts, physical/ddl/library.ts addLibrary), one reachability walk for every kind of
+ * (planTextDomains, outsideDomains, physical/ddl/library.ts addLibrary), one reachability walk for every kind of
  * object: `columns`, every stored derived
  * relation's column a pattern types, which its definition casts to that pattern's domain (a literal or a min of
  * refined text keeps its pattern); and, where no column is, the text refinements (`texts`, typeRefinements: a value's
- * own refinement, never a contract's base, whose pattern its contract's domain carries) and the contracts
- * (`contracts`, down each contract's chain) of a stored field's type; of each type of a persistent expression (physical/ddl/constants.ts
- * persistentExprs), a generated field's, a CHECK's, a law column's, a contract predicate's, a cast's target among them;
+ * own refinement, never a domain's base, whose pattern its declared domain carries) and the domains
+ * (`domains`, down each domain's chain) of a stored field's type; of each type of a persistent expression (physical/ddl/constants.ts
+ * persistentExprs), a generated field's, a CHECK's, a law column's, a domain predicate's, a cast's target among them;
  * of every value a materialized definition's checked DAG types, and every one a law's checked violation query does
  * (laws/model/violations.ts theoryViolations), which the judge of a rule and the migration's probe of a law lower, a
  * live derived relation's computed text a rule reads through its definition and the common type a containment relabels
@@ -195,8 +195,8 @@ const modelObjects = new WeakMap<LawModel, ArtifactObjects>()
  * returned, since the function's row type holds the field at its base (ir/physical.ts rowTypeOf); and `library`, each
  * library function a persistent expression or a key image calls (physical/ddl/library.ts libraryCalls) and each one a
  * materialized definition's or a law's checked DAG calls, a law's check over a derived relation calling Xml.isPattern
- * among them. So no refinement, contract or library function any of them needs requires a stored field, a check or a
- * contract to name it. Collected once per model (`modelObjects`).
+ * among them. So no refinement, domain or library function any of them needs requires a stored field, a check or a
+ * domain to name it. Collected once per model (`modelObjects`).
  */
 const artifactObjects = (model: LawModel): ArtifactObjects => {
 	const known = modelObjects.get(model)
@@ -266,9 +266,9 @@ const artifactObjects = (model: LawModel): ArtifactObjects => {
 	const own: ArtifactObjects = {
 		columns,
 		texts: [...textTyped.flatMap((t) => typeRefinements(t.type)), ...held.flatMap((h) => h.texts)],
-		contracts: [
-			...typed.flatMap((t) => typeContracts(t.type, t.loc)),
-			...held.flatMap((h) => h.contracts)
+		domains: [
+			...typed.flatMap((t) => typeDeclaredDomains(t.type, t.loc)),
+			...held.flatMap((h) => h.domains)
 		],
 		library: distinctLibrary([
 			...libraryCalls(model),
@@ -353,7 +353,7 @@ export interface DescribedLaw<
 }
 
 /** What an installation's plan reads of its settings (InstallSettings): each level's PostgreSQL schema, the vector
- * extension's schema, and the logins whose roles' views and context fields its text and contract domains type. The
+ * extension's schema, and the logins whose roles' views and context fields its text and declared domains type. The
  * owner and the extension schema are its DDL's alone (physical/install/compile.ts). */
 export type PlanSettings = Pick<InstallSettings, "levels" | "vectorSchema" | "logins">
 
@@ -368,7 +368,7 @@ export const freshPlanSettings = (owned: Owned): PlanSettings => ({
 /**
  * An installation's plan: everything its readers read of it and everything its DDL is built from, without the DDL. Its
  * names (physical/ddl/names.ts InstallNames), which every query, write and grant addresses; the structural text domains,
- * the context contracts, the logins' roles read against the schema and the span columns its DDL installs; and every
+ * the context domains, the logins' roles read against the schema and the range columns its DDL installs; and every
  * constraint the installation installs, unique index and domain constraint included, with the law a violation of it
  * reports, then the theory's laws described. A compilation reads the plan alone (program/schema.ts baseArtifacts); the
  * installation (program/install.ts installationOver) builds its objects from it.
@@ -386,10 +386,10 @@ export interface InstallPlan {
 	readonly library: ReadonlyArray<LibraryFn>
 	/** Each structural text domain, planned (planTextDomains). */
 	readonly textPlans: ReadonlyArray<TextDomainPlan>
-	/** The contracts the base does not declare that the context fields of the installed roles name, or the served
-	 * workload's parameters are typed by (physical/ddl/domains.ts outsideContracts): each gets its domain, which
+	/** The domains the base does not declare that the context fields of the installed roles name, or the served
+	 * workload's parameters are typed by (physical/ddl/domains.ts outsideDomains): each gets its domain, which
 	 * admission validates a claim against and every placeholder of such a parameter is cast to. */
-	readonly outsideContracts: OutsideContracts
+	readonly outsideDomains: OutsideDomains
 	/** Each pattern parameter's own pattern domain the installation installs for the programs it serves, each identity
 	 * once (ParamSource `planned`): none where its parameter types are recorded, since such a plan installs nothing. */
 	readonly paramDomains: ReadonlyArray<ParamDomainUse>
@@ -399,11 +399,11 @@ export interface InstallPlan {
 	/** Each login's roles read against the installed schema, once: the worlds install them, and the text domains read
 	 * their query entries' view columns, which type their own patterns as a derived relation's do. */
 	readonly logins: ReadonlyArray<CheckedLogin>
-	/** Each span column of a stored relation with its endpoint CHECKs, named (physical/span/storage.ts). */
-	readonly spans: ReadonlyArray<SpanColumn>
+	/** Each range column of a stored relation with its endpoint CHECKs, named (physical/range/storage.ts). */
+	readonly ranges: ReadonlyArray<RangeColumn>
 	/** Every table constraint, unique index and domain constraint, with its owner and the law a violation of it reports:
-	 * the law model's, the sealed units' members' seal triggers' (physical/ddl/seal.ts), the text domains', the contract
-	 * domains', then the span endpoint CHECKs'. A reader that iterates them iterates this list. */
+	 * the law model's, the sealed units' members' seal triggers' (physical/ddl/seal.ts), the text domains', the domain
+	 * domains', then the range endpoint CHECKs'. A reader that iterates them iterates this list. */
 	readonly constraintLaws: ReadonlyArray<ConstraintLaw>
 	/** Each owner's constraint, unique index and domain constraint names to the law a violation reports, built from
 	 * constraintLaws. */
@@ -522,74 +522,74 @@ const textDomainConstraintLaws = (
 	})
 }
 
-/** The contracts a value of `t` is checked under, outermost first: its contract and every contract its base chain
+/** The domains a value of `t` is checked under, outermost first: its domain and every domain its base chain
  * names. */
-export const contractChain = (t: ScalarType): ReadonlyArray<DeclaredName> => {
-	const { contract } = t
-	return contract === undefined ? [] : [contract.name, ...contractChain(contract.base)]
+export const domainChain = (t: ScalarType): ReadonlyArray<DeclaredName> => {
+	const { domain } = t
+	return domain === undefined ? [] : [domain.name, ...domainChain(domain.base)]
 }
 
-/** A contract's law with its description, as its domain's constraint reports it, with the entry its author declares
- * (`declared`, Owned declared's `contracts`), where one does. */
-const describedContract =
-	(declared: DeclaredEntries["contracts"]) =>
-	(contract: DeclaredName): ConstraintLawOf => ({
-		law: identifierOf(domainLawIdentity(contract)),
-		described: recordedLaw(domainLaw(contract), declared.get(contract) ?? derivedStatement)
+/** A domain's law with its description, as its domain's constraint reports it, with the entry its author declares
+ * (`declared`, Owned declared's `domains`), where one does. */
+const describedDomain =
+	(declared: DeclaredEntries["domains"]) =>
+	(domain: DeclaredName): ConstraintLawOf => ({
+		law: identifierOf(domainLawIdentity(domain)),
+		described: recordedLaw(domainLaw(domain), declared.get(domain) ?? derivedStatement)
 	})
 
 /**
- * Each checked contract domain's constraint, of the contracts `checked` whose domains have a CHECK, a base contract's,
- * a context contract's and a served parameter's alike: each column of a stored relation the domain checks, down its
- * type's contract chain, with the law of the contract that column's chain names
+ * Each checked declared domain's constraint, of the domains `checked` whose domains have a CHECK, a base domain's,
+ * a context domain's and a served parameter's alike: each column of a stored relation the domain checks, down its
+ * type's domain chain, with the law of the domain that column's chain names
  * it by, which a violation on that column reports, and each stored variant field's column whose variant has an arm's
  * field the domain checks down that field's chain, with that field's variant law (variantUse), which the variant's
  * domain's CHECK raises there by casting the arm's field to its type, in canonical use order; or, for a domain no stored
  * column types,
- * the laws of every contract whose definition it holds, in contract name order, since contracts of one definition
+ * the laws of every domain whose definition it holds, in domain name order, since domains of one definition
  * share one domain.
  */
-const contractConstraintLaws = (
+const domainConstraintLaws = (
 	names: InstallNames,
 	checked: ReadonlyArray<DeclaredName>,
 	relations: ReadonlyArray<TableRelation>,
 	variants: ReadonlyArray<FieldVariantLaw>,
-	declared: DeclaredEntries["contracts"]
+	declared: DeclaredEntries["domains"]
 ): ReadonlyArray<ConstraintLaw> => {
-	const described = describedContract(declared)
+	const described = describedDomain(declared)
 	const byDomain = new Map<
 		string,
 		{
-			readonly named: Identity<"contractDomain">
-			readonly contracts: [DeclaredName, ...Array<DeclaredName>]
+			readonly named: Identity<"domain">
+			readonly domains: [DeclaredName, ...Array<DeclaredName>]
 		}
 	>()
-	for (const contract of checked.toSorted(compareStrings)) {
-		const named = names.contractNamed(contract)
+	for (const domain of checked.toSorted(compareStrings)) {
+		const named = names.domainNamed(domain)
 		const known = byDomain.get(named.identifier)
 		if (known === undefined) {
-			byDomain.set(named.identifier, { named, contracts: [contract] })
+			byDomain.set(named.identifier, { named, domains: [domain] })
 		} else {
-			known.contracts.push(contract)
+			known.domains.push(domain)
 		}
 	}
-	return [...byDomain.values()].map(({ named, contracts: sharing }): ConstraintLaw => {
-		const checks = (contract: DeclaredName): boolean =>
-			names.contractNamed(contract).identifier === named.identifier
+	return [...byDomain.values()].map(({ named, domains: sharing }): ConstraintLaw => {
+		const checks = (domain: DeclaredName): boolean =>
+			names.domainNamed(domain).identifier === named.identifier
 		const uses: ReadonlyArray<DomainUse> = [
 			...relations.flatMap((r) =>
 				r.fields.flatMap((f) =>
-					contractChain(f.type)
+					domainChain(f.type)
 						.filter(checks)
-						.map((contract): DomainUse => ({
+						.map((domain): DomainUse => ({
 							table: r.ident,
 							column: f.column,
-							law: described(contract)
+							law: described(domain)
 						}))
 				)
 			),
 			...variants.flatMap((v) =>
-				armTyped(v, (t) => contractChain(t).some(checks)) ? [variantUse(v)] : []
+				armTyped(v, (t) => domainChain(t).some(checks)) ? [variantUse(v)] : []
 			)
 		].toSorted(canonicalUse)
 		const name = identifierOf(identity.domainCheck(named))
@@ -606,14 +606,14 @@ const contractConstraintLaws = (
 }
 
 /**
- * Every contract the installation gives a domain by its definition, by declared name, with what its domain is defined
- * from: each base contract's law-model native, then each contract outside the base, a role's context field's or a
+ * Every domain the installation gives a domain by its definition, by declared name, with what its domain is defined
+ * from: each base domain's law-model native, then each domain outside the base, a role's context field's or a
  * served parameter's.
  */
-const contractSources = (
+const domainSources = (
 	model: LawModel,
-	outside: OutsideContracts
-): ReadonlyMap<DeclaredName, ContractSource> =>
+	outside: OutsideDomains
+): ReadonlyMap<DeclaredName, DomainSource> =>
 	new Map([
 		...model.natives.flatMap((n) =>
 			n.namespace === "domain"
@@ -621,24 +621,24 @@ const contractSources = (
 				: []
 		),
 		...[...outside.context, ...outside.params].map(
-			(c: OutsideContract) => [c.name, { base: c.contract.base, check: c.check }] as const
+			(c: OutsideDomain) => [c.name, { base: c.domain.base, check: c.check }] as const
 		)
 	])
 
 /**
  * Where the types a plan's statements cast their parameters to come from (physical/ddl/domains.ts ServedTypes). One rule
- * holds wherever an installation stands behind the plan: the plan names a parameter's pattern domain or a contract's
+ * holds wherever an installation stands behind the plan: the plan names a parameter's pattern domain or a domain's
  * domain outside the base exactly when that installation installs it, and refuses any other as UninstalledDomain where
  * the statement is compiled.
  *
  * - `planned`: the plan of an installation serving programs whose declarations are `types`, as generate plans the
- *   installation of its workload and the artifacts its served files compile over: it installs each contract they name
+ *   installation of its workload and the artifacts its served files compile over: it installs each domain they name
  *   and each pattern parameter's own domain, and names those alone.
  * - `recorded`: the installation a snapshot describes, which installs `installed`, as snapshot.json records it: a served
  *   compile under the snapshot names those alone.
  * - `unserved`: no installation stands behind the plan, as for a compile that serves nothing (a query lowered to be
  *   read, a test's compile over a schema): it installs no parameter type, names each pattern parameter's own domain by
- *   its place and pattern, and names no contract outside the base.
+ *   its place and pattern, and names no domain outside the base.
  */
 export type ParamSource =
 	| { readonly kind: "planned"; readonly types: ServedTypes }
@@ -708,8 +708,8 @@ const distinctDomains = (uses: ReadonlyArray<ParamDomainUse>): ReadonlyArray<Par
  * The plan of the installation over a basis (installBasis, planBasis) under `settings`, which its caller admitted
  * (program/install.ts installationOver) or made fresh (freshPlanSettings), with the domains its own artifacts
  * type a value by (artifactObjects), its worlds' and the types its served programs name from `params` (ParamSource):
- * planned from the programs, each contract outside the base admitted beside the context fields' (outsideContracts)
- * and held to its name's one definition once the names are read (paramContractsDefined); or recorded by a snapshot's
+ * planned from the programs, each domain outside the base admitted beside the context fields' (outsideDomains)
+ * and held to its name's one definition once the names are read (paramDomainsDefined); or recorded by a snapshot's
  * installation, whose whole set of domains it names, so a statement naming a domain the installation lacks is refused
  * where it is compiled.
  */
@@ -723,7 +723,7 @@ export const planInstallation = (
 		const roles = settings.logins.flatMap((l) => l.roles)
 		const checked = model.checked
 		const planned = params.kind === "planned" ? params.types : noServedTypes
-		const paramDomains = distinctDomains(planned.domains)
+		const paramDomains = distinctDomains(planned.patternDomains)
 		const fields = unwrap(contextFieldsOf(checked, roles))
 		const logins = settings.logins.map((login): CheckedLogin => ({
 			login,
@@ -737,7 +737,7 @@ export const planInstallation = (
 		 * none of its own artifacts' objects again. */
 		const own: ArtifactObjects =
 			params.kind === "recorded"
-				? { columns: [], texts: [], contracts: [], library: [] }
+				? { columns: [], texts: [], domains: [], library: [] }
 				: artifactObjects(model)
 		const textPlans = planTextDomains(
 			owned,
@@ -752,11 +752,11 @@ export const planInstallation = (
 			[...own.texts, ...fields.flatMap((f) => typeRefinements(f.type)), ...planned.texts]
 		)
 		const outside = unwrap(
-			outsideContracts(owned, fields, [...planned.contracts, ...planned.typed, ...own.contracts])
+			outsideDomains(owned, fields, [...planned.domains, ...planned.typed, ...own.domains])
 		)
-		const contracts = contractSources(model, outside)
+		const domains = domainSources(model, outside)
 		const library = distinctLibrary([...own.library, ...planned.library, ...basis.library])
-		const recorded = params.kind === "recorded" ? params.installed.contracts : []
+		const recorded = params.kind === "recorded" ? params.installed.domains : []
 		const names = installNames({
 			owned,
 			canonical: (relation) => checked.canonicalOf(relation),
@@ -766,17 +766,17 @@ export const planInstallation = (
 				params.kind === "unserved"
 					? textDomainIdentity
 					: installedTextNamed(new Map([...textDomainNames(textPlans), ...basis.textDomains])),
-			contracts,
-			recordedContracts: new Map(recorded.map((c) => [c.name, c.digest] as const)),
+			domains,
+			recordedDomains: new Map(recorded.map((c) => [c.name, c.digest] as const)),
 			paramNamed:
 				params.kind === "unserved"
 					? paramDomainIdentity
 					: installedParamNamed(
 							params.kind === "recorded"
-								? params.installed.domains
+								? params.installed.patternDomains
 								: domainIdentifiers(paramDomains)
 						),
-			define: contractDigest,
+			define: declaredDomainDigest,
 			codes,
 			spellings: installedSpellings(codes.spellings, [owned.relations, owned.statements]),
 			closed: qualifiedClosed(identifierOf(headNonEmpty(settings.levels)), closed),
@@ -785,39 +785,39 @@ export const planInstallation = (
 			selectionKeys: selectionKeysOf(model.natives),
 			library
 		})
-		unwrap(paramContractsDefined(names, owned, outside.context, planned.contracts))
+		unwrap(paramDomainsDefined(names, owned, outside.context, planned.domains))
 		const installedParams: InstalledParams =
 			params.kind === "recorded"
 				? params.installed
 				: {
-						domains: domainIdentifiers(paramDomains),
-						contracts: outside.params.map((c) => ({
+						patternDomains: domainIdentifiers(paramDomains),
+						domains: outside.params.map((c) => ({
 							name: c.name,
-							digest: contractDigest(names, c.name, { base: c.contract.base, check: c.check }),
+							digest: declaredDomainDigest(names, c.name, { base: c.domain.base, check: c.check }),
 							checked: c.check.kind === "checked"
 						}))
 					}
 		const stored = [...model.relations.values()].map((r) => r.relation)
 		const variants = fieldVariantLaws(model)
-		const spans = spanColumns(model)
+		const ranges = rangeColumns(model)
 		const constraintLaws: ReadonlyArray<ConstraintLaw> = [
 			...model.constraints,
 			...sealConstraintLaws(owned),
 			...variantDomainConstraintLaws(variants),
 			...textDomainConstraintLaws(textPlans, fieldPatternLaws(model), variants),
-			...contractConstraintLaws(
+			...domainConstraintLaws(
 				names,
 				[
-					...[...contracts].flatMap(([name, source]) =>
+					...[...domains].flatMap(([name, source]) =>
 						source.check.kind === "checked" ? [name] : []
 					),
 					...recorded.flatMap((c) => (c.checked ? [c.name] : []))
 				],
 				stored,
 				variants,
-				model.owned.declared.contracts
+				model.owned.declared.domains
 			),
-			...spanConstraintLaws(spans, model.owned.declared.contracts)
+			...rangeConstraintLaws(ranges, model.owned.declared.domains)
 		]
 		const theoryLaws = model.theory.laws.map((law): DescribedLaw<Identifier<"law">> =>
 			Object.freeze({ law: law.id, described: lawDescription(law) })
@@ -830,11 +830,11 @@ export const planInstallation = (
 			closed,
 			library,
 			textPlans,
-			outsideContracts: outside,
+			outsideDomains: outside,
 			paramDomains,
 			installedParams,
 			logins,
-			spans,
+			ranges,
 			constraintLaws,
 			constraintToLaw: constraintLawMap(constraintLaws),
 			theoryLaws,

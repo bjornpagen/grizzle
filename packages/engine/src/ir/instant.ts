@@ -32,9 +32,9 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
  */
 
 /**
- * The name of the database's clock's type: the builtin contract `instant` over int8, natural's definition, so its
- * columns are installed as natural's domain (scalar/instant.ts). No other contract may take it (public/fields.ts
- * contract), and no parameter, literal, cast, contract base, span endpoint or context field is of it
+ * The name of the database's clock's type: the builtin domain `instant` over int8, natural's definition, so its
+ * columns are installed as natural's domain (scalar/instant.ts). No other domain may take it (public/fields.ts
+ * domain), and no parameter, literal, cast, domain base, range endpoint or context field is of it
  * (analysis/schema.ts), so a term of its type is a stored instant: a variable of an instant field, or a min, max, least,
  * greatest or choice of them.
  */
@@ -48,12 +48,12 @@ export const instantName = "instant"
 export const instantInputText = (what: string): string =>
 	`a ${what} of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states`
 
-/** Whether a descriptor is instant's, by its contract's name, which no other contract takes. */
+/** Whether a descriptor is instant's, by its domain's name, which no other domain takes. */
 export const isInstantDesc = (desc: FieldDesc): boolean =>
 	desc.kind === "domain" && desc.name === instantName
 
-/** Whether a type is instant's, by its contract's name, which no other contract takes. */
-export const isInstantType = (t: ScalarType): boolean => t.contract?.name === instantName
+/** Whether a type is instant's, by its domain's name, which no other domain takes. */
+export const isInstantType = (t: ScalarType): boolean => t.domain?.name === instantName
 
 /**
  * The scope a clock's instants are ordered in (see the module's header): the writes one lock serializes, whose every

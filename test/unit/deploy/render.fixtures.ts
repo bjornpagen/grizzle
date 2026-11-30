@@ -14,14 +14,14 @@ export type MarkerFeature =
 	| "a placeholder marker line"
 	| "a confirm marker line"
 	| "a token in a word"
-	| "a token in a string spanning lines"
+	| "a token in a string across lines"
 	| "a token in a quoted identifier"
 	| "a token in a dollar-quoted body"
 	| "a run PostgreSQL refuses"
 	| "a token in a run PostgreSQL refuses"
 	| "a token in a line comment, uncounted"
 	| "a token in a line comment after a run PostgreSQL refuses, uncounted"
-	| "a token in a block comment spanning lines, uncounted"
+	| "a token in a block comment across lines, uncounted"
 	| "a token in a nested block comment, uncounted"
 	| "a token past an unterminated quote"
 	| "a token past an unterminated block comment"
@@ -154,7 +154,7 @@ const markerLineGen: Gen<Line> = (source) => {
 	}
 }
 
-/** Lines inside a construct that spans them: plain text, a token, or a marker line, never a closing quote or comment. */
+/** Lines inside a construct that ranges them: plain text, a token, or a marker line, never a closing quote or comment. */
 const innerLines: Gen<ReadonlyArray<string>> = array(
 	weighted([
 		[3, element(["inside", "", `a ${placeholderToken} b`])],
@@ -164,10 +164,10 @@ const innerLines: Gen<ReadonlyArray<string>> = array(
 )
 
 /**
- * A construct spanning lines: a string constant, whose tokens count, or a block comment, whose tokens do not, each
+ * A construct across lines: a string constant, whose tokens count, or a block comment, whose tokens do not, each
  * between SQL before and after it on its first and last lines.
  */
-const spanning: Gen<ReadonlyArray<Line>> = (source) => {
+const acrossLines: Gen<ReadonlyArray<Line>> = (source) => {
 	const comment = source.draw(boolean)
 	const open = comment ? "/*" : "'"
 	const close = comment ? "*/" : "'"
@@ -179,8 +179,8 @@ const spanning: Gen<ReadonlyArray<Line>> = (source) => {
 	const inside = !comment
 	const holds = (text: string) => inside && Str.includes(placeholderToken)(text)
 	const feature: MarkerFeature = comment
-		? "a token in a block comment spanning lines, uncounted"
-		: "a token in a string spanning lines"
+		? "a token in a block comment across lines, uncounted"
+		: "a token in a string across lines"
 	const reached = (text: string): ReadonlyArray<MarkerFeature> =>
 		Str.includes(placeholderToken)(text) ? [feature] : []
 	return [
@@ -266,7 +266,7 @@ export const fileGen: Gen<File> = (source) => {
 			weighted<ReadonlyArray<Line>>([
 				[4, map(sqlLine, (l) => [l])],
 				[2, map(markerLineGen, (l) => [l])],
-				[2, spanning],
+				[2, acrossLines],
 				[
 					1,
 					constant([

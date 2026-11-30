@@ -12,7 +12,7 @@
  * recursive definition, each named by where it comes from. A near miss is a value the builder branches on, one call
  * each at the position it names: a take bound, an order pair, an attachment name, a binding's value, a binding of a
  * match or a negation naming no field of its source, an empty conjunction, an aggregate over a carrier PostgreSQL does
- * not define it for. The contract:
+ * not define it for. The specification:
  *
  * - a Live argument builds a query whose Description has a canonical text;
  * - a Stale argument is refused at build time with exactly MalformedDescription;
@@ -32,7 +32,7 @@
  * name, reported at the later call and naming the earlier, the calls told apart by their call sites, never by the
  * spelling of their labels.
  *
- * Oracles: the contract above, a specification over the drawn argument's kind; for named scopes, the two calls' own
+ * Oracles: the specification above, a specification over the drawn argument's kind; for named scopes, the two calls' own
  * sites.
  */
 

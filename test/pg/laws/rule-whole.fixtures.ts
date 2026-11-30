@@ -1575,7 +1575,7 @@ export const runLocality = (
 
 /**
  * A case of two units written at once: its judge's shape, and the lawful documents stored and committed beside them
- * first, each a root and two children, so every stored table spans many pages.
+ * first, each a root and two children, so every stored table ranges many pages.
  */
 export interface Commute {
 	readonly shape: ShapeKey

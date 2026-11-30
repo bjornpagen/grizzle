@@ -88,7 +88,7 @@ import { upTo } from "#test/support/up-to.ts"
  *   own arithmetic. A domain's CHECK added without NOT VALID, or VALIDATEd, is evaluated over every stored value of
  *   the domain, as PostgreSQL validates it, and a value it does not admit is refused (23514) naming the table and the
  *   column; so a removed handle's code, or a set holding its bit, fails the VALIDATE of the re-pointed CHECK. A CHECK
- *   outside the fragment the model evaluates (a contract's predicate) is taken to hold, a limit of the model.
+ *   outside the fragment the model evaluates (a domain's predicate) is taken to hold, a limit of the model.
  *   Each cell remembers where its value came from: a loaded fact, a value a reviewer wrote at a placeholder, or a
  *   value the column generates.
  * - The database's privileges. A GRANT or REVOKE on the current database adds or takes away each privilege it names
@@ -2372,7 +2372,7 @@ class Model {
 			case "handles":
 			case "money":
 			case "numeric":
-			case "span":
+			case "range":
 			case "vector":
 			case "pattern":
 				return unevaluable(`a ${v.kind} cell`)

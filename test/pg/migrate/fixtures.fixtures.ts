@@ -25,8 +25,8 @@ import * as graphApi from "#test/support/fixtures/api/graph.ts"
 import * as ledgerApi from "#test/support/fixtures/api/ledger.ts"
 import * as payrollApi from "#test/support/fixtures/api/payroll.ts"
 import * as queueApi from "#test/support/fixtures/api/queue.ts"
+import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
-import * as spansApi from "#test/support/fixtures/api/spans.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
 import {
 	type GeneratedDraft,
@@ -125,8 +125,8 @@ export const families: Arr.NonEmptyReadonlyArray<Family> = [
 			])
 		]
 	},
-	{ label: "schedule", levels: [versionOf(spansApi.Schedule, noLogins)] },
-	{ label: "calendars", levels: [versionOf(spansApi.Calendars, noLogins)] }
+	{ label: "schedule", levels: [versionOf(rangesApi.Schedule, noLogins)] },
+	{ label: "calendars", levels: [versionOf(rangesApi.Calendars, noLogins)] }
 ]
 
 /** A history: a family, and the level of each of its versions, in order. */

@@ -607,7 +607,7 @@ export type RoleFeature = Broken["feature"] | "none" | "described"
 
 /**
  * A context field as a case declares it: a drawn type its caller writes, or `drawn(natural)`, which grizzle writes, its
- * sequence drawing it, though its type, natural, a contract over bigint, is a claim's.
+ * sequence drawing it, though its type, natural, a domain over bigint, is a claim's.
  */
 export type ContextFieldSketch =
 	| { readonly kind: "caller"; readonly type: SketchedField }
@@ -678,10 +678,10 @@ export const claimDescribed = (t: SketchedField): boolean => {
 		case "text":
 		case "closedId":
 			return true
-		case "contract":
+		case "domain":
 			return claimDescribed(t.base)
 		case "numeric":
-		case "span":
+		case "range":
 		case "bits":
 		case "vector":
 			return false
@@ -691,7 +691,7 @@ export const claimDescribed = (t: SketchedField): boolean => {
 export type ContextFeature =
 	| "admitted"
 	| "refused"
-	| "a contract over a claim"
+	| "a domain over a claim"
 	| "a later field refused"
 	| "a field grizzle writes, whose type a claim's is"
 

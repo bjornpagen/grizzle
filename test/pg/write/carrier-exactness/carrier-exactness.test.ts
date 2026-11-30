@@ -7,7 +7,7 @@
  * in lockstep). The property draws a carried type of every carrier (the codec catalogue, test/support/unit/codec/wild.fixtures.ts
  * written, keyed by carrier, so a new carrier is listed there) and the edges of their texts: both zeros of a float, its
  * least subnormal and its greatest, NaN and the infinities, shortest digits; numeric of no typmod at its display scale,
- * NaN and the infinities; spans; a variant's composite; bytea; closed ids and sets; text of any character, the array's
+ * NaN and the infinities; ranges; a variant's composite; bytea; closed ids and sets; text of any character, the array's
  * punctuation, quotes, backslashes, whitespace and NULL spelled out among them. A case fills a carrier of two columns,
  * each value's ordinal and the value, typed as production types every carrier column (ir/physical.ts sessionTypeRef),
  * with the fill a write sends, then reads it as a write's statement does, under the login defaults a value's text

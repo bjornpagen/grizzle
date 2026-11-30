@@ -48,7 +48,7 @@ import {
 import { Id } from "#test/support/ids.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
-	bareContract,
+	bareDomain,
 	rawClosedId,
 	rawPg,
 	regex,
@@ -332,9 +332,9 @@ export const handleSites: Arr.NonEmptyReadonlyArray<HandleSite> = [
 	"a decoded check literal"
 ]
 
-/** closedId(Kind) under `depth` contracts. */
+/** closedId(Kind) under `depth` domains. */
 export const wrapped = (depth: number): FieldBase =>
-	depth === 0 ? rawClosedId(Kind) : bareContract(`Grade${depth}`, wrapped(depth - 1))
+	depth === 0 ? rawClosedId(Kind) : bareDomain(`Grade${depth}`, wrapped(depth - 1))
 
 export type DerivedStatementKind =
 	| "key"

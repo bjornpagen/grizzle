@@ -5,16 +5,16 @@
  * - An encoding refusal: a value its codec refuses is the CallError `input` before any SQL, its message naming the fault
  *   the codec's vocabulary names for its class and the parameter it belongs to as its slot (core/errors.ts
  *   EncodingFailure, whose message names both, never the value). One field of an otherwise live fact at a time
- *   (an integer, a bigint, a boolean, a refined text, a uuid, a span) is drawn a value of its field's invalid class,
+ *   (an integer, a bigint, a boolean, a refined text, a uuid, a range) is drawn a value of its field's invalid class,
  *   constructed, never filtered (a string that holds a non-hex letter, an integer past its type's range, a non-boolean,
- *   a text holding NUL, a span whose end is not past its start), or a Wild value (@bjornpagen/testing/lsw), passed as a
+ *   a text holding NUL, a range whose end is not past its start), or a Wild value (@bjornpagen/testing/lsw), passed as a
  *   call's fact of an array member, or a scalar parameter of a described member. The oracle is the codecs' fault
  *   vocabulary (scalar/values/fault.ts), each class's one fault: a value of a class is refused with that fault, a
  *   parameter's with the parameter as its slot, with no frontend message sent and nothing stored; a wild value the
  *   codec admits is answered, never a defect (drawn as an arm of its own too, since a wild draw rarely lands on one),
  *   but for a text outside the label's pattern bound as its parameter: the encoder checks only the base type, and
  *   PostgreSQL refuses it as it binds it, the CallError `paramRejected` naming the parameter, with nothing stored
- *   (README, "Contracts and patterns"; outsideLabelPattern restates the pattern over the value passed).
+ *   (README, "Domains and patterns"; outsideLabelPattern restates the pattern over the value passed).
  * - No scalar operation in a described member raises on a value: every one is total or stands with its proof, and a
  *   narrowing into a column without one is refused at compilation (PartialOperation, test/unit/compute/totality.test.ts),
  *   so a member's computed value is never an ExecutionFailure.
@@ -192,7 +192,7 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 					"test/pg/api-errors/apply-errors.test.ts#applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputNamingItsFaultAndSlotBeforeAnySQLOneItAdmitsIsAnswered:-:1.9.d.0.3.1.0"
 				),
 				reason:
-					'main at 38a1b476: the label parameter bound to " ", a wild text its codec admits outside its pattern, which PostgreSQL refuses as it binds it, paramRejected at the parameter (README, "Contracts and patterns"), where the oracle held every value the codec admits answered',
+					'main at 38a1b476: the label parameter bound to " ", a wild text its codec admits outside its pattern, which PostgreSQL refuses as it binds it, paramRejected at the parameter (README, "Domains and patterns"), where the oracle held every value the codec admits answered',
 				since: "2026-11-26"
 			}
 		],

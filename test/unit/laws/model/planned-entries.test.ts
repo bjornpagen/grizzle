@@ -8,7 +8,7 @@
  *
  * Each case draws a target relation B, its declared key, and a containment from a source relation A into a side of B
  * that is B's key or a superkey of it, in a drawn order, every pair of one type: a fixed-width type, a text bounded by
- * an octet_length contract (sometimes sized to bring the target's entry to the item limit plus a drawn delta), ASCII
+ * an octet_length domain (sometimes sized to bring the target's entry to the item limit plus a drawn delta), ASCII
  * text of a bounded pattern, or the wildcard, which bounds nothing, so no index holds it. The oracle restates PostgreSQL:
  * index_form_tuple's layout of each index's columns in any order of them (heaptuple.c fill_val), each datum at its worst
  * padding, against nbtree.h's BTMaxItemSize, the indexes checked in the order compilation meets them: A's and B's

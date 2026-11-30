@@ -44,10 +44,10 @@ import {
 } from "#compiler/scalar/compute/lower.ts"
 import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
-import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { rangeColumn } from "#compiler/scalar/range.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { type ScalarEnv, scalarTypeOf, type SqlTag } from "#compiler/scalar/registry.ts"
-import { spanColumn } from "#compiler/scalar/span.ts"
 import { carrierColumn, numericColumn, vectorColumn } from "#compiler/scalar/values/convert.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -110,7 +110,7 @@ const testCodes: Codebook = firstCodebook(
 )
 
 /**
- * A schema's environment over the declared rosters, and each contract's predicate table as the checker lowers it, with
+ * A schema's environment over the declared rosters, and each domain's predicate table as the checker lowers it, with
  * the reference evaluator's regex membership and the text analysis of a pattern a predicate computes.
  */
 const testEnv: ScalarEnv = {
@@ -119,10 +119,10 @@ const testEnv: ScalarEnv = {
 		const declared = rosters.get(name)
 		return declared === undefined ? undefined : Roster.of(name, declared.order, declared.handles)
 	},
-	contractPredicate: (predicate, base, name, facts) =>
-		contractPredicateTable(predicate, base, name, facts, {
-			loc: SourceLoc(`contract ${name}`, []),
-			fieldType: (d) => scalarTypeOf(d, testEnv, SourceLoc(`contract ${name}`, [])),
+	domainPredicate: (predicate, base, name, facts) =>
+		domainPredicateTable(predicate, base, name, facts, {
+			loc: SourceLoc(`domain ${name}`, []),
+			fieldType: (d) => scalarTypeOf(d, testEnv, SourceLoc(`domain ${name}`, [])),
 			patterns: referencePatterns()
 		})
 }
@@ -133,7 +133,7 @@ export const scalarOfDesc = (desc: FieldDesc): ScalarType =>
 
 /**
  * The column of a FieldDesc, as its descriptor builder makes it: its carrier's conversion, its roster's handles, a
- * span's over its endpoint's, a contract's base's (unbranded: no test decodes a domain's values).
+ * range's over its endpoint's, a domain's base's (unbranded: no test decodes a domain's values).
  */
 const columnOf = (desc: FieldDesc): Column<unknown> => {
 	switch (desc.kind) {
@@ -168,7 +168,7 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 		case "search":
 			return plainColumns.text
 		case "range":
-			return spanColumn(columnOf(desc.endpoint))
+			return rangeColumn(columnOf(desc.endpoint))
 		case "domain":
 			return columnOf(desc.base)
 		case "variant":
@@ -182,7 +182,7 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
  * Field descriptors here carry the Description, the SQL type and the column every descriptor carries, which is all
  * the scalar catalogue reads from one, and the ScalarType the descriptor registry reads from the Description
  * (scalar/registry.ts scalarTypeOf) in a schema's environment: the rosters declared here, every pattern as
- * written, and each contract's predicate table, built by contractPredicateTable as the checker builds it. renderSql
+ * written, and each domain's predicate table, built by domainPredicateTable as the checker builds it. renderSql
  * prints a lowered expression tree as PostgreSQL text through the SQL AST printer, so a test can run exactly what the
  * registry names.
  */
@@ -237,10 +237,10 @@ export const spelledExpr = (expr: OpenExpr): ExprDesc =>
 	})
 
 /**
- * A contract over a base with a predicate built from the value's comparisons, or none, declaring the facts its
+ * A domain over a base with a predicate built from the value's comparisons, or none, declaring the facts its
  * predicate proves.
  */
-export const testDeclaringContract = (
+export const testDeclaringDomain = (
 	name: string,
 	base: TestField,
 	predicate: ((v: ScalarTerm) => { readonly expr: OpenExpr }) | undefined,
@@ -259,14 +259,14 @@ export const testDeclaringContract = (
 	)
 }
 
-/** A contract over a base with a predicate built from the value's comparisons, or none, declaring no facts. */
-export const testContract = (
+/** A domain over a base with a predicate built from the value's comparisons, or none, declaring no facts. */
+export const testDomain = (
 	name: string,
 	base: TestField,
 	predicate: ((v: ScalarTerm) => { readonly expr: OpenExpr }) | undefined
-): TestField => testDeclaringContract(name, base, predicate, [])
+): TestField => testDeclaringDomain(name, base, predicate, [])
 
-export const testSpan = (endpoint: TestField): TestField =>
+export const testRange = (endpoint: TestField): TestField =>
 	field({ kind: "range", endpoint: endpoint.desc, width: undefined }, "range")
 
 /** The build the variables `v` makes belong to, which runs as long as the tests do. */
@@ -427,7 +427,7 @@ const withLiterals = (e: ExprDesc, vars: Readonly<Record<string, LeafBinding>>):
 		case "call":
 			return { ...e, args: Rec.map(e.args, go) }
 		case "pointIn":
-			return { ...e, point: go(e.point), span: go(e.span) }
+			return { ...e, point: go(e.point), range: go(e.range) }
 		case "absent":
 		case "exists":
 			return { ...e, bindings: Rec.map(e.bindings, go) }
@@ -503,7 +503,7 @@ export const lowerWith = (
 /**
  * A literal compared with a column of `type`, lowered in a query predicate: the literal adopts the column's type as it
  * is written (scalar/compute/literal.ts LiteralMeeting `compared`), refused where it has more digits than the type holds,
- * since PostgreSQL compares it at the base type exactly, and lowering runs the DomainLiteral check of its contract and
+ * since PostgreSQL compares it at the base type exactly, and lowering runs the DomainLiteral check of its domain and
  * regex refinement, as a match's literal binding does. A literal stated as a value of the type meets it as stored
  * instead (`admittedStored`).
  */
@@ -524,7 +524,7 @@ export const adoptedLiteral = (
 /**
  * A literal stated as a value of `type`, as a stored value meets its type (scalar/compute/literal.ts LiteralMeeting
  * `stored`): coerced to the type's typmod as an assignment coerces it, and PostgreSQL's cast into a domain, then held to
- * its contract and regex refinements by the reference patterns (scalar/compute/evaluate.ts admitLiteral).
+ * its domain and regex refinements by the reference patterns (scalar/compute/evaluate.ts admitLiteral).
  */
 export const admittedStored = (value: LiteralDesc, type: ScalarType) =>
 	admitLiteral(value, type, { kind: "refinements", patterns: referencePatterns() }, "stored")
@@ -548,9 +548,9 @@ const builtinNames: Readonly<Partial<Record<Carrier, TypeRef>>> = {
 }
 
 export interface RenderOptions {
-	/** The domain a contract lowers to, by domain name, or undefined where no contract is rendered. */
+	/** The domain a domain lowers to, by domain name, or undefined where no domain is rendered. */
 	readonly domain:
-		| ((testContract: string) => { readonly schema: string; readonly name: string })
+		| ((testDomain: string) => { readonly schema: string; readonly name: string })
 		| undefined
 	/** The schema the vector extension is installed in. */
 	readonly vectorSchema: string
@@ -570,7 +570,7 @@ export const temporaryLibrary: PhysicalNames["library"] = (fn) => ({
 	volatility: "IMMUTABLE"
 })
 
-/** The rendering of an expression over no contract, the vector extension in vector_ext, the library in pg_temp. */
+/** The rendering of an expression over no domain, the vector extension in vector_ext, the library in pg_temp. */
 export const plainRender: RenderOptions = {
 	domain: undefined,
 	vectorSchema: "vector_ext",
@@ -578,12 +578,12 @@ export const plainRender: RenderOptions = {
 }
 
 const typeRef = (t: ScalarType, options: RenderOptions): TypeRef => {
-	const { contract } = t
-	if (contract !== undefined) {
+	const { domain } = t
+	if (domain !== undefined) {
 		if (options.domain === undefined) {
-			throw new Error(`no domain for contract ${contract.name}`)
+			throw new Error(`no domain for domain ${domain.name}`)
 		}
-		const d = options.domain(contract.name)
+		const d = options.domain(domain.name)
 		return namedType(testTypeSchema(d.schema), d.name, [])
 	}
 	if (t.carrier === "numeric") {
@@ -655,7 +655,7 @@ const literalExpr = (literal: TypedLiteral, t: ScalarType, options: RenderOption
 		}
 		case "handles":
 			throw new Error("the compute suites render no set literal: bit(n) has no scalar operand here")
-		case "span":
+		case "range":
 			return {
 				kind: "literal",
 				value: { kind: "text", value: `[${literal.start},${literal.end})` },

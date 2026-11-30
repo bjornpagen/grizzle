@@ -246,7 +246,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				 * column's type and the carrier holds the facts as they are written: a member column typed only
 				 * compatibly, such as numeric(12,4) into numeric(10,2), changes value under that cast.
 				 * A deletion writes nothing, so its member is carried as it is compared, each column of its field's
-				 * base type with the typmod and no contract or refinement domain (`CastInto` "compare"):
+				 * base type with the typmod and no domain or refinement domain (`CastInto` "compare"):
 				 * a member value outside the field's domain then matches no fact, as it does when the deletion reads
 				 * the member directly, instead of raising the domain's check at the fill. */
 				const fields = Arr.filter(keyFirst(info.relation), (f) =>
@@ -474,7 +474,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
  *    - a deletion is the exact deletion of its member, D EXCEPT A over the stratum's additions to the
  *      relation, so additions win whatever the host normalized;
  *    - an insertion is the insert protocol for its relation and member shape, SELECT DISTINCT and the same-key check
- *      included for every carrier, since the baseline relies on no evidence, followed, into a span primary key, by the
+ *      included for every carrier, since the baseline relies on no evidence, followed, into a range primary key, by the
  *      classification of every requested fact it did not insert;
  *    - a put is its definition whatever its relation's mutability: the deletion of the occupants at its members' keys
  *      whose payload differs, then the insert protocol as its insert half. An occupant

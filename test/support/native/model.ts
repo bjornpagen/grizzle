@@ -32,15 +32,15 @@ export type NativeKind = NativeObject["kind"]
  *   law column (a family's ‹n›, a counted index, a tree's ‹ps›, a fold's accumulators) is an ordinary column the
  *   writer sends, never NULL, read by the identifier every expression names it by;
  * - a PRIMARY KEY and a UNIQUE NULLS DISTINCT refuse two rows equal at every column, and a row NULL at any column is
- *   never a duplicate; a key WITHOUT OVERLAPS refuses two rows equal at its scalars whose spans overlap, and an empty
- *   span;
+ *   never a duplicate; a key WITHOUT OVERLAPS refuses two rows equal at its scalars whose ranges overlap, and an empty
+ *   range;
  * - a FOREIGN KEY … MATCH SIMPLE refuses a row whose columns are all non-NULL and equal no target row's referenced
  *   columns; a row NULL at any referencing column references nothing; a target row NULL at a referenced column is
  *   referenced by none; ON UPDATE CASCADE carries a referenced row's new values into every row that referenced its old
- *   ones, inside the updating statement, whatever the key's deferral; a PERIOD foreign key refuses a row whose span the
- *   spans of the target rows equal at its scalars do not cover;
+ *   ones, inside the updating statement, whatever the key's deferral; a PERIOD foreign key refuses a row whose range the
+ *   ranges of the target rows equal at its scalars do not cover;
  * - a table CHECK refuses a row its predicate is false of (NULL passes);
- * - a contract's domain refuses a column value its CHECK is false of, at every level of a contract over a contract;
+ * - a declared domain refuses a column value its CHECK is false of, at every level of a domain over a domain;
  * - a NOT DEFERRABLE constraint is checked at the end of the statement that writes it, and a DEFERRABLE INITIALLY
  *   DEFERRED one at COMMIT.
  *
@@ -73,7 +73,7 @@ type ColumnRead =
 
 /**
  * What every constraint carries: the name its violation reports (a table constraint's identifier, or a domain's
- * contract, by which the installation names the domain), its owner, the laws it discharges and when it is checked.
+ * domain, by which the installation names the domain), its owner, the laws it discharges and when it is checked.
  */
 interface Named {
 	readonly name: string
@@ -97,7 +97,7 @@ export type NativeConstraint = Named &
 		| (OnTable & {
 				readonly kind: "WithoutOverlaps"
 				readonly scalars: ReadonlyArray<ColumnRead>
-				readonly span: ColumnRead
+				readonly range: ColumnRead
 		  })
 		| (OnTable & {
 				readonly kind: "ForeignKey"
@@ -109,17 +109,17 @@ export type NativeConstraint = Named &
 		| (OnTable & {
 				readonly kind: "PeriodForeignKey"
 				readonly columns: ReadonlyArray<ColumnRead>
-				readonly span: ColumnRead
+				readonly range: ColumnRead
 				readonly target: string
 				readonly targetColumns: ReadonlyArray<ColumnRead>
-				readonly targetSpan: ColumnRead
+				readonly targetRange: ColumnRead
 		  })
 		| (OnTable & { readonly kind: "TableCheck"; readonly predicate: ScalarExpr })
 		| {
 				readonly kind: "Domain"
 				readonly owner: string
-				/** The contract whose values the domain holds: every field typed by it, at any level, is checked. */
-				readonly contract: string
+				/** The domain whose values the domain holds: every field typed by it, at any level, is checked. */
+				readonly domain: string
 				readonly terms: NonEmptyReadonlyArray<DomainCheckTerm>
 		  }
 	)
@@ -223,7 +223,7 @@ export const nativeInstallation = (
 							kind: "WithoutOverlaps",
 							timing: "immediate",
 							scalars: Arr.map(o.key.scalars, columnRead),
-							span: columnRead(o.span)
+							range: columnRead(o.range)
 						})
 						return Option.none()
 					case "ForeignKey":
@@ -245,10 +245,10 @@ export const nativeInstallation = (
 							kind: "PeriodForeignKey",
 							timing: o.deferrable ? "deferred" : "immediate",
 							columns: Arr.map(o.columns, columnRead),
-							span: columnRead(o.span),
+							range: columnRead(o.range),
 							target: o.target.name,
 							targetColumns: Arr.map(o.targetColumns, columnRead),
-							targetSpan: columnRead(o.targetSpan)
+							targetRange: columnRead(o.targetRange)
 						})
 						return Option.none()
 					case "TableCheck":
@@ -287,7 +287,7 @@ export const nativeInstallation = (
 						owner: o.name,
 						laws: o.lawIds,
 						timing: "immediate",
-						contract: o.name,
+						domain: o.name,
 						terms: o.check.terms
 					})
 				}
@@ -339,14 +339,14 @@ const sameColumns = (a: ReadonlyArray<ColumnRead>, b: ReadonlyArray<ColumnRead>)
 const tableOf = (c: NativeConstraint): string | undefined =>
 	c.kind === "Domain" ? undefined : c.relation
 
-/** The columns of a key in its index: a key's columns, a span key's scalars then its span. */
+/** The columns of a key in its index: a key's columns, a range key's scalars then its range. */
 const keyColumns = (k: NativeConstraint): ReadonlyArray<ColumnRead> | undefined => {
 	switch (k.kind) {
 		case "PrimaryKey":
 		case "Unique":
 			return k.columns
 		case "WithoutOverlaps":
-			return [...k.scalars, k.span]
+			return [...k.scalars, k.range]
 		case "ForeignKey":
 		case "PeriodForeignKey":
 		case "TableCheck":
@@ -400,7 +400,7 @@ const refusalOf = (
 				: refused("no key of the target holds the referenced columns")
 		}
 		case "PeriodForeignKey": {
-			const referenced = [...c.targetColumns, c.targetSpan]
+			const referenced = [...c.targetColumns, c.targetRange]
 			if (repeats(referenced) || c.columns.length !== c.targetColumns.length) {
 				return refused(
 					"a PERIOD foreign key's referenced columns repeat one or differ in number from its own"
@@ -488,17 +488,17 @@ const cellOf = (g: Generated, c: ColumnRead): Cell => {
 	return { kind: "value", value: v }
 }
 
-/** A span's endpoints: the carrier a range column holds. */
-interface SpanValue {
+/** A range's endpoints: the carrier a range column holds. */
+interface RangeValue {
 	readonly start: bigint
 	readonly end: bigint
 }
 
-const spanOf = (v: ModelValue): SpanValue => {
+const rangeOf = (v: ModelValue): RangeValue => {
 	if (typeof v === "object" && "start" in v) {
 		return v
 	}
-	throw new Error("a span column holds a value that is no range")
+	throw new Error("a range column holds a value that is no range")
 }
 
 /**
@@ -542,18 +542,18 @@ const keyOf = (g: Generated, columns: ReadonlyArray<ColumnRead>): Option.Option<
 const sameKey = (a: Option.Option<ValueIdentity>, b: Option.Option<ValueIdentity>): boolean =>
 	Option.isSome(a) && Option.isSome(b) && sameIdentity(a.value, b.value)
 
-/** A column's span, or none where it is NULL. */
-const spanAt = (g: Generated, c: ColumnRead): Option.Option<SpanValue> => {
+/** A column's range, or none where it is NULL. */
+const rangeAt = (g: Generated, c: ColumnRead): Option.Option<RangeValue> => {
 	const cell = cellOf(g, c)
-	return cell.kind === "null" ? Option.none() : Option.some(spanOf(cell.value))
+	return cell.kind === "null" ? Option.none() : Option.some(rangeOf(cell.value))
 }
 
-const overlap = (a: SpanValue, b: SpanValue): boolean => a.start < b.end && b.start < a.end
+const overlap = (a: RangeValue, b: RangeValue): boolean => a.start < b.end && b.start < a.end
 
-/** Whether the union of `spans` covers `s`, which an empty span is by every union. */
-const covered = (s: SpanValue, spans: ReadonlyArray<SpanValue>): boolean => {
+/** Whether the union of `ranges` covers `s`, which an empty range is by every union. */
+const covered = (s: RangeValue, ranges: ReadonlyArray<RangeValue>): boolean => {
 	let reached = s.start
-	for (const t of Arr.sort(spans, (a: SpanValue, b: SpanValue) =>
+	for (const t of Arr.sort(ranges, (a: RangeValue, b: RangeValue) =>
 		a.start < b.start ? -1 : a.start > b.start ? 1 : 0
 	)) {
 		if (reached >= s.end) {
@@ -619,10 +619,10 @@ const domainHolds = (
 		}
 	})
 
-/** The contracts a field's type is, outermost first: the domain it is typed by, then each domain that one is over. */
-const contractsOf = (type: ScalarType): ReadonlyArray<string> => {
+/** The domains a field's type is, outermost first: the domain it is typed by, then each domain that one is over. */
+const domainsOf = (type: ScalarType): ReadonlyArray<string> => {
 	const names: Array<string> = []
-	for (let at = type.contract; at !== undefined; at = at.base.contract) {
+	for (let at = type.domain; at !== undefined; at = at.base.domain) {
 		names.push(at.name)
 	}
 	return names
@@ -675,10 +675,10 @@ const checkIn = (
 		case "WithoutOverlaps": {
 			const of = rows(c.relation)
 			const empty = Arr.some(of, (g) =>
-				Option.match(spanAt(g, c.span), { onNone: () => false, onSome: (s) => s.start >= s.end })
+				Option.match(rangeAt(g, c.range), { onNone: () => false, onSome: (s) => s.start >= s.end })
 			)
 			const duplicates = pairsOf(c.relation, of, (a, b) => {
-				const [x, y] = [spanAt(a, c.span), spanAt(b, c.span)]
+				const [x, y] = [rangeAt(a, c.range), rangeAt(b, c.range)]
 				return (
 					sameKey(keyOf(a, c.scalars), keyOf(b, c.scalars)) &&
 					Option.isSome(x) &&
@@ -710,17 +710,17 @@ const checkIn = (
 			return brokenIf(
 				!Arr.every(rows(c.relation), (g) => {
 					const k = keyOf(g, c.columns)
-					const s = spanAt(g, c.span)
+					const s = rangeAt(g, c.range)
 					if (Option.isNone(k) || Option.isNone(s)) {
 						return true
 					}
-					const spans = Arr.flatMap(targets, (t) => {
+					const ranges = Arr.flatMap(targets, (t) => {
 						const at = keyOf(t, c.targetColumns)
 						return Option.isSome(at) && sameIdentity(at.value, k.value)
-							? Option.toArray(spanAt(t, c.targetSpan))
+							? Option.toArray(rangeAt(t, c.targetRange))
 							: []
 					})
-					return covered(s.value, spans)
+					return covered(s.value, ranges)
 				})
 			)
 		}
@@ -734,7 +734,7 @@ const checkIn = (
 			return brokenIf(
 				!Arr.every([...installation.relations.values()], (relation) =>
 					Arr.every(relation.fields, (field) => {
-						if (!contractsOf(field.type).includes(c.contract)) {
+						if (!domainsOf(field.type).includes(c.domain)) {
 							return true
 						}
 						const base = baseOf(field.type)

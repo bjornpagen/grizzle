@@ -37,7 +37,7 @@ export type IdentifierFeature =
  *   boundaries (Task2Note, Task_2_Note), names whose conversions fill exactly 63 bytes and differ only in their last
  *   segment, names one segment past the limit, reserved words, names the rule refuses, and the catalog-type names:
  *   every type and function name of pg_catalog and the vector extension the pinned build holds (catalog-alphabet.ts),
- *   spelled as a declared name that converts to exactly that name, so a relation, a closed relation or a contract
+ *   spelled as a declared name that converts to exactly that name, so a relation, a closed relation or a domain
  *   takes a name PostgreSQL's own types and functions hold. The naming door's rule
  *   (core/identity.ts parseDeclaredName) classifies every entry: an alias group is a set of admitted names whose conversions
  *   coincide, computed, not asserted, and a refused name carries the production reason. A property over them:
@@ -308,7 +308,7 @@ export const catalogConversions: ReadonlySet<string> = new Set(
 
 /**
  * The declared names of PostgreSQL's own types, each converting to a type name of the pinned build: what a relation's
- * row type, a closed relation's enum or a contract's domain shadows where the installation's schema comes first.
+ * row type, a closed relation's enum or a declared domain shadows where the installation's schema comes first.
  */
 export const catalogTypeNames: Arr.NonEmptyReadonlyArray<string> = nonEmpty(
 	Arr.flatMap(catalogTypeAlphabet, (name) => {
@@ -359,7 +359,7 @@ const edgeLiterals: ReadonlyArray<TypedLiteral> = [
 			[-2147483648n, 2147483647n],
 			[-9223372036854775808n, 9223372036854775807n]
 		],
-		([start = 0n, end = 1n]): TypedLiteral => ({ kind: "span", start, end })
+		([start = 0n, end = 1n]): TypedLiteral => ({ kind: "range", start, end })
 	)
 ]
 

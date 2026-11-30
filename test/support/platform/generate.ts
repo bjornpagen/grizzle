@@ -5,12 +5,12 @@
  * A platform is built in three steps:
  *
  * 1. Its setup: the calendar, tenancy (organizations under resellers, workspaces with a cap per month, keys with their
- *    active spans and revocations), the catalog (models, providers, routes, provider prices), the rate cards of every
+ *    active ranges and revocations), the catalog (models, providers, routes, provider prices), the rate cards of every
  *    model's kinds over the whole calendar with their tiers, credit grants and Team plan subscriptions with their
  *    priced segments.
  * 2. Its usage: requests in start order, each priced at its start by the card in force, settled from the organization's
  *    grants by earliest expiry, and charged to its workspace's month. A request the laws would refuse (a window outside
- *    its key's active spans, a kind no card prices at its start, a spend past the cap) is not recorded and is reported
+ *    its key's active ranges, a kind no card prices at its start, a spend past the cap) is not recorded and is reported
  *    with its reason.
  * 3. Its billing: the months closed per organization, invoices paid, refunded, disputed or voided.
  *
@@ -35,16 +35,16 @@ import {
 	holds,
 	microsPerMillion,
 	pricedAt,
-	type SpanV,
+	type RangeV,
 	settle,
-	platformSpan,
+	platformRange,
 	type TokenKind
 } from "#test/support/platform/model.ts"
 
 const DAY = 86_400n
 /** 2026-01-01T00:00:00Z. */
 export const JAN = 1_767_225_600n
-/** 2100-01-01T00:00:00Z: the end of a span that has not ended. */
+/** 2100-01-01T00:00:00Z: the end of a range that has not ended. */
 export const FAR = 4_102_444_800n
 /** The end of a card's last tier. */
 export const TOKENS_MAX = 1n << 40n
@@ -57,7 +57,7 @@ export const uid = (family: number, n: number): IdValue =>
 		`${pipe(family.toString(16), Str.padStart(8, "0"))}-0000-4000-8000-${pipe(n.toString(16), Str.padStart(12, "0"))}`
 	)
 
-const spanOf = (s: SpanV) => ({ start: P.toInstant(s.start), end: P.toInstant(s.end) })
+const rangeOf = (s: RangeV) => ({ start: P.toInstant(s.start), end: P.toInstant(s.end) })
 
 /**
  * A relation's facts as its caller writes them (Addition<R>): grizzle draws every count and accumulates every sum of a
@@ -174,7 +174,7 @@ export const loadOrder = [
 
 interface MonthM {
 	readonly month: number
-	readonly during: SpanV
+	readonly during: RangeV
 }
 
 /**
@@ -186,7 +186,7 @@ export const calendarOf = (months: number): ReadonlyArray<MonthM> => {
 	let start = JAN
 	for (let m = 0; m < months; m++) {
 		const days = BigInt(daysIn2026[m % 12] ?? 30)
-		out.push({ month: 202601 + m, during: platformSpan(start, start + days * DAY) })
+		out.push({ month: 202601 + m, during: platformRange(start, start + days * DAY) })
 		start += days * DAY
 	}
 	return out
@@ -202,21 +202,21 @@ interface ModelView {
 	readonly months: ReadonlyArray<MonthM>
 	readonly workspaceOrg: ReadonlyMap<string, IdValue>
 	readonly keyWorkspace: ReadonlyMap<string, IdValue>
-	readonly keyActive: ReadonlyMap<string, ReadonlyArray<SpanV>>
+	readonly keyActive: ReadonlyMap<string, ReadonlyArray<RangeV>>
 	readonly routes: ReadonlySet<string>
 	readonly cards: ReadonlyArray<CardM>
 	/** The cards of each model's kind. */
 	readonly cardsOf: ReadonlyMap<string, ReadonlyArray<CardM>>
 	readonly providerRates: ReadonlyMap<
 		string,
-		ReadonlyArray<{ readonly during: SpanV; readonly rate: bigint }>
+		ReadonlyArray<{ readonly during: RangeV; readonly rate: bigint }>
 	>
 	readonly grants: ReadonlyArray<GrantM>
 	readonly caps: ReadonlyMap<string, bigint>
 }
 
-const plain = (s: { readonly start: bigint; readonly end: bigint }): SpanV =>
-	platformSpan(s.start, s.end)
+const plain = (s: { readonly start: bigint; readonly end: bigint }): RangeV =>
+	platformRange(s.start, s.end)
 
 const group = <A, K>(items: ReadonlyArray<A>, by: (a: A) => K): Map<K, Array<A>> => {
 	const out = new Map<K, Array<A>>()
@@ -246,9 +246,9 @@ export const viewOf = (facts: PlatformFacts): ModelView => {
 		workspaceOrg: new Map(Arr.map(facts.Workspace, (w) => [w.id, w.org])),
 		keyWorkspace: new Map(Arr.map(facts.ApiKey, (k) => [k.id, k.workspace])),
 		keyActive: new Map(
-			Arr.map([...group(facts.ApiKeyActive, (a) => a.key)], ([k, spans]) => [
+			Arr.map([...group(facts.ApiKeyActive, (a) => a.key)], ([k, ranges]) => [
 				k,
-				Arr.map(spans, (s) => plain(s.during))
+				Arr.map(ranges, (s) => plain(s.during))
 			])
 		),
 		routes: new Set(Arr.map(facts.Route, (r) => keyOf(r.model, r.provider))),
@@ -279,7 +279,7 @@ export interface UsageRequest {
 	readonly key: IdValue
 	readonly model: IdValue
 	readonly provider: IdValue
-	readonly during: SpanV
+	readonly during: RangeV
 	/** Tokens per kind; a kind left out used none. */
 	readonly tokens: ReadonlyArray<{ readonly kind: TokenKind; readonly tokens: bigint }>
 }
@@ -399,13 +399,13 @@ export const settleRequests = (
 				key: q.key,
 				model: q.model,
 				provider: q.provider,
-				during: spanOf(q.during)
+				during: rangeOf(q.during)
 			},
 			charges: Arr.map(settlement.kinds, (k) => ({
 				event: q.id,
 				kind: k.kind,
 				model: q.model,
-				priced: spanOf(pricedAt(q.during)),
+				priced: rangeOf(pricedAt(q.during)),
 				tokens: P.toTokens(tokensOf(k.kind)),
 				amount: P.toMicros(k.amount),
 				credited: P.toMicros(k.credited)
@@ -417,7 +417,7 @@ export const settleRequests = (
 				event: q.id,
 				kind: d.kind,
 				amount: P.toMicros(d.amount),
-				during: spanOf(q.during)
+				during: rangeOf(q.during)
 			}))
 		})
 	}

@@ -22,7 +22,7 @@
  * - a key over the selection of φ, a law column `CASE WHEN φ THEN n END`, a generation expression;
  * - a containment of the selection of φ into a closed relation, a table CHECK guarded by φ.
  *
- * The oracle is the contract restated over the drawn texts: SQL's three-valued logic, a closed read at an absent key
+ * The oracle is the domain restated over the drawn texts: SQL's three-valued logic, a closed read at an absent key
  * NULL, texts ordered by code point. A list value is a bare literal, which adopts its subject's type and is judged by it,
  * and a concatenation is text of at most its operands' bytes together, a literal operand by its own (README,
  * Text.concat), so a schema whose constant lists a value of more bytes than a concatenation of two literals is

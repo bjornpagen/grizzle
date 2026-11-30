@@ -72,8 +72,8 @@ import {
 	isRosterSubset,
 	Roster,
 	type ScalarType,
-	type SpanCarrier,
-	type SpanInfo,
+	type RangeCarrier,
+	type RangeInfo,
 	type TextInfo,
 	type TextLanguage,
 	type VariantArm,
@@ -84,8 +84,8 @@ import {
 	isDateType,
 	isExactValue,
 	isNumericValue,
-	isSpanCarrier,
-	spanCarriers
+	isRangeCarrier,
+	rangeCarriers
 } from "#compiler/ir/scalar.ts"
 import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
@@ -103,7 +103,7 @@ import { type Cidr, type Inet, isCidrText, isInetText } from "#compiler/scalar/v
  * The wire form the decoder reads before the carrier's rules: every meaning-changing field optional, nested
  * descriptors already decoded.
  */
-interface WireContract {
+interface WireDomain {
 	readonly name: DeclaredName
 	readonly base: ScalarType
 	readonly predicate: ExprTable | undefined
@@ -112,7 +112,7 @@ interface WireContract {
 
 const factShape: S.Shape<Fact> = S.literalsShape(factNames)
 
-/** A contract's facts: distinct, in the one order. */
+/** A domain's facts: distinct, in the one order. */
 const factListShape: S.Shape<ReadonlyArray<Fact>> = S.refine(
 	S.uniqueArray(factShape, (f) => f, "facts"),
 	factsSorted,
@@ -125,7 +125,7 @@ interface WireTypmod {
 	readonly dims: number | undefined
 }
 
-interface WireSpan {
+interface WireRange {
 	readonly endpoint: ScalarType
 	readonly width: bigint | undefined
 }
@@ -134,11 +134,11 @@ interface WireScalarType {
 	readonly carrier: Carrier
 	readonly caps: CapabilitySet | undefined
 	readonly typmod: WireTypmod | undefined
-	readonly contract: WireContract | undefined
+	readonly domain: WireDomain | undefined
 	readonly text: TextInfo | undefined
 	readonly roster: Roster | undefined
 	readonly only: NonEmptyReadonlyArray<string> | undefined
-	readonly span: WireSpan | undefined
+	readonly range: WireRange | undefined
 	readonly digits: number | undefined
 	readonly bound: NumericBound | undefined
 	readonly configuration: TextSearchConfiguration | undefined
@@ -258,7 +258,7 @@ const textInfoShape: S.Shape<TextInfo> = S.unionShape(
 )
 
 /**
- * A declared name, parsed where it is decoded: what a roster names its closed relation by and what names a contract. A
+ * A declared name, parsed where it is decoded: what a roster names its closed relation by and what names a domain. A
  * declared name is the decoded string itself, so a string that parses is its own decoded form.
  */
 const declaredNameShape: S.Shape<DeclaredName> = S.plain({
@@ -303,13 +303,13 @@ export const scalarTypeShape: S.Shape<ScalarType> = S.plain({
 	}
 })
 
-const contractShape: S.Shape<WireContract> = S.structStated(
+const domainShape: S.Shape<WireDomain> = S.structStated(
 	{ name: declaredNameShape, base: scalarTypeShape, facts: factListShape },
 	{ predicate: S.ref("an expression table", () => exprTableShape) },
 	{}
 )
 
-const spanShape: S.Shape<WireSpan> = S.structStated(
+const rangeShape: S.Shape<WireRange> = S.structStated(
 	{ endpoint: scalarTypeShape },
 	{ width: S.bigint },
 	{}
@@ -355,11 +355,11 @@ const wireBody: S.Shape<WireScalarType> = S.structStated(
 	{
 		caps: capabilitySetShape,
 		typmod: typmodShape,
-		contract: contractShape,
+		domain: domainShape,
 		text: textInfoShape,
 		roster: rosterShape,
 		only: S.nonEmptyUniqueStrings("handles"),
-		span: spanShape,
+		range: rangeShape,
 		digits: S.nonNegativeInteger,
 		bound: numericBoundShape,
 		configuration: S.literalsShape(textSearchConfigurations),
@@ -369,26 +369,26 @@ const wireBody: S.Shape<WireScalarType> = S.structStated(
 )
 
 /**
- * A contract's wire descriptor as its variant (ir/scalar.ts ContractType), or the first broken rule: it holds its carrier
- * and the contract alone, its base holding every other field; its base has its carrier and is a value domain a field
- * declares (ir/scalar.ts ContractBase), no computed numeric's narrower bound or exact value, set or bytes; and the predicate's
+ * A domain's wire descriptor as its variant (ir/scalar.ts DomainType), or the first broken rule: it holds its carrier
+ * and the domain alone, its base holding every other field; its base has its carrier and is a value domain a field
+ * declares (ir/scalar.ts DomainBase), no computed numeric's narrower bound or exact value, set or bytes; and the predicate's
  * expression rules hold against the base (expr.ts predicateProblems).
  */
-const narrowContract = (t: WireScalarType, contract: WireContract): ScalarType | string => {
+const narrowDomain = (t: WireScalarType, domain: WireDomain): ScalarType | string => {
 	if (
 		t.caps !== undefined ||
 		t.typmod !== undefined ||
 		t.text !== undefined ||
 		t.roster !== undefined ||
 		t.only !== undefined ||
-		t.span !== undefined ||
+		t.range !== undefined ||
 		t.digits !== undefined ||
 		t.bound !== undefined ||
 		t.variant !== undefined
 	) {
 		return "a domain's descriptor holds its carrier and the domain alone; its base holds the rest"
 	}
-	const { base } = contract
+	const { base } = domain
 	if (base.carrier !== t.carrier) {
 		return "a domain has its base's carrier"
 	}
@@ -416,7 +416,7 @@ const narrowContract = (t: WireScalarType, contract: WireContract): ScalarType |
 	if (base.carrier === "variant") {
 		return "a variant is never a domain's base"
 	}
-	const { name, predicate } = contract
+	const { name, predicate } = domain
 	if (predicate !== undefined) {
 		const [problem] = predicateProblems(predicate, base)
 		if (problem !== undefined) {
@@ -425,12 +425,12 @@ const narrowContract = (t: WireScalarType, contract: WireContract): ScalarType |
 	}
 	return Object.freeze({
 		carrier: base.carrier,
-		contract: Object.freeze({ name, base, predicate, facts: contract.facts })
+		domain: Object.freeze({ name, base, predicate, facts: domain.facts })
 	})
 }
 
-const narrowSpan = (carrier: SpanCarrier, span: WireSpan): SpanInfo | string => {
-	const { endpoint, width } = span
+const narrowRange = (carrier: RangeCarrier, range: WireRange): RangeInfo | string => {
+	const { endpoint, width } = range
 	const want = carrier === "range4" ? "int4" : carrier === "range8" ? "int8" : "date"
 	if (endpoint.carrier !== want) {
 		return `a ${carrier} range has a ${want} endpoint`
@@ -480,12 +480,12 @@ const narrowVectorTypmod = (typmod: WireTypmod | undefined): VectorTypmod | stri
 }
 
 /**
- * A wire descriptor as its carrier's variant, or the first broken rule: a contract's (narrowContract), or a plain one.
- * Each variant is rebuilt with the keys in the wire order (carrier, caps, typmod, contract, text, roster, only, span,
+ * A wire descriptor as its carrier's variant, or the first broken rule: a domain's (narrowDomain), or a plain one.
+ * Each variant is rebuilt with the keys in the wire order (carrier, caps, typmod, domain, text, roster, only, range,
  * digits, bound, configuration, variant), so decoding is idempotent.
  */
 const narrow = (t: WireScalarType): ScalarType | string =>
-	t.contract === undefined ? narrowPlain(t) : narrowContract(t, t.contract)
+	t.domain === undefined ? narrowPlain(t) : narrowDomain(t, t.domain)
 
 /** A plain wire descriptor as its carrier's variant, or the first broken rule. */
 const narrowPlain = (t: WireScalarType): ScalarType | string => {
@@ -502,7 +502,7 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 	if (carrier !== "code" && t.only !== undefined) {
 		return "only a closed id holds a subset of its roster"
 	}
-	if (!isSpanCarrier(carrier) && t.span !== undefined) {
+	if (!isRangeCarrier(carrier) && t.range !== undefined) {
 		return "only a range type has a range endpoint"
 	}
 	if (carrier !== "numeric" && carrier !== "vector" && t.typmod !== undefined) {
@@ -520,12 +520,12 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 	if (t.variant !== undefined && carrier !== "variant") {
 		return "only a variant states its arms"
 	}
-	const contract = undefined
+	const domain = undefined
 	switch (carrier) {
 		case "int2":
 		case "int4":
 		case "int8":
-			return Object.freeze({ carrier, caps, contract })
+			return Object.freeze({ carrier, caps, domain })
 		case "numeric": {
 			if (t.typmod === undefined) {
 				if (t.bound === undefined) {
@@ -535,7 +535,7 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 					carrier,
 					caps,
 					typmod: undefined,
-					contract: undefined,
+					domain: undefined,
 					bound: Object.freeze({ digits: t.bound.digits, scale: t.bound.scale })
 				})
 			}
@@ -543,9 +543,7 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 				return "numeric(p, s) carries its typmod, never a computed bound"
 			}
 			const typmod = narrowNumericTypmod(t.typmod)
-			return typeof typmod === "string"
-				? typmod
-				: Object.freeze({ carrier, caps, typmod, contract })
+			return typeof typmod === "string" ? typmod : Object.freeze({ carrier, caps, typmod, domain })
 		}
 		case "float4":
 		case "float8":
@@ -555,12 +553,12 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 		case "date":
 		case "inet":
 		case "cidr":
-			return Object.freeze({ carrier, caps, contract })
+			return Object.freeze({ carrier, caps, domain })
 		case "text":
 			if (t.text === undefined) {
 				return "a text type carries regex metadata"
 			}
-			return Object.freeze({ carrier, caps, contract, text: t.text })
+			return Object.freeze({ carrier, caps, domain, text: t.text })
 		case "code": {
 			if (t.roster === undefined) {
 				return "a closed id names its roster"
@@ -569,44 +567,42 @@ const narrowPlain = (t: WireScalarType): ScalarType | string => {
 			if (only !== undefined && !isRosterSubset(roster, only)) {
 				return "a closed id's subset holds handles of its roster, each once in its order, short of every handle"
 			}
-			return Object.freeze({ carrier, caps, contract, roster, only })
+			return Object.freeze({ carrier, caps, domain, roster, only })
 		}
 		case "bits":
 			if (t.roster === undefined) {
 				return "a set names its roster"
 			}
-			return Object.freeze({ carrier, caps, contract, roster: t.roster })
+			return Object.freeze({ carrier, caps, domain, roster: t.roster })
 		case "bytes":
 		case "sha256":
-			return Object.freeze({ carrier, caps, contract })
+			return Object.freeze({ carrier, caps, domain })
 		case "range4":
 		case "range8":
 		case "rangeDate": {
-			if (t.span === undefined) {
+			if (t.range === undefined) {
 				return "a range type names its endpoint"
 			}
-			const span = narrowSpan(carrier, t.span)
-			return typeof span === "string" ? span : Object.freeze({ carrier, caps, contract, span })
+			const range = narrowRange(carrier, t.range)
+			return typeof range === "string" ? range : Object.freeze({ carrier, caps, domain, range })
 		}
 		case "vector": {
 			const typmod = narrowVectorTypmod(t.typmod)
-			return typeof typmod === "string"
-				? typmod
-				: Object.freeze({ carrier, caps, typmod, contract })
+			return typeof typmod === "string" ? typmod : Object.freeze({ carrier, caps, typmod, domain })
 		}
 		case "tsvector":
 			return t.configuration === undefined
 				? "a search document names its text search configuration"
-				: Object.freeze({ carrier, caps, contract, configuration: t.configuration })
+				: Object.freeze({ carrier, caps, domain, configuration: t.configuration })
 		case "exactInteger":
 		case "exactMoney":
 			return t.digits === undefined
 				? `${carrier} carries its digit bound`
-				: Object.freeze({ carrier, caps, contract, digits: t.digits })
+				: Object.freeze({ carrier, caps, domain, digits: t.digits })
 		case "variant":
 			return t.variant === undefined
 				? "a variant states its arms"
-				: Object.freeze({ carrier, caps, contract, variant: t.variant })
+				: Object.freeze({ carrier, caps, domain, variant: t.variant })
 	}
 }
 
@@ -680,7 +676,7 @@ export const literalShape: S.Shape<TypedLiteral> = S.tagged<TypedLiteral>()("kin
 	cidr: S.struct({ value: cidrShape }),
 	handle: S.struct({ handle: S.nonEmptyString }),
 	handles: S.struct({ handles: S.array(S.nonEmptyString) }),
-	span: S.struct({ start: S.bigint, end: S.bigint }),
+	range: S.struct({ start: S.bigint, end: S.bigint }),
 	vector: S.struct({
 		value: S.canonicalParsed(
 			vectorTag,
@@ -703,7 +699,7 @@ const depsShape: S.Shape<ExprDeps> = S.struct({
 })
 
 /**
- * scalar.ts and this module import each other (a contract predicate is an ExprTable), so the scalar shape is read
+ * scalar.ts and this module import each other (a domain predicate is an ExprTable), so the scalar shape is read
  * at each decode (S.ref), never while the modules are evaluated.
  */
 const scalarTypeRef = S.ref("a scalar type", () => scalarTypeShape)
@@ -714,7 +710,7 @@ const opIdShape: S.Shape<OpId> = S.unionShape(
 	S.interned(
 		S.struct({
 			code: S.literalsShape(rangeOpCodes),
-			carrier: S.literalsShape(spanCarriers)
+			carrier: S.literalsShape(rangeCarriers)
 		}),
 		(parts: RangeOpParts) => rangeOp(parts.code, parts.carrier)
 	)

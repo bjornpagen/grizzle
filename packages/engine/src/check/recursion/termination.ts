@@ -530,7 +530,7 @@ const booleanValues = [false, true] as const
 
 /**
  * The values a state column of `type` can hold when its domain is finite: a boolean's two and a closed id's live
- * handles, through its contracts; undefined for an unbounded domain. No state column is a set (StateType).
+ * handles, through its domains; undefined for an unbounded domain. No state column is a set (StateType).
  */
 const domainSize = (type: StateType): bigint | undefined => {
 	const base = baseOf(type)
@@ -589,7 +589,7 @@ const cappedByDomain = (type: StateType, count: bigint): bigint => {
  * recursive UNION holds every one of them in a seen-state hash, which PostgreSQL keeps in memory and never spills
  * (nodeRecursiveunion.c): its size is the run's to meet, never a compiler's threshold to refuse.
  *
- * The range a counter's component spans, every integer between its least and its greatest value, bounds every state
+ * The range a counter's component ranges, every integer between its least and its greatest value, bounds every state
  * of its columns, so the step computes, on any state a counter column holds, the state plus one of the column's steps:
  * the column's counter interval, [least + the most negative step, greatest + the most positive step], the steps
  * taken as 0 where none is negative or none positive. It holds the value one step past the bound, which PostgreSQL

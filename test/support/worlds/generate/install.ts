@@ -205,7 +205,7 @@ const resolveRule =
 				const value = pooled(base, f.domain, source.draw(poolIndex))
 				/**
 				 * A constant head field: a roster's typed handle, its type carried by the value; else a plain literal, which
-				 * grizzle types by its JavaScript value, so none of a value that has no default type (a span).
+				 * grizzle types by its JavaScript value, so none of a value that has no default type (a range).
 				 */
 				const constant: Term | undefined =
 					f.domain.kind === "handle"
@@ -539,7 +539,7 @@ const resolveLogins =
  * literal; filters of comparisons, matches and negations of linked relations, closed rosters and contexts; contexts
  * matched or negated), write lists of writable entries at most one per relation, a written query entry's target held
  * whole beside it, and one or two logins,
- * every role in exactly one. A case draws its swarm first, then one to three roles under it, each in its own span.
+ * every role in exactly one. A case draws its swarm first, then one to three roles under it, each in its own region.
  */
 export const installGen =
 	(base: BaseSpec): Gen<InstallSpec> =>

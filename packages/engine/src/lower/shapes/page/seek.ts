@@ -105,7 +105,7 @@ export const variantDirection = (variant: PageVariant): PageDirection => {
  * The zero-column relation orders by the empty comparison tuple: nothing is strictly after or before it.
  *
  * Each boundary value is one placeholder, cast to its comparator's base type: a comparison parameter casts to the base
- * type, so the indexed column is never cast, and a contract field compares as its base. The values are the anchor key's
+ * type, so the indexed column is never cast, and a domain field compares as its base. The values are the anchor key's
  * values as their comparators' codecs write them (adapter/page/window.ts).
  */
 export interface Seek {

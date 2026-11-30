@@ -20,7 +20,7 @@ export type OperandIndex = 0 | 1 | 2 | 3
  * - `fits`: a cast's value other than NaN fits its target, a narrower carrier, a numeric typmod or an exact integer's
  *   digits, once the cast rounds it; NaN passes a typmod, and a cast that NaN would fail into an integer, an exact
  *   integer or money also requires `finite`;
- * - `contract`: the value satisfies the contract a domain cast enters;
+ * - `domain`: the value satisfies the domain a domain cast enters;
  * - `language`: the text a domain cast enters a regex-refined text with lies in the refinement's language;
  * - `powerDomain`: power's base is never below zero, and never zero or its exponent never below zero, the facts a
  *   term's TypeScript type states;
@@ -35,7 +35,7 @@ export type OperandIndex = 0 | 1 | 2 | 3
  *   wall clock at it is defined.
  *
  * nonzero, nonnegative and finite are facts a term's TypeScript type states (Facts), exactly, and powerDomain rests on
- * them; fits, contract, powerRange, bucketDomain and clock rest on numeric bounds no TypeScript type can state, which
+ * them; fits, domain, powerRange, bucketDomain and clock rest on numeric bounds no TypeScript type can state, which
  * the lowering's bound domain proves (scalar/compute/bounds.ts), and integral on the scale those bounds hold of the
  * operand (Bounds `scale`), a numeric(p, 0)'s or an integer's 0; language and lexical rest on the operand's text
  * refinement, whose language the lowering proves included in the target's pattern or form (scalar/regex/inclusion.ts);
@@ -70,10 +70,10 @@ export type ParseForm = (typeof parseForms)[number]
 /** A fact about every value of a term that its type states: never zero, never below zero, never NaN or an infinity. */
 export type Fact = "nonzero" | "nonnegative" | "finite"
 
-/** Every fact, in the one order a contract's list of them keeps. */
+/** Every fact, in the one order a domain's list of them keeps. */
 export const factNames = ["finite", "nonnegative", "nonzero"] as const satisfies ReadonlyArray<Fact>
 
-/** Whether a list of facts is in the one order, each once: what a contract's declaration holds. */
+/** Whether a list of facts is in the one order, each once: what a domain's declaration holds. */
 export const factsSorted = (facts: ReadonlyArray<Fact>): boolean =>
 	facts.every((f, i) => {
 		const before = facts[i - 1]
@@ -81,7 +81,7 @@ export const factsSorted = (facts: ReadonlyArray<Fact>): boolean =>
 	})
 
 /**
- * Where a fact comes from: a literal's own value; a contract that declares the fact, which its build checked against
+ * Where a fact comes from: a literal's own value; a domain that declares the fact, which its build checked against
  * its predicate; the guard of the Logic.when whose branch the term stands in; or the term's type, which holds no
  * value without it (an integer is finite).
  */
@@ -94,7 +94,7 @@ export type FactSource =
 /**
  * What a proof rests on: an operand's fact and its source; a closed finite interval every value of the operand but NaN
  * lies in, and whether NaN is among its values, which the bound domain derived from carrier ranges, typmods, a
- * computed numeric's proved bound, contracts' atoms, literals, exact digit bounds, guards and recursion bounds; or
+ * computed numeric's proved bound, domains' atoms, literals, exact digit bounds, guards and recursion bounds; or
  * an operand whose value is checked against a refinement where it is no read's evaluation: a literal at compile time
  * (DomainLiteral), a parameter at bind, or a written value by the write itself, whose refusal is the write's outcome
  * (README: writes keep their value checks).

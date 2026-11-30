@@ -93,7 +93,7 @@ export const numericGen: Gen<FieldDesc> = (source) => ({
 	scale: source.draw(smallFirst(int(0, 4), int(numericMinScale, numericMaxScale)))
 })
 
-/** A span's endpoint: integer or bigint, or a contract over one. */
+/** A range's endpoint: integer or bigint, or a domain over one. */
 const endpointGen: Gen<FieldDesc> = (source) => {
 	const base: FieldDesc = { kind: "pg", type: source.draw(boolean) ? "int8" : "int4" }
 	return source.draw(boolean)
@@ -101,8 +101,8 @@ const endpointGen: Gen<FieldDesc> = (source) => {
 		: { kind: "domain", name: source.draw(nameGen), base, predicate: undefined, facts: [] }
 }
 
-/** A declared type of no contract and no set: the kinds a contract's base may be. */
-const contractBaseGen: Gen<DeclaredSketch> = oneOf<DeclaredSketch>([
+/** A declared type of no domain and no set: the kinds a domain's base may be. */
+const domainBaseGen: Gen<DeclaredSketch> = oneOf<DeclaredSketch>([
 	map(element(pgScalarNames), (type) => ({ desc: { kind: "pg", type }, rosters: noRosters })),
 	map(numericGen, (desc) => ({ desc, rosters: noRosters })),
 	constant<DeclaredSketch>({ desc: { kind: "uuid" }, rosters: noRosters }),
@@ -132,16 +132,16 @@ const setGen: Gen<DeclaredSketch> = map(rosterGen, (roster) => ({
 }))
 
 /**
- * A declared type of every kind: a base, a set over a roster, a contract over a base (natural, the builtin contract,
+ * A declared type of every kind: a base, a set over a roster, a domain over a base (natural, the builtin domain,
  * among them).
  */
 export const declaredGen: Gen<DeclaredSketch> = weighted<DeclaredSketch>([
-	[6, contractBaseGen],
+	[6, domainBaseGen],
 	[1, setGen],
 	[
 		2,
 		(source) => {
-			const base = source.draw(contractBaseGen)
+			const base = source.draw(domainBaseGen)
 			return {
 				desc: {
 					kind: "domain",

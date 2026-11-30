@@ -76,7 +76,7 @@ import { declaredGen } from "#test/support/unit/ir/types.ts"
 /** A decimal of its canonical text. */
 const dec = (text: string) => defined(DecimalText.parse(text))
 
-/** Budget: a contract over numeric(12, 2). */
+/** Budget: a domain over numeric(12, 2). */
 const budget: FieldDesc = {
 	kind: "domain",
 	name: "Budget",
@@ -202,9 +202,9 @@ export const rule: RuleDesc = {
 		},
 		{
 			kind: "allen",
-			left: { kind: "literal", value: { span: { start: 1n, end: 5n } } },
+			left: { kind: "literal", value: { range: { start: 1n, end: 5n } } },
 			mask: 0b1_1111_1111,
-			right: { kind: "literal", value: { span: { start: 3, end: 9 } } }
+			right: { kind: "literal", value: { range: { start: 3, end: 9 } } }
 		}
 	],
 	head: {
@@ -240,7 +240,7 @@ export const rule: RuleDesc = {
 			kind: "literal",
 			value: succeeded(VectorText.of(Float32Array.of(0.5, 1, 0.25)))
 		},
-		spans: {
+		ranges: {
 			kind: "producer",
 			fn: "intersection",
 			args: [
@@ -536,7 +536,7 @@ const current: QueryDesc = versioned(
 			{
 				kind: "pointIn",
 				point: { kind: "param", name: "now", type: { kind: "pg", type: "int8" } },
-				span: { kind: "var", var: "v2" }
+				range: { kind: "var", var: "v2" }
 			}
 		],
 		head: { id: { kind: "var", var: "v1" } },
@@ -601,8 +601,8 @@ const workload: WorkloadDesc = {
 /** The rule's first condition. */
 const expr: ExprDesc = defined(rule.where[0])
 
-/** The expression kinds the rule does not reach: a cast, a base, an or and a point-in-span test. */
-const castsAndSpans: ExprDesc = {
+/** The expression kinds the rule does not reach: a cast, a base, an or and a point-in-range test. */
+const castsAndRanges: ExprDesc = {
 	kind: "or",
 	args: [
 		{
@@ -621,7 +621,7 @@ const castsAndSpans: ExprDesc = {
 		{
 			kind: "pointIn",
 			point: { kind: "literal", value: 4n },
-			span: { kind: "literal", value: { span: { start: 1n, end: 5n } } }
+			range: { kind: "literal", value: { range: { start: 1n, end: 5n } } }
 		}
 	]
 }
@@ -636,7 +636,7 @@ const samples: ReadonlyArray<readonly [DescKind, unknown]> = [
 	["query", recursive],
 	["rule", rule],
 	["expr", expr],
-	["expr", castsAndSpans],
+	["expr", castsAndRanges],
 	["field", budget],
 	["changeSet", changeSet],
 	["workload", workload]
@@ -1390,7 +1390,7 @@ const exprGen = (depth: number): Gen<ExprDesc> => {
 			},
 			arg: source.draw(inner)
 		}),
-		(source) => ({ kind: "pointIn", point: source.draw(inner), span: source.draw(inner) }),
+		(source) => ({ kind: "pointIn", point: source.draw(inner), range: source.draw(inner) }),
 		map(args, (a): ExprDesc => ({ kind: "compute", fn: "add", args: a }))
 	])
 }

@@ -62,7 +62,7 @@ export const catalogsResolvesEachPersonKeyToItsConstraintAndAScanProvesExactlyTh
 							assert.deepEqual(resolved, {
 								relation: "Person",
 								columns: k.fields,
-								spans: k.spans,
+								ranges: k.ranges,
 								constraint: k.constraint,
 								kind: k.kind
 							})

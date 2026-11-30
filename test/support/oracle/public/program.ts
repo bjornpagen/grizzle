@@ -33,7 +33,7 @@ type DrawnCarrier = Exclude<
  * schema compiler derives for it (generate.ts): integer, bigint, the wide numeric (gen/domain.ts wideNumericTypmod,
  * never a key), numeric(5,2), double precision, money, boolean, the generated bounded text, unbounded prose (str.regex("^.*$",
  * "su"), whose values come from the literal dictionary and include what array_out must quote), uuid, the handle of the
- * case's closed roster, smallint, real, a span over integer and over bigint, and a vector of three dimensions
+ * case's closed roster, smallint, real, a range over integer and over bigint, and a vector of three dimensions
  * (vector(3)), whose -0 components are its twin spellings. A field's recorded pick names an index of fieldKinds,
  * these kinds in this record's order, so a kind joins at the end and every kept pick keeps its kind. A set over a
  * roster is no drawn kind, and neither is bytes, which the reference's equality and order never read, nor inet and cidr,
@@ -52,8 +52,8 @@ const drawnKinds = {
 	code: ["handle"],
 	int2: ["int2"],
 	float4: ["float4"],
-	range4: ["span4"],
-	range8: ["span8"],
+	range4: ["range4"],
+	range8: ["range8"],
 	vector: ["vector"]
 } as const satisfies { readonly [C in DrawnCarrier]: Arr.NonEmptyReadonlyArray<string> }
 
@@ -67,8 +67,8 @@ export const fieldKinds: Arr.NonEmptyReadonlyArray<DrawnKind> = [
 ]
 
 /**
- * A field's kind: a drawn one, or the contract Tick over bigint (contract("Tick", int8)), which only the gate of
- * its parameters adds to a relation. A gate adds a span field of the case's span kind where Allen relations or point
+ * A field's kind: a drawn one, or the domain Tick over bigint (domain("Tick", int8)), which only the gate of
+ * its parameters adds to a relation. A gate adds a range field of the case's range kind where Allen relations or point
  * memberships are drawn.
  */
 export type FieldKind = DrawnKind | "tick"
@@ -236,7 +236,7 @@ export interface Var {
 
 /**
  * How a parameter is declared: with its compared field's base descriptor (declaredParamType), or with the field's own
- * descriptor, a contract's or a typmod's.
+ * descriptor, a domain's or a typmod's.
  */
 export type ParamDeclaration =
 	| { readonly kind: "base" }
@@ -314,7 +314,7 @@ export interface InSet {
 	readonly values: ReadonlyArray<TypedLiteral>
 }
 
-/** r.allen(left, mask, right) over two span variables: their Allen relation is one the mask holds. */
+/** r.allen(left, mask, right) over two range variables: their Allen relation is one the mask holds. */
 export interface AllenAtom {
 	readonly left: Var
 	readonly mask: AllenMask
@@ -322,12 +322,12 @@ export interface AllenAtom {
 }
 
 /**
- * r.pointIn(point, span): the point lies in the half-open span; the point is of the span's endpoint type.
- * r.pointIn takes a term first, so the point is a variable of the span's endpoint type, never a literal or a parameter.
+ * r.pointIn(point, range): the point lies in the half-open range; the point is of the range's endpoint type.
+ * r.pointIn takes a term first, so the point is a variable of the range's endpoint type, never a literal or a parameter.
  */
 export interface PointIn {
 	readonly point: Var
-	readonly span: Var
+	readonly range: Var
 }
 
 /**
@@ -339,9 +339,9 @@ export interface Connective {
 	readonly args: ReadonlyArray<Comparison>
 }
 
-/** The endpoint type of a span variable: integer for a span over integer, bigint for one over bigint. */
-export const endpointType = (span: Var): ScalarType =>
-	span.field.type.carrier === "range8"
+/** The endpoint type of a range variable: integer for a range over integer, bigint for one over bigint. */
+export const endpointType = (range: Var): ScalarType =>
+	range.field.type.carrier === "range8"
 		? scalarOfSpec({ carrier: "int8" })
 		: scalarOfSpec({ carrier: "int4" })
 
@@ -392,7 +392,7 @@ export type ArgTerm =
 	| { readonly kind: "padded"; readonly padding: Padding }
 
 /**
- * A scalar term over one numeric variable (int4, int8, numeric, numeric(5,2) or Tick): Type.base(v), a contract's
+ * A scalar term over one numeric variable (int4, int8, numeric, numeric(5,2) or Tick): Type.base(v), a domain's
  * base value and identity elsewhere; Num.numeric(v); Logic.cond(r.<op>(v, than), v, otherwise); a
  * padding; or one of the readings PostgreSQL defines over a numeric's display scale (registry.ts "displayScale"), each
  * a computed numeric, over a wide numeric variable or a padding: Num.div(a, divisor), a quotient by a nonzero literal;

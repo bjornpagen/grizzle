@@ -8,11 +8,11 @@
  * counted family draws is a fact's field, so every sum below is the host's own, over the members' rows, each counted
  * once by its key. A law is a predicate a state holds or breaks, named by the statement that declares it; a suite reads
  * its law id through the naming door when it compares the law with the one grizzle reported:
- * - a key: no two facts agree on the key's fields; a span key: no two facts agree on its scalar fields while their
- *   spans overlap. A relation's primary key is a span key when one of its fields is a span;
+ * - a key: no two facts agree on the key's fields; a range key: no two facts agree on its scalar fields while their
+ *   ranges overlap. A relation's primary key is a range key when one of its fields is a range;
  * - a containment: every source fact's fields, where the source's selection holds, are some target fact's fields where
  *   the target's selection holds;
- * - a coverage: the target facts agreeing with a source fact on its scalar fields cover its span with theirs, which may
+ * - a coverage: the target facts agreeing with a source fact on its scalar fields cover its range with theirs, which may
  *   abut;
  * - a counted family: every member's group fields are the key of some owner fact (its owner axis);
  * - a fold: each owner's accumulator is the sum of its members' step values. grizzle accumulates it from the members'
@@ -22,8 +22,8 @@
  *   members' step values, an empty family's zero;
  * - a state's detail row, its mirrors with the parents in that state: every detail fact's key is the key of a parent
  *   fact in that state; and its reverse law: every parent fact in that state has its detail fact.
- * The contracts' checks (an amount at least zero) and the closed rosters' heads are left out: no write the suites build
- * holds a value outside its contract or its roster.
+ * The domains' checks (an amount at least zero) and the closed rosters' heads are left out: no write the suites build
+ * holds a value outside its domain or its roster.
  *
  * A write is its operations: facts deleted, inserted, and put at their keys. grizzle applies them as sets: the state
  * after is (S \ D \ the facts at the put keys) ∪ I ∪ P. A write that leaves the state as it was is no-change, one whose
@@ -52,7 +52,7 @@ import * as P from "#test/support/fixtures/api/platform.ts"
 import { type Atom, sameIdentity, type ValueIdentity } from "#test/support/kernel/identity.ts"
 import type { LawNames } from "#test/support/kernel/naming.ts"
 import { loadOrder, type PlatformFacts } from "#test/support/platform/generate.ts"
-import { coveredBy, overlaps, type SpanV, platformSpan } from "#test/support/platform/model.ts"
+import { coveredBy, overlaps, type RangeV, platformRange } from "#test/support/platform/model.ts"
 
 export type RelationName = (typeof loadOrder)[number]
 export type PlatformRow = Readonly<Record<string, unknown>>
@@ -67,7 +67,7 @@ export const rowsIn = (s: State, relation: RelationName): ReadonlyArray<Platform
 	s.get(relation) ?? []
 
 /**
- * A host value's identity: a uuid, enum label or text; an integer, whichever host type carries it, as a bigint; a span
+ * A host value's identity: a uuid, enum label or text; an integer, whichever host type carries it, as a bigint; a range
  * by its bounds. Its kind comes first, so the atoms of several values in a row are self-delimiting
  * (kernel/identity.ts). Any other value is a defect of the suite that wrote it.
  */
@@ -84,7 +84,7 @@ const hostValueAtoms = (v: unknown): ValueIdentity => {
 	if (typeof v === "boolean") {
 		return ["b", v]
 	}
-	const s = spanValue(v)
+	const s = rangeValue(v)
 	return ["r", s.start, s.end]
 }
 
@@ -92,8 +92,8 @@ const hostValueAtoms = (v: unknown): ValueIdentity => {
 export const sameHostValue = (a: unknown, b: unknown): boolean =>
 	sameIdentity(hostValueAtoms(a), hostValueAtoms(b))
 
-/** A span value's bounds. */
-export const spanValue = (v: unknown): SpanV => {
+/** A range value's bounds. */
+export const rangeValue = (v: unknown): RangeV => {
 	if (
 		typeof v === "object" &&
 		v !== null &&
@@ -102,7 +102,7 @@ export const spanValue = (v: unknown): SpanV => {
 		(typeof v.start === "bigint" || typeof v.start === "number") &&
 		(typeof v.end === "bigint" || typeof v.end === "number")
 	) {
-		return platformSpan(BigInt(v.start), BigInt(v.end))
+		return platformRange(BigInt(v.start), BigInt(v.end))
 	}
 	throw new Error(`no platform value: ${String(v)}`)
 }
@@ -171,7 +171,7 @@ const stateDifference = (a: State, b: State): string | undefined => {
 
 export type LawFamily =
 	| "key"
-	| "span key"
+	| "range key"
 	| "containment"
 	| "coverage"
 	| "family"
@@ -223,24 +223,24 @@ const rowsOf = (s: State, at: Side): ReadonlyArray<PlatformRow> =>
 		Arr.every(Rec.toEntries(at.where), ([f, label]) => row[f] === label)
 	)
 
-/** Two rows of `rows` agreeing on `fields` (span keys: overlapping on `spanField` too). */
+/** Two rows of `rows` agreeing on `fields` (range keys: overlapping on `rangeField` too). */
 const keyBroken = (rows: ReadonlyArray<PlatformRow>, fields: ReadonlyArray<string>): boolean =>
 	tupleSetOf(Arr.map(rows, (row) => keyAtoms(row, fields))).size !== rows.length
 
-const spanKeyBroken = (
+const rangeKeyBroken = (
 	rows: ReadonlyArray<PlatformRow>,
 	scalars: ReadonlyArray<string>,
-	spanField: string
+	rangeField: string
 ): boolean => {
-	const groups = new TupleMap<ValueIdentity, Array<SpanV>>()
+	const groups = new TupleMap<ValueIdentity, Array<RangeV>>()
 	for (const row of rows) {
 		const k = keyAtoms(row, scalars)
-		const spans = groups.get(k) ?? []
-		groups.set(k, spans)
-		spans.push(spanValue(row[spanField]))
+		const ranges = groups.get(k) ?? []
+		groups.set(k, ranges)
+		ranges.push(rangeValue(row[rangeField]))
 	}
-	return Arr.some([...groups.values()], (spans) =>
-		Arr.some(spans, (a, i) => Arr.some(spans, (b, j) => i < j && overlaps(a, b)))
+	return Arr.some([...groups.values()], (ranges) =>
+		Arr.some(ranges, (a, i) => Arr.some(ranges, (b, j) => i < j && overlaps(a, b)))
 	)
 }
 
@@ -249,22 +249,25 @@ const containBroken = (s: State, source: Side, target: Side): boolean => {
 	return Arr.some(rowsOf(s, source), (row) => !held.has(keyAtoms(row, source.fields)))
 }
 
-/** The source's last field and the target's are the spans; the fields before them pair the facts. */
+/** The source's last field and the target's are the ranges; the fields before them pair the facts. */
 const coverBroken = (s: State, source: Side, target: Side): boolean => {
 	const scalars = (at: Side) => at.fields.slice(0, -1)
-	const spanField = (at: Side) =>
-		defined(at.fields[at.fields.length - 1], `${at.relation}'s span field`)
-	const spans = new TupleMap<ValueIdentity, Array<SpanV>>()
+	const rangeField = (at: Side) =>
+		defined(at.fields[at.fields.length - 1], `${at.relation}'s range field`)
+	const ranges = new TupleMap<ValueIdentity, Array<RangeV>>()
 	for (const row of rowsOf(s, target)) {
 		const k = keyAtoms(row, scalars(target))
-		const list = spans.get(k) ?? []
-		spans.set(k, list)
-		list.push(spanValue(row[spanField(target)]))
+		const list = ranges.get(k) ?? []
+		ranges.set(k, list)
+		list.push(rangeValue(row[rangeField(target)]))
 	}
 	return Arr.some(
 		rowsOf(s, source),
 		(row) =>
-			!coveredBy(spans.get(keyAtoms(row, scalars(source))) ?? [], spanValue(row[spanField(source)]))
+			!coveredBy(
+				ranges.get(keyAtoms(row, scalars(source))) ?? [],
+				rangeValue(row[rangeField(source)])
+			)
 	)
 }
 
@@ -311,16 +314,16 @@ const sumAt = (
 	owner: PlatformRow
 ): bigint => sums.get(keyAtoms(owner, f.key)) ?? 0n
 
-/** A relation's primary key: its fields, or its scalar fields and its span field. */
+/** A relation's primary key: its fields, or its scalar fields and its range field. */
 type PrimaryKey =
 	| { readonly kind: "key"; readonly fields: ReadonlyArray<string> }
-	| { readonly kind: "span key"; readonly scalars: ReadonlyArray<string>; readonly span: string }
+	| { readonly kind: "range key"; readonly scalars: ReadonlyArray<string>; readonly range: string }
 
 const pk = (...fields: ReadonlyArray<string>): PrimaryKey => ({ kind: "key", fields })
-const spanPk = (spanField: string, ...scalars: ReadonlyArray<string>): PrimaryKey => ({
-	kind: "span key",
+const rangePk = (rangeField: string, ...scalars: ReadonlyArray<string>): PrimaryKey => ({
+	kind: "range key",
 	scalars,
-	span: spanField
+	range: rangeField
 })
 
 const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
@@ -332,16 +335,16 @@ const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
 	WorkspaceLimit: pk("workspace", "month"),
 	ApiKey: pk("id"),
 	Revocation: pk("key"),
-	ApiKeyActive: spanPk("during", "key"),
+	ApiKeyActive: rangePk("during", "key"),
 	Provider: pk("id"),
 	Model: pk("id"),
 	Route: pk("model", "provider"),
-	ProviderPrice: spanPk("during", "provider", "model", "kind"),
+	ProviderPrice: rangePk("during", "provider", "model", "kind"),
 	RateCard: pk("id"),
-	RateTier: spanPk("tier", "card"),
+	RateTier: rangePk("tier", "card"),
 	CreditGrant: pk("id"),
 	Subscription: pk("id"),
-	Segment: spanPk("during", "subscription"),
+	Segment: rangePk("during", "subscription"),
 	UsageEvent: pk("id"),
 	EventCharge: pk("event"),
 	UsageCharge: pk("event", "kind"),
@@ -351,7 +354,7 @@ const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
 	InvoiceLine: pk("id"),
 	UsageLine: pk("line"),
 	PlanLine: pk("line"),
-	Allocation: spanPk("during", "line"),
+	Allocation: rangePk("during", "line"),
 	Payment: pk("invoice"),
 	Voiding: pk("invoice"),
 	Dispute: pk("invoice"),
@@ -361,7 +364,7 @@ const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
 /** The fields a put replaces the fact at. */
 const keyFieldsOf = (relation: RelationName): ReadonlyArray<string> => {
 	const key = primaryKeys[relation]
-	return key.kind === "key" ? key.fields : [...key.scalars, key.span]
+	return key.kind === "key" ? key.fields : [...key.scalars, key.range]
 }
 
 const primaryKeyLaw = (relation: RelationName): HostLaw => {
@@ -375,23 +378,23 @@ const primaryKeyLaw = (relation: RelationName): HostLaw => {
 		broken: (s) =>
 			key.kind === "key"
 				? keyBroken(rowsIn(s, relation), key.fields)
-				: spanKeyBroken(rowsIn(s, relation), key.scalars, key.span)
+				: rangeKeyBroken(rowsIn(s, relation), key.scalars, key.range)
 	}
 }
 
-const spanKey = (
+const rangeKey = (
 	name: string,
 	statement: Statement,
 	relation: RelationName,
 	scalars: ReadonlyArray<string>,
-	spanField: string
+	rangeField: string
 ): HostLaw => ({
 	name,
-	family: "span key",
+	family: "range key",
 	relations: [relation],
 	checkedAt: [relation],
 	id: (names) => names.lawOf(statement),
-	broken: (s) => spanKeyBroken(rowsIn(s, relation), scalars, spanField)
+	broken: (s) => rangeKeyBroken(rowsIn(s, relation), scalars, rangeField)
 })
 
 const containment = (name: string, statement: Statement, source: Side, target: Side): HostLaw => ({
@@ -574,11 +577,11 @@ const invoiceRefunds = counted("Refund", ["invoice"], "Invoice", ["id"], "refund
 /** Every law the platform declares, in the order the fixture states them. */
 export const platformLaws: ReadonlyArray<HostLaw> = [
 	...Arr.map(loadOrder, (relation) => primaryKeyLaw(relation)),
-	spanKey("rateInForce", P.rateInForce, "RateCard", ["model", "kind"], "during"),
-	spanKey("invoicePeriods", P.invoicePeriods, "Invoice", ["org"], "period"),
-	spanKey("dayOfSpan", P.dayOfSpan, "Day", [], "during"),
-	spanKey("monthOfSpan", P.monthOfSpan, "Month", [], "during"),
-	spanKey("grantValidity", P.grantValidity, "CreditGrant", ["id"], "valid"),
+	rangeKey("rateInForce", P.rateInForce, "RateCard", ["model", "kind"], "during"),
+	rangeKey("invoicePeriods", P.invoicePeriods, "Invoice", ["org"], "period"),
+	rangeKey("dayOfRange", P.dayOfRange, "Day", [], "during"),
+	rangeKey("monthOfRange", P.monthOfRange, "Month", [], "during"),
+	rangeKey("grantValidity", P.grantValidity, "CreditGrant", ["id"], "valid"),
 	contains(
 		contained(on(P.ParentOrg, "child"), on(P.Org, "id")),
 		side("ParentOrg", "child"),

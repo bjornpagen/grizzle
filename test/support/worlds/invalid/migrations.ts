@@ -53,7 +53,7 @@ const standInsOf = (law: LawSpec, standIn: LawId): LawIds => ({ kind: law.kind, 
 const relationsOf = (law: LawSpec): ReadonlyArray<string> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return [law.relation]
 		case "contained":
@@ -96,7 +96,7 @@ export const takenIdentity = (base: BaseSpec, law: LawSpec): boolean => {
 					old.relation === law.relation &&
 					conversionOf(old.name) === conversionOf(law.name)
 			)
-		case "spanKey":
+		case "rangeKey":
 			return Arr.some(base.laws, (old) => samePlain(old, law))
 	}
 }

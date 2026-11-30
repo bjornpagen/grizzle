@@ -90,7 +90,7 @@ export const stripped = (v: unknown): unknown => {
 }
 
 /**
- * One change of a fingerprint's parts: those the contract covers change it, a moved SourceLoc does not, and a "loc" that
+ * One change of a fingerprint's parts: those the specification covers change it, a moved SourceLoc does not, and a "loc" that
  * holds no SourceLoc is content.
  */
 export type Change = "content" | "a non-SourceLoc loc" | "SourceLocs moved"

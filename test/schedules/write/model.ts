@@ -19,7 +19,7 @@ export type Rel = (typeof relationNames)[number]
 
 export type Fact = ReadonlyArray<string>
 
-/** Each relation's columns, the order its facts hold them in; Room's span is its lower and upper bound. */
+/** Each relation's columns, the order its facts hold them in; Room's range is its lower and upper bound. */
 export const columnsOf: Readonly<Record<Rel, ReadonlyArray<string>>> = {
 	Item: ["id", "label"],
 	Note: ["id", "label"],
@@ -69,7 +69,7 @@ export const emptyState: State = {
 const raced: ReadonlySet<Rel> = new Set<Rel>(["Claim", "Seat"])
 
 /**
- * A law, by its meaning. A direct writer meets a unique law as 23505, a span key as 23P01 and a containment as 23503.
+ * A law, by its meaning. A direct writer meets a unique law as 23505, a range key as 23P01 and a containment as 23503.
  */
 export type LawSpec =
 	| {
@@ -78,7 +78,7 @@ export type LawSpec =
 			readonly relation: Rel
 			readonly columns: ReadonlyArray<number>
 	  }
-	| { readonly kind: "spanKey"; readonly law: LawId; readonly relation: Rel }
+	| { readonly kind: "rangeKey"; readonly law: LawId; readonly relation: Rel }
 	| {
 			readonly kind: "contained"
 			readonly law: LawId
@@ -114,7 +114,7 @@ const stateKey = (state: State): string =>
 		"\u0003"
 	)
 
-const spanOverlap = (a: Fact, b: Fact): boolean =>
+const rangeOverlap = (a: Fact, b: Fact): boolean =>
 	a[0] === b[0] && Number(a[1]) < Number(b[2]) && Number(b[1]) < Number(a[2])
 
 /** Whether `fact`, beside `others`, breaks `law`. */
@@ -130,25 +130,25 @@ const breaksWith = (
 				law.relation === relation &&
 				Arr.some(others, (o) => project(o, law.columns) === project(fact, law.columns))
 			)
-		case "spanKey":
-			return law.relation === relation && Arr.some(others, (o) => spanOverlap(o, fact))
+		case "rangeKey":
+			return law.relation === relation && Arr.some(others, (o) => rangeOverlap(o, fact))
 		case "contained":
 			return false
 	}
 }
 
 /**
- * The relations whose primary key no law states: a unique law over exactly its key's columns, or Room's span key. A
+ * The relations whose primary key no law states: a unique law over exactly its key's columns, or Room's range key. A
  * state holds each relation's facts as a set because its primary key's law refuses a second fact at one key, an exact
  * repeat of a stored fact included, so a model missing one would let a direct INSERT hold a fact twice.
  */
-/** Whether `law` is `relation`'s primary key's: a unique law over exactly its key's columns, or its span key. */
+/** Whether `law` is `relation`'s primary key's: a unique law over exactly its key's columns, or its range key. */
 const primaryKeyLaw = (law: LawSpec, relation: Rel): boolean =>
 	law.kind === "unique"
 		? law.relation === relation &&
 			law.columns.length === primaryKeyOf[relation].length &&
 			Arr.every(law.columns, (c, i) => c === primaryKeyOf[relation][i])
-		: law.kind === "spanKey" && law.relation === relation
+		: law.kind === "rangeKey" && law.relation === relation
 
 const unkeyedRelations = (laws: ReadonlyArray<LawSpec>): ReadonlyArray<Rel> =>
 	Arr.filter(relationNames, (relation) => !Arr.some(laws, (law) => primaryKeyLaw(law, relation)))
@@ -158,7 +158,7 @@ const violated = (laws: ReadonlyArray<LawSpec>, state: State): ReadonlyArray<Law
 	Arr.filter(laws, (law) => {
 		switch (law.kind) {
 			case "unique":
-			case "spanKey": {
+			case "rangeKey": {
 				const facts = state[law.relation]
 				return Arr.some(facts, (f, i) => breaksWith(law, law.relation, f, facts.slice(i + 1)))
 			}
@@ -212,12 +212,12 @@ const keyOf = (relation: Rel, fact: Fact): Fact =>
 
 /**
  * The stored facts of `relation` a put's fact collides with at the primary key: those at its key, or, at Room's key,
- * which holds its span, those of its room whose span overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it
+ * which holds its range, those of its room whose range overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it
  * (write/delete/exact.ts collidingAtKey).
  */
 const collidingAt = (relation: Rel, facts: ReadonlyArray<Fact>, fact: Fact): ReadonlyArray<Fact> =>
 	relation === "Room"
-		? Arr.filter(facts, (f) => spanOverlap(f, fact))
+		? Arr.filter(facts, (f) => rangeOverlap(f, fact))
 		: at(relation, facts, keyOf(relation, fact))
 
 /** What an enumerated member deletes from `state` and adds to it: a put deletes the facts its facts collide with. */
@@ -412,7 +412,7 @@ const sqlstateOf = (law: LawSpec): string => {
 	switch (law.kind) {
 		case "unique":
 			return "23505"
-		case "spanKey":
+		case "rangeKey":
 			return "23P01"
 		case "contained":
 			return "23503"
@@ -449,8 +449,8 @@ const directMeaning = (
 	)
 }
 
-/** An operation's span on the run's event clock. */
-export interface Span {
+/** An operation's range on the run's event clock. */
+export interface Range {
 	readonly start: number
 	readonly end: number
 }
@@ -477,7 +477,7 @@ export type Observed =
 			readonly label: string
 			readonly session: string
 			readonly op: GrizzleOp
-			readonly span: Span
+			readonly range: Range
 			readonly refused: ReadonlyArray<TransientTag>
 			readonly answer: GrizzleAnswer
 	  }
@@ -486,7 +486,7 @@ export type Observed =
 			readonly label: string
 			readonly session: string
 			readonly statements: ReadonlyArray<Statement>
-			readonly span: Span
+			readonly range: Range
 			readonly answer: DirectAnswer
 	  }
 
@@ -514,7 +514,7 @@ const besideArbiter = (laws: ReadonlyArray<LawSpec>): ReadonlyArray<Rel> =>
 /**
  * The TransientFailure reasons a grizzle write's shape allows, each from a concurrent transaction: a serialization
  * failure and a deadlock for any write; a conflict at a key a put deleted for a put; an unseen occupant of a unique
- * object beside the arbiter for a write that adds to a relation with one (Code); and a changed occupant of a span key
+ * object beside the arbiter for a write that adds to a relation with one (Code); and a changed occupant of a range key
  * for a write into Room.
  */
 const allowedReasons = (laws: ReadonlyArray<LawSpec>, op: GrizzleOp): ReadonlySet<TransientTag> => {
@@ -532,15 +532,15 @@ const allowedReasons = (laws: ReadonlyArray<LawSpec>, op: GrizzleOp): ReadonlySe
 		reasons.add("UnseenOccupant")
 	}
 	if (Arr.some(members, (m) => adds(m, "Room"))) {
-		reasons.add("SpanKeyChange")
+		reasons.add("RangeKeyChange")
 	}
 	return reasons
 }
 
-const overlaps = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end
+const overlaps = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end
 
 /**
- * A direct transaction's refusal by a key or a span key, placed in a serial order at `at` though its statements fail
+ * A direct transaction's refusal by a key or a range key, placed in a serial order at `at` though its statements fail
  * otherwise there or not at all: its explanation is pending on an unseen occupant (see `judgeRun`). `index` is its
  * place among the placed operations; `unseen` the facts the operations after it that overlap it in real time have made
  * present so far, which its snapshot, `at`, does not hold.
@@ -549,7 +549,7 @@ interface Pending {
 	readonly index: number
 	readonly statements: ReadonlyArray<Statement>
 	readonly code: string
-	readonly span: Span
+	readonly range: Range
 	readonly at: State
 	readonly unseen: State
 }
@@ -570,7 +570,7 @@ const withMadePresent = (unseen: State, snapshot: State, before: State, after: S
 }
 
 const describeObserved = (o: Observed): string =>
-	`${o.label} on ${o.session} [${o.span.start}, ${o.span.end}]`
+	`${o.label} on ${o.session} [${o.range.start}, ${o.range.end}]`
 
 /** Why a grizzle write's refused calls or failure have no cause the run shows, or undefined. */
 const grizzleCauseProblem = (
@@ -638,7 +638,7 @@ export type RunProblem = { readonly tag: "Refused" | "NoSerialOrder"; readonly w
  * retryable, so run the transaction again). A grizzle writer meets one as a TransientFailure, never a refusal. An operation that
  * aborted takes no place: its abort needs a cause the run shows, a concurrent operation overlapping it in real time for
  * 40001, 40P01 and every TransientFailure reason the operation's shape allows. The model never reads a src rule: its laws are the declarations'
- * meaning (a key's columns unique, a span key's spans disjoint per scalar, a containment's values present), and its
+ * meaning (a key's columns unique, a range key's ranges disjoint per scalar, a containment's values present), and its
  * ChangeSet meaning is add-wins, S' = (S \ D) ∪ A per stratum, with a put deleting the facts at its keys.
  *
  * A fact is its columns' text, in the relation's column order; a state holds each relation's facts as a set.
@@ -660,7 +660,7 @@ export const judgeRun = (
 	for (const o of observed) {
 		const concurrent = Arr.some(
 			observed,
-			(p) => p.session !== o.session && overlaps(p.span, o.span)
+			(p) => p.session !== o.session && overlaps(p.range, o.range)
 		)
 		const problem =
 			o.kind === "grizzle"
@@ -709,13 +709,13 @@ export const judgeRun = (
 				return undefined
 		}
 	}
-	/** The SQLSTATEs a direct writer meets an unseen occupant with: a key's, a span key's. */
+	/** The SQLSTATEs a direct writer meets an unseen occupant with: a key's, a range key's. */
 	const occupiedCodes = new Set(
 		Arr.flatMap(laws, (l) => (l.kind === "contained" ? [] : [sqlstateOf(l)]))
 	)
 	/**
 	 * Where `o`, the `i`-th placed operation, takes its place at `state`: the state after it, and, for a direct
-	 * refusal by a key or a span key that the model does not fail there with its SQLSTATE, its explanation pending
+	 * refusal by a key or a range key that the model does not fail there with its SQLSTATE, its explanation pending
 	 * on an unseen occupant; or undefined when the model does not do there what `o` did.
 	 */
 	const place = (
@@ -735,7 +735,7 @@ export const judgeRun = (
 							index: i,
 							statements: o.statements,
 							code: o.answer.code,
-							span: o.span,
+							range: o.range,
 							at: state,
 							unseen: emptyState
 						}
@@ -769,7 +769,7 @@ export const judgeRun = (
 			if (done.has(i)) {
 				continue
 			}
-			if (Arr.some(placed, (p, j) => !done.has(j) && j !== i && p.span.end < o.span.start)) {
+			if (Arr.some(placed, (p, j) => !done.has(j) && j !== i && p.range.end < o.range.start)) {
 				continue
 			}
 			const placing = place(i, o, state)
@@ -779,7 +779,7 @@ export const judgeRun = (
 			/** What `o` made present is unseen by each pending refusal it overlaps in real time, placed before it. */
 			const carried = Arr.filter(
 				Arr.map(pending, (p) =>
-					overlaps(p.span, o.span)
+					overlaps(p.range, o.range)
 						? { ...p, unseen: withMadePresent(p.unseen, p.at, state, placing.next) }
 						: p
 				),

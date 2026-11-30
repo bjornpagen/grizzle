@@ -596,7 +596,7 @@ const bySlot = (words: ReadonlyArray<readonly [Spoken, string]>): Seen => {
 	return out
 }
 
-/** A slot's words as a multiset: the contract fixes which statements a slot holds, and the orders below. */
+/** A slot's words as a multiset: the specification fixes which statements a slot holds, and the orders below. */
 const sortedSeen = (seen: Seen): ReadonlyArray<readonly [string, ReadonlyArray<string>]> =>
 	Arr.map(
 		Arr.sort(
@@ -606,7 +606,7 @@ const sortedSeen = (seen: Seen): ReadonlyArray<readonly [string, ReadonlyArray<s
 		([slot, words]) => [slot, Arr.sort(words, Order.String)] as const
 	)
 
-/** The orders the contract fixes inside a slot: a domain's CHECK dropped before it is added again under its name, a
+/** The orders the domain fixes inside a slot: a domain's CHECK dropped before it is added again under its name, a
  * function's PUBLIC revoke after its creation, and in publish.removed a domain before the constants, and a live
  * constant before the names constant its body reads. */
 const holdsOrders = (seen: Seen, at: string): void => {

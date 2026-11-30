@@ -14,7 +14,7 @@ const { active, lintConfig } = standard(toolchain)
  * the scalar namespace's plain descriptors and the ScalarTypes the test fixtures export; the world model's invalid kinds;
  * the registry's native operations and its operations over two sets; the integer carriers; the declared names the naming
  * door refuses and its alias pairs; and each type-tier box (test/types): the source's own roster of cells a box agreement
- * or a cost gate exhausts (every setting a config reader admits, every kind of a builder, every kind of base a contract
+ * or a cost gate exhausts (every setting a config reader admits, every kind of a builder, every kind of base a domain
  * is over, every directive the README states, every probe of a scale program, every dimension a cost gate measures).
  */
 const DICTIONARY_MINTS = [
@@ -29,7 +29,7 @@ const DICTIONARY_MINTS = [
 	"test/types/api/anchor.dictionary.ts",
 	"test/types/api/config.dictionary.ts",
 	"test/types/api/config-settings.dictionary.ts",
-	"test/types/api/contract-host.dictionary.ts",
+	"test/types/api/domain-host.dictionary.ts",
 	"test/types/api/decoder.dictionary.ts",
 	"test/types/api/fields.dictionary.ts",
 	"test/types/api/handle.dictionary.ts",
@@ -820,7 +820,7 @@ export default defineConfig(
 				})
 			},
 			{
-				/** A package's entry points are its public surface, each the modules it re-exports: its index, grizzle's runtime entry, @bjornpagen/grizzle/runtime, and its contract entry, @bjornpagen/grizzle/domain. */
+				/** A package's entry points are its public surface, each the modules it re-exports: its index, grizzle's runtime entry, @bjornpagen/grizzle/runtime, and its domain entry, @bjornpagen/grizzle/domain. */
 				files: [
 					"packages/*/src/index.ts",
 					"packages/grizzle/src/runtime.ts",
@@ -967,7 +967,7 @@ export default defineConfig(
 					"test/unit/values/decimal.test.ts"
 				],
 				rules: active({
-					/** These suites hold grizzle's text to the text PostgreSQL prints, and a decimal to its canonical text, whose scale is part of the value: the text is the contract under test. */
+					/** These suites hold grizzle's text to the text PostgreSQL prints, and a decimal to its canonical text, whose scale is part of the value: the text is the domain under test. */
 					"testing/no-serialized-comparison": "off"
 				})
 			},
@@ -1003,7 +1003,7 @@ export default defineConfig(
 					"bench/dfa/main.ts",
 					"bench/query/fusion.bench.ts",
 					"bench/query/page.bench.ts",
-					"bench/query/spans.bench.ts",
+					"bench/query/ranges.bench.ts",
 					"bench/query/workload.bench.ts",
 					"bench/queue/claim.bench.ts",
 					"bench/write/changeset.bench.ts",

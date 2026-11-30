@@ -72,8 +72,8 @@ export interface Aggregate<
 }
 
 /**
- * A head term yielding zero or more facts per binding. The runtime value names its producer, and carries its span
- * operand's column, whose values are T, and SQL type; its span operand's domain is its domain D and its language L. O
+ * A head term yielding zero or more facts per binding. The runtime value names its producer, and carries its range
+ * operand's column, whose values are T, and SQL type; its range operand's domain is its domain D and its language L. O
  * is the origin of what it reads, a computation over its operands' (ComputedOrigin), which the evidence reads as a
  * term's: unknown, which nothing determines, where it states none.
  */
@@ -192,7 +192,7 @@ type BindingAt<C, K> =
  * What a negation may bind each field to: what a match may (Bindings), or a variable of the rule, a parent's or a
  * parameter of the field's SQL type, which pairs with the field by base carrier (NegatedCarriers), as the engine
  * correlates it, by `=` with no cast (check/checker.ts #correlatedBinding, #paramConstant): a negation tests the
- * inclusion a containment states, and a contract on either side only refines the values. A computed term, a literal
+ * inclusion a containment states, and a domain on either side only refines the values. A computed term, a literal
  * and a typed constant meet the field as a match's do.
  */
 export type NegatedBindings<Head, C> = {

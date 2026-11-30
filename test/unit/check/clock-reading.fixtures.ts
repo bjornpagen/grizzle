@@ -10,8 +10,8 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 
 /**
  * A deadline a clocked write computes, `due = cast(base(now) + base(delay), Due)`: `now` its member's parameter bound to
- * the database's clock in `unit` and declared an unbounded contract over bigint, `delay` a row's value of a contract
- * whose predicate bounds it within [0, 10^exponent], stored beside the deadline and the reading, and `Due` the field's type, an unbounded contract over bigint or one
+ * the database's clock in `unit` and declared an unbounded domain over bigint, `delay` a row's value of a domain
+ * whose predicate bounds it within [0, 10^exponent], stored beside the deadline and the reading, and `Due` the field's type, an unbounded domain over bigint or one
  * whose predicate bounds it at most 10^16.
  */
 export interface Deadline {

@@ -19,7 +19,7 @@ import type {
 
 /**
  * How PostgreSQL meets a broken law, for every writer: at the statement that breaks it or at COMMIT, and with which
- * SQLSTATE. A key is a PRIMARY KEY or UNIQUE constraint (23505), a span key one WITHOUT OVERLAPS (23P01), a row check a
+ * SQLSTATE. A key is a PRIMARY KEY or UNIQUE constraint (23505), a range key one WITHOUT OVERLAPS (23P01), a row check a
  * CHECK (23514), all at the statement. A containment is a foreign key (23503), a selected source's over its law
  * columns, deferred exactly when a lawful ChangeSet could break it in passing: its target has a field outside the
  * referenced ones, or it lies on a cycle of foreign keys; a containment into a selected target is deferred too, and one
@@ -59,7 +59,7 @@ const meetingOf = (host: HostSchema, law: HostLaw): LawMeeting => {
 	switch (law.kind) {
 		case "key":
 			return { sqlstate: "23505", at: "statement" }
-		case "spanKey":
+		case "rangeKey":
 			return { sqlstate: "23P01", at: "statement" }
 		case "check":
 			return { sqlstate: "23514", at: "statement" }

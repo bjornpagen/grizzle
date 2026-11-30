@@ -3,15 +3,15 @@
  * fieldDescOf), so a derived relation's heading needs no restatement.
  *
  * - Declared kinds: over drawn relations of one to four fields of every declarable type (field-sketch.ts: every pg
- *   descriptor, the numeric typmod box, refined and wildcard text, contracts over drawn bases,
- *   spans, closed ids and sets over drawn rosters, vectors), every declared field's descriptor comes back from its
+ *   descriptor, the numeric typmod box, refined and wildcard text, domains over drawn bases,
+ *   ranges, closed ids and sets over drawn rosters, vectors), every declared field's descriptor comes back from its
  *   type unchanged. Oracle: the round trip fieldDescOf ∘ scalarOf = id. Features: each kind, each pg member by itself.
  *   The exact fields' round trip, an exact value of any bound among them, is test/unit/scalar/exact-fields.test.ts's.
- * - Cast contracts: over drawn contracts, each declared by a relation or not, and a derived field cast to one of them
- *   under the key its module holds (a cast into a consumer's contract takes its key since 97c8891645, BRAND's, so a
- *   keyless cast is refused before the field is typed), the contract is the schema's either way, a relation's field or the definition's cast declaring it (schema/own.ts
- *   #collectFields, schema/walk.ts queryUses `contracts`), so the derived field's descriptor is the contract's as
- *   declared and fieldDescOf finds it, where a contract only a definition's cast named was refused at the field
+ * - Cast domains: over drawn domains, each declared by a relation or not, and a derived field cast to one of them
+ *   under the key its module holds (a cast into a consumer's domain takes its key since 97c8891645, BRAND's, so a
+ *   keyless cast is refused before the field is typed), the domain is the schema's either way, a relation's field or the definition's cast declaring it (schema/own.ts
+ *   #collectFields, schema/walk.ts queryUses `domains`), so the derived field's descriptor is the domain's as
+ *   declared and fieldDescOf finds it, where a domain only a definition's cast named was refused at the field
  *   (DerivedRefused, undeclared: edullm's LastPresence, cast to LastBeacon). Oracle: that rule, restated.
  *   Features: by a relation, by the cast alone.
  * - Variants: a variant column a derived relation's heading holds, in its definition's head or in the head of a query
@@ -26,7 +26,7 @@
  *   and the database's instant is the database's clock's. Oracle: both round trips. Features: each kind.
  *
  * That each inferred type is PostgreSQL's own result type, for every aggregate overload, refinement, roster and
- * contract, with its typmod and collation, is the database suite's, against the installed views' catalog.
+ * domain, with its typmod and collation, is the database suite's, against the installed views' catalog.
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -55,10 +55,10 @@ import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { Id } from "#test/support/ids.ts"
 import { checkedIn, checking } from "#test/support/policy.ts"
 import { fieldOf } from "#test/support/unit/schema/field-sketch.ts"
-import { bareContract, rawContract } from "#test/support/unit/schema/support.ts"
+import { bareDomain, rawDomain } from "#test/support/unit/schema/support.ts"
 import {
 	type CastSite,
-	contractCaseGen,
+	domainCaseGen,
 	type DeclaredFeature,
 	declaredGen,
 	handlesOf,
@@ -90,8 +90,8 @@ export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldTy
 			"kind numeric",
 			"kind uuid",
 			"kind text",
-			"kind contract",
-			"kind span",
+			"kind domain",
+			"kind range",
 			"kind closedId",
 			"kind bits",
 			"kind vector"
@@ -153,18 +153,18 @@ export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldTy
 		]
 	})
 
-/** Where a contract's declaration comes from, and where the cast stands. */
-type ContractFeature = "by a relation" | "by the cast alone" | CastSite
+/** Where a domain's declaration comes from, and where the cast stands. */
+type DomainFeature = "by a relation" | "by the cast alone" | CastSite
 
 /**
- * A contract a derived field is cast to is the schema's, whether a relation's field or the definition's cast alone
- * declares it, and the derived field's descriptor is the contract's as declared.
+ * A domain a derived field is cast to is the schema's, whether a relation's field or the definition's cast alone
+ * declares it, and the derived field's descriptor is the domain's as declared.
  *
  * Budget: 40 runs and 40 steered cases, what its suite stated before it became a property
  * (test/unit/derived/fields.test.ts:186 at 8cad5bce, its runs and its coverage's cases).
  */
-export const aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor =
-	property.explore(contractCaseGen, {
+export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor =
+	property.explore(domainCaseGen, {
 		needs: {},
 		budget: { runs: 40, steered: 40 },
 		situations: [
@@ -173,18 +173,18 @@ export const aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCast
 			"head",
 			"max",
 			"import"
-		] satisfies ReadonlyArray<Reached<ContractFeature>>,
-		check: (_, c: Case<ContractFeature>) => (k) =>
+		] satisfies ReadonlyArray<Reached<DomainFeature>>,
+		check: (_, c: Case<DomainFeature>) => (k) =>
 			Effect.sync(() => {
-				const contracts = Arr.map(k.contracts, (checked, i) =>
-					checked ? rawContract(`Cents${i}`, int8, nonNegative) : bareContract(`Cents${i}`, int8)
+				const domains = Arr.map(k.domains, (checked, i) =>
+					checked ? rawDomain(`Cents${i}`, int8, nonNegative) : bareDomain(`Cents${i}`, int8)
 				)
-				const target = defined(contracts[k.target], "the target contract")
-				/** The key the target's module holds, which a cast into a consumer's contract takes (scalar/contract.ts
+				const target = defined(domains[k.target], "the target domain")
+				/** The key the target's module holds, which a cast into a consumer's domain takes (scalar/domain.ts
 				 * admitMintKey, since 97c8891645). */
 				const key = Symbol(`Cents${k.target}`)
 				const holders = Record.fromEntries(
-					Arr.flatMap(contracts, (cents, i) =>
+					Arr.flatMap(domains, (cents, i) =>
 						Arr.contains(k.declared, i)
 							? [
 									[
@@ -197,7 +197,7 @@ export const aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCast
 				)
 				const Line = relation("Line", { id: Id, amount: int8 }, ["id"])
 				const L = schema("L", [...Record.values(holders), Line], [])
-				/** The line's amount cast to the target contract under its key where it is no negative, else the contract's
+				/** The line's amount cast to the target domain under its key where it is no negative, else the domain's
 				 * zero. */
 				const cast = (amount: unknown): unknown =>
 					computeCore.when(
@@ -233,7 +233,7 @@ export const aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCast
 				const a = succeeded(Result.flatMap(checkedIn(extended), analysesOf))
 				const owned = checking(extended).owned
 				const name = `Cents${k.target}`
-				const declared = defined(owned.contracts[name], `the schema's contract ${name}`)
+				const declared = defined(owned.domains[name], `the schema's domain ${name}`)
 				c.note(
 					owned.relations[`Holder${k.target}`] === undefined ? "by the cast alone" : "by a relation"
 				)
@@ -243,42 +243,42 @@ export const aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCast
 					)
 				).desc
 				assert.deepEqual(desc, declared.desc)
-				const typeOf = scalarOf(field.contract(name, field.bigint, undefined), {})
+				const typeOf = scalarOf(field.domain(name, field.bigint, undefined), {})
 				assert.deepEqual(succeeded(fieldDescOf(typeOf, ownedDeclarations(owned))), declared.desc)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a contract a relation's field or a derived definition's cast types a value by is the schema's, and the derived field's descriptor is it as declared"
+			name: "a domain a relation's field or a derived definition's cast types a value by is the schema's, and the derived field's descriptor is it as declared"
 		},
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/derived/fields.test.ts#aContractADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor:-:1.0.0.2"
+					"test/unit/derived/fields.test.ts#aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor:-:1.0.0.2"
 				),
 				reason:
-					"A contract only a cast in the head of a query the definition imports names: the ledger's PresentTime, its pieces cast to PieceStart in its import, whose canonical relation was live, its field refused as a contract the schema declares nowhere",
+					"A domain only a cast in the head of a query the definition imports names: the ledger's PresentTime, its pieces cast to PieceStart in its import, whose canonical relation was live, its field refused as a domain the schema declares nowhere",
 				since: "2026-11-25"
 			}
 		],
 		kills: [
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "\t\t\t\tfor (const d of queryUses(entry.desc.query).contracts) {",
+				original: "\t\t\t\tfor (const d of queryUses(entry.desc.query).domains) {",
 				replacement:
-					"\t\t\t\tfor (const d of queryUses(entry.desc.query).contracts.filter(() => false)) {",
-				why: "A contract only a derived definition's cast names is the schema's no longer: the derived field cast to it is refused undeclared, and the cast-alone situation fails."
+					"\t\t\t\tfor (const d of queryUses(entry.desc.query).domains.filter(() => false)) {",
+				why: "A domain only a derived definition's cast names is the schema's no longer: the derived field cast to it is refused undeclared, and the cast-alone situation fails."
 			},
 			{
 				file: "packages/engine/src/schema/walk.ts",
-				original: '\t\t\tif (d.kind === "domain") {\n\t\t\t\tthis.contracts.push(d)',
-				replacement: '\t\t\tif (d.kind === "bits") {\n\t\t\t\tthis.contracts.push(d)',
-				why: "A query's casts and typed literals type no value by a contract any more (schema/walk.ts queryUses): the cast-alone situation's contract is undeclared, and the property fails."
+				original: '\t\t\tif (d.kind === "domain") {\n\t\t\t\tthis.domains.push(d)',
+				replacement: '\t\t\tif (d.kind === "bits") {\n\t\t\t\tthis.domains.push(d)',
+				why: "A query's casts and typed literals type no value by a domain any more (schema/walk.ts queryUses): the cast-alone situation's domain is undeclared, and the property fails."
 			},
 			{
 				file: "packages/engine/src/schema/walk.ts",
-				original: "\t\tfor (const d of inner.contracts) {\n\t\t\tthis.contracts.push(d)\n\t\t}\n",
+				original: "\t\tfor (const d of inner.domains) {\n\t\t\tthis.domains.push(d)\n\t\t}\n",
 				replacement: "",
-				why: "A query's imports type no value by a contract for the query that imports them: a cast in an imported query's head names a contract the schema declares nowhere, and the import site fails, as the ledger's PresentTime was refused."
+				why: "A query's imports type no value by a domain for the query that imports them: a cast in an imported query's head names a domain the schema declares nowhere, and the import site fails, as the ledger's PresentTime was refused."
 			}
 		]
 	})

@@ -69,7 +69,7 @@ const positiveSeatsCheck = check("PositiveSeats", Club, (x) => x.gt(x.seats, 0))
  *   decides;
  * - `key(on(Member, "email"))`: a candidate key, a 23505 on its unique constraint;
  * - `check("PositiveSeats", Club, ...)`: a table CHECK, a 23514 whose DETAIL quotes the whole failing row;
- * - Seats, a contract domain over an integer, and the code's `^.{1,20}$` refinement, a text refinement domain: two
+ * - Seats, a declared domain over an integer, and the code's `^.{1,20}$` refinement, a text refinement domain: two
  *   domain constraints, 23514 with the domain as the data type. Club's code and Member's code share the refinement's
  *   one domain, each field its own pattern law, which the table the refused statement writes decides.
  */
@@ -86,7 +86,7 @@ export const Clubs = schema(
 export const clubs = installationNamesOf(installationOf(Clubs, { kind: "declared" }))
 export const memberKey: LawId = clubs.lawOf(emailKey)
 export const positiveSeats: LawId = clubs.lawOf(positiveSeatsCheck)
-export const seatsLaw: LawId = clubs.contract("Seats").law
+export const seatsLaw: LawId = clubs.domain("Seats").law
 /** Club's code and Member's code share the one domain of `^.{1,20}$`, each field its own law. */
 export const clubCodeLaw: LawId = clubs.patternLaw(Club, "code")
 export const memberCodeLaw: LawId = clubs.patternLaw(Member, "code")

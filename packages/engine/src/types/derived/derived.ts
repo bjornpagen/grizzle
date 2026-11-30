@@ -43,7 +43,7 @@ export interface RuleRead<out R> {
 
 /**
  * The refusal of a definition's arm a rule cannot read, or never for an arm a rule reads: a rule, a union of rules or a
- * recursion, no head term a span producer. An aggregate and a recursion are no refusal here: a rule over one is judged
+ * recursion, no head term a range producer. An aggregate and a recursion are no refusal here: a rule over one is judged
  * whole, over the units a transaction wrote, where it is unit-local, which only the schema's compile decides
  * (analysis/theory/unit.ts), and refused there where it is not.
  */
@@ -91,7 +91,7 @@ export type RuleReadDerived = AnyDerived & RuleRead<true>
  * schema (../schema/schema.ts DerivedAt).
  *
  * Its fields are its definition's heading, the record of carriers v mints variables over: each head term's column and
- * SQL type, a variable's its field's own, contract included, an aggregate's or a computed term's its result's. A view
+ * SQL type, a variable's its field's own, domain included, an aggregate's or a computed term's its result's. A view
  * column is a plain column of its type. The compiler's inference
  * (analysis/derived) of each column's descriptor is exact, and the snapshot records it. Its facts are decoded by
  * `fact`, the record of those carriers (schema/record.ts record), as a relation's are by its fields'.

@@ -21,7 +21,7 @@ import { ownedInput } from "#test/support/policy.ts"
  * case is encoded by. The oracle reads the plan alone, so no migration is drafted and no served file compiled.
  *
  * Beside them the login states the one test addition left: the types the case's query casts its declared parameters
- * `params` to (test/support/compile.ts declaredTypes), each pattern parameter's own domain and each contract outside
+ * `params` to (test/support/compile.ts declaredTypes), each pattern parameter's own domain and each domain outside
  * the base, which a workload's programs state in production, and which the plan's names name (physical/install/plan.ts
  * ParamSource `planned`), so a program lowered over its names casts a parameter only to a type the installation
  * installs. The case's query is a checked DAG, which no workload value holds, so it states nothing else of a program.

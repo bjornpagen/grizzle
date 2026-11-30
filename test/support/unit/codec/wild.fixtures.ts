@@ -92,14 +92,14 @@ const numericUnder = (precision: number, scale: number): Written => {
 	}
 }
 
-/** A span over int4 endpoints, built ordered: a start below int4's greatest, then an end past it. */
-const spans4: Gen<unknown> = (source) => {
+/** A range over int4 endpoints, built ordered: a start below int4's greatest, then an end past it. */
+const ranges4: Gen<unknown> = (source) => {
 	const start = source.draw(int(int4Min, int4Max - 1))
 	return { start, end: source.draw(int(start + 1, int4Max)) }
 }
 
-/** A span over int8 endpoints, built ordered: a start below int8's greatest, then an end past it. */
-const spans8: Gen<unknown> = (source) => {
+/** A range over int8 endpoints, built ordered: a start below int8's greatest, then an end past it. */
+const ranges8: Gen<unknown> = (source) => {
 	const start = source.draw(bigint(int8Min, int8Max - 1n))
 	return { start, end: source.draw(bigint(start + 1n, int8Max)) }
 }
@@ -119,8 +119,8 @@ const days = int(0, lastDay)
 const calendarDates: Gen<unknown> = map(days, dateAt)
 
 /** An IPv4 or IPv6 address's text with a mask, its address cleared past the mask for a cidr. */
-/** A span of days, built ordered: a start before the last day, then a later end, each its calendar date's text. */
-const dateSpans: Gen<unknown> = (source) => {
+/** A range of days, built ordered: a start before the last day, then a later end, each its calendar date's text. */
+const dateRanges: Gen<unknown> = (source) => {
 	const start = source.draw(int(0, lastDay - 1))
 	return { start: dateAt(start), end: dateAt(source.draw(int(start + 1, lastDay))) }
 }
@@ -141,7 +141,7 @@ const withNonFinite = (finite: Gen<number>): Gen<number> =>
 	])
 
 /**
- * Every carrier with its descriptors: plain, under a typmod, a contract, a fixed width, a roster or an exact value's
+ * Every carrier with its descriptors: plain, under a typmod, a domain, a fixed width, a roster or an exact value's
  * digit bound. The table is keyed by carrier, so a new carrier must be listed.
  */
 export const written: { readonly [C in Carrier]: Arr.NonEmptyReadonlyArray<Written> } = {
@@ -156,10 +156,10 @@ export const written: { readonly [C in Carrier]: Arr.NonEmptyReadonlyArray<Writt
 	int8: [
 		{ label: "int8", type: { carrier: "int8", caps }, live: int64 },
 		{
-			label: "contract over int8",
+			label: "domain over int8",
 			type: {
 				carrier: "int8",
-				contract: { name: "Cents", base: { carrier: "int8", caps }, facts: [] }
+				domain: { name: "Cents", base: { carrier: "int8", caps }, facts: [] }
 			},
 			live: int64
 		}
@@ -235,38 +235,38 @@ export const written: { readonly [C in Carrier]: Arr.NonEmptyReadonlyArray<Writt
 	range4: [
 		{
 			label: "int4range",
-			type: { carrier: "range4", span: { endpoint: { carrier: "int4", caps } }, caps },
-			live: spans4
+			type: { carrier: "range4", range: { endpoint: { carrier: "int4", caps } }, caps },
+			live: ranges4
 		},
 		{
 			label: "int4range of width 3",
-			type: { carrier: "range4", span: { endpoint: { carrier: "int4", caps }, width: 3n }, caps },
+			type: { carrier: "range4", range: { endpoint: { carrier: "int4", caps }, width: 3n }, caps },
 			live: map(int(-(2 ** 31), 2 ** 31 - 4), (start) => ({ start, end: start + 3 }))
 		}
 	],
 	range8: [
 		{
 			label: "int8range",
-			type: { carrier: "range8", span: { endpoint: { carrier: "int8", caps } }, caps },
-			live: spans8
+			type: { carrier: "range8", range: { endpoint: { carrier: "int8", caps } }, caps },
+			live: ranges8
 		},
 		{
 			label: "int8range of width 1",
-			type: { carrier: "range8", span: { endpoint: { carrier: "int8", caps }, width: 1n }, caps },
+			type: { carrier: "range8", range: { endpoint: { carrier: "int8", caps }, width: 1n }, caps },
 			live: map(bigint(int8Min, int8Max - 1n), (start) => ({ start, end: start + 1n }))
 		}
 	],
 	rangeDate: [
 		{
 			label: "daterange",
-			type: { carrier: "rangeDate", span: { endpoint: { carrier: "date", caps } }, caps },
-			live: dateSpans
+			type: { carrier: "rangeDate", range: { endpoint: { carrier: "date", caps } }, caps },
+			live: dateRanges
 		},
 		{
 			label: "daterange of width 1",
 			type: {
 				carrier: "rangeDate",
-				span: { endpoint: { carrier: "date", caps }, width: 1n },
+				range: { endpoint: { carrier: "date", caps }, width: 1n },
 				caps
 			},
 			live: map(int(0, 3_652_057), (start) => ({ start: dateAt(start), end: dateAt(start + 1) }))
@@ -430,14 +430,14 @@ export const slotCases: Gen<readonly [Carried, string]> = (source) =>
 export const unstableCases: Gen<readonly [number, number]> = (source) =>
 	[source.draw(int(int4Min, int4Max - 1)), source.draw(int32)] as const
 
-/** A span whose `start` getter answers `first` and then `then`, counting its reads. */
-export const unstableSpan = <E extends number | bigint>(first: E, then: E, end: E) => {
+/** A range whose `start` getter answers `first` and then `then`, counting its reads. */
+export const unstableRange = <E extends number | bigint>(first: E, then: E, end: E) => {
 	let reads = 0
-	const span = Object.defineProperty({ end }, "start", {
+	const range = Object.defineProperty({ end }, "start", {
 		enumerable: true,
 		get: () => (reads++ === 0 ? first : then)
 	})
-	return { span, reads: () => reads }
+	return { range, reads: () => reads }
 }
 
 /** A fact as drawn: fields, each Live, of another carrier or Wild, or a wild value in place of the whole fact. */

@@ -128,7 +128,7 @@ export const dense = conservativeAgreement(
 			file: "test/support/oracle/gen/ops.ts",
 			original: '\tfn === "count" ? naturalType : overloadOf(fn, type).result',
 			replacement:
-				'\tfn === "count"\n\t\t? Object.assign({}, naturalType, { contract: Object.assign({}, naturalType.contract, { predicate: undefined }) })\n\t\t: overloadOf(fn, type).result',
+				'\tfn === "count"\n\t\t? Object.assign({}, naturalType, { domain: Object.assign({}, naturalType.domain, { predicate: undefined }) })\n\t\t: overloadOf(fn, type).result',
 			why: "A count is typed natural without its predicate, as a builder's environment builds it, so the classes a union arm's literal of a count's column is drawn from hold int8's negatives, and the floor's union of a count with -1 stores a value natural's domain refuses (23514)."
 		}
 	],

@@ -97,12 +97,12 @@
  * expansion of each statement (test/support/expanded.ts), each instance read again at each use, as a second
  * implementation: every read takes the modes its reads take there (readModes), every role the same level with the same
  * reasons, each once, but a write's count of its other unjoined outside reads, and the same fences. That count is held
- * apart, with the case's SERIALIZABLE forms dropped so every round reads one installation, to its contract restated over
+ * apart, with the case's SERIALIZABLE forms dropped so every round reads one installation, to its specification restated over
  * the expansion (unjoinedOracle): the other outside reads of the statement the write is joined with none of, each read
  * of the statement once, a query CTE's read once whatever sites and arrivals read it (CteFacts.query).
  *
  * A third search, the form search, draws the main search's installations with some roles holding a change member that
- * has no READ COMMITTED form (analysis/isolation/facts.ts Unformed), an insert into a span primary key, at one or two
+ * has no READ COMMITTED form (analysis/isolation/facts.ts Unformed), an insert into a range primary key, at one or two
  * sites each; such a role holds no member at READ COMMITTED. Its oracle is the main search's rounds from those roles
  * lowered already, by `form` alone: every role runs at the oracle's level, a role with no READ COMMITTED form names
  * exactly its sites (each member and relation, condition `form`, no statement) and nothing else, and every other role

@@ -4,8 +4,8 @@
  * - The check fragment: a domain predicate lowered in the check mode reads only its VALUE and admits only the
  *   operations the host evaluates for the DomainLiteral check; every other verdict is the query mode's over a column
  *   of the base. Oracle: a differential, the same predicate lowered in the query mode.
- * - DomainLiteral: a literal opposite a contract's term, compared with it or beside it in arithmetic, is admitted
- *   exactly when the contract's predicate holds of it. Oracle: the README's rule, a value opposite a term is a value of
+ * - DomainLiteral: a literal opposite a domain's term, compared with it or beside it in arithmetic, is admitted
+ *   exactly when the domain's predicate holds of it. Oracle: the README's rule, a value opposite a term is a value of
  *   its type.
  *
  * Features: each agreed verdict, a zero divisor, a conditional, least, greatest, abs and sign of a float admitted, and
@@ -38,7 +38,7 @@ import {
 } from "#test/unit/compute/total.fixtures.ts"
 
 /** Domain predicate tables agree with the query mode's lowering of the same predicate, but for the reads, round and the float and money arithmetic a check refuses. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 400 runs and 1200 steered cases. */
-export const contractPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredicateButForTheReadsRoundAndTheFloatAndMoneyArithmeticACheckRefuses =
+export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredicateButForTheReadsRoundAndTheFloatAndMoneyArithmeticACheckRefuses =
 	property.explore(predicateSpace, {
 		needs: {},
 		budget: { runs: 400, steered: 1200 },
@@ -108,7 +108,7 @@ export const contractPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredi
 		]
 	})
 
-/** The DomainLiteral check checks a literal opposite a contract's term against its predicate, compared with it or beside it in arithmetic. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+/** The DomainLiteral check checks a literal opposite a domain's term against its predicate, compared with it or beside it in arithmetic. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
 export const theDomainLiteralCheckChecksALiteralOppositeADomainsTermAgainstItsPredicateComparedWithItOrBesideItInArithmetic =
 	property.explore(
 		(source) => ({
@@ -160,7 +160,7 @@ export const theDomainLiteralCheckChecksALiteralOppositeADomainsTermAgainstItsPr
 					}),
 			oracle: {
 				kind: "specification",
-				name: "README: a value opposite a term is a value of its type, so the contract judges it wherever it stands"
+				name: "README: a value opposite a term is a value of its type, so the domain judges it wherever it stands"
 			},
 			kept: [],
 			kills: [

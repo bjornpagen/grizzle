@@ -1,5 +1,5 @@
 /**
- * The testing library's type contracts, each a generated program a batch checks disarmed:
+ * The testing library's type domains, each a generated program a batch checks disarmed:
  *
  * - The vocabulary (harness/vocabulary.ts): a required situation, a note and a pair typecheck exactly when every name
  *   they hold is a member of the property's closed vocabulary. Oracle: membership in the drawn vocabulary.
@@ -7,8 +7,8 @@
  *   when the expected value conforms to the actual's type, at any depth. Oracle: conformance of a value drawn of the
  *   type, with at most one fault planted, the type drawn where the fault stands.
  *
- * A refusal is stated as the contract states it, `refused`: the probe does not compile, whichever diagnostic the checker
- * elaborates it to. The witnesses reach every fault of both contracts, each at both depths, and their admitted cases.
+ * A refusal is stated as the domain states it, `refused`: the probe does not compile, whichever diagnostic the checker
+ * elaborates it to. The witnesses reach every fault of both domains, each at both depths, and their admitted cases.
  */
 import { agreement } from "#test/support/types/batch/agreement.ts"
 import { doorCases, doorNotes, doorProgram, doorRequired } from "#test/types/harness/door.ts"

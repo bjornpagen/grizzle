@@ -190,9 +190,9 @@ interface Provenance {
  *   Difference and Intersect (either side), OrderedResult, ApproximateNearest, Window, Attach, Forbid; a SemiJoin also
  *   fixes a left column paired with a fixed right column, a Take its correlated columns, and take(1) has at most one
  *   row. A Window's input row determines its value.
- * - Produce: the input's dependencies among the carried columns; a producer of at most one span per input fact, an
- *   intersection or a span from its ends (ir/rel.ts piecesPerBinding), is keyed by the input's carried key,
- *   differences and packs by the carried key and the produced span.
+ * - Produce: the input's dependencies among the carried columns; a producer of at most one range per input fact, an
+ *   intersection or a range from its ends (ir/rel.ts piecesPerBinding), is keyed by the input's carried key,
+ *   differences and packs by the carried key and the produced range.
  *
  * Every node also states which of its columns are equal in every row, by its rule or carried from an input, each pair
  * with its witness, the step by which each determines the other: they join its classes, a labelled forest whose paths

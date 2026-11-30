@@ -114,7 +114,7 @@ interface Probe {
  *   column carries (a literal's, or a closed read's query-local payload's), is typed by its base, text, as the lowering
  *   types it (lower/conservative/context.ts physicalTypeOf), since no column could be typed by it.
  *
- * An unrefined column must be exactly its type. A refined column (a contract's domain or a pattern's text domain) is
+ * An unrefined column must be exactly its type. A refined column (a declared domain or a pattern's text domain) is
  * delivered as its domain, or as one of the types the domain is over, down to its base: the refined delivery leaves a
  * value whose membership it proved uncast (lower/conservative/refined.ts: min, max, LEAST, GREATEST and CASE deliver
  * one of their operands' values), and PostgreSQL types min over a domain by its base. The typmod is no part of the claim

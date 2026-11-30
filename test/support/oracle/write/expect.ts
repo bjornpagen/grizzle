@@ -460,7 +460,7 @@ export const unorderableStrata = (group: WGroup, c: WChangeSet): ReadonlyArray<C
  * that key's law and a violating key (hostRefusals), before any SQL. Then the admission the first statement a call
  * sends carries (write/program/admission.ts) refuses a parameter passed outside the field it is declared at, whichever
  * stratum reads it, ExecutionFailure with reason ParamRejected, as that statement is bound, before any statement runs
- * (unboundParams), so no law of any stratum answers first (README, Contracts and patterns). A stratum that adds a fact holding a
+ * (unboundParams), so no law of any stratum answers first (README, Domains and patterns). A stratum that adds a fact holding a
  * stored value its field's domain refuses, a described member
  * reading a wider text into a narrower field, is refused there by the domain, naming the laws of the columns it types
  * in the tables its statement writes (DomainRefusal), or meets a law of the stratum first. A refused change leaves the

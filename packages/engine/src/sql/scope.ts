@@ -1077,7 +1077,7 @@ class ScopeWalk {
 						}
 					})
 					return
-				case "span":
+				case "allen":
 				case "network":
 					bound(access.bound)
 					condition(access.condition)

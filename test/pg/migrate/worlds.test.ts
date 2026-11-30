@@ -6,9 +6,9 @@
  * the drift check, Db.open's admission and the installed-catalog checker.
  *
  * The schema: documents of organizations on a tier (a roster, whose closed ids are smallint codes), each with a word
- * count and a cap (a contract), their shares and their notes (each its document's and its number there), and a stored
+ * count and a cap (a domain), their shares and their notes (each its document's and its number there), and a stored
  * derived relation over the documents' word counts, the documents open in a unit of their own. Two contexts are read:
- * the session's subject, and a quota whose cap is the contract. `editor` holds the documents whole, so it reads the
+ * the session's subject, and a quota whose cap is the domain. `editor` holds the documents whole, so it reads the
  * derived relation in full, reads Capped (the documents at the quota's cap) and writes Mine, its notes under row
  * security; `viewer` holds the organizations and the tier whole, relations of the base alone; `tally` holds the
  * documents alone, so it reads the derived relation in full too. All three are of one login.
@@ -17,7 +17,7 @@
  * - a read query entry's head;
  * - a written entry's policy filter, among the notes of documents the subject owns, of documents shared with it, and
  *   its own, so a filter function reads another relation or stops reading one;
- * - a context's contract, the cap's least value, raised or lowered;
+ * - a context's domain, the cap's least value, raised or lowered;
  * - the login's name, declared renamed (`--rename @desk=@counter`, and back);
  * - the tier's roster grown by a handle, a new names constant and roster domain under the viewer's view of the
  *   organizations, which decodes each organization's tier through the names constant;
@@ -104,7 +104,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 		"a read query entry's head changes",
 		"a written entry's policy filter stops reading another relation",
 		"a filter function reads another relation",
-		"a context's contract changes",
+		"a context's domain changes",
 		"the login is renamed",
 		"the login is renamed back",
 		"a roster under a world view grows",

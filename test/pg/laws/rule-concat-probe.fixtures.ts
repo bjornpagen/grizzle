@@ -110,7 +110,7 @@ export interface Stored {
 
 /**
  * A few packages of thousands of references: a package's references outnumber what any one probe matches by three
- * orders of magnitude, and each table spans tens of pages, which a lookup through an index reads two or three of, so
+ * orders of magnitude, and each table covers tens of pages, which a lookup through an index reads two or three of, so
  * PostgreSQL, over analyzed tables, plans the lookup where an index serves it; the bound each scan is held to is one row
  * a loop whatever their number, so a probe that reads a package's references reads thousands of rows past it.
  */

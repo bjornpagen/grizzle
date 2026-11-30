@@ -9,7 +9,7 @@
  * drawn index. A case draws one or two owners, each with one to three members nested, and each fact states, beside the
  * fields its caller writes, its drawn or accumulated field or not, and a field its relation lacks (a dictionary name
  * outside both headings, drawn from the dictionary with the headings cut out) or not, each with a drawn value. The
- * oracle is the type's contract, a specification: the insertion binds exactly when no fact at any depth states a field
+ * oracle is the type's domain, a specification: the insertion binds exactly when no fact at any depth states a field
  * beyond its caller's, and is refused as factShape otherwise.
  *
  * Features: the owner states its accumulated end, a member its drawn index; the owner, or a member, states a field its

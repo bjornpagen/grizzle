@@ -2,7 +2,7 @@
  * A series (r.series, lower/conservative/call lowerSeries) against PostgreSQL 19: a served read of each integer from its
  * bigint parameter `lo` to its bigint parameter `hi`, each held within [-20, 20] by LEAST and GREATEST with constants,
  * delivers exactly the integers between them, none where the low end lies above the high end, each with itself cast
- * into a contract within [-20, 20], which stands on the element's interval alone, no guard (series.fixtures.ts). The
+ * into a domain within [-20, 20], which stands on the element's interval alone, no guard (series.fixtures.ts). The
  * oracle is brute force: every integer from the held lo to the held hi.
  *
  * Features: no element, low above high; one element; several elements.
@@ -26,7 +26,7 @@ import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
-/** A series of its ends delivers exactly the integers between them, each cast into the ends' contract with no guard. */
+/** A series of its ends delivers exactly the integers between them, each cast into the ends' domain with no guard. */
 export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhereLowLiesAboveHigh =
 	property.explore(endsGen, {
 		needs: { fixture: Substrate.fresh(seriesTemplate) },

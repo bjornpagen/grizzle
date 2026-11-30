@@ -104,7 +104,7 @@ import {
 	type DeclaredSide,
 	type FamilyId,
 	familyKey,
-	isSpanField,
+	isRangeField,
 	type KeyName,
 	type LawField,
 	type LawShape,
@@ -118,7 +118,7 @@ import {
 import { accumulations, type CombineFn, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
-import { baseOf, type ContractInfo, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
 import { irLiteral, oppositeLiteral } from "#compiler/scalar/compute/literal.ts"
 import {
@@ -131,7 +131,7 @@ import { noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import type {
-	OwnedContract,
+	OwnedDeclaredDomain,
 	OwnedKey,
 	OwnedStatement,
 	SidePair,
@@ -252,15 +252,15 @@ export type LawDetail =
 			readonly kind: "key"
 			readonly relation: string
 			readonly rel: TheoryRelation
-			/** The key as the checked schema minted it: its fields' handles, its span, its constraint identifier. */
+			/** The key as the checked schema minted it: its fields' handles, its range, its constraint identifier. */
 			readonly key: KeyName
 	  }
 	| StatedCheck
 	| {
 			readonly kind: "domain"
 			readonly domain: string
-			readonly owned: OwnedContract
-			readonly uses: ReadonlyArray<ContractUse>
+			readonly owned: OwnedDeclaredDomain
+			readonly uses: ReadonlyArray<DeclaredDomainUse>
 	  }
 	| {
 			/** A key over a side beyond a relation key's: a selected side's, or one with a pred term. */
@@ -369,23 +369,23 @@ export interface ResolvedSide<
 }
 
 /**
- * How a containment law's sides pair: term by term, or with one span field each, a coverage law that pairs the
- * source's span `from` with the target's span `to`.
+ * How a containment law's sides pair: term by term, or with one range field each, a coverage law that pairs the
+ * source's range `from` with the target's range `to`.
  */
-type ContainmentPairing = { readonly kind: "scalar" } | ({ readonly kind: "span" } & SpanPair)
+type ContainmentPairing = { readonly kind: "scalar" } | ({ readonly kind: "range" } & RangePair)
 
-/** The shape a containment law is: a coverage law when its sides pair a span, else a containment. */
+/** The shape a containment law is: a coverage law when its sides pair a range, else a containment. */
 const containmentShape = (pairing: ContainmentPairing): LawShape => {
 	switch (pairing.kind) {
-		case "span":
+		case "range":
 			return "coverage"
 		case "scalar":
 			return "contained"
 	}
 }
 
-/** Where a contract's values are stored: a column of the contract itself, or one endpoint of a span over it. */
-export interface ContractUse {
+/** Where a domain's values are stored: a column of the domain itself, or one endpoint of a range over it. */
+export interface DeclaredDomainUse {
 	readonly relation: string
 	readonly rel: TheoryRelation
 	readonly field: LawField
@@ -403,14 +403,14 @@ export interface ContractUse {
  * terms where every term is defined, a pred term where its field is above zero.
  *
  * - a relation's primary key and each candidate key: two facts agreeing on the key and differing elsewhere; a key
- *   with a span field is a pointwise nonoverlap rule, so two different facts agreeing on its scalar fields whose spans
+ *   with a range field is a pointwise nonoverlap rule, so two different facts agreeing on its scalar fields whose ranges
  *   share a point;
  * - a key over a projected side: two rows of the side agreeing on its terms and differing elsewhere;
- * - a contract: a stored value whose contract predicate is false, at every column of the contract and at both
- *   endpoints of every span over it;
+ * - a domain: a stored value whose domain predicate is false, at every column of the domain and at both
+ *   endpoints of every range over it;
  * - a row check: a row whose predicate is false;
  * - a containment: a source tuple with no matching target tuple, a pred term compared in numeric; one whose sides pair
- *   a span field is a coverage law: a source fact a point of whose span no target fact of its scalar group covers, evaluated
+ *   a range field is a coverage law: a source fact a point of whose range no target fact of its scalar group covers, evaluated
  *   against the maximal covered segments;
  * - a family: a member with no owner, and, ordered, two members at one slot, a slot at or past its owner's
  *   count, a slot above zero with no member below it, or a count above zero with no member at its last slot; counted,
@@ -422,7 +422,7 @@ export interface ContractUse {
  * - a containment that rides a family axis and carries an accumulated column: besides, a base row of the axis whose
  *   copy is not its start, each arm naming the axis's group.
  *
- * A containment pairing more than one span field is UnsupportedLawFamily. Coverage into a target without a span key has
+ * A containment pairing more than one range field is UnsupportedLawFamily. Coverage into a target without a range key has
  * an exact violation query and is normalized; its lowering, not its meaning, is what law specialization refuses.
  */
 export interface TheoryLaw extends NormalizedLaw {
@@ -496,7 +496,7 @@ const keyDraft = (
 ): StatedDraft => {
 	const relation = r.name
 	const shape: LawShape =
-		key.span !== undefined ? "spanKey" : source.kind === "relation" ? "pk" : "key"
+		key.range !== undefined ? "rangeKey" : source.kind === "relation" ? "pk" : "key"
 	return {
 		identity: {
 			shape,
@@ -539,7 +539,7 @@ interface CheckPredicate {
 export class KeptLaw {
 	readonly named: Identity<"law">
 	readonly draft: LawDraft
-	/** Where the first draft was normalized: a statement's, a relation's for its primary key, a contract's. */
+	/** Where the first draft was normalized: a statement's, a relation's for its primary key, a domain's. */
 	readonly tracked: SourceLoc
 	#sources: ReadonlyArray<StatementSource>
 
@@ -563,8 +563,8 @@ export class KeptLaw {
 	}
 
 	/**
-	 * Where the law is declared: its first declaring statement's location, or, for a primary key or a contract, which no
-	 * statement declares, the relation's or the contract's it was tracked at.
+	 * Where the law is declared: its first declaring statement's location, or, for a primary key or a domain, which no
+	 * statement declares, the relation's or the domain's it was tracked at.
 	 */
 	get loc(): SourceLoc {
 		const [first] = this.#sources
@@ -572,8 +572,8 @@ export class KeptLaw {
 	}
 }
 
-/** The span pair of a coverage law: the pair, and the handles of its source and target spans. */
-interface SpanPair {
+/** The range pair of a coverage law: the pair, and the handles of its source and target ranges. */
+interface RangePair {
 	readonly pair: ResolvedPair
 	readonly from: RangeField
 	readonly to: RangeField
@@ -616,11 +616,11 @@ const leftToRight = (
 /** A key statement as ownership admitted it. */
 type KeyStatement = Extract<OwnedStatement, { readonly kind: "key" }>
 
-/** Each contract a type is, from the outside in (a contract may be declared over another, scalar/compute/types.ts). */
-const contractChain = (t: ScalarType): ReadonlyArray<ContractInfo> => {
-	const chain: Array<ContractInfo> = []
-	for (let contract = t.contract; contract !== undefined; contract = contract.base.contract) {
-		chain.push(contract)
+/** Each domain a type is, from the outside in (a domain may be declared over another, scalar/compute/types.ts). */
+const domainChain = (t: ScalarType): ReadonlyArray<DomainInfo> => {
+	const chain: Array<DomainInfo> = []
+	for (let domain = t.domain; domain !== undefined; domain = domain.base.domain) {
+		chain.push(domain)
 	}
 	return chain
 }
@@ -640,7 +640,7 @@ const scopeOver = (relation: string, conjuncts: ReadonlyArray<ExprDesc>): SideSc
 	selection: { conjuncts }
 })
 
-/** A field as a description's operand, its contract stripped to its base: the form a fold's combine is proved in. */
+/** A field as a description's operand, its domain stripped to its base: the form a fold's combine is proved in. */
 const based = (f: LawField): ExprDesc => ({ kind: "base", arg: { kind: "field", field: f.name } })
 
 /** `f`'s value holds the handle `h` of its roster: the set {h} meets it. */
@@ -1182,11 +1182,11 @@ export class Normalizer {
 		return named ?? refuse("MalformedDescription", loc, `a key ownership owned over ${r.name}`)
 	}
 
-	/** The contract `owned`, the `index`-th in name order, with every column and span endpoint that stores its values. */
-	contract(
-		owned: OwnedContract,
+	/** The domain `owned`, the `index`-th in name order, with every column and range endpoint that stores its values. */
+	domain(
+		owned: OwnedDeclaredDomain,
 		index: number,
-		uses: ReadonlyArray<ContractUse>,
+		uses: ReadonlyArray<DeclaredDomainUse>,
 		loc: SourceLoc
 	): void {
 		const name = owned.name
@@ -1474,7 +1474,7 @@ export class Normalizer {
 	/**
 	 * How a containment of `left`'s side over `pairs` into `to`, a side of a derived relation, is discharged
 	 * (`RuleLowering`). It lowers to one deferred foreign key per match of the definition (`LoweredPart`) when its source
-	 * is an ordinary stored relation at a level no relation the definition matches is above, no pair reads a span field,
+	 * is an ordinary stored relation at a level no relation the definition matches is above, no pair reads a range field,
 	 * and its target's definition, read live (query.ts liveArms), is:
 	 *
 	 * 1. one arm, negating nothing, every match of an ordinary stored relation;
@@ -1589,7 +1589,7 @@ export class Normalizer {
 				)
 			}
 			if (
-				[...part.from.terms, ...part.to.terms].some((t) => isSpanField(t.column)) ||
+				[...part.from.terms, ...part.to.terms].some((t) => isRangeField(t.column)) ||
 				ridesOf(this.#families.values(), part.from, part.to, partPairs(part)) !== undefined
 			) {
 				return byTriggers
@@ -1848,7 +1848,7 @@ export class Normalizer {
 	 * The containment `statement` states from `from` into `to`, each source term paired with the target term it meets,
 	 * declared by `source`, tracked at `tracked`. A containment of a family axis's shape rides it (families.ts ridesOf):
 	 * its pairs beyond the axis's key join the axis's, each accumulated source column among them filled by it and pinned
-	 * at the axis's base, which its law then states too. One of a span pair is coverage, a PERIOD foreign key of its own.
+	 * at the axis's base, which its law then states too. One of a range pair is coverage, a PERIOD foreign key of its own.
 	 */
 	containment(
 		from: SideScope,
@@ -1877,10 +1877,10 @@ export class Normalizer {
 			loc
 		)
 		/**
-		 * The pairing is decided here, once: sides with no span field pair term by term, and sides with one are a
+		 * The pairing is decided here, once: sides with no range field pair term by term, and sides with one are a
 		 * coverage law.
 		 */
-		const [first, ...more] = resolved.filter((p) => isSpanField(p.from.column))
+		const [first, ...more] = resolved.filter((p) => isRangeField(p.from.column))
 		if (more.length > 0) {
 			return refuse(
 				"UnsupportedLawFamily",
@@ -1888,22 +1888,22 @@ export class Normalizer {
 				`a coverage law pairs one range field; this one pairs ${more.length + 1}`
 			)
 		}
-		/** A source span paired with a target field of another identity is no coverage: the field classes refuse it. */
-		const span =
+		/** A source range paired with a target field of another identity is no coverage: the field classes refuse it. */
+		const range =
 			first?.from.kind === "field" &&
 			first.to.kind === "field" &&
-			isSpanField(first.from.column) &&
-			isSpanField(first.to.column)
+			isRangeField(first.from.column) &&
+			isRangeField(first.to.column)
 				? { pair: first, from: first.from.column, to: first.to.column }
 				: undefined
 		const ride: Ride | undefined =
-			span === undefined ? ridesOf(this.#families.values(), fromSide, toSide, resolved) : undefined
+			range === undefined ? ridesOf(this.#families.values(), fromSide, toSide, resolved) : undefined
 		const entry = ride === undefined ? undefined : this.#entry(ride.family, loc)
 		return this.#pushing(
 			{
 				identity: {
 					shape: containmentShape(
-						span === undefined ? { kind: "scalar" } : { kind: "span", ...span }
+						range === undefined ? { kind: "scalar" } : { kind: "range", ...range }
 					),
 					source,
 					reads: new Set([fromSide.relation, toSide.relation]),
@@ -1912,7 +1912,7 @@ export class Normalizer {
 						from: fromSide,
 						to: toSide,
 						pairs: resolved,
-						pairing: span === undefined ? { kind: "scalar" } : { kind: "span", ...span },
+						pairing: range === undefined ? { kind: "scalar" } : { kind: "range", ...range },
 						lowers:
 							ride === undefined
 								? { kind: "own" }
@@ -2089,7 +2089,7 @@ export const lawViolation = (
 		case "projectedKey":
 			return projectedKeyViolation(b, env, d.side, loc)
 		case "containment":
-			return d.pairing.kind === "span"
+			return d.pairing.kind === "range"
 				? coverageViolation(b, env, d.from, d.to, d.pairs, d.pairing, loc)
 				: scalarContainmentViolation(b, env, families, d, loc)
 		case "family":
@@ -2281,7 +2281,7 @@ const keyedWithin = (
 	const atFields = fieldsOf(at)
 	const fixedFields = fieldsOf(fixed).toSorted((a, b) => a.position - b.position)
 	const fields = [...atFields, ...fixedFields]
-	const keys = [target.primaryFields, ...target.keyFields].filter((k) => !k.some(isSpanField))
+	const keys = [target.primaryFields, ...target.keyFields].filter((k) => !k.some(isRangeField))
 	return (
 		fields.length === at.length + fixed.length &&
 		keys.some((k) => k.every((f) => fields.includes(f))) &&
@@ -2316,15 +2316,15 @@ export const mentions = (e: ExprDesc, field: string): boolean =>
 	e.kind === "field" ? e.field === field : exprChildren(e).some((c) => mentions(c.term, field))
 
 /**
- * Two facts of R agreeing on the key and differing elsewhere; for a key with span fields, two different
- * facts agreeing on its scalar fields whose spans share a point. The witness is the key, in key order.
+ * Two facts of R agreeing on the key and differing elsewhere; for a key with range fields, two different
+ * facts agreeing on its scalar fields whose ranges share a point. The witness is the key, in key order.
  */
 const keyViolation = (b: ViolationBuilder, r: TheoryRelation, key: KeyName): RelNode => {
-	const { fields, span } = key
-	const spans = span === undefined ? [] : [span]
-	const shared = new Set<LawField>(fields.filter((f) => f !== span))
+	const { fields, range } = key
+	const ranges = range === undefined ? [] : [range]
+	const shared = new Set<LawField>(fields.filter((f) => f !== range))
 	const join = b.selfJoin(r, shared)
-	const overlaps = spans.map((s) => {
+	const overlaps = ranges.map((s) => {
 		const pair = join.pair(s)
 		return b.rangeOp(
 			"range_overlaps",
@@ -2414,13 +2414,13 @@ const totalBy =
 	): ScalarExpr =>
 		unwrap(Result.map(lower(desc, totalEnv(b, env, loc, leaf)), (l) => l.expr))
 
-/** Lowers a total predicate (a row check or a contract predicate) into the builder's DAG. */
+/** Lowers a total predicate (a row check or a domain predicate) into the builder's DAG. */
 const lowerTotal = totalBy(lowerPredicate)
 
 /**
- * A stored value of the contract whose predicate is false. Every column of the contract and both
- * endpoints of every span over it contribute one arm; the witness is the value alone, because a domain violation
- * reports no key. A contract without a predicate admits every value of its base, and one no relation
+ * A stored value of the domain whose predicate is false. Every column of the domain and both
+ * endpoints of every range over it contribute one arm; the witness is the value alone, because a domain violation
+ * reports no key. A domain without a predicate admits every value of its base, and one no relation
  * stores has no stored value, so their violation queries are the empty relation.
  */
 const domainViolation = (
@@ -2428,16 +2428,16 @@ const domainViolation = (
 	env: SidesEnv,
 	name: string,
 	predicate: ExprDesc | undefined,
-	uses: ReadonlyArray<ContractUse>,
+	uses: ReadonlyArray<DeclaredDomainUse>,
 	base: () => ScalarType,
 	loc: SourceLoc
 ): RelNode => {
 	const arms = uses.map((use) => {
 		const region = b.scan(use.rel, [use.field], [])
 		const columnType = use.field.type
-		const declared = use.at === "column" ? columnType : spanOf(baseOf(columnType))?.endpoint
+		const declared = use.at === "column" ? columnType : rangeOf(baseOf(columnType))?.endpoint
 		const info =
-			declared === undefined ? undefined : contractChain(declared).find((c) => c.name === name)
+			declared === undefined ? undefined : domainChain(declared).find((c) => c.name === name)
 		if (info === undefined) {
 			return refuse(
 				"MalformedDescription",
@@ -2446,7 +2446,7 @@ const domainViolation = (
 			)
 		}
 		/**
-		 * The stored value at the contract's base type, over the node that supplies the row: the stored column bare,
+		 * The stored value at the domain's base type, over the node that supplies the row: the stored column bare,
 		 * which its base subsumes (ir/scalar.ts subsumes), the predicate reading it at the base (typing.ts LeafRead).
 		 */
 		const valueOver = (node: RelNode) => {
@@ -2628,8 +2628,8 @@ const containmentViolation = (
 }
 
 /**
- * A source fact a point of whose span no target fact of its scalar group covers. The target spans of
- * each scalar group are packed into maximal covered segments, so a source span is covered exactly when one segment
+ * A source fact a point of whose range no target fact of its scalar group covers. The target ranges of
+ * each scalar group are packed into maximal covered segments, so a source range is covered exactly when one segment
  * contains it; the violation is every source projection minus the covered ones. Both projections name each column by
  * its source term.
  */
@@ -2639,7 +2639,7 @@ const coverageViolation = (
 	from: ResolvedSide,
 	to: ResolvedSide,
 	pairs: NonEmptyReadonlyArray<ResolvedPair>,
-	spanPair: SpanPair,
+	rangePair: RangePair,
 	loc: SourceLoc
 ): RelNode => {
 	const { source, target } = pairedRows(b, env, from, to, pairs, loc)
@@ -2648,8 +2648,8 @@ const coverageViolation = (
 		pair,
 		met: defined(met[i], "a coverage law meets each of its pairs")
 	}))
-	const span = defined(
-		paired.find((m) => m.pair === spanPair.pair),
+	const range = defined(
+		paired.find((m) => m.pair === rangePair.pair),
 		"a coverage law's range pair is one of its pairs"
 	).met
 	const sources = projected(
@@ -2664,17 +2664,17 @@ const coverageViolation = (
 		target.values,
 		mapNonEmpty(met, (m) => m.right)
 	)
-	const scalar = paired.filter((m) => m.pair !== spanPair.pair)
+	const scalar = paired.filter((m) => m.pair !== rangePair.pair)
 	const packed = b.pack(
 		targets,
-		span.right,
+		range.right,
 		scalar.map((m) => m.met.right),
-		`${termText(spanPair.pair.from)}#cover`
+		`${termText(rangePair.pair.from)}#cover`
 	)
 	const region = b.join(
 		sources,
 		paired.map((m): JoinColumn =>
-			m.pair === spanPair.pair ? { kind: "own", column: m.met.left } : { kind: "met", met: m.met }
+			m.pair === rangePair.pair ? { kind: "own", column: m.met.left } : { kind: "met", met: m.met }
 		),
 		packed.node,
 		[packed.out]
@@ -2683,9 +2683,9 @@ const coverageViolation = (
 		region,
 		b.rangeOp(
 			"range_contains",
-			spanPair.from.type.carrier,
+			rangePair.from.type.carrier,
 			b.col(region, packed.out),
-			b.col(region, span.left)
+			b.col(region, range.left)
 		)
 	)
 	const coveredSources = b.project(

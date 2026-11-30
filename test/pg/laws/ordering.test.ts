@@ -1,8 +1,8 @@
 /**
- * Ordering laws between a span and points of other relations on PostgreSQL 19: a sitting's visits lie after its start
+ * Ordering laws between a range and points of other relations on PostgreSQL 19: a sitting's visits lie after its start
  * and, once it has one, before its end, each bound a row check over a join of the visits with one of the two points, a
  * rule over a query (README, Rules over queries). A sitting with no end has no fact of the join with its end, so the end
- * bound asks nothing of it: an open sitting is the absence of its end, never a span unbounded above, and every span
+ * bound asks nothing of it: an open sitting is the absence of its end, never a range unbounded above, and every range
  * stays bounded and non-empty.
  *
  * The schema (ordering.fixtures.ts orderingOf): each bound inclusive (a visit may start at the start and end at the
@@ -63,9 +63,9 @@ export const commitExactlyTheTransactionsWhoseVisitsLieWithinTheirSittingsStartA
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: '\tlower: spanPart("lower"),',
-				replacement: '\tlower: spanPart("upper"),',
-				why: "A span's lower end read as its upper: a visit that starts before its sitting's start but ends after it is judged in order, by the host and by the judge alike."
+				original: '\tlower: rangePart("lower"),',
+				replacement: '\tlower: rangePart("upper"),',
+				why: "A range's lower end read as its upper: a visit that starts before its sitting's start but ends after it is judged in order, by the host and by the judge alike."
 			}
 		]
 	})

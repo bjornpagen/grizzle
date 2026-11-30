@@ -17,7 +17,7 @@ import {
 	type RaceFeature,
 	raceTxns,
 	ranOf,
-	spanField,
+	rangeField,
 	textOf,
 	type WriterChoice,
 	writersGen
@@ -28,7 +28,7 @@ import * as P from "#test/support/fixtures/api/platform.ts"
 import { toId } from "#test/support/ids.ts"
 import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn, type State } from "#test/support/platform/laws.ts"
-import { covers, type GrantM, settle, platformSpan } from "#test/support/platform/model.ts"
+import { covers, type GrantM, settle, platformRange } from "#test/support/platform/model.ts"
 
 const opFeatures = [
 	"second grant",
@@ -71,7 +71,7 @@ const maxPrior = 20
 /** Request n's window: a minute apart, each half a minute long; the request before the race is request 0. */
 const startOf = (n: number): bigint => JAN + 60n + 60n * BigInt(n)
 
-const windowOf = (n: number) => platformSpan(startOf(n), startOf(n) + 30n)
+const windowOf = (n: number) => platformRange(startOf(n), startOf(n) + 30n)
 
 /**
  * An instant by a slot, request n's start, and an offset into it: at its start, inside its window, at its end, or
@@ -114,7 +114,7 @@ const grantsIn = (s: State): ReadonlyArray<GrantM> =>
 		id: toId(succeeded(Uuid.parse(textOf(g, "id")), "a stored grant's id")),
 		org: toId(succeeded(Uuid.parse(textOf(g, "org")), "a stored grant's organization")),
 		amount: amountOf(g, "amount"),
-		valid: spanField(g, "valid")
+		valid: rangeField(g, "valid")
 	}))
 
 const debitedFrom = (s: State, grant: string): bigint =>
@@ -148,7 +148,7 @@ export const resolveCredits =
 			id: W.grantId(1),
 			org: W.ids.org,
 			amount: P.toMicros(prior + BigInt(k.amounts[0])),
-			valid: W.instants(platformSpan(JAN, firstEnd))
+			valid: W.instants(platformRange(JAN, firstEnd))
 		}
 		const second: ReadonlyArray<Addition<typeof P.CreditGrant>> = on("second grant")
 			? [
@@ -156,7 +156,7 @@ export const resolveCredits =
 						id: W.grantId(2),
 						org: W.ids.org,
 						amount: P.toMicros(BigInt(k.amounts[1])),
-						valid: W.instants(platformSpan(JAN, FAR))
+						valid: W.instants(platformRange(JAN, FAR))
 					}
 				]
 			: []
@@ -180,7 +180,7 @@ export const resolveCredits =
 		const cutEnd = instantOf(k.cut[0], k.cut[1])
 		const shortened: Addition<typeof P.CreditGrant> = {
 			...first,
-			valid: W.instants(platformSpan(JAN, cutEnd < firstEnd ? cutEnd : firstEnd))
+			valid: W.instants(platformRange(JAN, cutEnd < firstEnd ? cutEnd : firstEnd))
 		}
 		const writes = [
 			...(expiry
@@ -230,7 +230,7 @@ const judgeCredits = (
 								...(debitedFrom(before, g.id) + d.amount === g.amount + 1n
 									? ["planted: a request one micro over its grant refused" as const]
 									: []),
-								...(covers(g.valid, platformSpan(d.during.start, d.during.end))
+								...(covers(g.valid, platformRange(d.during.start, d.during.end))
 									? []
 									: ["planted: a debit outside its grant's validity refused" as const])
 							]
@@ -250,7 +250,7 @@ const judgeCredits = (
 			Arr.map(q.record.charges, (c) => ({ kind: c.kind, amount: c.amount })),
 			grants,
 			(g) => defined(left.get(g), `what grant ${g} has left`),
-			platformSpan(q.record.event.during.start, q.record.event.during.end)
+			platformRange(q.record.event.during.start, q.record.event.during.end)
 		)
 		const want = Arr.sort(Arr.map(settled.debits, debitText), Order.String)
 		const got = Arr.sort(Arr.map(debits, debitText), Order.String)

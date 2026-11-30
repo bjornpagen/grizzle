@@ -1,6 +1,6 @@
 /**
  * The endpoint view of the Allen relations (allen/mask.ts allenPlaces, allen/endpoints.ts), over every ordered pair of
- * spans of both verification universes (test/support/oracle/allen.ts), each classified into its one basic relation:
+ * ranges of both verification universes (test/support/oracle/allen.ts), each classified into its one basic relation:
  *
  * - Places: each relation's places of A's endpoints among B's are where the pair's endpoints lie by arithmetic.
  * - Endpoint masks: every comparison of an endpoint of A with one of B, and every membership of an endpoint of A in B,
@@ -18,7 +18,7 @@ import { Array as Arr, Effect } from "effect"
 import { endpointMask, pointInMask } from "#compiler/allen/endpoints.ts"
 import { allenPlaces } from "#compiler/allen/mask.ts"
 import { allenRelations } from "#compiler/core/allen.ts"
-import { rangeTypes, spanText } from "#test/support/oracle/allen.ts"
+import { rangeTypes, rangeText } from "#test/support/oracle/allen.ts"
 import {
 	bound,
 	compares,
@@ -44,7 +44,7 @@ export const theRelationsPlacesAreWhereEveryPairsEndpointsLieAmongTheOthersOverE
 			({ type, pair }) =>
 				Effect.sync(() => {
 					c.note(`${type} ${pair.relation}`)
-					const where = `${spanText(pair.a)} ${pair.relation} ${spanText(pair.b)}`
+					const where = `${rangeText(pair.a)} ${pair.relation} ${rangeText(pair.b)}`
 					assert.equal(
 						allenPlaces[pair.relation].lower,
 						pointPlaceOf(pair.a.lo, pair.b),
@@ -60,7 +60,7 @@ export const theRelationsPlacesAreWhereEveryPairsEndpointsLieAmongTheOthersOverE
 			kind: "specification",
 			name: "where each endpoint of A lies among B's bounds, by integer comparison"
 		},
-		box: "every ordered pair of spans of both verification universes",
+		box: "every ordered pair of ranges of both verification universes",
 		kept: [],
 		kills: [
 			{
@@ -81,7 +81,7 @@ export const theEndpointMasksHoldExactlyForThePairsWhoseEndpointsSatisfyThePredi
 			(_, c: Case<PredicateFeature>) =>
 			({ pair }) =>
 				Effect.sync(() => {
-					const where = `${spanText(pair.a)} ${pair.relation} ${spanText(pair.b)}`
+					const where = `${rangeText(pair.a)} ${pair.relation} ${rangeText(pair.b)}`
 					for (const [x, cmp, y] of predicates) {
 						const truth = compares[cmp](bound(pair.a, x), bound(pair.b, y))
 						c.note(`${x} ${cmp} ${y} ${truth ? "held" : "failed"}`)
@@ -102,7 +102,7 @@ export const theEndpointMasksHoldExactlyForThePairsWhoseEndpointsSatisfyThePredi
 			kind: "specification",
 			name: "each endpoint predicate evaluated on the pair's bounds as integers"
 		},
-		box: "every ordered pair of spans of both verification universes",
+		box: "every ordered pair of ranges of both verification universes",
 		kept: [],
 		kills: [
 			{

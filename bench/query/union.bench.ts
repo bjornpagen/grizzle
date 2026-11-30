@@ -71,7 +71,7 @@ import { has, shapeOf } from "#test/support/kernel/shape.ts"
  *   the fields common to every arm hold no key, completion is refused with UnsupportedOperation": the
  *   bounded union is over memos, so (id, kind) is a key of every arm, and the same union over notes, of which a task
  *   may have several, is the take the compiler must refuse.
- * - R25 (contract): the feeding rule computes identical sub-queries over the same feeding parts once, by the first
+ * - R25 (domain): the feeding rule computes identical sub-queries over the same feeding parts once, by the first
  *   part, and feeds the others; two identical pipelined attachments of one parent are such a pair. The statement the
  *   runtime sends and its cost are measured against the shared form, its parent's and representative's parts alone.
  * The handwritten baselines: the delivered union as one statement per heading group, each the

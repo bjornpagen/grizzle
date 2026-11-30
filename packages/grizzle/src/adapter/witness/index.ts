@@ -48,7 +48,7 @@ import type { ServedParamDomain, ServedRefusals } from "#compiler/plan/serve.ts"
 export interface InstallationWitness {
 	readonly laws: KeyLaws
 	readonly classify: ViolationClassifier
-	/** A read's refusal by a domain (classify.ts domainRefusal): a parameter's pattern's, or a contract's laws. */
+	/** A read's refusal by a domain (classify.ts domainRefusal): a parameter's pattern's, or a domain's laws. */
 	readonly domain: (failure: ServerError) => DomainRefusal | undefined
 	/**
 	 * This witness, reading also a refusal by each pattern domain of `domains` as its parameter's, as a served role's

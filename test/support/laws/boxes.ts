@@ -26,7 +26,7 @@ import {
 	type HostRelation,
 	type HostSchema,
 	type HostSelection,
-	hostSpan
+	hostRange
 } from "#test/support/laws/model.ts"
 
 import { relationBuilder } from "#compiler/schema/relation.ts"
@@ -65,18 +65,18 @@ import { upTo } from "#test/support/up-to.ts"
  *   two containments (fin.md §7), the arm relation's key in those runs, a foreign key into the parent's law column, and
  *   those runs in the arm, a foreign key from the parent's law column, deferred on the cycle; each roster with every relation immutable and with every one mutable, and two
  *   with a mutable arm beside an immutable parent and an immutable arm beside a mutable one;
- * - span coverage: Rota(site, during) keyed by a span key, and `contained(on([select(]Visit[, (v) => v.eq(v.billable,
+ * - range coverage: Rota(site, during) keyed by a range key, and `contained(on([select(]Visit[, (v) => v.eq(v.billable,
  *   b))], "site", "during"), on([select(]Rota[, (r) => r.eq(r.open, o))], "site", "during"))`, at most one side
  *   selected: a PERIOD foreign key for every visit into every rota fact, from a selected visit's range law column, or
- *   into the range law column of the rota facts a selector picks, which their own span key
+ *   into the range law column of the rota facts a selector picks, which their own range key
  *   `key(on(select(Rota, (r) => r.eq(r.open, o)), "site", "during"))` keys apart, each met by fragments of adjacent rota
- *   spans, and Visit's candidate span key `key(on(Visit, "site", "during"))` beside its id; and the same coverage into
+ *   ranges, and Visit's candidate range key `key(on(Visit, "site", "during"))` beside its id; and the same coverage into
  *   Roster(shift, crew, place) keyed by (place, shift), `on(Roster, "place", "shift")`, whose fields are named apart
  *   from the source's and declared in another heading order, so the law pairs the sides' fields by their positions in
  *   the two lists alone;
  * - a work queue: Work, its standing a tagged header whose wanted, leased and done arms each state their two
  *   containments, a candidate key on a lease's (resource, seat), and the lease's foreign key into Seat;
- * - timekeeping, the payroll example's time side: Employment and Shift keyed by span keys, and over the shifts a
+ * - timekeeping, the payroll example's time side: Employment and Shift keyed by range keys, and over the shifts a
  *   selector picks, a containment into Timesheet(employee, week), a native foreign key from the selected side's law
  *   columns, and a coverage by Employment, a PERIOD foreign key from them;
  * - composite tagged arms: the tagged arms family's two containments per arm over a (tenant, id) key.
@@ -532,20 +532,20 @@ const rosterCoverage = (p: VisitsParams) =>
 	)
 
 /**
- * Visit's candidate span key: no two visits of one site overlap, the UNIQUE ... WITHOUT OVERLAPS form beside its id.
+ * Visit's candidate range key: no two visits of one site overlap, the UNIQUE ... WITHOUT OVERLAPS form beside its id.
  */
-const visitSpanKey = key(on(Visit, "site", "during"))
+const visitRangeKey = key(on(Visit, "site", "during"))
 
 /**
- * The span key over the rota facts a selector picks, which a coverage into them needs: its PERIOD foreign key references
+ * The range key over the rota facts a selector picks, which a coverage into them needs: its PERIOD foreign key references
  * the target side's range law columns, so their own UNIQUE ... WITHOUT OVERLAPS, never the rota's primary key over its
- * fields, keys them apart (a coverage's target needs a no-overlap key over its span). Every visit covered by every rota
+ * fields, keys them apart (a coverage's target needs a no-overlap key over its range). Every visit covered by every rota
  * fact needs none beside the primary key.
  */
 const coverRotaKey = (p: VisitsParams) =>
 	p.cover.kind === "every" ? [] : [key(on(openRota(p.cover.value), "site", "during"))]
 
-/** The span key over the roster facts a selector picks, as coverRotaKey's over the rota. */
+/** The range key over the roster facts a selector picks, as coverRotaKey's over the rota. */
 const coverRosterKey = (p: VisitsParams) =>
 	p.cover.kind === "every" ? [] : [key(on(openRoster(p.cover.value), "place", "shift"))]
 
@@ -554,7 +554,7 @@ export const visits = (p: VisitsParams) => (name: string) =>
 		name,
 		[Rota, Visit],
 		[
-			visitSpanKey,
+			visitRangeKey,
 			...coverRotaKey(p),
 			rotaCoverage(p),
 			...mutables(p.mutable, { source: Visit, target: Rota })
@@ -566,7 +566,7 @@ export const rosterVisits = (p: VisitsParams) => (name: string) =>
 		name,
 		[ShiftRoster, Visit],
 		[
-			visitSpanKey,
+			visitRangeKey,
 			...coverRosterKey(p),
 			rosterCoverage(p),
 			...mutables(p.mutable, { source: Visit, target: ShiftRoster })
@@ -583,30 +583,30 @@ const visitKey = (laws: LawNames): HostLaw => ({
 	selection: everyFact
 })
 
-const visitSpanKeyLaw = (laws: LawNames): HostLaw => ({
-	kind: "spanKey",
-	law: laws.lawOf(visitSpanKey),
+const visitRangeKeyLaw = (laws: LawNames): HostLaw => ({
+	kind: "rangeKey",
+	law: laws.lawOf(visitRangeKey),
 	relation: "Visit",
 	scalars: ["site"],
-	span: "during",
+	range: "during",
 	selection: everyFact
 })
 
-/** The host's law of a selected cover's span key (coverRotaKey, coverRosterKey): none for every target fact. */
+/** The host's law of a selected cover's range key (coverRotaKey, coverRosterKey): none for every target fact. */
 const coverKeyLaws = (
 	laws: LawNames,
 	statements: ReadonlyArray<ReturnType<typeof key>>,
 	relation: string,
 	scalars: ReadonlyArray<string>,
-	span: string,
+	range: string,
 	selection: HostSelection
 ): ReadonlyArray<HostLaw> =>
 	Arr.map(statements, (statement) => ({
-		kind: "spanKey",
+		kind: "rangeKey",
 		law: laws.lawOf(statement),
 		relation,
 		scalars,
-		span,
+		range,
 		selection
 	}))
 
@@ -631,11 +631,11 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 				],
 				laws: [
 					{
-						kind: "spanKey",
+						kind: "rangeKey",
 						law: laws.primaryKeyLaw(Rota),
 						relation: "Rota",
 						scalars: ["site"],
-						span: "during",
+						range: "during",
 						selection: everyFact
 					},
 					...coverKeyLaws(
@@ -647,13 +647,13 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 						selectionOf("open", p.cover)
 					),
 					visitKey(laws),
-					visitSpanKeyLaw(laws),
+					visitRangeKeyLaw(laws),
 					{
 						kind: "covered",
 						law: laws.lawOf(rotaCoverage(p)),
 						source,
 						target: { relation: "Rota", fields: ["site"], selection: selectionOf("open", p.cover) },
-						span: { source: "during", target: "during" }
+						range: { source: "during", target: "during" }
 					}
 				]
 			}
@@ -672,11 +672,11 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 				],
 				laws: [
 					{
-						kind: "spanKey",
+						kind: "rangeKey",
 						law: laws.primaryKeyLaw(ShiftRoster),
 						relation: "Roster",
 						scalars: ["place"],
-						span: "shift",
+						range: "shift",
 						selection: everyFact
 					},
 					...coverKeyLaws(
@@ -688,7 +688,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 						selectionOf("open", p.cover)
 					),
 					visitKey(laws),
-					visitSpanKeyLaw(laws),
+					visitRangeKeyLaw(laws),
 					{
 						kind: "covered",
 						law: laws.lawOf(rosterCoverage(p)),
@@ -698,7 +698,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 							fields: ["place"],
 							selection: selectionOf("open", p.cover)
 						},
-						span: { source: "during", target: "shift" }
+						range: { source: "during", target: "shift" }
 					}
 				]
 			}
@@ -716,8 +716,8 @@ const coverageSides: Arr.NonEmptyReadonlyArray<Pick<VisitsParams, "visits" | "co
 		Arr.map(selectors, (cover) => ({ visits: every, cover }))
 	)
 
-export const spanCoverage: Family<VisitsParams> = {
-	label: "span coverage",
+export const rangeCoverage: Family<VisitsParams> = {
+	label: "range coverage",
 	/** Every side in coverageSides, covered by the rota or by the roster, each uniform mutability. */
 	variants: Arr.flatMap(uniformly({ source: Visit, target: Rota }), (mutable) =>
 		Arr.flatMap(coverageSides, (sides) =>
@@ -732,26 +732,26 @@ export const spanCoverage: Family<VisitsParams> = {
 		`${describeMutability(p.mutable)}, ${p.visits.kind === "every" ? "every visit" : `visits selected by billable = ${p.visits.value}`}${p.target === "rota" ? " covered by the rota" : " covered by the roster, across renamed fields"}${p.cover.kind === "every" ? "" : ` facts selected by open = ${p.cover.value}`}`,
 	traits: noTraits,
 	/**
-	 * Adjacent rota spans cover a visit across their boundary only together; [3, 7) needs both [0, 5) and [5, 10). The
+	 * Adjacent rota ranges cover a visit across their boundary only together; [3, 7) needs both [0, 5) and [5, 10). The
 	 * roster draws the rota's values under its own names.
 	 */
 	domains: {
 		Rota: {
 			site: [1, 2],
-			during: [hostSpan(0, 5), hostSpan(5, 10), hostSpan(0, 10), hostSpan(3, 7)],
+			during: [hostRange(0, 5), hostRange(5, 10), hostRange(0, 10), hostRange(3, 7)],
 			crew: [1, 2],
 			open: [true, false]
 		},
 		Roster: {
 			place: [1, 2],
-			shift: [hostSpan(0, 5), hostSpan(5, 10), hostSpan(0, 10), hostSpan(3, 7)],
+			shift: [hostRange(0, 5), hostRange(5, 10), hostRange(0, 10), hostRange(3, 7)],
 			crew: [1, 2],
 			open: [true, false]
 		},
 		Visit: {
 			id: [1, 2, 3],
 			site: [1, 2],
-			during: [hostSpan(3, 7), hostSpan(0, 5), hostSpan(6, 10), hostSpan(2, 4)],
+			during: [hostRange(3, 7), hostRange(0, 5), hostRange(6, 10), hostRange(2, 4)],
 			billable: [true, false]
 		}
 	},
@@ -956,17 +956,23 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 	describe: (p) =>
 		`${describeMutability(p.mutable)}, shifts with approved = ${p.selector} in their timesheet and covered by employment`,
 	traits: noTraits,
-	/** Employment spans meet at 8, so a shift across 8 is covered only by two of them. */
+	/** Employment ranges meet at 8, so a shift across 8 is covered only by two of them. */
 	domains: {
 		Employment: {
 			employee: [1, 2],
-			during: [hostSpan(0, 8), hostSpan(8, 16), hostSpan(0, 16), hostSpan(4, 12)],
+			during: [hostRange(0, 8), hostRange(8, 16), hostRange(0, 16), hostRange(4, 12)],
 			basis: ["a", "b"]
 		},
 		Timesheet: { employee: [1, 2], week: [1, 2], note: ["a", "b"] },
 		Shift: {
 			employee: [1, 2],
-			during: [hostSpan(0, 2), hostSpan(2, 4), hostSpan(1, 3), hostSpan(6, 10), hostSpan(12, 16)],
+			during: [
+				hostRange(0, 2),
+				hostRange(2, 4),
+				hostRange(1, 3),
+				hostRange(6, 10),
+				hostRange(12, 16)
+			],
 			week: [1, 2],
 			approved: [true, false]
 		}
@@ -997,11 +1003,11 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 			],
 			laws: [
 				{
-					kind: "spanKey",
+					kind: "rangeKey",
 					law: laws.primaryKeyLaw(Employment),
 					relation: "Employment",
 					scalars: ["employee"],
-					span: "during",
+					range: "during",
 					selection: everyFact
 				},
 				{
@@ -1012,11 +1018,11 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 					selection: everyFact
 				},
 				{
-					kind: "spanKey",
+					kind: "rangeKey",
 					law: laws.primaryKeyLaw(Shift),
 					relation: "Shift",
 					scalars: ["employee"],
-					span: "during",
+					range: "during",
 					selection: everyFact
 				},
 				{
@@ -1030,7 +1036,7 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 					law: laws.lawOf(shiftEmployment(p)),
 					source: { relation: "Shift", fields: ["employee"], selection: approved },
 					target: { relation: "Employment", fields: ["employee"], selection: everyFact },
-					span: { source: "during", target: "during" }
+					range: { source: "during", target: "during" }
 				}
 			]
 		}

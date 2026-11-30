@@ -268,10 +268,10 @@ const insertedCounts = (
  *   (c9), on a put's insert half as anywhere else, or a DO SELECT conflict witness on an insertion (c7 false), the
  *   primary key's law (the protocol's arbiter) with the key values as its witness; a unique object besides the arbiter
  *   refusing a requested fact, that object's law with the fact's values at the object's fields as its witness, on a
- *   put's insert half too; two requested facts overlapping at a span primary key, or a stored fact overlapping a
+ *   put's insert half too; two requested facts overlapping at a range primary key, or a stored fact overlapping a
  *   requested one, the key law with the requested key;
  * - a concurrent change is SQLSTATE 40Z01: a DO SELECT conflict witness on a put's insert half is a concurrent commit
- *   at the key after the put's deletion, PutTargetConflict, and at a span key, SpanKeyChange.
+ *   at the key after the put's deletion, PutTargetConflict, and at a range key, RangeKeyChange.
  *
  * The runtime classifies the raised error as it does any statement's, its witness converted by this decoder: a
  * refusal's DETAIL carries the refused key's fields and texts, grizzle's own, so nothing is checked. Every other law is

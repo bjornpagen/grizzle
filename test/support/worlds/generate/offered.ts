@@ -13,7 +13,7 @@ import type {
 /**
  * What a state offers a program: the kinds it may take next and the sessions each may name, under the serial rule (a
  * harness invariant: nothing that could wait on an open direct transaction's locks) and the rule that a catalog left
- * the contract is only opened or checked for drift. The random generators (action.ts) and the exhaustive box
+ * the domain is only opened or checked for drift. The random generators (action.ts) and the exhaustive box
  * (enumerate.ts) both draw within it.
  */
 
@@ -127,26 +127,26 @@ export const namesOffered = (state: ModelState, action: Action): boolean => {
 }
 
 /**
- * Whether the catalog has left the contract: a perturbation in the state that `grizzle drift` finds, as the model
+ * Whether the catalog has left the snapshot: a perturbation in the state that `grizzle drift` finds, as the model
  * predicts it (every perturbation `Db.open` refuses is among them). From there only opening a Db, checking drift and
  * migrating are drawn, a harness rule: a migrate over it either rewrites what was tampered with or ends refusing the
  * drift it leaves (model/session/migrate.ts migrateBranches, healedBy), which is what a tampered catalog must never let
  * pass; an inert perturbation (a membership that confers nothing, a setting of the owner's, a grant already held)
  * leaves the program going.
  */
-const catalogLeftContract = (state: ModelState): boolean =>
+const catalogLeftDomain = (state: ModelState): boolean =>
 	driftOf(state.install, state.tampered).length > 0
 
-/** The kinds drawn once the catalog has left the contract. */
+/** The kinds drawn once the catalog has left the snapshot. */
 const afterTamper: ReadonlySet<ActionKind> = new Set(["open-db", "drift", "migrate"])
 
 /**
- * Whether a program may go on with an action of `kind` as far as the catalog's contract goes: any while it holds, and
- * only opening a Db, checking drift or migrating once a tamper left it (catalogLeftContract), the one rule the
+ * Whether a program may go on with an action of `kind` as far as the catalog's specification goes: any while it holds, and
+ * only opening a Db, checking drift or migrating once a tamper left it (catalogLeftDomain), the one rule the
  * generator offers by (applicable) and the driver performs by (drive/index.ts drivable).
  */
 export const withinTamper = (state: ModelState, kind: ActionKind): boolean =>
-	afterTamper.has(kind) || !catalogLeftContract(state)
+	afterTamper.has(kind) || !catalogLeftDomain(state)
 
 /** The kinds never drawn while a folder is unfinished: each acts on a catalog the model leaves to the runner. */
 const migratingBlocked: ReadonlySet<ActionKind> = new Set(["direct-begin", "tamper"])
@@ -158,7 +158,7 @@ const resumes = (state: ModelState): boolean => state.migrations.kind === "pendi
  * Whether a state offers an action of a kind anything to name: a session for a session's action, nothing the serial
  * rule forbids, no direct writer and no catalog change while a folder is unfinished (the model leaves a stopped
  * migration's catalog to the runner: its committed files may already have dropped the world object a perturbation
- * would edit), and only opening a Db or checking drift once the catalog has left the contract.
+ * would edit), and only opening a Db or checking drift once the catalog has left the snapshot.
  */
 export const applicable = (state: ModelState, kind: ActionKind): boolean => {
 	if (

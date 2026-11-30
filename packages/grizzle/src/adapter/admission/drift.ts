@@ -1510,17 +1510,17 @@ interface Slot<Row> {
 
 /** Where in its flight the replay sits: its first statement's position, and the object each of its statements builds,
  * in order. */
-export interface ReplaySpan {
+export interface ReplayRange {
 	readonly from: number
 	readonly objects: ReadonlyArray<string>
 }
 
-/** A flight's statements as they are sent, in order: a command, whose outcome nothing reads, the replay, whose span the
+/** A flight's statements as they are sent, in order: a command, whose outcome nothing reads, the replay, whose place the
  * flight's failure is located by, or a catalog query, read through the slot it is sent into. */
 interface Sending {
 	readonly statements: ReadonlyArray<BatchStatement>
 	readonly command: (sql: EmittedText) => void
-	readonly replay: (texts: ReadonlyArray<ReplayText>) => ReplaySpan
+	readonly replay: (texts: ReadonlyArray<ReplayText>) => ReplayRange
 	readonly query: <Row>(query: CatalogQuery<Row>, params: ReadonlyArray<ParamText>) => Slot<Row>
 }
 
@@ -1776,7 +1776,7 @@ export interface DriftVerdict {
  * flight's outcomes read.
  */
 export interface DriftReplay {
-	readonly replay: ReplaySpan
+	readonly replay: ReplayRange
 	readonly read: (
 		second: ReadonlyArray<BatchOutcome>
 	) => Result.Result<DriftVerdict, CatalogRowRefused>

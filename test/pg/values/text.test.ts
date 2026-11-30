@@ -7,7 +7,7 @@
  * sent in one recordset.
  *
  * - Order: PostgreSQL's positions of the batch under `ORDER BY v COLLATE pg_c_utf8, ord` are the host's under
- *   compareCodePoints, ties by position: the order is total, so the contract fixes every position.
+ *   compareCodePoints, ties by position: the order is total, so the specification fixes every position.
  * - Equality: count(DISTINCT v COLLATE pg_c_utf8) is the number of distinct JavaScript strings of the batch.
  *
  * Oracle: PostgreSQL itself, the pg_c_utf8 collation's comparison.

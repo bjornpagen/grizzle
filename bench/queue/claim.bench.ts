@@ -83,7 +83,7 @@ import type { CallError } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
-import { toInstant } from "#test/support/fixtures/api/contracts.ts"
+import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member } from "#test/support/served-db.ts"
 import { connectionsPerWorker } from "#test/support/substrate/connections.ts"
@@ -120,7 +120,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  * fact is an item collision, the write of the lease a seat collision, COMMIT a commit-time serialization failure.
  *
  * Throughput, availability under the Dbs' acquisition budgets and the enqueuer's contention are recorded, never
- * checked: they depend on the machine. The checks are the claim's contract: its put of Work by its steps, its reads
+ * checked: they depend on the machine. The checks are the claim's specification: its put of Work by its steps, its reads
  * and SSI locks by key, no law refusal, the reclaim, and no two accepted claims leasing the same (key, epoch).
  *
  * The hand-written baseline claims with SELECT ... FOR UPDATE SKIP LOCKED on the same installed schema, SERIALIZABLE as

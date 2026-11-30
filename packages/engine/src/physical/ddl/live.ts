@@ -73,7 +73,7 @@ const addLiveSecret = (
  * The columns of a footprint table's primary key, in key order, as its CREATE TABLE declares it, or a stored canonical
  * relation's, named or anonymous (analysis/derived/canonical.ts), as its extension registered it (InstallBuilder
  * storedPrimaryKey): what its REPLICA IDENTITY DEFAULT
- * holds, which a column list of the publication must cover, a span key's law column among them.
+ * holds, which a column list of the publication must cover, a range key's law column among them.
  */
 const keyColumns = (b: InstallBuilder, relation: string): NonEmptyReadonlyArray<string> => {
 	if (b.checked.canonicalNamed(relation) !== undefined) {

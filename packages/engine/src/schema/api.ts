@@ -288,7 +288,7 @@ export const relation: typeof ordinaryRelation & { readonly generated: typeof ge
 	Object.freeze(Object.assign(ordinaryRelation, { generated }))
 
 /**
- * A closed relation's fields are closed ids, and open-typed values that are no span, set, vector, bytes or exact value,
+ * A closed relation's fields are closed ids, and open-typed values that are no range, set, vector, bytes or exact value,
  * and no field grizzle or PostgreSQL writes.
  */
 type ClosedFieldsCheck<Fields> = [
@@ -535,7 +535,7 @@ export const schema: typeof rootSchema & {
  * rows(fields): the heading of the rows a declared function takes as an argument or returns: its fields, at least one,
  * in code point order of their names, whatever order the record writes them in, which is its row type's attribute
  * order, the order oxlint's sort-keys writes the record in: a body builds one of its rows, `ROW(...)::${heading}`, and
- * reads one positionally, in that order. Each is a value of a base type, a contract or a refined text over one
+ * reads one positionally, in that order. Each is a value of a base type, a domain or a refined text over one
  * (HeadingCheck), rows of another heading, an array of its row type, or one row of one, row(heading), a value of its row
  * type.
  */
@@ -565,8 +565,8 @@ export const row = <const Heading extends AnyRows>(
  * fn.body`...`, installed byte for byte but for each heading it names, which installs as its row type's name. It
  * installs in its level's schema as SECURITY DEFINER under the installation's function owner, a role of no privilege on
  * any table, with its search_path pinned, so its body reads no table. A result that holds a value of a consumer's
- * contract, at any depth, is one its body makes, so the declaration takes, after the definition, each such contract's
- * key by the contract's name, `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })` (MintsOf).
+ * domain, at any depth, is one its body makes, so the declaration takes, after the definition, each such domain's
+ * key by the domain's name, `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })` (MintsOf).
  */
 const declaredFunction = <
 	const Name extends string,
@@ -673,7 +673,7 @@ type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends
  * { child: LearnerId })` holds every relation keyed (child, …), at any level at or above the unit's own, a level above
  * stating nothing. A write of a unit's rows borrows the unit at their key exclusively, and a read of a unit it does not
  * write borrows it shared, as the isolation checker derives from what each ChangeSet writes and reads: no borrow is
- * written. A unit's key is a named domain, a contract or a bounded text of its own, so no field of another meaning
+ * written. A unit's key is a named domain, a domain or a bounded text of its own, so no field of another meaning
  * leads a key with it.
  */
 export const unit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
@@ -696,7 +696,7 @@ export const sealed = <const Name extends string, const Heading>(
 ): Unit<Name, Heading, true> => sealedBuilder<Name, Heading>(target, extra)
 
 /**
- * series(R): R's one primary key field, natural or a contract over an integer, whose own CHECK refuses a number past its
+ * series(R): R's one primary key field, natural or a domain over an integer, whose own CHECK refuses a number past its
  * bound, runs 0, 1, 2, … with no gap, a law the statement states, and every write of R holds the series' one lock from
  * before its first read, so a write that appends one past the greatest number reads the greatest exactly. It is the
  * only lock no key splits: a call takes it only by writing R.
@@ -913,7 +913,7 @@ export const fold = <
  * states, which lawsOf and every outcome that names one of those laws carry as the law's `entry` (types/changeset
  * LawEntry `declared`), where a law nothing declares one for carries the entry grizzle derives: a statement's laws; a
  * relation's primary key's law; a generated(type, term) field's law; a str.regex, str.and or str.bytes type's pattern law
- * at every stored field it types, one entry for the type; and a contract's law. `name` and `source` are any nonempty
+ * at every stored field it types, one entry for the type; and a domain's law. `name` and `source` are any nonempty
  * texts: a catalog's name for the law, say, and the specification section it reads. The entry is no part of the law's
  * identity, so a changed entry is no migration. One law takes one entry.
  */

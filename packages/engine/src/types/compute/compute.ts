@@ -14,18 +14,18 @@ import type {
 	QuotientSql,
 	RemainderSql,
 	SignedSql,
-	SpanWidthSql
+	RangeWidthSql
 } from "#compiler/scalar/compute/tables.ts"
 import type { guarded } from "#compiler/scalar/compute/term.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
 import type {
 	Admitted,
 	AnyRefused,
 	CastAdmitted,
-	ContractAdmits,
+	DomainAdmits,
 	Every,
 	First,
 	FirstAmong,
@@ -121,12 +121,12 @@ import type { Scored } from "#compiler/types/vector/vector.ts"
 type SqlOfDescriptor<D> = D extends { readonly sql: infer Q extends SqlTag } ? Q : never
 
 /**
- * Whether a span's endpoint descriptor is the one the engine requires: the span's own, of an endpoint's SQL type ES,
- * integer, bigint or date, whose domain D is exactly the span's endpoints' E, a contract's declared facts included, so
- * neither another SQL type nor a contract over a span's plain endpoint type nor the plain type of a span over a
- * contract.
+ * Whether a range's endpoint descriptor is the one the engine requires: the range's own, of an endpoint's SQL type ES,
+ * integer, bigint or date, whose domain D is exactly the range's endpoints' E, a domain's declared facts included, so
+ * neither another SQL type nor a domain over a range's plain endpoint type nor the plain type of a range over a
+ * domain.
  */
-type SpanEndpoint<E, H, ES extends SqlTag> = [ES] extends [EndpointSql]
+type RangeEndpoint<E, H, ES extends SqlTag> = [ES] extends [EndpointSql]
 	? [E] extends [H]
 		? [H] extends [E]
 			? true
@@ -248,7 +248,7 @@ type GuardOver<X, PA, OA, S extends SqlTag, V, FA extends Facts, L, LX, G> = Gua
 	ComputedOrigin<OA>
 >
 
-/** The brands a type carries, by name: a roster's identity (Rostered) and a contract's name. */
+/** The brands a type carries, by name: a roster's identity (Rostered) and a domain's name. */
 type BrandNames<X> = X extends Brand.Brand<infer K> ? K : never
 
 /** Every brand a value of X carries, one Brand per name, as a branded value holds them. */
@@ -256,7 +256,7 @@ type BrandsOf<X> = UnionToIntersection<
 	BrandNames<X> extends infer K ? (K extends string ? Brand.Brand<K> : never) : never
 >
 
-/** A closed id's handle without its brands: a contract over a closed id brands its handles by its name. */
+/** A closed id's handle without its brands: a domain over a closed id brands its handles by its name. */
 type Unbranded<H> = H extends (infer U extends string) & BrandsOf<H> ? U : H
 
 /**
@@ -271,13 +271,13 @@ type P<A> = ParamsOfTerm<A>
 type O<A> = OperandOrigin<A>
 /** The negation of a decided condition. */
 type Not<C extends boolean> = [C] extends [true] ? false : true
-/** Whether the contract of a term A refuses a JavaScript value B read opposite it, as the types decide it (Refutes). */
+/** Whether the domain of a term A refuses a JavaScript value B read opposite it, as the types decide it (Refutes). */
 type RefutedAt<A, B> = Refutes<ColumnFacts<A>, B>
 /** The members of a list of values. */
 type MembersOf<Vs> = Vs extends ReadonlyArray<infer E> ? E : never
 /**
  * Whether an operation over the SQL types F takes its first operand A and an operand B opposite it (Binary), and B's
- * contract, A's, admits it as far as the types decide (RefutedAt): the call the engine takes past its values.
+ * domain, A's, admits it as far as the types decide (RefutedAt): the call the engine takes past its values.
  */
 type Reads<A, B, X, S extends SqlTag, F extends SqlTag> = Every<
 	[Binary<A, B, X, S, F>, Not<RefutedAt<A, B>>]
@@ -310,9 +310,9 @@ type ExtremeOrdered<A, Bs extends ReadonlyArray<unknown>, X, S extends SqlTag> =
 	"a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles"
 >
 /**
- * An operand B's own requirement opposite A: its contract's refusal, where the operation takes both (ContractAdmits).
+ * An operand B's own requirement opposite A: its domain's refusal, where the operation takes both (DomainAdmits).
  */
-type ValueAt<A, B, X, S extends SqlTag, F extends SqlTag> = ContractAdmits<
+type ValueAt<A, B, X, S extends SqlTag, F extends SqlTag> = DomainAdmits<
 	Binary<A, B, X, S, F>,
 	ColumnFacts<A>,
 	B
@@ -397,8 +397,8 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
 
 /**
  * The scalar catalogue: PostgreSQL's scalar operators, functions and casts, in thirteen namespaces, each member in the
- * one whose domain it reads: Type (constants, contracts and casts), Num (the numeric family), Logic (comparisons,
- * connectives and conditionals over any type), Range (a span's endpoints), Text, Xml (XML Schema's pattern dialect),
+ * one whose domain it reads: Type (constants, domains and casts), Num (the numeric family), Logic (comparisons,
+ * connectives and conditionals over any type), Range (a range's endpoints), Text, Xml (XML Schema's pattern dialect),
  * Crypto, Distance (over vectors), Search (text search documents and queries), Bit (the set algebra), Net (the network
  * types' containment), Time (zones' wall clocks and epoch days) and Fn (declared functions). Each is the runtime
  * builders of packages/engine/src/scalar/compute bound to its public signature here (TypeApi, NumApi, LogicApi, RangeApi,
@@ -407,10 +407,10 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
  *
  * Every method threads the parameter maps of its operands into its result, and types its result as PostgreSQL's
  * overload does, over its operand's SQL type, the term's `sql`: arithmetic keeps the operand's SQL type without its
- * contract, so arithmetic over a contract is never the contract, and money / money is double precision. A result that
+ * domain, so arithmetic over a domain is never the domain, and money / money is double precision. A result that
  * is no operand's own value is read off a table keyed by that SQL type (scalar/compute/tables.ts), so its column is the
- * table's plain column; LEAST, GREATEST, a conditional, a cast, a literal and a span's endpoints take the column of the
- * operand or descriptor they return the value of, contract included.
+ * table's plain column; LEAST, GREATEST, a conditional, a cast, a literal and a range's endpoints take the column of the
+ * operand or descriptor they return the value of, domain included.
  *
  * Every result's origin, a term's or a predicate's, is a computation over its operands' origins (ComputedOrigin), so a
  * computed head term is determined wherever the variables they read are, as the engine reads a computed output
@@ -421,14 +421,14 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
  * never a parameter or a JavaScript value (FirstTerm): the checker types those from the term they meet, and each first
  * operand admits a JavaScript value beside its terms only to refuse it by that name. Then each operand's type: the
  * operand families are constraints on the first operand's SQL type, so a type error points at the mistaken operand
- * (arithmetic over booleans, text, uuids, enums, spans and vectors; money products, remainders, negations and absolute
+ * (arithmetic over booleans, text, uuids, enums, ranges and vectors; money products, remainders, negations and absolute
  * values; % over a float; power and sqrt over an integer type), and every other operand is read as it is written and
  * held to its position (Fit), so the types see which operand the operation does not take. Last, a partial
  * operation's precondition (Precondition), stated only where the operation takes every operand, so an operand of
  * another type gets its type refusal and never the precondition's. A precondition the types cannot prove is refused,
- * whatever compilation would find first. Before it, a JavaScript value a contract reads, a constant of one or a value
- * opposite a term of one, states its contract's refusal where the types decide it (Refutes): it lacks a fact the
- * contract declares, which its predicate implies. A bound the predicate states is in no type, so a value outside one is
+ * whatever compilation would find first. Before it, a JavaScript value a domain reads, a constant of one or a value
+ * opposite a term of one, states its domain's refusal where the types decide it (Refutes): it lacks a fact the
+ * domain declares, which its predicate implies. A bound the predicate states is in no type, so a value outside one is
  * compilation's to refuse (DomainLiteral). A refused call's result is never (Admitted), which meets every position,
  * so a call over it states no refusal of its own, as the engine, which builds a call's operands first, refuses the
  * inner call.
@@ -436,7 +436,7 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
  * test/unit/compute pins the runtime behavior each signature promises, the catalogue's population
  * (test/support/agreement/compute.ts) the signatures against the engine.
  *
- * The first, Type: a typed constant of a descriptor's type, a contract dropped to its base, and a checked cast.
+ * The first, Type: a typed constant of a descriptor's type, a domain dropped to its base, and a checked cast.
  */
 export interface TypeApi {
 	/**
@@ -445,7 +445,7 @@ export interface TypeApi {
 	 * refined text's pattern's, uuid_out's spelling. Its value is the one approximation its type keeps: its column
 	 * delivers the host type, never x alone. A roster's member is X.handle(member), whose column delivers the member, so a
 	 * closed id's descriptor is refused here, and a set's, of the code-free SQL type bits, is a descriptor like any other.
-	 * A variant's descriptor is refused too: its one value spelling is V.make(tag, { …fields }). A contract refuses a value the types see lacking a fact it declares (Refutes), and judges any other when compilation
+	 * A variant's descriptor is refused too: its one value spelling is V.make(tag, { …fields }). A domain refuses a value the types see lacking a fact it declares (Refutes), and judges any other when compilation
 	 * reads it.
 	 */
 	literal<H, S extends SqlTag, D, F extends Facts, const V>(
@@ -456,12 +456,12 @@ export interface TypeApi {
 				: unknown) &
 			NotStoredOnly<S> &
 			NotInstant<D>,
-		value: Fit<V, NoInfer<ValueLiteralOf<H>>> & ContractAdmits<Takes<V, ValueLiteralOf<H>>, F, V>
+		value: Fit<V, NoInfer<ValueLiteralOf<H>>> & DomainAdmits<Takes<V, ValueLiteralOf<H>>, F, V>
 	): Admitted<
 		Every<[Takes<V, ValueLiteralOf<H>>, Not<Refutes<F, V>>]>,
 		Term<D, unknown, ConstantOrigin, S, H, F> & Literal<V>
 	>
-	/** Drops a contract to its base explicitly: the plain value of its SQL type, with every fact it states. */
+	/** Drops a domain to its base explicitly: the plain value of its SQL type, with every fact it states. */
 	base<A extends TermBase | FirstValue, X, PA, OA, S extends PlainSql, FX extends Facts>(
 		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX>
 	): Admitted<
@@ -469,12 +469,12 @@ export interface TypeApi {
 		Term<PlainHost[S], PA, ComputedOrigin<OA>, S, PlainHost[S], FX>
 	>
 	/**
-	 * Re-enters a contract, or converts, through a cast PostgreSQL checks; a violation is a typed execution failure.
+	 * Re-enters a domain, or converts, through a cast PostgreSQL checks; a violation is a typed execution failure.
 	 * The numeric family and money convert among themselves where PostgreSQL has a cast; any other base
-	 * casts only into a contract or refinement over itself: its domain D over the same base. The result is of the
+	 * casts only into a domain or refinement over itself: its domain D over the same base. The result is of the
 	 * target's domain, and delivers its values H, its language. Whether PostgreSQL has the cast is judged of a term,
-	 * and the narrowing's finiteness of a cast it has. A cast into a consumer's contract makes the contract's values in
-	 * the database, so it takes the contract's key after the target, `Type.cast(x, Graded, gradedKey)`, as mintOf takes
+	 * and the narrowing's finiteness of a cast it has. A cast into a consumer's domain makes the domain's values in
+	 * the database, so it takes the domain's key after the target, `Type.cast(x, Graded, gradedKey)`, as mintOf takes
 	 * it on the host (types/fields MintKey); a cast into any other type takes none.
 	 */
 	cast<
@@ -539,7 +539,7 @@ export interface NumApi {
 	>
 
 	/**
-	 * Arithmetic on contract values yields the base type. Integer and money arithmetic is exact: an exact integer,
+	 * Arithmetic on domain values yields the base type. Integer and money arithmetic is exact: an exact integer,
 	 * delivered as bigint, and exact money, which never overflow; float arithmetic is IEEE 754.
 	 */
 	add<A extends TermBase | FirstValue, X, PA, OA, S extends NumericSql, const B>(
@@ -882,8 +882,8 @@ export interface NumApi {
 	 * A guard that its subject lies within two finite literal bounds: `x BETWEEN low AND high`. It proves the subject
 	 * finite, nonnegative from a low bound at or above zero, and nonzero from bounds on one side of zero (WithinFacts);
 	 * compilation reads the bounds too, for the preconditions that rest on magnitudes (a narrowing's range, a power's, a
-	 * bucket's): Logic.when(Num.within(x, 0n, 1000n), (x) => Num.power(x, 2n), 0n). Over a contract a bound is a
-	 * value of it, which its contract refuses where it lacks a fact the contract declares (ContractAdmits).
+	 * bucket's): Logic.when(Num.within(x, 0n, 1000n), (x) => Num.power(x, 2n), 0n). Over a domain a bound is a
+	 * value of it, which its domain refuses where it lacks a fact the domain declares (DomainAdmits).
 	 */
 	within<
 		A extends TermBase | FirstValue,
@@ -900,9 +900,9 @@ export interface NumApi {
 	>(
 		x: A & FirstTerm<A> & Term<X, PA, OA, S, V, FA, L> & Literal<LX>,
 		low: Fit<Lo, NoInfer<LiteralOf<L>>> &
-			ContractAdmits<Bounds<A, Lo, Hi, NumericSql, L>, ColumnFacts<A>, Lo>,
+			DomainAdmits<Bounds<A, Lo, Hi, NumericSql, L>, ColumnFacts<A>, Lo>,
 		high: Fit<Hi, NoInfer<LiteralOf<L>>> &
-			ContractAdmits<Bounds<A, Lo, Hi, NumericSql, L>, ColumnFacts<A>, Hi>
+			DomainAdmits<Bounds<A, Lo, Hi, NumericSql, L>, ColumnFacts<A>, Hi>
 	): Admitted<
 		Every<[Bounds<A, Lo, Hi, NumericSql, L>, Not<RefutedAt<A, Lo | Hi>>]>,
 		GuardOver<X, PA, OA, S, V, FA, L, LX, WithinFacts<Lo, Hi>>
@@ -927,7 +927,7 @@ export interface NumApi {
  */
 export interface LogicApi {
 	/**
-	 * LEAST and GREATEST return an operand unchanged, so they keep the first operand's type, contract and roster
+	 * LEAST and GREATEST return an operand unchanged, so they keep the first operand's type, domain and roster
 	 * included, and deliver any operand's values; every other operand is a term of that type. An exact value and a
 	 * plain one of its family share none, in either order (SharesType): PostgreSQL widens the plain one, grizzle asks
 	 * for Type.cast of the exact one into the plain one's type.
@@ -985,7 +985,7 @@ export interface LogicApi {
 		>
 	>
 	/**
-	 * The first branch, a term and never a parameter or a JavaScript value (FirstTerm), types the conditional, contract
+	 * The first branch, a term and never a parameter or a JavaScript value (FirstTerm), types the conditional, domain
 	 * and roster included; the other is a term that meets its type (a parameter among them) or a literal of it, and the
 	 * conditional delivers either's values. An exact value and a plain one of its family share no type, in either order
 	 * (SharesType): PostgreSQL widens the plain branch, grizzle asks for Type.cast of the exact one into the plain
@@ -1006,7 +1006,7 @@ export interface LogicApi {
 		p: C & First<C, [A, Otherwise]> & NegationFree<C>,
 		then: A & First<A, [C, Otherwise]> & Term<X, PT, OT, S, V, Facts, L>,
 		otherwise: Fit<Otherwise, NoInfer<ValueOperand<X, S, L>>> &
-			ContractAdmits<Conditional<C, A, Otherwise, X, S, L>, ColumnFacts<A>, Otherwise> &
+			DomainAdmits<Conditional<C, A, Otherwise, X, S, L>, ColumnFacts<A>, Otherwise> &
 			SharesType<Conditional<C, A, Otherwise, X, S, L>, S, Otherwise>
 	): Admitted<
 		Every<
@@ -1036,7 +1036,7 @@ export interface LogicApi {
 		guard: Gd,
 		then: (subject: Gd[typeof guarded]) => Term<X, PT, OT, S, V, Facts, L> & FirstOrigin<OT>,
 		otherwise: Fit<Otherwise, NoInfer<ValueOperand<X, S, L>>> &
-			ContractAdmits<
+			DomainAdmits<
 				Every<[Takes<Gd, Guard<TermBase, never>>, Takes<Otherwise, ValueOperand<X, S, L>>]>,
 				ColumnFacts<Term<X, PT, OT, S, V, Facts, L>>,
 				Otherwise
@@ -1086,35 +1086,35 @@ export interface LogicApi {
 	 */
 	eq<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
-		b: Fit<B, NoInfer<Equated<A, B>>> & ContractAdmits<Equates<A, B>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Equated<A, B>>> & DomainAdmits<Equates<A, B>, ColumnFacts<A>, B>
 	): Admitted<
 		Every<[Equates<A, B>, Not<RefutedAt<A, B>>]>,
 		Compared<A, B> & Stating<EqualityStates<A, B>>
 	>
 	ne<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
-		b: Fit<B, NoInfer<Opposite<A>>> & ContractAdmits<Compares<A, B, SqlTag>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, SqlTag>, ColumnFacts<A>, B>
 	): Admitted<Every<[Compares<A, B, SqlTag>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	lt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & ContractAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	le<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & ContractAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	gt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & ContractAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	ge<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & ContractAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	between<A extends TermBase | FirstValue, const Lo, const Hi>(
 		a: A & First<A, [Lo, Hi]> & Ordered<A, Between<A, Lo, Hi>>,
-		low: Fit<Lo, NoInfer<Opposite<A>>> & ContractAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Lo>,
-		high: Fit<Hi, NoInfer<Opposite<A>>> & ContractAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi>
+		low: Fit<Lo, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Lo>,
+		high: Fit<Hi, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi>
 	): Admitted<
 		Every<[Between<A, Lo, Hi>, HasOrder<A>, Not<RefutedAt<A, Lo | Hi>>]>,
 		Predicate<P<A> & P<Lo> & P<Hi>, ComputedOrigin<O<A> | O<Lo> | O<Hi>>>
@@ -1130,62 +1130,62 @@ export interface LogicApi {
 		values: AnyRefused<[A]> extends true
 			? Vs
 			: Fit<Vs, NoInfer<ReadonlyArray<LiteralOf<LanguageOf<A>>>>> &
-					ContractAdmits<Listed<A, Vs>, ColumnFacts<A>, MembersOf<Vs>>
+					DomainAdmits<Listed<A, Vs>, ColumnFacts<A>, MembersOf<Vs>>
 	): Admitted<
 		Every<[Listed<A, Vs>, Not<RefutedAt<A, MembersOf<Vs>>>]>,
 		Predicate<P<A>, ComputedOrigin<O<A>>> & Stating<MembershipStates<A, MembersOf<Vs>>>
 	>
 }
 
-/** The Range namespace: a span's endpoints and width. */
+/** The Range namespace: a range's endpoints and width. */
 export interface RangeApi {
 	/**
-	 * A span's endpoints, of its endpoint descriptor's type, contract included, and its width, the plain value of the
-	 * endpoint's SQL type: the endpoint descriptor states what a span term's type alone cannot carry, and must be the
-	 * span's own exactly (SpanEndpoint), as the engine requires of a span: an endpoint is of the descriptor's domain D,
-	 * with the facts its contract declares, and delivers its values H, the span's endpoints.
+	 * A range's endpoints, of its endpoint descriptor's type, domain included, and its width, the plain value of the
+	 * endpoint's SQL type: the endpoint descriptor states what a range term's type alone cannot carry, and must be the
+	 * range's own exactly (RangeEndpoint), as the engine requires of a range: an endpoint is of the descriptor's domain D,
+	 * with the facts its domain declares, and delivers its values H, the range's endpoints.
 	 */
 	lower<A extends TermBase | FirstValue, E, PA, OA, ES extends SqlTag, H, D, F extends Facts>(
-		s: A & FirstTerm<A> & InputTerm<Span<E>, PA, OA, "range">,
+		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
 		endpoint: Field<H, ES, D, F> &
 			Precondition<
 				TakesFirst<A, "range">,
-				SpanEndpoint<E, D, ES>,
+				RangeEndpoint<E, D, ES>,
 				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
 			>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, SpanEndpoint<E, D, ES>]>,
+		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, ES>]>,
 		Term<D, PA, ComputedOrigin<OA>, ES, H, F>
 	>
 	upper<A extends TermBase | FirstValue, E, PA, OA, ES extends SqlTag, H, D, F extends Facts>(
-		s: A & FirstTerm<A> & InputTerm<Span<E>, PA, OA, "range">,
+		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
 		endpoint: Field<H, ES, D, F> &
 			Precondition<
 				TakesFirst<A, "range">,
-				SpanEndpoint<E, D, ES>,
+				RangeEndpoint<E, D, ES>,
 				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
 			>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, SpanEndpoint<E, D, ES>]>,
+		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, ES>]>,
 		Term<D, PA, ComputedOrigin<OA>, ES, H, F>
 	>
 	/**
-	 * The difference of the endpoints, of the SQL type its endpoint's has (SpanWidthSql): an exact integer of integers,
+	 * The difference of the endpoints, of the SQL type its endpoint's has (RangeWidthSql): an exact integer of integers,
 	 * which never overflows, and an integer count of days of dates. The endpoint descriptor is read as it is written
 	 * (Ep), so one of another SQL type states the endpoint's refusal.
 	 */
 	width<A extends TermBase | FirstValue, E, PA, OA, Ep, ES extends EndpointSql, H, D>(
-		s: A & FirstTerm<A> & InputTerm<Span<E>, PA, OA, "range">,
+		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
 		endpoint: Ep &
 			Field<H, ES, D> &
 			Precondition<
 				TakesFirst<A, "range">,
-				SpanEndpoint<E, D, SqlOfDescriptor<Ep>>,
+				RangeEndpoint<E, D, SqlOfDescriptor<Ep>>,
 				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
 			>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, SpanEndpoint<E, D, SqlOfDescriptor<Ep>>]>,
-		Term<PlainHost[SpanWidthSql[ES]], PA, ComputedOrigin<OA>, SpanWidthSql[ES]>
+		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, SqlOfDescriptor<Ep>>]>,
+		Term<PlainHost[RangeWidthSql[ES]], PA, ComputedOrigin<OA>, RangeWidthSql[ES]>
 	>
 }
 
@@ -1194,12 +1194,12 @@ export interface RangeApi {
  * and their matches, transforms, references and lexical parses.
  */
 export interface TextApi {
-	/** char_length; admitted only in contract predicates and row checks, never in a query. */
+	/** char_length; admitted only in domain predicates and row checks, never in a query. */
 	charLength<A extends TermBase | FirstValue, X, PA, OA>(
 		s: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
 	): Admitted<TakesFirst<A, "text">, Scalar<number, PA, ComputedOrigin<OA>, "int4">>
 	/**
-	 * octet_length, the text's UTF-8 bytes, total, so admitted everywhere, a query included. A contract's octetLength
+	 * octet_length, the text's UTF-8 bytes, total, so admitted everywhere, a query included. A domain's octetLength
 	 * bound bounds the text's bytes in a key exactly, and a guard on it, `Logic.when(Num.within(Text.octetLength(x),
 	 * 0, bytes), (n) => ..., otherwise)`, bounds x's bytes in its branch, which is how a query reads an unbounded text by
 	 * Text.matches or Text.translate.
@@ -1209,7 +1209,7 @@ export interface TextApi {
 	): Admitted<TakesFirst<A, "text">, Scalar<number, PA, ComputedOrigin<OA>, "int4">>
 	/**
 	 * A text's UTF-16 code units, JavaScript's String.length: its code points, and its supplementary ones once more,
-	 * `char_length(x) + regexp_count(x, '[\U00010000-\U0010FFFF]')`; admitted only in contract predicates and row
+	 * `char_length(x) + regexp_count(x, '[\U00010000-\U0010FFFF]')`; admitted only in domain predicates and row
 	 * checks, never in a query. PostgreSQL's regex engine reads at most 268,435,454 bytes, so the text is bounded within
 	 * them by its type or by a guard, `Logic.when(Num.within(Text.octetLength(x), 0, bytes), (x) =>
 	 * Text.utf16Length(x), otherwise)`, or the operation is PartialOperation (`bounded`), and no law that reads it
@@ -1223,7 +1223,7 @@ export interface TextApi {
 	 * a || b, PostgreSQL's textcat: text of no pattern, which compilation reads within a's bytes and b's where both are
 	 * bounded, a string or a typed constant by its own; a literal compared with it, in an equation or an IN list, of more
 	 * bytes than that is refused at compile (DomainLiteral). The second operand is a text term the first meets, a parameter among them, or a
-	 * string. Admitted in contract predicates, row checks, generated fields and folds; in a query wherever a's and b's
+	 * string. Admitted in domain predicates, row checks, generated fields and folds; in a query wherever a's and b's
 	 * types bound its bytes within the most one varlena holds, a query's head among them, since it allocates its
 	 * result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; and over any texts as a side of
 	 * Logic.eq or Logic.ne, which is decided as t's equality with the concatenation built only where its bytes are
@@ -1274,7 +1274,7 @@ export interface TextApi {
 	 * position. from and to are strings of one length, from holding each character once, so no character is deleted;
 	 * compilation reads the result as text of the image of x's language under the map, so a bounded pattern stays
 	 * bounded, within the most bytes the image of a text of x's byte bound takes, x's own bound for a map that takes no
-	 * character to a wider one. Admitted in contract predicates, row checks and generated fields; in a query only over a
+	 * character to a wider one. Admitted in domain predicates, row checks and generated fields; in a query only over a
 	 * text whose type bounds it within 268,435,454 bytes, since PostgreSQL's translate allocates four bytes for every
 	 * byte of its operand and refuses past 1 GB. The engine reads from and to before the subject, so a subject that is no
 	 * term is refused as one only beside two strings. from and to are read as every operand is (Fit): a literal keeps
@@ -1311,7 +1311,7 @@ export interface TextApi {
 	 * XML Schema's whiteSpace collapse: each run of tab, LF, CR and space one space, and none at either end, by
 	 * PostgreSQL's replace and btrim, IMMUTABLE and defined on every text. Compilation reads the result as text of a
 	 * language holding its values within x's length and byte bounds, which it never lengthens: exactly the image of x's
-	 * where it is cheap to state, and otherwise more. Admitted in contract predicates, row checks, generated fields and
+	 * where it is cheap to state, and otherwise more. Admitted in domain predicates, row checks, generated fields and
 	 * queries, over any text.
 	 */
 	collapse<A extends TermBase | FirstValue, X, PA, OA>(
@@ -1323,7 +1323,7 @@ export interface TextApi {
 	 * with the base's and its dot segments removed, as @bjornpagen/grizzle-text/uri resolveReference computes it, which
 	 * the host evaluates by. Text of no pattern, which compilation reads within the operands' bytes and one more where
 	 * both are bounded. PostgreSQL computes it by a function of grizzle's library the installation installs where its
-	 * schema calls it, defined on every pair of texts. Admitted in contract predicates, row checks and generated fields;
+	 * schema calls it, defined on every pair of texts. Admitted in domain predicates, row checks and generated fields;
 	 * in a query only over texts whose types bound the target within 1 GB, since it is built by concatenation, which
 	 * PostgreSQL refuses past 1 GB, and a read never fails on a value. The reference is a text term the base meets, a
 	 * parameter among them, or a string.
@@ -1394,7 +1394,7 @@ export interface TextApi {
 	 * `float8Text`, XML Schema 1.0's xs:double lexical space, of any digits and any exponent:
 	 * compilation proves the operand's pattern lies inside it, or refuses the parse as PartialOperation (`lexical`),
 	 * remedied by `Logic.when(Text.matches(x, float8Text), (x) => Text.parseFloat8(x), otherwise)`. Admitted
-	 * in contract predicates, row checks, generated fields and queries.
+	 * in domain predicates, row checks, generated fields and queries.
 	 */
 	parseFloat8<A extends TermBase | FirstValue, X, PA, OA>(
 		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
@@ -1408,7 +1408,7 @@ export interface TextApi {
 	 * refinement of it) or by guards, `Logic.when(Text.matches(x, numericText), (x) =>
 	 * Logic.when(Num.within(Text.octetLength(x), 0, 16384), () => Text.parseNumeric(x), otherwise),
 	 * otherwise)`, or refuses the parse as PartialOperation (`lexical`). Its result has at most as many integer digits
-	 * as the operand has bytes, and one fewer fraction digits. Admitted in contract predicates, row checks, generated
+	 * as the operand has bytes, and one fewer fraction digits. Admitted in domain predicates, row checks, generated
 	 * fields and queries.
 	 */
 	parseNumeric<A extends TermBase | FirstValue, X, PA, OA>(
@@ -1424,7 +1424,7 @@ export interface TextApi {
 	/**
 	 * Whether the text holds a match of the pattern, PostgreSQL's `~` (textregexeq), as a str.regex refinement holds
 	 * one: the pattern is in grizzle's grammar under the flags "u", and `^` and `$` anchor it. The pattern is a Pattern,
-	 * Text.pattern(source), admitted where it was made, or a text term that meets the subject's type, a contract's
+	 * Text.pattern(source), admitted where it was made, or a text term that meets the subject's type, a domain's
 	 * text only its own, whose every value the schema holds: a closed relation's text payload, `C.at(field, …)`, or a
 	 * Logic.cond of such terms; every value is admitted inside PostgreSQL's regex compile space when the term is
 	 * compiled, and any other term, which can be any text, is refused, a constant (Type.literal) among them
@@ -1455,7 +1455,7 @@ export interface XmlApi {
 	 * size, refused at a construct Appendix F does not define (`(?`, a back-reference, an unclosed `[` or `(`, a `{`
 	 * that opens no count) or a category or block its tables do not name. PostgreSQL judges it by a function of grizzle's
 	 * library, the reader's moves as a table its recursive query reads once over the text's characters, so the law holds
-	 * in a contract predicate, a row check, a generated field and a query alike, on every text.
+	 * in a domain predicate, a row check, a generated field and a query alike, on every text.
 	 */
 	isPattern<A extends TermBase | FirstValue, X, PA, OA>(
 		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
@@ -1519,7 +1519,7 @@ export interface SearchApi {
 	): Admitted<TakesFirst<A, "text">, TextQuery<PA, OA>>
 	/**
 	 * Whether a search document matches a query, `d @@ websearch_to_tsquery('<configuration>', q)` or plainto_tsquery's,
-	 * the configuration the document's own. PostgreSQL alone computes it, so a contract predicate, a row check and a
+	 * the configuration the document's own. PostgreSQL alone computes it, so a domain predicate, a row check and a
 	 * generated field refuse it; a query's filter over a stored document is what a GIN index serves.
 	 */
 	matches<A extends TermBase | FirstValue, X, PA, OA, Q extends TextQuery<never>>(
@@ -1623,7 +1623,7 @@ export interface TimeApi {
 	 * a millis reading of the database's clock among them (clocked(program, { now: "millis" })), never an instant, which
 	 * counts microseconds; and a closed id of a zone roster (closed.zones), whose handle is the zone's IANA name. Defined
 	 * where the instant lies in timestamptz's range, which its bounds prove, a reading's among them, or a Num.within
-	 * guard. The host holds no tzdata, so it stands in a query alone: a check, a contract predicate or a generated field
+	 * guard. The host holds no tzdata, so it stands in a query alone: a check, a domain predicate or a generated field
 	 * refuses it.
 	 */
 	wall<A extends TermBase | FirstValue, X, PA, OA, Z extends Zoned, PZ, OZ>(
@@ -1701,7 +1701,7 @@ export interface FnApi {
 	 * A declared function's value at its arguments (schema/function.ts fn): a function that returns a value of a field,
 	 * immutable or stable, each argument by its declared name, every one and none other, a term meeting its declared
 	 * domain or a JavaScript value of its language. The value is a term of the result field, which PostgreSQL alone
-	 * computes: of an origin no host evaluates (UnhostedOrigin), so a contract predicate, a row check and a generated
+	 * computes: of an origin no host evaluates (UnhostedOrigin), so a domain predicate, a row check and a generated
 	 * field refuse it (Hosted), and a NULL result raises where the query reads it (SQLSTATE 22004). A strict
 	 * function's value at a NULL argument (a closed read at an absent key) is NULL, its body never run there, as a
 	 * strict operation's is, never that refusal.

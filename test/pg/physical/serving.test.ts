@@ -24,7 +24,7 @@
  *   report the index engine's fix closed (physical/indexes/engine.ts), are recorded beside the space
  *   (workloadRegressions) and replayed by their tokens with the draws their cases resolved them by, each reason the
  *   finding as the judge of its day read it.
- * - Drawn requests. A fixed schema holds a plain table, a span key's GiST index (Booking, on room and during), two span
+ * - Drawn requests. A fixed schema holds a plain table, a range key's GiST index (Booking, on room and during), two range
  *   keys' GiST indexes led by a column of few values, a boolean (Shift, on standby, worker and during, standby true on
  *   one row in ten) and a closed id of a drawn roster of four to eight handles (Rota, on shade, worker and during, shade
  *   its first handle on nine rows in ten), a selected side's unique (at most one remainder deposit per line) beside a
@@ -194,7 +194,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
 				replacement: "\t\t\t\teq: bindings,\n",
-				why: "A span's read binds a membership through its GiST index, which searches no array: DatetimePl's read at its span's equality bound bool IN (0, 1, 0) as an index condition of the GiST index of (pg_create_physical_replication_slot, span_40, tick_0, fixed_0, bool), where PostgreSQL filtered it (Law 2, the kept case of Overlaps' JsonbPretty)."
+				why: "A range's read binds a membership through its GiST index, which searches no array: DatetimePl's read at its range's equality bound bool IN (0, 1, 0) as an index condition of the GiST index of (pg_create_physical_replication_slot, range_40, tick_0, fixed_0, bool), where PostgreSQL filtered it (Law 2, the kept case of Overlaps' JsonbPretty)."
 			}
 		]
 	})
@@ -262,7 +262,7 @@ export const everyDrawnRequestIsServedAndEveryIndexTheEngineCreatesForThemIsNeed
 					"test/pg/physical/serving.test.ts#everyDrawnRequestIsServedAndEveryIndexTheEngineCreatesForThemIsNeeded:-:0.2.1.2.0.0.0.0.2.0.0.0.4"
 				),
 				reason:
-					"a law probe and a range on Shift's standby alone, a boolean, which Shift's GiST index leads with and places by worker, so that its scan reads every entry, and a B-tree serves both. Filled at 13,246 rows, derived from the GiST key's 66.2 rows a page at the load, the range spans 0.93 of a page of it and still reads the key; stood up again at 14,217 it takes the B-tree on standby (measured 2026-11-23)",
+					"a law probe and a range on Shift's standby alone, a boolean, which Shift's GiST index leads with and places by worker, so that its scan reads every entry, and a B-tree serves both. Filled at 13,246 rows, derived from the GiST key's 66.2 rows a page at the load, the range ranges 0.93 of a page of it and still reads the key; stood up again at 14,217 it takes the B-tree on standby (measured 2026-11-23)",
 				since: "2026-11-10"
 			},
 			{

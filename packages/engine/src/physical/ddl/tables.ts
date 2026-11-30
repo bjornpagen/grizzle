@@ -21,12 +21,12 @@ import {
 	type NativeColumn,
 	type NativeOf,
 	scalarKeySet,
-	spanKeySet,
+	rangeKeySet,
 	type TableRelation,
 	fieldColumn
 } from "#compiler/ir/law.ts"
 import { fieldColumnType, lawColumnType } from "#compiler/ir/physical.ts"
-import { baseOf, spanOf } from "#compiler/ir/scalar.ts"
+import { baseOf, rangeOf } from "#compiler/ir/scalar.ts"
 import type { NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import { addColumnChecks, columnChecks } from "#compiler/physical/ddl/column-checks.ts"
 import { closedMembership, planSides } from "#compiler/physical/ddl/constants.ts"
@@ -70,7 +70,7 @@ interface PlannedTable {
 }
 
 /** A relation's primary key as its CREATE TABLE declares it: PRIMARY KEY over its fields, or over its scalar fields
- * and its span WITHOUT OVERLAPS, under the name ownership minted. */
+ * and its range WITHOUT OVERLAPS, under the name ownership minted. */
 const primaryKeyOf = (b: InstallBuilder, pk: NamedPrimaryKey): PrimaryKey => {
 	const o = pk.object
 	const relation = o.relation.name
@@ -80,7 +80,7 @@ const primaryKeyOf = (b: InstallBuilder, pk: NamedPrimaryKey): PrimaryKey => {
 		columns:
 			o.kind === "PrimaryKey"
 				? keyColumns(b, relation, keyNames(o.columns))
-				: periodKeyColumns(b, relation, o.key.scalars, o.span)
+				: periodKeyColumns(b, relation, o.key.scalars, o.range)
 	}
 }
 
@@ -157,20 +157,20 @@ const keyColumns = (
 ): NonEmptyReadonlyArray<KeyColumn> =>
 	mapNonEmpty(columns, (f) => ({ column: b.names.column(relation, f), withoutOverlaps: false }))
 
-/** A span key's columns: its scalar columns, then its span column WITHOUT OVERLAPS, each a field's or a law column's
+/** A range key's columns: its scalar columns, then its range column WITHOUT OVERLAPS, each a field's or a law column's
  * (`nativeColumn`). */
 const periodKeyColumns = (
 	b: InstallBuilder,
 	relation: string,
 	scalars: ReadonlyArray<NativeColumn>,
-	span: NativeColumn
+	range: NativeColumn
 ): NonEmptyReadonlyArray<KeyColumn> =>
 	appendNonEmpty(
 		scalars.map((c): KeyColumn => ({
 			column: nativeColumn(b, relation, c),
 			withoutOverlaps: false
 		})),
-		{ column: nativeColumn(b, relation, span), withoutOverlaps: true }
+		{ column: nativeColumn(b, relation, range), withoutOverlaps: true }
 	)
 
 /** The installed column a native object reads on `relation`'s table: a field's column, or a law column's own
@@ -256,17 +256,17 @@ const nativeFkColumns = (
 ): NonEmptyReadonlyArray<ForeignKeyColumn> =>
 	mapNonEmpty(columns, (c) => ({ column: nativeColumn(b, relation, c), period: false }))
 
-/** A period foreign key's columns: its scalar columns, each a field's or a law column's (`nativeColumn`), its span
+/** A period foreign key's columns: its scalar columns, each a field's or a law column's (`nativeColumn`), its range
  * last. */
 const periodFkColumns = (
 	b: InstallBuilder,
 	relation: string,
 	columns: ReadonlyArray<NativeColumn>,
-	span: NativeColumn
+	range: NativeColumn
 ): NonEmptyReadonlyArray<ForeignKeyColumn> =>
 	appendNonEmpty(
 		columns.map((c): ForeignKeyColumn => ({ column: nativeColumn(b, relation, c), period: false })),
-		{ column: nativeColumn(b, relation, span), period: true }
+		{ column: nativeColumn(b, relation, range), period: true }
 	)
 
 /** Each table's secondary constraints, which its CREATE TABLE declares inline beside its primary key, as a
@@ -281,12 +281,12 @@ const declareInline = (inline: Inline, relation: string, constraint: InlineConst
 /** A key or CHECK native before its table stands: the constraint its table's CREATE TABLE declares inline, whose own
  * object carries no statement, only its reasons and its place in the order; or a key over a column a law adds (a law
  * column), its own ALTER TABLE ... ADD CONSTRAINT after the columns, which an inline
- * key could not name (42703). A key's index joins the key indexes once its object is added. A span key's exclusion
+ * key could not name (42703). A key's index joins the key indexes once its object is added. A range key's exclusion
  * constraint is a unique key's object, and one with a scalar component needs btree_gist. */
 type NativePlan =
 	| {
 			/** A key its table declares inline: its object's kind, an exclusion constraint's a unique key's, its shape, and
-			 * whether a scalar component of a span key needs btree_gist. */
+			 * whether a scalar component of a range key needs btree_gist. */
 			readonly kind: "inlineKey"
 			readonly relation: string
 			readonly named: Identity<IdentityKind>
@@ -316,7 +316,7 @@ type NativePlan =
 			readonly kind: "ownUnique"
 			readonly relation: string
 			readonly named: Identity<IdentityKind>
-			/** A UNIQUE, a span key's with its span last WITHOUT OVERLAPS, or a span-only key's exclusion constraint. */
+			/** A UNIQUE, a range key's with its range last WITHOUT OVERLAPS, or a range-only key's exclusion constraint. */
 			readonly constraint: Extract<TableConstraint, { readonly kind: "unique" | "exclude" }>
 			readonly laws: ReadonlyArray<LawId>
 			readonly key: KeyShape
@@ -327,7 +327,7 @@ type NativePlan =
 	  }
 
 /** A key index before its object is added, with what it holds apart, by which a reference finds it (`keyObjectOf`):
- * a scalar key's B-tree or a span key's GiST index, one per KeyColumnSet of its relation. */
+ * a scalar key's B-tree or a range key's GiST index, one per KeyColumnSet of its relation. */
 type KeyShape = Omit<KeyIndex, "object" | "role"> & { readonly key: KeyColumnSet }
 
 /** A key index's place among its relation's keys: its primary key's, or another unique key's. */
@@ -407,10 +407,10 @@ export interface KeyIndex {
  * - Every native constraint is its own object with its own law reasons. The row-local ones over fields alone are
  *   declared inline by the table's CREATE TABLE, as a hand-written table declares them, so their objects carry
  *   no statement of their own: the primary key `<table>__pk`, each candidate key and generated unique
- *   `<table>__key__<cols>`, always `UNIQUE NULLS DISTINCT`, a span key with its span last WITHOUT OVERLAPS or, when the
- *   span is its only field, `EXCLUDE USING gist (<span> WITH &&)` under the key's name (PostgreSQL requires a column
- *   before the span of WITHOUT OVERLAPS, 42601; the exclusion constraint raises the same 23P01, needs no btree_gist, and
- *   its GiST index serves the span key's lookups), each row CHECK and each specialized CHECK (a containment into a
+ *   `<table>__key__<cols>`, always `UNIQUE NULLS DISTINCT`, a range key with its range last WITHOUT OVERLAPS or, when the
+ *   range is its only field, `EXCLUDE USING gist (<range> WITH &&)` under the key's name (PostgreSQL requires a column
+ *   before the range of WITHOUT OVERLAPS, 42601; the exclusion constraint raises the same 23P01, needs no btree_gist, and
+ *   its GiST index serves the range key's lookups), each row CHECK and each specialized CHECK (a containment into a
  *   closed relation's side, reading the side's constant, physical/ddl/constants.ts closedMembership; a family's row
  *   conditions over its drawn columns), wrapped in IS TRUE by the printer. A key over a column a law
  *   adds, and a CHECK that reads one, is its own `ALTER TABLE ... ADD CONSTRAINT` after those columns, which an inline
@@ -587,12 +587,12 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 				continue
 			}
 			case "WithoutOverlaps": {
-				/** A span key's scalar columns and its span. */
-				const span = o.span
+				/** A range key's scalar columns and its range. */
+				const range = o.range
 				const scalars = o.key.scalars
-				/** A span key over a projected side reads law columns its table adds after its CREATE TABLE, so its
+				/** A range key over a projected side reads law columns its table adds after its CREATE TABLE, so its
 				 * constraint is its own ALTER TABLE ... ADD CONSTRAINT after them, as an inline one could not name them. */
-				const lawColumns = lawColumnsAmong([...scalars, span])
+				const lawColumns = lawColumnsAmong([...scalars, range])
 				if (isNonEmpty(lawColumns)) {
 					plans.push({
 						kind: "ownUnique",
@@ -602,21 +602,21 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 							? {
 									kind: "unique",
 									name,
-									columns: periodKeyColumns(b, o.relation.name, scalars, span)
+									columns: periodKeyColumns(b, o.relation.name, scalars, range)
 								}
 							: {
 									kind: "exclude",
 									name,
 									method: "gist",
-									elements: [{ column: nativeColumn(b, o.relation.name, span), operator: "&&" }]
+									elements: [{ column: nativeColumn(b, o.relation.name, range), operator: "&&" }]
 								},
 						laws: o.lawIds,
 						key: keyShape(
-							spanKeySet(o.relation.name, scalars, span),
-							appendNonEmpty(scalars, span)
+							rangeKeySet(o.relation.name, scalars, range),
+							appendNonEmpty(scalars, range)
 						),
 						lawColumns,
-						gist: scalars.some((c) => c.kind === "law" || spanOf(c.field.type) === undefined)
+						gist: scalars.some((c) => c.kind === "law" || rangeOf(c.field.type) === undefined)
 					})
 					continue
 				}
@@ -628,20 +628,20 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 							kind: "exclude",
 							name,
 							method: "gist",
-							elements: [{ column: nativeColumn(b, o.relation.name, span), operator: "&&" }]
+							elements: [{ column: nativeColumn(b, o.relation.name, range), operator: "&&" }]
 						},
 						o.lawIds,
-						keyShape(spanKeySet(o.relation.name, [], span), [span]),
+						keyShape(rangeKeySet(o.relation.name, [], range), [range]),
 						false
 					)
 					continue
 				}
 				const key = keyShape(
-					spanKeySet(o.relation.name, scalars, span),
-					appendNonEmpty(scalars, span)
+					rangeKeySet(o.relation.name, scalars, range),
+					appendNonEmpty(scalars, range)
 				)
-				/** A scalar component, a field of no span type or a law column, which a GiST key holds through btree_gist. */
-				const gist = scalars.some((c) => c.kind === "law" || spanOf(c.field.type) === undefined)
+				/** A scalar component, a field of no range type or a law column, which a GiST key holds through btree_gist. */
+				const gist = scalars.some((c) => c.kind === "law" || rangeOf(c.field.type) === undefined)
 				if (o.key.kind === "primary") {
 					declarePrimary(o.relation.name, named, o.lawIds, key, gist)
 					continue
@@ -652,7 +652,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 					{
 						kind: "unique",
 						name,
-						columns: periodKeyColumns(b, o.relation.name, scalars, span)
+						columns: periodKeyColumns(b, o.relation.name, scalars, range)
 					},
 					o.lawIds,
 					key,
@@ -779,7 +779,7 @@ const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): SqlStatement
 }
 
 /**
- * The objects of the natives once every table stands: each law column after its table; each key and CHECK after its table (a span key with a scalar component after btree_gist too); each key over a
+ * The objects of the natives once every table stands: each law column after its table; each key and CHECK after its table (a range key with a scalar component after btree_gist too); each key over a
  * column a law adds after those columns; then each reference, after its table, its target's table and key, and the law
  * columns it names.
  */
@@ -942,16 +942,16 @@ const addNatives = (
 					{
 						kind: "foreignKey",
 						name,
-						columns: periodFkColumns(b, o.relation.name, o.columns, o.span),
+						columns: periodFkColumns(b, o.relation.name, o.columns, o.range),
 						references: b.names.relation(o.target.name),
-						referencedColumns: periodFkColumns(b, o.target.name, o.targetColumns, o.targetSpan),
+						referencedColumns: periodFkColumns(b, o.target.name, o.targetColumns, o.targetRange),
 						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined,
 						onUpdate: undefined
 					},
 					o.lawIds,
 					[
 						b.table(o.target.name),
-						...keyObjectOf(spanKeySet(o.target.name, o.targetColumns, o.targetSpan)),
+						...keyObjectOf(rangeKeySet(o.target.name, o.targetColumns, o.targetRange)),
 						...lawColumnsOf(o.relation.name, lawColumnsAmong(o.columns)),
 						...lawColumnsOf(o.target.name, lawColumnsAmong(o.targetColumns))
 					]

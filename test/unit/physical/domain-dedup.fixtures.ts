@@ -29,7 +29,7 @@ const predicates = ["none", "nonnegative"] as const
 
 type Predicate = (typeof predicates)[number]
 
-/** A contract's definition as the case states it. */
+/** A domain's definition as the case states it. */
 interface Definition {
 	readonly base: Base
 	readonly predicate: Predicate
@@ -63,8 +63,8 @@ const zero: { readonly [B in Base]: LiteralDesc } = { integer: 0, bigint: 0n, te
 const predicateDesc = (d: Definition): ExprDesc | undefined =>
 	d.predicate === "none" ? undefined : ge(value, literal(zero[d.base]))
 
-const contractDesc = (name: string, d: Definition): FieldDesc =>
-	f.contract(name, baseDesc[d.base], predicateDesc(d))
+const domainDesc = (name: string, d: Definition): FieldDesc =>
+	f.domain(name, baseDesc[d.base], predicateDesc(d))
 
 export const same = (x: Definition, y: Definition): boolean =>
 	x.base === y.base && x.predicate === y.predicate
@@ -83,9 +83,7 @@ export const installationOf = (p: Pair): Installation => {
 		decodedSchema({
 			name: "Dedup",
 			relations: [
-				relation("Item", { id: f.uuid, a: contractDesc("A", p.a), b: contractDesc("B", p.b) }, [
-					"id"
-				])
+				relation("Item", { id: f.uuid, a: domainDesc("A", p.a), b: domainDesc("B", p.b) }, ["id"])
 			],
 			statements: [],
 			bases: []
@@ -125,7 +123,7 @@ export const featuresOf = (p: Pair): ReadonlyArray<DedupFeature> => [
 		: [])
 ]
 
-/** The contract domains a case's installation creates: every CREATE DOMAIN but the roster and text ones, which this
+/** The declared domains a case's installation creates: every CREATE DOMAIN but the roster and text ones, which this
  * schema has none of, and the digest domain (ir/physical.ts PhysicalNames digestDomain), which every Setup creates. */
 export const domainsOf = (
 	i: Installation

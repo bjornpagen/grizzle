@@ -32,7 +32,7 @@ export type PlainSql = keyof PlainHost
  * The result tables of the scalar catalogue and of the aggregates, keyed by SQL type.
  *
  * An operation whose result is no operand's own value takes PostgreSQL's result type over its operand's SQL type:
- * arithmetic keeps the operand's type without its contract, money / money is double precision, SUM and AVG over the
+ * arithmetic keeps the operand's type without its domain, money / money is double precision, SUM and AVG over the
  * integer types are numeric (scalar/compute/registry.ts and scalar/aggregate.ts hold the overloads). The result is a plain value, so its column
  * is the plain column of its SQL type, which delivers the unbranded host value.
  *
@@ -66,7 +66,7 @@ export const plainColumns: { readonly [S in PlainSql]: Column<PlainHost[S]> } = 
 /**
  * The operand families, by SQL type: + and - over the numeric family and money; *, unary minus, abs and sign over the
  * numeric family; / over both; % gcd and lcm over the integer types and numeric; power and sqrt over numeric and double
- * precision; a span's endpoint is an integer, a bigint or a date.
+ * precision; a range's endpoint is an integer, a bigint or a date.
  */
 export type NumericSql =
 	| "int2"
@@ -83,15 +83,15 @@ export type IntegralSql = "int2" | "int4" | "int8" | "numeric" | "exact integer"
 export type PowerSql = "numeric" | "float8"
 export type EndpointSql = "int4" | "int8" | "date"
 /**
- * The SQL type of a span's width, the difference of its endpoints, for each SQL type an endpoint has: an exact integer
+ * The SQL type of a range's width, the difference of its endpoints, for each SQL type an endpoint has: an exact integer
  * of integer endpoints, which never overflows, and PostgreSQL's integer count of days of dates (date - date).
  */
-export const spanWidthSql = Object.freeze({
+export const rangeWidthSql = Object.freeze({
 	int4: "exact integer",
 	int8: "exact integer",
 	date: "int4"
 } as const)
-export type SpanWidthSql = typeof spanWidthSql
+export type RangeWidthSql = typeof rangeWidthSql
 /** The float SQL types, which Num.floatBits reads. */
 export type FloatSql = "float4" | "float8"
 

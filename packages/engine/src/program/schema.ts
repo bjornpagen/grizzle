@@ -41,7 +41,7 @@ import {
 import { checkedRole } from "#compiler/physical/ddl/roles.ts"
 import {
 	basisOf,
-	contractChain,
+	domainChain,
 	freshPlanSettings,
 	type InstallPlan,
 	unserved,
@@ -68,7 +68,7 @@ import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched
  * installed objects, its law model, its views' unique indexes, and the evidence catalog of both (program).
  *
  * The names are the installation's own (physical/ddl/names.ts InstallNames): relations, columns, roster domains and
- * codes, closed constants, contract domains and the structural `__text_` domains, under the PostgreSQL schema the
+ * codes, closed constants, declared domains and the structural `__text_` domains, under the PostgreSQL schema the
  * installation targets, so the queries address exactly the objects a migration installs. They are read from the
  * fresh installation's plan (physical/install/plan.ts planInstallation), which is pure, given the installation's codes,
  * and builds no DDL. The evidence catalog resolves every declared key and containment to its
@@ -344,7 +344,7 @@ export interface Judged {
  * trigger on a written relation, which a write there breaks, each stored derived relation the judge keeps from a written
  * one at COMMIT written with it (laws/model/model.ts changedBy); each foreign key or PERIOD foreign key into one, which a
  * delete or a key's update there meets; each domain constraint whole whose domain a cast value's type meets (its
- * contract chain's domains and its pattern's), and otherwise with its uses narrowed to the written relations' columns,
+ * domain chain's domains and its pattern's), and otherwise with its uses narrowed to the written relations' columns,
  * which a value written there breaks, kept while one stays, its laws theirs; each law of the theory reading a written
  * relation, which a write statement's refusal raises; the written relations, whose generated fields a NOT NULL names
  * and whose keys a refusal's DETAIL decodes; and the rosters typing a column
@@ -398,14 +398,14 @@ const raisableConstraint = (
 }
 
 /**
- * The domains a value cast to `t` meets under `names`: each contract's of its chain, outermost first, and the text
- * domain of its pattern where it is a refined text outside any contract (structuralRegex); a contract over a refined
+ * The domains a value cast to `t` meets under `names`: each domain's of its chain, outermost first, and the text
+ * domain of its pattern where it is a refined text outside any domain (structuralRegex); a domain over a refined
  * text carries the pattern in its own domain's CHECK, which names no text domain.
  */
 const castDomains = (names: InstallNames, t: ScalarType): ReadonlyArray<string> => {
 	const text = structuralRegex(t)
 	return [
-		...contractChain(t).map((contract) => names.contractDomain(contract).name),
+		...domainChain(t).map((domain) => names.domain(domain).name),
 		...(text === undefined ? [] : [names.textDomain(text).name])
 	]
 }

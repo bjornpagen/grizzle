@@ -268,14 +268,14 @@ export const deadlined = <E>(
 			return body(unheard)
 		case "after":
 			return Effect.clockWith((clock) => {
-				const span = Duration.millis(deadline.millis)
+				const range = Duration.millis(deadline.millis)
 				const last = { at: clock.monotonicTimeNanosUnsafe() }
 				const silence: Effect.Effect<never, ReplicationSilent> = Effect.forever(
 					Effect.suspend(() => {
 						const quiet = Duration.nanos(clock.monotonicTimeNanosUnsafe() - last.at)
-						return Duration.isGreaterThanOrEqualTo(quiet, span)
+						return Duration.isGreaterThanOrEqualTo(quiet, range)
 							? Effect.fail(new ReplicationSilent({ millis: deadline.millis }))
-							: clock.sleep(Duration.subtract(span, quiet))
+							: clock.sleep(Duration.subtract(range, quiet))
 					})
 				)
 				return Effect.raceFirst(

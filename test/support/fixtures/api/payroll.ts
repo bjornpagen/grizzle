@@ -41,7 +41,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
-import { Cents, centsKey, Instant, toCents } from "#test/support/fixtures/api/contracts.ts"
+import { Cents, centsKey, Instant, toCents } from "#test/support/fixtures/api/domains.ts"
 import { Id } from "#test/support/ids.ts"
 
 const rateKey = Symbol("Rate")
@@ -153,7 +153,7 @@ export const Timesheet = relation(
 	["employee", "week"]
 )
 
-/** A shift, whose `hours` PostgreSQL generates from its span: the width `upper − lower` (fin.md §6, "duration"). */
+/** A shift, whose `hours` PostgreSQL generates from its range: the width `upper − lower` (fin.md §6, "duration"). */
 export const Shift = relation.generated(
 	"Shift",
 	{ employee: Id, during: range(Instant), week: Week, status: closedId(ShiftStatus) },
@@ -234,7 +234,7 @@ export const Request = relation("Request", { id: Id, digest: Digest, result: Mem
  * Its statements hold every law family of the first compiler: candidate keys; opt-ins to in-place change; a row check;
  * containments into keyed relations and into closed facts (a roster, and closed tuples); keyed equality, unconditional
  * and conditional; a run's stage as a tagged header whose paid and voided runs each mirror their payload, where draft
- * and approved runs carry none; a selected target and selected sources; span coverage (mirrors, plain, selected target,
+ * and approved runs carry none; a selected target and selected sources; range coverage (mirrors, plain, selected target,
  * selected source); and the counting and summing laws, each by fin.md §6: at most one reissue per run and one remainder
  * deposit per line, keys over a side; at least one approver per employer and at most four deposits per line, counted
  * families with a row check on the owner's count; the deposits' amounts summing to the line's net and its approved

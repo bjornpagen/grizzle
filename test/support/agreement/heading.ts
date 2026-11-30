@@ -23,11 +23,11 @@ import type { Carriers } from "#compiler/types/core/phantom.ts"
  * type the types infer equal to it exactly (test/support/agreement/queries.ts).
  *
  * A column's host type is read off what the engine knows of it: the scalar type the checker gives it (its carrier and
- * contract) and the values its decoder's column delivers (core/decoder.ts Column): a head literal's column delivers its
+ * domain) and the values its decoder's column delivers (core/decoder.ts Column): a head literal's column delivers its
  * literals, a closed id's its handles, narrowed to a handle's own member where the column is a constant's, and every
- * other column its carrier's host values, under its contract's brand. A text is a string, but one whose refinement's
- * language is finite, whose values are its members. A span's host values are spans of its endpoint's, under the
- * endpoint contract's brand, a date's are calendar dates, and a vector's are vectors of its dimension count.
+ * other column its carrier's host values, under its domain's brand. A text is a string, but one whose refinement's
+ * language is finite, whose values are its members. A range's host values are ranges of its endpoint's, under the
+ * endpoint domain's brand, a date's are calendar dates, and a vector's are vectors of its dimension count.
  */
 
 /** A head literal's TypeScript literal type. */
@@ -57,7 +57,7 @@ const union = (types: Arr.NonEmptyReadonlyArray<string>): string =>
 const handles = (values: ReadonlyArray<unknown>): string =>
 	Arr.isReadonlyArrayNonEmpty(values) ? union(Arr.map(values, literalType)) : "never"
 
-/** The host values of a carrier, before a contract brands them. */
+/** The host values of a carrier, before a domain brands them. */
 const carrierHost = (descriptor: ScalarType): string => {
 	const type = baseOf(descriptor)
 	switch (type.carrier) {
@@ -85,7 +85,7 @@ const carrierHost = (descriptor: ScalarType): string => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return `Range<${branded(type.span.endpoint, carrierHost(type.span.endpoint))}>`
+			return `Range<${branded(type.range.endpoint, carrierHost(type.range.endpoint))}>`
 		case "vector":
 			return `Vector<${type.typmod.dims}>`
 		case "tsvector":
@@ -132,26 +132,26 @@ const textHost = (regex: RegexRef): string => {
 const memberWeight = 4096
 
 /**
- * A host type under its contract's key, where the type is a contract's, `Marked<host, <name>Key>`, each contract a
+ * A host type under its domain's key, where the type is a domain's, `Marked<host, <name>Key>`, each domain a
  * program reads stating its key's type under its name (test/support/agreement/schema.ts CentsKey, test/support/ids.ts
- * IdKey): natural's, a count's among them, is the bigint it is, and no other contract takes its name.
+ * IdKey): natural's, a count's among them, is the bigint it is, and no other domain takes its name.
  */
 const branded = (type: ScalarType, host: string): string => {
-	const { contract } = type
-	return contract === undefined || contract.name === "natural"
+	const { domain } = type
+	return domain === undefined || domain.name === "natural"
 		? host
-		: `Marked<${host}, ${contract.name}Key>`
+		: `Marked<${host}, ${domain.name}Key>`
 }
 
 /**
- * A host type under its contract's name, where the type is a contract's, the identity its domain carries
+ * A host type under its domain's name, where the type is a domain's, the identity its domain carries
  * (types/fields/field.ts Domain): natural's is the bigint it is.
  */
 const named = (type: ScalarType, host: string): string => {
-	const { contract } = type
-	return contract === undefined || contract.name === "natural"
+	const { domain } = type
+	return domain === undefined || domain.name === "natural"
 		? host
-		: `${host} & Brand.Brand<${jsonText(contract.name)}>`
+		: `${host} & Brand.Brand<${jsonText(domain.name)}>`
 }
 
 /** The host type of a column the engine types `type` and decodes by `column`. */
@@ -201,12 +201,12 @@ export const groupFields = (
 	})
 
 /**
- * The facts every value of a type has by its contracts' declarations, each contract level's (ir/scalar.ts
- * ContractInfo.facts), sorted and each once: none for a type of no contract.
+ * The facts every value of a type has by its domains' declarations, each domain level's (ir/scalar.ts
+ * DomainInfo.facts), sorted and each once: none for a type of no domain.
  */
 const declaredFacts = (type: ScalarType): ReadonlyArray<Fact> => {
 	const facts = new Set<Fact>()
-	for (let c = type.contract; c !== undefined; c = c.base.contract) {
+	for (let c = type.domain; c !== undefined; c = c.base.domain) {
 		for (const f of c.facts) {
 			facts.add(f)
 		}
@@ -215,8 +215,8 @@ const declaredFacts = (type: ScalarType): ReadonlyArray<Fact> => {
 }
 
 /**
- * A type's identity as the types state it, a domain: its host under its contract's name, with one Declares per fact its
- * contracts declare (types/fields/field.ts Domain).
+ * A type's identity as the types state it, a domain: its host under its domain's name, with one Declares per fact its
+ * domains declare (types/fields/field.ts Domain).
  */
 const domainOf = (type: ScalarType, host: string): string =>
 	Arr.join(
@@ -226,7 +226,7 @@ const domainOf = (type: ScalarType, host: string): string =>
 
 /**
  * The facts a variable read from a column of the engine's type has, as the types state them (types/core/phantom.ts
- * ColumnFacts): its contracts' declared facts, or Facts, nothing proved, where none declares any.
+ * ColumnFacts): its domains' declared facts, or Facts, nothing proved, where none declares any.
  */
 export const columnFacts = (type: ScalarType): string => {
 	const facts = declaredFacts(type)
@@ -237,7 +237,7 @@ export const columnFacts = (type: ScalarType): string => {
 
 /**
  * A parameter's entry in a query's parameter map, as the types state it (ParamType, a relation's rows): its domain, its
- * SQL type, and its language where the two differ, a roster's and a contract's that declares a fact.
+ * SQL type, and its language where the two differ, a roster's and a domain's that declares a fact.
  */
 const paramEntry = (p: ParamDecl): string => {
 	if (p.kind === "relation") {
@@ -257,9 +257,9 @@ const paramEntry = (p: ParamDecl): string => {
 }
 
 /**
- * A parameter's domain: its descriptor's (domainOf), a contract's brand and declared facts with it, but a span's, which
- * is the span of its endpoint's domain, the endpoint contract's declared facts with it. The carrier is the plain type's
- * at the contract's last level (baseOf), which holds the span; the domain is the descriptor's own.
+ * A parameter's domain: its descriptor's (domainOf), a domain's brand and declared facts with it, but a range's, which
+ * is the range of its endpoint's domain, the endpoint domain's declared facts with it. The carrier is the plain type's
+ * at the domain's last level (baseOf), which holds the range; the domain is the descriptor's own.
  */
 const paramDomain = (descriptor: ScalarType): string => {
 	const type = baseOf(descriptor)
@@ -267,7 +267,7 @@ const paramDomain = (descriptor: ScalarType): string => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return `Range<${domainOf(type.span.endpoint, carrierHost(type.span.endpoint))}>`
+			return `Range<${domainOf(type.range.endpoint, carrierHost(type.range.endpoint))}>`
 		case "variant":
 		case "int2":
 		case "int4":

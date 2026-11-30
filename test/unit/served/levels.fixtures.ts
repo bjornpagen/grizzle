@@ -45,7 +45,7 @@ export interface LevelLogin {
 
 /**
  * An installation of four levels: a generated public schema (test/support/oracle/public), its law level extending it
- * (laws.ts: a roster with holes, keys, a set, contracts, a derived relation), a level of derived relations alone
+ * (laws.ts: a roster with holes, keys, a set, domains, a derived relation), a level of derived relations alone
  * extending that, a live view of the levels below it, which installs no table (alphatest-novus's reconciliation level),
  * and a top extending that, as an application's stored level above its views does, which declares two rosters of its
  * own and a derived relation of the levels below it: so each level below the top is installed under codes that hold

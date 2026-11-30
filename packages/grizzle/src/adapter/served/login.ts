@@ -133,7 +133,7 @@ export interface LoginInput {
 	 * The parameter types the login's workload plan serves beside the ones its programs state (physical/ddl/domains.ts
 	 * ServedTypes), which the draft's plan serves as its programs' (cli/generate.ts plannedLogins): none for a login
 	 * value, whose every served type a program of its workloads states. The one test addition left: an oracle case's
-	 * query's parameter domains, its pattern domains and the contracts outside its base, since the case's query is a
+	 * query's parameter domains, its pattern domains and the domains outside its base, since the case's query is a
 	 * checked DAG, which no workload value holds (test/support/oracle/install/drafted.ts oraclePlanUnder).
 	 */
 	readonly stated: ServedTypes
@@ -416,7 +416,7 @@ const compileRoleWorkload = (
 
 /**
  * The contexts the role declares (schema/own.ts OwnedRole.contexts), their fields typed against the base, each
- * with its codec under the installation's codes: a contract or roster a context names is the base's.
+ * with its codec under the installation's codes: a domain or roster a context names is the base's.
  */
 const typedContexts = (
 	artifacts: SchemaArtifacts

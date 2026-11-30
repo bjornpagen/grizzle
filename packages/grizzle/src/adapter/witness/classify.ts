@@ -82,7 +82,7 @@ type ViolationFields = Pick<
  *   outcome: the domains are the codes' range proof and discharge no law, and a law over closed relations is a table
  *   CHECK named by its law on its table, which the next case reads.
  * - Any other class 23 SQLSTATE on a native constraint (23505 a key or a partial UNIQUE index, 23503 a foreign key,
- *   23514 a table CHECK, a contract's domain or a text refinement domain, 23P01 a span key) reports the laws its
+ *   23514 a table CHECK, a declared domain or a text refinement domain, 23P01 a range key) reports the laws its
  *   constraint name maps to under the owner PostgreSQL reports it on, the table, or the data type of a domain
  *   constraint, through the key-law map (keylaw.ts). The map holds native objects only, each under its table or
  *   domain, so a native violation is read under its owner alone. PostgreSQL
@@ -108,9 +108,9 @@ type ViolationFields = Pick<
  *   A 23502 on any other column, or one reporting no column, is no law outcome.
  *   The outcome names exactly the laws the violation breaks wherever what grizzle controls decides them, and `some` of
  *   the laws the violated object discharges where it cannot decide among several:
- *   - one law, for an object that discharges one: a key, a table CHECK, a contract's own domain, or a pattern's domain
+ *   - one law, for an object that discharges one: a key, a table CHECK, a declared domain, or a pattern's domain
  *     that types one column of the tables the failing statement writes;
- *   - a domain several columns share (a text domain types every field of its pattern, each its own law, and contracts
+ *   - a domain several columns share (a text domain types every field of its pattern, each its own law, and domains
  *     of one definition share one): the laws of the columns it types in the tables the failing statement writes, which
  *     are the only values that statement coerced to it, or every column's where it writes none of them (a COMMIT, or a
  *     statement into a carrier), `some` of them where they are several and the host judges no stated fact whole;
@@ -427,7 +427,7 @@ export interface ReportedNames {
 
 /**
  * A refusal by a domain of the installation as a read meets it, never judged against a stated row: a parameter's
- * pattern domain's, the parameter and its pattern; or a contract's or a pattern's domain's, the laws it discharges,
+ * pattern domain's, the parameter and its pattern; or a domain's or a pattern's domain's, the laws it discharges,
  * each refused by the domain, `every` where it discharges one and `some` where several.
  */
 export type DomainRefusal =

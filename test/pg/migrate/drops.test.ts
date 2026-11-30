@@ -9,7 +9,7 @@
  * up to two CHECKs over any of R's fields; up to two containments of a caller field in S's key, one of every row,
  * which grizzle installs as a foreign key, and one of the rows another caller field selects, which grizzle stores as a
  * generated law column beside its foreign key; and R's rows, each containment holding of every one. The second version
- * keeps, drops, widens to bigint (set aside, at the reviewer's cast), constrains to a contract over integer (converted
+ * keeps, drops, widens to bigint (set aside, at the reviewer's cast), constrains to a domain over integer (converted
  * in place) or generates from the key each caller field; keeps, drops or re-expresses over other caller fields each
  * generated field; keeps or drops each CHECK and containment; and drops every one that reads a field it no longer
  * holds as its caller's, as it must. Every dropped field is declared (`--drop`).

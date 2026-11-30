@@ -258,7 +258,7 @@ reaches what it requires, or stalls, depends on its label and its code alone, an
 alike. The rotating stream is the run's fresh sample: it finds what a fixed baseline cannot, feeds the residual
 estimate, and never meets or misses a requirement.
 
-A failure shrinks by editing its tape, to its end or for a bounded count of candidates, never for a span of wall time,
+A failure shrinks by editing its tape, to its end or for a bounded count of candidates, never for a range of wall time,
 so `TEST_SEED` reproduces the shrunk case on any machine. A run never writes into the tree: the report ends with a
 kept-case literal (`keep it: { … }`) to paste into the suite's `kept`. At the end of a run the reporter prints each
 suite's residual risk. A longer search is a fuzz run, `pnpm fuzz <suite>`.
@@ -312,13 +312,13 @@ holds this section to, member by member:
     - no overload signatures, a Function.dual's two call signatures included, but `withLayer`'s in
       `test/support/with-layer.ts`, which pipes call data-last;
     - no `@ts-ignore` or `@ts-nocheck`;
-    - `@ts-expect-error` only in negative type tests under `test/types/`, each stating exactly the contract of its line
+    - `@ts-expect-error` only in negative type tests under `test/types/`, each stating exactly the claim of its line
       (test/support/types/batch/directives.ts):
-      - `// @ts-expect-error -- refused: why` where the contract is that the line does not compile;
+      - `// @ts-expect-error -- refused: why` where the claim is that the line does not compile;
       - `// @ts-expect-error -- refusal: <message>` for a refusal grizzle's types name;
       - `// @ts-expect-error -- twin <label>: why` for one probe written at two places, which must raise the same
         diagnostics;
-      - `// @ts-expect-error -- TSnnnn: why` only where the code itself is the contract, as TS2590 is of TypeScript's
+      - `// @ts-expect-error -- TSnnnn: why` only where the code itself is the claim, as TS2590 is of TypeScript's
         union limit;
     - no written type at a property, parameter or return that holds both `null` and `undefined`; optional plus `| null`
       counts as both (the plugin's `no-null-undefined-union`, reading written types through the file's own aliases);
@@ -414,7 +414,7 @@ holds this section to, member by member:
   of cases: the `generator` of an `exhaust` or the `draw` of an `explore` that is `element` over a list written in the
   tests (an array literal of a test file or of `test/`, held by a constant or computed from one by a call, read from
   syntax: a list another module exports is a roster or dictionary that module declares), `constant`'s one value, a
-  `map`, `span`, `drawn` or `sketched` of one, or a choice among them alone. It knows the searches and generators by
+  `map`, `range`, `drawn` or `sketched` of one, or a choice among them alone. It knows the searches and generators by
   the module the code imports them from (`oxlint.config.ts`). Whether a drawn record's field is the verdict a case
   asserts takes the drawn value's flow through the generators and the property's branches, which no syntactic reading
   decides, so the rule refuses the written list itself: a space is a box its bounds define, a dictionary or a roster
@@ -599,9 +599,9 @@ Tests that inject such faults are not written.
    as its own parameter, not from large data.
 4. **An escaped bug is a bug in the generator.** Fix the generator so it finds the bug and its relatives, then fix the
    code, then keep the shrunk case.
-5. **Assert exactly the contract:** agreement with the oracle modulo what the contract leaves open, the law outcome and
+5. **Assert exactly the specification:** agreement with the oracle modulo what the specification leaves open, the law outcome and
    its witness, one plan per statement. Never assert SQL text, statement counts or line numbers unless the text is the
-   contract, as for migration DDL a person reviews.
+   domain, as for migration DDL a person reviews.
 6. **Waits observe facts, never sleep, and no verdict depends on the clock.** A wait, such as the lock-wait barrier
    (`test/support/substrate/barrier.ts`) or the concurrency driver's, observes a fact (a lock wait in pg_locks, a
    backend gone from pg_stat_activity, a message on the wire) with no deadline; a wait that never ends is a hang, which

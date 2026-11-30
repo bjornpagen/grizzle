@@ -265,12 +265,12 @@ const boundsOf = (intervals: ReadonlyArray<Interval>): ReadonlyArray<number> =>
 	intervals.flatMap(([lo, hi]) => [lo, hi])
 
 /**
- * The colors of a pattern: how many, and how many each set node of its IR spans, read by the node, as the IR's folds
+ * The colors of a pattern: how many, and how many each set node of its IR ranges, read by the node, as the IR's folds
  * table each analysis by its nodes (ir.ts folded).
  */
 export interface Colors {
 	readonly count: number
-	readonly spanned: (node: SetNode) => number
+	readonly covered: (node: SetNode) => number
 }
 
 /**
@@ -303,7 +303,7 @@ export const colorsOf = (ir: LiveNode): Colors => {
 	const partition = partitionOf(printed, characters)
 	return {
 		count: partition.atomCount,
-		spanned: (node) => {
+		covered: (node) => {
 			const position = positions.get(node)
 			if (position === undefined) {
 				defect("a set node of the pattern's IR, which colorsOf partitioned")
@@ -321,7 +321,7 @@ const anchorArcs = 2
 
 /**
  * A fragment of the NFA PostgreSQL's parser builds between two states it is given: the states it adds between them,
- * its arcs, each set's counted once for each color it spans, and its longest path from the one to the other, in arcs,
+ * its arcs, each set's counted once for each color it ranges, and its longest path from the one to the other, in arcs,
  * a repetition's loop taken once.
  */
 export interface Fragment {
@@ -422,7 +422,7 @@ export const rawSize = (ir: LiveNode, colors: Colors): Fragment => {
 	const atomFragment = (atom: AreAtom, of: (node: LiveNode) => Run): Fragment => {
 		switch (atom.kind) {
 			case "set":
-				return { states: 0, arcs: colors.spanned(atom.node), depth: 1 }
+				return { states: 0, arcs: colors.covered(atom.node), depth: 1 }
 			case "anchor":
 				return { states: 0, arcs: anchorArcs, depth: 1 }
 			case "group":
@@ -445,7 +445,7 @@ export const rawSize = (ir: LiveNode, colors: Colors): Fragment => {
 }
 
 /**
- * An arc of the raw NFA: an empty arc, a set's arcs (`weight` of them, one for each color it spans), a pattern's
+ * An arc of the raw NFA: an empty arc, a set's arcs (`weight` of them, one for each color it ranges), a pattern's
  * anchor (its two constraint arcs), or the frame's arcs from pre and into post.
  */
 type RawArc =
@@ -571,7 +571,7 @@ export const rawNfa = (ir: LiveNode, colors: Colors): RawNfa => {
 				const { from, to, atom } = task
 				switch (atom.kind) {
 					case "set":
-						add(from, { kind: "set", to, weight: colors.spanned(atom.node) })
+						add(from, { kind: "set", to, weight: colors.covered(atom.node) })
 						break
 					case "anchor":
 						add(from, { kind: "anchor", anchor: atom.anchor, to })
@@ -864,7 +864,7 @@ export const pastRawSpace = (ir: LiveNode): RegexSpaceMeasure | undefined => {
  *   lives, so both are held; empty-arc removal (regc_nfa.c fixempties) adds to an optimized NFA an arc for each
  *   non-empty arc into a state times each state an empty path leads it to; and makesearch, on the raw NFA once
  *   optimized alone, may clone as many states and arcs again. So the states held are twice the raw NFA's, and the arcs
- *   twice the optimized one's. A set's arcs are one for each color it spans;
+ *   twice the optimized one's. A set's arcs are one for each color it ranges;
  * - stack depth: the compiler's walks of the NFA recurse along its paths, so the longest path is how deep they go,
  *   which PostgreSQL bounds by max_stack_depth (regexMaxDepth).
  *

@@ -54,13 +54,13 @@ import { refusalRef } from "#compiler/write/refusal.ts"
 export interface InstallNames extends PhysicalNames {
 	/**
 	 * The identity of the root's PostgreSQL schema, which holds what is the installation's own, every level's alike:
-	 * its migrations ledger, its refusal, isolation and snapshot functions, its constants, its contract and text domains
+	 * its migrations ledger, its refusal, isolation and snapshot functions, its constants, its domain and text domains
 	 * and its rules' functions.
 	 */
 	readonly installation: Identity<"schema">
 	/** The root's PostgreSQL schema, the installation's identifier. */
 	readonly schema: string
-	/** The root's schema as the schema of the types it holds, the contract and text domains. */
+	/** The root's schema as the schema of the types it holds, the domain and text domains. */
 	readonly types: TypeSchema
 	/**
 	 * The identity of each level's PostgreSQL schema, root first, as Owned.levels lists the levels: a level's schema
@@ -75,7 +75,7 @@ export interface InstallNames extends PhysicalNames {
 	/** The stamp function of a head, by its name, beside its table, which takes its keys' arrays
 	 * (physical/ddl/stamps.ts). */
 	readonly stamp: (head: HeadName) => ObjectName
-	/** The primary key constraint of a stored relation, which an insert into a span primary key names as its
+	/** The primary key constraint of a stored relation, which an insert into a range primary key names as its
 	 * arbiter. */
 	readonly primaryKey: (relation: string) => ConstraintName
 	/** The identity a relation's table, roster domain or stored table is named by. */
@@ -96,10 +96,10 @@ export interface InstallNames extends PhysicalNames {
 	 */
 	readonly wholeView: (relation: string) => ObjectName
 	/**
-	 * The identity of a contract's domain, by the contract's declared name: the digest of the domain's physical definition,
-	 * so contracts of one definition share one domain. Its CHECK is `identity.domainCheck` of it.
+	 * The identity of a declared domain, by the domain's declared name: the digest of the domain's physical definition,
+	 * so domains of one definition share one domain. Its CHECK is `identity.domainCheck` of it.
 	 */
-	readonly contractNamed: (contract: DeclaredName) => Identity<"contractDomain">
+	readonly domainNamed: (domain: DeclaredName) => Identity<"domain">
 	/** The identity of the structural text domain of a pattern, by its definition's digest, where the installation
 	 * installs it, and otherwise UninstalledDomain (NamesInput `textNamed`). */
 	readonly textNamed: (regex: RegexRef) => Identity<"textDomain">
@@ -116,11 +116,11 @@ export interface InstallNames extends PhysicalNames {
 }
 
 /**
- * What a contract's domain is defined from: its base and its CHECK, the law model's domain native's for a base
- * contract and a context contract's own, from which `define` spells the domain's definition over the installation's
- * names (physical/ddl/domains.ts contractDefinition), whose digest names the domain.
+ * What a declared domain is defined from: its base and its CHECK, the law model's domain native's for a base
+ * domain and a context domain's own, from which `define` spells the domain's definition over the installation's
+ * names (physical/ddl/domains.ts domainDefinition), whose digest names the domain.
  */
-export interface ContractSource {
+export interface DomainSource {
 	readonly base: ScalarType
 	readonly check: DomainCheck
 }
@@ -183,21 +183,21 @@ interface NamesInput {
 	 * (physical/install/plan.ts ParamSource).
 	 */
 	readonly textNamed: (regex: RegexRef) => Identity<"textDomain">
-	/** Each contract the installation gives a domain by its definition, a base one, a context field's or a served
+	/** Each domain the installation gives a domain by its definition, a base one, a context field's or a served
 	 * parameter's, by its declared name. */
-	readonly contracts: ReadonlyMap<DeclaredName, ContractSource>
-	/** Each contract outside the base a snapshot's installation installs for its served parameters, by its declared
+	readonly domains: ReadonlyMap<DeclaredName, DomainSource>
+	/** Each domain outside the base a snapshot's installation installs for its served parameters, by its declared
 	 * name, with the digest of its domain's definition, as snapshot.json records it (physical/ddl/domains.ts
 	 * InstalledParams). */
-	readonly recordedContracts: ReadonlyMap<DeclaredName, DomainDigest>
+	readonly recordedDomains: ReadonlyMap<DeclaredName, DomainDigest>
 	/** The pattern domain of a parameter's place over a pattern (physical/ddl/domains.ts paramDomainIdentity), refused
 	 * as UninstalledDomain where the installation installs none (physical/install/plan.ts ParamSource). */
 	readonly paramNamed: (place: ParamPlace, regex: RegexRef) => Identity<"paramDomain">
-	/** The digest of a contract's domain's definition over `names`, read in no schema (physical/ddl/domains.ts). */
+	/** The digest of a declared domain's definition over `names`, read in no schema (physical/ddl/domains.ts). */
 	readonly define: (
 		names: PhysicalNames,
-		contract: DeclaredName,
-		source: ContractSource
+		domain: DeclaredName,
+		source: DomainSource
 	) => DomainDigest
 	/** The installation's codes, every level's rosters', which the names hold of `owned`'s rosters alone (levelCodes). */
 	readonly codes: Codebook
@@ -459,7 +459,7 @@ export const roleReadNames = (
 	digestDomain: names.digestDomain,
 	variantRow: names.variantRow,
 	variantDomain: names.variantDomain,
-	contractDomain: names.contractDomain,
+	domain: names.domain,
 	textDomain: names.textDomain,
 	paramDomain: names.paramDomain,
 	vectorSchema: names.vectorSchema,
@@ -632,7 +632,7 @@ export const headIdentities = (
 
 /** The installed names of one schema, gathered under the PostgreSQL schema the installation targets, so the installer,
  * the grants and the query lowerings (`PhysicalNames`) address one set of objects. Every name is minted at the naming
- * door (core/identity.ts) from the identity of what it names: ownership mints the relations', fields', contracts',
+ * door (core/identity.ts) from the identity of what it names: ownership mints the relations', fields', domains',
  * keys' and checks', the law model those of the objects it specializes, and the installer every other
  * one, a structural text domain by its pattern key's digest.
  *
@@ -642,9 +642,9 @@ export const headIdentities = (
  * entry, whose columns are its fields'; a role's policy on a table it writes; a writable entry's filter function, key
  * probes and unique probes in the base schema.
  *
- * Column types: a contract column is typed by its domain, a refined text column by its structural domain, a wildcard
+ * Column types: a domain column is typed by its domain, a refined text column by its structural domain, a wildcard
  * text column is `text COLLATE pg_catalog.pg_c_utf8`, a closed id by its roster's domain over smallint, a set by its
- * roster's bits domain, a span by int4range or int8range, a vector by the extension's vector(N), and every other scalar
+ * roster's bits domain, a range by int4range or int8range, a vector by the extension's vector(N), and every other scalar
  * by the native type of its name. The base type, which drops every refinement but a set's, is the lowering's. */
 export const installNames = (input: NamesInput): InstallNames => {
 	const { owned, levels } = input
@@ -659,23 +659,23 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const headSchema = (relation: string | undefined): string =>
 		identifierOf(relation === undefined ? installation : levelOf(relation))
 	/**
-	 * Each contract's domain, minted once from its definition's digest: an inner contract's is read while an outer one's
+	 * Each declared domain, minted once from its definition's digest: an inner domain's is read while an outer one's
 	 * is spelled.
 	 */
-	const domains = new Map<DeclaredName, Identity<"contractDomain">>()
-	const contractNamed = (contract: DeclaredName): Identity<"contractDomain"> => {
-		const known = domains.get(contract)
+	const domains = new Map<DeclaredName, Identity<"domain">>()
+	const domainNamed = (domain: DeclaredName): Identity<"domain"> => {
+		const known = domains.get(domain)
 		if (known !== undefined) {
 			return known
 		}
-		const source = input.contracts.get(contract)
-		const recorded = input.recordedContracts.get(contract)
-		const named = identity.contractDomain(
+		const source = input.domains.get(domain)
+		const recorded = input.recordedDomains.get(domain)
+		const named = identity.domain(
 			source !== undefined
-				? input.define(names, contract, source)
-				: (recorded ?? uninstalled({ kind: "domain", domain: contract }))
+				? input.define(names, domain, source)
+				: (recorded ?? uninstalled({ kind: "domain", domain: domain }))
 		)
-		domains.set(contract, named)
+		domains.set(domain, named)
 		return named
 	}
 	const { textNamed } = input
@@ -777,10 +777,10 @@ export const installNames = (input: NamesInput): InstallNames => {
 		closedIndex: closedIndexOf(input.closedTable),
 		selectionKeys: (relation) => input.selectionKeys.get(relation) ?? [],
 		suffixed: storedColumns([]),
-		/** A contract's domain by its name, whether the base declares it, a context field or a served parameter, named by
+		/** A declared domain by its name, whether the base declares it, a context field or a served parameter, named by
 		 * its definition. */
-		contractDomain: (contract) => ({ schema: types, name: identifierOf(contractNamed(contract)) }),
-		contractNamed,
+		domain: (domain) => ({ schema: types, name: identifierOf(domainNamed(domain)) }),
+		domainNamed,
 		textDomain: (regex) => ({ schema: types, name: identifierOf(textNamed(regex)) }),
 		textNamed,
 		paramDomain: (place, regex) => ({

@@ -407,7 +407,7 @@ export const stratumLayouts = (
 	return out
 }
 
-/** A declared key, its fields' handles in its object's order, a span last, and the law its object reports with its
+/** A declared key, its fields' handles in its object's order, a range last, and the law its object reports with its
  * description: identity must be declared honestly. */
 export interface KeyLaw {
 	readonly fields: NonEmptyReadonlyArray<LawField>
@@ -866,7 +866,7 @@ const writeSlotId = (stratum: number, act: ActionOp, relation: string): ParamId 
 
 /**
  * Refuses delta.met of `name` where no statement tells a stored fact an insertion met from one it made: a relation
- * whose primary key holds a span, whose exclusion constraint arbitrates by ON CONFLICT DO NOTHING ON CONSTRAINT alone,
+ * whose primary key holds a range, whose exclusion constraint arbitrates by ON CONFLICT DO NOTHING ON CONSTRAINT alone,
  * and a family's member relation, whose additions its family statement writes (`managed`).
  */
 const refuseUnmet = (
@@ -882,7 +882,7 @@ const refuseUnmet = (
 			)
 		)
 	}
-	if (primaryKeyShape(relation).kind === "span") {
+	if (primaryKeyShape(relation).kind === "range") {
 		refuse(
 			"UnsupportedOperation",
 			loc,

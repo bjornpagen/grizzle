@@ -39,7 +39,7 @@
  *    the head's keys are what its variables determine under every match's keys (HeadKeys), and the empty key, every head
  *    variable determined by the inputs, makes a keyed lookup and a keyed attachment atMostOne (evidence/evidence.ts). A
  *    scalar expression's origin is the variables it reads (ComputedOrigin), so a computed term is determined wherever
- *    they are. The host type T of a term is invariant, so a contract never silently widens to its base in a join or
+ *    they are. The host type T of a term is invariant, so a domain never silently widens to its base in a join or
  *    comparison; a JavaScript value adopts the base (LiteralOf); a constant's T is its domain and its column its value.
  *    A scope's name keeps the declared-name rule in its type (DeclaredName), so a name the builder refuses never types.
  *
@@ -58,7 +58,7 @@
  *    - orderBy: DeliveredKeys, the columns the query delivers; the retained key that completes the order is the
  *      compiler's;
  *    - mirrors and contained: SidesCompatible compares the two sides' fields position by position, by base carrier
- *      and PostgreSQL type, so roster identity counts, a contract refines its base, two text patterns join, and text
+ *      and PostgreSQL type, so roster identity counts, a domain refines its base, two text patterns join, and text
  *      never joins uuid.
  *
  * 4. Query invariance. Query, Ordered and ChangeSet carry their schema as `schema: Invariant<S>`, a phantom
@@ -125,7 +125,7 @@ import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { VariantValue } from "#compiler/scalar/values/identity.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
-import type { Span } from "#compiler/scalar/values/span.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { Vector } from "#compiler/scalar/values/vector.ts"
 
 /**
@@ -210,7 +210,7 @@ export interface ComputedOrigin<out Operands> {
  * computeSpecs, check false: quot, rem, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric,
  * cosineDistance and full text search's matches and ranks), and of a declared function's call (Fn.call), which PostgreSQL alone evaluates: a
  * ComputedOrigin of its operands, marked, so a term over it carries the mark through every
- * computation over it, and a contract predicate, a row check of a stored relation and a generated field, which the
+ * computation over it, and a domain predicate, a row check of a stored relation and a generated field, which the
  * host evaluates, refuse it (Hosted).
  */
 export interface UnhostedOrigin<out Operands> extends ComputedOrigin<Operands> {
@@ -218,12 +218,12 @@ export interface UnhostedOrigin<out Operands> extends ComputedOrigin<Operands> {
 }
 
 /**
- * The origin of the value a contract's predicate judges (types/fields/constructors.ts DomainConstructor): one value of
+ * The origin of the value a domain's predicate judges (types/fields/constructors.ts DomainConstructor): one value of
  * the base, which no relation's field states and nothing binds. It is an origin of its own, never `unknown`, which a
  * union of origins absorbs, so a computation over it keeps every mark its other operands carry (UnhostedOrigin).
  */
 export interface DomainValueOrigin {
-	readonly contractValue: true
+	readonly domainValue: true
 }
 
 /** Whether an origin is, or computes over, an UnhostedOrigin, at any depth: true among its answers where it does. */
@@ -256,7 +256,7 @@ export interface TermBase extends Built {
  * Three phantoms ride on every scalar term:
  *
  * - T, the domain, is invariant: the host type the term meets columns, operands and joins at, the host type of its SQL
- *   type, which it states again as a carrier's domain (Domained). A contract and its bare base are incompatible in
+ *   type, which it states again as a carrier's domain (Domained). A domain and its bare base are incompatible in
  *   joins, comparisons and containments, and a covariant T would let inference widen `Term<Cents>` to `Term<bigint>`.
  * - P, the parameter map, is what the term needs bound before it can run: `unknown` for a variable or a constant,
  *   `{ account: Uuid }` for `r.param("account", uuid)`. Every combinator intersects the maps of its operands, so a
@@ -279,8 +279,8 @@ export interface TermBase extends Built {
  *
  * A scalar term: a variable from `v`, a parameter, a constant, or a scalar expression. Its type is one descriptor,
  * the type-level mirror of the engine's ScalarType (ir/scalar.ts): T, its identity, every component the checker's
- * `compatible` reads (scalar/compute/types.ts): a contract's brand, a roster's (Rostered), a vector's dimensions, a
- * span's endpoint, and the facts its values are proved to have (F); Sql, its carrier's SQL type; and V, the values its
+ * `compatible` reads (scalar/compute/types.ts): a domain's brand, a roster's (Rostered), a vector's dimensions, a
+ * range's endpoint, and the facts its values are proved to have (F); Sql, its carrier's SQL type; and V, the values its
  * column delivers: T, but for a constant, whose own value it is (`X.handle("Published")` is a term of X's closed id whose
  * column delivers "Published"), and for a variable minted over a carrier whose values are narrower than its domain;
  * and L, its language, every value of its type, which a JavaScript value opposite it is one of (Languaged): V, but for
@@ -313,7 +313,7 @@ export interface Term<
  * term meets the type (T, Sql) when its identity is exactly T, invariantly, and its SQL type is Sql, whatever its values
  * and language (a roster's variable delivers its handles unbranded, and a refined text's its pattern's language); and
  * an exact value meets the plain integers or money of its family and they it, exactly (ExactFamily), which the engine
- * widens into the exact carrier. A binding, an operand, a scalar operand, a conditional's branch, a span operand, a
+ * widens into the exact carrier. A binding, an operand, a scalar operand, a conditional's branch, a range operand, a
  * parent variable and a check's comparison each state the type they take through it, and a union's arms meet key by
  * key through it (ArmsMeet).
  */
@@ -324,7 +324,7 @@ type IsExactly<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : fals
 
 /**
  * The terms of the other side of an exact family a type (T, Sql) meets: an exact integer the plain integers and they
- * it, exact money plain money and it exact money, as values, exactly; a contract meets no exact value without
+ * it, exact money plain money and it exact money, as values, exactly; a domain meets no exact value without
  * Type.base.
  */
 type ExactFamily<T, Sql extends SqlTag> = [Sql] extends ["exact integer"]
@@ -353,7 +353,7 @@ type ExactFamily<T, Sql extends SqlTag> = [Sql] extends ["exact integer"]
 export type InputTerm<T, P, O, Sql extends SqlTag> = Term<T, P, O, Sql, unknown, Facts, unknown>
 
 /**
- * What a term's values are proved to have beside their type, each flag present only where proved: a contract's
+ * What a term's values are proved to have beside their type, each flag present only where proved: a domain's
  * predicate or a literal's value proves them, and a partial operation requires them. Every flag optional is nothing
  * proved, so more facts meet fewer.
  */
@@ -368,15 +368,15 @@ export type Rostered<Name extends string> = Brand.Brand<`roster ${Name}`>
 
 /**
  * A variant's identity, its declared name, which its domain carries beside its values (types/fields/field.ts
- * VariantField), so two variants of one shape and two names never meet. Its name holds a space, which no contract's
- * declared name does, and begins with no `roster `, so no contract's brand and no roster's identity is it.
+ * VariantField), so two variants of one shape and two names never meet. Its name holds a space, which no domain's
+ * declared name does, and begins with no `roster `, so no domain's brand and no roster's identity is it.
  */
 export type Varianted<Name extends string> = Brand.Brand<`variant ${Name}`>
 
 /**
  * The brand a closed id of an unordered roster (closed.unordered) carries beside its roster's identity: its codes are
  * history and no handle comes before another, so no ordered operation reads it (types/compute/scalar.ts HasNoOrder). Its
- * name holds a space, which no contract's declared name does, so no contract's brand is it, and begins with no
+ * name holds a space, which no domain's declared name does, so no domain's brand is it, and begins with no
  * `roster `, so no roster's identity (Rostered) is it either.
  */
 export type Unordered = Brand.Brand<"without order">
@@ -459,19 +459,19 @@ export type FactsOf<X> = X extends Proving<infer F extends Facts> ? F : Facts
 declare const declares: unique symbol
 
 /**
- * A fact a contract declares of its values, one of its `proves`, as its domain carries it: the contract's type is the
- * contract with its declaration, so a value of it has the fact wherever it is read, a column of a query's heading among
- * them (ColumnFacts). A contract's domain holds one per declared fact, as a brand holds one per name, so a contract over
- * a contract holds every level's, and BaseOf strips them whole.
+ * A fact a domain declares of its values, one of its `proves`, as its domain carries it: the domain's type is the
+ * domain with its declaration, so a value of it has the fact wherever it is read, a column of a query's heading among
+ * them (ColumnFacts). A declared domain holds one per declared fact, as a brand holds one per name, so a domain over
+ * a domain holds every level's, and BaseOf strips them whole.
  */
 export interface Declares<in out K extends keyof Facts> {
 	readonly [declares]: { readonly [P in K]: K }
 }
-/** The facts a domain's contracts declare, each fact a key; never for a domain of no contract that declares one. */
+/** The facts a domain's domains declare, each fact a key; never for a domain of no domain that declares one. */
 type DeclaredKeys<D> = D extends { readonly [declares]: infer M } ? keyof M & keyof Facts : never
-/** One Declares per fact, intersected, as a contract's domain holds them. */
+/** One Declares per fact, intersected, as a declared domain holds them. */
 export type DeclaresAll<K extends keyof Facts> = UnionToIntersection<{ [F in K]: Declares<F> }[K]>
-/** The facts a domain's contracts declare, as facts: none, Facts, where none declares any. */
+/** The facts a domain's domains declare, as facts: none, Facts, where none declares any. */
 export type DeclaredOf<D> = [DeclaredKeys<D>] extends [never]
 	? Facts
 	: { readonly [F in DeclaredKeys<D>]: true }
@@ -502,7 +502,7 @@ export type LanguageOf<X> = X extends Languaged<infer L> ? L : never
  * state, a JavaScript value taking theirs (Retyped), as the checker retypes a bare head literal by its position; a key
  * only JavaScript values deliver keeps their defaults. A JavaScript value outside the typed arms' language widens the
  * key's language to its default's, as the checker's common type widens a refined text to text. A key's facts are its
- * column type's (ColumnFacts): what the contract of the type its typed arms meet at declares, a JavaScript value's arm
+ * column type's (ColumnFacts): what the domain of the type its typed arms meet at declares, a JavaScript value's arm
  * included.
  *
  * C holds every arm's own record, never the heading of a union before it: a union of n arms reads each arm's carrier
@@ -671,7 +671,7 @@ export type NegationFree<X> =
 export type NegationFreeEach<Ps> = { readonly [I in keyof Ps]: Ps[I] & NegationFree<Ps[I]> }
 
 /**
- * A non-null SQL Boolean expression, the parameters it needs, and its origin: a comparison, a connective or a span
+ * A non-null SQL Boolean expression, the parameters it needs, and its origin: a comparison, a connective or a range
  * predicate is a computation over its operands (ComputedOrigin), and a relational negation, which reads a relation,
  * has the unknown origin.
  */
@@ -836,8 +836,8 @@ export type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never
 	: never
 
 /**
- * Strips a contract's identity and the facts its domain declares (Declares), and a host type's consumer marks
- * (core/brand.ts Marked): a contract contributes its base, as a domain and as a host value alike. The spelling
+ * Strips a domain's identity and the facts its domain declares (Declares), and a host type's consumer marks
+ * (core/brand.ts Marked): a domain contributes its base, as a domain and as a host value alike. The spelling
  * `E extends infer B & Brand.Brand<any> ? B : E` resolves to E itself in TypeScript; Brand.Brand.Unbranded, which
  * removes the brands it rebuilds from E's own keys, is the working spelling of the same intent, and Unmarked and
  * Undeclared remove the marks and the declarations the same way.
@@ -846,7 +846,7 @@ export type BaseOf<E> = Undeclared<
 	E extends HostMark<symbol> ? Unbranded<Unmarked<E>> : Unbranded<E>
 >
 
-/** A type without its contracts' identities, the Effect brands of their names (Brand.Brand.Unbranded). */
+/** A type without its domains' identities, the Effect brands of their names (Brand.Brand.Unbranded). */
 type Unbranded<E> =
 	E extends Brand.Brand<infer K> ? (K extends string ? Brand.Brand.Unbranded<E> : E) : E
 
@@ -872,13 +872,13 @@ type Undeclared<E> = [DeclaredKeys<E>] extends [never]
 		: E
 
 /**
- * The brands a domain's roster gives it (RosterBrands), each a name that holds a space, which no contract's declared
- * name does: what a domain's base carrier keeps beside its contracts stripped (BaseOf), as a containment pairs it
+ * The brands a domain's roster gives it (RosterBrands), each a name that holds a space, which no domain's declared
+ * name does: what a domain's base carrier keeps beside its domains stripped (BaseOf), as a containment pairs it
  * (scalar/compute/types.ts sameCarrier), so a closed id of one roster never meets another's.
  */
 /**
  * Whether two terms, of domains D and E and SQL types S and F, are of one base carrier (scalar/compute/types.ts
- * sameCarrier): one BaseOf, one roster's brands (RosterKeysOf) and one SQL type, either domain's contracts refining it.
+ * sameCarrier): one BaseOf, one roster's brands (RosterKeysOf) and one SQL type, either domain's domains refining it.
  */
 export type OneBaseCarrier<D, S, E, F> = [readonly [BaseOf<D>, RosterKeysOf<D>, S]] extends [
 	readonly [BaseOf<E>, RosterKeysOf<E>, F]
@@ -1016,7 +1016,7 @@ export interface ParamType<in out D, out Sql extends SqlTag, out L = D> {
 export type ArgumentOf<X> = X extends { readonly language: infer L } ? L : X
 
 /**
- * A value a parameter may hold: a scalar parameter's host value (a field's host type, a contract
+ * A value a parameter may hold: a scalar parameter's host value (a field's host type, a domain
  * over one, a closed handle, a digest's 32 bytes, or a variant's tagged record), or a relation parameter's facts, an
  * array or a Stream with no error or requirement channel. Every argument a ParamsOf map's entries take is one of these,
  * so every ParamArg is.
@@ -1031,8 +1031,8 @@ export type ParamValue =
 	| Money
 	| Vector
 	| Uint8Array
-	| Span<number>
-	| Span<bigint>
+	| RangeValue<number>
+	| RangeValue<bigint>
 	| ReadonlyArray<unknown>
 	| Stream.Stream<unknown, unknown>
 
@@ -1093,7 +1093,7 @@ type NamedKeys<A> = keyof {
 }
 
 /**
- * A predicate that reads no parameter: a row check and a contract predicate are part of the schema, evaluated by
+ * A predicate that reads no parameter: a row check and a domain predicate are part of the schema, evaluated by
  * PostgreSQL with nothing bound. Predicate is covariant in P, so `Predicate` alone would admit a predicate that
  * needs parameters; the callback's own predicate type is read and refused instead.
  */
@@ -1102,7 +1102,7 @@ export type Parameterless<X> = [keyof ParamsOfTerm<X>] extends [never]
 	: Refusal<"a schema predicate reads no parameter">
 
 /**
- * A term or predicate the host evaluates: a contract predicate, a row check of a stored relation and a generated field
+ * A term or predicate the host evaluates: a domain predicate, a row check of a stored relation and a generated field
  * are evaluated on the host for the DomainLiteral check and the fill (scalar/compute/typing.ts compute), which admits
  * no scalar function computeSpecs marks check false, so a term computed by one anywhere inside (UnhostedOrigin) is
  * refused; a query, a selection and a derived relation's check read it in SQL.

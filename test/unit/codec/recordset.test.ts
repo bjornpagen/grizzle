@@ -6,7 +6,7 @@
  * the refusals, the canonical encoding and the literals' grammar, read back by array_in's rules (test/support/arrays.ts).
  *
  * - Refusals: a member planted among valid ones is refused as an EncodingFailure naming the slot and the field, never
- *   the value; a span member is admitted exactly at its column's fixed width.
+ *   the value; a range member is admitted exactly at its column's fixed width.
  * - Canonical encoding: one set in any order, repeated or spelled otherwise (an id's case, a numeric's display scale),
  *   gives byte-identical arrays, and the host's normalized facts write the raw input's arrays in any column order.
  *   Oracle: the encoding of the set as first given, a differential. A valid fact's fields are values their types hold
@@ -61,7 +61,7 @@ import {
 	ruleOf,
 	scaledSpec,
 	slotSpec,
-	spanCases,
+	rangeCases,
 	spelledReadings,
 	spelledSets,
 	otherReading,
@@ -164,13 +164,13 @@ export const aRelationInputsMemberIsRefusedByTheFirstFaultOfItsOneReadByOneRuleE
 	})
 
 /**
- * Relation normalization admits a member span of its column's fixed width, and refuses any other width.
+ * Relation normalization admits a member range of its column's fixed width, and refuses any other width.
  *
  * Budget: its suite's count before the conversion (unit/codec/recordset-fixed-width: 300 independent cases and 0
  * steered, Vitest at grizzle 4ca3036a).
  */
-export const relationNormalizationAdmitsAMemberSpanOfItsColumnsFixedWidthAndRefusesAnyOtherWidth =
-	property.explore(spanCases, {
+export const relationNormalizationAdmitsAMemberRangeOfItsColumnsFixedWidthAndRefusesAnyOtherWidth =
+	property.explore(rangeCases, {
 		needs: {},
 		situations: ["fixed width", "other width"] satisfies ReadonlyArray<
 			Reached<"fixed width" | "other width">
@@ -199,14 +199,14 @@ export const relationNormalizationAdmitsAMemberSpanOfItsColumnsFixedWidthAndRefu
 						}
 					})
 				}),
-		oracle: { kind: "specification", name: "a span column's fixed width" },
+		oracle: { kind: "specification", name: "a range column's fixed width" },
 		budget: { runs: 300, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/codec/recordset.test.ts#relationNormalizationAdmitsAMemberSpanOfItsColumnsFixedWidthAndRefusesAnyOtherWidth:-:e.e"
+					"test/unit/codec/recordset.test.ts#relationNormalizationAdmitsAMemberRangeOfItsColumnsFixedWidthAndRefusesAnyOtherWidth:-:e.e"
 				),
-				reason: "a span of the fixed width",
+				reason: "a range of the fixed width",
 				since: "2026-10-29"
 			}
 		],

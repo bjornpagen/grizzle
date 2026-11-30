@@ -8,8 +8,8 @@
  * range endpoints, conditionals, guards and a closed relation's presence, C.has, false at a key no row holds) over
  * every sort (integers, numerics, texts, closed ids, sets, booleans and
  * both floats, NaN and the infinities among them) and every NULL source (a closed read at an absent key, at a NULL
- * key, nested). Float arithmetic stands in a query alone, as grizzle admits it nowhere else. A span is never NULL, since
- * no closed relation holds one (closed.relation refuses a span field): its endpoints meet a NULL only beside a NULL
+ * key, nested). Float arithmetic stands in a query alone, as grizzle admits it nowhere else. A range is never NULL, since
+ * no closed relation holds one (closed.relation refuses a range field): its endpoints meet a NULL only beside a NULL
  * operand of the node above them. The positions:
  *
  * - three row checks on Checked;

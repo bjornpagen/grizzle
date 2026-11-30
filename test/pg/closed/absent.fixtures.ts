@@ -1182,7 +1182,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 
 /**
  * Holds a write's outcome to the model's verdict: accepted where the row is lawful, and otherwise refused naming the
- * one law `relation` holds, never a contract's or a pattern's domain, and never a defect.
+ * one law `relation` holds, never a domain's or a pattern's domain, and never a defect.
  */
 const verdict = (
 	applied: Result.Result<WriteAnswer<WriteOutcome<unknown>>, unknown>,
@@ -1237,7 +1237,7 @@ const keyedRows = (c: AbsentCase): ReadonlyArray<Item> =>
  * A case aimed at a fold stepping a member by the empty set of a flag completed nowhere, which a case whose turn aims at
  * it draws (aimed): a drawn one with the fold's selection that set read alone, `subset` of the row's own flag, the first
  * member's flag completed nowhere in FlagRel and its integer 1, so the fold steps it exactly where the empty set is read
- * as the contract reads it.
+ * as the domain reads it.
  */
 export const emptySetFoldGen: Gen<AbsentCase> = map(caseGen, (c) => {
 	const [first, ...rest] = c.items

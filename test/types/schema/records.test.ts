@@ -9,7 +9,7 @@
  * `at`; a stray path among the names is refused by name;
  * a level over Shelves lists their relations and laws as schema.extend takes them; their read (recordsQuery) delivers
  * the query's own records under either reading, HeadOf and ImmediateHeadOf; each relation's facts, but its key and its
- * arrays' counts, are the query's records at its level, but their attachments and head literals: a contract's brand, a
+ * arrays' counts, are the query's records at its level, but their attachments and head literals: a domain's brand, a
  * closed id's handles and each column's host type kept; and insertAll over the level takes their insert (recordsFacts).
  * A batch's cases are one program, checked armed. Oracle: the engine's records of each drawn query.
  */

@@ -1,4 +1,4 @@
-/** The payroll ledger fixture as a SchemaDesc: the Payroll schema, its relations, rosters, contracts and laws. */
+/** The payroll ledger fixture as a SchemaDesc: the Payroll schema, its relations, rosters, domains and laws. */
 import { type GuardDesc, guardedExpr, type SchemaDesc } from "#compiler/ir/desc.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
@@ -30,18 +30,14 @@ import {
 	value
 } from "#test/support/fixtures/ir/desc.ts"
 
-/** Contracts, each a domain named after it, and the structural text refinements. */
-const Cents = f.contract("Cents", f.bigint, ge(value, literal(0n)))
-const Rate = f.contract("Rate", f.numeric(7, 6), betweenExpr(value, literal(0n), literal(1n)))
-const Micros = f.contract("Micros", f.bigint, ge(value, literal(0n)))
-const Instant = f.contract("Instant", f.bigint, undefined)
-const Week = f.contract("Week", f.bigint, undefined)
-const Ein = f.contract("Ein", f.regex("^[0-9]{2}-[0-9]{7}$", "u"), undefined)
-const LegalName = f.contract(
-	"LegalName",
-	f.regex("^.+$", "su"),
-	le(charLength(value), literal(300))
-)
+/** Domains, each a domain named after it, and the structural text refinements. */
+const Cents = f.domain("Cents", f.bigint, ge(value, literal(0n)))
+const Rate = f.domain("Rate", f.numeric(7, 6), betweenExpr(value, literal(0n), literal(1n)))
+const Micros = f.domain("Micros", f.bigint, ge(value, literal(0n)))
+const Instant = f.domain("Instant", f.bigint, undefined)
+const Week = f.domain("Week", f.bigint, undefined)
+const Ein = f.domain("Ein", f.regex("^[0-9]{2}-[0-9]{7}$", "u"), undefined)
+const LegalName = f.domain("LegalName", f.regex("^.+$", "su"), le(charLength(value), literal(300)))
 const EmployeeCode = f.regex("^E[0-9]{6}$", "u")
 const CostCenter = f.regex("^CC-[0-9]{4}$", "u")
 const AccountNo = f.regex("^[0-9]{4,17}$", "u")
@@ -99,25 +95,25 @@ const TaxProfile = relation(
 
 const Employment = relation(
 	"Employment",
-	{ employee: f.uuid, during: f.span(Instant, undefined), basis: f.closedId("Basis") },
+	{ employee: f.uuid, during: f.range(Instant, undefined), basis: f.closedId("Basis") },
 	["employee", "during"]
 )
 
 const Assignment = relation(
 	"Assignment",
-	{ employee: f.uuid, during: f.span(Instant, undefined), costCenter: CostCenter },
+	{ employee: f.uuid, during: f.range(Instant, undefined), costCenter: CostCenter },
 	["employee", "during"]
 )
 
 const Salary = relation(
 	"Salary",
-	{ employee: f.uuid, during: f.span(Instant, undefined), annual: Cents },
+	{ employee: f.uuid, during: f.range(Instant, undefined), annual: Cents },
 	["employee", "during"]
 )
 
 const Leave = relation(
 	"Leave",
-	{ employee: f.uuid, during: f.span(Instant, undefined), reason: f.closedId("LeaveReason") },
+	{ employee: f.uuid, during: f.range(Instant, undefined), reason: f.closedId("LeaveReason") },
 	["employee", "during"]
 )
 
@@ -137,12 +133,12 @@ const Timesheet = relation(
 /** The guard that a shift's width fits a bigint. */
 const shiftWidthFits: GuardDesc = { kind: "within", low: 0n, high: 9223372036854775807n }
 
-/** A shift, whose `hours` PostgreSQL generates from its span: its width (fin.md §6, "duration"). */
+/** A shift, whose `hours` PostgreSQL generates from its range: its width (fin.md §6, "duration"). */
 const Shift = relation(
 	"Shift",
 	{
 		employee: f.uuid,
-		during: f.span(Instant, undefined),
+		during: f.range(Instant, undefined),
 		week: Week,
 		status: f.closedId("ShiftStatus"),
 		hours: f.generated(f.bigint, {
@@ -166,7 +162,7 @@ const Shift = relation(
 
 const PayRun = relation(
 	"PayRun",
-	{ id: f.uuid, employer: f.uuid, period: f.span(Instant, undefined), stage: f.closedId("Stage") },
+	{ id: f.uuid, employer: f.uuid, period: f.range(Instant, undefined), stage: f.closedId("Stage") },
 	["id"]
 )
 const Approval = relation("Approval", { run: f.uuid, approver: f.uuid, at: Instant }, ["run"])
@@ -265,7 +261,7 @@ const stagePayloads = Object.freeze([
  * Its statements hold every law family of the first compiler: candidate keys; opt-ins to in-place change; a row check;
  * containments into keyed relations and into closed facts (a roster, and closed tuples); keyed equality, unconditional
  * and conditional; a run's stage as a tagged header whose paid and voided runs each mirror their payload, where draft
- * and approved runs carry none; a selected target and selected sources; span coverage (mirrors, plain, selected target,
+ * and approved runs carry none; a selected target and selected sources; range coverage (mirrors, plain, selected target,
  * selected source); and the counting and summing laws, each by fin.md §6, as test/support/fixtures/api/payroll.ts
  * states them: at most one reissue per run and one remainder deposit per line, keys over a side; at least one approver
  * per employer and at most four deposits per line, counted families with a row check on the owner's count; the

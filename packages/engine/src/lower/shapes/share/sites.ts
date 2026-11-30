@@ -162,7 +162,7 @@ export const sitesAtRows = (region: NodeOf<"MatchRegion">, walked: boolean): boo
  * region's values or by a step before it, so the steps before each site are at most one row and the site is read at most
  * once there. A site so read that no other reader of the statement reads is read at that row's values (share/keys.ts
  * rowReading), derived once, where a key set of it would scan that row's relations a second time to find its one key
- * (C1, test/pg/contracts/statement-size: Owner read by its id, then again for the key set of the fold its document
+ * (C1, test/pg/plan-bounds/statement-size: Owner read by its id, then again for the key set of the fold its document
  * keys); one another reader reads too is read from the key set its statement computes it at for all its reads, derived
  * once for them all (test/unit/write/restricted-share: the labels two arguments of a write read by the open items, one
  * part).

@@ -60,7 +60,7 @@ const outerKey = Symbol("Outer")
 const patternedKey = Symbol("Patterned")
 /**
  * A schema each of whose objects named by its definition's digest has a definition that reads the installation's own
- * names: a contract over another contract, one over a closed id, its roster's domain, and one calling Xml.isPattern,
+ * names: a domain over another domain, one over a closed id, its roster's domain, and one calling Xml.isPattern,
  * the installation's library function; T's CHECK that its (k, n) is a row of the closed relation Pairs, a row function
  * of T's columns calling Pairs' constant; and T's generated set field g, the singleton of Picks' f at k2, a key Picks
  * holds no row of, so g reads no column and is a row function of no parameter, returning the roster's bits domain.

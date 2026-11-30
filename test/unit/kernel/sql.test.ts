@@ -8,7 +8,7 @@
  * - A query's shape is the same under a renaming of every alias. Oracle: the metamorphic relation itself.
  * - The root hole's rewrites come first, of kind "statement" at site 0, exactly the variant, and no other site is of
  *   that kind; every other rewrite changes exactly one site, rebuilding only the path to it and sharing every other
- *   node. Oracle: the walker's contract, checked by counting the marker and the fresh objects.
+ *   node. Oracle: the walker's specification, checked by counting the marker and the fresh objects.
  *
  * Features: the clauses the query generator has; every statement kind and every construct an audit rule watches; a
  * relation alias renamed; each statement kind the root hole sees.
@@ -181,7 +181,7 @@ export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.expl
 				rootHoleFirst(statement)
 				c.note(`statement ${shapeOf(statement).statement}`)
 			}),
-		oracle: { kind: "specification", name: "the root hole's contract" },
+		oracle: { kind: "specification", name: "the root hole's specification" },
 		budget: { runs: 100, steered: 0 },
 		kept: [],
 		kills: [

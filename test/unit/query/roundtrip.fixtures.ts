@@ -359,14 +359,14 @@ export const work: Grammar<WorkArm> = {
 		})
 }
 
-/** Over the span example's schedule: Allen masks and point membership between two span variables, and the producers. */
-interface SpanArm {
+/** Over the range example's schedule: Allen masks and point membership between two range variables, and the producers. */
+interface RangeArm {
 	readonly allen: boolean
 	readonly pointIn: boolean
 	readonly producer: "none" | "intersection" | "difference" | "pack"
 }
 
-export const spans: Grammar<SpanArm> = {
+export const ranges: Grammar<RangeArm> = {
 	schema: Schedule,
 	arms: (source) => ({
 		allen: source.draw(boolean),

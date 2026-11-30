@@ -306,7 +306,7 @@ class Structure {
  * - an interior source names an interior stage of its own rule;
  * - a `self` source appears only in a recursive step, a `parent` variable only in an attachment's own
  *   rules, and a delta source only in a ChangeSet read-back;
- * - a `field` or `value` reference, which belongs to a row check or a contract predicate, never appears in a query.
+ * - a `field` or `value` reference, which belongs to a row check or a domain predicate, never appears in a query.
  *
  * Every refusal is MalformedDescription, located as the checker locates the same value: at the decoded location of the
  * node it is in (a rule, a match, a stage; a builder's call site, or the decoder's path for a node its author left

@@ -37,11 +37,11 @@ const noteText: FieldDomain = textDomain("^note [a-z]{1,24}$", "u")
 
 const int32: FieldDomain = { kind: "integer", bits: 32 }
 
-/** A grade's points: a contract over a 32-bit integer whose domain holds 0 to 100. */
-const points: FieldDomain = { kind: "contract", name: "Points", bits: 32, min: 0, max: 100 }
+/** A grade's points: a domain over a 32-bit integer whose domain holds 0 to 100. */
+const points: FieldDomain = { kind: "domain", name: "Points", bits: 32, min: 0, max: 100 }
 
 /** School days, half-open: a term's calendar and an enrollment's stay in a section. */
-const days: FieldDomain = { kind: "span", bits: 32 }
+const days: FieldDomain = { kind: "range", bits: 32 }
 
 /** How a student attended a section on a day. */
 const attendanceStatus: ClosedSpec = {
@@ -82,7 +82,7 @@ const contained = (source: SideSpec, target: SideSpec): LawSpec => ({
  * The relations of a multi-tenant school system. Districts hold schools; a school runs terms over its calendar and
  * sections within them, employs teachers, and enrolls students; a teacher teaches a section through an assignment; a
  * guardian has guardianships of students, and a court restriction withdraws a guardianship's access without ending it;
- * a student is enrolled in a section over a span of days, graded once per enrollment and marked present, absent or
+ * a student is enrolled in a section over a range of days, graded once per enrollment and marked present, absent or
  * excused once per enrollment and day, an excused mark carrying its excuse note. Each student has exactly one profile,
  * which holds the name. A grade, a mark and a note name the account that recorded them. An account administers the
  * schools its administrator facts name.
@@ -195,7 +195,7 @@ const relations: Arr.NonEmptyReadonlyArray<RelationSpec> = [
  * section's term is its own school's; an account is one student's, one teacher's and one guardian's at most; a student
  * and a profile come in pairs; a restriction restricts an existing guardianship; a student's stays in one section never
  * overlap; a section seats 1 to 60; a mark is one per enrollment and day, and an excused mark has exactly one note while
- * no other mark has any. A grade's 0 to 100 points are its field's contract, not a law.
+ * no other mark has any. A grade's 0 to 100 points are its field's domain, not a law.
  *
  * A section's enrollments are not bounded by its capacity: that bound is a count against a field, which fin.md §6 states
  * as a counted family of Enrollment over Section and a check of its count, and the world model states no family.
@@ -203,7 +203,7 @@ const relations: Arr.NonEmptyReadonlyArray<RelationSpec> = [
 const laws: ReadonlyArray<LawSpec> = [
 	contained(side("School", ["district"]), side("District", ["id"])),
 	contained(side("Term", ["school"]), side("School", ["id"])),
-	{ kind: "spanKey", relation: "Term", scalars: ["school"], span: "during", spanAt: "last" },
+	{ kind: "rangeKey", relation: "Term", scalars: ["school"], range: "during", rangeAt: "last" },
 	contained(side("Section", ["school"]), side("School", ["id"])),
 	contained(side("Section", ["term", "school"]), side("Term", ["id", "school"])),
 	{
@@ -236,11 +236,11 @@ const laws: ReadonlyArray<LawSpec> = [
 	contained(side("Enrollment", ["student"]), side("Student", ["id"])),
 	contained(side("Enrollment", ["section"]), side("Section", ["id"])),
 	{
-		kind: "spanKey",
+		kind: "rangeKey",
 		relation: "Enrollment",
 		scalars: ["student", "section"],
-		span: "during",
-		spanAt: "first"
+		range: "during",
+		rangeAt: "first"
 	},
 	contained(side("Grade", ["enrollment"]), side("Enrollment", ["id"])),
 	contained(side("Attendance", ["enrollment"]), side("Enrollment", ["id"])),

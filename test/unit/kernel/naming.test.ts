@@ -36,20 +36,20 @@ import {
 
 /**
  * Production names from src agree with src's records at every named native, key, selected side's containment, checked
- * contract and text domain, each named by the door's rule.
+ * domain and text domain, each named by the door's rule.
  *
  * Budget: its suite's count before the conversion (unit/kernel/naming: 40 independent cases and 32 steered, Vitest at
  * grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (a readable row check;
  * toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which it stops short
  * of once every situation is reached.
  */
-export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedContractAndTextDomainEachNamedByTheDoorsRule =
+export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedDomainAndTextDomainEachNamedByTheDoorsRule =
 	property.explore(namingCaseGen, {
 		needs: {},
 		situations: [
 			"named native",
 			"a containment over a selected side",
-			"checked contract",
+			"checked domain",
 			"text domain",
 			"a key statement",
 			"a readable row check",
@@ -178,63 +178,63 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 								),
 								law
 							),
-						`${law}, out of a selected source, is its own native foreign key, a PERIOD one where it covers a span`
+						`${law}, out of a selected source, is its own native foreign key, a PERIOD one where it covers a range`
 					)
 				}
-				for (const contractName of Rec.keys(N.model.owned.contracts)) {
-					const contract = N.contract(contractName)
-					if (contract.kind === "brand") {
+				for (const domainName of Rec.keys(N.model.owned.domains)) {
+					const domain = N.domain(domainName)
+					if (domain.kind === "brand") {
 						continue
 					}
-					k.note("checked contract")
+					k.note("checked domain")
 					const stored = Arr.flatMap(N.installation.constraintLaws, (c) =>
 						c.kind === "domainConstraint" &&
-						c.owner === contract.domain &&
-						c.name === contract.constraint
+						c.owner === domain.domain &&
+						c.name === domain.constraint
 							? c.uses
 							: []
 					)
 					const unstored = Arr.flatMap(N.installation.constraintLaws, (c) =>
 						c.kind === "unstoredDomainConstraint" &&
-						c.owner === contract.domain &&
-						c.name === contract.constraint
+						c.owner === domain.domain &&
+						c.name === domain.constraint
 							? c.laws
 							: []
 					)
 					const reported = N.lawsOfConstraint(
-						{ kind: "domain", name: contract.domain },
-						contract.constraint
+						{ kind: "domain", name: domain.domain },
+						domain.constraint
 					)
 					const [first] = stored
 					if (first === undefined) {
 						assert.ok(
-							Arr.some(unstored, (l) => l.law === contract.law),
-							`${contractName}'s domain, typing no stored column, carries its law`
+							Arr.some(unstored, (l) => l.law === domain.law),
+							`${domainName}'s domain, typing no stored column, carries its law`
 						)
 						assert.ok(
 							Arr.every(reported, (law) => Arr.some(unstored, (l) => l.law === law)),
-							`${contractName}'s domain names only laws it carries`
+							`${domainName}'s domain names only laws it carries`
 						)
 					} else {
 						for (const use of stored) {
 							const typed = declaredColumn(N.model.owned, use.table, use.column)
 							if (typed.desc.kind !== "domain") {
 								return assert.fail(
-									`${typed.relation}.${typed.field} uses ${contract.domain} with no contract`
+									`${typed.relation}.${typed.field} uses ${domain.domain} with no domain`
 								)
 							}
-							const owner = N.contract(typed.desc.name)
-							assert.equal(owner.domain, contract.domain, `${typed.relation}.${typed.field}`)
+							const owner = N.domain(typed.desc.name)
+							assert.equal(owner.domain, domain.domain, `${typed.relation}.${typed.field}`)
 							assert.equal(
 								use.law.law,
 								owner.law,
-								`${typed.relation}.${typed.field} states its own contract's law under the domain's CHECK`
+								`${typed.relation}.${typed.field} states its own domain's law under the domain's CHECK`
 							)
 						}
 						assert.deepEqual<ReadonlyArray<LawId>>(
 							reported,
 							Arr.sort(Arr.dedupe(Arr.map(stored, (use) => use.law.law)), Order.String),
-							`${contractName}'s domain names every law its uses state, ${first.law.law} among them, each once, in code point order`
+							`${domainName}'s domain names every law its uses state, ${first.law.law} among them, each once, in code point order`
 						)
 					}
 				}
@@ -276,10 +276,10 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/kernel/naming.test.ts#productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedContractAndTextDomainEachNamedByTheDoorsRule:-:1.2.1.0.0.1.1.0"
+					"test/unit/kernel/naming.test.ts#productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedDomainAndTextDomainEachNamedByTheDoorsRule:-:1.2.1.0.0.1.1.0"
 				),
 				reason:
-					"two contracts of one definition, the first column's named after the second's: the domain's CHECK names both contracts' laws, in code point order, never the first use's alone",
+					"two domains of one definition, the first column's named after the second's: the domain's CHECK names both domains' laws, in code point order, never the first use's alone",
 				since: "2026-11-11"
 			}
 		],

@@ -157,10 +157,10 @@ export const combine = <E>(
 		return build.apply(plane.fn, before, delta)
 	})
 
-/** Whether a type is natural: the builtin contract over bigint whose values are never below zero. */
+/** Whether a type is natural: the builtin domain over bigint whose values are never below zero. */
 const isNatural = (t: ScalarType): boolean => {
-	const { contract } = t
-	return contract?.name === naturalName && baseOf(t).carrier === "int8"
+	const { domain } = t
+	return domain?.name === naturalName && baseOf(t).carrier === "int8"
 }
 
 const isSet = (t: ScalarType): boolean => baseOf(t).carrier === "bits"

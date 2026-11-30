@@ -2122,7 +2122,7 @@ type Rows =
 	| { readonly kind: "core"; readonly core: number }
 	| { readonly kind: "union"; readonly arms: ReadonlyArray<ReadonlyArray<Rows>> }
 
-/** One statement's expected facts, built by restating the contract over its spec. */
+/** One statement's expected facts, built by restating the domain over its spec. */
 class Expect {
 	readonly reads: Array<Expected & { readonly feeds: ReadonlyArray<number> }> = []
 	readonly tail: Array<Expected> = []

@@ -304,11 +304,11 @@ const historyOf = (
 		const recorded: Array<Recorded> = []
 		for (const t of txns) {
 			const result = i.results[t.session]
-			const span = i.spans[t.session]
-			if (result === undefined || span === undefined) {
+			const range = i.ranges[t.session]
+			if (result === undefined || range === undefined) {
 				return `${t.session} never ran`
 			}
-			const head = { id: recorded.length, writer: t.writer, start: span.start, end: span.end }
+			const head = { id: recorded.length, writer: t.writer, start: range.start, end: range.end }
 			const entry = yield* entryOf(env, t, result, head, seen)
 			if (entry.kind === "departs") {
 				return entry.why

@@ -105,7 +105,7 @@ const kindOf = (dags: ReadonlyArray<RelDag>, ids: ReadonlyArray<NodeId>): RelKin
 }
 
 /**
- * Runs `passes` over one case and holds them to the contract, noting the case's features: the passes and the
+ * Runs `passes` over one case and holds them to the specification, noting the case's features: the passes and the
  * conservative lowering of their result never refuse, and the rewrite preserves the delivery.
  */
 export const preserves = (

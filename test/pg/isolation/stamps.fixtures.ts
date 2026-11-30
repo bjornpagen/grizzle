@@ -35,7 +35,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 const kidNoKey = Symbol("KidNo")
-/** A kid's number, the unit Kid's key: a contract of its own, so Tick's natural child sits in no unit. */
+/** A kid's number, the unit Kid's key: a domain of its own, so Tick's natural child sits in no unit. */
 const KidNo = domain<typeof kidNoKey>()("KidNo", int4)
 
 /** A kid's fact at the database's instant: its clock's child is (kid, part), its scope the unit Kid's. */

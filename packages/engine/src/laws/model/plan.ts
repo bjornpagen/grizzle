@@ -68,7 +68,7 @@ import {
 	type Drawn,
 	type FamilyId,
 	familyKey,
-	isSpanField,
+	isRangeField,
 	type KeyName,
 	type LawField,
 	type NativeColumn,
@@ -77,7 +77,7 @@ import {
 	sameNativeColumn,
 	scalarKeySet,
 	type RangeField,
-	spanKeySet,
+	rangeKeySet,
 	type StoredDerivedRelation,
 	type TheoryRelation,
 	fieldColumn,
@@ -89,7 +89,7 @@ import { baseOf, rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/
 import { keyOf, literalKey } from "#compiler/laws/model/names.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
 import { hasCapability } from "#compiler/scalar/registry.ts"
-import type { OwnedContract } from "#compiler/schema/own.ts"
+import type { OwnedDeclaredDomain } from "#compiler/schema/own.ts"
 import {
 	type BtreeEntryBytes,
 	btreeEntry,
@@ -388,54 +388,54 @@ const plannedReverse = (
 }
 
 /**
- * The GiST index a PERIOD reference's reverse probe reads over its referencing scalars and then its span: the longest
- * leading run of the scalars whose datum is bounded, in their order, whose entry gistEntry proves with the span within a
- * GiST page, else the span alone, which a GiST entry always holds, or else is refused (`judge`) and planned all the same.
+ * The GiST index a PERIOD reference's reverse probe reads over its referencing scalars and then its range: the longest
+ * leading run of the scalars whose datum is bounded, in their order, whose entry gistEntry proves with the range within a
+ * GiST page, else the range alone, which a GiST entry always holds, or else is refused (`judge`) and planned all the same.
  */
 const plannedPeriodReverse = (
 	keys: KeyLedger,
 	scalars: ReadonlyArray<PlannedColumn>,
-	span: PlannedColumn,
+	range: PlannedColumn,
 	subject: string,
 	loc: SourceLoc
 ): PlannedReverse => {
-	const spanDatum = defined(createdDatum(span), `the bounded datum of the range of ${subject}`)
-	const spanEntry = { field: plannedText(span), datum: spanDatum }
+	const rangeDatum = defined(createdDatum(range), `the bounded datum of the range of ${subject}`)
+	const rangeEntry = { field: plannedText(range), datum: rangeDatum }
 	const bounded = boundedColumns(scalars)
 	for (let n = Math.min(bounded.length, indexMaxKeys - 1); n >= 0; n--) {
 		const run = bounded.slice(0, n)
 		const proved = gistEntry(
 			run.map((b) => ({ field: plannedText(b.column), datum: b.datum })),
-			spanEntry
+			rangeEntry
 		)
 		if (proved.ok) {
 			return {
 				method: "gist",
 				columns: appendNonEmpty(
 					run.map((b) => b.column),
-					span
+					range
 				)
 			}
 		}
 	}
-	judge(keys, loc, subject, [plannedText(span)], gistEntry([], spanEntry))
-	return { method: "gist", columns: [span] }
+	judge(keys, loc, subject, [plannedText(range)], gistEntry([], rangeEntry))
+	return { method: "gist", columns: [range] }
 }
 
 /**
- * The GiST entry of a span key the law model plans, its scalar columns and then its span, proved within a GiST page for
+ * The GiST entry of a range key the law model plans, its scalar columns and then its range, proved within a GiST page for
  * every value its columns admit (schema/representability.ts gistEntry), or its fault: past INDEX_MAX_KEYS columns, over
  * a text of no byte bound, over a column btree_gist has no operator class for, or over an entry past the page.
  */
 const plannedGist = (
 	scalars: ReadonlyArray<PlannedColumn>,
-	span: PlannedColumn
+	range: PlannedColumn
 ): Result.Result<GistEntryBytes, KeyFault> => {
 	if (scalars.length + 1 > indexMaxKeys) {
 		return Result.err({ kind: "columns", limit: indexMaxKeys })
 	}
 	const datums: Array<{ readonly field: string; readonly datum: DatumBound }> = []
-	for (const c of [...scalars, span]) {
+	for (const c of [...scalars, range]) {
 		const datum = plannedBound(c)
 		if (!datum.ok) {
 			return datum
@@ -504,7 +504,7 @@ export type NativePlan =
 			readonly relation: RelationInfo | StoredDerivedRelation
 			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
 	  }
-	| { readonly kind: "Domain"; readonly contract: OwnedContract }
+	| { readonly kind: "Domain"; readonly domain: OwnedDeclaredDomain }
 	| {
 			readonly kind: "TableCheck"
 			/** An authored relation's table, or a stored derived relation's, which only the judge's phase A writes. */
@@ -553,9 +553,9 @@ export type NativePlan =
 	| {
 			readonly kind: "WithoutOverlaps"
 			readonly relation: RelationInfo
-			readonly span: PlannedColumn
-			readonly key: PlannedSpanKey
-			/** The identity ownership named a declared span key's constraint by; undefined for a key over a projected side,
+			readonly range: PlannedColumn
+			readonly key: PlannedRangeKey
+			/** The identity ownership named a declared range key's constraint by; undefined for a key over a projected side,
 			 * which the naming door names by its columns. */
 			readonly named: Identity<"primaryKey" | "key"> | undefined
 	  }
@@ -563,10 +563,10 @@ export type NativePlan =
 			readonly kind: "PeriodForeignKey"
 			readonly relation: RelationInfo
 			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly span: PlannedColumn
+			readonly range: PlannedColumn
 			readonly target: RelationInfo
 			readonly targetColumns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly targetSpan: PlannedColumn
+			readonly targetRange: PlannedColumn
 			/** The GiST index its reverse probe reads on its referencing side (`Reversed`). */
 			readonly reverse: PlannedReverse
 	  }
@@ -605,8 +605,8 @@ export type PlannedReverse =
 	| { readonly method: "btree" | "gist"; readonly columns: NonEmptyReadonlyArray<PlannedColumn> }
 	| { readonly method: "hash"; readonly columns: readonly [PlannedColumn] }
 
-/** A span key's scalar columns as planned (ir/law.ts SpanKeyScalars). */
-export type PlannedSpanKey =
+/** A range key's scalar columns as planned (ir/law.ts RangeKeyScalars). */
+export type PlannedRangeKey =
 	| { readonly kind: "primary"; readonly scalars: NonEmptyReadonlyArray<PlannedColumn> }
 	| { readonly kind: "unique"; readonly scalars: ReadonlyArray<PlannedColumn> }
 
@@ -703,7 +703,7 @@ const tableOf = (r: TheoryRelation): RelationInfo => {
  * only the judge's phase A writes, so the key refuses at the upkeep's insert of a second fact at one key, 23505 under the
  * key law's constraint, and is never a rule (d11-design §3.2). A key over a proven key of `rel` is the index its table
  * already has (laws/model/model.ts names it so). Its terms are fields over every row: a term or a selection would be a
- * law column of a table no statement of the law model alters, refused, as a span term is, whose exclusion constraint a
+ * law column of a table no statement of the law model alters, refused, as a range term is, whose exclusion constraint a
  * stored table holds no column for.
  */
 const storedKey = (
@@ -713,7 +713,7 @@ const storedKey = (
 ): ReadonlyArray<NativePlan> => {
 	if (
 		side.selection.conjuncts.length > 0 ||
-		side.terms.some((t) => t.kind !== "field" || isSpanField(t.column))
+		side.terms.some((t) => t.kind !== "field" || isRangeField(t.column))
 	) {
 		return refuse(
 			"UnsupportedLawFamily",
@@ -733,8 +733,8 @@ const storedKey = (
 /** A primary key's native object as planned: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryKeyPlan =
 	| Extract<NativePlan, { readonly kind: "PrimaryKey" }>
-	| (Omit<Extract<NativePlan, { readonly kind: "WithoutOverlaps" }>, "span" | "key"> & {
-			readonly span: FieldColumn<RangeField>
+	| (Omit<Extract<NativePlan, { readonly kind: "WithoutOverlaps" }>, "range" | "key"> & {
+			readonly range: FieldColumn<RangeField>
 			readonly key: {
 				readonly kind: "primary"
 				readonly scalars: NonEmptyReadonlyArray<FieldColumn>
@@ -743,22 +743,22 @@ export type PrimaryKeyPlan =
 	  })
 
 /**
- * The native object of the primary key `key` of `r`: a PRIMARY KEY over a scalar key, or its span field last WITHOUT
- * OVERLAPS. Ownership judged its entry (schema/own.ts ownKey): a primary key whose only field is a span, which has no
+ * The native object of the primary key `key` of `r`: a PRIMARY KEY over a scalar key, or its range field last WITHOUT
+ * OVERLAPS. Ownership judged its entry (schema/own.ts ownKey): a primary key whose only field is a range, which has no
  * native lowering, PostgreSQL's PRIMARY KEY needing a column before WITHOUT OVERLAPS (42601) and an exclusion
- * constraint being no primary key, it refused (KeyFault `spanAlone`), and it is planned a PRIMARY KEY over the span all
+ * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it is planned a PRIMARY KEY over the range all
  * the same, so the compile goes on to meet every other unrepresentable key.
  */
 export const primaryKeyPlan = (r: RelationInfo, key: KeyName): PrimaryKeyPlan => {
-	const { fields, span, named } = key
-	const scalars = fields.filter((f) => f !== span)
-	if (span === undefined || !isNonEmpty(scalars)) {
+	const { fields, range, named } = key
+	const scalars = fields.filter((f) => f !== range)
+	if (range === undefined || !isNonEmpty(scalars)) {
 		return { kind: "PrimaryKey", relation: r, columns: fields, named }
 	}
 	return {
 		kind: "WithoutOverlaps",
 		relation: r,
-		span: fieldColumn(span),
+		range: fieldColumn(range),
 		key: { kind: "primary", scalars: mapNonEmpty(scalars, (f) => fieldColumn(f)) },
 		named
 	}
@@ -1054,9 +1054,9 @@ const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<
 	...r.keyFields
 ]
 
-/** The declared keys of `r` with no span field. */
+/** The declared keys of `r` with no range field. */
 const scalarKeys = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> =>
-	declaredFields(r).filter((k) => !k.some(isSpanField))
+	declaredFields(r).filter((k) => !k.some(isRangeField))
 
 /** A side's fields, or the refusal of `what` over a side with a pred term, which `what` reads as fields alone. */
 const fieldsOf = (
@@ -1279,7 +1279,7 @@ const scalarParts = (
 				d.from.rel.kind === "closed" ||
 				d.to.rel.kind === "closed" ||
 				d.lowers.kind === "rides" ||
-				d.pairing.kind === "span"
+				d.pairing.kind === "range"
 			) {
 				return []
 			}
@@ -1631,8 +1631,8 @@ const takesShared = (choice: ReferenceChoice, part: PartRef): boolean =>
 
 /**
  * The keys a target over `to`'s relation may hold (`TargetKey`), its relation's keys over projected sides `projected`
- * by relation name: each declared scalar key, over every fact, then each key over a projected side with no span term,
- * whose WITHOUT OVERLAPS holds apart no two equal empty spans.
+ * by relation name: each declared scalar key, over every fact, then each key over a projected side with no range term,
+ * whose WITHOUT OVERLAPS holds apart no two equal empty ranges.
  */
 const keysOf = (
 	projected: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>,
@@ -1642,7 +1642,7 @@ const keysOf = (
 		selection: everyRow,
 		terms: mapNonEmpty(k, (f): ResolvedTerm => ({ kind: "field", field: f.name, column: f }))
 	})),
-	...(projected.get(to.relation) ?? []).filter((k) => !k.terms.some((t) => isSpanField(t.column)))
+	...(projected.get(to.relation) ?? []).filter((k) => !k.terms.some((t) => isRangeField(t.column)))
 ]
 
 /** The key of a fixed target (see the recognition table) and the fields its selection fixes beyond its terms. */
@@ -1780,7 +1780,7 @@ export const referenceChoice = (
 			if (
 				side.rel.kind === "closed" ||
 				side.rel.kind === "stored" ||
-				side.terms.some((t) => isSpanField(t.column))
+				side.terms.some((t) => isRangeField(t.column))
 			) {
 				continue
 			}
@@ -1845,28 +1845,28 @@ const sameSide = (key: ResolvedSide, side: ResolvedSide): boolean =>
 	key.terms.length === side.terms.length
 
 /**
- * The span field term of a key over a side, if it has one. A key holding two has no native lowering: it is refused in
- * `keys` (`judge`), and its first span stands as its span all the same.
+ * The range field term of a key over a side, if it has one. A key holding two has no native lowering: it is refused in
+ * `keys` (`judge`), and its first range stands as its range all the same.
  */
-const spanTermOf = (
+const rangeTermOf = (
 	keys: KeyLedger,
 	side: ResolvedSide,
 	loc: SourceLoc
 ): ResolvedTerm | undefined => {
-	const spans = side.terms.filter((t) => isSpanField(t.column))
-	if (spans.length > 1) {
+	const ranges = side.terms.filter((t) => isRangeField(t.column))
+	if (ranges.length > 1) {
 		judge(
 			keys,
 			loc,
 			`the key over ${side.relation}(${side.terms.map(termText).join(", ")})`,
 			side.terms.map(termText),
-			Result.err({ kind: "spans", fields: spans.map((t) => t.field) })
+			Result.err({ kind: "ranges", fields: ranges.map((t) => t.field) })
 		)
 	}
-	return spans[0]
+	return ranges[0]
 }
 
-/** The coverage refusal of an unkeyed target: a temporal reference needs the target's spans disjoint within a key. */
+/** The coverage refusal of an unkeyed target: a temporal reference needs the target's ranges disjoint within a key. */
 const coverageKeySentence =
 	"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
 
@@ -2145,10 +2145,10 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
  *   (scalar/natural.ts guardedTerm). A row whose side reads no tuple holds a null in the guarded column, which is all
  *   the next two rules read: one guarded column per side is exact.
  * - A key over a side is UNIQUE NULLS DISTINCT over its columns, which holds apart only the rows the side reads; one
- *   whose terms hold a span field is WITHOUT OVERLAPS over them, the span last.
+ *   whose terms hold a range field is WITHOUT OVERLAPS over them, the range last.
  * - A containment is FOREIGN KEY MATCH SIMPLE from the source's columns, which references nothing from a row whose side
  *   reads no tuple, into a UNIQUE over exactly the target's columns, and its source's columns are indexed. The target
- *   must contain a key (`TargetKey`): a declared scalar key of its relation, or a projected key with no span term, whose
+ *   must contain a key (`TargetKey`): a declared scalar key of its relation, or a projected key with no range term, whose
  *   conjuncts are among the target's and whose terms are among its terms. Its UNIQUE is that key's when the columns are
  *   exactly a declared key's, and otherwise a generated superkey, exact because a superkey of a key is unique.
  * - - A fixed target (`fixedTargetOf`): a target of field terms whose selection fixes fields beyond them, each by one
@@ -2162,23 +2162,23 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
  *   whichever adds fewer indexes and columns to the whole schema, the superkey where both cost the same
  *   (`referenceChoice`, `#reference`), so a target a reverse probe out of its selection reads at its own columns, whose
  *   UNIQUE serves that probe, and a target whose superkey costs a column or a constant more, take their own columns.
- * - A coverage, a containment pairing a span field of each side, is a PERIOD foreign key from the source's columns into
- *   the target's, which must be keyed WITHOUT OVERLAPS over exactly its terms: a declared span key, or a key over its
- *   projected side. A target whose spans may overlap within a key is refused.
+ * - A coverage, a containment pairing a range field of each side, is a PERIOD foreign key from the source's columns into
+ *   the target's, which must be keyed WITHOUT OVERLAPS over exactly its terms: a declared range key, or a key over its
+ *   projected side. A target whose ranges may overlap within a key is refused.
  * - A family is its three axes (`#familyPlan`): the owner axis, member to an owner that holds a member, deferred, and
  *   where it carries copies their foreign key beside it, ON UPDATE CASCADE, a tree's from its plain parent with no
  *   action, its root referencing itself; the predecessor axis, each member to the one before it, whose successor ‹s›
  *   it is; and the last axis, the owner to its last member, which no member follows. A containment that rides an axis
  *   has no native of its own: its pairs and its law are on the axis's foreign key. A tree adds its interval laws as CHECKs and its copies as pairs, and a fold its accumulators' CHECK and pins.
- * - A key containing a span field is a pointwise nonoverlap rule: facts may share its scalar fields provided their
- *   spans share no point. Its native lowering places the span last WITHOUT OVERLAPS, as the primary key or as
- *   `UNIQUE (..., span WITHOUT OVERLAPS)` for a candidate key, both under the key's own constraint name; every scalar
+ * - A key containing a range field is a pointwise nonoverlap rule: facts may share its scalar fields provided their
+ *   ranges share no point. Its native lowering places the range last WITHOUT OVERLAPS, as the primary key or as
+ *   `UNIQUE (..., range WITHOUT OVERLAPS)` for a candidate key, both under the key's own constraint name; every scalar
  *   component needs a btree_gist operator class, which Setup creates if absent and verifies. A key whose only field is
- *   a span needs none: it is `EXCLUDE USING gist (span WITH &&)` under the same name, and since an exclusion constraint
- *   is no primary key, every span-only key is a candidate key. A key with two span fields, and a primary key whose
- *   only field is a span, have no native lowering and are UnrepresentableKey at recognition.
- * - Every writer meets a span key's overlap as SQLSTATE 23P01 under the key's constraint name, which the
- *   constraint-to-LawId map turns into the span key law. A span key is no ON CONFLICT ... DO SELECT arbiter:
+ *   a range needs none: it is `EXCLUDE USING gist (range WITH &&)` under the same name, and since an exclusion constraint
+ *   is no primary key, every range-only key is a candidate key. A key with two range fields, and a primary key whose
+ *   only field is a range, have no native lowering and are UnrepresentableKey at recognition.
+ * - Every writer meets a range key's overlap as SQLSTATE 23P01 under the key's constraint name, which the
+ *   constraint-to-LawId map turns into the range key law. A range key is no ON CONFLICT ... DO SELECT arbiter:
  *   PostgreSQL refuses an exclusion constraint there. */
 export class Recognizer {
 	/** Each relation's keys over projected sides, by relation name, which a containment's target may contain. */
@@ -2323,7 +2323,7 @@ export class Recognizer {
 							}
 						])
 			case "domain":
-				return done([{ kind: "Domain", contract: d.owned }])
+				return done([{ kind: "Domain", domain: d.owned }])
 			case "containment":
 				return this.#containment(law, d, loc, done)
 			case "rule":
@@ -2366,58 +2366,58 @@ export class Recognizer {
 		}
 	}
 
-	/** A scalar key is PRIMARY KEY or UNIQUE; a span key places its span field last
+	/** A scalar key is PRIMARY KEY or UNIQUE; a range key places its range field last
 	 * WITHOUT OVERLAPS, or, alone, is an exclusion constraint under the key's name. */
 	#key(
 		d: Extract<TheoryLaw["detail"], { readonly kind: "key" }>,
 		rel: RelationInfo
 	): ReadonlyArray<NativePlan> {
-		const { fields, span, primary, named } = d.key
+		const { fields, range, primary, named } = d.key
 		if (primary) {
 			const generations = keyGenerationCheck(rel)
 			return [primaryKeyPlan(rel, d.key), ...(generations === undefined ? [] : [generations])]
 		}
-		if (span === undefined) {
+		if (range === undefined) {
 			return [{ kind: "Unique", relation: rel, columns: mapNonEmpty(fields, fieldColumn) }]
 		}
 		return [
 			{
 				kind: "WithoutOverlaps",
 				relation: rel,
-				span: fieldColumn(span),
-				key: { kind: "unique", scalars: fields.filter((f) => f !== span).map(fieldColumn) },
+				range: fieldColumn(range),
+				key: { kind: "unique", scalars: fields.filter((f) => f !== range).map(fieldColumn) },
 				named
 			}
 		]
 	}
 
 	/** A key over a projected side: UNIQUE NULLS DISTINCT over its columns, or WITHOUT OVERLAPS over them where one term
-	 * is a span field, its law column last. */
+	 * is a range field, its law column last. */
 	#projectedKey(side: ResolvedSide, loc: SourceLoc): ReadonlyArray<NativePlan> {
 		const relation = tableOf(side.rel)
 		const columns = sideColumns(side)
-		const span = spanTermOf(this.keys, side, loc)
+		const range = rangeTermOf(this.keys, side, loc)
 		const subject = `key ${sideText(side)}`
-		if (span === undefined) {
+		if (range === undefined) {
 			judgeEntry(this.keys, columns, subject, loc)
 			return [...lawColumns(columns), { kind: "Unique", relation, columns }]
 		}
-		const at = side.terms.indexOf(span)
-		const spanColumn = defined(columns[at], `the column of the range term of ${side.relation}`)
+		const at = side.terms.indexOf(range)
+		const rangeColumn = defined(columns[at], `the column of the range term of ${side.relation}`)
 		const scalars = columns.filter((_, i) => i !== at)
 		judge(
 			this.keys,
 			loc,
 			subject,
-			[...scalars, spanColumn].map(plannedText),
-			plannedGist(scalars, spanColumn)
+			[...scalars, rangeColumn].map(plannedText),
+			plannedGist(scalars, rangeColumn)
 		)
 		return [
 			...lawColumns(columns),
 			{
 				kind: "WithoutOverlaps",
 				relation,
-				span: spanColumn,
+				range: rangeColumn,
 				key: { kind: "unique", scalars },
 				named: undefined
 			}
@@ -2449,7 +2449,7 @@ export class Recognizer {
 		}
 		if (toRel.kind === "closed") {
 			switch (d.pairing.kind) {
-				case "span":
+				case "range":
 					return refuse(
 						"UnsupportedLawFamily",
 						loc,
@@ -2469,7 +2469,7 @@ export class Recognizer {
 			])
 		}
 		switch (d.pairing.kind) {
-			case "span":
+			case "range":
 				return done(this.#coverage(d, d.pairing, loc))
 			case "scalar": {
 				const discharge = containmentDischarge(
@@ -2661,12 +2661,12 @@ export class Recognizer {
 	}
 
 	/**
-	 * A coverage: each source fact's span covered by the union of the spans of the target facts it meets at its scalar
+	 * A coverage: each source fact's range covered by the union of the ranges of the target facts it meets at its scalar
 	 * terms. Each selected side's terms are law columns (`sideColumns`); the target must be keyed WITHOUT OVERLAPS over
-	 * exactly its terms, by a declared span key of an unselected target or by a key over its projected side, so the
-	 * target facts one source fact meets hold disjoint spans; and the law is `FOREIGN KEY (f…, PERIOD s) REFERENCES B
+	 * exactly its terms, by a declared range key of an unselected target or by a key over its projected side, so the
+	 * target facts one source fact meets hold disjoint ranges; and the law is `FOREIGN KEY (f…, PERIOD s) REFERENCES B
 	 * (g…, PERIOD t)`, NO ACTION, deferred by the schema-wide rule, with the index over its referencing columns. A target
-	 * whose spans may overlap within a key is refused. Grouped by at least one scalar term: PostgreSQL's PERIOD foreign
+	 * whose ranges may overlap within a key is refused. Grouped by at least one scalar term: PostgreSQL's PERIOD foreign
 	 * key compares a scalar column before its period.
 	 */
 	#coverage(
@@ -2692,8 +2692,8 @@ export class Recognizer {
 		}
 		const sourceColumns = sideColumns(from)
 		const targetColumns = sideColumns(to)
-		const sourceSpan = defined(sourceColumns[at], "a coverage source's range column")
-		const targetSpan = defined(targetColumns[at], "a coverage target's range column")
+		const sourceRange = defined(sourceColumns[at], "a coverage source's range column")
+		const targetRange = defined(targetColumns[at], "a coverage target's range column")
 		const sourceScalars = sourceColumns.filter((_, i) => i !== at)
 		const targetScalars = targetColumns.filter((_, i) => i !== at)
 		if (!isNonEmpty(sourceScalars) || !isNonEmpty(targetScalars)) {
@@ -2703,7 +2703,7 @@ export class Recognizer {
 				`coverage grouped by at least one scalar field; ${from.relation} into ${to.relation} pairs only ranges, an ungrouped range law`
 			)
 		}
-		const toKey = spanKeySet(
+		const toKey = rangeKeySet(
 			toRel.name,
 			to.terms.flatMap((t) => (t.column === pairing.to ? [] : [fieldColumn(t.column)])),
 			fieldColumn(pairing.to)
@@ -2723,14 +2723,14 @@ export class Recognizer {
 				kind: "PeriodForeignKey",
 				relation: fromRel,
 				columns: sourceScalars,
-				span: sourceSpan,
+				range: sourceRange,
 				target: toRel,
 				targetColumns: targetScalars,
-				targetSpan,
+				targetRange,
 				reverse: plannedPeriodReverse(
 					this.keys,
 					sourceScalars,
-					sourceSpan,
+					sourceRange,
 					`the index of ${fromRel.name} over the columns the coverage of ${sideText(from)} in ${sideText(to)} references from`,
 					loc
 				)

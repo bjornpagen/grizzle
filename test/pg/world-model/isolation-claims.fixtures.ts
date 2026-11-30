@@ -12,7 +12,7 @@ import type { WorldFeature } from "#test/support/worlds/model/types.ts"
  * Tenant and login isolation over the documents base, judged by the worlds model, as a Db's claims decode: a Db's
  * contexts hold exactly the facts its verified token decodes to, a claim of every type a context field takes read
  * through a rule (the Profile context of docsProfileInstall: a uuid, a text whose pattern needs PostgreSQL to read it as
- * ECMAScript does, an integer of each width, a boolean, a closed id and a contract), a refined claim at its bounds or
+ * ECMAScript does, an integer of each width, a boolean, a closed id and a domain), a refined claim at its bounds or
  * past them judged by PostgreSQL (invalid:token:refinement-edge).
  *
  * The isolation suites are four files, isolation-reads, isolation-writes, isolation-claims and isolation-hand-set, each
@@ -32,5 +32,5 @@ export const claimsRequired: Situations<WorldFeature> = [
 	"claim:integer",
 	"claim:boolean",
 	"claim:handle",
-	"claim:contract"
+	"claim:domain"
 ]

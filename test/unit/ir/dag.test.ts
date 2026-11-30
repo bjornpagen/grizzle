@@ -771,7 +771,7 @@ export const normalizeDagIgnoresTheAllocationOrderOfARegionsVariablesAndFindsThe
 	})
 
 /** NormalizeDag gives one digest to DAGs whose domain predicates were allocated differently. */
-export const normalizeDagGivesOneDigestToDAGsWhoseContractPredicatesWereAllocatedDifferently =
+export const normalizeDagGivesOneDigestToDAGsWhoseDomainPredicatesWereAllocatedDifferently =
 	property.exhaust(
 		finite(
 			(source) =>
@@ -819,7 +819,7 @@ export const normalizeDagGivesOneDigestToDAGsWhoseContractPredicatesWereAllocate
 									fail(
 										decodeScalarType({
 											...scalarTypes.cents,
-											contract: { ...defined(scalarTypes.cents.contract), predicate: spelled }
+											domain: { ...defined(scalarTypes.cents.domain), predicate: spelled }
 										})
 									).reason._tag,
 									"MalformedDescription"
@@ -838,7 +838,7 @@ export const normalizeDagGivesOneDigestToDAGsWhoseContractPredicatesWereAllocate
 					file: "packages/engine/src/ir/expr.ts",
 					original: `\tfor (const [i, id] of order.entries()) {\n\t\tif (id !== normalName(i)) {\n\t\t\tproblems.push(\n\t\t\t\t\`a predicate in normal form: \${id} is e#\${i}, numbered from the root breadth-first\`\n\t\t\t)\n\t\t}\n\t}\n`,
 					replacement: "",
-					why: "predicateProblems no longer checks a predicate's normal form, so a spelling not in it decodes; the contract allocation property fails."
+					why: "predicateProblems no longer checks a predicate's normal form, so a spelling not in it decodes; the domain allocation property fails."
 				}
 			]
 		}

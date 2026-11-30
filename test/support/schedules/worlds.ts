@@ -143,7 +143,7 @@ const entryReads = (entry: EntrySpec): ReadonlyArray<string> => {
 const lawJoins = (law: LawSpec): ReadonlyArray<string> => {
 	switch (law.kind) {
 		case "key":
-		case "spanKey":
+		case "rangeKey":
 		case "check":
 			return [law.relation]
 		case "contained":
@@ -382,8 +382,8 @@ const stepOutcomeOf = (o: Observation): StepOutcome =>
 		? { _tag: "Failed", error: o }
 		: { _tag: "Ok", rows: [], rowCount: 0 }
 
-/** A run's span of a transaction: from its first move's issue to its last move's finish. */
-interface Span {
+/** A run's range of a transaction: from its first move's issue to its last move's finish. */
+interface Range {
 	readonly start: number
 	readonly end: number
 }
@@ -399,21 +399,21 @@ type Ran =
 			readonly result:
 				| { readonly kind: "observed"; readonly observation: Observation }
 				| { readonly kind: "interrupted" }
-			readonly span: Span
+			readonly range: Range
 	  }
 	| {
 			readonly kind: "probe"
 			readonly label: string
 			readonly session: number
 			readonly probe: Probe
-			readonly span: Span
+			readonly range: Range
 	  }
 	| {
 			readonly kind: "direct"
 			readonly label: string
 			readonly session: Extract<RaceSession, { readonly kind: "direct" }>
 			readonly observations: ReadonlyArray<Observation>
-			readonly span: Span
+			readonly range: Range
 	  }
 
 const endingOf = (r: Ran): Ending | "read" => {
@@ -612,7 +612,7 @@ const serialOrder = (
 	committed: HostState
 ): { readonly ok: true } | { readonly ok: false; readonly problem: string } => {
 	const before = Arr.map(placed, (r) =>
-		Arr.flatMap(placed, (q, j) => (q.span.end < r.span.start ? [j] : []))
+		Arr.flatMap(placed, (q, j) => (q.range.end < r.range.start ? [j] : []))
 	)
 	const order: Array<string> = []
 	let deepest: { readonly order: ReadonlyArray<string>; readonly reasons: ReadonlyArray<string> } =
@@ -1036,7 +1036,7 @@ type RunView = Pick<Interleaving, "moves" | "waits" | "deadlocks">
 const movesOfSession = (i: RunView, session: string): ReadonlyArray<MoveRecord> =>
 	Arr.filter(i.moves, (m) => m.session === session)
 
-const spanOf = (moves: ReadonlyArray<MoveRecord>): Span | undefined => {
+const rangeOf = (moves: ReadonlyArray<MoveRecord>): Range | undefined => {
 	const [first] = moves
 	const last = moves[moves.length - 1]
 	if (first === undefined || last?.result._tag !== "Finished") {
@@ -1055,15 +1055,15 @@ const ranOfOp = (
 	recording: Recording
 ): Ran | string => {
 	const key = `${name} #${n}`
-	const span = move === undefined ? undefined : spanOf([move])
-	if (move === undefined || span === undefined || move.result._tag !== "Finished") {
+	const range = move === undefined ? undefined : rangeOf([move])
+	if (move === undefined || range === undefined || move.result._tag !== "Finished") {
 		return `${key} did not finish`
 	}
 	if (op.kind === "probe") {
 		const probe = recording.probes.get(key)
 		return probe === undefined
 			? `${key} recorded no probe`
-			: { kind: "probe", label: key, session: op.session, probe, span }
+			: { kind: "probe", label: key, session: op.session, probe, range }
 	}
 	if (move.result.outcome._tag === "Interrupted") {
 		return {
@@ -1072,7 +1072,7 @@ const ranOfOp = (
 			session,
 			action: op.action,
 			result: { kind: "interrupted" },
-			span
+			range
 		}
 	}
 	const observation = recording.observed.get(key)
@@ -1084,7 +1084,7 @@ const ranOfOp = (
 				session,
 				action: op.action,
 				result: { kind: "observed", observation },
-				span
+				range
 			}
 }
 
@@ -1096,8 +1096,8 @@ const ranOfSession = (
 ): ReadonlyArray<Ran> | string => {
 	const moves = movesOfSession(i, session.name)
 	if (session.kind === "direct") {
-		const span = spanOf(moves)
-		return span === undefined
+		const range = rangeOf(moves)
+		return range === undefined
 			? `${session.name} did not finish`
 			: [
 					{
@@ -1105,7 +1105,7 @@ const ranOfSession = (
 						label: session.name,
 						session,
 						observations: recording.direct.get(session.name) ?? [],
-						span
+						range
 					}
 				]
 	}
@@ -1177,7 +1177,9 @@ const noteRun = (
 		for (const o of observed) {
 			note(`observed: ${o.kind}`)
 		}
-		if (Arr.some(ran, (q) => q !== r && q.span.start < r.span.end && r.span.start < q.span.end)) {
+		if (
+			Arr.some(ran, (q) => q !== r && q.range.start < r.range.end && r.range.start < q.range.end)
+		) {
 			note("overlapping")
 		}
 	}

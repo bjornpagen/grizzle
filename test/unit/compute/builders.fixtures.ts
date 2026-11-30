@@ -15,15 +15,15 @@ import { int8 } from "#compiler/scalar/pg.ts"
 import {
 	decimal,
 	param,
-	testContract,
+	testDomain,
 	type TestField,
 	testPg,
 	v
 } from "#test/support/unit/compute/support.ts"
 
-const Cents = testContract("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
+const Cents = testDomain("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
 
-const EpochDay = testContract("EpochDay", testPg.bigint, undefined)
+const EpochDay = testDomain("EpochDay", testPg.bigint, undefined)
 
 export const cents = v("cents", Cents)
 
@@ -59,14 +59,14 @@ export const throws = (f: () => unknown): CompileError => {
 
 /**
  * The typing rules of the builders (compute/builders.ts, compute/typing.ts), stated over operands of one base, bigint,
- * so no widening between integer types enters: two operands meet only when their nominal types are one (a contract its
- * own contract, a bare base its bare base, computeCore.base the explicit way between them), but for an equality, which
+ * so no widening between integer types enters: two operands meet only when their nominal types are one (a domain its
+ * own domain, a bare base its bare base, computeCore.base the explicit way between them), but for an equality, which
  * meets any two refinements of one base carrier, typed at it (scalar/compute/typing.ts refinedPair); LEAST, GREATEST and a
  * conditional keep that type, a sum is exact, an exact integer one digit past its base's 19, and a comparison is
  * boolean. A conditional is typed by its first branch, a term, never a JavaScript literal or a parameter; the other
  * branch is a term or parameter of that type, or a JavaScript literal of its base's host kind (integer a number, bigint
- * a bigint, numeric a bigint). A span's endpoints are typed by its endpoint descriptor, and its width, the difference of
- * its endpoints, is an exact integer; any other descriptor, or an operand that is no span, is malformed.
+ * a bigint, numeric a bigint). A range's endpoints are typed by its endpoint descriptor, and its width, the difference of
+ * its endpoints, is an exact integer; any other descriptor, or an operand that is no range, is malformed.
  */
 type Operand = "cents" | "other cents" | "epoch day" | "bigint" | "based cents"
 
@@ -202,30 +202,30 @@ export const endpointOf: { readonly [E in Endpoint]: TestField } = {
 	bigint: testPg.bigint
 }
 
-/** A descriptor other than the span's own endpoint: its bare base, or another integer type. */
+/** A descriptor other than the range's own endpoint: its bare base, or another integer type. */
 export const wrongEndpointOf: { readonly [E in Endpoint]: TestField } = {
 	cents: testPg.bigint,
 	integer: testPg.bigint,
 	bigint: testPg.integer
 }
 
-export type SpanFn = "lower" | "upper" | "width"
+export type RangeFn = "lower" | "upper" | "width"
 
 export type BuilderCase =
 	| { readonly kind: "binary"; readonly op: BinaryOp; readonly a: Operand; readonly b: Operand }
 	| { readonly kind: "cond"; readonly first: FirstBranch; readonly other: OtherBranch }
 	| {
-			readonly kind: "span"
-			readonly fn: SpanFn
+			readonly kind: "range"
+			readonly fn: RangeFn
 			readonly endpoint: Endpoint
 			readonly descriptor: "own" | "other"
-			readonly operand: "span" | "no span"
+			readonly operand: "range" | "no range"
 	  }
 
 export type BuilderFeature =
 	| `binary ${BinaryOp} ${"typed" | "refused"}`
 	| `cond ${"typed" | "refused"}`
-	| `span ${SpanFn} ${"typed" | "refused"}`
+	| `range ${RangeFn} ${"typed" | "refused"}`
 
 /**
  * Where a JavaScript caller's value meets the scalar catalogue: a literal's type and a cast's target, read as descriptors

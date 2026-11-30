@@ -112,7 +112,7 @@ const wrapped = fn("wrapped", {
  * - `marks of either value`: a union of the values of each place's marks numbered below 5 and of those numbered 5 or
  *   more, each arm Mark read at the place alone: rooted arm by arm, no arm's number binding the other's, as metis's AssignmentStatus, a union of four arms over a sitting's events;
  * - `next mark`: each mark with the least mark of its place after it, the place's marks read at the place and a range
- *   for each mark: a successor, one probe of Mark's order after the mark (ledger's presentedSpans, the least moment of a
+ *   for each mark: a successor, one probe of Mark's order after the mark (ledger's presentedRanges, the least moment of a
  *   sitting after each presentation);
  * - `next number's mark`: each mark beside the mark numbered one more, a computed equality binding the second's number
  *   (ledger's SittingOrder, a candidate session's suspension beside the next session's visit);

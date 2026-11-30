@@ -344,7 +344,7 @@ class InstallationFailed extends Data.TaggedError("InstallationFailed")<{
  * cast their parameters to, installed once and committed under a schema of its own that the substrate allocated in the
  * test's scope, whose finalizer drops the schema's roles and the schema when the test ends. Two case schemas are one
  * when they are structurally equal (Effect's Equal over the GenSchema, from which the plan is derived), and two sets of
- * parameter types are one when they name the same pattern domains and contracts (paramTypesKey). An explicit value the
+ * parameter types are one when they name the same pattern domains and domains (paramTypesKey). An explicit value the
  * test makes (installations) and passes in RunOptions, never a memo.
  *
  * The committed installation runs every statement of its plan, which sets no database default, so the database's
@@ -410,7 +410,7 @@ export const runStaged = <E>(
 
 /**
  * The types declared parameters `params` are cast to as one key: the identifier of each pattern domain they name and
- * the name of each contract they are typed by, each kind sorted, each once. Two cases of one schema whose keys agree
+ * the name of each domain they are typed by, each kind sorted, each once. Two cases of one schema whose keys agree
  * install the same installation.
  */
 const paramTypesKey = (params: ReadonlyArray<ParamDecl>): string => {
@@ -418,8 +418,8 @@ const paramTypesKey = (params: ReadonlyArray<ParamDecl>): string => {
 	const sortedOnce = (names: ReadonlyArray<string>): string =>
 		Arr.join(Arr.dedupe(Arr.sort(names, Order.String)), " ")
 	return `${sortedOnce(
-		Arr.map(types.domains, (d) => identifierOf(paramDomainIdentity(d.place, d.regex)))
-	)}\n${sortedOnce(Arr.map(types.contracts, (c) => c.contract.name))}`
+		Arr.map(types.patternDomains, (d) => identifierOf(paramDomainIdentity(d.place, d.regex)))
+	)}\n${sortedOnce(Arr.map(types.domains, (c) => c.domain.name))}`
 }
 
 /** A test's Installations, each of its schemas allocated under `label` in the test's scope. */
@@ -647,7 +647,7 @@ export const inputText = (literal: TypedLiteral, type: ScalarType, codes: Codebo
 				)
 			)}`
 		}
-		case "span":
+		case "range":
 			return `[${literal.start},${literal.end})`
 		case "vector":
 			return literal.value[canonicalTag]().payload

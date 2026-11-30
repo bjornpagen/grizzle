@@ -3,14 +3,14 @@
  * pgvector: a batch of values of every carrier, ordered by ORDER BY at the carrier's type, is in the order the host's
  * comparison puts it in, under both of the orders its closed ids rank by (ir/codes.ts HandleOrder): a codec's spec,
  * whose closed ids rank by the installation's codes, as a reader's merge and a page's fetch order read it, and the
- * evaluator's (scalar/compute/evaluate.ts evaluatorOrder), whose rank by their roster's declaration, as a contract literal's
+ * evaluator's (scalar/compute/evaluate.ts evaluatorOrder), whose rank by their roster's declaration, as a domain literal's
  * check, constant folding, a fill's selection and the witness read it, over each value as the evaluator computes with it
  * (scalar/values/identity.ts evaluatedValue): numeric(p, 0)'s bigint as its Numeric.
  *
  * Each case is a carrier and a batch of up to 100 of its values: every carrier the codec round trip sends (numeric
  * with NaN and the infinities, real and double precision with NaN, the infinities and -0, money, text of every plane,
- * uuids in either case, a closed id of an ordered roster with holes, sets of every width, int4 and int8 spans, vectors
- * of 3 and 16 components, a contract), a date, a date span, a bytes value and a closed id of an unordered roster whose
+ * uuids in either case, a closed id of an ordered roster with holes, sets of every width, int4 and int8 ranges, vectors
+ * of 3 and 16 components, a domain), a date, a date range, a bytes value and a closed id of an unordered roster whose
  * codes follow neither its declaration nor its canonical order. An unordered roster's closed ids have no order of the
  * language, so the evaluator's comparison is held to their equality alone, and the codec's to PostgreSQL's order of
  * their codes, which a take's and a page's ties are broken by.

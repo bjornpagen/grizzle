@@ -1344,9 +1344,9 @@ const unionOf = (
 /**
  * A family's new count as its statement draws it, `count`, a bigint, for the group its member's `group` values name,
  * narrowed into its count field's carrier: where that carrier is below bigint, smallint or integer, a drawn
- * contract's (scalar/natural.ts isDrawnType), a count past the carrier's greatest value refuses the statement on the
- * count's contract, the one law a count past the bound breaks, raised under the owner's key before PostgreSQL would
- * narrow the count into the column and raise 22003, as the contract's CHECK refuses a count past its bound within the
+ * domain's (scalar/natural.ts isDrawnType), a count past the carrier's greatest value refuses the statement on the
+ * count's domain, the one law a count past the bound breaks, raised under the owner's key before PostgreSQL would
+ * narrow the count into the column and raise 22003, as the domain's CHECK refuses a count past its bound within the
  * carrier. A count of a bigint carrier is drawn in its own carrier.
  */
 const drawnCount = (
@@ -1359,7 +1359,7 @@ const drawnCount = (
 	if (narrowing === undefined) {
 		return count
 	}
-	const law = identifierOf(domainLawIdentity(narrowing.contract))
+	const law = identifierOf(domainLawIdentity(narrowing.domain))
 	const refusal = raised({
 		kind: "law",
 		law,

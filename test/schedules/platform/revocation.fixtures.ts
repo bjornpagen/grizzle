@@ -18,7 +18,7 @@ import {
 import * as W from "#test/schedules/platform/world.ts"
 import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn } from "#test/support/platform/laws.ts"
-import { platformSpan } from "#test/support/platform/model.ts"
+import { platformRange } from "#test/support/platform/model.ts"
 
 /** The revocation's instant, an hour into the month. */
 const revokedAt = JAN + 3600n
@@ -31,15 +31,15 @@ type Placement = (typeof placements)[number]
 const windowOf = (where: Placement) => {
 	switch (where) {
 		case "before":
-			return platformSpan(revokedAt - 100n, revokedAt - 70n)
+			return platformRange(revokedAt - 100n, revokedAt - 70n)
 		case "ending at":
-			return platformSpan(revokedAt - 30n, revokedAt)
+			return platformRange(revokedAt - 30n, revokedAt)
 		case "across":
-			return platformSpan(revokedAt - 15n, revokedAt + 15n)
+			return platformRange(revokedAt - 15n, revokedAt + 15n)
 		case "starting at":
-			return platformSpan(revokedAt, revokedAt + 30n)
+			return platformRange(revokedAt, revokedAt + 30n)
 		case "after":
-			return platformSpan(revokedAt + 70n, revokedAt + 100n)
+			return platformRange(revokedAt + 70n, revokedAt + 100n)
 	}
 }
 
@@ -74,7 +74,7 @@ export const resolveRevoke =
 			record: W.recordOf(initial, new Map(), W.request(i + 1, windowOf(q.where), BigInt(q.charge)))
 		}))
 		const writes = [
-			W.revokeWrite(revokedAt, platformSpan(JAN, FAR)),
+			W.revokeWrite(revokedAt, platformRange(JAN, FAR)),
 			...Arr.map(requests, (q, i) =>
 				W.usageWrite("usage", q.record, `request ${i + 1} ${q.where} the revocation`)
 			)
@@ -123,7 +123,7 @@ const revocationCases: ReadonlyArray<{
 	readonly reaches: ReadonlyArray<RaceFeature>
 }> = [
 	{
-		why: "the revocation after a request recorded before its cut: the key's active span is replaced by the cut span, which still covers the request, so the PERIOD reference into it is checked at COMMIT, not between the deletion and the insertion",
+		why: "the revocation after a request recorded before its cut: the key's active range is replaced by the cut range, which still covers the request, so the PERIOD reference into it is checked at COMMIT, not between the deletion and the insertion",
 		value: {
 			requests: [{ where: "before", charge: 1 }],
 			writers: Arr.makeBy(6, () => ({ kind: "grizzle", checked: "at COMMIT" }) as const)

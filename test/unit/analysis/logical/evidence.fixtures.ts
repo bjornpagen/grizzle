@@ -79,7 +79,7 @@ import {
 	relationHeading,
 	relationNamed,
 	type SchemaSketch,
-	spanCoverage
+	rangeCoverage
 } from "#test/support/oracle/gen/schema.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { unobserved } from "#test/support/oracle/reference/evaluate.ts"
@@ -99,9 +99,9 @@ const both = [false, true] as const
  * containment, the target relation's plain scan attached by its key to a parent that reads the source's fields from one
  * fact of it, the attachment the containment proof types bare, or from one fact of another relation with fields of the
  * same names and types, which the containment says nothing about; and a filter directly over each closed relation,
- * which may drop the one fact it has. Along a span coverage (a PERIOD foreign key into a span key), a variant narrows
- * every source fact's span to its first point where it has another (narrowedFacts): the target fact still covers it,
- * and none has its span, so its parent has no child. Each pick chooses among a shape's variants; the case's own query
+ * which may drop the one fact it has. Along a range coverage (a PERIOD foreign key into a range key), a variant narrows
+ * every source fact's range to its first point where it has another (narrowedFacts): the target fact still covers it,
+ * and none has its range, so its parent has no child. Each pick chooses among a shape's variants; the case's own query
  * is replaced, and kept when its schema offers neither shape.
  */
 const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
@@ -183,7 +183,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 				)
 		)
 	}
-	/** The span coverages whose source facts the case narrows. */
+	/** The range coverages whose source facts the case narrows. */
 	const narrowed: Array<GenContainment> = []
 	for (const [i, k] of c.schema.containments.entries()) {
 		const declared = relationNamed(c.schema, k.from.relation)
@@ -193,7 +193,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 			projectChild: pickFrom(both, pick(4 * i + 2)),
 			narrowed: pickFrom(both, pick(4 * i + 3))
 		}
-		if (variant.narrowed && spanCoverage(c.schema, k)) {
+		if (variant.narrowed && rangeCoverage(c.schema, k)) {
 			narrowed.push(k)
 		}
 		const from = variant.lookalike ? Option.getOrElse(lookalike(k), () => declared) : declared
@@ -294,22 +294,22 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 }
 
 /**
- * The case's facts with every source fact of each span coverage of `narrowed` covering the first point of its span
- * alone, where its span holds another. The target fact it copied still covers it, so the containment holds, and no
- * target fact of its scalar fields has its span: target spans of one scalar value never overlap.
+ * The case's facts with every source fact of each range coverage of `narrowed` covering the first point of its range
+ * alone, where its range holds another. The target fact it copied still covers it, so the containment holds, and no
+ * target fact of its scalar fields has its range: target ranges of one scalar value never overlap.
  */
 const narrowedFacts = (c: QueryCase, narrowed: ReadonlyArray<GenContainment>): GenFacts =>
 	Arr.reduce(narrowed, c.facts, (facts, k) => {
 		const source = relationNamed(c.schema, k.from.relation)
-		const [span] = keyIndices(source, k.from.fields.slice(-1))
+		const [range] = keyIndices(source, k.from.fields.slice(-1))
 		const rows = facts[source.name] ?? []
 		return {
 			...facts,
 			[source.name]: Arr.map(rows, (row) =>
 				Arr.map(row, (v, i) =>
-					i === span && v.literal.kind === "span" && v.literal.end - v.literal.start > 1n
+					i === range && v.literal.kind === "range" && v.literal.end - v.literal.start > 1n
 						? canonicallySpelled({
-								kind: "span",
+								kind: "range",
 								start: v.literal.start,
 								end: v.literal.start + 1n
 							})
@@ -320,7 +320,7 @@ const narrowedFacts = (c: QueryCase, narrowed: ReadonlyArray<GenContainment>): G
 	})
 
 /**
- * Whether a span coverage holds a source fact that a target fact of its scalar fields covers and none equals on the
+ * Whether a range coverage holds a source fact that a target fact of its scalar fields covers and none equals on the
  * whole key: the parent reading it along the containment has no child.
  */
 const coveredApart = (c: QueryCase, k: GenContainment): boolean => {
@@ -429,7 +429,7 @@ const contexted = (c: QueryCase, s: ContextSketch): Contexted => {
 				fields: nonEmptyList(k.to.fields, "a containment's referenced fields"),
 				selection: []
 			},
-			coverage: spanCoverage(c.schema, k),
+			coverage: rangeCoverage(c.schema, k),
 			context
 		})),
 		orphaned
@@ -445,7 +445,7 @@ type EvidenceFeature =
 	| `execution ${TemplateContext}`
 	| `${EvidenceContext} containment`
 	| "an orphaned containment inside a transaction"
-	| "a span coverage's fact covered apart from its target's spans"
+	| "a range coverage's fact covered apart from its target's ranges"
 
 /**
  * What a suite draws: a sketch and the contexts drawn for it, and how the property resolves the sketch to its case,
@@ -480,12 +480,12 @@ export const attachmentRooted: GenConfig = {
 }
 
 /**
- * The proving shapes' population: the generator's own, whose relations may be keyed by a span key, so a containment
- * into one is a span coverage (a PERIOD foreign key).
+ * The proving shapes' population: the generator's own, whose relations may be keyed by a range key, so a containment
+ * into one is a range coverage (a PERIOD foreign key).
  */
 const provingConfig: GenConfig = {
 	...defaultGenConfig,
-	schema: { ...defaultGenConfig.schema, keys: "spanKeys" }
+	schema: { ...defaultGenConfig.schema, keys: "rangeKeys" }
 }
 
 const provingSketch = queryCaseSketchGen(provingConfig)
@@ -534,28 +534,28 @@ export const orphanedCases = (
 	return (source) => [source.draw(sketch), orphaning] as const
 }
 
-/** The picks of the span types among the type specs a schema sketch's palette picks from (schema.ts isSpanType). */
-const spanPicks = nonEmptyList(
+/** The picks of the range types among the type specs a schema sketch's palette picks from (schema.ts isRangeType). */
+const rangePicks = nonEmptyList(
 	Arr.flatMap(allTypeSpecs, (spec, at) =>
 		spec.carrier === "range4" || spec.carrier === "range8" ? [at] : []
 	),
-	"the span type specs"
+	"the range type specs"
 )
 
 /**
- * A drawn schema sketch made to declare a span coverage: `span`, a span type's pick, first in its palette; its first
- * relation keyed by a span key, a column of that type before its drawn ones; its second, that column before its own
+ * A drawn schema sketch made to declare a range coverage: `range`, a range type's pick, first in its palette; its first
+ * relation keyed by a range key, a column of that type before its drawn ones; its second, that column before its own
  * drawn ones, contained in the first by a typed foreign key (one the first relation's key fields retype the columns of).
  * Every other pick is the drawn sketch's; a sketch of one relation reads it as both.
  */
-const spanCovered = (schema: SchemaSketch, span: number): SchemaSketch => {
+const rangeCovered = (schema: SchemaSketch, range: number): SchemaSketch => {
 	const [target, ...rest] = nonEmptyList(schema.relations, "a schema sketch's relations")
 	const [source, ...others] = Arr.isReadonlyArrayNonEmpty(rest) ? rest : [target]
 	return {
 		...schema,
-		palette: [span, ...schema.palette],
+		palette: [range, ...schema.palette],
 		relations: [
-			{ ...target, columns: [0, ...target.columns], spanKey: true },
+			{ ...target, columns: [0, ...target.columns], rangeKey: true },
 			{ ...source, columns: [0, ...source.columns], fk: { enabled: true, target: 0, typed: true } },
 			...others
 		]
@@ -563,14 +563,17 @@ const spanCovered = (schema: SchemaSketch, span: number): SchemaSketch => {
 }
 
 /**
- * Proving cases whose schema declares a span coverage (spanCovered), each under one pick that narrows every span
+ * Proving cases whose schema declares a range coverage (rangeCovered), each under one pick that narrows every range
  * coverage's source facts (narrowedFacts), projects both sides and reads no lookalike, under drawn contexts: what "a
- * span coverage's fact covered apart from its target's spans" needs, which no drawn proving case of three hundred
+ * range coverage's fact covered apart from its target's ranges" needs, which no drawn proving case of three hundred
  * meets. `provingCases` resolves them.
  */
 export const narrowedProvingCases: Space<readonly [ProvingSketch, ContextSketch]> = (source) => {
 	const sketch = source.draw(provingSketch)
-	const covered = { ...sketch, schema: spanCovered(sketch.schema, source.draw(element(spanPicks))) }
+	const covered = {
+		...sketch,
+		schema: rangeCovered(sketch.schema, source.draw(element(rangePicks)))
+	}
 	const narrowing = source.draw(int(pickOf(1, 2), pickOf(3, 4) - 1))
 	return [[covered, [narrowing]] as const, source.draw(contextSketchGen)] as const
 }
@@ -733,10 +736,10 @@ export const holdsOn = <S>(
 					if (
 						Arr.some(
 							contextedCase.schema.containments,
-							(k) => spanCoverage(contextedCase.schema, k) && coveredApart(contextedCase, k)
+							(k) => rangeCoverage(contextedCase.schema, k) && coveredApart(contextedCase, k)
 						)
 					) {
-						c.note("a span coverage's fact covered apart from its target's spans")
+						c.note("a range coverage's fact covered apart from its target's ranges")
 					}
 					const env = envOf({ execution, containments })
 					const analysis = analyzeLogical(contextedCase.query.dag, env, everyNode)

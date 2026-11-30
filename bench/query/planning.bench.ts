@@ -52,7 +52,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 /**
  * R14: keep planning growth bounded.
  *
- * R14 states no gate paragraph, so its gate is the performance contract's measurement, of what R14 names: "Measure
+ * R14 states no gate paragraph, so its gate is the performance bound's measurement, of what R14 names: "Measure
  * PostgreSQL Planning Time, relation count after rewrites, emitted SQL bytes, and first/warm backend behavior". Paths
  * of 2, 4, 8 and 12 edges through a graph (a join chain, past join_collapse_limit at 12 and at geqo_threshold), and
  * unions of 2, 4 and 8 arms, each compiled by grizzle and delivered; for each size the record holds the emitted bytes,

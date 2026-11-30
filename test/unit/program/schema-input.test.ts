@@ -89,10 +89,10 @@ export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOn
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/scalar/span.ts",
+					file: "packages/engine/src/scalar/range.ts",
 					original: '\t\tif (carrier === "int4" || carrier === "int8" || carrier === "date") {',
 					replacement: '\t\tif (carrier === "int4" || carrier !== "int8" || carrier === "date") {',
-					why: "Operator mutant d7d7f8bc4a at packages/engine/src/scalar/span.ts:50 in spanColumn: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+					why: "Operator mutant d7d7f8bc4a at packages/engine/src/scalar/range.ts:50 in rangeColumn: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
 				}
 			]
 		}

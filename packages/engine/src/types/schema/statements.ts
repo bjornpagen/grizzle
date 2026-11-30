@@ -100,7 +100,7 @@ export interface Unit<Name extends string, Heading, Sealed extends boolean> {
 export type UnitBase = Unit<string, unknown, boolean>
 
 /**
- * series(R): R's one primary key field, natural or a contract over an integer, runs 0, 1, 2, … with no gap, and R's
+ * series(R): R's one primary key field, natural or a domain over an integer, runs 0, 1, 2, … with no gap, and R's
  * appends queue on one lock of their own.
  */
 export interface Series<R> {
@@ -297,7 +297,7 @@ type SetIn<C> = { [K in keyof C]-?: C[K] extends BitField<unknown> ? K : never }
 /** The heading of R: the record of carriers its facts are made of. */
 type HeadingOf<R> = R extends Headed<infer C> ? C : never
 
-/** The fields of the heading C a family or tree draws: its drawn fields, each a natural or a contract over an integer. */
+/** The fields of the heading C a family or tree draws: its drawn fields, each a natural or a domain over an integer. */
 type DrawnIn<C> = {
 	[K in keyof C]-?: C[K] extends { readonly writing: "drawn" } ? K : never
 }[keyof C] &
@@ -723,8 +723,8 @@ export type TermOf<C> = Exclude<keyof C & string, StoredOnlyIn<C>> | Pred<Natura
 type FieldTypeOf<C, K> = K extends keyof C ? readonly [DomainOf<C[K]>, SqlOfCarrier<C[K]>] : never
 
 /**
- * What field K of the heading C pairs as in a containment's side: its domain's base carrier, its contracts stripped
- * (BaseOf) and its roster's brands kept (RosterKeysOf), and its PostgreSQL type. natural, an instant and a contract over
+ * What field K of the heading C pairs as in a containment's side: its domain's base carrier, its domains stripped
+ * (BaseOf) and its roster's brands kept (RosterKeysOf), and its PostgreSQL type. natural, an instant and a domain over
  * int8 pair as int8 does, since a refinement only narrows the values and the inclusion is one law under the
  * base's equality.
  */
@@ -740,7 +740,7 @@ export type SideHosts<C, T> = { readonly [I in keyof T]: TermTypeOf<C, T[I]> }
 
 /**
  * Two sides are compatible when their terms' paired types, L and R (SideHosts), agree position by position: one base
- * carrier, closed-roster identity included, either side's contracts refining it, with no added cast (the mirrors and
+ * carrier, closed-roster identity included, either side's domains refining it, with no added cast (the mirrors and
  * contained reader).
  */
 export type SidesCompatible<L, R> = [L] extends [R]

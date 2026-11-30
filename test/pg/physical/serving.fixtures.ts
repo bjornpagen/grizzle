@@ -120,9 +120,9 @@ const fieldSql = (
 			return sha256Uuid(`'${salt}:' || (${value})::text`)
 		case "handle":
 			return handle(value)
-		case "span4":
+		case "range4":
 			return `int4range(((${value}) * 10)::int4, ((${value}) * 10 + 5)::int4)`
-		case "span8":
+		case "range8":
 			return `int8range((${value})::int8 * 10, (${value})::int8 * 10 + 5)`
 		case "vector":
 			return key
@@ -247,8 +247,8 @@ export const workloadCase = (
 	})
 
 /**
- * Event: a plain table under its primary key. Booking: a span key, so a GiST index on (room, during) whose room column
- * btree_gist serves by equality. Shift: a span key led by a boolean, so a GiST index on (standby, worker, during) that
+ * Event: a plain table under its primary key. Booking: a range key, so a GiST index on (room, during) whose room column
+ * btree_gist serves by equality. Shift: a range key led by a boolean, so a GiST index on (standby, worker, during) that
  * places its entries by worker, its first column of many values. Line and Deposit: a foreign key on Deposit's line
  * beside a unique over its remainder deposits' lines (at most one per line), which its primary key (account, line)
  * cannot serve. Each holds a boolean a law's selection reads.
@@ -270,12 +270,12 @@ const Indexed: SchemaDesc = {
 		),
 		relation(
 			"Booking",
-			{ room: f.uuid, during: f.span(f.integer, undefined), id: f.uuid, held: f.boolean },
+			{ room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid, held: f.boolean },
 			["room", "during"]
 		),
 		relation(
 			"Shift",
-			{ standby: f.boolean, worker: f.uuid, during: f.span(f.integer, undefined) },
+			{ standby: f.boolean, worker: f.uuid, during: f.range(f.integer, undefined) },
 			["standby", "worker", "during"]
 		),
 		relation("Line", { id: f.uuid }, ["id"]),
@@ -293,7 +293,7 @@ const Indexed: SchemaDesc = {
 
 /**
  * Line first, so each deposit's line exists; one deposit per line, so at most one remainder per line; bookings and
- * shifts never overlap at all, so every room's spans and every worker's are disjoint; a booking's id, which no key
+ * shifts never overlap at all, so every room's ranges and every worker's are disjoint; a booking's id, which no key
  * holds, spread like any other field, so no index on it finds one row the schema does not promise; a shift on standby
  * one row in ten, as a flag is, the middle row every probe samples among them (serving.ts), so btree_gist's split, which
  * halves a page's entries in the column's order, never tells standby's values apart.
@@ -342,7 +342,7 @@ const indexedLoads: ReadonlyArray<VolumeLoad> = [
 const shadesOf = (count: number): ReadonlyArray<string> => upTo(count, (at) => `shade${at}`)
 
 /**
- * The drawn requests' schema: Indexed, and Rota, a span key led by a closed id of `shades` handles, so a GiST index on
+ * The drawn requests' schema: Indexed, and Rota, a range key led by a closed id of `shades` handles, so a GiST index on
  * (shade, worker, during) that places its entries by worker, its first column of many values.
  */
 const requestSchema = (shades: number): SchemaDesc => ({
@@ -352,7 +352,7 @@ const requestSchema = (shades: number): SchemaDesc => ({
 		closed.ordered("Shade", shadesOf(shades)),
 		relation(
 			"Rota",
-			{ shade: f.closedId("Shade"), worker: f.uuid, during: f.span(f.integer, undefined) },
+			{ shade: f.closedId("Shade"), worker: f.uuid, during: f.range(f.integer, undefined) },
 			["shade", "worker", "during"]
 		)
 	]
@@ -407,8 +407,8 @@ const btreeUses = [
 	"page seek"
 ] as const satisfies ReadonlyArray<AccessUse>
 type BtreeUse = (typeof btreeUses)[number]
-const spanScalars = ["room", "id"] as const
-type SpanScalar = (typeof spanScalars)[number]
+const rangeScalars = ["room", "id"] as const
+type RangeScalar = (typeof rangeScalars)[number]
 
 /**
  * A drawn request, by what it asks: a workload B-tree access, a law's probe, or a GiST
@@ -431,7 +431,7 @@ type Intent =
 			readonly relation: Keyed
 			readonly keys: Arr.NonEmptyReadonlyArray<KeySketch<string>>
 	  }
-	| { readonly kind: "range predicate"; readonly scalars: ReadonlyArray<SpanScalar> }
+	| { readonly kind: "range predicate"; readonly scalars: ReadonlyArray<RangeScalar> }
 
 /** One to three keys over `columns`, a column possibly repeated (a request keys each once). */
 const keysGen =
@@ -474,7 +474,7 @@ const intentGen: Gen<Intent> = weighted<Intent>([
 		1,
 		(source) => ({
 			kind: "range predicate",
-			scalars: source.draw(array(element(spanScalars), { min: 0, max: 2 }))
+			scalars: source.draw(array(element(rangeScalars), { min: 0, max: 2 }))
 		})
 	]
 ])
@@ -636,7 +636,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			"in set": 3,
 			"relation param": 3,
 			recursive: 3,
-			"contract param": 3,
+			"domain param": 3,
 			"typmod param": 3,
 			allen: 3,
 			"point in": 3,
@@ -649,7 +649,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 		ambient: ordinarySession,
 		restorage: { shift: 0, respell: 0 },
 		roster: 60096,
-		span: 46161,
+		range: 46161,
 		relations: [
 			{
 				name: 62495,
@@ -825,7 +825,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 						}
 					],
 					allen: [{ left: 54982, mask: 7301, right: 15457 }],
-					pointIn: [{ span: 40192, point: 55068 }],
+					pointIn: [{ range: 40192, point: 55068 }],
 					connective: [],
 					computed: [],
 					negation: { source: 2, picks: [2602, 65246] },
@@ -1074,7 +1074,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 								],
 								inSet: [],
 								allen: [{ left: 54809, mask: 46964, right: 53465 }],
-								pointIn: [{ span: 18693, point: 754 }],
+								pointIn: [{ range: 18693, point: 754 }],
 								connective: [],
 								computed: [],
 								negation: { source: 64291, picks: [60057, 36775] },
@@ -1158,7 +1158,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 						}
 					],
 					allen: [],
-					pointIn: [{ span: 30029, point: 63468 }],
+					pointIn: [{ range: 30029, point: 63468 }],
 					connective: [],
 					computed: [
 						{
@@ -1305,7 +1305,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					between: [],
 					inSet: [{ left: 57789, values: [{ cls: 17578, sp: 21950 }] }],
 					allen: [{ left: 61425, mask: 12508, right: 33876 }],
-					pointIn: [{ span: 4117, point: 50923 }],
+					pointIn: [{ range: 4117, point: 50923 }],
 					connective: [],
 					computed: [
 						{
@@ -1438,7 +1438,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			connective: 3,
 			"relation param": 3,
 			recursive: 3,
-			"contract param": 3,
+			"domain param": 3,
 			"typmod param": 3,
 			allen: 3,
 			"point in": 3,
@@ -1464,7 +1464,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 		},
 		restorage: { shift: 20, respell: 307 },
 		roster: 16278,
-		span: 2405,
+		range: 2405,
 		relations: [
 			{
 				name: 15808,
@@ -1505,7 +1505,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					],
 					inSet: [{ left: 28509, values: [] }],
 					allen: [{ left: 2, mask: 6685, right: 60500 }],
-					pointIn: [{ span: 17455, point: 1609 }],
+					pointIn: [{ range: 17455, point: 1609 }],
 					connective: [],
 					computed: [
 						{
@@ -1775,7 +1775,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 							between: [],
 							inSet: [],
 							allen: [{ left: 16908, mask: 63596, right: 21266 }],
-							pointIn: [{ span: 14418, point: 63141 }],
+							pointIn: [{ range: 14418, point: 63141 }],
 							connective: [],
 							computed: [],
 							negation: { source: 35479, picks: [0, 39455] },
@@ -1857,7 +1857,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 								],
 								inSet: [{ left: 16625, values: [{ cls: 64789, sp: 39399 }] }],
 								allen: [],
-								pointIn: [{ span: 50967, point: 2865 }],
+								pointIn: [{ range: 50967, point: 2865 }],
 								connective: [
 									{
 										kind: 16314,
@@ -2146,7 +2146,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			connective: 3,
 			"relation param": 3,
 			recursive: 3,
-			"contract param": 3,
+			"domain param": 3,
 			"typmod param": 3,
 			allen: 3,
 			"point in": 3,
@@ -2185,7 +2185,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			respell: 574
 		},
 		roster: 5968,
-		span: 42351,
+		range: 42351,
 		relations: [
 			{
 				name: 15389,
@@ -2549,7 +2549,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					allen: [],
 					pointIn: [
 						{
-							span: 19692,
+							range: 19692,
 							point: 1546
 						}
 					],
@@ -2904,7 +2904,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			"in set": 2,
 			connective: 2,
 			"relation param": 1,
-			"contract param": 2,
+			"domain param": 2,
 			"typmod param": 1,
 			allen: 3
 		},
@@ -2936,7 +2936,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			respell: 47
 		},
 		roster: 60420,
-		span: 5421,
+		range: 5421,
 		relations: [
 			{
 				name: 7367,
@@ -3385,7 +3385,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 							allen: [],
 							pointIn: [
 								{
-									span: 30518,
+									range: 30518,
 									point: 4493
 								}
 							],
@@ -3747,7 +3747,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 								],
 								pointIn: [
 									{
-										span: 15337,
+										range: 15337,
 										point: 47370
 									}
 								],
@@ -4246,7 +4246,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 								allen: [],
 								pointIn: [
 									{
-										span: 15333,
+										range: 15333,
 										point: 60199
 									}
 								],
@@ -4630,7 +4630,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					allen: [],
 					pointIn: [
 						{
-							span: 60651,
+							range: 60651,
 							point: 9739
 						}
 					],
@@ -5695,7 +5695,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			connective: 1,
 			"relation param": 1,
 			recursive: 1,
-			"contract param": 3,
+			"domain param": 3,
 			"typmod param": 1,
 			allen: 1,
 			"point in": 3,
@@ -5734,7 +5734,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 			respell: 1023
 		},
 		roster: 38690,
-		span: 32938,
+		range: 32938,
 		relations: [
 			{
 				name: 23429,
@@ -6243,7 +6243,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					allen: [],
 					pointIn: [
 						{
-							span: 56896,
+							range: 56896,
 							point: 54899
 						}
 					],
@@ -6647,7 +6647,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 							allen: [],
 							pointIn: [
 								{
-									span: 11389,
+									range: 11389,
 									point: 45315
 								}
 							],
@@ -8053,7 +8053,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 					allen: [],
 					pointIn: [
 						{
-							span: 61476,
+							range: 61476,
 							point: 24382
 						}
 					],
@@ -9101,7 +9101,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 							allen: [],
 							pointIn: [
 								{
-									span: 47781,
+									range: 47781,
 									point: 40732
 								}
 							],

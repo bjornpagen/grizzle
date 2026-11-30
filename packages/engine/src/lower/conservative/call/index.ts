@@ -150,7 +150,7 @@ const refusingNull = (
 
 /**
  * A call's rows, a set, each value of its declared type: the columns `columns` of the sources `from` where `where`
- * holds, each cast to the type its field's values are stored as (ir/physical.ts fieldColumnType): a contract's, a
+ * holds, each cast to the type its field's values are stored as (ir/physical.ts fieldColumnType): a domain's, a
  * pattern's or a closed id's roster's domain, which PostgreSQL checks the value at, raising where it is none of the
  * type, a code no handle of the roster holds among them, so the call's value is the field's typed; and DISTINCT makes
  * them a set.

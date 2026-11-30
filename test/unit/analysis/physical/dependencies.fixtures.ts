@@ -38,7 +38,7 @@ interface Dep {
 
 interface Pin {
 	readonly from: ReadonlyArray<string>
-	readonly span: string
+	readonly range: string
 	readonly context: Context
 }
 
@@ -70,7 +70,7 @@ const freeSpecGen =
 		})
 		const pin: Gen<Pin> = (s) => ({
 			from: s.draw(subarray(pool)),
-			span: s.draw(element(heading)),
+			range: s.draw(element(heading)),
 			context: s.draw(element(contexts))
 		})
 		const option: Gen<ReadonlyArray<string>> = subarray(heading)
@@ -118,7 +118,7 @@ export const tableOf = (s: Spec): Dependencies => {
 		draft.implyAt(d.from, d.at, d.to, justify({ context: d.context }))
 	}
 	for (const p of s.pins) {
-		draft.pin(p.from, p.span, justify({ context: p.context }))
+		draft.pin(p.from, p.range, justify({ context: p.context }))
 	}
 	for (const [a, alternative] of s.identity.entries()) {
 		for (const [r, requirement] of alternative.entries()) {
@@ -199,11 +199,15 @@ export const oracleClosure = (
 			}
 		}
 		for (const p of s.pins) {
-			if (rank(p.context) > upto || p.from.includes(p.span)) {
+			if (rank(p.context) > upto || p.from.includes(p.range)) {
 				continue
 			}
-			if (Arr.every(p.from, (c) => columns.has(c)) && !columns.has(p.span) && !points.has(p.span)) {
-				points.add(p.span)
+			if (
+				Arr.every(p.from, (c) => columns.has(c)) &&
+				!columns.has(p.range) &&
+				!points.has(p.range)
+			) {
+				points.add(p.range)
 				changed = true
 			}
 		}

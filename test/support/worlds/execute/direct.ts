@@ -251,7 +251,7 @@ const factTarget = (
 
 /**
  * An INSERT that meets a conflicting primary key, resolved by ON CONFLICT: nothing, the existing row, or an update. Its
- * target is the key as PostgreSQL arbitrates it: a key of scalar fields by its columns; a span key, WITHOUT OVERLAPS,
+ * target is the key as PostgreSQL arbitrates it: a key of scalar fields by its columns; a range key, WITHOUT OVERLAPS,
  * only as its constraint and only to do nothing (ON CONSTRAINT, by overlap), since PostgreSQL infers no arbiter for it
  * from a column list (42P10). Its DO SELECT and DO UPDATE are spelled by the key's columns, as a writer would try them,
  * and PostgreSQL refuses them at planning (42P10; through the constraint, 42809), before any privilege is checked. The
@@ -328,7 +328,7 @@ const onConflictSql = (
 			alias: "r",
 			...(yield* factTarget(columns, values)),
 			onConflict:
-				t.primaryKey.span.kind === "span" && action.kind === "doNothing"
+				t.primaryKey.range.kind === "range" && action.kind === "doNothing"
 					? { kind: "constraint", constraint: t.primaryKey.name, action }
 					: { kind: "columns", columns: key, action },
 			returning:

@@ -156,7 +156,7 @@ export type CallFields<A, Fields> = {
 
 /**
  * The value of a call: a term of the function's result field, its domain, SQL type, language and facts, needing what
- * its arguments need, of a computed origin over theirs that no host evaluates (UnhostedOrigin), so a contract
+ * its arguments need, of a computed origin over theirs that no host evaluates (UnhostedOrigin), so a domain
  * predicate, a row check and a generated field refuse it (Hosted).
  */
 export type CalledTerm<A, H, S extends SqlTag, D, F extends Facts> = Term<

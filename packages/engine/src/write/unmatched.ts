@@ -20,8 +20,8 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  *
  * MATCH SIMPLE, as every foreign key grizzle installs is: a row any of whose columns is null references nothing, so only a
  * row whose every column is non-null can be unmatched. A PERIOD foreign key's row is unmatched where the target rows at
- * its scalars do not cover its span, as PostgreSQL's PERIOD reference judges it:
- * `NOT coalesce((SELECT range_agg(p.<span>) ... WHERE ... AND p.<span> && c.<span>) @> c.<span>, false)`. The least row
+ * its scalars do not cover its range, as PostgreSQL's PERIOD reference judges it:
+ * `NOT coalesce((SELECT range_agg(p.<range>) ... WHERE ... AND p.<range> && c.<range>) @> c.<range>, false)`. The least row
  * by its primary key is named, so the witness does not depend on the plan.
  *
  * The query runs as the writing role, on its table and its target alone, each of which the role reads whole
@@ -78,10 +78,10 @@ export type UnmatchedKey =
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
 			readonly columns: ReadonlyArray<NativeColumn>
-			readonly span: NativeColumn
+			readonly range: NativeColumn
 			readonly target: TableRelation
 			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetSpan: NativeColumn
+			readonly targetRange: NativeColumn
 	  }
 
 /** The alias of the unmatched row and of the target rows it is matched against. */
@@ -121,7 +121,7 @@ export const unmatchedQueryOf = (
 	const referencing: readonly [Expr, ...Array<Expr>] =
 		key.kind === "ForeignKey"
 			? mapNonEmpty(key.columns, own)
-			: appendNonEmpty(key.columns.map(own), own(key.span))
+			: appendNonEmpty(key.columns.map(own), own(key.range))
 	const targetTable = names.relation(into)
 	const unmatched: Expr =
 		key.kind === "ForeignKey"
@@ -144,12 +144,12 @@ export const unmatchedQueryOf = (
 							{
 								kind: "subquery",
 								query: simpleSelect(
-									[target(call("range_agg", [theirs(key.targetSpan)]))],
+									[target(call("range_agg", [theirs(key.targetRange)]))],
 									[table(targetTable.schema, targetTable.name, matched)],
-									and(appendNonEmpty(pairs, binary("&&", theirs(key.targetSpan), own(key.span))))
+									and(appendNonEmpty(pairs, binary("&&", theirs(key.targetRange), own(key.range))))
 								)
 							},
-							own(key.span)
+							own(key.range)
 						),
 						lit.bool(false)
 					])

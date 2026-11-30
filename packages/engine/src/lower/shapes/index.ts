@@ -88,6 +88,7 @@ import {
 	withFusedAttachments
 } from "#compiler/lower/shapes/attach/index.ts"
 import { catalogLowerers } from "#compiler/lower/shapes/catalog/native.ts"
+import { producerLowerer } from "#compiler/lower/shapes/ranges/index.ts"
 import { recursionLowerer } from "#compiler/lower/shapes/recursion/index.ts"
 import { refineDelivered } from "#compiler/lower/shapes/refined/index.ts"
 import { regionLowerer } from "#compiler/lower/shapes/region/index.ts"
@@ -103,7 +104,6 @@ import {
 } from "#compiler/lower/shapes/share/keyed.ts"
 import { type Keys, Lookups, readAtKeys } from "#compiler/lower/shapes/share/keys.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
-import { producerLowerer } from "#compiler/lower/shapes/spans/index.ts"
 import { takeShape } from "#compiler/lower/shapes/take/index.ts"
 import { type DeliveryOrder, deliveryOrder } from "#compiler/lower/shapes/take/order.ts"
 import { groupRows, keyedUnion, unionLowerer } from "#compiler/lower/shapes/union/index.ts"

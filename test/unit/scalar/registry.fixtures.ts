@@ -46,7 +46,7 @@ import {
 	type RosterHandles,
 	rosterOf,
 	type ScalarType,
-	spanOf,
+	rangeOf,
 	type TextInfo,
 	type TextLanguage,
 	textOf
@@ -54,7 +54,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
-import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
+import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { bool, float4, float8, int2, int4, int8, money, numeric } from "#compiler/scalar/pg.ts"
 import {
@@ -80,7 +80,7 @@ import {
 	placeDescriptor
 } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { contractDescriptor, spanDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { domainDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import { scalarOf as registryTypeOf, undeclared } from "#test/support/fixtures/ir/scalar.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
@@ -96,9 +96,9 @@ export const rostersOfSketch = (sketch: DescriptorSketch): ReadonlyMap<string, R
 	switch (sketch.kind) {
 		case "closedId":
 			return new Map([[sketch.name, { order: sketch.order, handles: sketch.handles }]])
-		case "contract":
+		case "domain":
 			return rostersOfSketch(sketch.base)
-		case "span":
+		case "range":
 			return rostersOfSketch(sketch.endpoint)
 		case "spelling":
 		case "numeric":
@@ -109,7 +109,7 @@ export const rostersOfSketch = (sketch: DescriptorSketch): ReadonlyMap<string, R
 }
 
 /**
- * The predicate table the checker lowers a contract's predicate to: contractPredicateTable over the base, its fields
+ * The predicate table the checker lowers a domain's predicate to: domainPredicateTable over the base, its fields
  * typed by the registry and its regex membership the reference evaluator's.
  */
 export const predicateTable = (
@@ -118,33 +118,33 @@ export const predicateTable = (
 	name: string,
 	facts: ReadonlyArray<Fact>
 ) =>
-	contractPredicateTable(predicate, base, name, facts, {
-		loc: SourceLoc(`contract ${name}`, []),
+	domainPredicateTable(predicate, base, name, facts, {
+		loc: SourceLoc(`domain ${name}`, []),
 		fieldType: (desc, location) => scalarTypeOf(desc, bareEnv, location),
 		patterns: referencePatterns()
 	})
 
 /**
- * The FieldDesc the registry reads `t` from: the derived analysis's inverse (declaredDescOf), but for a contract, which
- * a schema declares by name over its base's FieldDesc (identity ignores the predicate), a span over such an endpoint,
+ * The FieldDesc the registry reads `t` from: the derived analysis's inverse (declaredDescOf), but for a domain, which
+ * a schema declares by name over its base's FieldDesc (identity ignores the predicate), a range over such an endpoint,
  * and a variant, which a schema declares by name over its arms' fields' FieldDescs, each arm of no check.
  */
 const fieldDescFor = (t: ScalarType): FieldDesc => {
 	if (isNumericValue(t)) {
 		return { kind: "pg", type: "numeric" }
 	}
-	const { contract } = t
-	if (contract !== undefined) {
+	const { domain } = t
+	if (domain !== undefined) {
 		return {
 			kind: "domain",
-			name: contract.name,
-			base: fieldDescFor(contract.base),
+			name: domain.name,
+			base: fieldDescFor(domain.base),
 			predicate: undefined,
-			facts: contract.facts
+			facts: domain.facts
 		}
 	}
-	const s = spanOf(t)
-	if (s?.endpoint.contract !== undefined) {
+	const s = rangeOf(t)
+	if (s?.endpoint.domain !== undefined) {
 		return { kind: "range", endpoint: fieldDescFor(s.endpoint), width: s.width }
 	}
 	if (t.carrier === "variant") {
@@ -187,7 +187,7 @@ const rostersOf = (t: ScalarType): Readonly<Record<string, ReadonlyArray<string>
 	return roster === undefined ? {} : { [roster.closed]: roster.handles }
 }
 
-/** A contract's name and the bound its predicate holds its bigint value to. */
+/** A domain's name and the bound its predicate holds its bigint value to. */
 export const predicateCaseGen = (source: Source) => ({
 	name: source.draw(matching(regex("^[A-Z][a-z]{1,8}$"))),
 	bound: source.draw(bigint(-100n, 100n))
@@ -196,8 +196,8 @@ export const predicateCaseGen = (source: Source) => ({
 /**
  * A reading's content is what its Description states under its environment: two readings, under any environments, are
  * canonically equal when their contents are equal, and never when they differ. The draws come from small spaces, so
- * near contents meet: a numeric typmod's scale, a text pattern's proved bounds, a roster's handles, a span's width, a
- * contract's name or base.
+ * near contents meet: a numeric typmod's scale, a text pattern's proved bounds, a roster's handles, a range's width, a
+ * domain's name or base.
  */
 export type ContentFeature = "equal contents" | "different contents" | `kind ${FieldDesc["kind"]}`
 
@@ -218,8 +218,8 @@ export const contentFeatures: Arr.NonEmptyReadonlyArray<ContentFeature> = [
 
 /** A domain predicate over a bigint VALUE. */
 const nonNegative: ExprDesc = defined(
-	contractDescriptor("Cents", int8, (v: ScalarTerm) => computeCore.ge(v, 0n)).predicate,
-	"a contract's predicate"
+	domainDescriptor("Cents", int8, (v: ScalarTerm) => computeCore.ge(v, 0n)).predicate,
+	"a domain's predicate"
 )
 
 const pgGen = map(
@@ -300,7 +300,7 @@ export const contentCaseGen = (source: Source) =>
 	] as const
 
 /**
- * An environment: a roster of one or two handles under every name; a schema's builds a contract's predicate table, a
+ * An environment: a roster of one or two handles under every name; a schema's builds a domain's predicate table, a
  * builder's none. Neither resolves a pattern: a text Description carries its language.
  */
 const readingEnvGen: Gen<ScalarEnv> = map(
@@ -311,7 +311,7 @@ const readingEnvGen: Gen<ScalarEnv> = map(
 	({ schema, handles }): ScalarEnv => {
 		const roster = (name: string) => Roster.of(parsedName(name), "ordered", handles)
 		return schema
-			? { kind: "schema", roster, contractPredicate: predicateTable }
+			? { kind: "schema", roster, domainPredicate: predicateTable }
 			: { kind: "builder", roster }
 	}
 )
@@ -382,13 +382,13 @@ const pgCarrier = {
 	cidr: { kind: "plain", carrier: "cidr" }
 } as const satisfies Readonly<Record<PgScalarName, PlainContent | NumericValueContent>>
 
-/** Asserts that `t` is a plain value type of `carrier`: its capabilities, and no typmod, refinement or contract. */
+/** Asserts that `t` is a plain value type of `carrier`: its capabilities, and no typmod, refinement or domain. */
 const plain = (t: ScalarType, carrier: Carrier, at: string): void => {
 	assert.equal(t.carrier, carrier, at)
 	assert.deepEqual(capsOf(t), capabilitiesOf(carrier), at)
 	const fields: Readonly<Record<string, unknown>> = { ...t }
-	assert.deepEqual(Arr.sort(Rec.keys(fields), Order.String), ["caps", "carrier", "contract"], at)
-	assert.equal(t.contract, undefined, at)
+	assert.deepEqual(Arr.sort(Rec.keys(fields), Order.String), ["caps", "carrier", "domain"], at)
+	assert.equal(t.domain, undefined, at)
 }
 
 /** Asserts that `t` is what `desc` states under `env`, field by field, read through the type's accessors. */
@@ -458,13 +458,13 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 			assert.deepEqual("configuration" in t ? t.configuration : "none", desc.configuration, at)
 			return
 		case "range": {
-			const s = defined(spanOf(t), at)
+			const s = defined(rangeOf(t), at)
 			assert.equal(s.width, desc.width, at)
 			describes(s.endpoint, desc.endpoint, env, `${at} endpoint`)
 			return
 		}
 		case "domain": {
-			const c = defined(t.contract, at)
+			const c = defined(t.domain, at)
 			assert.equal<string>(c.name, desc.name, at)
 			assert.equal(
 				c.predicate === undefined,
@@ -530,7 +530,7 @@ type Content =
 	| { readonly kind: "bits"; readonly roster: Roster }
 	| { readonly kind: "vector"; readonly dims: number }
 	| { readonly kind: "search"; readonly configuration: string }
-	| { readonly kind: "span"; readonly endpoint: Content; readonly width: bigint | undefined }
+	| { readonly kind: "range"; readonly endpoint: Content; readonly width: bigint | undefined }
 	| {
 			readonly kind: "domain"
 			readonly name: string
@@ -568,7 +568,7 @@ export const contentOf = (desc: FieldDesc, env: ScalarEnv): Content => {
 		case "search":
 			return { kind: "search", configuration: desc.configuration }
 		case "range":
-			return { kind: "span", endpoint: contentOf(desc.endpoint, env), width: desc.width }
+			return { kind: "range", endpoint: contentOf(desc.endpoint, env), width: desc.width }
 		case "domain":
 			return {
 				kind: "domain",
@@ -600,10 +600,10 @@ type LiteralCarrier =
 	| "uuid"
 	| "text"
 	| "closed handle"
-	| "span over int4"
-	| "span over int8"
+	| "range over int4"
+	| "range over int8"
 	| "vector(2)"
-	| "contract Cents"
+	| "domain Cents"
 
 /** What a literal operand reached: its carrier's literal or refusal, its drawn value, a vector's snapshot and -0. */
 export type LiteralFeature =
@@ -644,7 +644,7 @@ const isBigInt = (value: unknown): value is bigint => typeof value === "bigint"
 const integerJudge = (value: unknown): Verdict =>
 	isSafeInteger(value) ? literalOf(value === 0 ? 0 : value) : faultOf("integerType")
 
-/** bigint and a contract over it: a bigint. */
+/** bigint and a domain over it: a bigint. */
 const bigintJudge = (value: unknown): Verdict =>
 	isBigInt(value) ? literalOf(value) : faultOf("integerType")
 
@@ -691,8 +691,8 @@ const floatJudge = (value: unknown): Verdict => {
 
 const hyphenated = regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
 
-/** A span: exactly `start` and `end`, each of the endpoint's host kind; the order is the checker's. */
-const spanJudge =
+/** A range: exactly `start` and `end`, each of the endpoint's host kind; the order is the checker's. */
+const rangeJudge =
 	(endpoint: (x: unknown) => x is number | bigint) =>
 	(value: unknown): Verdict => {
 		if (!hasProperties(value) || Arr.isArray(value)) {
@@ -706,7 +706,7 @@ const spanJudge =
 		}
 		const { start, end } = value
 		return endpoint(start) && endpoint(end)
-			? literalOf({ span: { start, end } })
+			? literalOf({ range: { start, end } })
 			: faultOf("rangeEndpoint")
 	}
 
@@ -862,8 +862,8 @@ export const literalCases: Arr.NonEmptyReadonlyArray<LiteralCase> = [
 			typeof value === "string" && handles.includes(value) ? literalOf(value) : someFault
 	},
 	{
-		carrier: "span over int4",
-		type: scalarOf(spanDescriptor(int4)),
+		carrier: "range over int4",
+		type: scalarOf(rangeDescriptor(int4)),
 		live: weighted<unknown>([
 			[
 				1,
@@ -882,11 +882,11 @@ export const literalCases: Arr.NonEmptyReadonlyArray<LiteralCase> = [
 				])
 			]
 		]),
-		judge: spanJudge(isSafeInteger)
+		judge: rangeJudge(isSafeInteger)
 	},
 	{
-		carrier: "span over int8",
-		type: scalarOf(spanDescriptor(int8)),
+		carrier: "range over int8",
+		type: scalarOf(rangeDescriptor(int8)),
 		live: weighted<unknown>([
 			[1, (source) => ({ start: source.draw(int8Values), end: source.draw(int8Values) })],
 			[
@@ -897,12 +897,12 @@ export const literalCases: Arr.NonEmptyReadonlyArray<LiteralCase> = [
 				])
 			]
 		]),
-		judge: spanJudge(isBigInt)
+		judge: rangeJudge(isBigInt)
 	},
 	vectorCase,
 	{
-		carrier: "contract Cents",
-		type: scalarOf(contractDescriptor("Cents", int8)),
+		carrier: "domain Cents",
+		type: scalarOf(domainDescriptor("Cents", int8)),
 		live: weighted<unknown>([
 			[1, int8Values],
 			[1, constant(1)]
@@ -1018,13 +1018,13 @@ export const literalOperandSpace = aimed<LiteralOperand, LiteralFeature>(
  * The descriptor boundary: describeField reads a descriptor a builder made, numeric itself among them (numeric of no
  * typmod, which is also numeric(p, s)'s constructor), and a field of a writing of its own (drawn, accumulated,
  * or a place) as the descriptor its values are of, a place as natural, one rule for every field, so a
- * parameter typed by one is typed by its value type; span takes one as its endpoint, and closedId takes a closed
+ * parameter typed by one is typed by its value type; range takes one as its endpoint, and closedId takes a closed
  * relation. A copy of a descriptor's members (a look-alike) and any wild value are no descriptor: MalformedDescription
- * at describeField and span; any wild value is no closed relation: MalformedDescription at closedId. A live descriptor
- * is read; span builds over integer, bigint and contracts over them, natural among them, and refuses any other
+ * at describeField and range; any wild value is no closed relation: MalformedDescription at closedId. A live descriptor
+ * is read; range builds over integer, bigint and domains over them, natural among them, and refuses any other
  * endpoint by its capability; closedId builds the closed relation's handle descriptor.
  */
-type Boundary = "describeField" | "span" | "closedId"
+type Boundary = "describeField" | "range" | "closedId"
 
 /** What a boundary was handed and which boundary it was, and whether a live descriptor was a written field. */
 export type DescribeFeature =
@@ -1032,10 +1032,10 @@ export type DescribeFeature =
 	| `boundary ${Boundary}`
 	| "a written field, read as its value type"
 
-const Cents = contractDescriptor("Cents", int8)
-const Day = contractDescriptor("Day", int4)
+const Cents = domainDescriptor("Cents", int8)
+const Day = domainDescriptor("Day", int4)
 
-/** The descriptors a span takes as its endpoint. */
+/** The descriptors a range takes as its endpoint. */
 export const endpoints: Arr.NonEmptyReadonlyArray<object> = [
 	int4,
 	int8,
@@ -1055,8 +1055,8 @@ const descriptors: Arr.NonEmptyReadonlyArray<object> = [
 	bool,
 	uuidDescriptor,
 	vector(3),
-	spanDescriptor(int8),
-	spanDescriptor(int4, 7),
+	rangeDescriptor(int8),
+	rangeDescriptor(int4, 7),
 	admittedClosedId(Kind),
 	str.regex("^a$")
 ]
@@ -1087,7 +1087,7 @@ export const isWrittenField = (value: object): boolean =>
 	Arr.some(writtenFields, ([field]) => field === value)
 
 /**
- * A descriptor (live, a look-alike or wild) for describeField and span, or a closed relation (live Kind, or wild) for
+ * A descriptor (live, a look-alike or wild) for describeField and range, or a closed relation (live Kind, or wild) for
  * closedId.
  */
 const boundaryCaseGen: Gen<readonly [Drawn<object, "look-alike">, Boundary]> = weighted([
@@ -1110,7 +1110,7 @@ const boundaryCaseGen: Gen<readonly [Drawn<object, "look-alike">, Boundary]> = w
 						wild: WILD_KINDS
 					})
 				),
-				source.draw(element<Boundary>(["describeField", "span"]))
+				source.draw(element<Boundary>(["describeField", "range"]))
 			] as const
 	],
 	[
@@ -1144,7 +1144,7 @@ export const boundarySpace = aimed<
 			(source) =>
 				[
 					source.draw(wildOnly(kind)),
-					source.draw(element<Boundary>(["describeField", "span", "closedId"]))
+					source.draw(element<Boundary>(["describeField", "range", "closedId"]))
 				] as const
 		]
 	)

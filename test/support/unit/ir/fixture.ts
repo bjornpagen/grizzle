@@ -63,9 +63,9 @@ export const scalarTypes = {
 	bool: plainType("bool"),
 	text: wildcardText,
 	kind: scalarOf(f.closedId("Kind"), { Kind: ["Automatic", "Manual"] }),
-	range8: scalarOf(f.span(f.bigint, undefined), {}),
+	range8: scalarOf(f.range(f.bigint, undefined), {}),
 	vector3: scalarOf({ kind: "vector", dimensions: 3 }, {}),
-	cents: scalarOf(f.contract("Cents", f.bigint, undefined), {}),
+	cents: scalarOf(f.domain("Cents", f.bigint, undefined), {}),
 	pick: scalarOf(
 		{
 			kind: "variant",
@@ -424,7 +424,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const produce = b.node({
 		kind: "Produce",
 		input: booking,
-		producer: "spanPack",
+		producer: "rangePack",
 		args: [x.col(booking, "during", scalarTypes.range8)],
 		carried: ["id"],
 		out: "packed",
@@ -802,7 +802,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			},
 			{ name: "label", expr: x.lit({ kind: "text", value: "~tilde" }, scalarTypes.text) },
 			{ name: "nan", expr: x.lit({ kind: "floatSpecial", value: "NaN" }, scalarTypes.float8) },
-			{ name: "window", expr: x.lit({ kind: "span", start: 1n, end: 10n }, scalarTypes.range8) },
+			{ name: "window", expr: x.lit({ kind: "range", start: 1n, end: 10n }, scalarTypes.range8) },
 			{
 				name: "vec",
 				expr: x.lit(

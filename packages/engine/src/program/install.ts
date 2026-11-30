@@ -66,15 +66,15 @@ export const installationOver = (
  *
  * The steps follow the dependency order: the namespace and the refusal function every write statement that can refuse
  * raises through; the isolation default and guard; each roster's names constant and domains and each closed
- * relation's constants (physical/ddl/constants.ts), the structural text domains and the contract domains; the declared
+ * relation's constants (physical/ddl/constants.ts), the structural text domains and the declared domains; the declared
  * functions, their row types and their owner (physical/ddl/functions.ts); the tables with their identities; the tags, keys, CHECKs and references the law model specialized; the shape, width
- * and contract-endpoint CHECKs of every span column (`addSpanStorage`), which every installation carries because a span's
+ * and domain-endpoint CHECKs of every range column (`addRangeStorage`), which every installation carries because a range's
  * storage is never optional; the validation of every closed payload with a nontrivial refinement
  * (`refinedConstantsExtension`), which every installation carries because the compiler relies on a closed fact's
  * membership only once PostgreSQL has validated it; then the caller's extensions; then the law-maintenance and workload
  * indexes, deduplicated against the key indexes; then, in Publish, the worlds: the logins, their roles with their
  * schemas, views, grants and policies, the logins' defaults, and the PUBLIC revokes. An extension of btree_gist precedes
- * any span key or GiST index with a scalar component.
+ * any range key or GiST index with a scalar component.
  *
  * Every constraint it installs, with the law a violation reports, is its plan's (InstallPlan.constraintLaws), which no
  * extension adds to. A derived relation that no extension claims is

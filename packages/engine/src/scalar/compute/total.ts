@@ -41,29 +41,29 @@ const refuseLeaf = (what: string) => (desc: LeafDesc, loc: SourceLoc) =>
 /**
  * Domain predicates.
  *
- * A contract predicate reads only the domain's VALUE, lowered in lower.ts's "check" mode, whose every operation is
+ * A domain predicate reads only the domain's VALUE, lowered in lower.ts's "check" mode, whose every operation is
  * total as every expression's is (registry.ts Totality), so it never raises and a refused value is always a constraint
  * violation.
- * contractPredicateTable lowers it to an ExprTable (ir/expr.ts) in the normal form a ScalarType carries, its only
- * input VALUE at the contract's base type, checked by predicateProblems and owned as the decoder writes it. This is
- * the ScalarEnv.contractPredicate a descriptor registry uses to build a contract's ScalarType, and the table the
+ * domainPredicateTable lowers it to an ExprTable (ir/expr.ts) in the normal form a ScalarType carries, its only
+ * input VALUE at the domain's base type, checked by predicateProblems and owned as the decoder writes it. This is
+ * the ScalarEnv.domainPredicate a descriptor registry uses to build a domain's ScalarType, and the table the
  * DomainLiteral check evaluates (evaluate.ts admitLiteral: a scalar literal, and analysis/schema.ts literal, a closed
- * relation's payload among them). Each fact the contract declares it proves (`proves`, the facts its TypeScript type
+ * relation's payload among them). Each fact the domain declares it proves (`proves`, the facts its TypeScript type
  * states) is proved here from the predicate (typing.ts unprovedFact), else the declaration is refused, naming it.
  *
- * The ExprTable of a contract's predicate over a VALUE of type `base`, in normal form.
+ * The ExprTable of a domain's predicate over a VALUE of type `base`, in normal form.
  */
-export const contractPredicateTable = (
+export const domainPredicateTable = (
 	predicate: ExprDesc,
 	base: ScalarType,
-	contract: string,
+	domain: string,
 	facts: ReadonlyArray<Fact>,
 	options: TotalOptions
 ): Result.Result<ExprTable, CompileError> => {
 	const loc = childLoc(options.loc, "predicate")
 	/**
 	 * The checked table, which this package built, conformed in place: owned and frozen as the decoder writes
-	 * it, what the contract's ScalarType holds.
+	 * it, what the domain's ScalarType holds.
 	 */
 	const env: LowerEnv = {
 		mode: "check",
@@ -91,19 +91,19 @@ export const contractPredicateTable = (
 			: Result.err(
 					malformedDescription(
 						childLoc(options.loc, "proves"),
-						`a predicate that proves the declared fact ${unproved} (${factPredicate[unproved]}): domain ${contract} declares it, and its predicate does not state it`
+						`a predicate that proves the declared fact ${unproved} (${factPredicate[unproved]}): domain ${domain} declares it, and its predicate does not state it`
 					)
 				)
 	})
 }
 
 /**
- * The descriptor registry's environment of a schema (scalar/registry.ts ScalarEnv), which types each contract's
- * predicate as the schema's compile does: rosters by `roster`, and a contract's predicate lowered over its base as a
- * field of the contract types it (contractPredicateTable), by `patterns`, its compile's table, each literal in it typed
- * by this environment; `declared` the tables its compile lowered once already, by contract name, read before any
- * contract's predicate is lowered again. The one environment a schema's fields (analysis/schema.ts) and a contract's
- * host parse (contract/parser.ts domainParserOf) are typed by.
+ * The descriptor registry's environment of a schema (scalar/registry.ts ScalarEnv), which types each domain's
+ * predicate as the schema's compile does: rosters by `roster`, and a domain's predicate lowered over its base as a
+ * field of the domain types it (domainPredicateTable), by `patterns`, its compile's table, each literal in it typed
+ * by this environment; `declared` the tables its compile lowered once already, by domain name, read before any
+ * domain's predicate is lowered again. The one environment a schema's fields (analysis/schema.ts) and a domain's
+ * host parse (domain/parser.ts domainParserOf) are typed by.
  */
 export const schemaEnvOf = (
 	roster: RosterLookup,
@@ -113,10 +113,10 @@ export const schemaEnvOf = (
 	const env: Extract<ScalarEnv, { readonly kind: "schema" }> = {
 		kind: "schema",
 		roster,
-		contractPredicate: (predicate, base, contract, facts) =>
-			declared.get(contract) ??
-			contractPredicateTable(predicate, base, contract, facts, {
-				loc: SourceLoc(`domain ${contract}`, []),
+		domainPredicate: (predicate, base, domain, facts) =>
+			declared.get(domain) ??
+			domainPredicateTable(predicate, base, domain, facts, {
+				loc: SourceLoc(`domain ${domain}`, []),
 				fieldType: (d, at) => scalarTypeOf(d, env, at),
 				patterns
 			})

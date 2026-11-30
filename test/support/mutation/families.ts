@@ -100,15 +100,15 @@ const substitutionEnd = (text: string, open: number): number => {
 	return text.length
 }
 
-/** A span of a text, as offsets into it. */
-interface Span {
+/** A range of a text, as offsets into it. */
+interface Range {
 	readonly start: number
 	readonly end: number
 }
 
 /** The `${...}` substitution right after `prefix` in `raw`, as offsets into `raw`, if `raw` holds `prefix${`. */
-const substitutionAfter = (raw: string, prefix: string): Option.Option<Span> =>
-	Option.map(Str.indexOf(`${prefix}\${`)(raw), (at): Span => {
+const substitutionAfter = (raw: string, prefix: string): Option.Option<Range> =>
+	Option.map(Str.indexOf(`${prefix}\${`)(raw), (at): Range => {
 		const start = at + prefix.length
 		return { start, end: substitutionEnd(raw, start + 1) }
 	})

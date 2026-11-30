@@ -36,7 +36,7 @@ import {
 	type RangeType,
 	rangeTypes,
 	relationsHolding,
-	spanText,
+	rangeText,
 	verifyFormulas
 } from "#test/support/oracle/allen.ts"
 import {
@@ -229,7 +229,7 @@ export const theExhaustiveCheckAgainstTheBruteForceClassifierTranscribesEachAtom
 						assert.equal(
 							(atom.holds & allenMaskOf([pair.relation])) !== 0,
 							truth,
-							`atom ${atom.text} on ${spanText(pair.a)} and ${spanText(pair.b)}: PostgreSQL says ${truth}`
+							`atom ${atom.text} on ${rangeText(pair.a)} and ${rangeText(pair.b)}: PostgreSQL says ${truth}`
 						)
 					}
 				}),

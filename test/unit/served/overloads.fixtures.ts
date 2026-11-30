@@ -4,15 +4,15 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { type RangeOpCode, rangeOpCodes } from "#compiler/ir/expr.ts"
-import { type SpanCarrier, spanCarriers } from "#compiler/ir/scalar.ts"
+import { type RangeCarrier, rangeCarriers } from "#compiler/ir/scalar.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 
-type Overload = readonly [RangeOpCode, SpanCarrier]
+type Overload = readonly [RangeOpCode, RangeCarrier]
 
-export type Feature = `over ${SpanCarrier}`
+export type Feature = `over ${RangeCarrier}`
 
 export const overloadGen: Gen<Overload> = (source) =>
-	[source.draw(element(rangeOpCodes)), source.draw(element(spanCarriers))] as const
+	[source.draw(element(rangeOpCodes)), source.draw(element(rangeCarriers))] as const
 
 /**
  * A served file holding `op` as its member `probe` and nothing besides, no roster among them: the writer walks a file's

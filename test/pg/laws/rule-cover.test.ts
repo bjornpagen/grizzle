@@ -15,7 +15,7 @@
  *   field. A row of S that stood met a row of R at the key before the transaction, and no served write removes a row of
  *   a closed relation, so a row R gains is one of a new key, whose children the same write creates if any: a fact
  *   through it beside a row of S that stood is none. qti-pie's "Suspended in time" over a new sitting, a new candidate
- *   session and new item sessions (metis's start, `gw3sd`, `wkqjk`, `2zyad`, edullm's plan contract 4) is so pruned of
+ *   session and new item sessions (metis's start, `gw3sd`, `wkqjk`, `2zyad`, edullm's plan bound 4) is so pruned of
  *   each probe of their added rows. A mutable R is covered at no key: a row it gains at a key S pins may replace the
  *   one that stood there.
  *

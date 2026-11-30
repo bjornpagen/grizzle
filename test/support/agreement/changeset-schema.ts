@@ -37,7 +37,7 @@ import { Id } from "#test/support/ids.ts"
 const centsKey = Symbol("Cents")
 /**
  * The schemas the ChangeSet type/engine agreement draws its cases over (test/support/agreement/changesets.ts): Work,
- * whose relations a ChangeSet writes (a closed roster's id, a set, texts of two patterns, a contract, plain bigint and money
+ * whose relations a ChangeSet writes (a closed roster's id, a set, texts of two patterns, a domain, plain bigint and money
  * for exact arithmetic, and families: ordered families whose members sum into their owners, counted families whose counts fold
  * into their owners and whose members have a generated field, each over an immutable and a mutable owner, a counted
  * member that owns an ordered family, and a tree),

@@ -80,7 +80,7 @@ export const ApiKey = relation("ApiKey", { id: Id, workspace: Id, state: closedI
 	"id"
 ])
 export const Revocation = relation("Revocation", { key: Id, at: Instant }, ["key"])
-/** The spans a key may be used in: a span key, so one key's spans never overlap. */
+/** The ranges a key may be used in: a range key, so one key's ranges never overlap. */
 export const ApiKeyActive = relation("ApiKeyActive", { key: Id, during: rangeOf(Instant) }, [
 	"key",
 	"during"
@@ -97,7 +97,7 @@ export const ProviderPrice = relation(
 )
 
 /**
- * A model's price card for one token kind over a span of time; key(model, kind, during) keeps one in force at a time.
+ * A model's price card for one token kind over a range of time; key(model, kind, during) keeps one in force at a time.
  */
 export const RateCard = relation(
 	"RateCard",
@@ -120,7 +120,7 @@ export const UsageEvent = relation(
 
 /**
  * An event's tokens of one kind, what they cost, and the part prepaid credits paid for. A charge names its event's
- * model and the instant it was priced at, the start of its event's window, as the one-second span [start, start + 1)
+ * model and the instant it was priced at, the start of its event's window, as the one-second range [start, start + 1)
  * an instant is everywhere on the platform, so the law pricedByCard reads which card priced it. Its debits are a
  * counted family (chargeDebits), `debits` their drawn count and `debited` the sum of their amounts.
  */
@@ -160,7 +160,7 @@ export const EventCharge = relation(
 export const ProviderCost = relation("ProviderCost", { event: Id, amount: Micros }, ["event"])
 
 /**
- * A prepaid grant, valid over a span. Its debits are a counted family (grantDebits), `debits` their drawn count and
+ * A prepaid grant, valid over a range. Its debits are a counted family (grantDebits), `debits` their drawn count and
  * `debited` the sum of their amounts, which grows as requests spend it: the family changes after the grant is
  * inserted, so the grant is mutable.
  */
@@ -178,7 +178,7 @@ export const CreditGrant = relation(
 )
 
 /**
- * The part of one event's kind a grant paid for; its span is the event's window, which the grant must be valid over.
+ * The part of one event's kind a grant paid for; its range is the event's window, which the grant must be valid over.
  * A debit is a member of two counted families, its charge's (chargeDebits) and its grant's (grantDebits): a row whose
  * group keys name both owners.
  */
@@ -266,7 +266,7 @@ export const Refund = relation(
 )
 
 export const Subscription = relation("Subscription", { id: Id, org: Id }, ["id"])
-/** A subscription's monthly price over time: a span key, so two segments of one subscription never overlap. */
+/** A subscription's monthly price over time: a range key, so two segments of one subscription never overlap. */
 export const Segment = relation(
 	"Segment",
 	{ subscription: Id, during: rangeOf(Instant), monthlyPrice: Micros },
@@ -282,11 +282,11 @@ export const Allocation = relation(
 
 export const rateInForce = candidateKey(on(RateCard, "model", "kind", "during"))
 export const invoicePeriods = candidateKey(on(Invoice, "org", "period"))
-export const dayOfSpan = candidateKey(on(Day, "during"))
-export const monthOfSpan = candidateKey(on(Month, "during"))
+export const dayOfRange = candidateKey(on(Day, "during"))
+export const monthOfRange = candidateKey(on(Month, "during"))
 export const grantValidity = candidateKey(on(CreditGrant, "id", "valid"))
 
-/** Usage only inside its key's active spans: no usage before a key exists or after it is revoked. */
+/** Usage only inside its key's active ranges: no usage before a key exists or after it is revoked. */
 export const usageWhileActive = contained(
 	on(UsageEvent, "key", "during"),
 	on(ApiKeyActive, "key", "during")
@@ -512,8 +512,8 @@ const platformOf = (name: string) =>
 		[
 			rateInForce,
 			invoicePeriods,
-			dayOfSpan,
-			monthOfSpan,
+			dayOfRange,
+			monthOfRange,
 			grantValidity,
 			contained(on(ParentOrg, "child"), on(Org, "id")),
 			contained(on(ParentOrg, "parent"), on(Org, "id")),
@@ -605,24 +605,24 @@ const platformOf = (name: string) =>
 
 /**
  * The usage-billing platform of an LLM API company, in public-API form: organizations with reseller trees, workspaces
- * and API keys whose usage must lie inside the key's active spans, a model catalog served by providers on routes, rate
+ * and API keys whose usage must lie inside the key's active ranges, a model catalog served by providers on routes, rate
  * cards over time with graduated token tiers, the immutable usage stream priced per token kind, prepaid credit grants
  * debited by earliest expiry, monthly spend caps, monthly invoices with usage and Team plan lines, payments, refunds,
  * disputes and voids, and a daily spend rollup as a derived relation.
  *
  * Units. An instant is epoch seconds; money is micro-dollars (`Micros`); a rate is micro-dollars per million tokens. A
- * usage event happens over its request window, a half-open span, and is priced at the window's start. The charge of an
- * event and token kind is graduated: each tier of the rate card in force at the start, a half-open span of token
+ * usage event happens over its request window, a half-open range, and is priced at the window's start. The charge of an
+ * event and token kind is graduated: each tier of the rate card in force at the start, a half-open range of token
  * counts, prices the part of [0, tokens) it overlaps, and each piece rounds half up to the micro-dollar.
  *
  * Open relations, each mutable in the unit its key leads with: a credit grant, a spend cap and an invoice changed in
- * place, a payment that gives way to a dispute or a void, a revoked key and its active spans cut, a rate card and its
+ * place, a payment that gives way to a dispute or a void, a revoked key and its active ranges cut, a rate card and its
  * tiers replaced, and a subscription's priced segments replaced. Every other relation is closed, its facts inserted,
  * never changed or deleted.
  *
- * The laws, each stated where it is declared: span keys (a model's rates per kind, a card's tiers, a key's active
- * spans, an organization's invoice periods, a subscription's priced segments never overlap); span coverage (a usage
- * window inside its key's active spans, a usage charge priced by a card of its model and kind in force when it was
+ * The laws, each stated where it is declared: range keys (a model's rates per kind, a card's tiers, a key's active
+ * ranges, an organization's invoice periods, a subscription's priced segments never overlap); range coverage (a usage
+ * window inside its key's active ranges, a usage charge priced by a card of its model and kind in force when it was
  * priced, a credit debit inside its grant's validity, a Team plan allocation inside its subscription's priced
  * segments); counted families with a sum fold and a row check on its end, for the exact sums (an event's kinds sum to
  * its charge, a kind's debits to its credited part, an invoice's lines to its amount, a plan line's allocations to its
@@ -646,7 +646,7 @@ const platformOf = (name: string) =>
  * from in its own transaction: an invoice is paid only while it is open, disputed only while it is paid, voided only
  * while it is open, and a key revoked only while it is active; otherwise every member is empty and the outcome is
  * no-change. The other writes carry facts the application computed: a usage event's charges and debits from a quote and
- * the organization's balances, a month's invoice from its usage and plan prorations, and the spans a rate change or a
+ * the organization's balances, a month's invoice from its usage and plan prorations, and the ranges a rate change or a
  * plan change splits. The laws hold either way, whatever the application computed.
  */
 export const Platform = platformOf("Platform")
@@ -655,12 +655,12 @@ export const Platform = platformOf("Platform")
 export const dailySpendDefinition = query(Platform).rule((r) => {
 	const { event, workspace, amount } = v(EventCharge, "eventCharge")
 	const { during } = v(UsageEvent, "usageEvent")
-	const { day, during: span } = v(Day, "day")
+	const { day, during: range } = v(Day, "day")
 	return r
 		.match(EventCharge, { event, workspace, amount })
 		.match(UsageEvent, { id: event, during })
-		.match(Day, { day, during: span })
-		.where(r.pointIn(Range.lower(during, Instant), span))
+		.match(Day, { day, during: range })
+		.where(r.pointIn(Range.lower(during, Instant), range))
 		.find({ workspace, day, amount: r.sum(amount) })
 })
 const DailySpend = derived("DailySpend", dailySpendDefinition)
@@ -697,9 +697,9 @@ export const platformAt = (name: string) => {
  * The workload: reads
  * ----------------------------------------------------------------------------------------------------
  *
- * An instant a read is asked about ("now") is a one-second span parameter [t, t + 1): a span containing it, in any of
- * the four ways a span holds a point's second (contains, startedBy, finishedBy, equals), holds t. A window is a span
- * parameter; a span lies inside it in one of the four ways a span lies inside another.
+ * An instant a read is asked about ("now") is a one-second range parameter [t, t + 1): a range containing it, in any of
+ * the four ways a range holds a point's second (contains, startedBy, finishedBy, equals), holds t. A window is a range
+ * parameter; a range lies inside it in one of the four ways a range lies inside another.
  */
 export const holdsPoint = ALLEN.contains | ALLEN.startedBy | ALLEN.finishedBy | ALLEN.equals
 export const insideOf = ALLEN.during | ALLEN.starts | ALLEN.finishes | ALLEN.equals
@@ -833,14 +833,14 @@ export const repricedInMonth = query(Platform).rule((r) => {
 export const spendByDay = query(Platform).rule((r) => {
 	const { event, amount } = v(EventCharge, "eventCharge")
 	const { during } = v(UsageEvent, "usageEvent")
-	const { day, during: span } = v(Day, "day")
+	const { day, during: range } = v(Day, "day")
 	return r
 		.match(EventCharge, { event, workspace: r.param("workspace", Id), amount })
 		.match(UsageEvent, { id: event, during })
-		.match(Day, { day, during: span })
+		.match(Day, { day, during: range })
 		.where(
-			r.pointIn(Range.lower(during, Instant), span),
-			r.allen(span, insideOf, r.param("window", Day.fields.during))
+			r.pointIn(Range.lower(during, Instant), range),
+			r.allen(range, insideOf, r.param("window", Day.fields.during))
 		)
 		.find({ day, spend: r.sum(amount) })
 })
@@ -1001,15 +1001,15 @@ export const expiringGrants = query(Platform).rule((r) => {
 /** A grant's burn-down: what it paid for per calendar day. */
 export const burnDown = query(Platform).rule((r) => {
 	const { event, kind, amount, during } = v(CreditDebit, "creditDebit")
-	const { day, during: span } = v(Day, "day")
+	const { day, during: range } = v(Day, "day")
 	return r
 		.match(CreditDebit, { grant: r.param("grant", Id), event, kind, amount, during })
-		.match(Day, { day, during: span })
-		.where(r.pointIn(Range.lower(during, Instant), span))
+		.match(Day, { day, during: range })
+		.where(r.pointIn(Range.lower(during, Instant), range))
 		.find({ day, debited: r.sum(amount) })
 })
 
-/** A key's card: its workspace and state, its active spans, and its revocation when it is revoked. */
+/** A key's card: its workspace and state, its active ranges, and its revocation when it is revoked. */
 export const keyCard = query(Platform)
 	.rule((r) => {
 		const { id, workspace, state } = v(ApiKey, "apiKey")
@@ -1086,12 +1086,12 @@ export const rollupVersusLive = query(Billing)
 			query(Platform).rule((r) => {
 				const { event, amount } = v(EventCharge, "eventCharge")
 				const { during } = v(UsageEvent, "usageEvent")
-				const { during: span } = v(Day, "day")
+				const { during: range } = v(Day, "day")
 				return r
 					.match(EventCharge, { event, workspace: d.workspace, amount })
 					.match(UsageEvent, { id: event, during })
-					.match(Day, { day: d.day, during: span })
-					.where(r.pointIn(Range.lower(during, Instant), span))
+					.match(Day, { day: d.day, during: range })
+					.where(r.pointIn(Range.lower(during, Instant), range))
 					.find({ total: r.sum(amount) })
 			}),
 		"option"
@@ -1456,8 +1456,8 @@ export const voidInvoice = ChangeSet.empty(Platform)
 
 /**
  * An active key revoked at an instant: its state and revocation by query members over the parameters `key` and `at`,
- * and its active span cut at the instant, which the application read from the key's card, the span deleted and its cut
- * inserted as each call's facts (revokeFacts). Usage after the cut is then outside every active span.
+ * and its active range cut at the instant, which the application read from the key's card, the range deleted and its cut
+ * inserted as each call's facts (revokeFacts). Usage after the cut is then outside every active range.
  */
 const revokeKey = ChangeSet.empty(Platform)
 	.put(
@@ -1481,7 +1481,7 @@ const revokeKey = ChangeSet.empty(Platform)
 	.delete(ApiKeyActive, [])
 	.insert(ApiKeyActive, [])
 
-/** The facts of a key's revocation at `at`: its active span deleted, and the span's part before `at` inserted. */
+/** The facts of a key's revocation at `at`: its active range deleted, and the range's part before `at` inserted. */
 export const revokeFacts = (
 	key: IdValue,
 	at: Infer<typeof Instant>,

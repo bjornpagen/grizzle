@@ -4,8 +4,8 @@
  *
  * - Round trip: for every carrier, numeric with NaN, Infinity and display scale, real at binary32, -0 read back as -0
  *   (a float is the value sent itself, Object.is), money minor
- *   units, bigint, uuid case, text of every plane, closed ids and sets of every width over rosters with holes, spans,
- *   vectors and a contract, a batch of host values is encoded, sent through jsonb_to_recordset, and one value of the
+ *   units, bigint, uuid case, text of every plane, closed ids and sets of every width over rosters with holes, ranges,
+ *   vectors and a domain, a batch of host values is encoded, sent through jsonb_to_recordset, and one value of the
  *   case through a cast parameter, and PostgreSQL's own text of each is admitted by the kernel's strict reader
  *   (test/support/kernel/strict.ts) and converted by the library's trusting conversion to the value the strict reader
  *   reads, which is exactly the value sent.

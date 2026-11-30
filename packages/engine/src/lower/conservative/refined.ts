@@ -103,7 +103,7 @@ const isFalse = (e: Expr): boolean =>
  * Whether a text literal is a member of the claim's text pattern, decided on the host: a literal's value is fixed, so
  * PostgreSQL delivers exactly that value, and the pattern's automaton, read from `patterns`, decides its language as
  * the pattern's domain CHECK does, so a literal a Closed node's query-local payload carries is delivered uncast. Only
- * a text pattern is decided here: a contract's predicate is the database's to evaluate, through its domain.
+ * a text pattern is decided here: a domain's predicate is the database's to evaluate, through its domain.
  */
 const admittedLiteral = (
 	e: Extract<Expr, { readonly kind: "literal" }>,
@@ -111,7 +111,7 @@ const admittedLiteral = (
 	patterns: PatternReads
 ): boolean => {
 	const t = claim.type
-	const regex = t.contract === undefined ? regexRefOf(t) : undefined
+	const regex = t.domain === undefined ? regexRefOf(t) : undefined
 	return e.value.kind === "text" && regex !== undefined && patterns.member(regex, e.value.value)
 }
 
@@ -490,7 +490,7 @@ export const castDomain = (verdicts: ReadonlyArray<Verdict>, claim: Claim): Type
  * Refined outputs of a delivered statement: the trace that proves a delivered value already in its refinement, and the
  * conservative delivery's casts.
  *
- * A refined output is a delivered column whose descriptor is refined: a contract, or text with a specific pattern. A
+ * A refined output is a delivered column whose descriptor is refined: a domain, or text with a specific pattern. A
  * value PostgreSQL has not proved to be in the refinement may be delivered under it only through a cast to the domain
  * in the delivered output list, which PostgreSQL evaluates for every delivered row, so any delivered value has been
  * checked and an empty result claims nothing. The Tracer classifies the definitions of one delivered
@@ -500,7 +500,7 @@ export const castDomain = (verdicts: ReadonlyArray<Verdict>, claim: Claim): Type
  *   validated CHECK is immediate evidence), a placeholder or literal typed by the domain, a text literal the
  *   pattern's automaton admits on the host, or a cast into it; and a declared parameter's value, a scalar parameter's
  *   placeholder or a relation parameter's field array, whose declared type guarantees the refinement: PostgreSQL checks
- *   every value against its type's contract and pattern as it binds the parameter, its placeholder typed by the
+ *   every value against its type's domain and pattern as it binds the parameter, its placeholder typed by the
  *   refinement's domain and its array cast through it (context.ts paramTypeRef, arrayCheck), as a stored column's
  *   domain checks it, so its refinement travels with it.
  *   A core whose WHERE is false delivers nothing and defines no value. min, max, LEAST, GREATEST and CASE deliver one

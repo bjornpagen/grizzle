@@ -433,7 +433,7 @@ export const attemptFailed = (
 
 /**
  * The services a client's password Effect runs under: `current`, else its pool's or its caller's (`own`). A pool's are
- * its layer's own (services.ts ownServices), the span its layer was built in left behind; a lone session's are its
+ * its layer's own (services.ts ownServices), the trace its layer was built in left behind; a lone session's are its
  * caller's, for whom it connects.
  *
  * A pool's: a client is constructed synchronously inside the call that needs it (pg's Pool constructs and connects one

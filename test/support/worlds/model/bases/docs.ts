@@ -20,15 +20,15 @@ const subject: FieldDomain = textDomain("^u_[a-z]{1,8}$", "u")
 const uuid: FieldDomain = { kind: "uuid" }
 const integer: FieldDomain = { kind: "integer", bits: 32 }
 
-/** An organization's plan: the contract Plan over a 32-bit integer, whose domain holds 0 to 9. */
-const planContract: FieldDomain = { kind: "contract", name: "Plan", bits: 32, min: 0, max: 9 }
+/** An organization's plan: the domain Plan over a 32-bit integer, whose domain holds 0 to 9. */
+const planDomain: FieldDomain = { kind: "domain", name: "Plan", bits: 32, min: 0, max: 9 }
 
 /**
  * The documents base: organizations, their documents, the shares of a document with a user, the notes on a document,
  * and visits, each nothing but its two numbers, its own and its sequence; with laws of each kind a refusal under a
  * world reaches. A note's document
  * exists (a foreign key); an organization's documents differ in their word counts (a candidate key, a unique index); a
- * plan is at most five (a row check), and lies in 0..9 by its contract Plan (a domain
+ * plan is at most five (a row check), and lies in 0..9 by its domain Plan (a domain
  * CHECK), so a plan of six to nine breaks the check and one past nine the domain. Doc, Share and Note are open, mutable
  * in the units their keys lead with, so a put of a document or a note replaces it in place and a share is revoked by its
  * delete; a note is keyed by its number `no`. Org and Visit are closed, their facts inserted, never changed or deleted.
@@ -45,7 +45,7 @@ export const docsBase: BaseSpec = {
 			name: "Org",
 			fields: [
 				{ name: "id", domain: uuid },
-				{ name: "plan", domain: planContract }
+				{ name: "plan", domain: planDomain }
 			],
 			key: ["id"],
 			mutability: "immutable"
@@ -129,9 +129,9 @@ const docsOneShareBase: BaseSpec = {
 }
 
 /**
- * The documents base with a context Level read from the token's `l` claim object, its one field `plan` of the contract
- * Plan Org's plan holds: a claim of a contract, which the host decodes as an integer and PostgreSQL holds to the
- * contract's bounds where a statement reads it, so a plan past nine opens a Db whose claims PostgreSQL refuses, and an
+ * The documents base with a context Level read from the token's `l` claim object, its one field `plan` of the domain
+ * Plan Org's plan holds: a claim of a domain, which the host decodes as an integer and PostgreSQL holds to the
+ * domain's bounds where a statement reads it, so a plan past nine opens a Db whose claims PostgreSQL refuses, and an
  * organization's plan meets the claim in a rule.
  */
 const docsLevelBase: BaseSpec = {
@@ -142,7 +142,7 @@ const docsLevelBase: BaseSpec = {
 		{
 			name: "Level",
 			claim: { kind: "object", key: "l" },
-			fields: [{ name: "plan", domain: planContract }]
+			fields: [{ name: "plan", domain: planDomain }]
 		}
 	]
 }
@@ -156,7 +156,7 @@ const badge: FieldDomain = textDomain("^[a-z]\\w{0,3}.$", "u")
 /**
  * The context Profile, read from the token's `p` claim object: a field of every type a context field takes (docs/access.md
  * "Permissions"), a uuid, a text of a pattern, an integer of each width, a boolean, a closed id of the roster Tier and
- * the contract Plan.
+ * the domain Plan.
  */
 const profileContext: ContextSpec = {
 	name: "Profile",
@@ -169,7 +169,7 @@ const profileContext: ContextSpec = {
 		{ name: "big", domain: { kind: "integer", bits: 64 } },
 		{ name: "active", domain: { kind: "boolean" } },
 		{ name: "tier", domain: { kind: "handle", closed: "Tier" } },
-		{ name: "plan", domain: planContract }
+		{ name: "plan", domain: planDomain }
 	]
 }
 
@@ -379,7 +379,7 @@ export const docsOneShareInstall: InstallSpec = installSpec({
 /**
  * The documents base's README-shaped worlds over its Level variant (docsLevelBase), the member reading PlanOrgs beside
  * its entries: the organizations on the plan its token's Level claim names, a rule matching Org's plan to a context
- * field of a contract.
+ * field of a domain.
  */
 export const docsLevelInstall: InstallSpec = installSpec({
 	base: docsLevelBase,
@@ -407,7 +407,7 @@ const profiled = (field: string): Term => variable(`p_${field}`)
  * beside its entries: each organization on the plan its token's Profile claims, with every one of the Profile's claims,
  * so a read of it meets a claim of every type a context field takes; the organizations on that plan alone
  * (ProfileFiltered), which reads the badge, tier and plan claims in its filter and delivers none of them; and every
- * organization with the plan claim delivered beside it (ProfilePlan), a contract's claim read into an output column.
+ * organization with the plan claim delivered beside it (ProfilePlan), a domain's claim read into an output column.
  */
 export const docsProfileInstall: InstallSpec = installSpec({
 	base: docsProfileBase,

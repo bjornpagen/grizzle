@@ -73,7 +73,7 @@ export interface Nested {
  *
  * Rule: a delivered row is its head values in heading order and, for each attachment in order, the rows of its child.
  * Values are the reference's exact carriers (reference/values.ts), each in its one form: an integer a bigint, numeric a
- * Numeric with no display scale, a float a double with one zero, a handle its name. The contract fixes exactly this
+ * Numeric with no display scale, a float a double with one zero, a handle its name. The specification fixes exactly this
  * much of an answer:
  *
  * - a set holds each row once and is compared as a set, a repeated row on either side a difference; a root delivered
@@ -172,7 +172,7 @@ export const answersReport = (
 /**
  * Whether two values are one exactly: a double by Object.is, so a delivered -0 is no 0, and every other value by its
  * identity (reference/values.ts valueIdentity): a Numeric by its one text, as `equals` compares it, Money by its minor
- * units, a span by its endpoints, a vector by its components, a declined value by its reading's identity.
+ * units, a range by its endpoints, a vector by its components, a declined value by its reading's identity.
  */
 const sameValue = (a: Value, b: Value, type: ScalarType): boolean =>
 	typeof a === "number" && typeof b === "number"

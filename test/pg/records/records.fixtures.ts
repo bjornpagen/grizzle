@@ -87,7 +87,7 @@ export const levelsOf = (name: string, cells: Arr.NonEmptyReadonlyArray<RecordsC
 
 /**
  * Item's facts: a row of each type's edges (the least smallint, the greatest integer, the least bigint, a negative
- * numeric at its scale, NaN, a large double, negative money, a leap day, a set of two handles, wide spans, a vector of
+ * numeric at its scale, NaN, a large double, negative money, a leap day, a set of two handles, wide ranges, a vector of
  * three components, bytes holding 0 and 255, a pair its arm's check holds), and a row of zeros, empties and the other
  * edges (Infinity, the first and last days, the empty set, the empty name and bytes, the greatest natural, a flag).
  * Neither states `stamped` or `search`: the database stamps the one and PostgreSQL generates the other.

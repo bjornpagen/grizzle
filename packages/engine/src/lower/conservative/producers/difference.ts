@@ -11,13 +11,13 @@ import {
 	carriedTargets,
 	type ProducerForm,
 	producedQuery,
-	spanArguments
+	rangeArguments
 } from "#compiler/lower/conservative/producers/shared.ts"
 import type { FromItem, OperandSelect } from "#compiler/sql/ast.ts"
 import { call, col, target } from "#compiler/sql/build.ts"
 
 /**
- * r.difference(a, b): the points of a outside b, zero, one or two spans per binding.
+ * r.difference(a, b): the points of a outside b, zero, one or two ranges per binding.
  *
  *   SELECT DISTINCT r2.c1, r3.c4
  *   FROM (<input>) AS r2(c1, c2, c3), LATERAL range_minus_multi(r2.c2, r2.c3) AS r3(c4)
@@ -33,7 +33,7 @@ import { call, col, target } from "#compiler/sql/build.ts"
  * node's consumers make its rows a set.
  */
 export const differenceQuery = (
-	node: ProducerNode<"spanIntersection" | "spanDifference">,
+	node: ProducerNode<"rangeIntersection" | "rangeDifference">,
 	cx: LowerContext,
 	env: Env,
 	form: ProducerForm
@@ -43,7 +43,7 @@ export const differenceQuery = (
 	const scope = extendEnv(env, [[node.input.id, input.map]])
 	const {
 		args: [a, b]
-	} = spanArguments(cx, node, scope, at)
+	} = rangeArguments(cx, node, scope, at)
 	const origin = { kind: "node", node: node.id } as const
 	const alias = cx.relationAlias(origin)
 	const piece = cx.supply.column(origin)

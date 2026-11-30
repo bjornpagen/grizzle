@@ -575,7 +575,7 @@ const equality: Rule = {
 /**
  * Semantic simplification: literal and finite folding, equality propagation, branch
  * removal, and the normalizations that let fusion see one stage where the builder wrote several and one
- * span relation where it wrote endpoint comparisons.
+ * range relation where it wrote endpoint comparisons.
  *
  * Each rule replaces a node by an equivalent one and records a certificate whose rule id names it:
  *
@@ -599,7 +599,7 @@ const equality: Rule = {
  *   equality ("an equality is reserved for var = var between distinct variables"), where key propagation
  *   reads it;
  * - simplify.allen, before them all, once (allenNormalForm): a filter's predicate in Allen normal form (allen.ts): the
- *   comparisons and memberships of span endpoints over one pair of spans, with the Allen atoms over that pair beside
+ *   comparisons and memberships of range endpoints over one pair of ranges, with the Allen atoms over that pair beside
  *   them, as the table formula of their mask, so the rewrites and the shapes meet range operators.
  *
  * The potential (simplificationPotential) weighs the structure above the expressions: every rule removes a non-leaf

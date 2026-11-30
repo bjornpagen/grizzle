@@ -49,8 +49,8 @@ export const reportedOwner = (
  * Every table constraint, unique index and domain constraint maps, under the table or domain that owns it, to every
  * law its violation can report (NativeLaws): one native object can discharge several, as a family's axis foreign key
  * does every containment merged into it, and a domain that types stored columns states each column's law, its laws
- * its uses': a text domain each field's pattern law, a contract's domain the law of the contract each column's chain
- * names it by; a contract's domain that types no stored column states each contract of its definition's law. A native
+ * its uses': a text domain each field's pattern law, a declared domain the law of the domain each column's chain
+ * names it by; a declared domain that types no stored column states each domain of its definition's law. A native
  * violation names its constraint beside the table or data type it is on, so a name is read only under that owner:
  * two tables may each hold a row check of one name. A violation is read only when the owner it reports lies in the
  * installation's schema. The installation lists those constraints, each with its laws described where it is built
