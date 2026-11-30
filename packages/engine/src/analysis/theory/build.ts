@@ -1,13 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { Refusal, refuse } from "#compiler/core/canonical.ts"
-import {
-	type RuleBreach,
-	breachReason,
-	CompileError,
-	ruleRefused,
-	resourceBound
-} from "#compiler/core/errors.ts"
+import { Refusal, refuse, refuseWith } from "#compiler/core/canonical.ts"
+import { type RuleBreach, breachReason, ruleRefused, resourceBound } from "#compiler/core/errors.ts"
 import { type LawId, makeIdSupply } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -54,7 +48,7 @@ import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 
 /** Throws the refusal of `breach` at `loc`, a rule the types name too or one in its own words. */
 export function refuseBreach(loc: SourceLoc, breach: RuleBreach): never {
-	throw new Refusal(CompileError.make(breachReason(loc, breach)))
+	return refuseWith(breachReason(loc, breach))
 }
 
 /** Throws the refusal at `loc` for `rule`, a rule the types name too. */

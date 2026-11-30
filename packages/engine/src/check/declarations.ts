@@ -1,4 +1,4 @@
-import { failWith } from "#compiler/check/fail.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 
 /** What a query declares once by name (DuplicateIdentity): a contract a descriptor it carries states, a context it matches. */
@@ -50,7 +50,7 @@ export class DeclarationTable {
 		if (prior === undefined) {
 			table.set(name, declaration)
 		} else if (prior.text !== declaration.text) {
-			failWith({
+			refuseWith({
 				_tag: "DuplicateIdentity",
 				at: declaration.loc,
 				duplicate: { kind, name, earlier: prior.loc }

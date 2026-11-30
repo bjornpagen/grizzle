@@ -12,7 +12,12 @@ import {
 	pageHeaderBytes
 } from "#compiler/core/page.ts"
 import { int2Max } from "#compiler/ir/carriers.ts"
-import type { ExprDesc, FieldDesc, VariantFieldDesc } from "#compiler/ir/desc.ts"
+import {
+	bareDesc,
+	type ExprDesc,
+	type FieldDesc,
+	type VariantFieldDesc
+} from "#compiler/ir/desc.ts"
 import type { ExactValueCarrier, NumericBound, TextLanguage } from "#compiler/ir/scalar.ts"
 import { decDigits } from "#compiler/scalar/compute/numeric.ts"
 import { utf8EncodingMaxBytes } from "#compiler/scalar/compute/typing.ts"
@@ -660,12 +665,13 @@ export const textByteBound = (desc: FieldDesc): number => {
 	return Number.POSITIVE_INFINITY
 }
 
-const isTextDesc = (desc: FieldDesc): boolean =>
-	desc.kind === "text" || (desc.kind === "domain" && isTextDesc(desc.base))
+const isTextDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "text"
 
 /** Whether a span's endpoint is a date, date itself or a contract over it: a daterange's, of 4-byte bounds. */
-const isDateEndpoint = (desc: FieldDesc): boolean =>
-	desc.kind === "domain" ? isDateEndpoint(desc.base) : desc.kind === "pg" && desc.type === "date"
+const isDateEndpoint = (desc: FieldDesc): boolean => {
+	const bare = bareDesc(desc)
+	return bare.kind === "pg" && bare.type === "date"
+}
 
 const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 	switch (desc.kind) {
@@ -980,8 +986,7 @@ export interface KeyLayout {
 	readonly gist: { readonly span: string; readonly bytes: GistEntryBytes } | undefined
 }
 
-const isSpanDesc = (desc: FieldDesc): boolean =>
-	desc.kind === "range" || (desc.kind === "domain" && isSpanDesc(desc.base))
+const isSpanDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "range"
 
 /**
  * A key's fields with their descriptors, each a field of the keyed relation: a declared key's, or a derived relation's

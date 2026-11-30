@@ -24,9 +24,8 @@
  *
  * What a stratum's statements stamp together is the plan's to keep in one statement (write/schedule/plan.ts).
  */
-import { Refusal } from "#compiler/core/canonical.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type { InstantRule, PlaceRule } from "#compiler/core/causes.ts"
-import { CompileError } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { WriteOp } from "#compiler/ir/desc.ts"
 import {
@@ -41,12 +40,12 @@ import type { Heading } from "#compiler/ir/rel.ts"
 
 /** The refusal of `relation`'s instant field `field` by `rule`, at `loc`. */
 const refused = (loc: SourceLoc, relation: string, field: string, rule: InstantRule): never => {
-	throw new Refusal(CompileError.make({ _tag: "InstantRefused", at: loc, relation, field, rule }))
+	return refuseWith({ _tag: "InstantRefused", at: loc, relation, field, rule })
 }
 
 /** The refusal of `relation`'s place `field` by `rule`, at `loc`. */
 const placeRefused = (loc: SourceLoc, relation: string, field: string, rule: PlaceRule): never => {
-	throw new Refusal(CompileError.make({ _tag: "PlaceRefused", at: loc, relation, field, rule }))
+	return refuseWith({ _tag: "PlaceRefused", at: loc, relation, field, rule })
 }
 
 /**

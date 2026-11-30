@@ -4558,8 +4558,17 @@ export const builtNode = <N extends Located>(node: N): N =>
 /** The closed id a field's descriptor is, through any depth of contracts, or nothing for any other field. */
 export const closedIdBase = (
 	desc: FieldDesc
-): (FieldDesc & { readonly kind: "closedId" }) | undefined =>
-	desc.kind === "closedId" ? desc : desc.kind === "domain" ? closedIdBase(desc.base) : undefined
+): (FieldDesc & { readonly kind: "closedId" }) | undefined => {
+	const bare = bareDesc(desc)
+	return bare.kind === "closedId" ? bare : undefined
+}
+
+/**
+ * The descriptor under its domains: a domain's base, through every domain over a domain, and any other descriptor
+ * itself, the one walk of a domain chain every reader of what a field's values are takes.
+ */
+export const bareDesc = (desc: FieldDesc): Exclude<FieldDesc, { readonly kind: "domain" }> =>
+	desc.kind === "domain" ? bareDesc(desc.base) : desc
 
 /**
  * An ordinary relation's Description over its name, its naming and its fields' declarations, each a registered

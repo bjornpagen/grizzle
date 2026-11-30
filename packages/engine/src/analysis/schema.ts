@@ -37,7 +37,6 @@ import {
 import { deltaBoundOf } from "#compiler/analysis/theory/upkeep.ts"
 import { closedReads, closedReadsAmong } from "#compiler/check/closed.ts"
 import { DeclarationTable } from "#compiler/check/declarations.ts"
-import { failWith } from "#compiler/check/fail.ts"
 import {
 	closedReadNames,
 	generatedRule,
@@ -50,7 +49,7 @@ import {
 import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, refuse, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -466,7 +465,13 @@ const generatedLoc = (r: OwnedRelation, field: string): SourceLoc =>
 
 /** The refusal of generated field `field` of `r` for breaking `rule` (check/generated.ts). */
 const generatedRefused = (r: OwnedRelation, field: string, rule: GeneratedRule): never =>
-	failWith({ _tag: "GeneratedRefused", at: generatedLoc(r, field), relation: r.name, field, rule })
+	refuseWith({
+		_tag: "GeneratedRefused",
+		at: generatedLoc(r, field),
+		relation: r.name,
+		field,
+		rule
+	})
 
 /** How a field its caller writes is written: by its caller, never by PostgreSQL. */
 const callerWriting: FieldWriting = Object.freeze({ kind: "caller" })
@@ -1894,14 +1899,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const world: CheckedWorld = this.world
 		if (world.kind === "role" && world.base.#held.has(name)) {
-			return failWith({
+			return refuseWith({
 				_tag: "OutsideRole",
 				at: loc,
 				role: world.role.name,
 				access: { kind: "read", relation: name, base: world.base.owned.name }
 			})
 		}
-		return failWith({
+		return refuseWith({
 			_tag: "Refused",
 			at: loc,
 			refusal: "the relation is not in this query's schema"
@@ -2029,7 +2034,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			const declared = this.owned.contracts[d.name]
 			if (declared !== undefined) {
 				if (unwrap(descText(declared.desc)) !== text) {
-					failWith({
+					refuseWith({
 						_tag: "DuplicateIdentity",
 						at: loc,
 						duplicate: { kind: "domain", name: d.name, earlier: declared.loc }

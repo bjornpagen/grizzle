@@ -27,12 +27,13 @@ import {
 	fieldMark
 } from "#compiler/core/phantom.ts"
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
-import type {
-	ContractFieldDesc,
-	ExprDesc,
-	FieldDesc,
-	PgScalarName,
-	VariantFieldDesc
+import {
+	bareDesc,
+	type ContractFieldDesc,
+	type ExprDesc,
+	type FieldDesc,
+	type PgScalarName,
+	type VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
@@ -1005,10 +1006,6 @@ const subsetIn = (
 			)
 }
 
-/** A span's endpoint through its contracts: the declaration its carrier is read off. */
-const endpointBase = (desc: FieldDesc): FieldDesc =>
-	desc.kind === "domain" ? endpointBase(desc.base) : desc
-
 /**
  * The capability set of the type a FieldDesc declares, read off its carrier alone, before its rosters or a contract's
  * predicate are resolved: a contract's is its base's, as scalarAt gives it, and a span's its range carrier's. What a
@@ -1041,7 +1038,7 @@ export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
 		case "search":
 			return capabilitiesOf("tsvector")
 		case "range": {
-			const endpoint = endpointBase(desc.endpoint)
+			const endpoint = bareDesc(desc.endpoint)
 			return capabilitiesOf(
 				endpoint.kind === "pg" && endpoint.type === "date"
 					? "rangeDate"

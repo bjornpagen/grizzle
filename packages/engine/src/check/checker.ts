@@ -6,7 +6,6 @@ import { completeStated } from "#compiler/check/complete.ts"
 import type { CheckedNodeSpec, ScopedServices, StageScope } from "#compiler/check/context.ts"
 import { type Declared, DeclarationTable } from "#compiler/check/declarations.ts"
 import { only } from "#compiler/check/defined.ts"
-import { failWith } from "#compiler/check/fail.ts"
 import {
 	declaredKeys,
 	deliversNonIdentity,
@@ -64,6 +63,7 @@ import {
 	canonicalTextOf,
 	catchRefusal,
 	refuse,
+	refuseWith,
 	unwrap
 } from "#compiler/core/canonical.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
@@ -3076,7 +3076,7 @@ export class Checker {
 		if (world.kind === "role") {
 			const held = world.role.contexts[context.name]
 			if (held === undefined) {
-				failWith({
+				refuseWith({
 					_tag: "OutsideRole",
 					at: loc,
 					role: world.role.name,
@@ -3088,7 +3088,7 @@ export class Checker {
 				})
 			}
 			if (unwrap(descText(held)) !== text) {
-				failWith({
+				refuseWith({
 					_tag: "DuplicateIdentity",
 					at: loc,
 					duplicate: { kind: "context", name: context.name, earlier: world.role.loc }
@@ -3452,7 +3452,7 @@ export class Checker {
 		const out = this.stage(src.query.stage, inner)
 		for (const param of values.keys()) {
 			if (!resolver.used.has(param)) {
-				failWith({
+				refuseWith({
 					_tag: "Refused",
 					at: childLoc(childLoc(loc, "bind"), param),
 					refusal: "a bind map names only the imported query's parameters"
@@ -3559,7 +3559,7 @@ export class Checker {
 		for (const f of heading) {
 			const delivered = columnOf(deliveredHeading, f.name)
 			if (delivered === undefined) {
-				failWith({
+				refuseWith({
 					_tag: "Refused",
 					at: childLoc(loc, f.name),
 					refusal: "a relation parameter binds a query that delivers exactly its heading's fields"
@@ -3574,7 +3574,7 @@ export class Checker {
 			}
 		}
 		if (stray.length > 0) {
-			failWith({
+			refuseWith({
 				_tag: "Refused",
 				at: loc,
 				refusal: "a relation parameter binds a query that delivers exactly its heading's fields"
@@ -6107,7 +6107,7 @@ class RuleCheck {
 			const keys = this.#sourceKeys(occurrence.source)
 			const key = keys.find((k) => k.every((f) => bound.has(f)))
 			if (key === undefined) {
-				return failWith({
+				return refuseWith({
 					_tag: "FoldOverProjection",
 					at: pending.loc,
 					aggregate,

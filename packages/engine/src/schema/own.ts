@@ -14,15 +14,14 @@ import {
 	arrayText,
 	catchRefusal,
 	KeyLedger,
-	Refusal,
 	refuse,
+	refuseWith,
 	sameContent,
 	unwrap
 } from "#compiler/core/canonical.ts"
 import type { KeyFault, RoleRule } from "#compiler/core/causes.ts"
 import {
 	CompileError,
-	type CompileReason,
 	type KeyRefusal,
 	malformedDescription,
 	undeclaredRelation
@@ -52,41 +51,42 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { type NonEmptyCanonicalSet, nonEmptyNameSet } from "#compiler/core/set.ts"
 import {
 	type AdmittedClosedRelation,
+	bareDesc,
 	candidateKeyFields,
 	closedIdBase,
-	fieldTermsOf,
 	type CompareOp,
 	conjunctsOf,
 	type ContextDesc,
 	type ContractFieldDesc,
+	declaredNaming,
 	decodeRoleOver,
+	definitionFields,
 	descIdentities,
 	descIdentity,
 	descText,
 	descTextOver,
-	type ExprDesc,
 	exprChildren,
+	type ExprDesc,
 	type FieldDesc,
+	fieldTermsOf,
 	fieldTypes,
+	heldRelation,
+	leadsWithHeading,
+	levelChain,
 	type LiteralDesc,
 	type LoginDesc,
 	nestedFields,
 	type QueryDesc,
-	definitionFields,
-	heldRelation,
-	leadsWithHeading,
 	type RelationDesc,
 	type RelationNaming,
-	type RosterNaming,
-	declaredNaming,
 	type RoleDesc,
 	type RoleEntryDesc,
 	type RosterDesc,
-	levelChain,
+	type RosterNaming,
 	rosterOrderOf,
 	type SchemaDesc,
-	type SchemaRelationDesc,
 	schemaLevelDesc,
+	type SchemaRelationDesc,
 	type SelectionDesc,
 	type SideDesc,
 	type SlotsDesc,
@@ -476,11 +476,6 @@ const distinctKeys = (
 	return keys
 }
 
-/** A refusal for `reason`, a reason with facts beyond a sentence. A function declaration, as fail is. */
-function failWith(reason: CompileReason): never {
-	throw new Refusal(CompileError.make(reason))
-}
-
 /**
  * A unit as ownership resolved it (ir/desc.ts UnitDesc): its name, its key, the lowest level that states it, every
  * stored relation that sits under it, each relation under one unit at most, and whether it is sealed at founding.
@@ -658,7 +653,7 @@ const ownUnits = (
 	}
 	for (const st of statements) {
 		if (st.kind === "mutable" && !unitOf.has(st.relation)) {
-			failWith({
+			refuseWith({
 				_tag: "Refused",
 				at: st.loc,
 				refusal:
@@ -667,7 +662,7 @@ const ownUnits = (
 		}
 		const under = st.kind === "mutable" ? unitOf.get(st.relation) : undefined
 		if (st.kind === "mutable" && under !== undefined && units.get(under.unit)?.sealed === true) {
-			failWith({
+			refuseWith({
 				_tag: "Refused",
 				at: st.loc,
 				refusal:
@@ -787,7 +782,7 @@ const pairSides = (
 	s: StatementEntry
 ): NonEmptyReadonlyArray<SidePair> => {
 	const unequal = (): never =>
-		failWith({ _tag: "Refused", at: s.desc.loc, refusal: "the sides' field types differ" })
+		refuseWith({ _tag: "Refused", at: s.desc.loc, refusal: "the sides' field types differ" })
 	if (right.terms.length > left.terms.length) {
 		unequal()
 	}
@@ -1261,7 +1256,7 @@ const fixedField = (e: ExprDesc): string | undefined => {
 
 /** Whether a field is a span, through any depth of contracts: a containment pairing one is a coverage law. */
 const spanned = (desc: FieldDesc | undefined): boolean =>
-	desc?.kind === "range" || (desc?.kind === "domain" && spanned(desc.base))
+	desc !== undefined && bareDesc(desc).kind === "range"
 
 /**
  * Whether a side of an ordinary relation reads its facts by fields of no span, every fact or a selection of them: the
@@ -1293,7 +1288,7 @@ const ownedLevels = (
 		const ident = identifierOf(installation)
 		const prior = schemas.get(ident)
 		if (prior !== undefined) {
-			failWith({
+			refuseWith({
 				_tag: "IdentifierCollision",
 				at: level.loc,
 				other: prior.loc,
@@ -1495,7 +1490,7 @@ class Owner {
 					continue
 				}
 				if (textOf(prior.desc) !== textOf(r)) {
-					failWith({
+					refuseWith({
 						_tag: "DuplicateIdentity",
 						at: r.loc,
 						duplicate: { kind: "relation", name: r.name, earlier: prior.desc.loc }
@@ -1521,7 +1516,7 @@ class Owner {
 	#statementRelation(name: string, s: StatementEntry): RelationEntry {
 		const entry = this.#relations.get(name)
 		if (entry === undefined) {
-			return failWith(undeclaredRelation(s.desc.loc, name))
+			return refuseWith(undeclaredRelation(s.desc.loc, name))
 		}
 		return entry
 	}
@@ -1600,7 +1595,7 @@ class Owner {
 		if (prior === undefined) {
 			this.#contracts.set(d.name, { desc: d, text: textOf(d), loc, level })
 		} else if (prior.text !== textOf(d)) {
-			failWith({
+			refuseWith({
 				_tag: "DuplicateIdentity",
 				at: loc,
 				duplicate: { kind: "domain", name: d.name, earlier: prior.loc }
@@ -1650,7 +1645,7 @@ class Owner {
 							level: entry.level
 						})
 					} else if (prior.text !== textOf(d)) {
-						failWith({
+						refuseWith({
 							_tag: "DuplicateIdentity",
 							at: locOf(field),
 							duplicate: { kind: "variant", name: d.name, earlier: prior.loc }
@@ -2113,7 +2108,7 @@ class Owner {
 			return entry?.desc.kind === "relation" && entry.level < s.level ? entry : undefined
 		}
 		const refuse = (relation: string, entry: RelationEntry): never =>
-			failWith({
+			refuseWith({
 				_tag: "LevelRefused",
 				at: s.desc.loc,
 				statement: statementLabel(s.desc),
@@ -2240,7 +2235,7 @@ class Owner {
 				if (
 					d.side.terms.some((t) => t.kind === "field" && fieldsOf[t.field]?.type.kind === "bit")
 				) {
-					failWith({
+					refuseWith({
 						_tag: "Refused",
 						at: d.loc,
 						refusal: "a key lists no set: a set's bit string is too wide for an index entry"
@@ -2275,7 +2270,7 @@ class Owner {
 				const [field, ...rest] = entry.desc.primaryKey
 				const decl = entry.desc.fields[d.field]
 				if (field !== d.field || rest.length > 0 || decl === undefined || !isDrawnType(decl.type)) {
-					failWith({
+					refuseWith({
 						_tag: "Refused",
 						at: d.loc,
 						refusal:
@@ -2956,7 +2951,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	const label = `role ${desc.name}`
 	/** The role's refusal at `loc` for breaking `rule`. A function declaration, so control flow knows it never returns. */
 	function broken(loc: SourceLoc, rule: RoleRule): never {
-		failWith({ _tag: "RoleRefused", at: loc, role: desc.name, rule })
+		refuseWith({ _tag: "RoleRefused", at: loc, role: desc.name, rule })
 	}
 	/** A role's name is a declared name: its PostgreSQL role and its schema are `<schema>__<name>`. Its login's
 	 * ownership holds it apart from the login's other names. */
@@ -2971,14 +2966,14 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		if (e.kind === "whole") {
 			const relation = base.relations[e.name]
 			if (relation === undefined) {
-				failWith({
+				refuseWith({
 					_tag: "Refused",
 					at: e.loc,
 					refusal: "a whole entry is a relation of the base under its own name"
 				})
 			}
 			if (relation.kind === "derived") {
-				failWith({
+				refuseWith({
 					_tag: "Refused",
 					at: e.loc,
 					refusal:
@@ -3021,7 +3016,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 			broken(e.loc, { kind: "entryContext", entry: e.name, context: contextBreak.context })
 		}
 		if (contextBreak?.kind === "another") {
-			failWith({
+			refuseWith({
 				_tag: "DuplicateIdentity",
 				at: e.loc,
 				duplicate: { kind: "context", name: contextBreak.context, earlier: desc.loc }
@@ -3098,7 +3093,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	}
 	const scoped = ownersOf(base.desc, desc.scope)
 	if (!scoped.ok) {
-		failWith({ _tag: "ScopeRefused", at: desc.loc, role: desc.name, rule: scoped.error.rule })
+		refuseWith({ _tag: "ScopeRefused", at: desc.loc, role: desc.name, rule: scoped.error.rule })
 	}
 	/** A field's type as its value carries it (scalar/registry.ts scalarTypeOf), the base's rosters resolving a code. */
 	const rosters = new Map(rostersOf(base).map((r) => [r.closed, r] as const))
@@ -3123,7 +3118,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 				return bound === undefined || keyed === undefined || !compatible(bound, keyed)
 			})
 			if (apart) {
-				failWith({
+				refuseWith({
 					_tag: "ScopeRefused",
 					at: desc.loc,
 					role: desc.name,
@@ -3133,7 +3128,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		}
 		const contextBreak = entryContextBreak(desc.contexts, queryUses(query).contexts)
 		if (contextBreak?.kind === "undeclared") {
-			failWith({
+			refuseWith({
 				_tag: "OutsideRole",
 				at: desc.loc,
 				role: desc.name,
@@ -3145,7 +3140,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 			})
 		}
 		if (contextBreak?.kind === "another") {
-			failWith({
+			refuseWith({
 				_tag: "DuplicateIdentity",
 				at: desc.loc,
 				duplicate: { kind: "context", name: contextBreak.context, earlier: desc.loc }
@@ -3153,7 +3148,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		}
 		for (const read of [...queryUses(query).relations].toSorted(compareStrings)) {
 			if (relations[read]?.kind !== "whole") {
-				failWith({
+				refuseWith({
 					_tag: "OutsideRole",
 					at: desc.loc,
 					role: desc.name,
@@ -3266,7 +3261,7 @@ export const ownLogin = (desc: LoginDesc): Result.Result<OwnedLogin, CompileErro
 				desc.roles.map((d) => {
 					const r = unwrap(ownRole(d))
 					if (r.base.fingerprint !== base.fingerprint || r.base.name !== base.name) {
-						failWith({
+						refuseWith({
 							_tag: "LoginRefused",
 							at: r.loc,
 							login: desc.name,

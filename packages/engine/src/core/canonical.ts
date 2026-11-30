@@ -11,6 +11,7 @@ import {
 } from "@bjornpagen/grizzle-text/utf8"
 import {
 	CompileError,
+	type CompileReason,
 	isCompileError,
 	type KeyRefusal,
 	malformedArtifact,
@@ -268,7 +269,15 @@ export const orThrow = <A>(result: Result.Result<A, CompileError>): A => {
  * never returns.
  */
 export function refuse(tag: ProseTag, loc: SourceLoc, text: string): never {
-	throw new Refusal(CompileError.make(prose(tag, loc, text)))
+	return refuseWith(prose(tag, loc, text))
+}
+
+/**
+ * Throws the refusal of `reason`, a reason with facts beyond a sentence, as refuse throws one in prose. A function
+ * declaration, so control flow knows a call never returns.
+ */
+export function refuseWith(reason: CompileReason): never {
+	throw new Refusal(CompileError.make(reason))
 }
 
 /** Runs `f`, turning a thrown Refusal into a failure; any other throw is a defect and propagates. */

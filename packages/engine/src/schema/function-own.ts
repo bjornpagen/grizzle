@@ -12,12 +12,13 @@ import {
 } from "#compiler/core/identity.ts"
 import { type SourceLoc, labeledChildLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type {
-	FieldDesc,
-	FunctionDesc,
-	FunctionTypeDesc,
-	HeadingDesc,
-	SchemaDesc
+import {
+	bareDesc,
+	type FieldDesc,
+	type FunctionDesc,
+	type FunctionTypeDesc,
+	type HeadingDesc,
+	type SchemaDesc
 } from "#compiler/ir/desc.ts"
 
 /**
@@ -83,8 +84,10 @@ const headingsOf = (t: FunctionTypeDesc): ReadonlyArray<HeadingDesc> =>
  * value to the roster's domain alone, so a function's closed id is of its whole roster. A variant's arm field of a
  * subset is its domain's, which the call casts the function's value to (physical/ddl/variants.ts).
  */
-const subsetId = (t: FieldDesc): boolean =>
-	t.kind === "closedId" ? t.only !== undefined : t.kind === "domain" && subsetId(t.base)
+const subsetId = (t: FieldDesc): boolean => {
+	const bare = bareDesc(t)
+	return bare.kind === "closedId" && bare.only !== undefined
+}
 
 /** The refusal of a signature over a type no declared function takes (signatureType), as the types name it. */
 const signatureRefused = (loc: SourceLoc): CompileError =>

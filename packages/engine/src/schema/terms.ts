@@ -5,10 +5,11 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
 import {
+	bareDesc,
 	type CompareOp,
 	connectiveExpr,
-	type ExprDesc,
 	exprChildren,
+	type ExprDesc,
 	type FieldDesc,
 	type LiteralDesc,
 	type Located,
@@ -199,8 +200,7 @@ const connective =
 		)
 	}
 
-const isTextDesc = (desc: FieldDesc): boolean =>
-	desc.kind === "text" || (desc.kind === "domain" && isTextDesc(desc.base))
+const isTextDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "text"
 
 const integerDesc: FieldDesc = { kind: "pg", type: "int4" }
 const integerType: TermType = {
