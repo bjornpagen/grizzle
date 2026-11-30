@@ -316,16 +316,25 @@ const programDescOf = (
 			pagedQuery
 		)
 	}
+	return valueFound(program, served, noClock)
+}
+
+/**
+ * A query, ordered query or ChangeSet value with its Description and the schema it was written over: a read's
+ * Description `desc` of its query's, a ChangeSet's its own with its member binding `clock`; undefined for any other.
+ */
+const valueFound = (
+	program: unknown,
+	desc: (query: QueryDesc) => ReadDesc,
+	clock: ClockBinding
+): ProgramFound | undefined => {
 	if (isQueryValue(program)) {
-		return queryFound((query) => ({ kind: "query", value: program, desc: served(query) }), program)
+		return queryFound((query) => ({ kind: "query", value: program, desc: desc(query) }), program)
 	}
 	if (isOrderedValue(program)) {
-		return queryFound(
-			(query) => ({ kind: "ordered", value: program, desc: served(query) }),
-			program
-		)
+		return queryFound((query) => ({ kind: "ordered", value: program, desc: desc(query) }), program)
 	}
-	return changeSetFound(program, noClock)
+	return changeSetFound(program, clock)
 }
 
 /** A ChangeSet value with its Description and the schema it was built over, its member binding `clock`. */
@@ -353,20 +362,12 @@ const changeSetFound = (program: unknown, clock: ClockBinding): ProgramFound | u
 const clockedFound = (
 	program: QueryValue | OrderedValue | ChangeSetValue,
 	clock: ClockBinding
-): ProgramFound | undefined => {
-	const desc = (query: QueryDesc): ReadDesc => ({
-		kind: "clocked",
-		clock,
-		program: { kind: "answered", query }
-	})
-	if (isQueryValue(program)) {
-		return queryFound((query) => ({ kind: "query", value: program, desc: desc(query) }), program)
-	}
-	if (isOrderedValue(program)) {
-		return queryFound((query) => ({ kind: "ordered", value: program, desc: desc(query) }), program)
-	}
-	return changeSetFound(program, clock)
-}
+): ProgramFound | undefined =>
+	valueFound(
+		program,
+		(query): ReadDesc => ({ kind: "clocked", clock, program: { kind: "answered", query } }),
+		clock
+	)
 
 /**
  * The Description a workload records of a program: a read's as its member serves it (ReadDesc), and a ChangeSet's own,
