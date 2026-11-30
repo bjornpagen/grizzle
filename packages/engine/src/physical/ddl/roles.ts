@@ -84,25 +84,10 @@ import {
 	roleView
 } from "#compiler/physical/ddl/names.ts"
 import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
-
-/** A function a role executes beside its statements' own: a head's stamp function, or a declared function its served
- * programs reach. */
-type CalledFunction = StampFunction | InstalledFunction
-
-/**
- * What a role holds beside its statements' own objects: EXECUTE on each function it calls, and SELECT and DELETE on the
- * head table of each place of a relation it deletes from, whose deletes delete the heads of the groups they remove
- * (write/insert/stamp.ts placeReleases).
- */
-interface Held {
-	readonly called: ReadonlyArray<CalledFunction>
-	readonly released: ReadonlyArray<{ readonly node: Node<"structure">; readonly table: ObjectName }>
-}
 import type { LoginFence, RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type { HeadStanding } from "#compiler/schema/entry.ts"
 import type { OwnedEntry, OwnedLogin, OwnedRole, OwnedWorldEntry } from "#compiler/schema/own.ts"
-
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	ColumnPrivilege,
@@ -116,6 +101,7 @@ import type {
 	Select,
 	SqlStatement,
 	TextSetting,
+	TypeRef,
 	TypeSchema
 } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
@@ -149,6 +135,20 @@ import {
 	relationUniques
 } from "#compiler/write/insert/unique.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
+
+/** A function a role executes beside its statements' own: a head's stamp function, or a declared function its served
+ * programs reach. */
+type CalledFunction = StampFunction | InstalledFunction
+
+/**
+ * What a role holds beside its statements' own objects: EXECUTE on each function it calls, and SELECT and DELETE on the
+ * head table of each place of a relation it deletes from, whose deletes delete the heads of the groups they remove
+ * (write/insert/stamp.ts placeReleases).
+ */
+interface Held {
+	readonly called: ReadonlyArray<CalledFunction>
+	readonly released: ReadonlyArray<{ readonly node: Node<"structure">; readonly table: ObjectName }>
+}
 
 /**
  * Generic plans, always: plan_cache_mode at force_generic_plan, under which a session plans each statement it prepares
@@ -649,6 +649,46 @@ interface WorldFunction {
 }
 
 /**
+ * A writable entry's boolean function `named` of `params` (a filter or a probe): SQL, STABLE, SECURITY DEFINER, so it
+ * reads its table and its membership as the owner, its value `body`, PUBLIC holding nothing on it; in Publish, the
+ * enforcement of `what`.
+ */
+const worldFunction = (
+	b: InstallBuilder,
+	named: Identity<"filter" | "keyProbe" | "uniqueProbe">,
+	params: ReadonlyArray<{ readonly column: string; readonly type: TypeRef }>,
+	body: Expr,
+	what: string
+): WorldFunction => {
+	const ident = b.name(named)
+	const name: FunctionName = { schema: b.schema, name: ident, args: params.map((p) => p.type) }
+	return {
+		name,
+		spec: {
+			kind: "worldFunction",
+			ident: b.qualified("function", named),
+			ddl: [
+				{
+					kind: "createFunction",
+					advice: noAdvice,
+					language: "sql",
+					name: objectName(b.schema, ident),
+					volatility: "STABLE",
+					parallel: "UNSAFE",
+					security: "DEFINER",
+					returns: "boolean",
+					params: params.map((p) => ({ name: p.column, type: p.type })),
+					body
+				},
+				revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [name] })
+			],
+			reasons: [enforcement(what)],
+			phase: "publish"
+		}
+	}
+}
+
+/**
  * The rows of T a writable entry holds, which its policy holds the role's reads and writes of T to: "every" row, for a
  * whole entry and for a query entry whose filter is none, which narrows nothing the role's grants do not; or a
  * "narrowed" set, a query entry's with a filter, whose predicate over T's row is `filter`. `over` is the same predicate
@@ -924,48 +964,23 @@ const writePlan = (
 	/** A probe by its identity of its parameters (write/insert/unique.ts probeIdentity, probeParams), each at its base
 	 * type, true where a fact of T outside the entry meets them at its object (renderProbes). */
 	const probe = (probed: OutsideProbe): WorldFunction => {
-		const named = probeIdentity(theory, e.name, probed)
 		const what = probed.kind === "key" ? "the keys" : `the unique object ${probed.object.name}`
-		const probeIdent = b.name(named)
 		const allocated = fieldColumns(probeParams(probed), (f, i) => ({
 			column: column(f),
 			type: baseTypeRef(b.names, f.type),
 			position: i + 1
 		}))
-		const params = allocated.columns
 		const given = (field: LawField): Expr => {
 			const p = allocated.of(field)
 			return param(p.position, p.type)
 		}
-		const probeName: FunctionName = {
-			schema: b.schema,
-			name: probeIdent,
-			args: params.map((p) => p.type)
-		}
-		return {
-			name: probeName,
-			spec: {
-				kind: "worldFunction",
-				ident: b.qualified("function", named),
-				ddl: [
-					{
-						kind: "createFunction",
-						advice: noAdvice,
-						language: "sql",
-						name: objectName(b.schema, probeIdent),
-						volatility: "STABLE",
-						parallel: "UNSAFE",
-						security: "DEFINER",
-						returns: "boolean",
-						params: params.map((p) => ({ name: p.column, type: p.type })),
-						body: bodyOf(probed, given)
-					},
-					revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [probeName] })
-				],
-				reasons: [enforcement(`${what} of the writable entry ${role.name}.${e.name}`)],
-				phase: "publish"
-			}
-		}
+		return worldFunction(
+			b,
+			probeIdentity(theory, e.name, probed),
+			allocated.columns,
+			bodyOf(probed, given),
+			`${what} of the writable entry ${role.name}.${e.name}`
+		)
 	}
 	const probes = entryProbes(b.model, { write: e, relation: written }).map(probe)
 	const probeGrants: ReadonlyArray<SqlStatement> = isNonEmpty(probes)
@@ -975,15 +990,12 @@ const writePlan = (
 	if (!filterReadsOther(writable)) {
 		return { membership, functions: probes, grants: [...grants, ...probeGrants] }
 	}
-	const filterNamed = identity.filter(theory, e.name)
-	const fnIdent = b.name(filterNamed)
 	/** The fields of T the membership reads, each with its column and its base type, the type the membership reads it
 	 * at and the filter function's parameter's. */
 	const fields = filterFields(writable).map((field) => ({
 		column: column(field),
 		type: baseTypeRef(b.names, field.type)
 	}))
-	const name: FunctionName = { schema: b.schema, name: fnIdent, args: fields.map((f) => f.type) }
 	const body = unwrap(
 		renderMembership(writable, {
 			schema: cx.checked,
@@ -992,31 +1004,21 @@ const writePlan = (
 			row: (f, position) => param(position + 1, baseTypeRef(b.names, f.type))
 		})
 	)
-	const spec: ObjectSpec<"publish"> = {
-		kind: "worldFunction",
-		ident: b.qualified("function", filterNamed),
-		ddl: [
-			{
-				kind: "createFunction",
-				advice: noAdvice,
-				language: "sql",
-				name: objectName(b.schema, fnIdent),
-				volatility: "STABLE",
-				parallel: "UNSAFE",
-				security: "DEFINER",
-				returns: "boolean",
-				params: fields.map((f) => ({ name: f.column, type: f.type })),
-				body
-			},
-			revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [name] })
-		],
-		reasons: [enforcement(`the writable entry ${role.name}.${e.name}`)],
-		phase: "publish"
-	}
+	const filter = worldFunction(
+		b,
+		identity.filter(theory, e.name),
+		fields,
+		body,
+		`the writable entry ${role.name}.${e.name}`
+	)
 	return {
 		membership,
-		functions: [{ name, spec }, ...probes],
-		grants: [...grants, grant(["EXECUTE"], { kind: "FUNCTION", names: [name] }), ...probeGrants]
+		functions: [filter, ...probes],
+		grants: [
+			...grants,
+			grant(["EXECUTE"], { kind: "FUNCTION", names: [filter.name] }),
+			...probeGrants
+		]
 	}
 }
 
@@ -1592,21 +1594,25 @@ const addRole = (
 	const viewStatements: Array<SqlStatement> = []
 	const viewSchemas = new Map<string, Node<"publish">>()
 	const queries: Array<Extract<RoleRelation, { readonly kind: "world" }>> = []
+	/** The whole view of the relation `name` read: its heading's domains used, the view read and created before the
+	 * role's grants, with its schema. */
+	const readWhole = (name: string): void => {
+		const view = defined(whole.get(name), `the whole view of ${name}`)
+		columnDomains(b, view.heading, use)
+		read.push(view.create.name)
+		viewStatements.push(view.create)
+		viewSchemas.set(view.schema.name, view.schema.node)
+		after.push(view.node)
+	}
 	for (const r of checked.entries.map(roleRelation(checked))) {
 		switch (r.kind) {
 			case "closed":
 				columnDomains(b, r.relation.fields, use)
 				break
 			case "stored":
-			case "derived": {
-				const view = defined(whole.get(r.entry.name), `the whole view of ${r.entry.name}`)
-				columnDomains(b, view.heading, use)
-				read.push(view.create.name)
-				viewStatements.push(view.create)
-				viewSchemas.set(view.schema.name, view.schema.node)
-				after.push(view.node)
+			case "derived":
+				readWhole(r.entry.name)
 				break
-			}
 			case "world":
 				queries.push(r)
 				break
@@ -1616,12 +1622,7 @@ const addRole = (
 	 * InstallNames canonicalWholeView), granted SELECT on it, with USAGE on its schema. */
 	const anonymous = anonymousTables(checked)
 	for (const { name } of anonymous) {
-		const view = defined(whole.get(name), `the whole view of ${name}`)
-		columnDomains(b, view.heading, use)
-		read.push(view.create.name)
-		viewStatements.push(view.create)
-		viewSchemas.set(view.schema.name, view.schema.node)
-		after.push(view.node)
+		readWhole(name)
 	}
 	/** Its own schema, of its query entries' views, which it holds exactly when it holds a query entry. */
 	const ownSchema: Array<string> = []

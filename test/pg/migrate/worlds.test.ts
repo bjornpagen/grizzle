@@ -238,9 +238,9 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 	kills: [
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
-			original: "\t\t\t\tviewSchemas.set(view.schema.name, view.schema.node)\n",
+			original: "\t\tviewSchemas.set(view.schema.name, view.schema.node)\n",
 			replacement:
-				"\t\t\t\tfor (const w of whole.values()) {\n\t\t\t\t\tviewSchemas.set(w.schema.name, w.schema.node)\n\t\t\t\t}\n",
+				"\t\tfor (const w of whole.values()) {\n\t\t\tviewSchemas.set(w.schema.name, w.schema.node)\n\t\t}\n",
 			why: "A role holding any relation whole is granted USAGE on every level's schema of whole views (physical/ddl/roles.ts), where it holds USAGE only on the schemas of the whole views it reads, so the viewer, who holds relations of the base alone, holds USAGE on the derived relation's level's schema of whole views: the installed-catalog checker finds it."
 		},
 		{
@@ -265,14 +265,14 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
-			original: "\t\t\t\tread.push(view.create.name)",
-			replacement: "\t\t\t\tappendAll(read, [...whole.values()].map((v) => v.create.name))",
+			original: "\t\tread.push(view.create.name)",
+			replacement: "\t\tappendAll(read, [...whole.values()].map((v) => v.create.name))",
 			why: "Every role is granted SELECT on every whole view, so the viewer reads the documents' whole view, which it does not hold: a read the installed-catalog checker refuses as a grant to a role not holding the relation, and the certifier's bound of the viewer misses."
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
-			original: "\t\t\t\tviewSchemas.set(view.schema.name, view.schema.node)",
-			replacement: "\t\t\t\tafter.push(view.schema.node)",
+			original: "\t\tviewSchemas.set(view.schema.name, view.schema.node)",
+			replacement: "\t\tafter.push(view.schema.node)",
 			why: "A role holds SELECT on its whole views and no USAGE on their schema of whole views, so PostgreSQL refuses every read of them (42501), which the installed-catalog checker refuses as a missing USAGE."
 		}
 	]
