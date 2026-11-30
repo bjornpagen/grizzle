@@ -20,13 +20,7 @@ import { navigateQuery, Navigation } from "#compiler/analysis/theory/navigate.ts
 import { editedBy } from "#compiler/analysis/theory/refill.ts"
 import { immediateEvidence } from "#compiler/analysis/theory/theory.ts"
 import { clockParams, sourcedParams } from "#compiler/check/clock.ts"
-import {
-	CheckSession,
-	checkFill,
-	checkMember,
-	checkReadBack,
-	checkRelation
-} from "#compiler/check/index.ts"
+import { CheckSession, checkMember, checkReadBack, checkRelation } from "#compiler/check/index.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
 import { catchRefusal, Refusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
@@ -2235,7 +2229,7 @@ const compile = (
 	): RelNode =>
 		merger.add(
 			unwrap(
-				checkFill(
+				checkMember(
 					base,
 					{ op, relation, query: fillQuery(entry, input, loc), loc },
 					{ label: `${op} ${entry.entry}`, clock, session }

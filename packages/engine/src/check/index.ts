@@ -2,7 +2,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { pipelinedOverSearch } from "#compiler/check/approximate/attach.ts"
 import { Checker, type CheckOptions, type RootRole } from "#compiler/check/checker.ts"
 import { validateQueryStructure } from "#compiler/check/description.ts"
-import { rootLoc } from "#compiler/check/fail.ts"
 import { checkMemberHeading } from "#compiler/check/member.ts"
 import { resolveImport, resolveQuery } from "#compiler/check/params.ts"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
@@ -10,7 +9,7 @@ import type { CheckSession } from "#compiler/check/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
+import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { assembledDag } from "#compiler/ir/dag.ts"
 import type { InferredQuery, ReadBackDesc, WriteOp } from "#compiler/ir/desc.ts"
@@ -95,7 +94,9 @@ export const checkQuery = (
 	Result.flatMap(
 		validateQueryStructure(desc, { read: options.read, session: options.session }),
 		(q) =>
-			catchRefusal(() => run(checked, q, options, rootLoc(options.label), { kind: options.read }))
+			catchRefusal(() =>
+				run(checked, q, options, SourceLoc(options.label, []), { kind: options.read })
+			)
 	)
 
 /**
@@ -111,7 +112,9 @@ export const checkRelation = (
 ): Result.Result<AdmittedQuery, CompileError> =>
 	Result.flatMap(validateQueryStructure(query, { read: "rows", session: options.session }), (q) =>
 		catchRefusal(() =>
-			run(checked, q, { ...options, read: "rows" }, rootLoc(options.label), { kind: "relation" })
+			run(checked, q, { ...options, read: "rows" }, SourceLoc(options.label, []), {
+				kind: "relation"
+			})
 		)
 	)
 
@@ -145,7 +148,7 @@ export const checkClosedImport = (
 	const options: CheckOptions = { read: "rows", label, clock: noClock, session }
 	return Result.flatMap(validateQueryStructure(query, { read: "rows", session }), (q) =>
 		catchRefusal(() => {
-			const loc = rootLoc(label)
+			const loc = SourceLoc(label, [])
 			const node = Checker.closedImport(base, options, resolveImport(q, session), loc)
 			return admit({ dag: assembledDag([node]), params: [] }, loc)
 		})
@@ -188,27 +191,13 @@ const memberQuery = (
 	return query
 }
 
-/** A described member's LogicalQuery, with its head checked against the relation (DescribedHeadingMismatch). */
-export const checkMember = (
-	checked: SchemaReading,
-	member: DescribedMember,
-	options: Omit<CheckOptions, "read">
-): Result.Result<AdmittedQuery, CompileError> =>
-	catchRefusal(() =>
-		memberQuery(
-			checked,
-			member,
-			unwrap(validateQueryStructure(member.query, { read: "rows", session: options.session })),
-			options
-		)
-	)
-
 /**
- * A query entry's fill (write/frontend/entry.ts fillQuery), checked as a member of the entry's target: the front end
- * builds it from the role's checked entry, so it is no Description to decode, and its relation parameter is the unit
- * relation, of no field, for an entry of no head field, which no author declares.
+ * A described member's LogicalQuery, with its head checked against the relation (DescribedHeadingMismatch): a
+ * ChangeSet's member, or a query entry's fill (write/frontend/entry.ts fillQuery), which the front end builds from the
+ * role's checked entry, its relation parameter the unit relation, of no field, for an entry of no head field, which no
+ * author declares.
  */
-export const checkFill = (
+export const checkMember = (
 	checked: SchemaReading,
 	member: DescribedMember,
 	options: Omit<CheckOptions, "read">

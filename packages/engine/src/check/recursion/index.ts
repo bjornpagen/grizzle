@@ -1,6 +1,6 @@
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { RecursionPlugin } from "#compiler/check/context.ts"
-import { only as onlyMember } from "#compiler/check/defined.ts"
+import { only } from "#compiler/check/defined.ts"
 import { factorArms } from "#compiler/check/recursion/factor.ts"
 import { carryOrigin, correlationColumns, originParents } from "#compiler/check/recursion/origin.ts"
 import { entryRules, type RelationReads, scanArms } from "#compiler/check/recursion/scan.ts"
@@ -11,8 +11,10 @@ import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 
 /** The location of a list's one member, or `fallback` for a list of none or several. */
-const only = (list: ReadonlyArray<{ readonly loc: SourceLoc }>, fallback: SourceLoc): SourceLoc =>
-	onlyMember(list)?.loc ?? fallback
+const soleLoc = (
+	list: ReadonlyArray<{ readonly loc: SourceLoc }>,
+	fallback: SourceLoc
+): SourceLoc => only(list)?.loc ?? fallback
 
 /**
  * Recursion admission: query(S).recursive(name, { row, base, rec }) to a checked Recursive node.
@@ -104,7 +106,15 @@ export const recursion: RecursionPlugin = {
 		const origin = state
 			.filter((c) => !row.has(c.name) || correlation.has(c.name))
 			.map((c) => c.name)
-		const base = conform(cx, def.name, baseNode, state, "base", only(arms.base, baseLoc), new Map())
+		const base = conform(
+			cx,
+			def.name,
+			baseNode,
+			state,
+			"base",
+			soleLoc(arms.base, baseLoc),
+			new Map()
+		)
 		const { rec } = arms
 		if (!isNonEmpty(rec)) {
 			return base
@@ -120,7 +130,7 @@ export const recursion: RecursionPlugin = {
 		const recursive = cx.reserve()
 		const self = cx.node({ kind: "SelfRef", recursive, heading: state }, recLoc)
 		const stepRule = carryOrigin(
-			onlyMember(rec)?.rule ??
+			only(rec)?.rule ??
 				factorArms(
 					rec,
 					[...row.keys()],
@@ -130,7 +140,15 @@ export const recursion: RecursionPlugin = {
 			originParents(stage, origin, baseLoc)
 		)
 		const stepNode = cx.arms([stepRule], scope, recLoc, self)
-		const step = conform(cx, def.name, stepNode, state, "rec", only(rec, recLoc), verdict.counters)
+		const step = conform(
+			cx,
+			def.name,
+			stepNode,
+			state,
+			"rec",
+			soleLoc(rec, recLoc),
+			verdict.counters
+		)
 		return cx.define(
 			recursive,
 			{
