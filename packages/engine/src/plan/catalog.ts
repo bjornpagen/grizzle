@@ -20,7 +20,7 @@ export {
 export { missing } from "#compiler/ir/physical.ts"
 export { paramDomainsOf, structuralRegex } from "#compiler/physical/ddl/domains.ts"
 export type { InstallNames } from "#compiler/physical/ddl/names.ts"
-export { loginStartupOptions } from "#compiler/physical/ddl/roles.ts"
+export { loginStartupOptions } from "#compiler/physical/ddl/startup.ts"
 export { vectorExtension } from "#compiler/physical/vector/storage.ts"
 export { admitSchemaDesc } from "#compiler/schema/admit.ts"
 export * as C from "#compiler/sql/catalog.ts"

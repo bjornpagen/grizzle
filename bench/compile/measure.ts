@@ -32,10 +32,10 @@ import {
 	type Scale,
 	statementsOf
 } from "#bench/compile/schema.ts"
-import { checkFiles } from "#cli/check.ts"
+import { committedInstallations } from "#cli/committed.ts"
 import { resolveConfig } from "#cli/config.ts"
+import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { processMeter } from "#cli/main.ts"
-import { readTargets } from "#cli/migrate.ts"
 import { type ConfigLoader, runCli } from "#cli/run.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { login } from "#compiler/program/workload/login.ts"
@@ -210,21 +210,24 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 	const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-bench-compile-" })
 	const file = `${dir}/grizzle.config.ts`
 	const config = defineConfig({
-		schemas: [made.base],
-		logins: [made.web],
+		installations: () => Promise.resolve({ schemas: [made.base], logins: [made.web] }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection: () => owner
 	})
-	const load: ConfigLoader = (at) => Effect.succeed({ file: at, value: config, closure: [] })
+	const load: ConfigLoader = (at) => Effect.succeed({ file: at, value: config, closure: () => [] })
 	const generate = yield* command("generate", ["generate", file, "--name", "init"], dir, load)
 	const check = yield* command("check", ["check", file], dir, load)
 	const [resolved, migrate] = yield* timedEffect(
 		Effect.gen(function* () {
 			const resolved = yield* resolveConfig(config, file)
-			const checks = yield* checkFiles(resolved, dir)
-			yield* readTargets(resolved)
-			return { resolved, findings: Arr.flatMap(checks, (c) => c.findings) }
+			const installations = yield* committedInstallations(resolved.migrations)
+			const checks = yield* checkFiles(installations, dir)
+			return {
+				installations,
+				targets: Arr.map(installations, targetOf),
+				findings: Arr.flatMap(checks, (c) => c.findings)
+			}
 		})
 	)
 	if (Arr.isReadonlyArrayNonEmpty(resolved.findings)) {
@@ -233,7 +236,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 			reason: `the committed files have ${resolved.findings.length} findings`
 		})
 	}
-	const directory = Option.getOrUndefined(Arr.head(resolved.resolved.schemas))?.directory
+	const directory = Option.getOrUndefined(Arr.head(resolved.installations))?.installation.directory
 	if (directory === undefined) {
 		return yield* new PhaseFailed({ phase: "layer", reason: "the configuration lists no schema" })
 	}

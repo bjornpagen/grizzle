@@ -15,14 +15,16 @@
  * each login, under the snapshot.json text the draft lays out.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { snapshotServedEntry } from "#adapter/served/compile.ts"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { login } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
@@ -79,15 +81,17 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				const above = login(Reports, "reports", [reporter], {
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
-				const config = yield* resolveConfig(
-					defineConfig({
-						schemas: [Reports],
-						logins: [below, above],
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: () => offlineOwner
-					}),
-					file
+				const config = yield* Effect.flatMap(
+					resolveConfig(
+						defineConfig({
+							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+							migrations: "migrations",
+							rolePrefixBytes: 0,
+							connection: () => offlineOwner
+						}),
+						file
+					),
+					loadedConfig
 				)
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
@@ -128,7 +132,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/config.ts",
+				file: "packages/grizzle/src/cli/installations.ts",
 				original:
 					"\t\t\t!Arr.some(\n\t\t\t\tlevelsOf(entry.built),\n\t\t\t\t(level) => level.name === login.base.name && sameLevel(level.content, read.base.content)\n\t\t\t)",
 				replacement:

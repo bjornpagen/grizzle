@@ -1,6 +1,6 @@
 import type { MigrateStage } from "#adapter/migrate/errors.ts"
 import type { CliStage } from "#cli/errors.ts"
-import { formatRefusal, servedFileFix } from "#compiler/plan/common.ts"
+import { formatRefusal, servedFileFix } from "#compiler/plan/migrate.ts"
 import type { OwnCondition } from "#compiler/plan/migration.ts"
 
 interface Refusal {
@@ -27,6 +27,10 @@ const appendHandles =
 
 /** The findings of `grizzle check`, which `grizzle migrate` runs first. */
 export const refusalText = {
+	strayInstallation: {
+		problem: "the migrations directory holds a directory that is no configured installation's",
+		fix: "delete the directory: removing an installation is deleting its migrations directory (and running grizzle uninstall against each database that holds it), and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided"
+	},
 	ungenerated: {
 		problem: "the schemas or their logins differ from snapshot.json (an ungenerated change)",
 		fix: "run grizzle generate"

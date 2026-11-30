@@ -9,10 +9,11 @@ import { fromEngine } from "#adapter/engine.ts"
 import { served } from "#adapter/public/layer.ts"
 import { artifactsOver, loginRoles, workloadReach } from "#adapter/served/login.ts"
 import { noLevelAbove } from "#adapter/witness/keylaw.ts"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installBasis } from "#compiler/physical/install/plan.ts"
 import type { IndexResolver } from "#compiler/plan/read.ts"
@@ -58,15 +59,18 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 				c.noteAll(widthsOf(head))
 				const within = head.entries <= selectMaxEntries
 				const pairs = pairsOf(head)
-				const config = yield* resolveConfig(
-					defineConfig({
-						schemas: [pairs.schema],
-						logins: [pairs.login],
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: () => offlineOwner
-					}),
-					file
+				const config = yield* Effect.flatMap(
+					resolveConfig(
+						defineConfig({
+							installations: () =>
+								Promise.resolve({ schemas: [pairs.schema], logins: [pairs.login] }),
+							migrations: "migrations",
+							rolePrefixBytes: 0,
+							connection: () => offlineOwner
+						}),
+						file
+					),
+					loadedConfig
 				)
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiledSchema = yield* Effect.fromResult(compileSchema(configured))

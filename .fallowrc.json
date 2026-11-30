@@ -176,9 +176,12 @@
 				// resolves to (physical/indexes/ref.ts), and an exact numeric's storage, which a variant's arm reads
 				// (physical/numeric/storage.ts); the engine that plans and creates the indexes by coverage, and the chains its
 				// indexes share, are the installer's. plan/usage.ts is the command line's usage's facade over one module of
-				// constants of it (deploy/render/layout.ts), which `grizzle --help` loads alone.
+				// constants of it (deploy/render/layout.ts), which `grizzle --help` loads alone. plan/migrate.ts is the facade of
+				// the commands over the committed files alone (migrate, drift, roles, uninstall, names), over the readers they
+				// need and none of the compiler.
 				"name": "install",
 				"patterns": [
+					"packages/engine/src/plan/migrate.ts",
 					"packages/engine/src/plan/migration.ts",
 					"packages/engine/src/plan/usage.ts",
 					"packages/engine/src/deploy/admission/manifest.ts",
@@ -209,7 +212,8 @@
 				]
 			},
 			{
-				// The shell's migration, drift and manifest readers, which only generate, check and migrate run, the one compile
+				// The shell's migration, drift, role and manifest readers and its reader of a committed snapshot, which only the
+				// command line and the compile and locks entries run, the one compile
 				// of a login's workload, whose served file generate writes and check holds to it, the queries a call of it may
 				// plan, which the compile entry projects (adapter/served/planned.ts, @bjornpagen/grizzle/compile
 				// plannedQueriesOf), and the lock demand a migrations directory states (@bjornpagen/grizzle/locks).
@@ -217,8 +221,10 @@
 				"patterns": [
 					"packages/grizzle/src/adapter/admission/drift.ts",
 					"packages/grizzle/src/adapter/admission/expectation.ts",
+					"packages/grizzle/src/adapter/admission/roles.ts",
 					"packages/grizzle/src/adapter/boundary/laid-out.ts",
 					"packages/grizzle/src/adapter/boundary/meta.ts",
+					"packages/grizzle/src/adapter/boundary/snapshot.ts",
 					"packages/grizzle/src/adapter/migrate/**",
 					"packages/grizzle/src/adapter/public/compile.ts",
 					"packages/grizzle/src/adapter/public/locks.ts",

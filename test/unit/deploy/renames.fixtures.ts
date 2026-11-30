@@ -17,11 +17,11 @@ import { alterationStatement, type Declarations, type Step } from "#compiler/dep
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
 	codebookOf,
-	emptySnapshot,
 	noWorkload,
 	rosterFates,
 	spellingsOf
 } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
 import { draftCodebook, reorderRefusal, type RosterRenames } from "#compiler/ir/codes.ts"

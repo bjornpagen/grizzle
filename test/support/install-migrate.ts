@@ -20,8 +20,9 @@ import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { served as servedLogin } from "#adapter/public/layer.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { type CompiledSchema, compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
+import { type CompiledSchema, compileSchema, loadedConfig } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -31,7 +32,8 @@ import { filed } from "#compiler/deploy/render/filed.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
-import { emptySnapshot, noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { LoginDesc, RoleDesc } from "#compiler/ir/desc.ts"
@@ -79,7 +81,7 @@ import { installationAbstraction, sameCatalog } from "#test/support/pg/migrate/s
 import { schemaDescIn } from "#test/support/policy.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
-import { type TemplateNames } from "#test/support/substrate/names.ts"
+import type { TemplateNames } from "#test/support/substrate/names.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import type { Credentials, SubstrateWorld } from "#test/support/substrate/session.ts"
 import {
@@ -1206,15 +1208,18 @@ export const generatedDrafting = (
 		const compiled = yield* asCompiler(
 			Effect.provideService(
 				Effect.gen(function* () {
-					const config = yield* resolveConfig(
-						defineConfig({
-							schemas: [version.schema],
-							logins: version.logins,
-							migrations: "migrations",
-							rolePrefixBytes: 0,
-							connection: () => offlineOwner
-						}),
-						generatedConfig
+					const config = yield* Effect.flatMap(
+						resolveConfig(
+							defineConfig({
+								installations: () =>
+									Promise.resolve({ schemas: [version.schema], logins: version.logins }),
+								migrations: "migrations",
+								rolePrefixBytes: 0,
+								connection: () => offlineOwner
+							}),
+							generatedConfig
+						),
+						loadedConfig
 					)
 					const configured = defined(config.schemas[0], "the generated schema's configuration")
 					return yield* Effect.fromResult(compileSchema(configured))

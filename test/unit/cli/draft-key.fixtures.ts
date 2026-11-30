@@ -91,8 +91,7 @@ const configText = `import * as g from "@bjornpagen/grizzle"
 import { server, shop } from "./${schemaModule}"
 
 export default g.defineConfig({
-	schemas: [shop],
-	logins: [server],
+	installations: () => Promise.resolve({ schemas: [shop], logins: [server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => {

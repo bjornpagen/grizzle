@@ -3,7 +3,7 @@ import { Array as Arr, Effect } from "effect"
 import { Pool } from "pg"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import type { BatchOutcome, BatchStatement } from "#adapter/wire/batch.ts"
-import { type SessionPool } from "#adapter/wire/pool.ts"
+import type { SessionPool } from "#adapter/wire/pool.ts"
 import {
 	type Answer,
 	type CancelEnd,
@@ -15,7 +15,7 @@ import {
 	type TxControl
 } from "#adapter/wire/session.ts"
 import { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import { outputRows } from "#test/support/wire.ts"
 

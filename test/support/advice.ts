@@ -34,7 +34,7 @@
  *
  * Every plan is PostgreSQL's own: EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) of
  * the statement, planned fresh under the advice in force, generic as every session grizzle opens plans
- * (physical/ddl/roles.ts genericPlans), which prints the advice that reproduces its plan, its feedback on each supplied
+ * (physical/ddl/startup.ts genericPlans), which prints the advice that reproduces its plan, its feedback on each supplied
  * atom, and (pg_overexplain, which every test session preloads and which hooks EXPLAIN alone) each scan's range table
  * entry, its target. The replan
  * case alone reads a cached plan, which PostgreSQL records advice for only under

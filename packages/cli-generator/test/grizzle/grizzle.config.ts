@@ -3,18 +3,17 @@
  * directory EOCG_GRIZZLE_MIGRATIONS names (a twin's scratch directory), and installed by `grizzle migrate` into the
  * database EOCG_GRIZZLE_DATABASE names under the role prefix EOCG_GRIZZLE_ROLE_PREFIX, as the cluster's owner,
  * EOCG_GRIZZLE_ROLE, reached on EOCG_GRIZZLE_PORT with the CA EOCG_GRIZZLE_CA and the password EOCG_GRIZZLE_PASSWORD.
- * `grizzle generate` never calls the connection, so it reads none of the connection's variables.
+ * `grizzle generate` never calls the connection, so it reads none of the connection's variables, and `grizzle migrate`
+ * and `grizzle uninstall` never import the installations (installations.ts).
  */
 import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pg from "pg"
 import { serverName } from "#test/grizzle/connection.ts"
-import { Items, Server } from "#test/grizzle/world.ts"
 
 export default g.defineConfig({
-	schemas: [Items],
-	logins: [Server],
+	installations: () => import("#test/grizzle/installations.ts"),
 	migrations: Effect.runSync(Config.String("EOCG_GRIZZLE_MIGRATIONS")),
 	/**
 	 * Each twin installs under its clone's database name as its role prefix (twins.ts twinOf): the repository's prefix,

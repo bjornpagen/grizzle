@@ -96,8 +96,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			)
 			const configFor = (i: Installation) =>
 				defineConfig({
-					schemas: [shop.schema],
-					logins: [shop.server],
+					installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 					migrations: "migrations",
 					rolePrefixBytes,
 					connection: () => ({

@@ -96,8 +96,7 @@ export const runHistory = (history: ReadonlyArray<HeadsVersion>) =>
 		for (const version of history) {
 			const s = headsSchema(name, version)
 			const config = defineConfig({
-				schemas: [s.schema],
-				logins: [s.login],
+				installations: () => Promise.resolve({ schemas: [s.schema], logins: [s.login] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				connection: () =>

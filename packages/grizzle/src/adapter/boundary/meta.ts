@@ -1,20 +1,17 @@
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
+import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	type CompileError,
 	decode,
 	isRecord,
 	malformedArtifact,
-	noRevivers,
-	trusted
-} from "#compiler/plan/common.ts"
-import {
 	metaSeal,
-	type MigrationMeta,
+	noRevivers,
 	readDecodedMeta,
-	type ReadMeta
-} from "#compiler/plan/migration.ts"
+	trusted
+} from "#compiler/plan/migrate.ts"
+import type { MigrationMeta, ReadMeta } from "#compiler/plan/migration.ts"
 
 /** The refusal of a meta.json grizzle did not write as it stands. */
 const unsealed = (): CompileError =>

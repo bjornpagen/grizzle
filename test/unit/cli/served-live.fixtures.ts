@@ -2,11 +2,13 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Result as Answered, Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { isRecord } from "#compiler/core/record.ts"
-import { emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import { servedFile } from "#compiler/served/json.ts"
@@ -15,7 +17,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
-import { type LawLevel } from "#test/support/oracle/public/laws.ts"
+import type { LawLevel } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import { drawnLogin, type DrawnSchema, type RoleShape } from "#test/support/served-login.ts"
@@ -114,15 +116,21 @@ export const liveIsTheUnion = (
 		const printed = () =>
 			`${printCase(drawnSchemaCase.case)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
 		const config = yield* Effect.result(
-			resolveConfig(
-				defineConfig({
-					schemas: [drawnSchemaCase.laws.schema],
-					logins: [drawnLogin(drawnSchemaCase, shapes)],
-					migrations: "migrations",
-					rolePrefixBytes: 0,
-					connection: () => offlineOwner
-				}),
-				file
+			Effect.flatMap(
+				resolveConfig(
+					defineConfig({
+						installations: () =>
+							Promise.resolve({
+								schemas: [drawnSchemaCase.laws.schema],
+								logins: [drawnLogin(drawnSchemaCase, shapes)]
+							}),
+						migrations: "migrations",
+						rolePrefixBytes: 0,
+						connection: () => offlineOwner
+					}),
+					file
+				),
+				loadedConfig
 			)
 		)
 		if (Answered.isFailure(config)) {

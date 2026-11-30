@@ -36,17 +36,19 @@
  *   login were refused as a malformed snapshot.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
 import { served as servedLogin } from "#adapter/public/layer.ts"
 import { snapshotServedEntry } from "#adapter/served/compile.ts"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { reasonsOf } from "#compiler/core/certificate.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { isolationTrigger } from "#compiler/physical/ddl/isolation.ts"
 import { grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -117,15 +119,17 @@ export const aRolesIsolationLevelIsDecidedOnceFromTheStatementsItsWritesSendEver
 				) {
 					notes.note("a direct writer of a relation the writer writes")
 				}
-				const config = yield* resolveConfig(
-					defineConfig({
-						schemas: [Work],
-						logins: [app, ...psql],
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: () => offlineOwner
-					}),
-					file
+				const config = yield* Effect.flatMap(
+					resolveConfig(
+						defineConfig({
+							installations: () => Promise.resolve({ schemas: [Work], logins: [app, ...psql] }),
+							migrations: "migrations",
+							rolePrefixBytes: 0,
+							connection: () => offlineOwner
+						}),
+						file
+					),
+					loadedConfig
 				)
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))

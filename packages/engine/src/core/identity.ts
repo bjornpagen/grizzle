@@ -28,6 +28,21 @@ import { wellFormed } from "#compiler/core/text.ts"
 export const namedatalen = 64
 
 /**
+ * The most UTF-8 bytes of one roster handle. A roster's names constant holds its handles as one name[], and a name
+ * keeps at most NAMEDATALEN - 1 bytes of its text, clipping a longer one at a character boundary: a longer handle would
+ * decode clipped, and two that share their first NAMEDATALEN - 1 bytes would decode alike.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one roster handle in UTF-8, as its roster's names constant holds it in a name
+ * @derivation NAMEDATALEN less its terminating zero, as namein clips a name: "len = pg_mbcliplen(s, len, NAMEDATALEN -
+ *   1);" (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/name.c, verified 2026-11-20)
+ * @from {@link namedatalen}
+ */
+export const handleMaxBytes = namedatalen - 1
+
+/**
  * The longest identifier PostgreSQL keeps, in bytes: a longer one is truncated, so two names that differ past it are
  * one name.
  *

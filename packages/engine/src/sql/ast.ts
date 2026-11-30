@@ -2329,7 +2329,7 @@ export const liveSecretColumn = "secret"
  * an approximate read's ordered stream both stop (check/approximate/policy.ts); and
  * plan_cache_mode, at force_generic_plan, under which a session plans each statement it prepares once, generically, and
  * keeps that plan, where PostgreSQL's auto mode plans its first five calls with their values and may go on doing so for
- * good (physical/ddl/roles.ts genericPlans). An `hnsw.*` name is a placeholder until the vector library is loaded in the
+ * good (physical/ddl/startup.ts genericPlans). An `hnsw.*` name is a placeholder until the vector library is loaded in the
  * session that stores it. Every other setting is the database owner's.
  */
 const textParameters = [

@@ -37,7 +37,7 @@ import {
 	identity,
 	type HeldName
 } from "#compiler/core/identity.ts"
-import { namedatalen } from "#compiler/core/identity.ts"
+import { handleMaxBytes } from "#compiler/core/identity.ts"
 import {
 	type ColumnIdent,
 	type ConstraintName,
@@ -126,21 +126,6 @@ import { headTypes, ownersOf, type UnitOwner } from "#compiler/schema/scope.ts"
 import { foreignInput } from "#compiler/schema/terms.ts"
 import { approximates, attachesHeading, queryUses } from "#compiler/schema/walk.ts"
 import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
-
-/**
- * The most UTF-8 bytes of one roster handle. A roster's names constant holds its handles as one name[], and a name
- * keeps at most NAMEDATALEN - 1 bytes of its text, clipping a longer one at a character boundary: a longer handle would
- * decode clipped, and two that share their first NAMEDATALEN - 1 bytes would decode alike.
- *
- * @limitKind derived
- * @owner PostgreSQL 19.0
- * @unit bytes
- * @scope one roster handle in UTF-8, as its roster's names constant holds it in a name
- * @derivation NAMEDATALEN less its terminating zero, as namein clips a name: "len = pg_mbcliplen(s, len, NAMEDATALEN -
- *   1);" (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/name.c, verified 2026-11-20)
- * @from {@link namedatalen}
- */
-export const handleMaxBytes = namedatalen - 1
 
 /**
  * An owned field: `named` is its column's identity at the naming door and `column` that identity's identifier; `writing`

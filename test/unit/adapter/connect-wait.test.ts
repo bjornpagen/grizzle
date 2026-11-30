@@ -17,14 +17,14 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Cause, Effect, Exit, Fiber } from "effect"
 import pgDriver from "pg"
 import { openMigrationSession } from "#adapter/migrate/session.ts"
 import { makePool } from "#adapter/wire/pool.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { noPassword, parsedConnection } from "#test/support/pg.ts"
 import { FakeServer, wallClock } from "#test/unit/adapter/pool.fixtures.ts"
 

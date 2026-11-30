@@ -45,7 +45,8 @@ import {
 	noTransactionMarker,
 	splitStatements
 } from "#compiler/deploy/render/markers.ts"
-import { codebookOf, emptyFingerprint } from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
+import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"

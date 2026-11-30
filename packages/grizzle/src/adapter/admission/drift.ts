@@ -33,61 +33,61 @@ import {
 	type Uncommitting
 } from "#adapter/wire/batch.ts"
 import { type CatalogQuery, catalogRow, catalogRows, outcomeRows } from "#adapter/wire/statement.ts"
+import type { AstHooks, RoleExpectation } from "#compiler/plan/catalog.ts"
+import type {
+	CreatePublication,
+	EmittedText,
+	NonEmptyReadonlyArray,
+	ObjectName,
+	ParamText,
+	SqlStatement,
+	TypeSchema
+} from "#compiler/plan/common.ts"
 import {
-	type AstHooks,
 	C,
+	CompileError,
+	decoderLoginOf,
 	defaultPrivilegesExpectations,
+	differenceShown,
+	emitCatalog,
+	emitCommands,
+	escaped,
+	filledText,
 	identityHooks,
 	installedExpectation,
 	judgedSchemas,
-	manifestRoles,
-	roleExpectation,
-	type RoleExpectation,
-	transformCreateIndex,
-	transformStatement
-} from "#compiler/plan/catalog.ts"
-import {
-	CompileError,
-	type CreatePublication,
-	malformedArtifact,
-	emitCatalog,
-	emitCommands,
-	differenceShown,
-	type EmittedText,
-	escaped,
-	nominal,
-	type NonEmptyReadonlyArray,
-	type ObjectName,
-	type ParamText,
-	printObjectName,
-	quoteIdent,
-	SourceLoc,
-	sha256Hex,
-	type SqlStatement,
-	type TypeSchema,
-	wellFormed
-} from "#compiler/plan/common.ts"
-import {
-	decoderLoginOf,
-	filledText,
-	type GraphIdent,
-	type InstallationNames,
-	type InstalledRoleTooLong,
 	lex,
-	type ManifestStatement,
+	malformedArtifact,
+	manifestRoles,
 	manifestStatements,
+	nominal,
 	parseIdent,
+	printObjectName,
 	proofDigests,
-	type ProofStatements,
 	proofsTableName,
-	type RecordedSource,
+	quoteIdent,
 	recordedSources,
-	type ReplayedObject,
 	replayedOver,
 	resolveVariables,
-	type VariableFault
+	roleExpectation,
+	sha256Hex,
+	SourceLoc,
+	textArrayParam,
+	textParam,
+	transformCreateIndex,
+	transformStatement,
+	wellFormed
+} from "#compiler/plan/migrate.ts"
+import type {
+	GraphIdent,
+	InstallationNames,
+	InstalledRoleTooLong,
+	ManifestStatement,
+	ProofStatements,
+	RecordedSource,
+	ReplayedObject,
+	VariableFault
 } from "#compiler/plan/migration.ts"
-import { textArrayParam, textParam } from "#compiler/plan/read.ts"
 import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
 
 /**

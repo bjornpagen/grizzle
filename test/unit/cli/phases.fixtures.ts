@@ -26,6 +26,7 @@ import { config } from "#test/unit/cli/served.fixtures.ts"
  */
 const parentOf: { readonly [P in PhaseName]: PhaseName | undefined } = {
 	config: undefined,
+	installations: undefined,
 	schema: undefined,
 	build: "schema",
 	basis: "schema",

@@ -4,14 +4,15 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, subarray, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -143,12 +144,17 @@ const withPost = (name: string, version: Version) => {
 		)
 	)
 	return defineConfig({
-		schemas: [S],
-		logins: [
-			login(S, "app", [writer, other], {
-				workload: Arr.isReadonlyArrayNonEmpty(version.inserts) ? [workload(writer, programs)] : []
-			})
-		],
+		installations: () =>
+			Promise.resolve({
+				schemas: [S],
+				logins: [
+					login(S, "app", [writer, other], {
+						workload: Arr.isReadonlyArrayNonEmpty(version.inserts)
+							? [workload(writer, programs)]
+							: []
+					})
+				]
+			}),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection: () => offlineOwner
@@ -180,12 +186,17 @@ const withNote = (name: string, version: Version) => {
 		)
 	)
 	return defineConfig({
-		schemas: [S],
-		logins: [
-			login(S, "app", [writer, other], {
-				workload: Arr.isReadonlyArrayNonEmpty(version.inserts) ? [workload(writer, programs)] : []
-			})
-		],
+		installations: () =>
+			Promise.resolve({
+				schemas: [S],
+				logins: [
+					login(S, "app", [writer, other], {
+						workload: Arr.isReadonlyArrayNonEmpty(version.inserts)
+							? [workload(writer, programs)]
+							: []
+					})
+				]
+			}),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection: () => offlineOwner
@@ -221,7 +232,7 @@ const draftedVersion = (
 		const version = c.versions[step]
 		assert.ok(version !== undefined, `the case holds version ${step}`)
 		const config = postName(c, step) === "Post" ? withPost(name, version) : withNote(name, version)
-		const resolved = yield* resolveConfig(config, file)
+		const resolved = yield* Effect.flatMap(resolveConfig(config, file), loadedConfig)
 		const configured = defined(resolved.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* draftSchema(

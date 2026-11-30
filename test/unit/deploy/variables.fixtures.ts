@@ -196,8 +196,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 			const shop = shopV1(d.schema, "full")
 			const dir = yield* workspace("variables")
 			const config = defineConfig({
-				schemas: [shop.schema],
-				logins: [shop.server],
+				installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				connection: () => offlineOwner

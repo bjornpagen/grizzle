@@ -25,7 +25,9 @@
  * - `check` finds, for each schema: an unresolved placeholder per marker line and value line, an undecided loss, and
  *   then, against the committed snapshot, a roster reordered, else an undeclared drop, else an ungenerated change beside
  *   its login's served file, missing before the schema's first draft and stale after, since the snapshot it compiles
- *   under is another; or, for a directory that is a file, only that. It exits 1 exactly when it finds anything.
+ *   under is another; or, for a directory that is a file, only that; and each directory a schema removed or renamed in
+ *   code left, until it is deleted, the one way an installation leaves the migrations directory. It exits 1 exactly
+ *   when it finds anything.
  * - Reviewing deletes every marker line and writes every value; deciding a loss writes its statement in. A hidden
  *   entry an editor leaves beside the folders changes nothing.
  *
@@ -35,7 +37,8 @@
  * Oracle: a model of the documented loop, and the pure generator fed the committed snapshot read before each generate
  * (a second implementation of what generate writes).
  *
- * Features: every command of the loop, each edit, each refusal, each finding, and a hidden entry ignored.
+ * Features: every command of the loop, each edit, each refusal, each finding, a hidden entry ignored, and a leftover
+ * directory deleted.
  */
 import { runProgram } from "@bjornpagen/testing/commands"
 import { type Reached } from "@bjornpagen/testing/features"
@@ -82,7 +85,7 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 				why: "A folder's timestamp repeats the newest folder's."
 			},
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original: `\t\t\tfor (const marker of findMarkers(text)) {\n\t\t\t\tat(marker.kind, \`\${where}:\${marker.line}\`, refusalText[marker.kind].problem)\n\t\t\t}\n`,
 				replacement: "",
 				why: "check reports no marker left in a file."

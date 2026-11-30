@@ -12,7 +12,8 @@ import {
 	cliError,
 	thrownOf
 } from "#cli/errors.ts"
-import { prefixPastBound, type RolePrefixBound } from "#compiler/plan/common.ts"
+import type { RolePrefixBound } from "#compiler/plan/common.ts"
+import { prefixPastBound } from "#compiler/plan/migrate.ts"
 
 /**
  * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect: the configuration's
@@ -34,7 +35,7 @@ export const resolveConnection = (
  * The process environment the migration identity's sessions would start in, read where pg reads it, never through the
  * ConfigProvider: refused when it sets a startup variable that reaches an owner's session (connection/environment.ts),
  * PGREPLICATION, which pg would send at the startup of each; PGOPTIONS reaches none, since an owner's session sets its
- * own options, generic plans (physical/ddl/roles.ts ownerStartupOptions).
+ * own options, generic plans (physical/ddl/startup.ts ownerStartupOptions).
  */
 export const ownerEnvironment: Effect.Effect<void, CliError> = Effect.flatMap(
 	Effect.sync(() => startupVariableSet()),

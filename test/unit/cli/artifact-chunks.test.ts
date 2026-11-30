@@ -33,8 +33,9 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile, snapshotFilesOf } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { chunkedTextOf, textOf } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -46,7 +47,7 @@ import {
 	splitStatements,
 	textLines
 } from "#compiler/deploy/render/markers.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { login } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
@@ -168,15 +169,17 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 				const above = login(Reports, "reports", [reporter], {
 					workload: [workload(reporter, { ...programsOf(c.box.above, reporter), counts })]
 				})
-				const config = yield* resolveConfig(
-					defineConfig({
-						schemas: [Reports],
-						logins: [below, above],
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: () => offlineOwner
-					}),
-					file
+				const config = yield* Effect.flatMap(
+					resolveConfig(
+						defineConfig({
+							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+							migrations: "migrations",
+							rolePrefixBytes: 0,
+							connection: () => offlineOwner
+						}),
+						file
+					),
+					loadedConfig
 				)
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))

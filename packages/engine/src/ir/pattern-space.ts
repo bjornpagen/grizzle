@@ -107,7 +107,7 @@ export const regexMaxHeldStates =
  * rawSize). PostgreSQL's parser recurses into nested groups, and its walks of the NFA (regc_nfa.c duptraverse,
  * markreachable, markcanreach) recurse along its paths, each refusing a pattern past max_stack_depth as "regular
  * expression is too complex" (STACK_TOO_DEEP), so a pattern of a longer path is refused as ResourceBound
- * (regexCompileSpace, depth). It holds at max_stack_depth's default (maxStackDepth), which Db.open and grizzle migrate
+ * (regexCompileSpace, depth). It holds at max_stack_depth's default (maxStackDepth), which grizzle migrate
  * require of the server.
  *
  * @limitKind measured

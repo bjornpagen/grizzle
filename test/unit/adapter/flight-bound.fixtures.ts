@@ -47,7 +47,7 @@ import {
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { flightPrologue } from "#test/support/flight/model.ts"
 import { tlsMaterial } from "#test/support/memory-tls.ts"

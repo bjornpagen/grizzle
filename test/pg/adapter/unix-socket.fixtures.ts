@@ -7,7 +7,7 @@ import { Cause, Effect, Exit, Fiber, Result } from "effect"
 import { BatchRefused } from "#adapter/errors/failures.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { clusterSocketConnection, parsedConnection } from "#test/support/pg.ts"
 import {
 	backendState,

@@ -121,35 +121,33 @@ import {
 } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
-import { C } from "#compiler/plan/catalog.ts"
+import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
 import {
-	lawsOfConstraint,
-	emitCatalog,
-	type EmittedText,
-	type LawId,
-	type ObjectName,
-	type SchemaFingerprint,
-	sqlstateClass,
-	sqlstates
-} from "#compiler/plan/common.ts"
-import {
+	C,
 	dataStepBracket,
 	dataStepRecheckName,
-	type FolderLaws,
+	emitCatalog,
 	folderOrdinal,
 	immutableTriggerName,
 	immutableTruncateTriggerName,
-	type InstallationNames,
+	lawsOfConstraint,
 	loadedModuleColumns,
 	planAdviceModule,
-	type ProofStatements,
-	proofStatements,
 	proofsIdent,
+	proofStatements,
 	replayLocks,
-	type StatedAdvice,
-	statedLocks
+	sqlstateClass,
+	sqlstates,
+	statedLocks,
+	textArrayParam,
+	textParam
+} from "#compiler/plan/migrate.ts"
+import type {
+	FolderLaws,
+	InstallationNames,
+	ProofStatements,
+	StatedAdvice
 } from "#compiler/plan/migration.ts"
-import { textArrayParam, textParam } from "#compiler/plan/read.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
 /**

@@ -15,16 +15,18 @@ export {
 export {
 	codebookOf,
 	derivedHolds,
-	emptyFingerprint,
-	emptySnapshot,
 	isEmptySnapshot,
-	joinedSnapshot,
 	noWorkload,
 	recordHolds,
 	rosterFates,
-	snapshotSeal,
 	spellingsOf
 } from "#compiler/deploy/snapshot/build.ts"
+export {
+	emptyFingerprint,
+	emptySnapshot,
+	joinedSnapshot,
+	snapshotSeal
+} from "#compiler/deploy/snapshot/read.ts"
 export {
 	certifiedLevels,
 	type InstalledIndexes,

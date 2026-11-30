@@ -41,7 +41,8 @@ import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { ConstantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { emptySnapshot, noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
 	cellsDigestOf,
 	cellsLiteralOf,

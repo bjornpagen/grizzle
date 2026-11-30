@@ -1,5 +1,5 @@
 import { Array as Arr, Option } from "effect"
-import { C } from "#compiler/plan/catalog.ts"
+import { C } from "#compiler/plan/migrate.ts"
 
 /**
  * The server's lock table, as `grizzle migrate` holds its transactions to it: its capacity read from the server's own

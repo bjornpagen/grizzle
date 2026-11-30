@@ -8,9 +8,8 @@ import {
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
-import { C } from "#compiler/plan/catalog.ts"
-import { emitCatalog } from "#compiler/plan/common.ts"
-import { decoderLoginOf, roleInSpace, type RoleSpace } from "#compiler/plan/migration.ts"
+import { C, decoderLoginOf, emitCatalog, roleInSpace } from "#compiler/plan/migrate.ts"
+import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**

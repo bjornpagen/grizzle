@@ -5,10 +5,12 @@ import { boolean, element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
@@ -175,15 +177,17 @@ export const coveredWhereMigrated = (install: InstallSpec, c: Case<Feature>) =>
 			c.note("two logins")
 		}
 		const config = yield* Effect.orDie(
-			resolveConfig(
-				defineConfig({
-					schemas: [built.made.base],
-					logins,
-					migrations: "migrations",
-					rolePrefixBytes: 0,
-					connection: () => offlineOwner
-				}),
-				file
+			Effect.flatMap(
+				resolveConfig(
+					defineConfig({
+						installations: () => Promise.resolve({ schemas: [built.made.base], logins: logins }),
+						migrations: "migrations",
+						rolePrefixBytes: 0,
+						connection: () => offlineOwner
+					}),
+					file
+				),
+				loadedConfig
 			)
 		)
 		const configured = defined(config.schemas[0], "the configured schema")

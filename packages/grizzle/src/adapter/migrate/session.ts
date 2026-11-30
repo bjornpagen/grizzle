@@ -33,7 +33,7 @@ import {
 import type { ParsedConnection, ParsedTransport } from "#adapter/connection/config.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { type CatalogQuery, catalogRow, catalogRows } from "#adapter/wire/statement.ts"
-import { servedSession } from "#compiler/plan/common.ts"
+import { servedSession } from "#compiler/plan/migrate.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
 
 /**

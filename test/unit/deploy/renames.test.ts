@@ -21,13 +21,13 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, Result } from "effect"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	boxGen,

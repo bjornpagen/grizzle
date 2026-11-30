@@ -2,9 +2,10 @@
 
 import { boolean, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Record as Rec } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload, workloadState } from "#compiler/program/workload/value.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -197,15 +198,17 @@ const configFile = `${repoRoot}app/grizzle.config.ts`
 export const draftOf = (c: Case, platformReads: ReadonlyArray<string>, withReads: boolean) =>
 	Effect.gen(function* () {
 		const built = logins(c, platformReads, withReads)
-		const config = yield* resolveConfig(
-			defineConfig({
-				schemas: [built.schema],
-				logins: built.logins,
-				migrations: "migrations",
-				rolePrefixBytes: 0,
-				connection: () => offlineOwner
-			}),
-			configFile
+		const config = yield* Effect.flatMap(
+			resolveConfig(
+				defineConfig({
+					installations: () => Promise.resolve({ schemas: [built.schema], logins: built.logins }),
+					migrations: "migrations",
+					rolePrefixBytes: 0,
+					connection: () => offlineOwner
+				}),
+				configFile
+			),
+			loadedConfig
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))

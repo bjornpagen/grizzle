@@ -20,14 +20,13 @@ import {
 	maxLocksPerTransactionFor
 } from "#adapter/migrate/locks.ts"
 import type { SslRequestTransport, UnixSocketTransport } from "#adapter/types/layer.ts"
+import type { CompileError, LawId } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
-	type CompileError,
 	compileReasonText,
-	type LawId,
 	quoteIdent,
 	sqlstates
-} from "#compiler/plan/common.ts"
+} from "#compiler/plan/migrate.ts"
 import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/migration.ts"
 
 /**

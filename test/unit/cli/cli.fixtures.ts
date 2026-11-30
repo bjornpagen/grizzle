@@ -24,7 +24,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { CommandLine, GenerateMode } from "#cli/args.ts"
-import type { ResolvedConfig } from "#cli/config.ts"
 import {
 	type ArgumentsRefused,
 	type CliError,
@@ -33,6 +32,7 @@ import {
 	generateFlags,
 	type MigrationNameRefused
 } from "#cli/errors.ts"
+import type { LoadedConfig } from "#cli/installations.ts"
 import {
 	identifierOf,
 	identity,
@@ -1051,8 +1051,8 @@ export const valueOf = (
 		)
 	]
 	const config = defineConfig({
-		schemas: [at(0).schema, ...Arr.drop(schemas, 1)],
-		logins,
+		installations: () =>
+			Promise.resolve({ schemas: [at(0).schema, ...Arr.drop(schemas, 1)], logins: logins }),
 		migrations: migrationsOf(s.migrations).given,
 		rolePrefixBytes: s.rolePrefixBytes,
 		connection
@@ -1199,7 +1199,7 @@ export const namedBy = (e: CliError): Expected => {
 }
 
 /** A resolved schema as the model states it: its declared name, PostgreSQL schema, directory and logins' indices. */
-export const resolvedSchemas = (c: ResolvedConfig) =>
+export const resolvedSchemas = (c: LoadedConfig) =>
 	Arr.map(c.schemas, (x) => ({
 		index: x.index,
 		declared: x.declared,

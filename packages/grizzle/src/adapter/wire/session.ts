@@ -40,7 +40,7 @@
  *   server's refusal of the startup with its ErrorResponse as it gave it, TLS, a connection closed before it was ready,
  *   pg's own refusal, a password asked over a Unix socket, or no cancellation key.
  * - Startup. pg sends user and database, and a login's session its pinned defaults as `options`
- *   (physical/ddl/roles.ts loginStartupOptions), the very defaults its role stores, which Db.open's admission
+ *   (physical/ddl/startup.ts loginStartupOptions), the very defaults its role stores, which Db.open's admission
  *   verifies; an owner's session sends its default level and generic plans (startupOptionsOf), generic plans the one of
  *   them every session grizzle opens starts under, and otherwise starts under its role's and its database's defaults;
  *   a replication connection sends none. grizzle never issues a session-level SET and names no session: an application_name is the environment's (connection/
@@ -142,7 +142,7 @@ import type { ServedSession } from "#compiler/plan/serve.ts"
  * login's file carries them, and an owner's session takes generate's own.
  */
 export interface ControlTexts {
-	/** An owner's session's startup options: generic plans alone (physical/ddl/roles.ts ownerStartupOptions). */
+	/** An owner's session's startup options: generic plans alone (physical/ddl/startup.ts ownerStartupOptions). */
 	readonly ownerStartup: ServedSession["ownerStartup"]
 	readonly begin: ServedSession["begin"]
 	readonly commit: EmittedText
@@ -171,9 +171,9 @@ type Startup =
 const ownerOptions = "-c default_transaction_isolation=serializable"
 
 /**
- * The startup packet's `options` of a session of `startup`: a login's its pinned defaults (engine physical/ddl/roles.ts
+ * The startup packet's `options` of a session of `startup`: a login's its pinned defaults (engine physical/ddl/startup.ts
  * loginStartupOptions), generic plans among them; an owner's its default level (ownerOptions) and generic plans, as its
- * session texts carry them (ControlTexts ownerStartup, roles.ts ownerStartupOptions); a replication connection's none,
+ * session texts carry them (ControlTexts ownerStartup, startup.ts ownerStartupOptions); a replication connection's none,
  * which runs no transaction.
  */
 const startupOptionsOf = (

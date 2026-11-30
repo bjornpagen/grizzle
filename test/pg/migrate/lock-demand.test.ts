@@ -28,7 +28,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
 	lockDifference,
 	type ProbedTransaction,

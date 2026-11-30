@@ -7,19 +7,21 @@ import {
 } from "#adapter/errors/failures.ts"
 import type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
+import type { CompileError, RecordedFormat } from "#compiler/plan/common.ts"
 import {
-	type CompileError,
 	compileReasonText,
 	formatRefusal,
 	isCompileError,
+	manifestFileName,
+	maxMigrationNameLength,
 	maxRolePrefixBytes,
+	metaFileName,
 	nominal,
-	type RecordedFormat,
-	recordedFormatText
-} from "#compiler/plan/common.ts"
-import { metaFileName, type UnservedReason } from "#compiler/plan/migration.ts"
-import { type LiveGap, manifestFileName, snapshotFileName } from "#compiler/plan/serve.ts"
-import { maxMigrationNameLength } from "#compiler/plan/usage.ts"
+	recordedFormatText,
+	snapshotFileName
+} from "#compiler/plan/migrate.ts"
+import type { UnservedReason } from "#compiler/plan/migration.ts"
+import type { LiveGap } from "#compiler/plan/serve.ts"
 
 /**
  * The failure of a `grizzle` command outside the apply runner.
@@ -292,6 +294,19 @@ export class ConfigUnloaded extends Data.TaggedError("ConfigUnloaded")<{
 }
 
 /**
+ * The configuration file `file`'s installations could not be imported: `thrown` is what its `installations` threw or
+ * the import it returned rejected with.
+ */
+export class InstallationsUnloaded extends Data.TaggedError("InstallationsUnloaded")<{
+	readonly file: string
+	readonly thrown: Thrown
+}> {
+	override get message(): string {
+		return `the installations of ${this.file} failed to load: ${saidText(this.thrown.said)}`
+	}
+}
+
+/**
  * The configuration file `file` imports, through the modules it reaches, files of its migrations directory
  * `migrations`, which `grizzle generate` writes (`read`, each absolute, in the order Node loaded them): a configuration
  * that reads what generate writes stops loading as soon as a file of it is of another format, removed or not yet
@@ -323,30 +338,33 @@ export class ExportRefused extends Data.TaggedError("ExportRefused")<{
 			case "notAnObject":
 				return `the default export of ${this.file} must be a configuration object`
 			case "notDefined":
-				return `the default export of ${this.file} must be built by defineConfig, imported from @bjornpagen/grizzle: export default defineConfig({ schemas: [...], logins: [...], migrations: "...", connection: { ... } })`
+				return `the default export of ${this.file} must be built by defineConfig, imported from @bjornpagen/grizzle: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection })`
 		}
 	}
 }
 
 /** The settings of a configuration, in the order a refusal lists them; each is required. */
 export const configSettings = [
-	"schemas",
-	"logins",
+	"installations",
 	"migrations",
 	"rolePrefixBytes",
 	"connection"
 ] as const
 
 /**
- * The settings whose value the configuration reads itself; `connection` is a function migrate and drift call and
- * check the result of, so the configuration refuses only a connection that is no function.
+ * The settings whose value the configuration reads itself, and the installations module's two exports; `connection` is
+ * a function migrate and drift call and check the result of, so the configuration refuses only a connection that is no
+ * function.
  */
-type ReadSetting = "schemas" | "logins" | "migrations" | "rolePrefixBytes"
+type ReadSetting = "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes"
 
 const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
-	schemas: "schemas must be a nonempty list of the declared schema values to migrate",
+	installations:
+		'installations must be a function importing the module that exports the configuration\'s schemas and logins: installations: () => import("./src/installations.ts")',
+	schemas:
+		"the installations module's schemas must be a nonempty list of the declared schema values to migrate",
 	logins:
-		"logins must be a list of the login values whose roles the migrations install, and whose workloads plan its indexes",
+		"the installations module's logins must be a list of the login values whose roles the migrations install, and whose workloads plan its indexes",
 	migrations:
 		"migrations must be a nonempty path of the migrations directory, absolute or relative to the configuration file's directory",
 	rolePrefixBytes: `rolePrefixBytes must be an integer from 0 to ${maxRolePrefixBytes}: the bytes of the longest role prefix an installation of the configuration is under, 0 where none is under one`
@@ -516,6 +534,7 @@ type TreeFault =
 			readonly present: string
 			readonly missing: string
 	  }
+	| { readonly kind: "unsnapshotted"; readonly directory: string }
 	| { readonly kind: "noMeta"; readonly folder: string }
 	| { readonly kind: "notAFile"; readonly folder: string; readonly entry: string }
 	| { readonly kind: "brokenParts"; readonly directory: string; readonly file: string }
@@ -537,6 +556,8 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 				return `${fault.directory} holds ${fault.entry}, which is no file named <login>.json; grizzle generate writes one OpenAPI document per login`
 			case "halfSnapshot":
 				return `${fault.directory} holds ${fault.present} without ${fault.missing}; grizzle generate writes the two together, so restore ${fault.missing} from version control`
+			case "unsnapshotted":
+				return `${fault.directory} holds migration folders but neither ${snapshotFileName} nor ${manifestFileName}; grizzle generate writes them with the folders, so restore them from version control`
 			case "noMeta":
 				return `migration folder ${fault.folder} has no ${metaFileName}; every drafted folder has one`
 			case "notAFile":
@@ -544,6 +565,21 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "brokenParts":
 				return `${fault.directory} holds parts of ${fault.file} that lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole ${fault.file} beside them, so restore them from version control`
 		}
+	}
+}
+
+/**
+ * The migrations directory holds `directory`, the installation of schema `schema`, which installation `by` records as
+ * abandoned in its first migration: a schema renamed in code, whose rows' loss its new name's first draft decided. It is
+ * never migrated again, so a command that applies what generate committed refuses it; deleting it accepts the loss.
+ */
+export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallation")<{
+	readonly directory: string
+	readonly schema: string
+	readonly by: string
+}> {
+	override get message(): string {
+		return `${this.directory} holds the migrations of schema ${this.schema}, which ${this.by}'s first migration records as abandoned; delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
 	}
 }
 
@@ -850,6 +886,7 @@ type CliReason =
 	| DeclarationRefused
 	| SchemaChoiceRefused
 	| ConfigMissing
+	| InstallationsUnloaded
 	| ConfigUnloaded
 	| ExportRefused
 	| ConfigReadsGenerated
@@ -860,6 +897,7 @@ type CliReason =
 	| ConnectionThrew
 	| ConnectionEnvironmentRefused
 	| TreeRefused
+	| AbandonedInstallation
 	| TreeUnread
 	| FolderExists
 	| FolderUnwritten
@@ -883,6 +921,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	DeclarationRefused: "usage",
 	SchemaChoiceRefused: "usage",
 	ConfigMissing: "config",
+	InstallationsUnloaded: "config",
 	ConfigUnloaded: "config",
 	ExportRefused: "config",
 	ConfigReadsGenerated: "config",
@@ -893,6 +932,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ConnectionThrew: "config",
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
+	AbandonedInstallation: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
 	FolderUnwritten: "filesystem",

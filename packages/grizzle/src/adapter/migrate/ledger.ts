@@ -11,26 +11,21 @@ import type { ParsedFile, ParsedFolder } from "#adapter/migrate/input.ts"
 import { apartRow } from "#adapter/migrate/session.ts"
 import { type ApartAnswer, type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
-import { C } from "#compiler/plan/catalog.ts"
+import type { OutputRows, OutputText, ParamText } from "#compiler/plan/common.ts"
 import {
+	C,
+	countParam,
 	emitCatalog,
-	type OutputRows,
-	type OutputText,
-	type ParamText,
-	rowText,
-	SchemaFingerprint
-} from "#compiler/plan/common.ts"
-import type { Redraft } from "#compiler/plan/migration.ts"
-import { countParam, textParam } from "#compiler/plan/read.ts"
-import {
 	emptyFingerprint,
-	type LedgerRow,
-	type LedgerState,
 	ledgerState,
-	type LedgerStatements,
 	ledgerStatements,
-	ledgerTableName
-} from "#compiler/plan/serve.ts"
+	ledgerTableName,
+	rowText,
+	SchemaFingerprint,
+	textParam
+} from "#compiler/plan/migrate.ts"
+import type { Redraft } from "#compiler/plan/migration.ts"
+import type { LedgerRow, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
 const relations = C.from("pg_class", "c")
 const namespaces = C.from("pg_namespace", "n")
@@ -59,7 +54,7 @@ export const tableExists: CatalogQuery<boolean> = {
  * Reading and writing a schema's `__migrations` ledger from the apply runner.
  *
  * Bootstrap. Before its first migration a schema has no ledger, and the database holds the schema's empty snapshot,
- * whose fingerprint depends on the schema identifier alone (snapshot/build.ts emptyFingerprint). The
+ * whose fingerprint depends on the schema identifier alone (snapshot/read.ts emptyFingerprint). The
  * runner reads an absent ledger as exactly that state: no folder recorded, latest target the empty snapshot. The
  * first migration's Setup file creates the schema and then the ledger, so the first file's own row is inserted in
  * the transaction that created the table, after its statements, and a failure of that file rolls the schema and the
@@ -119,7 +114,7 @@ export const ledgerRowsRead = (statements: LedgerStatements): BatchStatement =>
 
 /**
  * A schema's ledger as the apply reads it: absent before the schema's first migration, the database holding the
- * schema's empty snapshot (snapshot/build.ts emptyFingerprint); or installed, with the state its rows record.
+ * schema's empty snapshot (snapshot/read.ts emptyFingerprint); or installed, with the state its rows record.
  */
 export type LedgerRead =
 	| { readonly kind: "absent" }

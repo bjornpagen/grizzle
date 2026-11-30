@@ -92,8 +92,8 @@ export const Web = g.login(Blog, "web", [Member], {
 g.ChangeSet.empty(Member).insert(OrgPost, [])
 
 export default g.defineConfig({
-	schemas: [Blog],
-	logins: [Web],
+	/** The module of the schemas and logins, imported only by a command that compiles them. */
+	installations: () => import("#test/types/examples/fixtures/src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */

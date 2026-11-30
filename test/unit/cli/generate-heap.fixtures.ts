@@ -81,8 +81,7 @@ export const heapConfig = (c: HeapCase) => {
 		})
 	})
 	return defineConfig({
-		schemas: [base],
-		logins,
+		installations: () => Promise.resolve({ schemas: [base], logins: logins }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection: () => offlineOwner

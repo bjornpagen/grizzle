@@ -1,27 +1,43 @@
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Path, Result } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { type CommittedSnapshot, readSnapshot } from "#adapter/boundary/snapshot.ts"
-import type { ConfiguredSchema } from "#cli/config.ts"
 import {
+	AbandonedInstallation,
 	type ChainBreak,
 	type ChainFault,
 	ChainRefused,
 	type CliError,
 	cliError,
+	MigrationsUnread,
+	TreeRefused,
 	SnapshotForeign,
 	SnapshotFormat,
 	SnapshotUnreadable
 } from "#cli/errors.ts"
-import type { SchemaTree } from "#cli/files.ts"
+import { readSchemaTree, type SchemaTree, visibleEntries } from "#cli/files.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
+	emptyFingerprint,
+	emptySnapshot,
 	folderParts,
-	type ReadMeta,
-	type TimestampParts,
 	timestampText
-} from "#compiler/plan/migration.ts"
-import { type DeploySnapshot, emptyFingerprint, emptySnapshot } from "#compiler/plan/serve.ts"
+} from "#compiler/plan/migrate.ts"
+import type { ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
+import type { DeploySnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
+
+/**
+ * An installation as its migrations directory names it, nothing compiled: its top level's declared name, which a refusal
+ * names; its root's declared name and the identifier of its root's PostgreSQL schema, which name its snapshot; and its
+ * directory, `<migrations>/<ident>`. A configured schema is one (installations.ts ConfiguredSchema); the committed
+ * migrations directory lists them for the commands that apply what generate committed (committedInstallations).
+ */
+export interface Installation {
+	readonly declared: string
+	readonly root: string
+	readonly ident: string
+	readonly directory: string
+}
 
 /**
  * What a schema's directory commits: its empty snapshot, before its first migration, which is no file and records no
@@ -45,7 +61,7 @@ export type Committed =
  * snapshot when it has neither snapshot file.
  */
 export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
-	schema: ConfiguredSchema,
+	schema: Installation,
 	tree: SchemaTree
 ): Effect.fn.Return<Committed, CliError> {
 	if (Option.isNone(tree.snapshotFiles)) {
@@ -55,25 +71,8 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 		}
 		return empty
 	}
-	const read = readSnapshot(tree.snapshotFiles.value)
-	if (Result.isFailure(read)) {
-		const reason = read.failure.reason
-		return yield* cliError(
-			reason._tag === "ArtifactFormat"
-				? new SnapshotFormat({
-						schema: schema.declared,
-						directory: tree.directory,
-						recorded: reason.recorded,
-						expected: reason.expected
-					})
-				: new SnapshotUnreadable({
-						schema: schema.declared,
-						directory: tree.directory,
-						error: read.failure
-					})
-		)
-	}
-	const snapshot = read.success.snapshot
+	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshotFiles.value)
+	const snapshot = read.snapshot
 	if (snapshot.schema !== schema.ident || snapshot.schemaName !== schema.root) {
 		return yield* cliError(
 			new SnapshotForeign({
@@ -84,9 +83,35 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 			})
 		)
 	}
-	const committed: Committed = { kind: "files", ...read.success }
-	return committed
+	return read
 })
+
+/**
+ * A schema's two snapshot files read by the generator's own reader (boundary/snapshot.ts readSnapshot), the refusal of
+ * a pair of another format than this grizzle's or of one that does not read naming the schema `declared` and its
+ * directory.
+ */
+const committedFiles = (
+	declared: string,
+	directory: string,
+	files: SnapshotFiles
+): Effect.Effect<Extract<Committed, { readonly kind: "files" }>, CliError> => {
+	const read = readSnapshot(files)
+	if (Result.isFailure(read)) {
+		const reason = read.failure.reason
+		return cliError(
+			reason._tag === "ArtifactFormat"
+				? new SnapshotFormat({
+						schema: declared,
+						directory,
+						recorded: reason.recorded,
+						expected: reason.expected
+					})
+				: new SnapshotUnreadable({ schema: declared, directory, error: read.failure })
+		)
+	}
+	return Effect.succeed({ kind: "files", ...read.success })
+}
 
 /** A committed folder whose meta.json reads, with its name and its files' texts. */
 interface CommittedFolder {
@@ -216,7 +241,7 @@ interface ReadFolderInput<F extends FileText> extends MetaFolder<F> {
 /** The one walk of a schema's committed chain, which `grizzle check` reports and `grizzle generate` continues, over its
  * folders with their meta.json read. */
 export const committedChain = <F extends FileText>(
-	schema: ConfiguredSchema,
+	schema: Installation,
 	folders: ReadonlyArray<MetaFolder<F>>
 ): CommittedChain<F> => {
 	const [, read] = Arr.mapAccum(folders, Option.none<NamedSecond>(), (before, f) => {
@@ -274,7 +299,7 @@ interface WholeChain {
  * fingerprint it reaches to snapshot.json's (continuedChain).
  */
 const wholeChain = Effect.fn("wholeChain")(function* (
-	schema: ConfiguredSchema,
+	schema: Installation,
 	tree: SchemaTree
 ): Effect.fn.Return<WholeChain, CliError> {
 	const breaks = (fault: ChainBreak): CliError =>
@@ -315,7 +340,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
  * folder's name, misnamed or a fork's, before any other fault (wholeChain).
  */
 export const continuedChain = Effect.fn("continuedChain")(function* (
-	schema: ConfiguredSchema,
+	schema: Installation,
 	tree: SchemaTree,
 	snapshot: DeploySnapshot
 ): Effect.fn.Return<
@@ -345,4 +370,114 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 		)
 	}
 	return { timestamps, folders }
+})
+
+/** An installation the migrations directory commits, read once: the installation, its tree and its committed snapshot. */
+export interface CommittedInstallation {
+	readonly installation: Installation
+	readonly tree: SchemaTree
+	readonly committed: Extract<Committed, { readonly kind: "files" }>
+}
+
+/**
+ * The installations a schema's first migrations record as abandoned (deploy/render/folder.ts MetaLosses `abandoned`),
+ * each by its directory's name, with the installation that records it: a schema renamed in code leaves its directory,
+ * which the renamed schema's first draft read to decide the loss of its rows, and never migrates again.
+ */
+const abandonedBy = (
+	read: ReadonlyArray<CommittedInstallation>
+): ReadonlyMap<string, Installation> => {
+	const abandoned = new Map<string, Installation>()
+	for (const { installation, tree } of read) {
+		for (const folder of tree.folders) {
+			const meta = readMeta(folder.metaText)
+			if (Result.isSuccess(meta) && meta.success.kind === "drafted") {
+				for (const file of meta.success.record.files) {
+					for (const step of file.steps) {
+						if (step.kind === "loss") {
+							for (const left of step.loses.abandoned) {
+								abandoned.set(left.schema, installation)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return abandoned
+}
+
+/**
+ * Every installation the migrations directory `migrations` commits, in its directories' order (files.ts
+ * visibleEntries): each directory read as a schema's (files.ts readSchemaTree), named by its directory until its
+ * snapshot names its schema; one that holds neither snapshot file nor folder is an installation `grizzle generate` has
+ * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
+ * a snapshot of another schema than its directory names. The directory of an installation another one's first migration
+ * records as abandoned (abandonedBy) is refused before anything reads its folders as a target, so a renamed schema's
+ * leftover is never migrated again: deleting it is how its loss is accepted. The commands that apply what generate
+ * committed (migrate, drift, roles, uninstall) and names read the installations here alone, never the configuration's
+ * schemas, which `grizzle check` holds the directory to (check.ts strayInstallations).
+ */
+export const committedInstallations = Effect.fn("committedInstallations")(function* (
+	migrations: string
+): Effect.fn.Return<
+	ReadonlyArray<CommittedInstallation>,
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const unread = (cause: Error) => cliError(new MigrationsUnread({ directory: migrations, cause }))
+	if (!(yield* Effect.mapError(fs.exists(migrations), unread))) {
+		return []
+	}
+	const read: Array<CommittedInstallation> = []
+	for (const name of yield* Effect.mapError(visibleEntries(fs, migrations), unread)) {
+		const directory = path.join(migrations, name)
+		const tree = yield* readSchemaTree(name, directory)
+		if (Option.isNone(tree.snapshotFiles)) {
+			if (tree.folders.length === 0) {
+				continue
+			}
+			return yield* cliError(
+				new TreeRefused({ schema: name, fault: { kind: "unsnapshotted", directory } })
+			)
+		}
+		const files = yield* committedFiles(name, directory, tree.snapshotFiles.value)
+		const snapshot = files.snapshot
+		if (snapshot.schema !== name) {
+			return yield* cliError(
+				new SnapshotForeign({
+					schema: name,
+					ident: name,
+					directory,
+					found: { schemaName: snapshot.schemaName, schema: snapshot.schema }
+				})
+			)
+		}
+		const top = Arr.last(snapshot.levels)
+		read.push({
+			installation: {
+				declared: Option.isSome(top) ? top.value.name : snapshot.schemaName,
+				root: snapshot.schemaName,
+				ident: name,
+				directory
+			},
+			tree,
+			committed: files
+		})
+	}
+	const abandoned = abandonedBy(read)
+	const left = Arr.findFirst(read, (r) => abandoned.has(r.installation.ident))
+	if (Option.isSome(left)) {
+		return yield* cliError(
+			new AbandonedInstallation({
+				directory: left.value.installation.directory,
+				schema: left.value.installation.declared,
+				by: Option.getOrThrow(Option.fromUndefinedOr(abandoned.get(left.value.installation.ident)))
+					.declared
+			})
+		)
+	}
+	return read
 })

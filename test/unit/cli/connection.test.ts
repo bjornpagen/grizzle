@@ -195,7 +195,7 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 /**
  * The migration's process environment, generated refuses at stage environment exactly the environments that set
  * PGREPLICATION, naming it, and admits one that sets PGOPTIONS, which reaches no owner's session: each sets its own
- * options, generic plans (physical/ddl/roles.ts ownerStartupOptions).
+ * options, generic plans (physical/ddl/startup.ts ownerStartupOptions).
  *
  * Budget: its suite's count before the conversion (unit/cli/owner-environment: 100 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).

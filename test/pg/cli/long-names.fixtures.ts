@@ -177,8 +177,7 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 			const fs = yield* FileSystem.FileSystem
 			const dir = yield* workspace("limit")
 			const config = defineConfig({
-				schemas: [world.schema],
-				logins: [world.login],
+				installations: () => Promise.resolve({ schemas: [world.schema], logins: [world.login] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				connection: () =>

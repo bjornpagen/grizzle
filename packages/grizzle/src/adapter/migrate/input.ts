@@ -9,20 +9,18 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { MigrationText } from "#adapter/wire/batch.ts"
-import { type CompileError, sha256ChunksHex } from "#compiler/plan/common.ts"
+import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	type InstallationNames,
 	isFolderName,
 	isNoTransaction,
 	leadingTokens,
 	orderFolderFiles,
-	type ReadMeta,
 	resolveVariables,
+	sha256ChunksHex,
 	splitStatements,
-	type StatedAdvice,
-	statedAdvice,
-	type Token
-} from "#compiler/plan/migration.ts"
+	statedAdvice
+} from "#compiler/plan/migrate.ts"
+import type { InstallationNames, ReadMeta, StatedAdvice, Token } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**

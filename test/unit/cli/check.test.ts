@@ -99,7 +99,7 @@ export const grizzleCheckReportsEveryPlantedFaultAtOnceEachAtItsEntryExactlyAsTh
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original:
 					'\t\t\t\tat("brokenChain", path(folder.name, "meta.json"), refusalText.brokenChain.problem)',
 				replacement:
@@ -107,7 +107,7 @@ export const grizzleCheckReportsEveryPlantedFaultAtOnceEachAtItsEntryExactlyAsTh
 				why: "A folder off the chain is reported as an unreadable meta.json."
 			},
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original: `\t\t\tfor (const marker of findMarkers(text)) {\n\t\t\t\tat(marker.kind, \`\${where}:\${marker.line}\`, refusalText[marker.kind].problem)\n\t\t\t}\n`,
 				replacement: "",
 				why: "check reports no marker left in a file."

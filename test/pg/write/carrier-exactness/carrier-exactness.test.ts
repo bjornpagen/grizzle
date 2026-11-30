@@ -11,7 +11,7 @@
  * punctuation, quotes, backslashes, whitespace and NULL spelled out among them. A case fills a carrier of two columns,
  * each value's ordinal and the value, typed as production types every carrier column (ir/physical.ts sessionTypeRef),
  * with the fill a write sends, then reads it as a write's statement does, under the login defaults a value's text
- * depends on (physical/ddl/roles.ts roleDefaultSettings): each value read back is paired with its own ordinal and is the
+ * depends on (physical/ddl/startup.ts roleDefaultSettings): each value read back is paired with its own ordinal and is the
  * value sent, by its text, which under those defaults names one value (a float's shortest round-trip digits and its
  * sign of zero, a numeric's display scale).
  *

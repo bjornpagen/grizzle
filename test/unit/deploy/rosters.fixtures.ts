@@ -25,13 +25,13 @@ import type { Action, Declarations, Draft, Step } from "#compiler/deploy/diff/pl
 import { type MigrationDraft, draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
 	codebookOf,
-	emptySnapshot,
 	noWorkload,
 	rosterFates,
 	spellingsOf,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { draftCodebook, firstCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"

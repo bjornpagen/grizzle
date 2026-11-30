@@ -11,7 +11,7 @@
  * row type shadows the builtin type of its name wherever the installation's schema comes first on a path. A case draws
  * an ambient session (test/support/ambient.ts), here the database's defaults: the installation's schemas first on the
  * search path or PostgreSQL's own path, and each print setting unset or at a value of its own; whether every pin of the
- * login stands, or one of them, its search_path's or a print setting's (physical/ddl/roles.ts roleDefaultSettings), is
+ * login stands, or one of them, its search_path's or a print setting's (physical/ddl/startup.ts roleDefaultSettings), is
  * reset (ALTER ROLE ... RESET); and a program of writes and reads through the
  * members of the login's full role's served workload, each write's rows its call's facts: the texts inserted twice, the second an exact repeat, links into them, perhaps one into no text,
  * which the containment refuses, amounts put twice over a mutable relation, money and both float widths among their

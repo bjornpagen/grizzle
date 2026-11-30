@@ -36,9 +36,10 @@ const unloaded =
  * that graph, as `effect` is. A process runs one command line, so the hook answers that specifier with one file, and
  * only a command that reads the configuration imports it.
  *
- * A load hook records every file module Node loads while the import runs, the configuration file first: its closure,
- * a draft's configuration input (draft-inputs.ts). A module the command line had loaded already is grizzle's or a
- * package's, which other inputs name, so what the import loads anew is every module of the configuration's own.
+ * A load hook records every file module Node loads from the import on, the configuration file first, and the modules
+ * its installations' import loads after it: its closure, a draft's configuration input (draft-inputs.ts). A module of
+ * grizzle's or a package's, which other inputs name, the draft's input leaves out, so what it keeps is every module of
+ * the configuration's own and its installations'.
  */
 export const configAt = (
 	file: string
@@ -51,7 +52,6 @@ export const configAt = (
 		}
 		const url = (yield* Effect.mapError(path.toFileUrl(file), unloaded(file))).href
 		const closure: Array<string> = []
-		const recording = { on: true }
 		yield* Effect.sync(() =>
 			registerHooks({
 				resolve: (specifier, context, nextResolve) =>
@@ -59,7 +59,7 @@ export const configAt = (
 						? { url, shortCircuit: true }
 						: nextResolve(specifier, context),
 				load: (loadedUrl, context, nextLoad) => {
-					if (recording.on && Str.startsWith("file:")(loadedUrl)) {
+					if (Str.startsWith("file:")(loadedUrl)) {
 						closure.push(fileURLToPath(loadedUrl))
 					}
 					return nextLoad(loadedUrl, context)
@@ -69,17 +69,11 @@ export const configAt = (
 		const module: unknown = yield* Effect.tryPromise({
 			try: () => import("grizzle:config"),
 			catch: unloaded(file)
-		}).pipe(
-			Effect.ensuring(
-				Effect.sync(() => {
-					recording.on = false
-				})
-			)
-		)
+		})
 		if (typeof module !== "object" || module === null || !("default" in module)) {
 			return yield* cliError(new ExportRefused({ file, fault: "missing" }))
 		}
-		const loaded: ConfigFile = { file, value: module.default, closure }
+		const loaded: ConfigFile = { file, value: module.default, closure: () => closure }
 		return loaded
 	})
 

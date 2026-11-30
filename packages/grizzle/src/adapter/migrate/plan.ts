@@ -14,13 +14,8 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
 import type { SchemaFingerprint } from "#compiler/plan/common.ts"
-import {
-	decideFolder,
-	findMarkers,
-	lossDecisions,
-	lossText,
-	type Redraft
-} from "#compiler/plan/migration.ts"
+import { decideFolder, findMarkers, lossDecisions, lossText } from "#compiler/plan/migrate.ts"
+import type { Redraft } from "#compiler/plan/migration.ts"
 import type { LedgerState, RecordedFolder } from "#compiler/plan/serve.ts"
 
 /**

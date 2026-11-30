@@ -7,7 +7,7 @@ import { decode, everyProperty, type Json, noRevivers } from "#compiler/core/can
 import { digest } from "#compiler/core/fingerprint.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
-import { joinedSnapshot, snapshotSeal } from "#compiler/deploy/snapshot/build.ts"
+import { joinedSnapshot, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 

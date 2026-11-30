@@ -8,7 +8,7 @@
  *   written twice or with a leading 0, a payloads' NULL written as a code, an element added past the last, an index or a
  *   payload added past every cell, the cells' sentinel dropped) is check's one
  *   finding, a literal pack at the file that holds it, at the statement that states it, counted from 1, with its fault
- *   (cli/check.ts CheckFinding): the layout fault the oracle reads where the edit breaks the literal's spelling, order or
+ *   (cli/files-check.ts CheckFinding): the layout fault the oracle reads where the edit breaks the literal's spelling, order or
  *   range, and otherwise the content, the closed relation, the first cell where the literal parts from the declared
  *   rows and that cell's key, a payloads literal's the cell its cells hold at the place it changes.
  *
@@ -79,8 +79,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 					const fs = yield* FileSystem.FileSystem
 					const gridSchema = gridSchemaOf(d)
 					const config = defineConfig({
-						schemas: [gridSchema],
-						logins: [],
+						installations: () => Promise.resolve({ schemas: [gridSchema], logins: [] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						connection: () => offlineOwner
@@ -194,13 +193,13 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 				why: "A payload past every cell read as the last cell's (physical/ddl/literal.ts cellApart): the finding names a cell the edit left alone."
 			},
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i + 1 })",
 				replacement: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i })",
 				why: "A finding counts its file's statements from 0."
 			},
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original: "\t\treturn fault === undefined",
 				replacement: '\t\treturn fault?.kind !== "form"',
 				why: "check finds only a literal pack off its printed form."

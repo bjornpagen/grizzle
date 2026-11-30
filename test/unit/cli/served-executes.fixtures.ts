@@ -3,10 +3,11 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -216,15 +217,17 @@ interface ServedRole {
  */
 export const servedRoles = (c: Case) =>
 	Effect.gen(function* () {
-		const config = yield* resolveConfig(
-			defineConfig({
-				schemas: [Base],
-				logins: [loginOf(c.roles)],
-				migrations: "migrations",
-				rolePrefixBytes: 0,
-				connection: () => offlineOwner
-			}),
-			file
+		const config = yield* Effect.flatMap(
+			resolveConfig(
+				defineConfig({
+					installations: () => Promise.resolve({ schemas: [Base], logins: [loginOf(c.roles)] }),
+					migrations: "migrations",
+					rolePrefixBytes: 0,
+					connection: () => offlineOwner
+				}),
+				file
+			),
+			loadedConfig
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))

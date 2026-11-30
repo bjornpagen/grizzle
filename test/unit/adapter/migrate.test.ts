@@ -36,7 +36,7 @@ import {
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
 import type { LedgerState, RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
-import { emptyFingerprint } from "#compiler/deploy/snapshot/build.ts"
+import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
@@ -223,7 +223,7 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/deploy/snapshot/build.ts",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "" : ",")`,
 				replacement: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "," : "")`,
 				why: 'Operator mutant (arm-swap) at packages/engine/src/deploy/snapshot/build.ts:1305 in nestedValue: `i === entries.length - 1 ? "" : ","` becomes `i === entries.length - 1 ? "," : ""`; the property fails (lane CATCH, grizzle 0baff5d6).'

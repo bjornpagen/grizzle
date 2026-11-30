@@ -16,7 +16,7 @@ import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
 import type { SslRequestTransport } from "#adapter/types/layer.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { pgPin } from "#test/support/env.ts"
 import {
 	memoryEndpoint,

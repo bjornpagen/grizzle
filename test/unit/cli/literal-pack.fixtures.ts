@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { type CheckFinding } from "#cli/check.ts"
+import type { CheckFinding } from "#cli/files-check.ts"
 import type { PackFault } from "#compiler/physical/ddl/literal.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"

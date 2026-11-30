@@ -18,7 +18,7 @@ import {
 	String as Str
 } from "effect"
 import { configAt } from "#cli/main.ts"
-import type { CliReport } from "#cli/run.ts"
+import type { CliReport } from "#cli/report.ts"
 import { formatOf } from "#compiler/core/format.ts"
 import { cliLoading, configName, workspace } from "#test/support/pg/cli/support.ts"
 
@@ -90,8 +90,7 @@ import { App } from "./logins.ts"
 import { Book } from "./schema.ts"
 
 export default g.defineConfig({
-	schemas: [Book],
-	logins: [App],
+	installations: () => Promise.resolve({ schemas: [Book], logins: [App] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => {

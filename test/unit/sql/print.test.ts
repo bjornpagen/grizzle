@@ -18,7 +18,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, constant, element, finite, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { double } from "@bjornpagen/testing/values"
@@ -26,7 +26,7 @@ import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { decode, encode, everyProperty, noRevivers } from "#compiler/core/canonical.ts"
 import { BlockLines } from "#compiler/core/lines.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { writeJsonText } from "#compiler/deploy/snapshot/build.ts"
+import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import type { PlStatement } from "#compiler/sql/ast.ts"
 import { lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { lex } from "#compiler/sql/lexer.ts"

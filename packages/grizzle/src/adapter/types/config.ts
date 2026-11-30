@@ -9,29 +9,14 @@ import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
 export type MigrationConnectionConfig = DbConnection & { readonly role: string }
 
 /**
- * The shape of a configuration file, grizzle.config.ts by convention, which every command names as its argument. Types
- * only: packages/grizzle/src/adapter/config/define.ts implements defineConfig, and the command line
- * (packages/grizzle/src/cli/config.ts, packages/grizzle/src/cli/connection.ts) parses a configuration once into its
- * required form.
+ * The module a configuration's `installations` imports: its schemas and its logins, two named exports, so the module that
+ * composes an application's schemas is loaded only by the commands that compile them (`grizzle generate`, `grizzle
+ * check` and `grizzle draft-key`), never by the ones that apply what generate committed:
  *
- * Every setting is required, and nothing else is configurable: grizzle chooses no directory and takes no setting from
- * the environment. A configuration names the schemas, the logins (and through them every role and workload), the
- * migrations directory, the longest role prefix an installation is under and where migrate, drift, roles and uninstall
- * connect:
- *
- *     import * as g from "@bjornpagen/grizzle"
- *
- *     export default g.defineConfig({
- *         schemas: [Blog], logins: [Web, EtlJob], migrations: "migrations", rolePrefixBytes: 0,
- *         connection
- *     })
- *
- * The connection is the application's to build, from whatever its deploy provides, when a command that connects asks
- * for it: a password Effect (an RDS IAM token, a secret manager's lookup) is evaluated for each connection attempt.
- *
- * The default export of a configuration file.
+ *     export const schemas = [Blog] as const
+ *     export const logins = [Web, EtlJob] as const
  */
-export interface GrizzleConfig {
+export interface Installations {
 	/**
 	 * The declared schema values to migrate, each a schema(...) or schema.extend(...) value in its own PostgreSQL schema.
 	 */
@@ -41,6 +26,41 @@ export interface GrizzleConfig {
 	 * and their workloads plan the schemas' access paths.
 	 */
 	readonly logins: ReadonlyArray<AnyLogin>
+}
+
+/**
+ * The shape of a configuration file, grizzle.config.ts by convention, which every command names as its argument. Types
+ * only: packages/grizzle/src/adapter/config/define.ts implements defineConfig, and the command line
+ * (packages/grizzle/src/cli/config.ts, packages/grizzle/src/cli/connection.ts) parses a configuration once into its
+ * required form.
+ *
+ * Every setting is required, and nothing else is configurable: grizzle chooses no directory and takes no setting from
+ * the environment. A configuration names the module of its installations, its schemas and its logins (and through them
+ * every role and workload), the migrations directory, the longest role prefix an installation is under and where
+ * migrate, drift, roles and uninstall connect:
+ *
+ *     import * as g from "@bjornpagen/grizzle"
+ *     import { connection } from "./src/connection.ts"
+ *
+ *     export default g.defineConfig({
+ *         installations: () => import("./src/installations.ts"),
+ *         migrations: "migrations", rolePrefixBytes: 0, connection
+ *     })
+ *
+ * The configuration module imports no schema: `grizzle migrate`, `grizzle drift`, `grizzle roles`, `grizzle uninstall`
+ * and `grizzle names` read the installations the migrations directory commits, one directory each, and never call
+ * `installations`, so they load nothing of the application's schemas. `grizzle check` holds the directory to the
+ * configuration: it holds exactly the configured installations, so removing one is deleting its directory (and
+ * uninstalling it), not editing the configuration alone.
+ *
+ * The connection is the application's to build, from whatever its deploy provides, when a command that connects asks
+ * for it: a password Effect (an RDS IAM token, a secret manager's lookup) is evaluated for each connection attempt.
+ *
+ * The default export of a configuration file.
+ */
+export interface GrizzleConfig {
+	/** The import of the module of the configuration's installations (Installations), called only by a command that compiles them. */
+	readonly installations: () => Promise<Installations>
 	/** The migrations directory: absolute, or relative to the configuration file's directory. */
 	readonly migrations: string
 	/**

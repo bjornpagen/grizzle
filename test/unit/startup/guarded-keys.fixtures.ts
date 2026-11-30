@@ -6,6 +6,7 @@ import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Layer, Record as Rec } from "effect"
 import { served } from "#adapter/public/layer.ts"
 import { resolveConfig } from "#cli/config.ts"
+import { loadedConfig } from "#cli/installations.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -94,8 +95,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 			const fs = yield* FileSystem.FileSystem
 			const { base, server } = loginOf(k)
 			const config = defineConfig({
-				schemas: [base],
-				logins: [server],
+				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				connection: () => offlineOwner
@@ -106,7 +106,10 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 				sites
 			)
 			assert.equal(generated.code, 0, generated.stderr)
-			const resolved = yield* resolveConfig(config, `${ws}/${configName}`)
+			const resolved = yield* Effect.flatMap(
+				resolveConfig(config, `${ws}/${configName}`),
+				loadedConfig
+			)
 			const directory = defined(resolved.schemas[0], "the configured schema").directory
 			const text = yield* fs.readFileString(`${directory}/${servedPath("server")}`)
 			const file = served<typeof server>(trustedJson<unknown>(text), "server")

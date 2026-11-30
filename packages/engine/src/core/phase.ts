@@ -4,8 +4,9 @@
  * it died in:
  *
  * - `config`: the configuration file imported and resolved;
+ * - `installations`: the configuration's installations module imported and its schemas and logins read;
  * - `schema`: one configured schema's whole draft, or its check, of the schema it names;
- * - `build`: the schema's ownership and its logins' (cli/config.ts compileSchema);
+ * - `build`: the schema's ownership and its logins' (cli/installations.ts compileSchema);
  * - `basis`: the law model and the closed constants every installation of the schema is built over (installBasis);
  * - `workload`: the logins' workloads planned (planWorkload), and inside it `workloadLogin`, each login's programs;
  * - `changes`: the logins' ChangeSets compiled for their served files (servedWorkload), inside it `loginChanges`, each
@@ -23,6 +24,7 @@
  */
 export const phaseNames = [
 	"config",
+	"installations",
 	"schema",
 	"build",
 	"basis",

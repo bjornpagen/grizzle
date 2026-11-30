@@ -134,8 +134,8 @@ export const schemaDir = `migrations/${ident}`
 export const login = "server"
 
 export const config = defineConfig({
-	schemas: [servedShop.schema],
-	logins: [servedShop.server],
+	installations: () =>
+		Promise.resolve({ schemas: [servedShop.schema], logins: [servedShop.server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => offlineOwner

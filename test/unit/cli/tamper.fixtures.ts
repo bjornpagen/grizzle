@@ -15,8 +15,10 @@ import {
 } from "effect"
 import { decodeMeta } from "#adapter/boundary/meta.ts"
 import { migrationLocks } from "#adapter/public/locks.ts"
-import { check, checkFiles } from "#cli/check.ts"
+import { check } from "#cli/check.ts"
+import { committedInstallations } from "#cli/committed.ts"
 import { type ChainBreak, CliError, type CliStage, type TreeRefused } from "#cli/errors.ts"
+import { checkFiles } from "#cli/files-check.ts"
 import type { refusalText } from "#cli/refusals.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -200,7 +202,10 @@ type Named =
 	  }
 	| {
 			readonly tag: "TreeRefused"
-			readonly fault: Extract<TreeKind, "notDirectory" | "strayServed" | "strayDocument">
+			readonly fault: Extract<
+				TreeKind,
+				"notDirectory" | "strayServed" | "strayDocument" | "unsnapshotted"
+			>
 	  }
 	| { readonly tag: "another reason"; readonly reason: CliError["reason"]["_tag"] }
 
@@ -247,6 +252,7 @@ const strayAt = (fault: TreeRefused["fault"]): Named => {
 		case "notDirectory":
 		case "strayServed":
 		case "strayDocument":
+		case "unsnapshotted":
 			return { tag: "TreeRefused", fault: fault.kind }
 	}
 }
@@ -268,6 +274,8 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "ConfigUnloaded":
 		case "ExportRefused":
 		case "ConfigReadsGenerated":
+		case "InstallationsUnloaded":
+		case "AbandonedInstallation":
 		case "SettingRefused":
 		case "SchemaEntryRefused":
 		case "LoginEntryRefused":
@@ -715,7 +723,7 @@ export const decidedNeed = {
  * A copy of the decided directory whose folder's meta.json is edited by hand (editedMeta) under its seal, read by each
  * of meta.json's readers, which all decode it through its seal (boundary/meta.ts readMeta): generate's committed tree,
  * refused at `snapshot` with ChainRefused `unreadableMeta` naming the folder; check, and migrate's reading before it
- * connects (check.ts checkFiles), each finding `unreadableMeta` at the folder's meta.json, and migrate itself refused
+ * connects (files-check.ts checkFiles), each finding `unreadableMeta` at the folder's meta.json, and migrate itself refused
  * before connecting; and the lock report (adapter/public/locks.ts migrationLocks), refused. The copy as drafted is read by every one of them first.
  */
 export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
@@ -755,7 +763,8 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			)
 			const finding: Finding = { kind: "unreadableMeta", where: metaWhere }
 			const [checked] = yield* Effect.orDie(check(resolved, ws, silentPhases))
-			const [filed] = yield* checkFiles(resolved, ws)
+			const committed = yield* committedInstallations(resolved.migrations)
+			const [filed] = yield* checkFiles(committed, ws)
 			for (const [reader, findings] of [
 				["check", defined(checked, "the schema's check").findings],
 				["migrate", defined(filed, "the schema's files").findings]

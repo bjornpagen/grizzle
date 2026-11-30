@@ -34,7 +34,7 @@ import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
 	admittedAlone,
 	appliedIn,

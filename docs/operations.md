@@ -32,11 +32,10 @@ import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pgDriver from "pg"
-import { Blog, caPem, EtlJob, Web } from "./src/blog.ts"
+import { caPem } from "./src/certs.ts"
 
 export default g.defineConfig({
-	schemas: [Blog],
-	logins: [Web, EtlJob],
+	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => ({
@@ -60,11 +59,14 @@ export default g.defineConfig({
 
 Every setting is required, and nothing else is configurable:
 
-- **`schemas`**: the installations, at least one, each listed by its top level, which installs every level below it.
-  Two listed schemas over one root, one a level of the other among them, are refused.
-- **`logins`**: every login, and through them every role and workload, each over a level of a listed schema. A login
-  over a schema no listed one holds is refused; a login not listed is not installed, nor are its roles. Login and role
-  names are unique across an installation.
+- **`installations`**: the import of the module that exports `schemas` and `logins`, called only by `generate`,
+  `check` and `draft-key`; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations directory
+  alone and load no schema. Keep the config file free of static imports of the schemas.
+  - **`schemas`**: the installations, at least one, each listed by its top level, which installs every level below
+    it. Two listed schemas over one root, one a level of the other among them, are refused.
+  - **`logins`**: every login, and through them every role and workload, each over a level of a listed schema. A login
+    over a schema no listed one holds is refused; a login not listed is not installed, nor are its roles. Login and
+    role names are unique across an installation.
 - **`migrations`**: the directory, absolute or relative to the config file's directory.
 - **`rolePrefixBytes`**: the bytes of the longest role prefix any installation of the config is under, a fact of the
   deployment: the bytes of the prefix production's roles run under (`0` where they are at their stems, `9` for a
@@ -210,7 +212,11 @@ deploy.
 - **A schema renamed in code is a new PostgreSQL schema.** Its first migration, drafted while the migrations directory
   holds schemas the config doesn't list, carries its creating statement commented out under
   `-- grizzle: data loss`: uncomment it to start empty and leave the old rows behind, never migrated again, or keep
-  the old name and delete the folder. `check` and `migrate` refuse the folder until you decide.
+  the old name and delete the folder. `check` and `migrate` refuse the folder until you decide. Once it is decided,
+  delete the old schema's directory: the migrations directory holds a directory for exactly the configured
+  installations, which `check` holds it to, and `migrate` refuses a directory another installation's chain records as
+  abandoned. Removing an installation is the same: `grizzle uninstall` where it is installed, then delete its
+  directory.
 - **Codes are history.** The snapshot records each roster's codes: a new handle takes the next code, a renamed one
   keeps its own, and a removed one leaves a hole no handle takes again, whether the roster is ordered or not. The migration validates the roster's domain
   against its new names constant once every relation and field it drops is gone, refusing, by table and column, every

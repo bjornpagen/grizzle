@@ -15,16 +15,22 @@ import {
 } from "#adapter/migrate/session.ts"
 import { type BatchStatement, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
-import { C, databaseLock, emptyNameMap, type UninstallStatement } from "#compiler/plan/catalog.ts"
-import { costChosen, defect, emit, emitCatalog } from "#compiler/plan/common.ts"
+import type { UninstallStatement } from "#compiler/plan/catalog.ts"
 import {
+	C,
+	costChosen,
+	databaseLock,
+	defect,
+	emit,
+	emitCatalog,
+	emptyNameMap,
 	identifierOf,
 	identity,
-	type InstallationRole,
 	installationRoleOf,
-	liveSlotOf
-} from "#compiler/plan/migration.ts"
-import { textArrayParam } from "#compiler/plan/read.ts"
+	liveSlotOf,
+	textArrayParam
+} from "#compiler/plan/migrate.ts"
+import type { InstallationRole } from "#compiler/plan/migration.ts"
 
 /**
  * `grizzle roles` and `grizzle uninstall`: an installation's roles in the cluster, and its removal from its database

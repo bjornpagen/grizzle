@@ -10,7 +10,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { admitClosedIdField, type HeldName } from "#compiler/core/identity.ts"
+import { admitClosedIdField, handleMaxBytes, type HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
@@ -84,7 +84,6 @@ import {
 	writtenTypeOf
 } from "#compiler/scalar/registry.ts"
 import { RosterSet } from "#compiler/scalar/values/bits.ts"
-import { handleMaxBytes } from "#compiler/schema/own.ts"
 import {
 	builderLoc,
 	describedField,

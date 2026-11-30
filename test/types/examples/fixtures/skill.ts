@@ -2,21 +2,17 @@ import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pgDriver from "pg"
-import { Blog, Indexer as EtlJob, Web } from "#test/types/examples/fixtures/readme.ts"
-
-/** The CA bundle the block's "./src/db.ts" exports beside the README's program. */
+/** The CA bundle the block's "./src/certs.ts" exports. */
 declare const caPem: string
 
 /**
  * packages/grizzle/skills/grizzle/SKILL.md's grizzle.config.ts example, checked: test/types/examples/blocks.test.ts holds each line of
- * the block here, in order. Its "./src/db.ts" is the README's program, its second login the README's indexer, with the
- * CA declared above. Typechecked, never executed.
+ * the block here, in order. Its "./src/installations.ts" is the README's (fixtures/src/installations.ts), with the CA
+ * declared above. Typechecked, never executed.
  */
 export default g.defineConfig({
-	/** Required: each declared schema, in its own PostgreSQL schema. */
-	schemas: [Blog],
-	/** Required: every login, and through them every role a Db opens and every workload whose access paths earn indexes. */
-	logins: [Web, EtlJob],
+	/** Required: the module of the schemas and logins, imported only by generate, check and draft-key. */
+	installations: () => import("#test/types/examples/fixtures/src/installations.ts"),
 	/** Required: the migrations directory, relative to this file. */
 	migrations: "migrations",
 	/** Required: the bytes of the longest role prefix an installation is under, 0 where none is (a test harness states its own). */

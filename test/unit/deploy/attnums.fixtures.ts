@@ -7,12 +7,12 @@ import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration, type MigrationDraft } from "#compiler/deploy/render/generate.ts"
 import {
-	emptySnapshot,
 	noWorkload,
 	rosterFates,
 	spellingsOf,
 	withAttnums
 } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"

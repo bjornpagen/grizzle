@@ -23,23 +23,16 @@
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Data, Formatter, Option, Result, String as Str } from "effect"
+import type { DeclaredName, HandleRenames, Roster, RosterRenames } from "#compiler/plan/common.ts"
 import {
 	conversionOf,
 	declaredAlike,
-	type DeclaredName,
 	handleMaxBytes,
-	type HandleRenames,
 	nameFaultText,
-	parseDeclaredName,
-	type Roster,
-	type RosterRenames
-} from "#compiler/plan/common.ts"
-import {
-	type Declarations,
-	type Named,
 	namedSpelling,
-	type Rename
-} from "#compiler/plan/migration.ts"
+	parseDeclaredName
+} from "#compiler/plan/migrate.ts"
+import type { Declarations, Named, Rename } from "#compiler/plan/migration.ts"
 
 /** The sign a login's name follows, which no declared name holds. */
 const loginSign = "@"

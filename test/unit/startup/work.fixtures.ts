@@ -8,6 +8,7 @@ import { Array as Arr, Effect, FileSystem, Layer, Record as Rec } from "effect"
 import { served } from "#adapter/public/layer.ts"
 import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
 import { resolveConfig } from "#cli/config.ts"
+import { loadedConfig } from "#cli/installations.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -227,8 +228,7 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 				sites
 			)
 			const config = defineConfig({
-				schemas: [base],
-				logins: [server],
+				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				connection: () => unreachable
@@ -245,7 +245,10 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 			assert.equal(checked.code, 0, checked.stderr)
 			const [, migrate] = yield* command("migrate")
 			const [, drift] = yield* command("drift")
-			const resolved = yield* resolveConfig(config, `${ws}/${configName}`)
+			const resolved = yield* Effect.flatMap(
+				resolveConfig(config, `${ws}/${configName}`),
+				loadedConfig
+			)
 			const directory = defined(resolved.schemas[0], "the configured schema").directory
 			const text = yield* fs.readFileString(`${directory}/${servedPath("server")}`)
 			const file = served<typeof server>(trustedJson<unknown>(text), "server")

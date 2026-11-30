@@ -1,5 +1,6 @@
 import { Array as Arr, Effect } from "effect"
-import { type Phase, type Phases, silentPhases } from "#compiler/plan/common.ts"
+import type { Phase, Phases } from "#compiler/plan/common.ts"
+import { silentPhases } from "#compiler/plan/migrate.ts"
 
 /**
  * The process's readings at a phase boundary, as the bin reads them (main.ts): the seconds since it started, the CPU

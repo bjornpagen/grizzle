@@ -1,5 +1,6 @@
 import { Array as Arr, DateTime, Option } from "effect"
-import { type TimestampParts, timestampParts, timestampText } from "#compiler/plan/migration.ts"
+import { timestampParts, timestampText } from "#compiler/plan/migrate.ts"
+import type { TimestampParts } from "#compiler/plan/migration.ts"
 
 /**
  * The timestamp of a migration folder, which leads its name: fourteen digits `YYYYMMDDHHMMSS` naming a UTC second, in

@@ -12,6 +12,12 @@
  * else, where it loaded the whole command line and the engine (967 modules, 3.1 s of CPU). Oracle: the bin's module
  * set as cli/usage.ts and engine plan/usage.ts state it, read off a load hook in the child (test/support/load-probe.ts), and the
  * usage as the command line prints it.
+ *
+ * A command over the committed files alone, `names` and the four that connect, loads its command's module and none of
+ * the compiler: neither the configuration's installations nor any module of the engine's analysis or lowering, where
+ * every command loaded the whole compiler and every schema of the configuration (qti-pie's migrate spent 6.3 s of CPU
+ * before its first statement). Oracle: the deploy path as cli/run.ts and cli/migrate.ts state it, read off the same
+ * load hook.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -21,10 +27,13 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { helpText } from "#cli/usage.ts"
 import {
+	compilerAreas,
+	deployLineGen,
 	entryCaseGen,
 	helpLineGen,
 	mainRefusal,
 	probedBin,
+	probedDeploy,
 	runEntry,
 	usageModules
 } from "#test/unit/cli/entry.fixtures.ts"
@@ -119,6 +128,60 @@ export const theUsageLoadsTheBinTheUsageAndTheEnginesUsageFacadeAloneAndPrintsTh
 				original: 'import { maxMigrationNameLength } from "#compiler/plan/usage.ts"',
 				replacement: 'import { maxMigrationNameLength } from "#compiler/plan/migration.ts"',
 				why: "The usage reads its name bound through the engine's migration facade, which loads the drafting and the compiler beneath it."
+			}
+		]
+	})
+
+/**
+ * A command over the committed files alone loads its command's module and none of the compiler, and never imports the
+ * configuration's installations.
+ */
+export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImportsTheInstallations =
+	property.exhaust(finite(deployLineGen), {
+		box: "names, migrate, drift, roles and uninstall, each over a configuration of an empty migrations directory",
+		needs: { checkout: Checkout.dir },
+		situations: [],
+		check: (resources) => (argv) =>
+			Effect.gen(function* () {
+				const checkout = yield* resources.checkout
+				const ran = yield* probedDeploy(checkout, argv)
+				const line = `bin.ts ${Arr.join(argv, " ")}`
+				assert.ok(
+					Arr.contains(ran.loaded, "packages/grizzle/src/cli/migrate.ts"),
+					`${line} reached its command:\n${ran.stderr}`
+				)
+				assert.deepEqual(
+					Arr.filter(ran.loaded, (m) => Arr.some(compilerAreas, (area) => Str.startsWith(area)(m))),
+					[],
+					`${line} loads none of the compiler`
+				)
+				assert.ok(!ran.installations, `${line} imported the installations`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the deploy path as cli/run.ts and cli/migrate.ts state it: its command's module, the engine's plan/migrate.ts facade"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/refusals.ts",
+				original: 'import { formatRefusal, servedFileFix } from "#compiler/plan/migrate.ts"',
+				replacement: 'import { formatRefusal, servedFileFix } from "#compiler/plan/common.ts"',
+				why: "The refusal table reads its texts through the engine's compiling facade, which loads the analysis beneath it on every command."
+			},
+			{
+				file: "packages/grizzle/src/cli/run.ts",
+				original: 'Effect.promise(() => import("#cli/migrate.ts"))',
+				replacement:
+					'Effect.promise(() => import("#cli/compile-commands.ts").then(() => import("#cli/migrate.ts")))',
+				why: "A command over the committed files loads generate's module graph beside its own, the compiler with it."
+			},
+			{
+				file: "packages/grizzle/src/cli/migrate.ts",
+				original: '\tswitch (command.kind) {\n\t\tcase "names": {',
+				replacement:
+					'\tyield* Effect.promise(() => config.installations())\n\tswitch (command.kind) {\n\t\tcase "names": {',
+				why: "A command over the committed files imports the configuration's installations, every schema with them, as every command did."
 			}
 		]
 	})

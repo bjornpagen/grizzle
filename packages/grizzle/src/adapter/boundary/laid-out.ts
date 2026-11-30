@@ -7,8 +7,9 @@ import { joinedParts, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, FileSystem, Path, type PlatformError } from "effect"
 import { readText } from "#adapter/boundary/files.ts"
 import { toResult } from "#adapter/engine.ts"
-import { type Artifact, type CompileError, malformedArtifact } from "#compiler/plan/common.ts"
-import { isEntryOf, type LaidOutFile, laidOutFiles } from "#compiler/plan/migration.ts"
+import type { Artifact, CompileError } from "#compiler/plan/common.ts"
+import { isEntryOf, laidOutFiles, malformedArtifact } from "#compiler/plan/migrate.ts"
+import type { LaidOutFile } from "#compiler/plan/migration.ts"
 
 /** A laid-out file of `directory` read as its one text (deploy/render/parts.ts): its entries read in order (readText),
  * their texts joined (grizzle-text joinedParts), so every reader reads the text generate laid out, whole. */

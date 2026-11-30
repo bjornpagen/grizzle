@@ -3,7 +3,7 @@ import { type Summary, summarize } from "#bench/cold/stats.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { quoteString } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
-import { genericPlans } from "#compiler/physical/ddl/roles.ts"
+import { genericPlans } from "#compiler/physical/ddl/startup.ts"
 import type { SqlError } from "#test/support/pg.ts"
 
 /**
@@ -600,7 +600,7 @@ export type PlanMode = "generic" | "custom"
 
 /**
  * `use` run on `session` under the generic plans every session grizzle opens plans its statements under
- * (physical/ddl/roles.ts genericPlans, the setting ownerStartupOptions and every login's defaults state), applied by
+ * (physical/ddl/startup.ts genericPlans, the setting ownerStartupOptions and every login's defaults state), applied by
  * reference and reset after, however it ends: the one way a measurement reads a generic plan, since a generic plan run
  * needs EXPLAIN ANALYZE, which EXPLAIN (GENERIC_PLAN) cannot combine with, and a statement's parameters bound over the
  * extended protocol, the one every session here speaks, EXPLAIN (GENERIC_PLAN) plans at their values. No other

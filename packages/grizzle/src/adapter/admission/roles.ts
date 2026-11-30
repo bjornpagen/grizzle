@@ -1,17 +1,21 @@
 import { Array as Arr, Option, String as Str } from "effect"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
+import type {
+	DefaultGrant,
+	DefaultPrivilegesExpectation,
+	ExpectedPolicy,
+	PrivilegeFamily,
+	RoleExpectation
+} from "#compiler/plan/catalog.ts"
+import type { ParamText } from "#compiler/plan/common.ts"
 import {
 	C,
-	type DefaultGrant,
-	type DefaultPrivilegesExpectation,
-	type ExpectedPolicy,
+	emitCatalog,
 	privilegeFamilies,
-	type PrivilegeFamily,
 	privilegeFamilyNames,
-	type RoleExpectation
-} from "#compiler/plan/catalog.ts"
-import { emitCatalog, type ParamText } from "#compiler/plan/common.ts"
-import { textArrayParam, textParam } from "#compiler/plan/read.ts"
+	textArrayParam,
+	textParam
+} from "#compiler/plan/migrate.ts"
 
 /**
  * The settings, privileges, attributes, memberships, members and policies statements the drift check runs for every login

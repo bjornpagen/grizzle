@@ -15,7 +15,10 @@ import { blocksOf, type DocumentedBlock } from "#test/types/examples/documents.t
  *   grizzle's public names from @bjornpagen/grizzle;
  * - every name a block imports from a package is imported by its fixture from that package, by its exported name;
  * - a served file a block imports (a relative .json module) is declared in its fixture, `declare const <binding>`;
- * - every name a block imports from the reader's own modules is bound at its fixture's top level.
+ * - every name a block imports from the reader's own modules is bound at its fixture's top level;
+ * - a block's dynamic import of the reader's own module, `import("./<path>")`, is its fixture's import of the copy
+ *   beside it, through the repository's # subpath (`import("#test/…/<path>")`), since the toolchain refuses a relative
+ *   import (asFixtureLine).
  */
 
 /** A block or a fixture, as the native parser reads it. */
@@ -175,11 +178,22 @@ const importLines = (block: SyntaxSource<BlockInput>): ReadonlySet<number> =>
 const trimmedEnd = (line: string): string => Str.replace(regex("\\s+$"), "")(line)
 
 /**
+ * A block line as the fixture at `fixture`, a repository-relative path, states it: each dynamic import of the reader's
+ * own module, `import("./<path>")`, the fixture's import of the copy beside it, `import("#<its directory>/<path>")`.
+ */
+const asFixtureLine = (line: string, fixture: string): string =>
+	Str.replaceAll(
+		'import("./',
+		`import("#${Arr.join(Arr.dropRight(Str.split(fixture, "/"), 1), "/")}/`
+	)(line)
+
+/**
  * A block's lines against a fixture's, from the fixture line after `cursor`: the non-blank lines that are no import found
  * in order, the fixture line the last of them matched, and the block lines found nowhere after it.
  */
 const linesMatched = (
 	block: SyntaxSource<BlockInput>,
+	fixture: string,
 	fixtureLines: ReadonlyArray<string>,
 	cursor: number
 ): Readonly<{ missing: ReadonlyArray<string>; cursor: number }> => {
@@ -190,7 +204,7 @@ const linesMatched = (
 		if (Str.trim(line) === "" || imports.has(n)) {
 			return []
 		}
-		const found = fixtureLines.indexOf(line, at + 1)
+		const found = fixtureLines.indexOf(asFixtureLine(line, fixture), at + 1)
 		if (found === -1) {
 			return [`${block.where} line ${block.firstLine + n}: ${line}`]
 		}
@@ -217,7 +231,9 @@ const placeOf = (
 	block: SyntaxSource<BlockInput>,
 	fixtures: ReadonlyArray<Placed>
 ): Result.Result<Readonly<{ at: number; cursor: number }>, ReadonlyArray<string>> => {
-	const tried = Arr.map(fixtures, (fixture) => linesMatched(block, fixture.lines, fixture.cursor))
+	const tried = Arr.map(fixtures, (fixture) =>
+		linesMatched(block, fixture.file, fixture.lines, fixture.cursor)
+	)
 	const holding = Arr.filter(
 		indices(fixtures.length),
 		(i) => Arr.getUnsafe(tried, i).missing.length === 0

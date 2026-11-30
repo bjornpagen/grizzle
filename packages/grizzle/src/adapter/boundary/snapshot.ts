@@ -1,20 +1,16 @@
 import { Result } from "effect"
 import { readHost, toResult } from "#adapter/engine.ts"
+import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	type CompileError,
 	decode,
+	joinedSnapshot,
 	malformedArtifact,
 	noRevivers,
-	trusted
-} from "#compiler/plan/common.ts"
-import {
-	type DeploySnapshot,
-	joinedSnapshot,
-	type ServedSnapshot,
 	servedSnapshot,
-	type SnapshotFiles,
-	snapshotSeal
-} from "#compiler/plan/serve.ts"
+	snapshotSeal,
+	trusted
+} from "#compiler/plan/migrate.ts"
+import type { DeploySnapshot, ServedSnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
 
 /**
  * The committed snapshot a revived JSON value of both files joined is: the value itself, trusted as the snapshot it

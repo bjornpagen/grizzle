@@ -146,7 +146,7 @@ export interface ServedPrologue {
 
 /**
  * What every session of a login sends that no program states, emitted at generate: the startup options pinning its
- * role's defaults (physical/ddl/roles.ts loginStartupOptions), the startup options of every owner's session beside it,
+ * role's defaults (physical/ddl/startup.ts loginStartupOptions), the startup options of every owner's session beside it,
  * the live leader's and a listener's, generic plans alone (ownerStartupOptions), each transaction's BEGIN, and its
  * COMMIT and ROLLBACK. A read begins SERIALIZABLE READ ONLY; a write begins read write at its role's level
  * (ServedRoleForm isolation).
@@ -163,7 +163,7 @@ export interface ServedSession {
 	/**
 	 * The read of a session's reap window from its server, one row of four settings, each as pg_settings reports it in
 	 * its unit: tcp_keepalives_idle, tcp_keepalives_interval and tcp_keepalives_count in seconds, and
-	 * idle_session_timeout in milliseconds (program/served.ts reapWindowRead). A pool sends it at a session's first lease
+	 * idle_session_timeout in milliseconds (program/session.ts reapWindowRead). A pool sends it at a session's first lease
 	 * and again, as the probe its answer is, before a lease runs anything on a session silent past the window (the
 	 * shell's wire/pool.ts makePool).
 	 */

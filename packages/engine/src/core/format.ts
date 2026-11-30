@@ -74,7 +74,7 @@ export const servedFileFix = "run grizzle generate, which writes the served file
 
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text the engine's readers
- * refuse by (deploy/snapshot/build.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, served/json.ts
+ * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, served/json.ts
  * servedFile for a served file) and the command line prints (the shell's cli/refusals.ts): purge and regenerate. No
  * grizzle converts a committed snapshot of another format: its installation is dropped and drafted afresh by this
  * grizzle; a served file is written again.

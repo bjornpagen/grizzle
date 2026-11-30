@@ -28,19 +28,16 @@ import {
 } from "#cli/errors.ts"
 import {
 	isEntryOf,
-	type LaidOutFile,
 	laidOut,
 	laidOutFiles,
-	metaFileName,
-	type MigrationFolder
-} from "#compiler/plan/migration.ts"
-import {
 	manifestFileName,
+	metaFileName,
 	servedDirectory,
 	servedPath,
-	snapshotFileName,
-	type SnapshotFiles
-} from "#compiler/plan/serve.ts"
+	snapshotFileName
+} from "#compiler/plan/migrate.ts"
+import type { LaidOutFile, MigrationFolder } from "#compiler/plan/migration.ts"
+import type { SnapshotFiles } from "#compiler/plan/serve.ts"
 
 /**
  * The migrations directory on disk.

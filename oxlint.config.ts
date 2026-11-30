@@ -724,6 +724,20 @@ export default defineConfig(
 				allowed: [
 					{ file: "packages/grizzle/src/cli/bin.ts", specifier: "#cli/main.ts" },
 					{ file: "packages/grizzle/src/cli/main.ts", specifier: "grizzle:config" },
+					{ file: "packages/grizzle/src/cli/run.ts", specifier: "#cli/compile-commands.ts" },
+					{ file: "packages/grizzle/src/cli/run.ts", specifier: "#cli/migrate.ts" },
+					{
+						file: "test/types/examples/fixtures/readme.ts",
+						specifier: "#test/types/examples/fixtures/src/installations.ts"
+					},
+					{
+						file: "test/types/examples/fixtures/skill.ts",
+						specifier: "#test/types/examples/fixtures/src/installations.ts"
+					},
+					{
+						file: "packages/cli-generator/test/grizzle/grizzle.config.ts",
+						specifier: "#test/grizzle/installations.ts"
+					},
 					{ file: "test.config.ts", specifier: "#test/support/mutation/mutation.ts" }
 				]
 			},

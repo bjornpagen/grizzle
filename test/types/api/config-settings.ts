@@ -18,8 +18,7 @@ type Setting = (typeof configSettings)[number]
 
 /** Each setting's value in the program's configuration, over the program's header. */
 const valueOf: { readonly [S in Setting]: string } = {
-	schemas: "[Root]",
-	logins: "[]",
+	installations: "() => Promise.resolve({ schemas: [Root] as const, logins: [] })",
 	migrations: '"migrations"',
 	rolePrefixBytes: "0",
 	connection: "() => connection"

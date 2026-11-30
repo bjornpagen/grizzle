@@ -14,8 +14,7 @@ const reader = g.role(Notes, "reader", g.wholeEntriesOf(Notes))
 const Web = g.login(Notes, "web", [reader], { workload: [] })
 
 export default g.defineConfig({
-	schemas: [Notes],
-	logins: [Web],
+	installations: () => Promise.resolve({ schemas: [Notes], logins: [Web] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => ({

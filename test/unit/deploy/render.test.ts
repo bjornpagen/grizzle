@@ -10,7 +10,7 @@
  *   comment to the end, nothing is known to be a comment, so every token there counts. Otherwise a line that starts
  *   with the confirm marker is a confirm. A marker line counts by its text wherever it stands, inside a comment or a
  *   string too. Lines end in `\n` or `\r\n`.
- * - **generate's line:** each marker prints as its file, its line, its kind and its own kind's fix (cli/run.ts
+ * - **generate's line:** each marker prints as its file, its line, its kind and its own kind's fix (cli/compile-commands.ts
  *   markerLine), so a confirm is never told to fill a placeholder.
  * - **No transaction:** a file runs statement by statement exactly when its first line is the no-transaction marker,
  *   trailing spaces, tabs and a carriage return aside; the marker anywhere else, or after text, is no marker.
@@ -20,8 +20,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { markerLine } from "#cli/compile-commands.ts"
 import { refusalText } from "#cli/refusals.ts"
-import { markerLine } from "#cli/run.ts"
 import { findMarkers, isNoTransaction } from "#compiler/deploy/render/markers.ts"
 import {
 	fileGen,

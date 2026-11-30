@@ -95,8 +95,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 					const w = worlds(name)
 					const ws = yield* workspace("drift")
 					const config = defineConfig({
-						schemas: [w.schema],
-						logins: [w.desk],
+						installations: () => Promise.resolve({ schemas: [w.schema], logins: [w.desk] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						connection: () =>

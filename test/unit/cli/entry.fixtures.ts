@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, Order } from "effect"
-import { hardenedNode, probedRun, run } from "#test/support/process.ts"
+import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
+import { jsonText } from "#compiler/core/trusted.ts"
+import { hardenedNode, probedRun, probedRunIn, run } from "#test/support/process.ts"
 
 /** The command line's two modules a script may run: the bin, its entry point, and the module the bin loads. */
 export type Entry = "bin.ts" | "main.ts"
@@ -88,3 +89,69 @@ export const probedBin = (checkout: string, argv: ReadonlyArray<string>) =>
 		assert.deepEqual(ran.outside, [], "every module it loads is the checkout's")
 		return ran
 	})
+
+/**
+ * The commands that read only the committed migrations directory (cli/migrate.ts deployCommand), each over the
+ * configuration file probedDeploy writes: names, which connects nowhere, and the four that connect, each refused at
+ * the configuration's connection, which throws, once its command's module is loaded.
+ */
+export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
+	source.draw(element(["names", "migrate", "drift", "roles", "uninstall"] as const)),
+	"grizzle.config.ts"
+]
+
+/** The installations module probedDeploy's configuration names, which throws as it loads: no command here may load it. */
+const installationsFile = "installations.ts"
+
+/**
+ * The compiler's modules, by their directory in the checkout: what a command over the committed files alone never loads
+ * (the engine's plan/migrate.ts facade, which its deploy path imports, holds none of them).
+ */
+export const compilerAreas: Arr.NonEmptyReadonlyArray<string> = [
+	"packages/engine/src/analysis/",
+	"packages/engine/src/lower/",
+	"packages/grizzle/src/cli/compile-commands.ts",
+	"packages/grizzle/src/cli/generate.ts",
+	"packages/grizzle/src/cli/installations.ts"
+]
+
+/**
+ * The bin of the checkout at `checkout` run over `argv` as probedBin runs it, in a directory holding a configuration
+ * file, grizzle.config.ts, over an empty migrations directory, whose installations are a module that throws as it loads
+ * and whose connection throws: what it loaded, as probedBin reads it, and whether it loaded the installations module.
+ */
+export const probedDeploy = (checkout: string, argv: ReadonlyArray<string>) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-deploy-" })
+			yield* fs.makeDirectory(`${cwd}/migrations`)
+			yield* fs.writeFileString(
+				`${cwd}/${installationsFile}`,
+				'throw new Error("the installations module loaded")\n'
+			)
+			yield* fs.writeFileString(
+				`${cwd}/grizzle.config.ts`,
+				Arr.join(
+					[
+						`import * as g from ${jsonText(`${checkout}/packages/grizzle/src/index.ts`)}`,
+						"export default g.defineConfig({",
+						`\tinstallations: () => import("./${installationsFile}"),`,
+						'\tmigrations: "migrations",',
+						"\trolePrefixBytes: 0,",
+						"\tconnection: () => {",
+						'\t\tthrow new Error("the probe connects nowhere")',
+						"\t}",
+						"})",
+						""
+					],
+					"\n"
+				)
+			)
+			const ran = yield* probedRunIn(cwd, checkout, "packages/grizzle/src/cli/bin.ts", argv)
+			return {
+				...ran,
+				installations: Arr.some(ran.outside, Str.endsWith(`/${installationsFile}`))
+			}
+		})
+	)

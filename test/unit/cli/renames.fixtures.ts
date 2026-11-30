@@ -23,10 +23,10 @@ import {
 	conversionOf,
 	declaredAlike,
 	type DeclaredName,
+	handleMaxBytes,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
 import type { Rename } from "#compiler/deploy/diff/plan.ts"
-import { handleMaxBytes } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	admittedNames,

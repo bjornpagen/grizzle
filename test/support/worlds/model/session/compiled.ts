@@ -9,7 +9,7 @@
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { recordedObject, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
 import { namedRole, type WorldNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"

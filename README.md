@@ -165,11 +165,10 @@ import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pgDriver from "pg"
 import { caPem } from "./certs.ts"
-import { Blog, Web } from "./src/schema.ts"
 
 export default g.defineConfig({
-	schemas: [Blog],
-	logins: [Web],
+	/** The module of the schemas and logins, imported only by a command that compiles them. */
+	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
@@ -192,8 +191,26 @@ export default g.defineConfig({
 })
 ```
 
-`./certs.ts` exports your database's CA bundle as a string. Only `grizzle migrate` and `grizzle drift` call
-`connection`, so `generate` and `check` run in CI with no database in reach.
+`./src/installations.ts` exports the schemas and the logins:
+
+```ts
+import { Blog, Web } from "./schema.ts"
+
+export const schemas = [Blog] as const
+export const logins = [Web] as const
+```
+
+`generate`, `check` and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read only the
+committed migrations directory, so they load no schema. Keep the config file free of static imports of your schemas:
+`./certs.ts` exports your database's CA bundle as a string, and imports nothing of the schemas. Only `grizzle migrate`,
+`grizzle drift`, `grizzle roles` and `grizzle uninstall` call `connection`, so `generate` and `check` run in CI with
+no database in reach.
+
+The migrations directory holds a directory for exactly the configured installations. To remove an installation, run
+`grizzle uninstall` where it is installed and delete its directory; editing the config alone leaves the directory,
+which `grizzle check` refuses. A schema renamed in code is a new installation: run `grizzle generate`, decide the old
+one's data loss in its folder, delete the old directory, then `grizzle check` and `grizzle migrate`, which refuses a
+directory another installation's chain records as abandoned.
 
 ### 5. Generate, review, migrate
 

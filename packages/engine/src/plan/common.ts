@@ -1,19 +1,4 @@
-/**
- * max_stack_depth's default, in kilobytes: how deep a backend's stack may grow before PostgreSQL refuses to recurse
- * further, which its regex compiler checks as it walks its NFAs (regexMaxDepth). It is the superuser's setting, which
- * no role grizzle admits can change, so Db.open and grizzle migrate refuse a server whose setting is below it.
- *
- * @limitKind published
- * @owner PostgreSQL 19.0
- * @unit kilobytes
- * @scope max_stack_depth, as pg_settings reports it, of the server grizzle's patterns are compiled on
- * @constraint configurable default
- * @source https://github.com/postgres/postgres/blob/REL_19_0/doc/src/sgml/config.sgml#L2328
- * @quote The default setting is two megabytes (<literal>2MB</literal>)
- * @verified 2026-11-20
- */
 export { quoteIdent } from "#compiler/core/text.ts"
-export const maxStackDepth = 2_048
 /**
  * What every plan is spelled in: the engine's errors and results, identifiers and names, descriptions and scalar
  * types, the SQL AST and its printed text, the schema the plans compile against, and the public types the shell's
@@ -94,7 +79,6 @@ export {
 } from "#compiler/core/ids.ts"
 export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
-export { handleMaxBytes } from "#compiler/schema/own.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export { SourceLoc } from "#compiler/core/loc.ts"
 export { stemOf, type WorldStem } from "#compiler/core/stems.ts"
@@ -188,7 +172,7 @@ export {
 export { noServedTypes, servedTogether, type ServedTypes } from "#compiler/physical/ddl/domains.ts"
 export { unserved, type ParamSource } from "#compiler/physical/install/plan.ts"
 export { readGaps, servedLiveOf } from "#compiler/program/live.ts"
-export { servedSession } from "#compiler/program/served.ts"
+export { servedSession } from "#compiler/program/session.ts"
 export { loginStem } from "#compiler/schema/stem.ts"
 export {
 	baseArtifacts,

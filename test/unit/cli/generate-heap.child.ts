@@ -52,7 +52,7 @@ const main = Effect.gen(function* () {
 				["generate", path.join(at, "grizzle.config.ts"), "--name", "init", ...flags],
 				at,
 				process.version,
-				(file) => Effect.succeed({ file, value: config, closure: [] }),
+				(file) => Effect.succeed({ file, value: config, closure: () => [] }),
 				meter
 			)
 			if (report.code !== 0) {

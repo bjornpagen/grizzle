@@ -1,7 +1,7 @@
 /**
  * Every session grizzle opens plans generically: a login's, every session of a Db's pool, and an owner's, the migration
  * identity's and the command line's (adapter/wire/session.ts connectSession) and a listener's (connectListener), each
- * starts under plan_cache_mode at force_generic_plan (physical/ddl/roles.ts genericPlans), against PostgreSQL 19.
+ * starts under plan_cache_mode at force_generic_plan (physical/ddl/startup.ts genericPlans), against PostgreSQL 19.
  *
  * Each case opens one session of its kind as a login of a fresh schema holding every fixed login default
  * (roleDefaultSettings, its role storing them as an installed login's does) for the login's pool, and as a login that
@@ -46,13 +46,13 @@ export const everySessionGrizzleOpensALoginsAndAnOwnersStartsUnderGenericPlans =
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/program/served.ts",
+				file: "packages/engine/src/program/session.ts",
 				original: "\townerStartup: ownerStartupOptions,\n",
 				replacement: '\townerStartup: "",\n',
 				why: "An owner's session that states its default level alone: the migration identity's and the command line's sessions plan with PostgreSQL's auto mode, five calls with their values first."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
+				file: "packages/engine/src/physical/ddl/startup.ts",
 				original: '\t{ parameter: "lc_time", value: "C.UTF-8" },\n\tgenericPlans\n',
 				replacement: '\t{ parameter: "lc_time", value: "C.UTF-8" }\n',
 				why: "A login's defaults without generic plans: a Db's pool sessions start without them and plan with PostgreSQL's auto mode."

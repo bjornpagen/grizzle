@@ -1,5 +1,5 @@
 /**
- * generate's report of a role's level (packages/grizzle/src/cli/run.ts levelLines), under which each SERIALIZABLE
+ * generate's report of a role's level (packages/grizzle/src/cli/compile-commands.ts levelLines), under which each SERIALIZABLE
  * role says why it is: a line per reason it fails by itself, with its condition, where it fails it (the role, a
  * relation, a member's write of one, or a statement of a member's flight with the relation it reads or writes), its
  * detail and its condition's fix (cli/refusals.ts isolationFix); or, where it fails none of its own, a line per role that
@@ -13,8 +13,8 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { levelLines } from "#cli/compile-commands.ts"
 import { isolationFix } from "#cli/refusals.ts"
-import { levelLines } from "#cli/run.ts"
 import {
 	type IsolationCondition,
 	type IsolationReason,
@@ -176,19 +176,19 @@ export const underEachSerializableRoleGeneratePrintsALinePerReasonOfItsOwnWithIt
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/run.ts",
+				file: "packages/grizzle/src/cli/compile-commands.ts",
 				original: "\t\t\t\t...whyLines(role.certificate.why)\n",
 				replacement: "",
 				why: "A SERIALIZABLE role's line alone, its counts with no line under them (edullm's report: counts only); the search fails."
 			},
 			{
-				file: "packages/grizzle/src/cli/run.ts",
+				file: "packages/grizzle/src/cli/compile-commands.ts",
 				original: '\twhy.kind === "own"\n',
 				replacement: '\twhy.kind === "own" || why.kind === "given"\n',
 				why: "Reasons other roles give printed as a role's own, a line per reason where one line per giver says to fix it first; the search fails."
 			},
 			{
-				file: "packages/grizzle/src/cli/run.ts",
+				file: "packages/grizzle/src/cli/compile-commands.ts",
 				original: `; \${isolationFix[r.condition]}`,
 				replacement: "",
 				why: "A reason's line with no fix; the search fails."

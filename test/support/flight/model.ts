@@ -38,7 +38,7 @@ import {
 	ledgerStatements,
 	ledgerTable
 } from "#compiler/deploy/ledger/ledger.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 
 import {
 	digestDomainDdl,

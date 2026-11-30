@@ -22,13 +22,11 @@ import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pgDriver from "pg"
-import { Blog, caPem, EtlJob, Web } from "./src/db.ts"
+import { caPem } from "./src/certs.ts"
 
 export default g.defineConfig({
-	/** Required: each declared schema, in its own PostgreSQL schema. */
-	schemas: [Blog],
-	/** Required: every login, and through them every role a Db opens and every workload whose access paths earn indexes. */
-	logins: [Web, EtlJob],
+	/** Required: the module of the schemas and logins, imported only by generate, check and draft-key. */
+	installations: () => import("./src/installations.ts"),
 	/** Required: the migrations directory, relative to this file. */
 	migrations: "migrations",
 	/** Required: the bytes of the longest role prefix an installation is under, 0 where none is (a test harness states its own). */
@@ -60,6 +58,17 @@ export default g.defineConfig({
   its fix writes this form.
 - Every key is required, and nothing else is configurable: an unknown key is refused.
 - Always `export default g.defineConfig({ ... })`. A plain object is refused.
+- The installations module exports `schemas`, each declared schema in its own PostgreSQL schema
+  (`export const schemas = [Blog] as const`), and `logins`, every login, and through them every role a Db opens and
+  every workload whose access paths earn indexes (`export const logins = [Web, EtlJob] as const`). Only `generate`, `check`
+  and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations
+  directory alone and load no schema, so keep the config file free of static imports of the schemas, and keep
+  `connection`'s own imports (the CA, the driver) in modules that import none.
+- The migrations directory holds a directory for exactly the configured installations: `check` refuses any other.
+  Removing an installation is deleting its directory, after `grizzle uninstall` where it is installed; editing the
+  config alone is refused. A schema renamed in code: run `grizzle generate`, decide the old schema's data loss in the
+  new one's first folder, delete the old directory, then run `grizzle check` and `grizzle migrate`. `migrate` refuses a
+  directory that another installation's chain records as abandoned.
 - `schemas` lists each installation once, by its top level: `schema.extend([Qti], "Ledger", ...)` listed as `[Ledger]`
   installs `Qti` and `Ledger` together, each level in its own PostgreSQL schema, under one migrations directory named
   by the root, `migrations/qti/`. Listing `Qti` beside `Ledger`, or two schemas over one root, is refused.
@@ -487,7 +496,8 @@ What a declaration drafts:
 - **The schema's name names its PostgreSQL schema.** A schema renamed in code is a new, empty schema. When the
   migrations directory holds a schema the config no longer lists, the new schema's first migration drafts its `CREATE
   SCHEMA` commented, as a data loss: the old schema keeps its rows and is never migrated again. Uncomment it to start
-  the new schema empty; to keep the rows, keep the old name and delete the folder.
+  the new schema empty, then delete the old schema's directory; to keep the rows, keep the old name and delete the
+  folder.
 
 meta.json records the declarations a folder was drafted under, and every drafted statement of every file in its place: a
 data loss's, a confirmed group's and one holding a placeholder by its text, every other by the SHA-256 digest of its
@@ -600,6 +610,7 @@ schema or workload that does not compile) are `check`'s alone.
 | unconfirmed group | keep every statement below the marker as drafted, then delete the two marker lines |
 | unresolved data loss: a schema's first migration starts it empty beside a schema the configuration no longer lists, and the statement that loses that schema's rows is still commented | to start the new schema empty, uncomment the statement below its -- grizzle: data loss line; to keep the rows, keep the old schema's name and delete the folder |
 | snapshot.json and manifest.json do not decode as a snapshot, or are the snapshot of another schema | restore them from git |
+| the migrations directory holds a directory that is no configured installation's | delete the directory: removing an installation is deleting its migrations directory (and running grizzle uninstall against each database that holds it), and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided |
 | snapshot.json records another format than this grizzle's | purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |
 | broken chain: this migration does not start where the previous one ends | regenerate; never hand-edit meta.json |

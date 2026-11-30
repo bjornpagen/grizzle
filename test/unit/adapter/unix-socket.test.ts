@@ -23,7 +23,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
@@ -31,7 +31,7 @@ import pgDriver from "pg"
 import { type AcquireRefusal, PasswordAsked } from "#adapter/errors/failures.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { processEnvironment } from "#test/support/process-env.ts"
 import {

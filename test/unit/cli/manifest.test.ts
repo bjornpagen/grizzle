@@ -176,7 +176,7 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 				why: "A file recording the format's number alone accepted, as format 8 recorded it: d76a61066's draft passes the format check, so check meets it as an unreadable record, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/build.ts",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: '\tif (!isFormatOf("snapshot", format)) {',
 				replacement: "\tif (false) {",
 				why: "A snapshot.json that records no format, as an earlier grizzle wrote it, or another, is joined as this grizzle's, so check passes it and generate drafts from it."
@@ -188,13 +188,13 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 				why: "A snapshot of another format is folded back into an unreadable one: check finds unreadableSnapshot, whose fix restores the files from git, and generate refuses at the stage snapshot."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/build.ts",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: `\tdigest(\`manifest-\${formatOf.snapshot}\`, value, everyProperty)`,
 				replacement: '\tdigest("manifest", value, everyProperty)',
 				why: "The seal is digested under a domain that names no format, so a manifest.json sealed so reads as this format's record."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/build.ts",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: `\tdigest(\`manifest-\${formatOf.snapshot}\`, value, everyProperty)`,
 				replacement: '\tdigest("manifest-8", value, everyProperty)',
 				why: "The seal ignoring the record's shape: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."

@@ -4,10 +4,11 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -193,15 +194,17 @@ export const runCertified = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 		const app = login(S, "app", [writer], {
 			workload: [workload(writer, { addT: ChangeSet.empty(writer).insert(T, []) })]
 		})
-		const config = yield* resolveConfig(
-			defineConfig({
-				schemas: [S],
-				logins: [app],
-				migrations: "migrations",
-				rolePrefixBytes: 0,
-				connection: () => offlineOwner
-			}),
-			file
+		const config = yield* Effect.flatMap(
+			resolveConfig(
+				defineConfig({
+					installations: () => Promise.resolve({ schemas: [S], logins: [app] }),
+					migrations: "migrations",
+					rolePrefixBytes: 0,
+					connection: () => offlineOwner
+				}),
+				file
+			),
+			loadedConfig
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))

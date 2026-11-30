@@ -10,7 +10,12 @@
  * - Folder timestamps, generated against day arithmetic of the proleptic Gregorian calendar: a timestamp is the UTC second as fourteen digits,
  *   read back as the second it names and as nothing when its digits name none; a new folder's is the second after its
  *   committed chain's last folder's, the epoch's for a chain of none, read off no clock.
- * - The configuration, generated: defineConfig({ schemas, logins, migrations, rolePrefixBytes, connection }) over one
+ * - The configuration, generated: defineConfig({
+ 	installations: () => Promise.resolve({ schemas: schemas, logins: logins }),
+ 	migrations,
+ 	rolePrefixBytes,
+ 	connection
+ }) over one
  *   to three schemas and any of their logins, and maybe a login whose PostgreSQL role fills 63 bytes under the declared
  *   role prefix, resolves to exactly its schemas, each with its PostgreSQL schema, its directory and its logins, the
  *   migrations directory against the configuration file's, and the connection kept unread; one fault planted into it,
@@ -430,7 +435,7 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 				why: "A role's bytes are read at its stem whatever the declared prefix, so a login whose role passes 63 bytes under the prefix resolves, and generate drafts a role migrate cuts short: the planted role past the limit is not refused."
 			},
 			{
-				file: "packages/grizzle/src/cli/config.ts",
+				file: "packages/grizzle/src/cli/installations.ts",
 				original: "\t\t\treturn bytes > maxIdentifierBytes",
 				replacement: "\t\t\treturn bytes >= maxIdentifierBytes",
 				why: "A role of exactly 63 bytes under the declared prefix, which PostgreSQL keeps whole, is refused: the login planted at the limit does not resolve."

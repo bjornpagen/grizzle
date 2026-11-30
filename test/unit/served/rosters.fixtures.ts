@@ -13,11 +13,10 @@ import {
 	uniqueKeys
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Order, Record as Rec, String as Str } from "effect"
-import type { DeclaredName } from "#compiler/core/identity.ts"
+import { type DeclaredName, handleMaxBytes } from "#compiler/core/identity.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
-import { handleMaxBytes } from "#compiler/schema/own.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { rosterCodesOf, rosterWire, servedFile, servedText } from "#compiler/served/json.ts"
 import { succeeded } from "#test/support/assert.ts"

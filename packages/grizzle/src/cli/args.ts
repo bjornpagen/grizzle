@@ -12,13 +12,8 @@ import {
 } from "#cli/errors.ts"
 import { DeclarationRefused, parseDeclarations } from "#cli/renames.ts"
 import { helpAsked } from "#cli/usage.ts"
-import {
-	type Declarations,
-	type FolderNaming,
-	type MigrationName,
-	noDeclarations,
-	parseMigrationName
-} from "#compiler/plan/migration.ts"
+import { noDeclarations, parseMigrationName } from "#compiler/plan/migrate.ts"
+import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/migration.ts"
 
 /**
  * The command line of the `grizzle` bin.

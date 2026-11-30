@@ -3,10 +3,11 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type FiniteSpace, finite, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Cause, Effect, Exit, Formatter, Record as Rec } from "effect"
-import { compileSchema, resolveConfig } from "#cli/config.ts"
+import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
+import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -67,15 +68,17 @@ export const refusalOf = (c: Case) =>
 				workload(Base, Rec.fromEntries(Arr.map(c, (name) => [name, reads[name]] as const)))
 			]
 		})
-		const config = yield* resolveConfig(
-			defineConfig({
-				schemas: [Base],
-				logins: [app],
-				migrations: "migrations",
-				rolePrefixBytes: 0,
-				connection: () => offlineOwner
-			}),
-			file
+		const config = yield* Effect.flatMap(
+			resolveConfig(
+				defineConfig({
+					installations: () => Promise.resolve({ schemas: [Base], logins: [app] }),
+					migrations: "migrations",
+					rolePrefixBytes: 0,
+					connection: () => offlineOwner
+				}),
+				file
+			),
+			loadedConfig
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const exit = yield* Effect.exit(

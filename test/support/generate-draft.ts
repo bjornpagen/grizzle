@@ -2,9 +2,9 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
-import type { CompiledSchema } from "#cli/config.ts"
 import type { CliError } from "#cli/errors.ts"
 import { type CodesFrom, installationUnder } from "#cli/generate.ts"
+import { type CompiledSchema } from "#cli/installations.ts"
 import { type CompileError, unrepresentableKeys } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -49,6 +49,8 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "ConfigUnloaded":
 		case "ExportRefused":
 		case "ConfigReadsGenerated":
+		case "InstallationsUnloaded":
+		case "AbandonedInstallation":
 		case "SettingRefused":
 		case "ConnectionRefused":
 		case "ConnectionThrew":

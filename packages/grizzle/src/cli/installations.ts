@@ -1,0 +1,357 @@
+import { Array as Arr, Effect, Option, Path, Predicate, Result } from "effect"
+import { toResult } from "#adapter/engine.ts"
+import {
+	type BuiltLogin,
+	builtLogin,
+	type LoginInput,
+	ownLoginOver
+} from "#adapter/served/login.ts"
+import type { Installation } from "#cli/committed.ts"
+import { malformedSetting, type ResolvedConfig } from "#cli/config.ts"
+import {
+	type CliError,
+	cliError,
+	InstallationsUnloaded,
+	LoginEntryRefused,
+	SchemaEntryRefused,
+	thrownOf
+} from "#cli/errors.ts"
+import {
+	type BaseInput,
+	type BuiltSchema,
+	type CompileError,
+	declaredAlike,
+	identifierOf,
+	isList,
+	levelChain,
+	longestRoleBytes,
+	maxIdentifierBytes,
+	type Owned,
+	type OwnedLogin,
+	parseBuiltSchema,
+	type SchemaContent,
+	type SchemaDesc,
+	parseDeclaredName,
+	type RolePrefixBound,
+	sameLevel,
+	schemaInstallation,
+	SourceLoc,
+	unrepresentableKeys
+} from "#compiler/plan/common.ts"
+
+/**
+ * A configuration's installations: the module its `installations` imports, read by the commands that compile them,
+ * generate, check and draft-key (config.ts). Its `schemas` are the installations to migrate, at least one, each listed
+ * by its top level, a schema(...) or schema.extend(...) value: an installation is every level of it, each in its own
+ * PostgreSQL schema, and its root's PostgreSQL schema names its directory `<migrations>/<root>/` holding its
+ * snapshot.json and its folders. Two listed schemas over one root, one a level of the other among them, are refused.
+ * Its `logins` are the login(...) values whose roles the migrations install, each over a level of a configured schema
+ * (its base's content is that level's), every login and role of one installation under a name of its own, a login over a
+ * schema no configured installation holds refused. A role is installed exactly with its login. Each login's workloads
+ * (login(..., { workload })), which login(...) admitted, plan the schema's access paths; a schema whose logins own none
+ * drafts no access path. The configuration's names, identifiers and directories are read from the values as built,
+ * and only generate and check compile a schema and its logins (compileSchema).
+ *
+ * A configuration with its installations read: its settings, and its configured schemas, in configured order.
+ */
+export interface LoadedConfig extends ResolvedConfig {
+	readonly schemas: ReadonlyArray<ConfiguredSchema>
+}
+
+/** A login of the configuration: its index in `logins`, which a refusal names, and the login value, read. */
+export interface ConfiguredLogin {
+	readonly index: number
+	readonly login: BuiltLogin
+}
+
+/**
+ * A configured installation as the commands that compile it read it: the installation (committed.ts Installation), its
+ * index in `schemas`, its top level's value, and the logins over its levels, in configured order.
+ */
+export interface ConfiguredSchema extends Installation {
+	readonly index: number
+	readonly built: BuiltSchema
+	readonly logins: ReadonlyArray<ConfiguredLogin>
+}
+
+/**
+ * A login of a compiled schema: the login read where it was given (adapter/served/login.ts LoginInput), and owned over
+ * the Owned of the level it is over.
+ */
+export interface CompiledLogin {
+	readonly login: LoginInput
+	readonly owned: OwnedLogin
+}
+
+/**
+ * A schema compiled, as generate and check draft it, nothing of it a value any step reads again: its declared name,
+ * which a refusal of its draft names; the schema parsed (engine program/input.ts BaseInput), which its logins'
+ * workloads are planned over; the schema owned once; and each of its logins, in configured order, owned over that Owned
+ * or the Owned of the level below it is over. compileSchema compiles a configured schema's values to it; a schema and
+ * logins read from their Descriptions are one as well, each login with no workload (LoginInput).
+ */
+export interface CompiledSchema {
+	readonly declared: string
+	readonly schema: BaseInput
+	readonly owned: Owned
+	readonly logins: ReadonlyArray<CompiledLogin>
+}
+
+/** The root of a description's levels, the one schema(...) built. */
+const rootOf = (desc: SchemaDesc): SchemaDesc => levelChain(desc)[0]
+
+/** Each level of a built schema, its declared name and its content, the schema itself first: a schema's content records
+ * the level below it as its description does (schema/levels.ts SchemaContent). */
+const levelsOf = (built: {
+	readonly desc: SchemaDesc
+	readonly content: SchemaContent
+}): ReadonlyArray<{ readonly name: string; readonly content: SchemaContent }> => {
+	const [base] = built.desc.bases
+	return [
+		{ name: built.desc.name, content: built.content },
+		...(base === undefined || built.content.below === undefined
+			? []
+			: levelsOf({ desc: base, content: built.content.below }))
+	]
+}
+
+/**
+ * Whether two names logins and roles take are one PostgreSQL role, `<schema>__<name>`: both declared names whose
+ * conversions agree (core/identity.ts declaredAlike). A name that is no declared name installs as no role, and the
+ * compilation of its login refuses it.
+ */
+const takenAlike = (a: string, b: string): boolean => {
+	const x = parseDeclaredName(a)
+	const y = parseDeclaredName(b)
+	return x.ok && y.ok && declaredAlike(x.value, y.value)
+}
+
+/**
+ * The first of a login's names, its own and its roles', whose PostgreSQL role, the stem the value carries (core/stems.ts),
+ * would pass PostgreSQL's longest identifier under a role prefix of `bound`'s bytes (core/identity.ts longestRoleBytes),
+ * with what holds it and its bytes. A name whose stem the naming door refused has no PostgreSQL role, and its login's
+ * compile refuses it.
+ */
+const roleTooLong = (
+	read: BuiltLogin,
+	bound: RolePrefixBound
+): Option.Option<LoginEntryRefused["fault"]> =>
+	Arr.findFirst(
+		[
+			{ stem: read.stem, holder: { kind: "login", name: read.desc.name } as const },
+			...Arr.map(read.stems, (r) => ({
+				stem: r.stem,
+				holder: { kind: "role", name: r.name, login: read.desc.name } as const
+			}))
+		],
+		({ stem, holder }) => {
+			if (!stem.ok) {
+				return Option.none()
+			}
+			const bytes = longestRoleBytes(bound, stem.value)
+			return bytes > maxIdentifierBytes
+				? Option.some({
+						kind: "roleTooLong",
+						login: read.desc.name,
+						holder,
+						role: stem.value,
+						prefixBytes: bound,
+						bytes,
+						limit: maxIdentifierBytes
+					} as const)
+				: Option.none()
+		}
+	)
+
+/** `schemas[index]` of the configuration file `file` parsed as a built schema, read once where it names it. */
+const builtSchema = (
+	value: unknown,
+	index: number,
+	file: string
+): Result.Result<BuiltSchema, CliError> =>
+	Result.mapError(toResult(parseBuiltSchema(value, SourceLoc(file, []))), () =>
+		cliError(new SchemaEntryRefused({ index, fault: { kind: "notBuilt" } }))
+	)
+
+/** The configuration's refusal of `schemas[index]`, which does not compile, for `error`. */
+const uncompiledSchema = (index: number) => (error: CompileError) =>
+	cliError(new SchemaEntryRefused({ index, fault: { kind: "uncompiled", error } }))
+
+/**
+ * A configured installation compiled, for generate and check (CompiledSchema): its top level owned, once, and each of
+ * its logins owned over the Owned of the level it is over, the top's itself or a lower level's owned alone, which
+ * login(...) held each login's roles to; a schema or login that does not compile is its configuration entry's refusal.
+ * A schema's unrepresentable keys, which its Owned carries for the compile to refuse where it ends, come before a
+ * login's refusal, met after them: the schema entry is refused for them in its place (engine core/canonical.ts
+ * metFirst).
+ */
+export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledSchema, CliError> =>
+	Result.flatMap(
+		Result.mapError(toResult(schema.built.content.owned()), uncompiledSchema(schema.index)),
+		(owned) =>
+			Result.mapError(
+				Result.map(
+					Result.all(
+						Arr.map(schema.logins, (l) =>
+							Result.mapError(
+								Result.map(
+									Result.flatMap(
+										sameLevel(l.login.base.content, schema.built.content)
+											? Result.succeed(owned)
+											: toResult(l.login.base.content.owned()),
+										(base) => toResult(ownLoginOver(l.login, base))
+									),
+									(o) => ({ login: l.login, owned: o })
+								),
+								(error) =>
+									cliError(
+										new LoginEntryRefused({ index: l.index, fault: { kind: "uncompiled", error } })
+									)
+							)
+						)
+					),
+					(logins): CompiledSchema => ({
+						declared: schema.declared,
+						schema: schema.built,
+						owned,
+						logins
+					})
+				),
+				(refused) =>
+					Arr.isReadonlyArrayNonEmpty(owned.unrepresentable)
+						? uncompiledSchema(schema.index)(unrepresentableKeys(owned.unrepresentable))
+						: refused
+			)
+	)
+
+/** The installations module's exports `module`, of the configuration file `file`, read against `config`'s settings. */
+const loadedWith = (
+	path: Path.Path,
+	config: ResolvedConfig,
+	module: unknown
+): Result.Result<LoadedConfig, CliError> => {
+	const { file, migrations, rolePrefixBytes } = config
+	const schemaValues = Predicate.hasProperty(module, "schemas") ? module.schemas : undefined
+	const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
+	if (!isList(schemaValues) || schemaValues.length === 0) {
+		return malformedSetting("schemas")
+	}
+	/** Each configured schema as it is read; its logins are attached once the list is read. */
+	const schemas: Array<Omit<ConfiguredSchema, "logins"> & { logins: Array<ConfiguredLogin> }> = []
+	for (const [i, s] of schemaValues.entries()) {
+		const built = builtSchema(s, i, file)
+		if (Result.isFailure(built)) {
+			return Result.fail(built.failure)
+		}
+		const desc = built.success.desc
+		const root = rootOf(desc)
+		const installation = Result.mapError(
+			toResult(schemaInstallation(root.name, root.loc)),
+			uncompiledSchema(i)
+		)
+		if (Result.isFailure(installation)) {
+			return Result.fail(installation.failure)
+		}
+		const ident = identifierOf(installation.success)
+		const clash = Arr.findFirst(schemas, (c) => c.ident === ident)
+		if (Option.isSome(clash)) {
+			return Result.fail(
+				cliError(
+					new SchemaEntryRefused({
+						index: i,
+						fault: { kind: "shared", name: desc.name, other: clash.value.declared, ident }
+					})
+				)
+			)
+		}
+		schemas.push({
+			index: i,
+			built: built.success,
+			declared: desc.name,
+			root: root.name,
+			ident,
+			logins: [],
+			directory: path.join(migrations, ident)
+		})
+	}
+	if (!isList(loginValues)) {
+		return malformedSetting("logins")
+	}
+	for (const [i, l] of loginValues.entries()) {
+		const refuseLogin = (fault: LoginEntryRefused["fault"]): CliError =>
+			cliError(new LoginEntryRefused({ index: i, fault }))
+		const read = builtLogin(l)
+		if (read === undefined) {
+			return Result.fail(refuseLogin({ kind: "notBuilt" }))
+		}
+		const login = read.desc
+		const listed = Arr.findFirst(schemas, (c) =>
+			Arr.some(levelsOf(c.built), (level) => level.name === login.base.name)
+		)
+		if (Option.isNone(listed)) {
+			return Result.fail(
+				refuseLogin({ kind: "unlisted", login: login.name, schema: login.base.name })
+			)
+		}
+		const entry = listed.value
+		if (
+			!Arr.some(
+				levelsOf(entry.built),
+				(level) => level.name === login.base.name && sameLevel(level.content, read.base.content)
+			)
+		) {
+			return Result.fail(
+				refuseLogin({ kind: "otherVersion", login: login.name, schema: login.base.name })
+			)
+		}
+		/** Logins and roles are PostgreSQL roles of one namespace per schema (`<schema>__<name>`): no two names alike
+		 * (core/identity.ts declaredAlike). */
+		const taken = Arr.flatMap(entry.logins, ({ login: other }) => [
+			{ name: other.desc.name, holder: { kind: "login", name: other.desc.name } as const },
+			...Arr.map(other.desc.roles, (r) => ({
+				name: r.name,
+				holder: { kind: "role", name: r.name, login: other.desc.name } as const
+			}))
+		])
+		/** The first of the login's names alike to one another login or role holds, with what holds it. */
+		const clash = Arr.findFirst([login.name, ...Arr.map(login.roles, (r) => r.name)], (name) =>
+			Option.map(
+				Arr.findFirst(taken, (t) => takenAlike(t.name, name)),
+				(t) => ({ name, holder: t.holder })
+			)
+		)
+		if (Option.isSome(clash)) {
+			return Result.fail(
+				refuseLogin({
+					kind: "nameTaken",
+					login: login.name,
+					name: clash.value.name,
+					holder: clash.value.holder,
+					schema: entry.declared
+				})
+			)
+		}
+		const tooLong = roleTooLong(read, rolePrefixBytes)
+		if (Option.isSome(tooLong)) {
+			return Result.fail(refuseLogin(tooLong.value))
+		}
+		entry.logins.push({ index: i, login: read })
+	}
+	return Result.succeed({ ...config, schemas })
+}
+
+/**
+ * The configuration `config` with its installations imported and read (LoadedConfig): an import that throws or
+ * rejects is InstallationsUnloaded, naming what it threw.
+ */
+export const loadedConfig = Effect.fn("loadedConfig")(function* (
+	config: ResolvedConfig
+): Effect.fn.Return<LoadedConfig, CliError, Path.Path> {
+	const path = yield* Path.Path
+	const module = yield* Effect.tryPromise({
+		try: () => config.installations(),
+		catch: (thrown) =>
+			cliError(new InstallationsUnloaded({ file: config.file, thrown: thrownOf(thrown) }))
+	})
+	return yield* Effect.fromResult(loadedWith(path, config, module))
+})

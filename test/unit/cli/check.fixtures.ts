@@ -213,8 +213,7 @@ const lineSuffix = regex(":[0-9]+$")
 export const entryOf = (where: string): string => Str.replace(lineSuffix, "")(where)
 
 export const config = defineConfig({
-	schemas: [shop.schema],
-	logins: [shop.server],
+	installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	connection: () => offlineOwner

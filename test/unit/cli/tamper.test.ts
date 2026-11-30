@@ -100,7 +100,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 				why: "A diverged chain names its oldest folder."
 			},
 			{
-				file: "packages/grizzle/src/cli/check.ts",
+				file: "packages/grizzle/src/cli/files-check.ts",
 				original: '\t\tat("chainEnd", path(snapshotFileName), refusalText.chainEnd.problem)\n',
 				replacement: "",
 				why: "check drops a chain that does not end at snapshot.json."

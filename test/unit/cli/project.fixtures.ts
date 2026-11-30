@@ -58,7 +58,8 @@ import {
 import { customMigration, generateMigration } from "#compiler/deploy/render/generate.ts"
 import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/render/layout.ts"
 import { findMarkers, placeholderMarker } from "#compiler/deploy/render/markers.ts"
-import { emptySnapshot, writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
 	type DeploySnapshot,
 	manifestFileName,
@@ -154,10 +155,21 @@ interface SchemaState {
 	readonly hidden: boolean
 }
 
+/**
+ * A directory of the migrations directory a schema no longer configured left, removed from the code or renamed in it:
+ * its declared name, and whether it holds a snapshot.json, a schema generate drafted, whose rows a first draft beside
+ * it starts under the loss of. A schema's directory stands once anything is written there: a folder, or the file made
+ * where it goes.
+ */
+interface Leftover {
+	readonly name: string
+	readonly snapshot: boolean
+}
+
 interface Model {
 	readonly schemas: Arr.NonEmptyReadonlyArray<SchemaState>
-	/** The declared names of the schemas no longer configured whose directory holds a snapshot.json. */
-	readonly abandoned: ReadonlyArray<string>
+	/** The directories the schemas no longer configured left, which check finds until they are deleted. */
+	readonly leftovers: ReadonlyArray<Leftover>
 	/** The next fresh name's number. */
 	readonly fresh: number
 }
@@ -180,12 +192,22 @@ const initial: Model = {
 			handles: [{ id: 2, name: "h2" }]
 		})
 	],
-	abandoned: [],
+	leftovers: [],
 	fresh: 3
 }
 
 /** The PostgreSQL schema a declared schema is installed in, through the naming door. */
 const identOf = (name: string): string => identifierOf(identity.schema(parsedSchemaName(name)))
+
+/** The directory a schema leaves once it is no longer configured: none where nothing was ever written there. */
+const leftoverOf = (s: SchemaState): ReadonlyArray<Leftover> =>
+	s.folders.length > 0 || s.blocked
+		? [{ name: s.current.name, snapshot: s.committed !== undefined }]
+		: []
+
+/** The declared names of the schemas no longer configured whose directory holds a snapshot.json. */
+const abandonedOf = (m: Model): ReadonlyArray<string> =>
+	Arr.flatMap(m.leftovers, (l) => (l.snapshot ? [l.name] : []))
 
 const sameSpec = (a: SchemaSpec, b: SchemaSpec): boolean =>
 	a.name === b.name &&
@@ -420,8 +442,6 @@ const applyChange = (m: Model, c: Change): Model => {
 		editRelations(i, (relations) =>
 			Arr.map(relations, (x, j) => (j === r ? { ...x, fields: f(x.fields) } : x))
 		)
-	const abandons = (s: SchemaState): ReadonlyArray<string> =>
-		s.committed === undefined ? [] : [s.current.name]
 	switch (c.kind) {
 		case "add a relation":
 			return editRelations(c.schema, (relations) => [
@@ -494,14 +514,14 @@ const applyChange = (m: Model, c: Change): Model => {
 			return {
 				...next,
 				schemas: nonEmpty(Arr.remove(m.schemas, c.schema), "a configuration keeps a schema"),
-				abandoned: [...m.abandoned, ...abandons(removed)]
+				leftovers: [...m.leftovers, ...leftoverOf(removed)]
 			}
 		}
 		case "rename a schema": {
 			const renamed = defined(m.schemas[c.schema], "the renamed schema")
 			return {
 				...withSchema(next, c.schema, (s) => freshSchema({ ...s.current, name: `Proj${n}` })),
-				abandoned: [...m.abandoned, ...abandons(renamed)]
+				leftovers: [...m.leftovers, ...leftoverOf(renamed)]
 			}
 		}
 	}
@@ -638,7 +658,7 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 					p.naming.kind === "named" ? { kind: "given", name: p.naming.name } : { kind: "derived" },
 				kind: "drafted",
 				placeholders: placeholdersOf(s),
-				loss: committed === undefined && m.abandoned.length > 0 ? "undecided" : "none"
+				loss: committed === undefined && abandonedOf(m).length > 0 ? "undecided" : "none"
 			}
 		]
 	}
@@ -756,6 +776,7 @@ type ProjectParameters = {
 	readonly "leave a hidden entry": number
 	readonly "make a file of a schema's directory": number
 	readonly "remove that file": number
+	readonly "delete a leftover directory": number
 }
 
 export const machine: Machine<Model, ProjectParameters, Refusal> = {
@@ -808,6 +829,12 @@ export const machine: Machine<Model, ProjectParameters, Refusal> = {
 			applies: anyWhere((s) => s.blocked),
 			parameters: indexOf((s) => s.blocked),
 			judge: (m, i) => accepted(withSchema(m, i, (s) => ({ ...s, blocked: false })))
+		},
+		"delete a leftover directory": {
+			weight: 2,
+			applies: (m) => m.leftovers.length > 0,
+			parameters: (m) => int(0, m.leftovers.length - 1),
+			judge: (m, i) => accepted({ ...m, leftovers: Arr.remove(m.leftovers, i) })
 		}
 	}
 }
@@ -823,7 +850,8 @@ const checkedKinds = [
 	"servedStale",
 	"documentMissing",
 	"documentStale",
-	"strayEntry"
+	"strayEntry",
+	"strayInstallation"
 ] as const satisfies ReadonlyArray<FindingKind>
 
 /** The situations the loop must reach. */
@@ -845,6 +873,7 @@ export type ProjectFeature =
 	| "the loss decided"
 	| "renames and drops declared"
 	| "a hidden entry ignored"
+	| "a leftover directory deleted"
 	| `generate refused: ${Exclude<Refusal, "a refusal the model has no name for">}`
 	| "check passes"
 	| `check finds ${(typeof checkedKinds)[number]}`
@@ -867,6 +896,7 @@ export const projectFeatures = [
 	"the loss decided",
 	"renames and drops declared",
 	"a hidden entry ignored",
+	"a leftover directory deleted",
 	"generate refused: SchemaChoiceRefused",
 	"generate refused: TreeRefused",
 	"generate refused: RosterReordered",
@@ -881,7 +911,8 @@ export const projectFeatures = [
 	"check finds servedStale",
 	"check finds documentMissing",
 	"check finds documentStale",
-	"check finds strayEntry"
+	"check finds strayEntry",
+	"check finds strayInstallation"
 ] as const satisfies ReadonlyArray<ProjectFeature>
 
 /** The workspace one program runs in, and the case its steps note what they reach through. */
@@ -940,8 +971,14 @@ const builtOf = (spec: SchemaSpec) => {
 const configOf = (m: Model) => {
 	const built = Arr.map(m.schemas, (s) => builtOf(s.current))
 	return defineConfig({
-		schemas: [Arr.headNonEmpty(built).schema, ...Arr.map(Arr.tailNonEmpty(built), (b) => b.schema)],
-		logins: Arr.map(built, (b) => b.server),
+		installations: () =>
+			Promise.resolve({
+				schemas: [
+					Arr.headNonEmpty(built).schema,
+					...Arr.map(Arr.tailNonEmpty(built), (b) => b.schema)
+				],
+				logins: Arr.map(built, (b) => b.server)
+			}),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection: () => offlineOwner
@@ -1224,7 +1261,7 @@ const runGenerate = (
 			r.c.note("renames and drops declared")
 		}
 		const abandoned: ReadonlyArray<AbandonedSchema> = Arr.map(
-			Arr.sort(Arr.map(before.abandoned, identOf), Order.String),
+			Arr.sort(Arr.map(abandonedOf(before), identOf), Order.String),
 			(ident) => ({ schema: ident, directory: `migrations/${ident}` })
 		)
 		const written = Arr.filter(
@@ -1344,13 +1381,26 @@ const runCheck = (r: Workspace, m: Model) =>
 		const ran = yield* cliOver(r.dir, config, ["check", configName])
 		const read = yield* resolvedConfig(config, `${r.dir}/${configName}`)
 		const resolved = succeeded(read)
-		const checks = yield* check(resolved, r.dir, silentPhases)
+		const every = yield* check(resolved, r.dir, silentPhases)
+		const checks = Arr.take(every, m.schemas.length)
+		const strays = Arr.drop(every, m.schemas.length)
 		const expected = Arr.map(m.schemas, findingsOf)
 		const sorted = (kinds: ReadonlyArray<FindingKind>) => Arr.sort(kinds, Order.String)
 		assert.deepEqual(
 			Arr.map(checks, (c) => sorted(Arr.map(c.findings, (f) => f.kind))),
 			Arr.map(expected, sorted),
 			"each schema's findings"
+		)
+		assert.deepEqual(
+			Arr.sort(
+				Arr.map(strays, (c) => Arr.join([c.schema, ...Arr.map(c.findings, (f) => f.kind)], " ")),
+				Order.String
+			),
+			Arr.sort(
+				Arr.map(m.leftovers, (l) => `${identOf(l.name)} strayInstallation`),
+				Order.String
+			),
+			"each leftover directory found once"
 		)
 		const markerLines = yield* Effect.forEach(m.schemas, (s) =>
 			Effect.gen(function* () {
@@ -1375,7 +1425,10 @@ const runCheck = (r: Workspace, m: Model) =>
 			Arr.map(markerLines, (lines) => Arr.sort(lines, Order.String)),
 			"each placeholder found at its file and line"
 		)
-		const found = Arr.flatten(expected)
+		const found = [
+			...Arr.flatten(expected),
+			...Arr.map(m.leftovers, (): FindingKind => "strayInstallation")
+		]
 		assert.equal(ran.code, found.length > 0 ? 1 : 0, ran.stderr)
 		assert.equal(ran.report.outcome, "ran")
 		if (Arr.some(m.schemas, (s) => s.hidden)) {
@@ -1486,6 +1539,16 @@ const runBlock = (r: Workspace, m: Model, i: number, block: boolean) =>
 		return took
 	})
 
+/** The leftover directory `i` deleted, as a person deletes a schema they removed or renamed. */
+const runDelete = (r: Workspace, m: Model, i: number) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const left = defined(m.leftovers[i], "a leftover directory")
+		yield* fs.remove(`${r.dir}/migrations/${identOf(left.name)}`, { recursive: true })
+		r.c.note("a leftover directory deleted")
+		return took
+	})
+
 export const realOf = (
 	r: Workspace
 ): Real<
@@ -1502,7 +1565,8 @@ export const realOf = (
 	"decide the data loss": (i, before) => runDecide(r, before, i),
 	"leave a hidden entry": (i, before) => runHidden(r, before, i),
 	"make a file of a schema's directory": (i, before) => runBlock(r, before, i, true),
-	"remove that file": (i, before) => runBlock(r, before, i, false)
+	"remove that file": (i, before) => runBlock(r, before, i, false),
+	"delete a leftover directory": (i, before) => runDelete(r, before, i)
 })
 
 /** How many steps a program of the loop takes. */
@@ -1588,6 +1652,13 @@ const checkStep = (): Gen<ProjectStep> =>
 const blockStep = (): Gen<ProjectStep> =>
 	constant({ command: "make a file of a schema's directory", parameters: 0 })
 
+/** The first schema renamed in code, which leaves its directory behind once anything is written there. */
+const renameSchema = (): Gen<Change> => constant({ kind: "rename a schema", schema: 0 })
+
+/** The first leftover directory deleted. */
+const deleteStep = (): Gen<ProjectStep> =>
+	constant({ command: "delete a leftover directory", parameters: 0 })
+
 /** A handle appended to the first schema's roster. */
 const appendHandle = (): Gen<Change> => constant({ kind: "append a handle", schema: 0 })
 
@@ -1620,7 +1691,9 @@ const programsGen: Gen<Program<ProjectParameters>> = program(machine, programSiz
  * The programs a case runs: any program of the loop, or, for a witness while a situation is pending that a program
  * reaches only through a few steps in order, one that runs those steps first: a roster reordered and then generated or
  * checked; a field added to a relation already drafted, drafted again and checked; a relation drafted, renamed and
- * generated declaring nothing; and a file where the first schema's directory goes, checked.
+ * generated declaring nothing; a file where the first schema's directory goes, checked; and the first schema renamed
+ * after its first draft, checked beside the directory it left, and drafted under its new name and the directory
+ * deleted.
  */
 export const programSpace = aimed(programsGen, [
 	["generate refused: RosterReordered", scripted([...reorderedScript, draftStep])],
@@ -1630,5 +1703,10 @@ export const programSpace = aimed(programsGen, [
 		"generate refused: UndeclaredDrop",
 		scripted([draftStep, editStep(renameRelation), undeclaredStep])
 	],
-	["check finds strayEntry", scripted([blockStep, checkStep])]
+	["check finds strayEntry", scripted([blockStep, checkStep])],
+	["check finds strayInstallation", scripted([draftStep, editStep(renameSchema), checkStep])],
+	[
+		"a leftover directory deleted",
+		scripted([draftStep, editStep(renameSchema), draftStep, deleteStep, checkStep])
+	]
 ])

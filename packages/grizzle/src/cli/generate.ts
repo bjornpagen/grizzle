@@ -16,12 +16,6 @@ import { artifactsOver, artifactsUnder, workloadReach } from "#adapter/served/lo
 import type { GenerateMode } from "#cli/args.ts"
 import { committedSnapshot, continuedChain } from "#cli/committed.ts"
 import {
-	type CompiledSchema,
-	type ConfiguredSchema,
-	compileSchema,
-	type ResolvedConfig
-} from "#cli/config.ts"
-import {
 	type CliError,
 	DraftRefused,
 	MigrationsUnread,
@@ -48,6 +42,12 @@ import {
 	unsplitWithin,
 	visibleEntries
 } from "#cli/files.ts"
+import {
+	type CompiledSchema,
+	type ConfiguredSchema,
+	compileSchema,
+	type LoadedConfig
+} from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
 import { rosterRenames } from "#cli/renames.ts"
 import { nextTimestamp } from "#cli/timestamp.ts"
@@ -223,7 +223,7 @@ const refuseChoice = (fault: SchemaChoiceRefused["fault"]): Result.Result<never,
 
 /** The configured schemas the command applies to. */
 const selectSchemas = (
-	config: ResolvedConfig,
+	config: LoadedConfig,
 	options: Pick<GenerateOptions, "schema" | "mode" | "declared">
 ): Result.Result<ReadonlyArray<ConfiguredSchema>, CliError> => {
 	const schemas = Arr.map(config.schemas, (s) => ({ declared: s.declared, ident: s.ident }))
@@ -1147,7 +1147,7 @@ const committedState = Effect.fn("committedState")(function* (schema: Configured
  * nothing is put in place.
  */
 const draftFor = Effect.fn("draftFor")(function* (
-	config: ResolvedConfig,
+	config: LoadedConfig,
 	schema: ConfiguredSchema,
 	options: GenerateOptions
 ): Effect.fn.Return<StagedDraft, CliError, FileSystem.FileSystem | Path.Path | Scope.Scope> {
@@ -1233,7 +1233,7 @@ const draftFor = Effect.fn("draftFor")(function* (
  */
 const abandonedSchemas = Effect.fn("abandonedSchemas")(
 	function* (
-		config: ResolvedConfig
+		config: LoadedConfig
 	): Effect.fn.Return<
 		ReadonlyArray<AbandonedSchema>,
 		PlatformError.PlatformError,
@@ -1327,7 +1327,7 @@ const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
  * leaves no file of any schema in place, and the staging areas are removed as the command ends, whatever it did.
  */
 export const generateMigrations = Effect.fn("generate")(function* (
-	config: ResolvedConfig,
+	config: LoadedConfig,
 	options: GenerateOptions
 ): Effect.fn.Return<
 	ReadonlyArray<SchemaGenerateReport>,

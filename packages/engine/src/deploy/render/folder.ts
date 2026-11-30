@@ -33,7 +33,7 @@ import {
 	statementTokens,
 	writtenAs
 } from "#compiler/deploy/render/markers.ts"
-import { writeJsonText } from "#compiler/deploy/snapshot/build.ts"
+import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { daysInMonth } from "#compiler/ir/date.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 

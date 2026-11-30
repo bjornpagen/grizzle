@@ -15,7 +15,7 @@ import {
 	variantTagAttribute
 } from "#compiler/ir/physical.ts"
 import { type Carrier, carriers, type ScalarType } from "#compiler/ir/scalar.ts"
-import { roleDefaultSettings } from "#compiler/physical/ddl/roles.ts"
+import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import { numericOwnLimits as computedNumeric } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { ColumnDefinition } from "#compiler/sql/ast.ts"
@@ -192,7 +192,7 @@ export type ExactFeature = `carries ${string}` | "an empty carrier"
 
 /**
  * The login defaults a value's text depends on (sql/ast.ts textParameters): extra_float_digits, DateStyle, bytea_output
- * and the locale categories, at the values every login holds (physical/ddl/roles.ts roleDefaultSettings).
+ * and the locale categories, at the values every login holds (physical/ddl/startup.ts roleDefaultSettings).
  */
 const textForms: ReadonlySet<string> = new Set([
 	"extra_float_digits",

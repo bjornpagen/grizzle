@@ -23,11 +23,11 @@ import {
 } from "#compiler/deploy/render/generate.ts"
 import {
 	type DraftWorkload,
-	emptySnapshot,
 	noWorkload,
 	rosterFates,
 	targetState
 } from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import {

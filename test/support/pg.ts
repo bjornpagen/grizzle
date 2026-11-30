@@ -19,7 +19,7 @@ import {
 } from "effect"
 import pgDriver, { Client, DatabaseError } from "pg"
 import { type ParsedConnection, parseConnection, roleSettings } from "#adapter/connection/config.ts"
-import { type CredentialError } from "#adapter/errors/credential.ts"
+import type { CredentialError } from "#adapter/errors/credential.ts"
 import { BatchRefused } from "#adapter/errors/failures.ts"
 import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type {
@@ -48,7 +48,7 @@ import { testPoolMax } from "#test/support/substrate/connections.ts"
 import { randomHex } from "#test/support/substrate/names.ts"
 
 import { regex } from "arkregex"
-import { servedSession } from "#compiler/program/served.ts"
+import { servedSession } from "#compiler/program/session.ts"
 
 /**
  * No password, for a role the server authenticates without one (trust, peer, a client certificate): the empty text,

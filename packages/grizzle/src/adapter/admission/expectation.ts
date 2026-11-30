@@ -1,8 +1,7 @@
 import { Option } from "effect"
 import { BlockSizeMismatched } from "#adapter/migrate/errors.ts"
 import { blockSize } from "#compiler/core/page.ts"
-import { C } from "#compiler/plan/catalog.ts"
-import { maxStackDepth } from "#compiler/plan/common.ts"
+import { C, maxStackDepth } from "#compiler/plan/migrate.ts"
 
 const settings = C.from("pg_settings", "s")
 

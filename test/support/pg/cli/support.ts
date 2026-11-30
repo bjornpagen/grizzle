@@ -21,13 +21,19 @@ import pgDriver from "pg"
 import { defineConfig } from "#adapter/config/define.ts"
 import { served } from "#adapter/public/layer.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type {
+	GrizzleConfig,
+	Installations,
+	MigrationConnectionConfig
+} from "#adapter/types/config.ts"
 import type { ConnectionPassword, ServedLogin, SslRequestConnection } from "#adapter/types/layer.ts"
-import { type ConfigFile, type ResolvedConfig, resolveConfig } from "#cli/config.ts"
+import { type ConfigFile, resolveConfig } from "#cli/config.ts"
 import { type CliError, ConfigMissing, cliError } from "#cli/errors.ts"
+import { type LoadedConfig, loadedConfig } from "#cli/installations.ts"
 import { processMeter } from "#cli/main.ts"
 import type { PhaseMeter } from "#cli/phases.ts"
-import { type CliReport, type ConfigLoader, runCli } from "#cli/run.ts"
+import type { CliReport } from "#cli/report.ts"
+import { type ConfigLoader, runCli } from "#cli/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { servedPath } from "#compiler/served/forms.ts"
@@ -210,8 +216,8 @@ export const connectionOf = (
 }
 
 /**
- * The configuration a spec describes, built from the fixtures (fixture.ts), as defineConfig takes it: its schemas and
- * their logins, which own their workloads, the migrations directory `migrations`, and its connection.
+ * The configuration a spec describes, built from the fixtures (fixture.ts), as defineConfig takes it: its installations,
+ * its schemas and their logins, which own their workloads, the migrations directory `migrations`, and its connection.
  *
  * @internal
  */
@@ -226,9 +232,12 @@ export const configOf = (
 	if (first === undefined) {
 		throw new Error("configOf: a configuration names at least one schema")
 	}
-	return {
+	const installed: Installations = {
 		schemas: [first, ...rest],
-		logins: Arr.map(built, (b) => b.server),
+		logins: Arr.map(built, (b) => b.server)
+	}
+	return {
+		installations: () => Promise.resolve(installed),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		connection
@@ -363,8 +372,8 @@ export interface CliRun {
 export const resolvedConfig = (
 	value: unknown,
 	file: string
-): Effect.Effect<Result.Result<ResolvedConfig, CliError>, never, Path.Path> =>
-	Effect.result(resolveConfig(value, file))
+): Effect.Effect<Result.Result<LoadedConfig, CliError>, never, Path.Path> =>
+	Effect.result(Effect.flatMap(resolveConfig(value, file), loadedConfig))
 
 const text = (lines: ReadonlyArray<string>): string =>
 	lines.length === 0 ? "" : `${Arr.join(lines, "\n")}\n`
@@ -388,7 +397,7 @@ const workspaceConfig: ConfigLoader = (file) =>
 			)
 		)
 		const value = defineConfig(config)
-		const loaded: ConfigFile = { file, value, closure: [] }
+		const loaded: ConfigFile = { file, value, closure: () => [] }
 		return loaded
 	})
 
@@ -447,7 +456,7 @@ export const cliOver = (
 	value: unknown,
 	argv: ReadonlyArray<string>
 ): Effect.Effect<CliRun, never, FileSystem.FileSystem | Path.Path> =>
-	runIn(dir, (file) => Effect.succeed({ file, value, closure: [] }), argv, processMeter)
+	runIn(dir, (file) => Effect.succeed({ file, value, closure: () => [] }), argv, processMeter)
 
 /**
  * Runs a command line in process in `dir` over `value` (cliOver), its phases, where it asks (`--phases`), written to
@@ -461,7 +470,7 @@ export const cliMetered = (
 	argv: ReadonlyArray<string>,
 	meter: PhaseMeter
 ): Effect.Effect<CliRun, never, FileSystem.FileSystem | Path.Path> =>
-	runIn(dir, (file) => Effect.succeed({ file, value, closure: [] }), argv, meter)
+	runIn(dir, (file) => Effect.succeed({ file, value, closure: () => [] }), argv, meter)
 
 /**
  * The drift check's mismatches a refused `grizzle migrate` or `grizzle drift` reports, each as its kind and fact: none
