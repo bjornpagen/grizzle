@@ -456,9 +456,18 @@ const asRead = (e: Expr): Expr => {
 		: { ...e.expr, op: negator }
 }
 
+/**
+ * Each expression's structural text (`exprText`), written once per expression: an AST is immutable, so the text is a fact
+ * of the expression, where every conjunct of a level was written again at each of the binding's many reads of its
+ * conditions (`conjunctsOf`).
+ */
+const exprTexts = new WeakMap<Expr, string>()
+
 /** An expression's structural text: two expressions of one text are one expression. */
 const exprText = (e: Expr): string =>
-	JSON.stringify(e, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v))
+	exprTexts.getOrInsertComputed(e, (x) =>
+		JSON.stringify(x, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v))
+	)
 
 /**
  * Each of `conjuncts` once, the first of each text (`exprText`), in order: AND holds one conjunct twice as once, but
