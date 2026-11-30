@@ -104,6 +104,12 @@ export const recordsAgree = agreement(statedShapeGen, {
 	kept: [],
 	kills: [
 		{
+			file: "test/support/programs/records.ts",
+			original: 'export { int4 } from "#compiler/public/fields.ts"\n',
+			replacement: "",
+			why: "The prelude exports no int4, which the run owner's key field types (agreement/records.ts ownerText), so the generated program names int4 bare and fails as TS2304 where the engine builds the records."
+		},
+		{
 			file: "packages/engine/src/types/schema/records.ts",
 			original: "| AttachmentPaths<ChildrenOf<At[N]>, ",
 			replacement: "| AttachmentPaths<ChildrenOf<never>, ",
