@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { integerRanges } from "#compiler/ir/carriers.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
+import type { NumericTypmod, ScalarType } from "#compiler/ir/scalar.ts"
 import { fromUnits, toInteger } from "#compiler/scalar/compute/numeric.ts"
 import type { Undefined } from "#compiler/scalar/compute/registry.ts"
 import {
@@ -15,14 +15,19 @@ import {
 	lexicalValue
 } from "#compiler/scalar/lexical.ts"
 import { decimalDigitsOf } from "#compiler/scalar/lexical.ts"
-import { moneyFractionDigits, roundedUnits } from "#compiler/scalar/values/decimal.ts"
-import { Numeric } from "#compiler/scalar/values/decimal.ts"
+import {
+	compareDecimal,
+	moneyFractionDigits,
+	Numeric,
+	normalizeNumeric,
+	roundedUnits
+} from "#compiler/scalar/values/decimal.ts"
 import {
 	binary32MaxExponent,
 	binary32MinExponent,
 	binary32Precision
 } from "#compiler/scalar/values/float.ts"
-import { fround } from "#compiler/scalar/values/float.ts"
+import { compareFloat, fround } from "#compiler/scalar/values/float.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 
 /**
@@ -338,6 +343,20 @@ const floatToDecimal = (x: number, width: FloatCarrier): Result.Result<Numeric, 
 	return gDecimal(x, floatNumericDigits[width])
 }
 
+/** An integer as a float of `width`, rounded once as IEEE 754 rounds. */
+const integerToFloat = (x: bigint, width: FloatCarrier): number =>
+	toFloat(x < 0n, x < 0n ? -x : x, 1n, width)
+
+/** A numeric narrowed into an integer carrier: rounded half away from zero, defined where finite and it fits. */
+const numericToInt = (d: Numeric, c: IntCarrier): IntResult => {
+	const [lo, hi] = integerRanges[c]
+	return toInteger(d, lo, hi)
+}
+
+/** A float as a float of `width`: float8 is the value itself, float4 its binary32 rounding (dtof's IEEE result). */
+const floatToFloat = (x: number, width: FloatCarrier): number =>
+	width === "float4" ? fround(x) : x
+
 /** A count of minor units as money: defined where it fits the signed 64-bit count. */
 const storedMoney = (minor: bigint): CastResult =>
 	minor < integerRanges.int8[0] || minor > integerRanges.int8[1]
@@ -359,10 +378,7 @@ export const integerCast = (
 			return { from: "integer", convert: (x) => fromUnits(x, 0) }
 		case "float4":
 		case "float8":
-			return {
-				from: "integer",
-				convert: (x) => Result.ok(toFloat(x < 0n, x < 0n ? -x : x, 1n, target))
-			}
+			return { from: "integer", convert: (x) => Result.ok(integerToFloat(x, target)) }
 		case "money":
 			return { from: "integer", convert: (x) => storedMoney(x * minorUnitsPerUnit) }
 	}
@@ -392,10 +408,8 @@ export const numericCast = (
 			return { from: "numeric", convert: exactIntegerOf }
 		case "int2":
 		case "int4":
-		case "int8": {
-			const [lo, hi] = integerRanges[target]
-			return { from: "numeric", convert: (d) => toInteger(d, lo, hi) }
-		}
+		case "int8":
+			return { from: "numeric", convert: (d) => numericToInt(d, target) }
 		case "numeric":
 			return { from: "numeric", convert: Result.ok }
 		case "float4":
@@ -434,10 +448,9 @@ export const floatCast = (
 			return { from: "float", convert: (x) => floatToInt(x, target) }
 		case "numeric":
 			return { from: "float", convert: (x) => floatToDecimal(x, source) }
-		case "float8":
-			return { from: "float", convert: Result.ok }
 		case "float4":
-			return { from: "float", convert: (x) => Result.ok(fround(x)) }
+		case "float8":
+			return { from: "float", convert: (x) => Result.ok(floatToFloat(x, target)) }
 	}
 }
 
@@ -477,3 +490,130 @@ const parseText = (text: string, to: ScalarType): CastResult => {
 
 /** The parse as a registered cast's host conversion. */
 export const textCast: HostCast = { from: "text", convert: parseText }
+
+/**
+ * A constant of the numeric family as PostgreSQL's planner folds one (clauses.c eval_const_expressions), by its carrier:
+ * an integer's bigint, a numeric's Numeric, a float's number. Each value is its carrier's, so no carrier reads another's.
+ */
+export type FoldedNumber =
+	| { readonly carrier: IntCarrier; readonly value: bigint }
+	| { readonly carrier: "numeric"; readonly value: Numeric }
+	| { readonly carrier: FloatCarrier; readonly value: number }
+
+/** The carrier a folded constant is cast to, a numeric's with the typmod its cast coerces to (none: numeric's own). */
+export type FoldTarget =
+	| { readonly carrier: IntCarrier | FloatCarrier }
+	| { readonly carrier: "numeric"; readonly typmod: NumericTypmod | undefined }
+
+/** A folded constant as an integer of carrier `c`, by the cast from its own carrier. */
+const foldedInteger = (v: FoldedNumber, c: IntCarrier): IntResult => {
+	switch (v.carrier) {
+		case "int2":
+		case "int4":
+		case "int8":
+			return inIntRange(v.value, c)
+		case "numeric":
+			return numericToInt(v.value, c)
+		case "float4":
+		case "float8":
+			return floatToInt(v.value, c)
+	}
+}
+
+/** A folded constant as a numeric of no typmod, by the cast from its own carrier. */
+const foldedNumeric = (v: FoldedNumber): Result.Result<Numeric, Undefined> => {
+	switch (v.carrier) {
+		case "int2":
+		case "int4":
+		case "int8":
+			return fromUnits(v.value, 0)
+		case "numeric":
+			return Result.ok(v.value)
+		case "float4":
+		case "float8":
+			return floatToDecimal(v.value, v.carrier)
+	}
+}
+
+/**
+ * A folded constant as a float of `width`, by the cast from its own carrier, held to the range PostgreSQL's cast checks
+ * where it computes the value: a finite value that rounds to an infinity, or a nonzero one that rounds to zero, is
+ * refused ("fits"), as dtof's float_overflow_error and float_underflow_error, and float8in's and float4in's ERANGE under
+ * numeric_float8 and numeric_float4, raise 22003; NaN and the infinities are themselves.
+ */
+const foldedFloat = (v: FoldedNumber, width: FloatCarrier): Result.Result<number, Undefined> => {
+	const [x, finite, zero] = ((): readonly [number, boolean, boolean] => {
+		switch (v.carrier) {
+			case "int2":
+			case "int4":
+			case "int8":
+				return [integerToFloat(v.value, width), true, v.value === 0n]
+			case "numeric":
+				return [decimalToFloat(v.value, width), v.value.isFinite(), v.value.isZero()]
+			case "float4":
+			case "float8":
+				return [floatToFloat(v.value, width), Number.isFinite(v.value), v.value === 0]
+		}
+	})()
+	return (finite && !Number.isFinite(x)) || (!zero && x === 0) ? Result.err("fits") : Result.ok(x)
+}
+
+/**
+ * The cast of a folded constant to `to` as PostgreSQL computes it at planning (the registered casts' conversions,
+ * castOverloads): an integer narrowed where it fits; a numeric rounded half away from zero to an integer, and a float
+ * half to even, each defined where finite and fitting; an integer, a numeric or a float to a float rounded once, held to
+ * PostgreSQL's float range (foldedFloat); an integer or a float to a numeric exactly, a float by its %.*g text; and a
+ * numeric then coerced to the target's typmod as apply_typmod coerces it: rounded to its scale and refused past its
+ * precision or infinite ("fits"), NaN itself. Why a cast PostgreSQL raises an error on has no value is its Undefined.
+ */
+export const foldCast = (
+	v: FoldedNumber,
+	to: FoldTarget
+): Result.Result<FoldedNumber, Undefined> => {
+	switch (to.carrier) {
+		case "int2":
+		case "int4":
+		case "int8": {
+			const carrier = to.carrier
+			return Result.map(foldedInteger(v, carrier), (value) => ({ carrier, value }))
+		}
+		case "numeric": {
+			const { typmod } = to
+			return Result.flatMap(foldedNumeric(v), (d): Result.Result<FoldedNumber, Undefined> => {
+				/** NaN passes any typmod, as apply_typmod_special passes it, though no grizzle column of scale 0 holds it. */
+				const coerced = d.isNaN() ? Result.ok(d) : normalizeNumeric(d, typmod)
+				return coerced.ok
+					? Result.ok({ carrier: "numeric", value: coerced.value })
+					: Result.err("fits")
+			})
+		}
+		case "float4":
+		case "float8": {
+			const carrier = to.carrier
+			return Result.map(foldedFloat(v, carrier), (value) => ({ carrier, value }))
+		}
+	}
+}
+
+/**
+ * How two folded constants compare, as PostgreSQL's operator for their carriers compares them: two of integers and
+ * numerics exactly, each read as a numeric; any pair with a float as two float8s, the other side cast to
+ * float8 (foldCast), as PostgreSQL resolves the mixed comparison to float8's operator, so the comparison is undefined
+ * where that cast is; each type's total order, NaN equal to itself and above every other value.
+ */
+export const foldCompare = (
+	l: FoldedNumber,
+	r: FoldedNumber
+): Result.Result<-1 | 0 | 1, Undefined> => {
+	const exact = !isFloatFolded(l) && !isFloatFolded(r)
+	return exact
+		? Result.flatMap(foldedNumeric(l), (a) =>
+				Result.map(foldedNumeric(r), (b) => compareDecimal(a, b))
+			)
+		: Result.flatMap(foldedFloat(l, "float8"), (a) =>
+				Result.map(foldedFloat(r, "float8"), (b) => compareFloat(a, b))
+			)
+}
+
+/** Whether a folded constant is a float's. */
+const isFloatFolded = (v: FoldedNumber): boolean => v.carrier === "float4" || v.carrier === "float8"

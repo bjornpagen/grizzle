@@ -31,6 +31,13 @@ export type Uuid = regex.infer<
 	"u"
 >
 
+/** Whether a code unit is an upper-case hexadecimal digit, A to F. */
+const isUpperHexDigit = (code: number): boolean => code >= 0x41 && code <= 0x46
+
+/** Whether a code unit is a hexadecimal digit in either case, as C's isxdigit reads one. */
+const isHexDigit = (code: number): boolean =>
+	isAsciiDigit(code) || isUpperHexDigit(code) || (code >= 0x61 && code <= 0x66)
+
 /** One group's digits of a hyphenated text. */
 const groupText = (text: string, group: UuidGroup): string =>
 	text.slice(uuidGroupStart(group), uuidGroupStart(group) + uuidGroups[group])
@@ -55,19 +62,20 @@ export const toUuid = (value: unknown): Result.Result<string, ValueFault> => {
 	let upper = false
 	for (let i = 0; i < value.length; i++) {
 		const code = value.charCodeAt(i)
-		const upperDigit = code >= 0x41 && code <= 0x46
-		const lowerDigit = isAsciiDigit(code) || (code >= 0x61 && code <= 0x66)
-		if (uuidHyphens.has(i) ? code !== 0x2d : !upperDigit && !lowerDigit) {
+		if (uuidHyphens.has(i) ? code !== 0x2d : !isHexDigit(code)) {
 			return Result.err("uuidSyntax")
 		}
-		upper ||= upperDigit
+		upper ||= isUpperHexDigit(code)
 	}
 	return Result.ok(upper ? value.toLowerCase() : value)
 }
 
+/** The Uuid of five groups of lower-case digits, hyphenated, as uuid_out prints them. */
+const spelledGroups = (group: (g: UuidGroup) => string): Uuid =>
+	`${group(0)}-${group(1)}-${group(2)}-${group(3)}-${group(4)}`
+
 /** A canonical uuid text toUuid admitted, as the value it spells: its five groups, hyphenated. */
-const spelled = (text: string): Uuid =>
-	`${groupText(text, 0)}-${groupText(text, 1)}-${groupText(text, 2)}-${groupText(text, 3)}-${groupText(text, 4)}`
+const spelled = (text: string): Uuid => spelledGroups((g) => groupText(text, g))
 
 /**
  * The public parse of a uuid: any value, refused unless it is a hyphenated 8-4-4-4-12 hexadecimal text in either case
@@ -76,6 +84,45 @@ const spelled = (text: string): Uuid =>
  */
 const parse = (input: unknown): Result.Result<Uuid, ValueFault> =>
 	Result.map(toUuid(input), spelled)
+
+/** The bytes of a uuid, each two hexadecimal digits. */
+const uuidBytes = (uuidTextLength - uuidHyphens.size) / 2
+
+/**
+ * PostgreSQL's uuid_in (uuid.c string_to_uuid) over a text, as the planner folds a text cast to uuid: an optional '{'
+ * that then closes with '}' at the very end, and 32 hexadecimal digits in either case read two at a time, one '-'
+ * allowed after each group of four digits but the last; nothing else, no space. Its value is the Uuid uuid_out prints
+ * of it; any other text is refused (`uuidSyntax`), as uuid_in raises 22P02 on it.
+ */
+export const uuidIn = (text: string): Result.Result<Uuid, ValueFault> => {
+	const braced = text.startsWith("{")
+	let at = braced ? 1 : 0
+	let digits = ""
+	for (let byte = 0; byte < uuidBytes; byte++) {
+		if (!isHexDigit(text.charCodeAt(at)) || !isHexDigit(text.charCodeAt(at + 1))) {
+			return Result.err("uuidSyntax")
+		}
+		digits += text.slice(at, at + 2)
+		at += 2
+		if (text.startsWith("-", at) && byte % 2 === 1 && byte < uuidBytes - 1) {
+			at++
+		}
+	}
+	if (braced && !text.startsWith("}", at++)) {
+		return Result.err("uuidSyntax")
+	}
+	if (at !== text.length) {
+		return Result.err("uuidSyntax")
+	}
+	const lower = digits.toLowerCase()
+	return Result.ok(
+		spelledGroups((g) => {
+			/** A group's first digit, past the hyphens before it, which `digits` lacks. */
+			const start = uuidGroupStart(g) - g
+			return lower.slice(start, start + uuidGroups[g])
+		})
+	)
+}
 
 /** The uuid operations, beside the Uuid type of the same name. */
 export const Uuid = Object.freeze({ parse })
