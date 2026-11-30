@@ -117,6 +117,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"an array attachment ordered by Bool whose child, a fold of Rel0x0 by fixed0 and field0, is correlated to its parent at fixed0, which the parent holds at $p1_2: constant propagation states fixed0 = $p1_2 beside its binding and reads the child's projected fixed0 as $p1_2, so the projection no longer copied the fold's key, and the fold, whose fixed0 its binding alone gave, was keyed by (fixed0, field0) with fixed0 unfixed, so the attachment's order was no total order of what the DAG proves (rotating 0x2f0300f6, case 25). A column a constant fixes is a determinant of its own, which gives the variables bound to it (logical/props.ts regionProps fixings)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.0.1.0.0.1.2.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.2.1.2.1.2.1.0.1.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.18y7.0.0.0.pa8.0.0.1.3.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.pa8.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.cn4.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0"
+				),
+				reason:
+					"a match of Rel2x0, keyed by [Bool, field0] and by field1, beside Rel0x0 and Rel1x0 at Bool = 0, found {Bool, column0, column1, column2}, its take(2) by (column0, column1, column2) ordered again by (column2, Bool, column0), the order the key (Bool, column0, column2) completes: R06 fetched the vector Bool through Rel2x0's key field1 and bound no other column of the rescan, so field0, which column0 carries, was free there, the fetched rows were keyed by (column1, column2) alone, and the outer order was no total order of what the DAG proves (census 6, rotating 0xcb62c8ef, case 69). The fetch binds every column of the rescan the narrow stage carries (lower/optimize/late-fetch alsoCarried)",
+				since: "2026-11-30"
 			}
 		],
 		kills: [
@@ -125,6 +133,13 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				original: "\t\t\tconst needs = constant.get(c)\n",
 				replacement: "\t\t\tconst needs = varsAt.has(c) ? undefined : constant.get(c)\n",
 				why: "A column a constant fixes and a variable is bound to is given by the variable: the kept case's region, whose key Bool propagation states at $p1_0 beside its binding, proves no key once the projection reads Bool as $p1_0, and the take's order on Bool is no total order of what the DAG proves."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
+				original:
+					"\t\t\t...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))\n",
+				replacement: "",
+				why: "A late fetch binds the rescan at its key and payload alone: the third kept case's fetched rows leave Rel2x0's field0 free, are keyed by (column1, column2) alone, and the outer order on (column2, Bool, column0) is no total order of what the DAG proves."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",

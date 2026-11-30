@@ -52,6 +52,11 @@ interface Plan {
 	readonly keyColumns: ReadonlyArray<readonly [HeadingColumn, string]>
 	/** The fetched stage columns, to the B columns they copy. */
 	readonly payload: ReadonlyArray<readonly [string, string]>
+	/**
+	 * B's other columns the narrow stage carries, to the stage columns that carry them: the fetched row's own, since its
+	 * key is the stage row's, so the fetch binds them too and B's dependencies over them hold where it reads B again.
+	 */
+	readonly alsoCarried: ReadonlyArray<readonly [string, string]>
 	readonly narrow: Heading
 }
 
@@ -163,6 +168,13 @@ const lateFetchPlans = (
 			continue
 		}
 		const fetched = new Set(payload.map(([c]) => c))
+		const alsoCarried = [...carried].flatMap(([name, [c, col]]) =>
+			used.has(name) ||
+			fetched.has(col) ||
+			!stage.heading.some((h) => h.name === col && sameScalarType(h.type, c.type))
+				? []
+				: [[name, col] as const]
+		)
 		plans.push({
 			take: takeCell,
 			takeNode: take,
@@ -171,6 +183,7 @@ const lateFetchPlans = (
 			key,
 			keyColumns,
 			payload,
+			alsoCarried,
 			narrow: stage.heading.filter((c) => !fetched.has(c.name))
 		})
 	}
@@ -220,7 +233,8 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 		source: rescan,
 		bindings: [
 			...plan.keyColumns.map(([k, col]) => ({ column: k.name, var: varOf(col) })),
-			...plan.payload.map(([col, source]) => ({ column: source, var: varOf(col) }))
+			...plan.payload.map(([col, source]) => ({ column: source, var: varOf(col) })),
+			...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))
 		],
 		constants: []
 	}
