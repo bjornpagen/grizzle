@@ -99,6 +99,7 @@ import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Batching, Transport } from "#compiler/runtime/write/transport.ts"
 import {
+	drawnBy,
 	type FilledColumn,
 	hostJudgement,
 	type JudgedRow,
@@ -322,21 +323,6 @@ type InsertedKey =
 			readonly kind: "stamped"
 			readonly stated: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 	  }
-
-/** Whether a field of a writing the witness reads is stamped by the database as its statement runs: a clock or a place. */
-const isStamped = (writing: WitnessField["writing"]["kind"]): boolean => {
-	switch (writing) {
-		case "instant":
-		case "place":
-			return true
-		case "caller":
-		case "drawn":
-		case "accumulated":
-		case "generated":
-		case "keyGenerated":
-			return false
-	}
-}
 
 /**
  * An application's rows bound on the host (`hostRows`), with what its statements' binding reads of them
@@ -726,7 +712,7 @@ const hostRows = (
 				fields.find((f) => f.name === name),
 				`the field ${relation}.${name}, which the write inserts`
 			)
-		const stamps = judged.primary.some((name) => isStamped(fieldOf(name).writing.kind))
+		const stamps = judged.primary.some((name) => drawnBy(fieldOf(name)) !== undefined)
 		if (!stamps) {
 			return { kind: "held", columns: judged.layout.key }
 		}

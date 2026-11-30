@@ -455,7 +455,7 @@ const statedKey = (
 
 /** What draws a key field the host holds no value of where the database draws it as its statement writes the row
  * (Witness `drawn`): an instant its clock stamps, a place its insert stamps; none for a field written any other way. */
-const drawnBy = (field: WitnessField): DrawnBy | undefined => {
+export const drawnBy = (field: WitnessField): DrawnBy | undefined => {
 	switch (field.writing.kind) {
 		case "instant":
 			return "clock"
