@@ -3,7 +3,7 @@
  * nested rows among them, each written once for every statement that sends it (`NestedSource`).
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
@@ -49,7 +49,7 @@ const cellAt = (row: ReadonlyArray<MemberCell>, part: number): MemberCell =>
  * The array of column `part` of `rows` as a nested rows placeholder carries it (runtime/write/arrays.ts
  * typedColumnArray): a text column's binary text[], a bytes column's binary bytea[], any other's text array literal.
  */
-export const nestedColumn = (
+const nestedColumn = (
 	cells: NestedCells,
 	part: number,
 	rows: ReadonlyArray<ReadonlyArray<MemberCell>>
@@ -76,34 +76,3 @@ export const nestedSource = (cells: NestedCells): NestedSource => ({
 	cells,
 	columns: cells.types.map((_, part) => nestedColumn(cells, part, cells.rows))
 })
-
-/** A placeholder of nested rows as one execution binds it: its column's part, and its source. */
-export interface NestedPlaceholder {
-	readonly part: number
-	readonly source: NestedSource
-}
-
-/**
- * A statement's one execution: its text, and each placeholder's value, the array its nested rows' source holds of a
- * placeholder of nested rows (`nested`, by position, none for a placeholder of any other value), written once for every
- * statement that sends it, and `encode`'s of any other. `part` is what the statement does.
- */
-export const executionOf = (
-	text: Prepared<WriteText>,
-	nested: ReadonlyArray<NestedPlaceholder | undefined>,
-	part: ExecutionPart,
-	encode: (position: number) => Result.Result<Param, LiteralBound | EncodingFailure>
-): Result.Result<Execution, LiteralBound | EncodingFailure> => {
-	const params: Array<Param> = []
-	for (const [position, slot] of nested.entries()) {
-		const value =
-			slot === undefined
-				? encode(position)
-				: defined(slot.source.columns[slot.part], `column ${slot.part + 1} of a nested source`)
-		if (!value.ok) {
-			return value
-		}
-		params.push(value.value)
-	}
-	return Result.ok({ text, params, part })
-}

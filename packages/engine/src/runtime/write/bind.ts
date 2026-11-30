@@ -56,10 +56,7 @@ import type { MemberCell } from "#compiler/runtime/write/draw.ts"
 import {
 	type Execution,
 	type ExecutionPart,
-	executionOf,
 	type NestedCells,
-	nestedColumn,
-	type NestedPlaceholder,
 	type NestedSource,
 	nestedSource
 } from "#compiler/runtime/write/executions.ts"
@@ -918,8 +915,8 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	/**
 	 * A placeholder's text: a declared parameter's (`encodeDeclared`), and an admission's, the declared parameter's it
 	 * admits; the array at its part of a member slot's facts in `rows`, which its own encoder writes; or the array of one
-	 * column of a stratum's nested rows of a relation in `rows`, in their sent layout, as a family statement's rows are
-	 * written (order.ts columnArray).
+	 * column of a stratum's nested rows of a relation, in their sent layout, its source's as the write built it once
+	 * (`sourceOf`).
 	 */
 	const encodeSlot = (
 		slot: WriteSlot,
@@ -933,10 +930,11 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 				return encodeDeclared(slot.admits)
 			case "member":
 				return slot.encode(rows.slot(slot.slot), slot.part)
-			case "nestedRows": {
-				const cells = filledCellsOf(rows.nested, slot.stratum, slot.relation, slot.rows)
-				return nestedColumn(cells, slot.part, cells.rows)
-			}
+			case "nestedRows":
+				return defined(
+					sourceOf(slot).columns[slot.part],
+					`column ${slot.part + 1} of a nested source`
+				)
 		}
 	}
 	/**
@@ -1104,17 +1102,9 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		if (batched !== undefined) {
 			return batched
 		}
-		const nested = sent.paramSlots.map((slot): NestedPlaceholder | undefined =>
-			slot.kind === "nestedRows" ? { part: slot.part, source: sourceOf(slot) } : undefined
-		)
 		return Result.map(
-			executionOf(sent.text, nested, partOf(statement.step), (position) =>
-				encodeSlot(
-					defined(sent.paramSlots[position], "a placeholder of the statement's form"),
-					sentRows
-				)
-			),
-			(execution) => [execution]
+			Result.each(sent.paramSlots, (slot) => encodeSlot(slot, sentRows)),
+			(params) => [{ text: sent.text, params, part: partOf(statement.step) }]
 		)
 	}
 	return {
