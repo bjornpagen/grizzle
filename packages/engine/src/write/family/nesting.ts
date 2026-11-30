@@ -60,7 +60,6 @@ import {
 } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { NestedLayoutData, NestingData } from "#compiler/runtime/write/nesting.ts"
-import { walkStart } from "#compiler/write/family/fold.ts"
 import { laidLayout, type RowLayout, rowLayout } from "#compiler/write/family/statements.ts"
 
 /** A family a nesting reaches, at its depth: 1 for a family of the insert's own rows, n + 1 for one whose owners are a
@@ -481,7 +480,8 @@ export const nestingOf = (
 			stamps.set(family.member.name, [first, ...more])
 		}
 	}
-	const start = walkStart(families, relation.name)
+	/** Where the walk starts its root: a tree's root where the relation is a tree's, else the ChangeSet's own row. */
+	const start: FillPosition = tree === undefined ? { kind: "top" } : { kind: "root", family: tree }
 	const statement = statementFilled(
 		fill,
 		[
@@ -542,10 +542,7 @@ export const nestingOf = (
 					.toSorted((a, b) => a.depth - b.depth)
 			),
 			start,
-			own: ownHeading(
-				relation,
-				tree === undefined ? { kind: "top" } : { kind: "root", family: tree }
-			).filter((f) => !ownStamped.has(columnKeyOf(f.name))),
+			own: ownHeading(relation, start).filter((f) => !ownStamped.has(columnKeyOf(f.name))),
 			layouts,
 			top: relation.fields
 				.filter((f) => f.writing.kind !== "generated" && !ownStamped.has(columnKeyOf(f.name)))

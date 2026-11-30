@@ -54,7 +54,7 @@ export interface RowChanges {
 export type CopySource = "stored" | "held" | "drawn"
 
 /** An owner copy an appended member's family draws: its family by key, its owner relation, the member's copy column by
- * key (write/family/fold.ts ColumnKey), and where it reads the owner's column (`CopySource`). */
+ * key (ir/law.ts ColumnKey), and where it reads the owner's column (`CopySource`). */
 export interface OwnerCopy {
 	readonly family: string
 	readonly owner: StoredRelationName

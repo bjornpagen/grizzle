@@ -431,14 +431,14 @@ export const freshLayoutOf = (
 	})
 }
 
-/** A relation as a fill's data holds it (fold.ts FillRelation). */
+/** A relation as a fill's data holds it (runtime/write/fill.ts FillRelation). */
 const fillRelation = (relation: TableRelation): FillRelation => ({
 	name: relation.name,
 	fields: relation.fields.map((f) => ({ name: f.name, type: f.type })),
 	keys: relation.keyNames.map((k) => mapNonEmpty(k.fields, (f) => f.name))
 })
 
-/** A family as a fill's data holds it (fold.ts FillFamily). */
+/** A family as a fill's data holds it (runtime/write/fill.ts FillFamily). */
 const fillFamily = (family: Family): FillFamily => ({
 	id: familyIdOf(family.id),
 	count: family.count.name,
@@ -488,7 +488,7 @@ const ruleData = (rule: FillRule): FillRuleData => {
 	}
 }
 
-/** A fill column as data (fold.ts FillColumnData). */
+/** A fill column as data (runtime/write/fill.ts FillColumnData). */
 const columnData = (c: FillColumn): FillColumnData => ({
 	key: columnKey(c.column),
 	name: c.name,
