@@ -150,7 +150,8 @@ export const nativeCapabilities = {
 	exactMoney: ["equality", "hashing", "minMax", "ordering", "sum"],
 	/**
 	 * A variant is a domain over a composite (ir/scalar.ts VariantType): record_eq, hash_record and record_cmp read two
-	 * absent attributes as equal, so it compares equal, hashes and indexes as the sum it is, tag then the arm's fields.
+	 * absent attributes as equal, so it compares equal, hashes and indexes as the sum it is, tag then the arm's fields;
+	 * it hashes only where every arm field's type does (scalar/registry.ts variantCapabilities).
 	 * It has no stated order, no aggregate and no GiST class: its record order, the tag's code and then the arm's fields,
 	 * only breaks a completed order's ties (scalar/registry.ts breaksTies).
 	 */

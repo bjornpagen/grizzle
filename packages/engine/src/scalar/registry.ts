@@ -913,6 +913,21 @@ const variantAt = (
 	)
 }
 
+/** The capabilities of a variant none of whose arm fields' types hashes: the variant carrier's but hashing. */
+const unhashedVariantCapabilities: CapabilitySet = capabilitySet(
+	nativeCapabilities.variant.filter((c) => c !== "hashing")
+)
+
+/**
+ * A variant's capabilities, by whether every field of every arm hashes: the variant carrier's (nativeCapabilities),
+ * hashing among them only then. A variant is a domain over a composite, and PostgreSQL hashes a composite only where
+ * every attribute's type has a hash function (typcache.c cache_record_field_properties), so an arm's set, a bit string,
+ * which has no hash operator class (pg_opclass.dat), leaves the variant unhashable: a recursive UNION over it raises
+ * 0A000, "could not implement recursive UNION", "All column datatypes must be hashable".
+ */
+const variantCapabilities = (fieldsHash: boolean): CapabilitySet =>
+	fieldsHash ? capabilitiesOf("variant") : unhashedVariantCapabilities
+
 /** The variant type of `name` over `roster` with `arms`, frozen, its keys in the decoder's order (ir/scalar-shape.ts). */
 const variantType = (
 	name: DeclaredName,
@@ -921,7 +936,9 @@ const variantType = (
 ): VariantType =>
 	Object.freeze({
 		carrier: "variant",
-		caps: capabilitiesOf("variant"),
+		caps: variantCapabilities(
+			arms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))
+		),
 		contract: undefined,
 		variant: Object.freeze({ name, roster, arms: Object.freeze(arms) })
 	})
@@ -1041,7 +1058,11 @@ export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
 		case "domain":
 			return descCapabilities(desc.base)
 		case "variant":
-			return capabilitiesOf("variant")
+			return variantCapabilities(
+				desc.arms.every((arm) =>
+					arm.fields.every((f) => descCapabilities(f.desc).includes("hashing"))
+				)
+			)
 	}
 }
 
