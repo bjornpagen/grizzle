@@ -15,7 +15,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { Draft, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
+import type { Draft, MigrationPlan, Step } from "#compiler/deploy/diff/plan.ts"
 import type { StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
@@ -79,12 +79,19 @@ const readThrough = (draft: Draft, installation: Installation): ReadonlyArray<Ob
 	return plans.flatMap(requestsOf).map((r) => installation.resolve(r).name)
 }
 
-/** Whether `draft` creates the index `index`: its CREATE INDEX, of a table of its schema. */
-const createsIndex = (draft: Draft, index: ObjectName): boolean =>
+/** The index `draft` creates, by schema and name: its CREATE INDEX's, of a table of its schema; none for any other. */
+const createdIndex = (draft: Draft): ObjectName | undefined =>
+	draft.kind === "statement" && draft.statement.kind === "createIndex"
+		? { schema: draft.statement.table.schema, name: draft.statement.name }
+		: undefined
+
+/** Whether `draft` is the DROP INDEX IF EXISTS of `index`, a concurrent build's, which makes its rerun safe. */
+const dropsIndexIfExists = (draft: Draft, index: ObjectName): boolean =>
 	draft.kind === "statement" &&
-	draft.statement.kind === "createIndex" &&
-	draft.statement.name === index.name &&
-	draft.statement.table.schema === index.schema
+	draft.statement.kind === "dropIndex" &&
+	draft.statement.ifExists &&
+	draft.statement.name.name === index.name &&
+	draft.statement.name.schema === index.schema
 
 /**
  * The drafter's rule for a data step's indexes: each index a data step reads through is created before the step, its
@@ -94,42 +101,71 @@ const createsIndex = (draft: Draft, index: ObjectName): boolean =>
  * rolls back whole (deploy/diff/diff.ts buildConcurrently); every other index stays where the diff drafted it, after
  * the data steps, which then write no entry of it as they run, the cheaper order for a bulk write. So no step's advice
  * names an index that does not stand where it runs (advisedFiles).
+ *
+ * One walk of the steps in their order, each step's moves read off the builds that stand after it (`builds`, each
+ * index's in order, by schema and name): a step is written where the walk meets it unless a move took it earlier, so a
+ * read through an index finds its build in one lookup, where each read searched the steps after its reader.
  */
 export const indexesBeforeReaders = (
 	plan: MigrationPlan,
 	installation: Installation
 ): MigrationPlan => {
-	const steps = [...plan.steps]
-	for (let at = 0; at < steps.length; at++) {
-		const reader = defined(steps[at], "a step of the plan")
+	const { steps } = plan
+	/** Each index's builds, by schema then name, at their places in the plan, in order. */
+	const builds = new Map<string, Map<string, Array<number>>>()
+	steps.forEach((step, at) => {
+		const index = createdIndex(step.draft)
+		if (index !== undefined) {
+			const bySchema = builds.getOrInsertComputed(index.schema, () => new Map())
+			bySchema.getOrInsertComputed(index.name, () => []).push(at)
+		}
+	})
+	/** The places of the steps a move took earlier, or removed with it. */
+	const moved = new Set<number>()
+	/** The first build of `index` after the place `at` that no move took. */
+	const buildAfter = (index: ObjectName, at: number): number | undefined =>
+		builds
+			.get(index.schema)
+			?.get(index.name)
+			?.find((place) => place > at && !moved.has(place))
+	/** The step before `place` as the steps stand once the moves so far are made, none of them a moved step's. */
+	const standingBefore = (place: number): number => {
+		let before = place - 1
+		while (moved.has(before)) {
+			before--
+		}
+		return before
+	}
+	const out: Array<Step> = []
+	steps.forEach((reader, at) => {
+		if (moved.has(at)) {
+			return
+		}
 		for (const index of readThrough(reader.draft, installation)) {
-			const later = steps.findIndex((s, i) => i > at && createsIndex(s.draft, index))
-			if (later < 0) {
+			const later = buildAfter(index, at)
+			if (later === undefined) {
 				continue
 			}
-			const before = steps[later - 1]
-			const rerunSafe =
-				before?.draft.kind === "statement" &&
-				before.draft.statement.kind === "dropIndex" &&
-				before.draft.statement.ifExists &&
-				before.draft.statement.name.name === index.name &&
-				before.draft.statement.name.schema === index.schema
-			const [creation] = steps.splice(later, 1)
-			if (rerunSafe) {
-				steps.splice(later - 1, 1)
+			const before = standingBefore(later)
+			if (
+				before > at &&
+				dropsIndexIfExists(defined(steps[before], "a step of the plan").draft, index)
+			) {
+				moved.add(before)
 			}
-			const draft = defined(creation, "the step that creates the index").draft
-			steps.splice(at, 0, {
+			moved.add(later)
+			const draft = defined(steps[later], "the step that creates the index").draft
+			out.push({
 				slot: reader.slot,
 				draft:
 					draft.kind === "statement" && draft.statement.kind === "createIndex"
 						? { kind: "statement", statement: { ...draft.statement, concurrently: false } }
 						: draft
 			})
-			at++
 		}
-	}
-	return { ...plan, steps }
+		out.push(reader)
+	})
+	return { ...plan, steps: out }
 }
 
 /**

@@ -205,8 +205,8 @@ export const aChangeOfAViewsMeaningCreatesExactlyThatViewAgainAndPopulatesIt = p
 			},
 			{
 				file: "packages/engine/src/deploy/render/advise.ts",
-				original: "\tconst steps = [...plan.steps]\n",
-				replacement: "\tconst steps = [...plan.steps]\n\treturn plan\n",
+				original: "\tconst { steps } = plan\n",
+				replacement: "\tconst { steps } = plan\n\treturn plan\n",
 				why: "The drafter leaves each index where the diff drafted it, after the data steps: Ones' fill reads T through the index on a its draft creates, which stands only once a later statement creates it, so its file's advice names an index the database does not hold yet, the in-force internal compiler error."
 			}
 		]
