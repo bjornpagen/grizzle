@@ -145,7 +145,12 @@ import {
 	written
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
-import { returnedColumn, rowType, type WriteContext } from "#compiler/write/insert/statement.ts"
+import {
+	keyFirst,
+	returnedColumn,
+	rowType,
+	type WriteContext
+} from "#compiler/write/insert/statement.ts"
 import { type HeldKey, keyedAmong } from "#compiler/write/probe.ts"
 
 /** A member relation a stratum puts or deletes, with what draws its families again. */
@@ -1679,11 +1684,7 @@ const deleteOf = (
 		undefined
 	)
 	const k = supply.relation(internal("deleted key"))
-	const fields = [
-		...relation.primaryFields,
-		...relation.heading.filter((f) => !relation.primaryFields.includes(f))
-	]
-	const returned = fields.map((field) => ({
+	const returned = keyFirst(relation).map((field) => ({
 		field,
 		alias: supply.column(internal("deleted returned"))
 	}))
@@ -1820,11 +1821,7 @@ const writesOf = (
 	const b = supply.relation(internal("after deletions"))
 	if (replacing.kind !== "none") {
 		const a = supply.relation(internal("re-inserted row"))
-		const fields = [
-			...relation.primaryFields,
-			...relation.heading.filter((f) => !relation.primaryFields.includes(f))
-		]
-		const returned = fields.map((field) => ({
+		const returned = keyFirst(relation).map((field) => ({
 			field,
 			alias: supply.column(internal("re-inserted returned"))
 		}))
@@ -1892,16 +1889,9 @@ const writesOf = (
 				)
 			)
 		)
-		const fields = [
-			...relation.primaryFields,
-			...relation.heading.filter((f) => !relation.primaryFields.includes(f))
-		]
-		const [firstField, ...restFields] = fields
-		if (firstField === undefined) {
-			defect(`the fields of ${name}`)
-		}
+		const fields = keyFirst(relation)
 		const update = supply.relation(internal("family update"))
-		const returning = updateReturning(w, supply, relation, [firstField, ...restFields], update)
+		const returning = updateReturning(w, supply, relation, fields, update)
 		ctes.push(
 			cte(update, {
 				kind: "update",
@@ -1936,7 +1926,7 @@ const writesOf = (
 			cte: update,
 			columns: returning.columns,
 			relation: name,
-			result: updatedResult(relation, [firstField, ...restFields]),
+			result: updatedResult(relation, fields),
 			rows: "facts"
 		})
 	}

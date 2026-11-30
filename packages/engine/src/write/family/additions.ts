@@ -215,6 +215,7 @@ import {
 	headStampsNames
 } from "#compiler/write/insert/stamp.ts"
 import {
+	keyFirst,
 	returnedColumn,
 	rowType,
 	startOf,
@@ -2185,11 +2186,7 @@ const redrawnUpdate = (
 	const changed = mapNonEmpty([first, ...rest], (c) =>
 		not(typedEq(c.type, col(t, installed(w, name, c.column)), value(c), w.names))
 	)
-	const [firstField, ...restFields] = keyFirstFields(relation)
-	if (firstField === undefined) {
-		defect(`the fields of ${name}`)
-	}
-	const fields: NonEmptyReadonlyArray<LawField> = [firstField, ...restFields]
+	const fields = keyFirst(relation)
 	const update = supply.relation(internal("family redraw"))
 	const returning = updateReturning(w, supply, relation, fields, update)
 	ctes.push(
@@ -2436,12 +2433,6 @@ const withHostDrawn = (
 	return union
 }
 
-/** Every field of a relation, key first, as its facts are returned. */
-const keyFirstFields = (relation: RelationInfo): ReadonlyArray<LawField> => [
-	...relation.primaryFields,
-	...relation.heading.filter((f) => !relation.primaryFields.includes(f))
-]
-
 /** Every column of a member's row layout, key first (statements.ts rowLayout): what its insert writes. */
 /**
  * One source's appended rows of a member relation as its insert writes them, whole: each column its families draw from
@@ -2662,7 +2653,7 @@ const insertOf = (
 	const relation = d.member.relation
 	const name = relation.name
 	const columns = layoutColumns(d.member.layout)
-	const returned = keyFirstFields(relation).map((field) => ({
+	const returned = keyFirst(relation).map((field) => ({
 		field,
 		alias: supply.column(internal("inserted returned"))
 	}))
