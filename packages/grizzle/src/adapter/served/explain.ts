@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Result, type Scope } from "effect"
-import { type HostCall, hostInputs, sessionTransport, valuesFailure } from "#adapter/apply/run.ts"
+import { type HostCall, hostInputs, sessionTransport, writeStatements } from "#adapter/apply/run.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { InputRejected, UnreadableAnswer } from "#adapter/errors/failures.ts"
@@ -16,7 +16,6 @@ import {
 	keptRows,
 	oneShotStatement,
 	type PreparedStatement,
-	preparedStatement,
 	runFramed,
 	type Transaction
 } from "#adapter/wire/batch.ts"
@@ -202,33 +201,26 @@ export const explainChange = (
 			(reason) => new ReadFailure({ reason })
 		)
 		const backs = Arr.map(readBacks, (s) => planned(s, explainOf))
-		const { skip, chunks } = inputs.bound
+		/** The write's statements as apply sends them unbatched (apply/run.ts writeStatements), each fill run, the rest planned. */
 		const explainedOf = (
 			session: Session
 		): Result.Result<ReadonlyArray<Explained>, ReadFailure> => {
 			const transport = sessionTransport(session)
-			const statements: Array<Explained> = []
-			for (const s of entry.program.statements) {
-				if (skip.has(s.index)) {
-					continue
+			return Result.mapBoth(
+				writeStatements(entry.program, inputs, inputs.bound.chunks, () => transport),
+				{
+					onFailure: (reason) => new ReadFailure({ reason }),
+					onSuccess: (writes) =>
+						Arr.appendAll(
+							Arr.map(Arr.zip(writes.sent, writes.statements), ([sent, statement]): Explained =>
+								sent.part === "fill"
+									? { kind: "run", statement, part: sent.part }
+									: planned(statement, explainOf)
+							),
+							backs
+						)
 				}
-				const executions = chunks(s, transport)
-				if (!executions.ok) {
-					return Result.fail(new ReadFailure({ reason: valuesFailure(executions.error) }))
-				}
-				for (const execution of executions.value) {
-					statements.push(
-						execution.part === "fill"
-							? {
-									kind: "run",
-									statement: preparedStatement(execution.text, execution.params),
-									part: execution.part
-								}
-							: planned(preparedStatement(execution.text, execution.params), explainOf)
-					)
-				}
-			}
-			return Result.succeed(Arr.appendAll(statements, backs))
+			)
 		}
 		return yield* plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, cell) =>
 			Result.map(decodePlan(cell, installed), (plan) => ({ statement, plan }))

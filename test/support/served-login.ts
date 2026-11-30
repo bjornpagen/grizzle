@@ -3,13 +3,13 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import {
-	type CompiledServed,
 	type ServedEntry,
 	type ServedRefusal,
 	servedEntryOf,
 	snapshotCompiled
 } from "#adapter/served/compile.ts"
 import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
+import type { CompiledServed } from "#adapter/served/project.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { contextFieldAdmits, type FieldDecl, type SchemaDesc } from "#compiler/ir/desc.ts"

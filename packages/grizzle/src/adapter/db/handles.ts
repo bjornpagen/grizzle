@@ -247,6 +247,40 @@ const parseWindow =
 		})
 
 /**
+ * A loaded member by what its calls do: a read, a key or a paged member reads, by its read and the parse of its input
+ * into its call (parseRead, parseKey, parseWindow); a change writes, by its variants. The one dispatch on a member's
+ * kind every call, watch and explain of it reads.
+ */
+type MemberWork =
+	| {
+			readonly kind: "read"
+			readonly read: LoadedRead
+			readonly parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
+	  }
+	| { readonly kind: "change"; readonly variants: LoadedVariants }
+
+const workOf = (member: LoadedMember): MemberWork => {
+	switch (member.kind) {
+		case "read":
+			return { kind: "read", read: member.read, parse: parseRead(member.name, member.read) }
+		case "key":
+			return {
+				kind: "read",
+				read: member.read,
+				parse: parseKey(member.name, member.read, member.fields)
+			}
+		case "paged":
+			return {
+				kind: "read",
+				read: member.read,
+				parse: parseWindow(member.name, member.read, member.page)
+			}
+		case "change":
+			return { kind: "change", variants: member.variants }
+	}
+}
+
+/**
  * How a live read answers, beside how its events are made (reader/stream.ts ShapeEvents): its `end`, its events folded
  * from before its reset (live/fold.ts), which once settles, and the least change between two of its values, which it
  * sends after each re-run (live/subscriptions.ts LiveAnswer).
@@ -348,13 +382,10 @@ export const liveRead = (
 				)
 		}
 	}
-	switch (member.kind) {
+	const work = workOf(member)
+	switch (work.kind) {
 		case "read":
-			return live(member.read, parseRead(member.name, member.read))
-		case "key":
-			return live(member.read, parseKey(member.name, member.read, member.fields))
-		case "paged":
-			return live(member.read, parseWindow(member.name, member.read, member.page))
+			return live(work.read, work.parse)
 		case "change":
 			return Option.none()
 	}
@@ -619,13 +650,10 @@ export const variantOf = (ctx: ServedDbContext, variants: LoadedVariants): Loade
 export const readCallOf = (
 	member: LoadedMember
 ): Option.Option<(input: unknown) => Effect.Effect<ParsedRead, ReadError>> => {
-	switch (member.kind) {
+	const work = workOf(member)
+	switch (work.kind) {
 		case "read":
-			return Option.some(parseRead(member.name, member.read))
-		case "key":
-			return Option.some(parseKey(member.name, member.read, member.fields))
-		case "paged":
-			return Option.some(parseWindow(member.name, member.read, member.page))
+			return Option.some(work.parse)
 		case "change":
 			return Option.none()
 	}
@@ -633,15 +661,12 @@ export const readCallOf = (
 
 /** A loaded member's calls over a Db's context (see the header). */
 export const memberCalls = (ctx: ServedDbContext, member: LoadedMember): ServedCalls => {
-	switch (member.kind) {
+	const work = workOf(member)
+	switch (work.kind) {
 		case "read":
-			return readMemberCalls(ctx, member.read, parseRead(member.name, member.read))
-		case "key":
-			return readMemberCalls(ctx, member.read, parseKey(member.name, member.read, member.fields))
-		case "paged":
-			return readMemberCalls(ctx, member.read, parseWindow(member.name, member.read, member.page))
+			return readMemberCalls(ctx, work.read, work.parse)
 		case "change":
-			return writeCalls(changeWrite(ctx, variantOf(ctx, member.variants)))
+			return writeCalls(changeWrite(ctx, variantOf(ctx, work.variants)))
 	}
 }
 
@@ -681,15 +706,12 @@ export const memberExplains = (
 	installed: ServedTables,
 	member: LoadedMember
 ): MemberExplains => {
-	switch (member.kind) {
+	const work = workOf(member)
+	switch (work.kind) {
 		case "read":
-			return readExplains(ctx, installed, parseRead(member.name, member.read))
-		case "key":
-			return readExplains(ctx, installed, parseKey(member.name, member.read, member.fields))
-		case "paged":
-			return readExplains(ctx, installed, parseWindow(member.name, member.read, member.page))
+			return readExplains(ctx, installed, work.parse)
 		case "change": {
-			const change = variantOf(ctx, member.variants)
+			const change = variantOf(ctx, work.variants)
 			return {
 				kind: "change",
 				explain: (input) =>

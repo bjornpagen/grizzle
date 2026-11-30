@@ -154,9 +154,9 @@ export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingF
 			{
 				file: "packages/grizzle/src/adapter/served/compile.ts",
 				original:
-					"\t\tplannedLoginRoles(login.login, changes, reads, artifacts, lawsAbove(served), clock, resolve),\n",
+					"\tconst roles = yield* plannedLoginRoles(\n\t\tlogin.login,\n\t\tchanges,\n\t\treads,\n",
 				replacement:
-					"\t\tEffect.flatMap(loginReadsOver(login.login, changes, clock), (again) =>\n\t\t\tplannedLoginRoles(login.login, changes, again, artifacts, lawsAbove(served), clock, resolve)\n\t\t),\n",
+					"\tconst again = yield* loginReadsOver(login.login, changes, clock)\n\tconst roles = yield* plannedLoginRoles(\n\t\tlogin.login,\n\t\tchanges,\n\t\tagain,\n",
 				why: "Each login's served file compiles its reads again where the workload plan compiled them (a09f5f8376's served compile); generate's and check's counts of read compiles fail."
 			},
 			{

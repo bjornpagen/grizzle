@@ -82,15 +82,21 @@ import {
  * What a login's compile is: its Description, the snapshot it compiles under, at its base's level, and its roles, each
  * with its programs compiled.
  */
-export interface CompiledLogin {
+export interface CompiledServed {
 	readonly login: LoginDesc
 	readonly snapshot: ServedSnapshot
 	readonly roles: ReadonlyArray<LayerRole>
-	/** The declared names of the relations its programs read and write (served/compile.ts CompiledServed). */
+	/**
+	 * The declared names of the relations its programs read and write (schema/reach.ts footprintOf, login.ts
+	 * workloadReach).
+	 */
 	readonly footprint: ReadonlySet<string>
-	/** Each query program's footprint, by name (served/compile.ts CompiledServed footprints). */
+	/**
+	 * Each query program's footprint, by name, as the workload plan read it (program/workload/compile.ts
+	 * WorkloadFootprints), which its served read routes changes by on every role it runs on.
+	 */
 	readonly footprints: ProgramFootprints
-	/** The records its base lists over its footprint (served/compile.ts CompiledServed records). */
+	/** The records its base lists over its footprint (served/forms.ts ServedFile records). */
 	readonly records: ReadonlyMap<string, ServedRecords>
 }
 
@@ -521,7 +527,7 @@ const uncoveredOf = (
  * constant read's too.
  */
 export const servedFileOf = (
-	compiled: CompiledLogin
+	compiled: CompiledServed
 ): Result.Result<ServedFile, CompileError | UnservedMember | RefusedProgram> =>
 	Result.gen(function* () {
 		const { login, snapshot } = compiled

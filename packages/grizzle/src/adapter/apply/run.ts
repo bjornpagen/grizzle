@@ -16,6 +16,7 @@ import {
 } from "#adapter/apply/readback.ts"
 import { drawShares, sendsAlone } from "#adapter/apply/shares.ts"
 import {
+	type AdviceUnloaded,
 	type ApplyError,
 	CommitUnknown,
 	ExecutionFailure,
@@ -24,6 +25,8 @@ import {
 } from "#adapter/errors/execution.ts"
 import {
 	type CommitRefused,
+	type ConnectionLost,
+	type DriverFailure,
 	type InputTooLarge,
 	type ServerError,
 	literalBound,
@@ -46,6 +49,8 @@ import {
 	type FlightFailure,
 	type Frame,
 	type BatchOutcome,
+	type PreparedStatement,
+	type Flight,
 	type FlightBatch,
 	joinFlights,
 	oneShotStatement,
@@ -296,6 +301,26 @@ const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): Fai
 }
 
 /**
+ * A write's flight that failed with its session, as the call fails whatever it was sending: a lost connection or the
+ * driver's refusal is the transport's, an answer grizzle cannot read or a flight longer than one write the execution's,
+ * and a session without pg_plan_advice its own failure.
+ */
+const sessionFailure = (
+	failure: ConnectionLost | DriverFailure | UnreadableAnswer | InputTooLarge | AdviceUnloaded
+): ApplyError => {
+	switch (failure._tag) {
+		case "ConnectionLost":
+		case "DriverFailure":
+			return new TransportFailure({ reason: failure })
+		case "UnreadableAnswer":
+		case "InputTooLarge":
+			return new ExecutionFailure({ reason: failure })
+		case "AdviceUnloaded":
+			return failure
+	}
+}
+
+/**
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
  * its origin; the fence's refusal is StaleSnapshot, and the guard's of a session without pg_plan_advice AdviceUnloaded; a
  * refused prologue's deadlock or serialization failure, which a fenced write's lock
@@ -320,16 +345,15 @@ const flightFailure = <R>(
 			return Effect.fail(new CommitUnknown())
 		case "ConnectionLost":
 		case "DriverFailure":
-			return Effect.fail(new TransportFailure({ reason: failure }))
 		case "UnreadableAnswer":
 		case "InputTooLarge":
-			return Effect.fail(new ExecutionFailure({ reason: failure }))
+		case "AdviceUnloaded":
+			return failure.pipe(sessionFailure, Effect.fail)
 		case "PrologueRefused":
 			return Effect.fail(
 				serializationRefusal(failure.failure) ?? new ExecutionFailure({ reason: failure.failure })
 			)
 		case "StaleSnapshot":
-		case "AdviceUnloaded":
 			return Effect.fail(failure)
 	}
 }
@@ -402,12 +426,10 @@ const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyE
 			return Effect.succeed(unreproduced)
 		case "ConnectionLost":
 		case "DriverFailure":
-			return Effect.fail(new TransportFailure({ reason: failure }))
 		case "UnreadableAnswer":
 		case "InputTooLarge":
-			return Effect.fail(new ExecutionFailure({ reason: failure }))
 		case "AdviceUnloaded":
-			return Effect.fail(failure)
+			return failure.pipe(sessionFailure, Effect.fail)
 		case "CommitRefused":
 		case "CommitLost":
 			return Effect.sync(() => defect(`a COMMIT in the diagnosis flight, which ends ROLLBACK`))
@@ -438,7 +460,7 @@ export interface BoundReads<R> {
  * one of a family step per statement of its kind its family's plan cuts, each the step's one text over
  * its own rows' arrays. The read-backs' follow every write.
  */
-const writeStatements = (
+export const writeStatements = (
 	flight: FlightWrite,
 	inputs: BoundInputs,
 	chunks: Chunks,
@@ -446,7 +468,7 @@ const writeStatements = (
 ): Result.Result<
 	{
 		readonly sent: ReadonlyArray<SentStatement>
-		readonly statements: ReadonlyArray<BatchStatement>
+		readonly statements: ReadonlyArray<PreparedStatement>
 		/** Whether some statement's facts were cut into batched executions (bind.ts batchedExecutions). */
 		readonly cut: boolean
 	},
@@ -454,7 +476,7 @@ const writeStatements = (
 > => {
 	const skip = inputs.bound.skip
 	const sent: Array<SentStatement> = []
-	const statements: Array<BatchStatement> = []
+	const statements: Array<PreparedStatement> = []
 	let cut = false
 	for (const s of flight.statements) {
 		if (skip.has(s.index)) {
@@ -477,6 +499,76 @@ const writeStatements = (
 }
 
 /**
+ * How a refusal of a write's statement is judged on the host, over `stated`, the rows the statements fill (bind.ts
+ * BoundWrite `stated`): its witness the stated row that breaks the law.
+ */
+const witnessContext = (entry: WriteEntry, stated: StatedRows): WitnessContext => ({
+	violation: entry.witness.classify,
+	statement: (at) => ({
+		relations: statementRelations(entry.program.prepared.witness, at),
+		judge: (refuser) => hostJudgement(entry.program.prepared.witness, stated, at, refuser),
+		above: (owner) => aboveJudgement(entry.program.prepared.witness, stated, at, owner)
+	})
+})
+
+/**
+ * The read-backs sent behind a write's statements, a riding one's statements being parts of the write statement it rides,
+ * each bound over `inputs`, and their statements as one flight.
+ */
+const sentReadBacks = <R>(
+	reads: BoundReads<R>,
+	inputs: BoundInputs
+): Effect.Effect<
+	{
+		readonly sent: ReadonlyArray<Extract<ReadBackRun, { readonly kind: "sent" }>>
+		readonly backs: Flight<ReadonlyArray<ReadonlyArray<Row>>, UnreadableAnswer>
+	},
+	ApplyError
+> => {
+	const sent = Arr.flatMap(reads.runs.runs, (run) => (run.kind === "sent" ? [run] : []))
+	return Effect.mapBoth(
+		Effect.forEach(sent, (run) => readBackFlight(run, inputs)),
+		{
+			onFailure: inputApplyError,
+			onSuccess: (flights) => ({ sent, backs: joinFlights(flights) })
+		}
+	)
+}
+
+/** The rows of each sent write statement of `sent`, by its index in the artifact, its executions' in the order they ran. */
+const rowsByStatement = (
+	sent: ReadonlyArray<SentStatement>,
+	outcomes: ReadonlyArray<BatchOutcome>
+): Map<number, OutputRows> => {
+	const raws = new Map<number, OutputRows>()
+	for (const [one, outcome] of Arr.zip(sent, outcomes)) {
+		const before = raws.get(one.statement.index)
+		raws.set(
+			one.statement.index,
+			before === undefined ? outcome.rows : [...before, ...outcome.rows]
+		)
+	}
+	return raws
+}
+
+/**
+ * The read-backs' rows from `outcomes`, their flight's, which follow `offset` statements of the write's: a read-back
+ * whose answer repeats a row is UnreadableAnswer at its index in the write's flight, after the transaction committed.
+ */
+const readBackRows = (
+	backs: Flight<ReadonlyArray<ReadonlyArray<Row>>, UnreadableAnswer>,
+	outcomes: ReadonlyArray<BatchOutcome>,
+	offset: number
+): Effect.Effect<ReadonlyArray<ReadonlyArray<Row>>, ExecutionFailure> =>
+	Effect.mapError(
+		backs.read(outcomes),
+		(unreadable) =>
+			new ExecutionFailure({
+				reason: new UnreadableAnswer({ index: offset + unreadable.index, fate: unreadable.fate })
+			})
+	)
+
+/**
  * The second half of an application: its statements in one transaction of `frame` on `session` (see the header), once
  * they are bound, so a call whose values no transport carries is refused before any SQL.
  */
@@ -489,23 +581,9 @@ export const runWrite = <R>(
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
 	Effect.gen(function* () {
 		const flight = entry.program
-		/** The rows the ChangeSet states as the write statements fill them, which a refusal of one of them judges. */
-		const stated = inputs.bound.stated
-		const context: WitnessContext = {
-			violation: entry.witness.classify,
-			statement: (at) => ({
-				relations: statementRelations(flight.prepared.witness, at),
-				judge: (refuser) => hostJudgement(flight.prepared.witness, stated, at, refuser),
-				above: (owner) => aboveJudgement(flight.prepared.witness, stated, at, owner)
-			})
-		}
-		/** The read-backs sent behind the writes; a riding one's statements are parts of the write statement it rides. */
-		const sentBacks = Arr.flatMap(reads.runs.runs, (run) => (run.kind === "sent" ? [run] : []))
-		const readBackFlights = yield* Effect.mapError(
-			Effect.forEach(sentBacks, (run) => readBackFlight(run, inputs)),
-			inputApplyError
-		)
-		const backs = joinFlights(readBackFlights)
+		/** A refusal judged over the rows the ChangeSet states as the write statements fill them. */
+		const context = witnessContext(entry, inputs.bound.stated)
+		const { sent: sentBacks, backs } = yield* sentReadBacks(reads, inputs)
 		const transport = sessionTransport(session)
 		const batched: Transport = { ...transport, batching: writeBatching }
 		/** The statements a read-back rides, whose rows it reads in the one execution that makes them. */
@@ -563,24 +641,12 @@ export const runWrite = <R>(
 		 * The rows of each sent write statement, by its position in the artifact, its executions' in the order they
 		 * ran; a statement not sent answered none.
 		 */
-		const raws = new Map<number, OutputRows>()
-		for (const [one, outcome] of Arr.zip(sent, outcomes)) {
-			const s = one.statement
-			const before = raws.get(s.index)
-			raws.set(s.index, before === undefined ? outcome.rows : [...before, ...outcome.rows])
-		}
+		const raws = rowsByStatement(sent, outcomes)
 		/**
-		 * The read-backs' Rows: a sent one's read from the statements after the written ones, a riding one's from the rows
-		 * of the write statement it rides. A read-back whose answer repeats a row is UnreadableAnswer at its index in the
-		 * write's flight, after the transaction committed.
+		 * The read-backs' Rows: a sent one's read from the statements after the written ones (readBackRows), a riding one's
+		 * from the rows of the write statement it rides.
 		 */
-		const sentRows = yield* Effect.mapError(
-			backs.read(outcomes.slice(written)),
-			(unreadable) =>
-				new ExecutionFailure({
-					reason: new UnreadableAnswer({ index: written + unreadable.index, fate: unreadable.fate })
-				})
-		)
+		const sentRows = yield* readBackRows(backs, outcomes.slice(written), written)
 		const bySent = new Map(Arr.zip(sentBacks, sentRows))
 		const deliveredOf = (run: ReadBackRun): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> => {
 			if (run.kind === "sent") {
@@ -730,31 +796,11 @@ export const runWriteShares = <R>(
 		 * the opening's prologue and the closing flight's statements and COMMIT, which no share states, over the call's
 		 * empty facts.
 		 */
-		const contextOf = (stated: StatedRows): WitnessContext => ({
-			violation: entry.witness.classify,
-			statement: (at) => ({
-				relations: statementRelations(flight.prepared.witness, at),
-				judge: (refuser) => hostJudgement(flight.prepared.witness, stated, at, refuser),
-				above: (owner) => aboveJudgement(flight.prepared.witness, stated, at, owner)
-			})
-		})
-		const unshared = contextOf(empty.bound.stated)
-		const sentBacks = Arr.flatMap(reads.runs.runs, (run) => (run.kind === "sent" ? [run] : []))
-		const readBackFlights = yield* Effect.mapError(
-			Effect.forEach(sentBacks, (run) => readBackFlight(run, empty)),
-			inputApplyError
-		)
-		const backs = joinFlights(readBackFlights)
+		const unshared = witnessContext(entry, empty.bound.stated)
+		const { backs } = yield* sentReadBacks(reads, empty)
 		const counts = new Map<string, RelationCounts>()
 		const read = (share: SentShare, outcomes: ReadonlyArray<BatchOutcome>): void => {
-			const raws = new Map<number, OutputRows>()
-			for (const [one, outcome] of Arr.zip(share.sent, outcomes)) {
-				const before = raws.get(one.statement.index)
-				raws.set(
-					one.statement.index,
-					before === undefined ? outcome.rows : [...before, ...outcome.rows]
-				)
-			}
+			const raws = rowsByStatement(share.sent, outcomes)
 			addCounts(
 				counts,
 				interpretRows(flight.outcome, flight.statements, (i) => raws.get(i) ?? noRows).counts
@@ -782,7 +828,7 @@ export const runWriteShares = <R>(
 				const share = answer.at
 				return yield* share === undefined
 					? flightFailure<R>(failure, [], unshared)
-					: flightFailure<R>(failure, share.sent, contextOf(share.stated))
+					: flightFailure<R>(failure, share.sent, witnessContext(entry, share.stated))
 			}
 			const unmatched = entry.witness.unmatched(failure.failure)
 			return yield* commitRefusal<R>(
@@ -793,13 +839,7 @@ export const runWriteShares = <R>(
 					: unmatchedShares(session, frame, entry, drawn, unmatched)
 			)
 		}
-		const sentRows = yield* Effect.mapError(
-			backs.read(answer.closing),
-			(unreadable) =>
-				new ExecutionFailure({
-					reason: new UnreadableAnswer({ index: unreadable.index, fate: unreadable.fate })
-				})
-		)
+		const sentRows = yield* readBackRows(backs, answer.closing, 0)
 		const total = Arr.sort(
 			[...counts.values()],
 			Order.mapInput(Order.String, (c: RelationCounts) => c.relation)

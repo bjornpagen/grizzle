@@ -5,14 +5,13 @@ import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import {
 	artifactsUnder,
-	type LayerRole,
 	loginChangesOver,
 	type LoginInput,
 	loginReadsOver,
 	plannedLoginRoles,
 	workloadReach
 } from "#adapter/served/login.ts"
-import { type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
+import { type CompiledServed, type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type ChangeRefused,
@@ -28,7 +27,6 @@ import {
 	type InstalledSource,
 	type Isolation,
 	levelChain,
-	type LoginDesc,
 	movedClock,
 	type OwnedLogin,
 	servedRecordsOf,
@@ -44,7 +42,6 @@ import {
 import type { RoleReads } from "#compiler/plan/read.ts"
 import {
 	certifiedLevels,
-	type ServedRecords,
 	type ServedSnapshot,
 	servedSnapshot,
 	snapshotResolver,
@@ -79,23 +76,6 @@ export type WorkloadPlace =
 export interface ServedRefusal {
 	readonly place: WorkloadPlace
 	readonly error: CompileError | UnservedMember | UncoveredRead | UninstalledRole
-}
-
-/**
- * A login's workload compiled: the login, the snapshot it compiled under, read over the login's base's level, every
- * role of it with its programs, in the login's order, its footprint, the declared names of the relations its programs
- * read and write (schema/reach.ts footprintOf, login.ts workloadReach), and each query program's
- * footprint, by name, as the workload plan read it (program/workload/compile.ts WorkloadFootprints), which its served
- * read routes changes by on every role it runs on.
- */
-export interface CompiledServed {
-	readonly login: LoginDesc
-	readonly snapshot: ServedSnapshot
-	readonly roles: ReadonlyArray<LayerRole>
-	readonly footprint: ReadonlySet<string>
-	readonly footprints: ProgramFootprints
-	/** The records its base lists over its footprint (served/forms.ts ServedFile records). */
-	readonly records: ReadonlyMap<string, ServedRecords>
 }
 
 /**
@@ -151,13 +131,27 @@ export const atRole = (refused: ChangeRefused): ServedRefusal => ({
 })
 
 /**
+ * What an application's DbLayer reads of `snapshot`, the JSON value of the snapshot.json beside `login`'s served file,
+ * at the level `login` is over (deploy/snapshot/served.ts servedSnapshot), decoded once; one that does not decode is
+ * refused at the login.
+ */
+const servedOf = (
+	login: ServedInput,
+	snapshot: unknown
+): Effect.Effect<ServedSnapshot, ServedRefusal> =>
+	Effect.mapError(
+		fromEngine(servedSnapshot(snapshot, levelChain(login.login.base.desc).length - 1)),
+		atLogin
+	)
+
+/**
  * The one compile of a login's workload: what `grizzle generate` writes to `migrations/<schema>/served/<login>.json`,
  * what `grizzle check` compiles again and holds the committed file to, byte for byte, and what an application's
  * DbLayer serves. Nothing a login's runtime loads imports it (fallow's adapter-install zone).
  *
- * `login` compiles under `snapshot`, the JSON value of the snapshot.json it is committed beside, as an import of the
- * file yields it, read as DbLayer.make read it (deploy/snapshot/served.ts servedSnapshot) over the login's base's level,
- * the last of its own levels: its recorded codes and the laws of the levels above the login's base. Every role of the
+ * `login` compiles under `served`, the snapshot.json it is committed beside read as DbLayer.make reads it (servedOf)
+ * over the login's base's level, the last of its own levels: its recorded codes and the laws of the levels above the
+ * login's base. Every role of the
  * login compiles over `artifacts`, its base's, compiled under those codes over every relation (program/schema.ts
  * baseArtifacts), every program of the login's workloads that runs on the role once, so no law model is compiled for
  * the login. Its ChangeSets are
@@ -172,26 +166,27 @@ export const atRole = (refused: ChangeRefused): ServedRefusal => ({
  */
 const compileServed = Effect.fn("compileServed")(function* (
 	login: ServedInput,
-	snapshot: unknown,
+	served: ServedSnapshot,
 	artifacts: InstalledArtifacts,
 	changes: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints,
 	clock: ClockSource
-): Effect.fn.Return<CompiledServed, ServedRefusal> {
-	const served = yield* Effect.mapError(
-		fromEngine(servedSnapshot(snapshot, levelChain(login.login.base.desc).length - 1)),
-		atLogin
-	)
+) {
 	/** The installation's indexes its snapshot records, the one resolver of every read the login's programs make. */
 	const resolve = snapshotResolver(served, (relation) =>
 		artifacts.derived.schema.installedAs(relation)
 	)
-	const roles = yield* Effect.mapError(
-		plannedLoginRoles(login.login, changes, reads, artifacts, lawsAbove(served), clock, resolve),
-		atRole
+	const roles = yield* plannedLoginRoles(
+		login.login,
+		changes,
+		reads,
+		artifacts,
+		lawsAbove(served),
+		clock,
+		resolve
 	)
-	const { footprint } = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
+	const { footprint } = yield* workloadReach(login.login, login.owned)
 	return {
 		login: login.login.desc,
 		snapshot: served,
@@ -200,7 +195,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 		footprints,
 		records: servedRecordsOf(login.login.relations, footprint)
 	}
-})
+}, Effect.mapError(atRole))
 
 /**
  * A login's served file, as generate writes it to `served/<login>.json`: its login's declared name and the canonical
@@ -256,7 +251,9 @@ export const servedEntry = (
 	footprints: ProgramFootprints
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
 	Effect.flatMap(
-		compileServed(login, snapshot, artifacts, changes, reads, footprints, transactionClock),
+		Effect.flatMap(servedOf(login, snapshot), (served) =>
+			compileServed(login, served, artifacts, changes, reads, footprints, transactionClock)
+		),
 		servedEntryOf
 	)
 
@@ -279,10 +276,7 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 	snapshot: unknown,
 	clock: ClockSource
 ): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
-	const served = yield* Effect.mapError(
-		fromEngine(servedSnapshot(snapshot, levelChain(login.login.base.desc).length - 1)),
-		atLogin
-	)
+	const served = yield* servedOf(login, snapshot)
 	const base = login.owned.base
 	const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
 	const artifacts = yield* Effect.mapError(
@@ -327,7 +321,7 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 	)
 	const roles = servableRoles(changes)
 	const reads = yield* Effect.mapError(loginReadsOver(login.login, roles, clock), atRole)
-	const compiled = yield* compileServed(login, snapshot, artifacts, roles, reads, footprints, clock)
+	const compiled = yield* compileServed(login, served, artifacts, roles, reads, footprints, clock)
 	return { ...compiled, changes }
 })
 
