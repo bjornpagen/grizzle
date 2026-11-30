@@ -1,6 +1,8 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
+	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -1059,9 +1061,9 @@ export const buildInsert = <T extends StatementText>(
 		const verdictAt = (f: LawField): Expr => verdict(retCol(f))
 		/** The arms, each reading exactly the rows its refusal is (see `buildInsert`). */
 		const fromVerdicts = cteRef(rv)
-		const arms: Array<SourcedArm> = []
+		const before: Array<SourcedArm> = []
 		if (c9 !== undefined) {
-			arms.push({
+			before.push({
 				from: fromVerdicts,
 				rank: refusalRank.sameKey,
 				when: verdict(c9),
@@ -1070,7 +1072,7 @@ export const buildInsert = <T extends StatementText>(
 		}
 		if (unique.kind === "verdict") {
 			appendAll(
-				arms,
+				before,
 				probeArms(
 					ownRefusal(relation.name),
 					unique.probe.checks,
@@ -1087,14 +1089,15 @@ export const buildInsert = <T extends StatementText>(
 			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "span"
 				? "SpanKeyChange"
 				: "PutTargetConflict"
-		arms.push({
+		const conflict: SourcedArm = {
 			from: fromVerdicts,
 			rank: refusalRank.conflict,
 			when: classIs(verdictClass.conflict),
 			refusal: keyLaw(pk, pkLaw, verdictAt)
-		})
+		}
+		const after: Array<SourcedArm> = []
 		if (spec.of === "put") {
-			arms.push({
+			after.push({
 				from: fromVerdicts,
 				rank: refusalRank.change,
 				when: classIs(verdictClass.change),
@@ -1103,16 +1106,14 @@ export const buildInsert = <T extends StatementText>(
 		}
 		if (arbitration.kind === "every") {
 			for (const [i, u] of arbitration.objects.others.entries()) {
-				arms.push({
+				after.push({
 					from: fromVerdicts,
 					rank: refusalRank.uniqueStored,
 					when: classIs(verdictClass.other + i),
 					refusal: keyLaw(witnessFields(u), u.law, verdictAt)
 				})
 			}
-		}
-		if (arbitration.kind === "every") {
-			arms.push({
+			after.push({
 				from: fromVerdicts,
 				rank: refusalRank.defect,
 				when: classIs(verdictClass.defect),
@@ -1125,10 +1126,12 @@ export const buildInsert = <T extends StatementText>(
 			})
 		}
 		/** The arms the statement refuses by after its INSERT, its arbiter key's conflict among them. */
-		const guarded = isNonEmpty(arms) ? sourcedRefusalGuard(supply, w.names.schema, arms) : undefined
-		if (guarded !== undefined) {
-			ctes.push(guarded.cte)
-		}
+		const guarded = sourcedRefusalGuard(
+			supply,
+			w.names.schema,
+			extendNonEmpty(appendNonEmpty(before, conflict), after)
+		)
+		ctes.push(guarded.cte)
 		const result: InsertResult = {
 			kind: "insert",
 			relation: relation.name,
@@ -1155,7 +1158,7 @@ export const buildInsert = <T extends StatementText>(
 					"keyed",
 					outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
 					[cteRef(rv)],
-					conjunction([...(guarded === undefined ? [] : [guarded.guard()]), ...inserted])
+					conjunction([guarded.guard(), ...inserted])
 				),
 				with: { ctes, recursive: false }
 			},

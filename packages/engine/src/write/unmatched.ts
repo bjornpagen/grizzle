@@ -129,7 +129,12 @@ export const unmatchedQueryOf = (
 					simpleSelect(
 						[target(lit.int(1, types.integer))],
 						[table(targetTable.schema, targetTable.name, matched)],
-						and(appendNonEmpty(pairs.slice(1), pairs[0] ?? lit.bool(true)))
+						and(
+							appendNonEmpty(
+								pairs.slice(1),
+								binary("=", theirs(key.targetColumns[0]), own(key.columns[0]))
+							)
+						)
 					)
 				)
 			: not(

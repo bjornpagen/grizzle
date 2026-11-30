@@ -379,20 +379,12 @@ interface RefusalGuardInput {
  * statements, so the text is this encoding's, and a 23000 DETAIL under no tag of grizzle's is reported unclassified. */
 export const refusalGuard = (input: RefusalGuardInput): Guarded => {
 	const from = cteRef(input.verdicts)
-	return sourcedGuard(
+	return sourcedRefusalGuard(
 		input.supply,
 		input.schema,
 		mapNonEmpty(input.arms, (a) => ({ ...a, from }))
 	)
 }
-
-/** The refusal CTE and guard (see `refusalGuard`) of arms over sources of their own, each arm reading its rows: a
- * statement whose refusals stand in more than its verdict rows, ranked and ordered together as one guard's. */
-export const sourcedRefusalGuard = (
-	supply: NameSupply,
-	schema: string,
-	arms: NonEmptyReadonlyArray<SourcedArm>
-): Guarded => sourcedGuard(supply, schema, arms)
 
 const breachArm = (b: DeliveredBreach): SourcedArm => ({
 	rank: refusalRank.breach,
@@ -407,12 +399,13 @@ const breachArm = (b: DeliveredBreach): SourcedArm => ({
 export const breachGuard =
 	(schema: string): BreachGuard =>
 	(supply, [first, ...rest]) =>
-		sourcedGuard(supply, schema, [breachArm(first), ...rest.map(breachArm)])
+		sourcedRefusalGuard(supply, schema, [breachArm(first), ...rest.map(breachArm)])
 
 const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
-/** The refusal CTE of `arms` and the guard that raises its first row (see `refusalGuard`). */
-const sourcedGuard = (
+/** The refusal CTE and guard (see `refusalGuard`) of arms over sources of their own, each arm reading its rows: a
+ * statement whose refusals stand in more than its verdict rows, ranked and ordered together as one guard's. */
+export const sourcedRefusalGuard = (
 	supply: NameSupply,
 	schema: string,
 	[first, ...rest]: readonly [SourcedArm, ...ReadonlyArray<SourcedArm>]
