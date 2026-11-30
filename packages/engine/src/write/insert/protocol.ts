@@ -81,7 +81,6 @@ import {
 	returnedColumn,
 	returnedRows,
 	type Returning,
-	rowType,
 	startOf,
 	type WriteContext,
 	type StatementWriting,
@@ -421,8 +420,7 @@ export const buildInsert = <T extends StatementText>(
 	const pkLaw = arbiterLaw(relation)
 	/** Every comparison is at its field's type: a vector, in the payload or in a small key, compares through the
 	 * extension's qualified operator, which a bare or row comparison would resolve through the search_path. */
-	const typeOf = rowType
-	const same = (f: LawField, a: Expr, b: Expr): Expr => typedEq(rowType(f), a, b, w.names)
+	const same = (f: LawField, a: Expr, b: Expr): Expr => typedEq(f.type, a, b, w.names)
 	const integer = (n: number): Expr => lit.int(n, types.integer)
 	/** The requested facts the probe reads and the objects it probes (`buildProbe`): every object besides the arbiter. */
 	const probed: { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } = {
@@ -642,7 +640,7 @@ export const buildInsert = <T extends StatementText>(
 		ctes.push(cte(r2, insert))
 		const columns: ReadonlyArray<ResultColumn> = outFields.map((f) => ({
 			name: f.name,
-			type: rowType(f)
+			type: f.type
 		}))
 		/** The verdict rows (see `buildInsert`): every row r2 returned, then the same-key pair, then the probe's refusal. */
 		const factOf = (alias: string, name: (f: LawField) => string): ReadonlyArray<Target> =>
@@ -661,7 +659,10 @@ export const buildInsert = <T extends StatementText>(
 				isNonEmpty(payload) && differing !== verdictClass.met
 					? [
 							{
-								when: factEq({ fields: payload, typeOf, left: stored, right: inCol }, w.names),
+								when: factEq(
+									{ fields: payload, typeOf: (f) => f.type, left: stored, right: inCol },
+									w.names
+								),
 								result: integer(verdictClass.met)
 							}
 						]
@@ -851,7 +852,7 @@ export const buildInsert = <T extends StatementText>(
 							access: metNarrowed(access, (inner) =>
 								compared.map((f) =>
 									factFieldEq(
-										rowType(f),
+										f.type,
 										storedField(inner)(f),
 										col(access.rows, from.columns.of(f)),
 										w.names
@@ -865,7 +866,7 @@ export const buildInsert = <T extends StatementText>(
 							equal: compared.map((f): Equal => ({
 								column: column(f),
 								value: col(access.rows, from.columns.of(f)),
-								type: rowType(f)
+								type: f.type
 							}))
 						}
 			const repeated = repeatAt(atArbiter)
@@ -1036,7 +1037,7 @@ export const buildInsert = <T extends StatementText>(
 			keyFields.map((f): RefusedValue => ({
 				field: f.name,
 				expr: valueOf(f),
-				type: rowType(f)
+				type: f.type
 			}))
 		const keyLaw = (
 			keyFields: ReadonlyArray<LawField>,
@@ -1152,7 +1153,7 @@ export const buildInsert = <T extends StatementText>(
 			ast: {
 				...returnedRows(
 					"keyed",
-					outFields.map((f) => returnedColumn(verdictAt(f), rowType(f), retCol(f))),
+					outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
 					[cteRef(rv)],
 					conjunction([...(guarded === undefined ? [] : [guarded.guard()]), ...inserted])
 				),

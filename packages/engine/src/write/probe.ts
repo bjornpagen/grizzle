@@ -47,7 +47,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import type { NameSupply } from "#compiler/sql/naming.ts"
-import { rowType, type WriteContext } from "#compiler/write/insert/statement.ts"
+import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
@@ -129,7 +129,7 @@ export const bound = (
 ): ProbeColumn => ({
 	column: w.names.column(relation, f.name),
 	value,
-	schema: operatorSchemaOf(w.names, rowType(f))
+	schema: operatorSchemaOf(w.names, f.type)
 })
 
 /** `fields` of `relation` bound to their values (`bound`), with no further condition. */
@@ -165,7 +165,7 @@ export const atObject = (
 				key: mapNonEmpty(u.reach.columns, (c) => ({
 					column: nativeName(w, relation, c.column),
 					value: value(c.field),
-					schema: operatorSchemaOf(w.names, rowType(c.field))
+					schema: operatorSchemaOf(w.names, c.field.type)
 				})),
 				filter: () => [],
 				placed: placedBy(w, relation, u)
@@ -297,7 +297,7 @@ export const atRow = (
 		.map((f) => ({
 			column: w.names.column(relation.name, f.name),
 			value: value(f),
-			type: rowType(f)
+			type: f.type
 		}))
 })
 
@@ -345,7 +345,7 @@ export const metAtObject = (
 					key: u.reach.columns.map((c) => ({
 						column: nativeName(w, relation, c.column),
 						from: column(c.field),
-						schema: operatorSchemaOf(w.names, rowType(c.field))
+						schema: operatorSchemaOf(w.names, c.field.type)
 					})),
 					filter: () => []
 				}
@@ -367,7 +367,7 @@ const metAtFields = (
 	key: u.equal.map((f) => ({
 		column: w.names.column(relation, f.name),
 		from: column(f),
-		schema: operatorSchemaOf(w.names, rowType(f))
+		schema: operatorSchemaOf(w.names, f.type)
 	})),
 	filter: (inner) => {
 		const stored = (f: LawField): Expr => col(inner, w.names.column(relation, f.name))
@@ -455,7 +455,7 @@ export const metRowsOf = (
 			key: mapNonEmpty(spec.key, (k) => ({
 				column: k.column,
 				from: k.returned,
-				schema: operatorSchemaOf(w.names, rowType(k.field))
+				schema: operatorSchemaOf(w.names, k.field.type)
 			})),
 			columns: spec.columns,
 			scan: supply.relation(internal("proposed row")),
@@ -506,7 +506,7 @@ export const joinedAtKey = (
 	const stored = (f: LawField): Expr => col(alias, w.names.column(relation, f.name))
 	return concatNonEmpty(
 		mapNonEmpty(keys, (k) =>
-			typedEq(rowType(k.field), stored(k.field), col(held.at, k.column), w.names)
+			typedEq(k.field.type, stored(k.field), col(held.at, k.column), w.names)
 		),
 		keyedAmong(w, supply, relation, alias, held.name, keys)
 	)
@@ -559,6 +559,6 @@ export const keyedAmong = (
 			col(alias, w.names.column(relation, k.field.name)),
 			held,
 			(h) => col(h, k.column),
-			operatorSchemaOf(w.names, rowType(k.field))
+			operatorSchemaOf(w.names, k.field.type)
 		)
 	)

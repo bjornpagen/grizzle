@@ -548,12 +548,9 @@ export const requestedValue = (
 	return value
 }
 
-/** The value type of a stored field as rows carry it: its type. */
-export const rowType = (field: LawField): ScalarType => field.type
-
 /** The heading of a relation's facts over `fields`. */
 export const factHeading = (fields: ReadonlyArray<LawField>): Heading =>
-	fields.map((f) => ({ name: f.name, type: rowType(f) }))
+	fields.map((f) => ({ name: f.name, type: f.type }))
 
 /** A type with every refinement dropped: a contract's base, unrefined text and a closed id of every handle of its
  * roster, the typmod kept. Its PostgreSQL type is the base type with its typmod (LowerContext baseTypeRef), the type a
@@ -596,7 +593,7 @@ export const unrefined = (t: ScalarType): ScalarType => {
 
 /** The heading a deletion compares a relation's facts as over `fields`: each field's unrefined type. */
 export const compareHeading = (fields: ReadonlyArray<LawField>): Heading =>
-	fields.map((f) => ({ name: f.name, type: unrefined(rowType(f)) }))
+	fields.map((f) => ({ name: f.name, type: unrefined(f.type) }))
 
 /** One column a write statement returns: its value, its result text (lower/delivery.ts), and its name. */
 export interface ReturnedColumn {

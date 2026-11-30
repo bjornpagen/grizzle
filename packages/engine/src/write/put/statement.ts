@@ -72,7 +72,6 @@ import {
 	type ReturnedColumn,
 	returnedRows,
 	type Returning,
-	rowType,
 	type WithSelect,
 	type WriteContext,
 	type StatementWriting,
@@ -283,7 +282,7 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 }
 
 const factColumns = (fields: ReadonlyArray<LawField>): Array<ResultColumn> =>
-	fields.map((f) => ({ name: f.name, type: rowType(f) }))
+	fields.map((f) => ({ name: f.name, type: f.type }))
 
 /** The second arm of a statement's verdict rows with a same-key check: the input's facts at the key r4 holds, in each
  * of the verdict heading's groups of fact columns, then the marker true. Every column is an input value, so none is
@@ -351,7 +350,7 @@ const sameKeyRefusal = (
 		key: spec.relation.primaryFields.map((f) => ({
 			field: f.name,
 			expr: col(rv, keyCol(f)),
-			type: rowType(f)
+			type: f.type
 		}))
 	}
 })
@@ -440,7 +439,7 @@ export const buildUpsert = <T extends StatementText>(
 			added: { columns: returned, conditions: [] }
 		}
 		const text = (alias: string) =>
-			returned.pairs.map((p) => returnedColumn(col(alias, p.column), rowType(p.field), p.column))
+			returned.pairs.map((p) => returnedColumn(col(alias, p.column), p.field.type, p.column))
 		if (probe === undefined || cU === undefined) {
 			return {
 				ast: {
@@ -546,7 +545,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 		ctes.push(cte(r2, update))
 		const text = (alias: string) =>
 			[...fresh.pairs, ...old.pairs].map((p) =>
-				returnedColumn(col(alias, p.column), rowType(p.field), p.column)
+				returnedColumn(col(alias, p.column), p.field.type, p.column)
 			)
 		const result: PutResult = {
 			kind: "update",

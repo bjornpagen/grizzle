@@ -217,7 +217,6 @@ import {
 import {
 	keyFirst,
 	returnedColumn,
-	rowType,
 	startOf,
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
@@ -382,7 +381,7 @@ const memberRefusal = (member: AppendedMember): ObjectRefusal => {
 					key: key.group.map((g) => ({
 						field: g.owner.name,
 						expr: value(g.member),
-						type: rowType(g.member)
+						type: g.member.type
 					}))
 				}
 }
@@ -2730,7 +2729,7 @@ const insertOf = (
 	}
 	return {
 		cte: insert,
-		columns: returned.map((r) => returnedColumn(col(insert, r.alias), rowType(r.field), r.alias)),
+		columns: returned.map((r) => returnedColumn(col(insert, r.alias), r.field.type, r.alias)),
 		relation: name,
 		result: insertedResult(relation),
 		rows: "facts"
@@ -2807,7 +2806,7 @@ const metRefusal = (
 		key: mapNonEmpty(fields, (f) => ({
 			column: w.names.column(name, f.name),
 			from: proposedColumn(f),
-			schema: operatorSchemaOf(w.names, rowType(f))
+			schema: operatorSchemaOf(w.names, f.type)
 		})),
 		filter: () => [],
 		placed: mapNonEmpty(fields, (f) => w.names.column(name, f.name))
@@ -2820,7 +2819,7 @@ const metRefusal = (
 		.map((f): Equal => ({
 			column: w.names.column(name, f.name),
 			value: col(met.alias, proposedColumn(f)),
-			type: rowType(f)
+			type: f.type
 		}))
 	/**
 	 * Each met row with its class's facts, MATERIALIZED, so they are read for the met rows alone: a filter on them pushed
@@ -2894,7 +2893,7 @@ const metRefusal = (
 	const key = pk.map((f, i) => ({
 		field: f.name,
 		expr: col(refused, defined(refusedKeys[i], "a met key column")),
-		type: rowType(f)
+		type: f.type
 	}))
 	const atNoKey = not(col(refused, refusedKeyed))
 	const guarded = refusalGuard({

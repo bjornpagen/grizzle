@@ -62,7 +62,6 @@ import {
 	type ResultColumn,
 	returnedColumn,
 	returnedRows,
-	rowType,
 	type WriteContext,
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
@@ -133,11 +132,11 @@ const deletion = (
 	}
 	const columns: ReadonlyArray<ResultColumn> = outFields.map((f) => ({
 		name: f.name,
-		type: rowType(f)
+		type: f.type
 	}))
 	const outer = returnedRows(
 		"keyed",
-		returned.pairs.map((p) => returnedColumn(col(r2, p.column), rowType(p.field), p.column)),
+		returned.pairs.map((p) => returnedColumn(col(r2, p.column), p.field.type, p.column)),
 		[cteRef(r2)],
 		undefined
 	)
@@ -243,7 +242,6 @@ const buildDelete = <T extends StatementText>(
 		const stored = (f: LawField): Expr => col(r3, w.names.column(relation.name, f.name))
 		/** Each comparison is at its fields' types: a row holding a vector is spelled column by column through the
 		 * extension's qualified operator, which a row comparison would resolve through the search_path. */
-		const typeOf = rowType
 		/** The target reached at the input's keys by their index whatever the input's estimate (write/probe.ts): its
 		 * primary key's fields but a place, which no fact carries and a delete of a place's relation leaves unread, since it
 		 * removes whole groups, each named by the fields before the place (write/frontend/instants.ts Removal). */
@@ -256,13 +254,19 @@ const buildDelete = <T extends StatementText>(
 		const where =
 			mode.kind === "exact"
 				? and([
-						factEq({ fields: matchedAt, typeOf, left: stored, right: inCol }, w.names),
+						factEq(
+							{ fields: matchedAt, typeOf: (f) => f.type, left: stored, right: inCol },
+							w.names
+						),
 						...keyedAmong(w, supply, relation.name, r3, r1, keys)
 					])
 				: and(
 						appendNonEmpty(
 							collidingAtKey(w, supply, relation, r3, r1, keys),
-							factNe({ fields: mode.differing, typeOf, left: stored, right: inCol }, w.names)
+							factNe(
+								{ fields: mode.differing, typeOf: (f) => f.type, left: stored, right: inCol },
+								w.names
+							)
 						)
 					)
 		return deletion(

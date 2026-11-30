@@ -360,9 +360,9 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 				{
 					file: "packages/engine/src/write/delete/exact.ts",
 					original:
-						"\t\t\t\t\t\tfactEq({ fields: matchedAt, typeOf, left: stored, right: inCol }, w.names),\n",
+						"\t\t\t\t\t\t\t{ fields: matchedAt, typeOf: (f) => f.type, left: stored, right: inCol },\n",
 					replacement:
-						'\t\t\t\t\t\tfactEq({ fields: matchedAt.filter((f) => f.name !== "path"), typeOf, left: stored, right: inCol }, w.names),\n',
+						'\t\t\t\t\t\t\t{ fields: matchedAt.filter((f) => f.name !== "path"), typeOf: (f) => f.type, left: stored, right: inCol },\n',
 					why: "An exact deletion meets a stored fact at its key generation alone, not at the text it states: a delete stating another spelling of a stored path at FoldedRef's folded key generation removes the stored row, where a deletion removes only a fact equal at every field, and the search fails. (A put of FoldedRef is an ON CONFLICT DO UPDATE, write/put/choose.ts, so no displacing deletion meets a folded key generation in this box.)"
 				}
 			]

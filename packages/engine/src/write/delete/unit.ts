@@ -154,12 +154,7 @@ import {
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
 import { placeReleases } from "#compiler/write/insert/stamp.ts"
-import {
-	keyFirst,
-	returnedColumn,
-	rowType,
-	type WriteContext
-} from "#compiler/write/insert/statement.ts"
+import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** Where a family statement's rows come from, a unit delete's and a claims precheck's of them alike
  * (write/frontend/compile.ts MemberCheck): an enumerated slot's facts; a described source of the write DAG, read inline;
@@ -944,7 +939,7 @@ export const unitSql = (
 								? factEq(
 										{
 											fields: rest,
-											typeOf: rowType,
+											typeOf: (f) => f.type,
 											left: (f) => stored(t, unit.relation, f),
 											right: at
 										},
@@ -1036,7 +1031,7 @@ export const unitSql = (
 		}
 		return {
 			cte: del,
-			columns: returned.map((x) => returnedColumn(col(del, x.alias), rowType(x.field), x.alias)),
+			columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
 			relation: relation.name,
 			result: deletedResult(relation),
 			rows: "facts"

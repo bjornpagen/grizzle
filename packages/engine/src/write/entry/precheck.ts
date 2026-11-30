@@ -36,7 +36,6 @@ import {
 	type EntryCheckResult,
 	ownBuild,
 	requestedValue,
-	rowType,
 	type WriteContext,
 	type WriteStatement,
 	writeValue,
@@ -181,11 +180,11 @@ const membershipOf = (
 	const fields = filterFields(entry)
 	const fn = check.world.filterFunction(
 		entry.entry,
-		fields.map((f) => w.cx.baseTypeRef(rowType(f)))
+		fields.map((f) => w.cx.baseTypeRef(f.type))
 	)
 	return qualifiedCall(
 		{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
-		fields.map((f) => cast(value(f), w.cx.baseTypeRef(rowType(f))))
+		fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
 	)
 }
 
@@ -278,11 +277,11 @@ export const buildEntryCheck = (
 	const keyFields = [...new Set(calls.flatMap((c) => c.witness))]
 	return buildStatement(w, ownBuild, (supply) => {
 		const { from, read } = readInputFields(w, input, at)
-		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(rowType(f))
+		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(f.type)
 		/** A field the row states, cast into its domain as the addition's statement writes it. */
 		const written = (f: LawField): Expr => {
 			const r = read(f.name)
-			return writeValue(w, r.value, r.type, rowType(f))
+			return writeValue(w, r.value, r.type, f.type)
 		}
 		/** The row's value at a field, at its base type: one it states as it reads, and a generated one at its generation
 		 * expression over the fields it is generated from, written into their domains (insert/statement.ts
@@ -341,7 +340,7 @@ export const buildEntryCheck = (
 					key: call.witness.map((f) => ({
 						field: f.name,
 						expr: col(rv, keyColumns.of(f)),
-						type: rowType(f)
+						type: f.type
 					}))
 				}
 			}))

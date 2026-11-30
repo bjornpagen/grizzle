@@ -57,7 +57,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
-import { requestedValue, rowType, type WriteContext } from "#compiler/write/insert/statement.ts"
+import { requestedValue, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { atObject, atRow, storedAt, withinRow } from "#compiler/write/probe.ts"
 import {
 	type ArmRefusal,
@@ -352,7 +352,7 @@ export const ownRefusal =
 		kind: "law",
 		law: u.law,
 		relation,
-		key: witnessFields(u).map((f) => ({ field: f.name, expr: value(f), type: rowType(f) }))
+		key: witnessFields(u).map((f) => ({ field: f.name, expr: value(f), type: f.type }))
 	})
 
 /**

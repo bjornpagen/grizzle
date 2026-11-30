@@ -90,7 +90,6 @@ import {
 	type ReturnedColumn,
 	returnedColumn,
 	returnedRows,
-	rowType,
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
 import { bound, probeKey } from "#compiler/write/probe.ts"
@@ -193,7 +192,7 @@ export const columnAt = (shape: Shaped, key: ColumnKey): string =>
 
 /** The fact columns a family write returns of `relation`: every field, key first. */
 const factColumns = (relation: RelationInfo) =>
-	keyFirst(relation).map((f) => ({ name: f.name, type: rowType(f) }))
+	keyFirst(relation).map((f) => ({ name: f.name, type: f.type }))
 
 /** An inserted facts' result, as a family statement's inserts are read. */
 export const insertedResult = (relation: RelationInfo): InsertResult => ({
@@ -222,7 +221,7 @@ export const updatedResult = (
 	relation: RelationInfo,
 	fields: NonEmptyReadonlyArray<LawField>
 ): UpdateResult => {
-	const columns = fields.map((f) => ({ name: f.name, type: rowType(f) }))
+	const columns = fields.map((f) => ({ name: f.name, type: f.type }))
 	return {
 		kind: "update",
 		relation: relation.name,
@@ -281,7 +280,7 @@ export const updateReturning = (
 			)
 		],
 		columns: [...fresh, ...old].map((p) =>
-			returnedColumn(col(cteName, p.alias), rowType(p.field), p.alias)
+			returnedColumn(col(cteName, p.alias), p.field.type, p.alias)
 		)
 	}
 }

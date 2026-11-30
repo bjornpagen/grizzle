@@ -68,7 +68,6 @@ import {
 	type Made,
 	ownBuild,
 	requestedValue,
-	rowType,
 	type Shared,
 	type Sharing,
 	unrefined,
@@ -568,7 +567,7 @@ const readTargets = (
 	const into = options.into
 	const read = options.fields.map((field) => {
 		const r = readField(field.name)
-		return castInto(w, r.value, r.type, rowType(field), into.as)
+		return castInto(w, r.value, r.type, field.type, into.as)
 	})
 	const targets = isNonEmpty(read) ? mapNonEmpty(read, (r) => target(r.value)) : unitTargets
 	return { from, targets, types: read.map((r) => r.type) }

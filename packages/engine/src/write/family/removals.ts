@@ -145,12 +145,7 @@ import {
 	written
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
-import {
-	keyFirst,
-	returnedColumn,
-	rowType,
-	type WriteContext
-} from "#compiler/write/insert/statement.ts"
+import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { type HeldKey, keyedAmong } from "#compiler/write/probe.ts"
 
 /** A member relation a stratum puts or deletes, with what draws its families again. */
@@ -1702,7 +1697,7 @@ const deleteOf = (
 	)
 	return {
 		cte: del,
-		columns: returned.map((x) => returnedColumn(col(del, x.alias), rowType(x.field), x.alias)),
+		columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
 		relation: name,
 		result: deletedResult(relation),
 		rows: "facts"
@@ -1864,7 +1859,7 @@ const writesOf = (
 		)
 		out.push({
 			cte: insert,
-			columns: returned.map((x) => returnedColumn(col(insert, x.alias), rowType(x.field), x.alias)),
+			columns: returned.map((x) => returnedColumn(col(insert, x.alias), x.field.type, x.alias)),
 			relation: name,
 			result: insertedResult(relation),
 			rows: "facts"
