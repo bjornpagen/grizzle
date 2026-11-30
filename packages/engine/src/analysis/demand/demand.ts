@@ -1,41 +1,3 @@
-import type { NodeId } from "#compiler/core/ids.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
-import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
-import {
-	edgesOf,
-	inputsOf,
-	type NodeOf,
-	type RelDag,
-	type RelNode,
-	scopeExprs,
-	scopeLabels,
-	type VarDecl
-} from "#compiler/ir/rel.ts"
-
-export interface DemandAnalysis {
-	readonly dag: RelDag
-	/** The reachable nodes, inputs first (ir/dag.ts topoOrder). */
-	readonly order: ReadonlyArray<RelNode>
-	/**
-	 * The heading columns of a reachable node some consumer's result depends on, and of each node a reachable one reads
-	 * laterally: none for a node nothing demands anything of.
-	 */
-	readonly demanded: (node: RelNode) => ReadonlySet<string>
-	/** The variables of a reachable region that must stay bound; a node that is no region binds none. */
-	readonly liveVars: (node: RelNode) => ReadonlySet<VarDecl>
-	/**
-	 * How many references a reachable node has: one per input position that names it (a semi-join reading it on both
-	 * sides, or a region matching it twice, references it twice, as the lowering emits it twice), plus the roots naming
-	 * it.
-	 */
-	readonly references: (node: RelNode) => number
-	/**
-	 * Whether a scope expression reads a column of the node: a rewrite that moved or replaced it would leave the
-	 * reference naming nothing in scope.
-	 */
-	readonly lateral: (node: RelNode) => boolean
-}
-
 /**
  * Query demand analysis.
  *
@@ -77,6 +39,44 @@ export interface DemandAnalysis {
  * number of references each node has, one per input position naming it: a node referenced twice, by two readers or
  * twice by one, is a sharing boundary the CTE policy decides about.
  */
+import type { NodeId } from "#compiler/core/ids.ts"
+import { topoOrder } from "#compiler/ir/dag.ts"
+import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
+import {
+	edgesOf,
+	inputsOf,
+	type NodeOf,
+	type RelDag,
+	type RelNode,
+	scopeExprs,
+	scopeLabels,
+	type VarDecl
+} from "#compiler/ir/rel.ts"
+
+export interface DemandAnalysis {
+	readonly dag: RelDag
+	/** The reachable nodes, inputs first (ir/dag.ts topoOrder). */
+	readonly order: ReadonlyArray<RelNode>
+	/**
+	 * The heading columns of a reachable node some consumer's result depends on, and of each node a reachable one reads
+	 * laterally: none for a node nothing demands anything of.
+	 */
+	readonly demanded: (node: RelNode) => ReadonlySet<string>
+	/** The variables of a reachable region that must stay bound; a node that is no region binds none. */
+	readonly liveVars: (node: RelNode) => ReadonlySet<VarDecl>
+	/**
+	 * How many references a reachable node has: one per input position that names it (a semi-join reading it on both
+	 * sides, or a region matching it twice, references it twice, as the lowering emits it twice), plus the roots naming
+	 * it.
+	 */
+	readonly references: (node: RelNode) => number
+	/**
+	 * Whether a scope expression reads a column of the node: a rewrite that moved or replaced it would leave the
+	 * reference naming nothing in scope.
+	 */
+	readonly lateral: (node: RelNode) => boolean
+}
+
 /**
  * How the vertices a graph's roots reach are read, by the label of each: its references, one per input position that
  * names it plus each root naming it, and whether a scope expression (rel.ts scopeExprs) reads it laterally, naming it in

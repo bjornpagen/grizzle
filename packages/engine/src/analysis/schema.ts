@@ -324,12 +324,6 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
 	return { restricted }
 }
 
-/**
- * A role's write list over `base`'s handles: the one site where ownership's writable-entry analysis, which names a
- * target and its fields (schema/entry.ts writableEntry), meets the base's handles, which every write and the
- * installation read. Ownership analyzed each entry over the base's description, so a name it gives is one the base
- * declares; one it does not is a malformed role.
- */
 /** No claims membership: reality's, whose world holds every row. */
 const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
 
@@ -409,6 +403,12 @@ const claimsMemberships = (
 	return memberships
 }
 
+/**
+ * A role's write list over `base`'s handles: the one site where ownership's writable-entry analysis, which names a
+ * target and its fields (schema/entry.ts writableEntry), meets the base's handles, which every write and the
+ * installation read. Ownership analyzed each entry over the base's description, so a name it gives is one the base
+ * declares; one it does not is a malformed role.
+ */
 const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, RoleWrite> => {
 	const ordinary = (name: string, loc: SourceLoc): RelationInfo => ordinaryOf(base, name, loc)
 	const checkedEntry = (w: Extract<OwnedWrite, { readonly kind: "rows" }>): CheckedEntry =>

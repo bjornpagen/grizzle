@@ -67,9 +67,7 @@ export const toastTupleThresholdBytes =
  * A heap row's size, as PostgreSQL stores it, for the one bound every relation's columns must fit: a row of its table
  * must fit one heap tuple, MaxHeapTupleSize, and a fixed-width column is never moved out of line, so a relation whose
  * fields and law columns together can exceed it holds rows PostgreSQL cannot store.
- */
-
-/**
+ *
  * One column of a row as its storage costs it at most once every variable-length value that can be is moved out of
  * line: a fixed-width type at its typlen and alignment; a variable-length one at its least in-line size, the smaller of
  * its longest datum and a TOAST pointer, unaligned, since both are held under a one-byte header. `nullable` marks a

@@ -1,3 +1,23 @@
+/**
+ * Theory normalization: an owned schema to its CheckedTheory.
+ *
+ * The pass after ownership and before law specialization. It produces:
+ *
+ * - field-compatibility classes over the admitted containment pairings and every family's (classes.ts), refusing a
+ *   pairing of fields of different identity;
+ * - the normalized laws, each with its source identity and its violation query as a Forbid node in one DAG
+ *   (laws.ts): a key and a containment over partial projections, a family, a tree and a fold;
+ * - every family, a tree's included, resolved (families.ts): its axes' carried pairs and its folds, and their fill
+ *   order (fill.ts), every column and relation no write fills refused;
+ * - the relation dependency graph: each relation and the relations its laws read;
+ * - the capability obligations the laws carry (btree_gist for span keys and coverage with scalar parts, the vector
+ *   extension for vector fields).
+ *
+ * No evidence is stated here: law specialization (laws/) recognizes each normalized law, lowers it to its natives,
+ * and states the evidence each law gives with the validity context its plans prove (theoryEvidence). A law's identity
+ * is the naming door's (core/identity.ts), minted from what the law is (lawIdentityOf), so every build of a schema
+ * names its laws alike.
+ */
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { ViolationBuilder } from "#compiler/analysis/theory/build.ts"
 import { type FieldClass, FieldClasses } from "#compiler/analysis/theory/classes.ts"
@@ -69,6 +89,7 @@ import { type ConstraintName, FieldId, type LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import { noClock } from "#compiler/ir/clock.ts"
 import { type LabelledDag, LabelSupply, topoOrder } from "#compiler/ir/dag.ts"
 import { noneWritten, servedQuery } from "#compiler/ir/derived.ts"
 import {
@@ -185,26 +206,6 @@ interface TheoryEvidence {
 	readonly containments: ReadonlyArray<ContainmentEvidence>
 }
 
-/**
- * Theory normalization: an owned schema to its CheckedTheory.
- *
- * The pass after ownership and before law specialization. It produces:
- *
- * - field-compatibility classes over the admitted containment pairings and every family's (classes.ts), refusing a
- *   pairing of fields of different identity;
- * - the normalized laws, each with its source identity and its violation query as a Forbid node in one DAG
- *   (laws.ts): a key and a containment over partial projections, a family, a tree and a fold;
- * - every family, a tree's included, resolved (families.ts): its axes' carried pairs and its folds, and their fill
- *   order (fill.ts), every column and relation no write fills refused;
- * - the relation dependency graph: each relation and the relations its laws read;
- * - the capability obligations the laws carry (btree_gist for span keys and coverage with scalar parts, the vector
- *   extension for vector fields).
- *
- * No evidence is stated here: law specialization (laws/) recognizes each normalized law, lowers it to its natives,
- * and states the evidence each law gives with the validity context its plans prove (theoryEvidence). A law's identity
- * is the naming door's (core/identity.ts), minted from what the law is (lawIdentityOf), so every build of a schema
- * names its laws alike.
- */
 /** An ordinary relation with the law of its primary key. */
 export interface PrimaryKeyLaw {
 	readonly relation: RelationInfo
@@ -1096,4 +1097,3 @@ export const immediateEvidence = (evidence: TheoryEvidence): TheoryEvidence =>
 		checks: evidence.checks,
 		containments: evidence.containments.filter((c) => admitted(c.context))
 	})
-import { noClock } from "#compiler/ir/clock.ts"

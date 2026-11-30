@@ -267,7 +267,11 @@ const readsOf = (relation: LawRelation, predicate: ScalarExpr): ReadonlyArray<La
 	return relation.fields.filter((f) => names.has(f.name))
 }
 
-/** A law column the law model planned on its relation is always known to it. */
+/**
+ * The unique object a named native is (Placed): an ordinary relation's UNIQUE, a declared candidate key's own where its
+ * set is one, and a span key's WITHOUT OVERLAPS, a declared one a key of its relation; none for a primary key, a stored
+ * relation's UNIQUE or any other kind.
+ */
 const uniqueOf = (n: NamedNative, lawColumns: LawColumns): ReadonlyArray<Placed> => {
 	if (n.namespace !== "constraint") {
 		return []

@@ -2162,7 +2162,6 @@ const scalarContainmentViolation = (
 const familyWitness = (f: FamilyShape): NonEmptyReadonlyArray<HeadingColumn> =>
 	mapNonEmpty(f.group, (p) => ({ name: p.owner.name, type: meetType(p.member.type, p.owner.type) }))
 
-/** A defect: a field the resolved shape guarantees. */
 /**
  * The pins of a riding containment's accumulated carried columns, at its axis's base, a tree's root on its owner axis
  * among them: the copy's start there.

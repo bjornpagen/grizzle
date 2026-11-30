@@ -833,7 +833,7 @@ type ContainmentDetail = Extract<TheoryLaw["detail"], { readonly kind: "containm
  *
  * - `native`: at every write, by its foreign key (`#scalarContainment`), the UNIQUE it references, the reverse index
  *   over its source's columns, and the law columns either side lowers to;
- * - `whole`: at every COMMIT, by the rule judge, its violation read over the units a transaction wrote, as every
+ * - `judged`: at every COMMIT, by the rule judge, its violation read over the units a transaction wrote, as every
  *   unit-local rule over a query is (analysis/theory/unit.ts wholeRule, physical/ddl/rules.ts addRules), installing
  *   nothing on either relation.
  */
@@ -1300,7 +1300,6 @@ export const breaksKey = (columns: ReadonlyArray<PlannedColumn>, key: TargetKey)
 	)
 }
 
-/** Whether two lists of side columns hold one set of columns, each in the other. */
 /** Whether two lists of columns are one list: the same columns in the same order. */
 const sameOrder = (a: ReadonlyArray<SideColumn>, b: ReadonlyArray<SideColumn>): boolean =>
 	a.length === b.length &&
@@ -1309,6 +1308,7 @@ const sameOrder = (a: ReadonlyArray<SideColumn>, b: ReadonlyArray<SideColumn>): 
 		return d !== undefined && sameSideColumn(c, d)
 	})
 
+/** Whether two lists of side columns hold one set of columns, each in the other. */
 const sameColumns = (a: ReadonlyArray<SideColumn>, b: ReadonlyArray<SideColumn>): boolean =>
 	a.length === b.length &&
 	a.every((c) => b.some((d) => sameSideColumn(c, d))) &&
@@ -1947,8 +1947,6 @@ const isGenerated = (c: PlannedColumn): boolean => {
 	}
 }
 
-/** The key a law column's plan is known by within a family: a drawn column's identifier. */
-
 /**
  * One axis of a family as planned: its foreign key and the UNIQUE over its target's columns it references, the law
  * columns either side reads, and every law its pairs state.
@@ -1987,58 +1985,6 @@ interface FamilyPlan {
 	readonly folds: ReadonlyArray<ReadonlyArray<NativePlan>>
 }
 
-/**
- * The recognition table: each normalized law to its plan of native objects. Laws are database obligations.
- *
- * A shape the recognizer does not know is rejected, never interpreted. Each case below states the row it implements;
- * everything else is refused with UnsupportedLawFamily, naming what the compiler admits. A plan is pure data: law
- * column names, foreign key deferral and the generated CHECK predicates are settled afterwards, over every plan at once
- * (`compileLaws`), because they depend on the whole schema.
- *
- * The rules it implements, the partial projections first:
- *
- * - A side lowers to one column per term (`sideColumns`): its guarded term (`guardTerm`), the one over its earliest
- *   field, its primary key's first, under its selection, every other over every row. A field term over every row is
- *   its field, and the guarded term of a selected side and every pred term is a law column generated `CASE WHEN φ₁
- *   AND … THEN t END` STORED over its selection's conjuncts, pred(x) being `CASE WHEN x > 0 THEN x - 1 END`
- *   (scalar/natural.ts guardedTerm). A row whose side reads no tuple holds a null in the guarded column, which is all
- *   the next two rules read: one guarded column per side is exact.
- * - A key over a side is UNIQUE NULLS DISTINCT over its columns, which holds apart only the rows the side reads; one
- *   whose terms hold a span field is WITHOUT OVERLAPS over them, the span last.
- * - A containment is FOREIGN KEY MATCH SIMPLE from the source's columns, which references nothing from a row whose side
- *   reads no tuple, into a UNIQUE over exactly the target's columns, and its source's columns are indexed. The target
- *   must contain a key (`TargetKey`): a declared scalar key of its relation, or a projected key with no span term, whose
- *   conjuncts are among the target's and whose terms are among its terms. Its UNIQUE is that key's when the columns are
- *   exactly a declared key's, and otherwise a generated superkey, exact because a superkey of a key is unique.
- * - - A fixed target (`fixedTargetOf`): a target of field terms whose selection fixes fields beyond them, each by one
- *   conjunct outside a key's selection (`Fixing`), `f = literal` or `f = t` with t one of its terms, where the key's
- *   conjuncts are among the target's and its terms among the target's terms and fixed fields. The target's columns are
- *   its terms under its other conjuncts, then its fixed fields in field order, each the key's own column where it is a
- *   term of the key; the source meets each fixed field by a constant law column holding the literal or by its own
- *   column paired with t, listed again. The key implies the UNIQUE, and every containment into the same fixed fields
- *   shares it. Tried before a target keyed by its terms alone. The key implies a UNIQUE over the target's own columns
- *   too, which its selection keeps the key's fields at, with no constant on the source; a containment references
- *   whichever adds fewer indexes and columns to the whole schema, the superkey where both cost the same
- *   (`referenceChoice`, `#reference`), so a target a reverse probe out of its selection reads at its own columns, whose
- *   UNIQUE serves that probe, and a target whose superkey costs a column or a constant more, take their own columns.
- * - A coverage, a containment pairing a span field of each side, is a PERIOD foreign key from the source's columns into
- *   the target's, which must be keyed WITHOUT OVERLAPS over exactly its terms: a declared span key, or a key over its
- *   projected side. A target whose spans may overlap within a key is refused.
- * - A family is its three axes (`#familyPlan`): the owner axis, member to an owner that holds a member, deferred, and
- *   where it carries copies their foreign key beside it, ON UPDATE CASCADE, a tree's from its plain parent with no
- *   action, its root referencing itself; the predecessor axis, each member to the one before it, whose successor ‹s›
- *   it is; and the last axis, the owner to its last member, which no member follows. A containment that rides an axis
- *   has no native of its own: its pairs and its law are on the axis's foreign key. A tree adds its interval laws as CHECKs and its copies as pairs, and a fold its accumulators' CHECK and pins.
- * - A key containing a span field is a pointwise nonoverlap rule: facts may share its scalar fields provided their
- *   spans share no point. Its native lowering places the span last WITHOUT OVERLAPS, as the primary key or as
- *   `UNIQUE (..., span WITHOUT OVERLAPS)` for a candidate key, both under the key's own constraint name; every scalar
- *   component needs a btree_gist operator class, which Setup creates if absent and verifies. A key whose only field is
- *   a span needs none: it is `EXCLUDE USING gist (span WITH &&)` under the same name, and since an exclusion constraint
- *   is no primary key, every span-only key is a candidate key. A key with two span fields, and a primary key whose
- *   only field is a span, have no native lowering and are UnrepresentableKey at recognition.
- * - Every writer meets a span key's overlap as SQLSTATE 23P01 under the key's constraint name, which the
- *   constraint-to-LawId map turns into the span key law. A span key is no ON CONFLICT ... DO SELECT arbiter:
- *   PostgreSQL refuses an exclusion constraint there. */
 /**
  * The roster whose domain discharges a containment into a closed relation, when one does: a lone closed-id field
  * contained in its own roster's unselected id, whatever rows the source selects (`#intoClosed`).
@@ -2157,6 +2103,58 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
 	return { byKey: sides, ordinals }
 }
 
+/**
+ * The recognition table: each normalized law to its plan of native objects. Laws are database obligations.
+ *
+ * A shape the recognizer does not know is rejected, never interpreted. Each case below states the row it implements;
+ * everything else is refused with UnsupportedLawFamily, naming what the compiler admits. A plan is pure data: law
+ * column names, foreign key deferral and the generated CHECK predicates are settled afterwards, over every plan at once
+ * (`compileLaws`), because they depend on the whole schema.
+ *
+ * The rules it implements, the partial projections first:
+ *
+ * - A side lowers to one column per term (`sideColumns`): its guarded term (`guardTerm`), the one over its earliest
+ *   field, its primary key's first, under its selection, every other over every row. A field term over every row is
+ *   its field, and the guarded term of a selected side and every pred term is a law column generated `CASE WHEN φ₁
+ *   AND … THEN t END` STORED over its selection's conjuncts, pred(x) being `CASE WHEN x > 0 THEN x - 1 END`
+ *   (scalar/natural.ts guardedTerm). A row whose side reads no tuple holds a null in the guarded column, which is all
+ *   the next two rules read: one guarded column per side is exact.
+ * - A key over a side is UNIQUE NULLS DISTINCT over its columns, which holds apart only the rows the side reads; one
+ *   whose terms hold a span field is WITHOUT OVERLAPS over them, the span last.
+ * - A containment is FOREIGN KEY MATCH SIMPLE from the source's columns, which references nothing from a row whose side
+ *   reads no tuple, into a UNIQUE over exactly the target's columns, and its source's columns are indexed. The target
+ *   must contain a key (`TargetKey`): a declared scalar key of its relation, or a projected key with no span term, whose
+ *   conjuncts are among the target's and whose terms are among its terms. Its UNIQUE is that key's when the columns are
+ *   exactly a declared key's, and otherwise a generated superkey, exact because a superkey of a key is unique.
+ * - - A fixed target (`fixedTargetOf`): a target of field terms whose selection fixes fields beyond them, each by one
+ *   conjunct outside a key's selection (`Fixing`), `f = literal` or `f = t` with t one of its terms, where the key's
+ *   conjuncts are among the target's and its terms among the target's terms and fixed fields. The target's columns are
+ *   its terms under its other conjuncts, then its fixed fields in field order, each the key's own column where it is a
+ *   term of the key; the source meets each fixed field by a constant law column holding the literal or by its own
+ *   column paired with t, listed again. The key implies the UNIQUE, and every containment into the same fixed fields
+ *   shares it. Tried before a target keyed by its terms alone. The key implies a UNIQUE over the target's own columns
+ *   too, which its selection keeps the key's fields at, with no constant on the source; a containment references
+ *   whichever adds fewer indexes and columns to the whole schema, the superkey where both cost the same
+ *   (`referenceChoice`, `#reference`), so a target a reverse probe out of its selection reads at its own columns, whose
+ *   UNIQUE serves that probe, and a target whose superkey costs a column or a constant more, take their own columns.
+ * - A coverage, a containment pairing a span field of each side, is a PERIOD foreign key from the source's columns into
+ *   the target's, which must be keyed WITHOUT OVERLAPS over exactly its terms: a declared span key, or a key over its
+ *   projected side. A target whose spans may overlap within a key is refused.
+ * - A family is its three axes (`#familyPlan`): the owner axis, member to an owner that holds a member, deferred, and
+ *   where it carries copies their foreign key beside it, ON UPDATE CASCADE, a tree's from its plain parent with no
+ *   action, its root referencing itself; the predecessor axis, each member to the one before it, whose successor ‹s›
+ *   it is; and the last axis, the owner to its last member, which no member follows. A containment that rides an axis
+ *   has no native of its own: its pairs and its law are on the axis's foreign key. A tree adds its interval laws as CHECKs and its copies as pairs, and a fold its accumulators' CHECK and pins.
+ * - A key containing a span field is a pointwise nonoverlap rule: facts may share its scalar fields provided their
+ *   spans share no point. Its native lowering places the span last WITHOUT OVERLAPS, as the primary key or as
+ *   `UNIQUE (..., span WITHOUT OVERLAPS)` for a candidate key, both under the key's own constraint name; every scalar
+ *   component needs a btree_gist operator class, which Setup creates if absent and verifies. A key whose only field is
+ *   a span needs none: it is `EXCLUDE USING gist (span WITH &&)` under the same name, and since an exclusion constraint
+ *   is no primary key, every span-only key is a candidate key. A key with two span fields, and a primary key whose
+ *   only field is a span, have no native lowering and are UnrepresentableKey at recognition.
+ * - Every writer meets a span key's overlap as SQLSTATE 23P01 under the key's constraint name, which the
+ *   constraint-to-LawId map turns into the span key law. A span key is no ON CONFLICT ... DO SELECT arbiter:
+ *   PostgreSQL refuses an exclusion constraint there. */
 export class Recognizer {
 	/** Each relation's keys over projected sides, by relation name, which a containment's target may contain. */
 	readonly #projectedKeys: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>
@@ -2876,10 +2874,10 @@ interface CopyStart {
 	readonly type: ScalarType
 }
 
-/** A fold's accumulator an axis carries: the column, its fold and plane, and whether it is the step's before or after. */
 /** What a fold refused for its running value declares to fix it (KeyFault `foldAccumulator`). */
 type FoldBound = Extract<KeyFault, { readonly kind: "foldAccumulator" }>["bound"]
 
+/** A fold's accumulator an axis carries: the column, its fold and plane, and whether it is the step's before or after. */
 interface CarriedAccumulator {
 	readonly column: PlannedColumn
 	readonly fold: FamilyFold

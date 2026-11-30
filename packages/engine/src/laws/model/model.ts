@@ -275,7 +275,6 @@ const primaryNative = (
 	}
 }
 
-/** What the model always holds where it reads it: its absence is a defect. */
 /** A primary key named by the identity ownership named it by. */
 const namedPrimaryKey = (object: PrimaryNative, described: RecordedLaw): NamedPrimaryKey => ({
 	object,

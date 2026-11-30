@@ -1,12 +1,12 @@
-import type { CheckedSchema } from "#compiler/analysis/schema.ts"
-import { refuse } from "#compiler/analysis/theory/build.ts"
-import type { ColumnTypes } from "#compiler/analysis/theory/leaves.ts"
-import { checkDefinition, checkQuery } from "#compiler/check/index.ts"
 /**
  * The descriptor each column of a query is delivered at, as the checker types it: what a bare literal standing for a
  * column takes, a rule's head term or a binding of the column, wherever a rule of the query is inlined into another and
  * a substitution may put the literal where a term stands (analysis/theory/leaves.ts atColumn).
  */
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
+import { refuse } from "#compiler/analysis/theory/build.ts"
+import type { ColumnTypes } from "#compiler/analysis/theory/leaves.ts"
+import { checkDefinition, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"

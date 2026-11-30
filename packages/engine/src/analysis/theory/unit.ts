@@ -3566,7 +3566,6 @@ const varOf = (e: InferredExpr): string | undefined =>
 			: undefined
 
 /**
-/**
  * How grizzle keeps a stored derived relation equal to its definition at COMMIT (physical/ddl/rules.ts, the judge's
  * phase A): each occurrence of a holder its definition reads, at both polarities, since a row a holder gains or loses
  * changes the stored rows whatever negation or aggregate reads it, a delta form's rules reading the rows a write adds
