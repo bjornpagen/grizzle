@@ -153,15 +153,38 @@ const updatedBy = (served: Served): ReadonlySet<string> =>
 		)
 	])
 
-/** The set `by` holds at `key`, made empty on first use. */
-const setAt = <V>(by: Map<string, Set<V>>, key: string): Set<V> => {
-	const held = by.get(key)
-	if (held !== undefined) {
-		return held
+/**
+ * Each write a role's writes make, in the order they are stated: a write each privilege of a writer it holds permits
+ * (`granted`), each write of a member it may be served, then an update of each relation its updates cascade to.
+ *
+ * @yields each write: the relation it writes, its op, and whether a privilege grants it
+ */
+const writesOf = function* (
+	relations: ReadonlyMap<string, RelationFacts>,
+	served: Served
+): Generator<{
+	readonly relation: string
+	readonly op: WriteFact["op"]
+	readonly granted: boolean
+}> {
+	for (const [relation, privileges] of served.role.privileges) {
+		for (const p of privileges) {
+			const op = permitted(p)
+			if (op !== undefined) {
+				yield { relation, op, granted: true }
+			}
+		}
 	}
-	const made = new Set<V>()
-	by.set(key, made)
-	return made
+	for (const member of served.members) {
+		for (const s of member.statements) {
+			for (const w of s.writes) {
+				yield { relation: w.relation, op: w.op, granted: false }
+			}
+		}
+	}
+	for (const relation of cascaded(relations, updatedBy(served))) {
+		yield { relation, op: "update", granted: false }
+	}
 }
 
 /**
@@ -283,37 +306,22 @@ class Writers {
 		const inserted = new Map<string, Set<string>>()
 		for (const served of roles) {
 			const login: LoginWrites = {
-				deletes: setAt(deleted, served.role.login),
-				inserts: setAt(inserted, served.role.login)
+				deletes: deleted.getOrInsertComputed(served.role.login, () => new Set()),
+				inserts: inserted.getOrInsertComputed(served.role.login, () => new Set())
 			}
-			for (const [relation, privileges] of served.role.privileges) {
-				for (const p of privileges) {
-					const op = permitted(p)
-					if (op !== undefined) {
-						this.#note(relation, op, login)
-						if (served.role.writes.kind === "unknown") {
-							this.#direct.add(relation)
-						}
-					}
+			for (const w of writesOf(relations, served)) {
+				this.#note(w.relation, w.op, login)
+				if (w.granted && served.role.writes.kind === "unknown") {
+					this.#direct.add(w.relation)
 				}
-			}
-			for (const member of served.members) {
-				for (const s of member.statements) {
-					for (const w of s.writes) {
-						this.#note(w.relation, w.op, login)
-					}
-				}
-			}
-			for (const relation of cascaded(relations, updatedBy(served))) {
-				this.#note(relation, "update", login)
 			}
 		}
 		for (const [login, deletes] of deleted) {
-			const inserts = setAt(inserted, login)
+			const inserts = inserted.getOrInsertComputed(login, () => new Set())
 			for (const relation of deletes) {
-				setAt(this.#deleters, relation).add(login)
+				this.#deleters.getOrInsertComputed(relation, () => new Set()).add(login)
 				if (inserts.has(relation)) {
-					setAt(this.#replacers, relation).add(login)
+					this.#replacers.getOrInsertComputed(relation, () => new Set()).add(login)
 				}
 			}
 		}
@@ -323,7 +331,7 @@ class Writers {
 	#note(relation: string, op: WriteFact["op"], login: LoginWrites): void {
 		this.#written.add(relation)
 		for (const m of madeBy(op)) {
-			setAt(this.#made, relation).add(m)
+			this.#made.getOrInsertComputed(relation, () => new Set()).add(m)
 		}
 		switch (op) {
 			case "insert":
@@ -1670,28 +1678,10 @@ const pivotCauseOf = (
 /** What a role's writes make of each relation it writes (Made): its privileges', its members' and its cascades'. */
 const madeOf = (at: Installation, served: Served): ReadonlyMap<string, ReadonlySet<Made>> => {
 	const out = new Map<string, Set<Made>>()
-	const note = (relation: string, op: WriteFact["op"]): void => {
-		for (const m of madeBy(op)) {
-			setAt(out, relation).add(m)
+	for (const w of writesOf(at.relations, served)) {
+		for (const m of madeBy(w.op)) {
+			out.getOrInsertComputed(w.relation, () => new Set()).add(m)
 		}
-	}
-	for (const [relation, privileges] of served.role.privileges) {
-		for (const p of privileges) {
-			const op = permitted(p)
-			if (op !== undefined) {
-				note(relation, op)
-			}
-		}
-	}
-	for (const member of served.members) {
-		for (const s of member.statements) {
-			for (const w of s.writes) {
-				note(w.relation, w.op)
-			}
-		}
-	}
-	for (const relation of cascaded(at.relations, updatedBy(served))) {
-		note(relation, "update")
 	}
 	return out
 }
