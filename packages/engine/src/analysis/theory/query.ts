@@ -8,7 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
-import { refuse, refuseNamed } from "#compiler/analysis/theory/build.ts"
+import { refuseNamed } from "#compiler/analysis/theory/build.ts"
 import {
 	type ColumnTypes,
 	equal,
@@ -23,7 +23,13 @@ import {
 	varsOf
 } from "#compiler/analysis/theory/leaves.ts"
 import type { FieldContainment, RegionFacts } from "#compiler/analysis/theory/unit.ts"
-import { canonicalEquals, encode, ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
+import {
+	canonicalEquals,
+	encode,
+	ownedText,
+	refuse,
+	withoutSourceLocs
+} from "#compiler/core/canonical.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"

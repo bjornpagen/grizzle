@@ -1,4 +1,5 @@
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -6,8 +7,7 @@ import {
 	columnIn,
 	headingTargets,
 	type Lowerers,
-	type NodeLowerer,
-	refuseAt
+	type NodeLowerer
 } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import type { BinaryOperator, Expr, OrderItem } from "#compiler/sql/ast.ts"
@@ -68,7 +68,7 @@ export const lowerVectorOp = (
 ): Expr => {
 	const native = nativeOp(expr.op)
 	if (native === undefined) {
-		return refuseAt(
+		return refuse(
 			"UnsupportedOperation",
 			at,
 			`a pgvector operation of the scalar catalogue; ${describeOp(expr.op)} is not one`
@@ -79,18 +79,18 @@ export const lowerVectorOp = (
 		!operandCarriers(native.operands).every((c) => c === "vector") ||
 		!dims.every((d) => d !== undefined)
 	) {
-		return refuseAt(
+		return refuse(
 			"UnsupportedOperation",
 			at,
 			`a pgvector operation over vector operands; ${describeOp(expr.op)} meets ${expr.args.map((a) => baseOf(a.type).carrier).join(", ")}`
 		)
 	}
 	if (!admitsArity(native.operands, args.length)) {
-		return refuseAt("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+		return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 	}
 	const [first, ...rest] = dims
 	if (first === undefined || !rest.every((d) => d === first)) {
-		return refuseAt(
+		return refuse(
 			"UnsupportedOperation",
 			at,
 			"vectorDistance: the operands of a vector operation share one dimension count"
@@ -100,14 +100,14 @@ export const lowerVectorOp = (
 	const [a, b] = args
 	const operands = (): readonly [Expr, Expr] => {
 		if (a === undefined || b === undefined) {
-			return refuseAt("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+			return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 		}
 		return [a, b]
 	}
 	switch (sql.kind) {
 		case "function": {
 			if (native.fn !== "cosineDistance" || sql.owner !== "vector") {
-				return refuseAt("UnsupportedOperation", at, `the pgvector function ${sql.name}`)
+				return refuse("UnsupportedOperation", at, `the pgvector function ${sql.name}`)
 			}
 			return qualifiedCall(
 				{
@@ -121,13 +121,13 @@ export const lowerVectorOp = (
 		}
 		case "infix":
 			if (sql.owner !== "vector") {
-				return refuseAt("UnsupportedOperation", at, `the vector operator ${sql.op}`)
+				return refuse("UnsupportedOperation", at, `the vector operator ${sql.op}`)
 			}
 			return qualifiedBinary(sql.op, ...operands(), vectorSchema)
 		case "between": {
 			const [x, low, high] = args
 			if (x === undefined || low === undefined || high === undefined) {
-				return refuseAt("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+				return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 			}
 			return and([
 				qualifiedBinary(">=", x, low, vectorSchema),
@@ -137,7 +137,7 @@ export const lowerVectorOp = (
 		case "in": {
 			const [x, ...list] = args
 			if (x === undefined) {
-				return refuseAt("MalformedDescription", at, "the operand of an IN")
+				return refuse("MalformedDescription", at, "the operand of an IN")
 			}
 			return isNonEmpty(list)
 				? or(mapNonEmpty(list, (item) => qualifiedBinary("=", x, item, vectorSchema)))
@@ -147,7 +147,7 @@ export const lowerVectorOp = (
 		case "greatest": {
 			const [x, ...more] = args
 			if (x === undefined) {
-				return refuseAt("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+				return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 			}
 			return { kind: sql.kind, args: [x, ...more] }
 		}
@@ -175,7 +175,7 @@ export const lowerVectorOp = (
 		case "canonical":
 		case "searchPart":
 		case "textSearch":
-			return refuseAt("UnsupportedOperation", at, `the vector operation ${describeOp(expr.op)}`)
+			return refuse("UnsupportedOperation", at, `the vector operation ${describeOp(expr.op)}`)
 	}
 }
 

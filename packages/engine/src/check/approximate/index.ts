@@ -6,8 +6,7 @@ import {
 	traceApproximate
 } from "#compiler/check/approximate/trace.ts"
 import type { ApproximatePlugin, ApproximateStage, CheckServices } from "#compiler/check/context.ts"
-import { fail } from "#compiler/check/fail.ts"
-import { unwrap } from "#compiler/core/canonical.ts"
+import { refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -55,7 +54,7 @@ export const approximate: ApproximatePlugin = {
 	check: (stage, input, loc, cx) => {
 		const heading = input.heading
 		if (!heading.some((c) => c.name === stage.by)) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				loc,
 				`approximateNearest: by naming a column of the source's heading; ${JSON.stringify(stage.by)} is none`
@@ -68,7 +67,7 @@ export const approximate: ApproximatePlugin = {
 		 */
 		const parents = parentReads(stage.input)
 		if (parents.length > 0) {
-			fail("UnsupportedOperation", loc, parentRefusal(parents))
+			refuse("UnsupportedOperation", loc, parentRefusal(parents))
 		}
 		/**
 		 * The source's own subgraph, rooted at it: every node it holds is complete, so the snapshot traces it exactly as
@@ -82,7 +81,7 @@ export const approximate: ApproximatePlugin = {
 			outer.some((id) => cx.reserved(id)) ||
 			[...subtree(input)].some((n) => n.kind === "SelfRef" && cx.reserved(n.recursive))
 		) {
-			fail(
+			refuse(
 				"UnsupportedOperation",
 				loc,
 				"approximateNearest: a source evaluated once per execution; this one reads a row of the enclosing rule (an import bound to an outer variable), which would run one search per outer row"
@@ -90,10 +89,10 @@ export const approximate: ApproximatePlugin = {
 		}
 		const trace = traceApproximate(input, stage.by)
 		if (!trace.ok) {
-			fail("UnsupportedOperation", loc, trace.error)
+			refuse("UnsupportedOperation", loc, trace.error)
 		}
 		if (outer.length > 0) {
-			fail("UnsupportedOperation", loc, outerRefusal(outer))
+			refuse("UnsupportedOperation", loc, outerRefusal(outer))
 		}
 		/**
 		 * One search per sealed source: a second stage over an equal source, with the same bindings, score and bound, is

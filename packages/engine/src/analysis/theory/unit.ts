@@ -44,7 +44,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
-import { refuse } from "#compiler/analysis/theory/build.ts"
 import {
 	type LeafRewrite,
 	mapBindings,
@@ -66,7 +65,7 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import { successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
-import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
+import { canonicalEquals, canonicalTextOf, refuse } from "#compiler/core/canonical.ts"
 import type { UnitLocality } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import {

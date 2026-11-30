@@ -1,8 +1,8 @@
+import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type RangeOpCode, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { baseOf, type ScalarType, type SpanCarrier } from "#compiler/ir/scalar.ts"
-import { refuseAt } from "#compiler/lower/conservative/context.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import {
 	admits,
@@ -82,23 +82,23 @@ const rangeOperator = (
 		leftOperand === undefined ||
 		rightOperand === undefined
 	) {
-		return refuseAt("MalformedDescription", at, `two operands for the range operator ${name}`)
+		return refuse("MalformedDescription", at, `two operands for the range operator ${name}`)
 	}
 	if (carrierOf(expr.type) !== "bool") {
-		return refuseAt("MalformedDescription", at, `a boolean result of the range operator ${name}`)
+		return refuse("MalformedDescription", at, `a boolean result of the range operator ${name}`)
 	}
 	if (carrierOf(leftOperand.type) !== carrier) {
-		return refuseAt("MalformedDescription", at, `a ${carrier} range on the left of ${name}`)
+		return refuse("MalformedDescription", at, `a ${carrier} range on the left of ${name}`)
 	}
 	if (form.kind === "atom") {
 		if (carrierOf(rightOperand.type) !== carrier) {
-			return refuseAt("MalformedDescription", at, `a ${carrier} range on the right of ${name}`)
+			return refuse("MalformedDescription", at, `a ${carrier} range on the right of ${name}`)
 		}
 		return binary(form.op, left, right)
 	}
 	const endpoint = spanEndpointCarrier[carrier]
 	if (carrierOf(rightOperand.type) !== endpoint) {
-		return refuseAt(
+		return refuse(
 			"MalformedDescription",
 			at,
 			`a point of the range's endpoint type ${endpoint} in ${name}, not ${carrierOf(rightOperand.type)}`
@@ -175,7 +175,7 @@ export const lowerSpanOp = (
 	const native = nativeOp(expr.op)
 	if (native !== undefined) {
 		if (!registryCarriersAgree(native, expr)) {
-			return refuseAt(
+			return refuse(
 				"MalformedDescription",
 				at,
 				`operands and result of the carriers ${describeOp(expr.op)} names (${operandCarriers(native.operands).join(", ")} to ${native.result})`
@@ -186,7 +186,7 @@ export const lowerSpanOp = (
 			return lowered
 		}
 	}
-	return refuseAt(
+	return refuse(
 		"UnsupportedOperation",
 		at,
 		`a range operation ${describeOp(expr.op)}: ranges admit the Allen range operators, pointIn, range comparisons, and Range.lower, upper and width`

@@ -13,7 +13,6 @@ import {
 	type Met,
 	meetType,
 	metColumn,
-	refuse,
 	type SelfJoin,
 	type ViolationBuilder
 } from "#compiler/analysis/theory/build.ts"
@@ -68,6 +67,7 @@ import {
 	canonicalEquals,
 	catchRefusal,
 	ownedText,
+	refuse,
 	unwrap,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"

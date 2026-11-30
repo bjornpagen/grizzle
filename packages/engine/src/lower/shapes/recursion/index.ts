@@ -4,10 +4,10 @@ import {
 	headingTargets,
 	type LowerContext,
 	type NamedColumn,
-	type NodeLowerer,
 	namedMap,
 	nodeLabel,
-	refuse
+	type NodeLowerer,
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { requireAdmittedFeedback } from "#compiler/lower/conservative/recursive/index.ts"
 import { stateColumns, stateTerm } from "#compiler/lower/shapes/recursion/terms.ts"
@@ -62,7 +62,7 @@ export const recursionLowerer =
 	(node, cx, env) => {
 		requireAdmittedFeedback(node)
 		if (facts.realization(node) !== "distinct") {
-			return refuse(
+			return refuseStep(
 				"MalformedDescription",
 				nodeLabel(node),
 				"recursive feedback realized with its UNION: no UNION ALL elision applies to it"

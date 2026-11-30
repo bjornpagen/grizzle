@@ -1,9 +1,8 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { QueryRead } from "#compiler/check/checker.ts"
-import { fail } from "#compiler/check/fail.ts"
 import { entries } from "#compiler/check/scan.ts"
 import type { CheckSession, QueryEntry } from "#compiler/check/session.ts"
-import { catchRefusal } from "#compiler/core/canonical.ts"
+import { catchRefusal, refuse } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, locBelow, type SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -164,7 +163,7 @@ class Structure {
 				return
 			case "interior":
 				if (!interiors.has(s.id)) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						loc,
 						`an interior stage of this rule; ${JSON.stringify(s.id)} is not one`
@@ -173,12 +172,12 @@ class Structure {
 				return
 			case "self":
 				if (!cx.recursiveStep) {
-					fail("MalformedDescription", loc, "a self source inside a recursive step only")
+					refuse("MalformedDescription", loc, "a self source inside a recursive step only")
 				}
 				return
 			case "delta":
 				if (this.options.read !== "readBack" && this.options.read !== "region") {
-					fail(
+					refuse(
 						"MalformedDescription",
 						loc,
 						`a delta source inside a ChangeSet read-back only; delta.${s.side}(${s.relation}) reads a change`
@@ -187,7 +186,7 @@ class Structure {
 				return
 			case "row":
 				if (this.options.read !== "membership") {
-					fail(
+					refuse(
 						"MalformedDescription",
 						loc,
 						"a row source inside a write filter's membership only; a query reads no row"
@@ -256,7 +255,7 @@ class Structure {
 	): void {
 		if (e.kind === "var") {
 			if (!vars.has(e.var)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					loc,
 					`a variable this rule declares; ${JSON.stringify(e.var)} is another scope's or no one's`
@@ -266,7 +265,7 @@ class Structure {
 		}
 		if (e.kind === "parent") {
 			if (!cx.attachment && this.options.read !== "page") {
-				fail(
+				refuse(
 					"MalformedDescription",
 					loc,
 					`a parent variable inside an attachment's own rules; ${e.column} is read outside one`
@@ -275,7 +274,7 @@ class Structure {
 			return
 		}
 		if (e.kind === "field" || e.kind === "value") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				loc,
 				`a rule variable, parameter or literal; a ${e.kind} reference belongs to a row check or a domain predicate`

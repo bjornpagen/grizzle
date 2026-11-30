@@ -3,11 +3,11 @@ import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { NodeOf, ProducerNode } from "#compiler/ir/rel.ts"
 import { baseOf, isSpanCarrier, type SpanCarrier } from "#compiler/ir/scalar.ts"
 import {
-	type ColumnMap,
 	columnIn,
+	type ColumnMap,
 	type Env,
 	type LowerContext,
-	refuse
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import type {
@@ -91,7 +91,7 @@ export const producedQuery = (
 const spanCarrierOf = (e: ScalarExpr, at: string): SpanCarrier => {
 	const carrier = e.type.carrier
 	if (!isSpanCarrier(carrier)) {
-		return refuse(
+		return refuseStep(
 			"MalformedDescription",
 			at,
 			`a range argument of the producer, not a value of ${carrier}`
@@ -122,7 +122,7 @@ export const spanArguments = (
 	const [a, b] = node.args
 	const carrier = spanCarrierOf(a, at)
 	if (spanCarrierOf(b, at) !== carrier) {
-		return refuse("MalformedDescription", at, `ranges of one range type for ${node.producer}`)
+		return refuseStep("MalformedDescription", at, `ranges of one range type for ${node.producer}`)
 	}
 	const left = lowerExpr(cx, a, scope)
 	const right = lowerExpr(cx, b, scope)
@@ -152,14 +152,14 @@ export const endpointArguments = (
 	const [a, b] = node.args
 	const carrier = baseOf(a.type).carrier
 	if (carrier !== "int4" && carrier !== "int8" && carrier !== "date") {
-		return refuse(
+		return refuseStep(
 			"MalformedDescription",
 			at,
 			`a range endpoint of the producer, not a value of ${carrier}`
 		)
 	}
 	if (baseOf(b.type).carrier !== carrier) {
-		return refuse("MalformedDescription", at, `endpoints of one type for ${node.producer}`)
+		return refuseStep("MalformedDescription", at, `endpoints of one type for ${node.producer}`)
 	}
 	return {
 		args: [lowerExpr(cx, a, scope), lowerExpr(cx, b, scope)],

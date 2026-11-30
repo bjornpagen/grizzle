@@ -1,12 +1,10 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { Refusal } from "#compiler/core/canonical.ts"
+import { Refusal, refuse } from "#compiler/core/canonical.ts"
 import {
 	type RuleBreach,
 	breachReason,
 	CompileError,
-	type ProseTag,
-	prose,
 	ruleRefused,
 	resourceBound
 } from "#compiler/core/errors.ts"
@@ -51,15 +49,6 @@ import { commonType, exactNumericBound, numericHull } from "#compiler/scalar/com
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
 import { numericValue } from "#compiler/scalar/registry.ts"
 import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
-
-/** A refusal deep inside a construction is the kernel's Refusal, caught at the theory boundary (catchRefusal). */
-const refusal = (tag: ProseTag, loc: SourceLoc, capability: string): Refusal =>
-	new Refusal(CompileError.make(prose(tag, loc, capability)))
-
-/** Throws the refusal: a function declaration, so control flow knows a call never returns. */
-export function refuse(tag: ProseTag, loc: SourceLoc, capability: string): never {
-	throw refusal(tag, loc, capability)
-}
 
 /** Throws the refusal of `breach` at `loc`, a rule the types name too or one in its own words. */
 export function refuseBreach(loc: SourceLoc, breach: RuleBreach): never {

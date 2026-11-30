@@ -7,7 +7,11 @@ import { nodesByLabel } from "#compiler/ir/dag.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, NodeOf } from "#compiler/ir/rel.ts"
 import { isRefined } from "#compiler/ir/scalar.ts"
-import { type LowerContext, physicalTypeRef, refuse } from "#compiler/lower/conservative/context.ts"
+import {
+	type LowerContext,
+	physicalTypeRef,
+	refuseStep
+} from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	castBody,
@@ -46,7 +50,7 @@ const replaceArray = (e: Expr, array: Expr): Expr =>
 	e.kind === "array" ? array : e.kind === "cast" ? { ...e, expr: replaceArray(e.expr, array) } : e
 
 const notFused = (at: string): never =>
-	refuse(
+	refuseStep(
 		"MalformedDescription",
 		at,
 		"a fused attachment column, ARRAY(SELECT <element> FROM (<child rows>) AS r(...)), after the delivered heading"

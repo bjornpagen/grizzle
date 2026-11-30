@@ -37,7 +37,7 @@ import {
 import { deltaBoundOf } from "#compiler/analysis/theory/upkeep.ts"
 import { closedReads, closedReadsAmong } from "#compiler/check/closed.ts"
 import { DeclarationTable } from "#compiler/check/declarations.ts"
-import { fail, failWith } from "#compiler/check/fail.ts"
+import { failWith } from "#compiler/check/fail.ts"
 import {
 	closedReadNames,
 	generatedRule,
@@ -50,7 +50,7 @@ import {
 import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -334,7 +334,7 @@ const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
 /** An ordinary relation of `base` a write writes, by name; one it lacks is a malformed role. */
 const ordinaryOf = (base: CheckedSchema, name: string, loc: SourceLoc): RelationInfo =>
 	base.relations.get(name) ??
-	fail("MalformedDescription", loc, `a write into an ordinary relation of the base, not ${name}`)
+	refuse("MalformedDescription", loc, `a write into an ordinary relation of the base, not ${name}`)
 
 /** A writable entry as ownership analyzed it (schema/entry.ts writableEntry) over `base`'s handles. */
 const checkedEntryOf = (
@@ -346,7 +346,11 @@ const checkedEntryOf = (
 	const byName = new Map(target.heading.map((f) => [f.name, f] as const))
 	const field = (name: string): LawField =>
 		byName.get(name) ??
-		fail("MalformedDescription", loc, `a writable entry over fields of ${target.name}, not ${name}`)
+		refuse(
+			"MalformedDescription",
+			loc,
+			`a writable entry over fields of ${target.name}, not ${name}`
+		)
 	const filter = owned.filter
 	return {
 		entry: owned.entry,
@@ -530,7 +534,7 @@ const keyedBy =
 			key,
 			(k) =>
 				declared.find((f) => f.name === k) ??
-				fail("MalformedDescription", loc, `a key over fields of ${relation}; ${k} is not one`)
+				refuse("MalformedDescription", loc, `a key over fields of ${relation}; ${k} is not one`)
 		)
 
 /** What a leaf other than a field reads, as a refusal names it. */
@@ -764,7 +768,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				}
 				const r = this.owned.relations[relation]
 				if (r?.kind !== "derived") {
-					return fail(
+					return refuse(
 						"MalformedDescription",
 						SourceLoc(`derived ${relation}`, []),
 						"a derived relation"
@@ -1421,7 +1425,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	#baseRelation(name: string, loc: SourceLoc): BaseRelation {
 		return (
 			this.#held.get(name) ??
-			fail("MalformedDescription", loc, `a whole entry over a relation of the base, not ${name}`)
+			refuse("MalformedDescription", loc, `a whole entry over a relation of the base, not ${name}`)
 		)
 	}
 
@@ -1456,7 +1460,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			}))
 			.toSorted((a, b) => a.position - b.position)
 		if (!isNonEmpty(fields)) {
-			return fail("MalformedDescription", r.loc, "a relation with at least one field")
+			return refuse("MalformedDescription", r.loc, "a relation with at least one field")
 		}
 		return fields
 	}
@@ -1597,14 +1601,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): FieldWriting {
 		const w = f.writing
 		if (searchedOnly(type) && w.kind !== "generated" && w.kind !== "caller") {
-			return fail(
+			return refuse(
 				"UnsupportedOperation",
 				at,
 				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which searchDocument's generation parses from its row's texts or its caller writes as a read delivered it (tsvector); it is ${w.kind}`
 			)
 		}
 		if (isInstantDesc(f.desc) !== (w.kind === "instant") && w.kind !== "caller") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				at,
 				isInstantDesc(f.desc)
@@ -1619,7 +1623,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				return instantWriting
 			case "drawn":
 				if (!isDrawnType(f.desc)) {
-					return fail(
+					return refuse(
 						"MalformedDescription",
 						at,
 						`a drawn field of type natural or a domain over an integer, the index, count, start or end grizzle draws; ${r.name}.${f.name} is ${typeLabel(type)}`
@@ -1630,14 +1634,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				return Object.freeze({ kind: "place", order: w.order })
 			case "accumulated":
 				if (storedOnly(type)) {
-					return fail(
+					return refuse(
 						"UnsupportedOperation",
 						at,
 						`storage: accumulated field ${r.name}.${f.name} of ${typeLabel(type)}, which is stored only, written by its caller and never by grizzle's fill`
 					)
 				}
 				if (f.desc.kind === "range" || f.desc.kind === "vector") {
-					return fail(
+					return refuse(
 						"MalformedDescription",
 						at,
 						`an accumulated field of a type a fold combines or a copy carries, no range or vector; ${r.name}.${f.name} is ${typeLabel(type)}`
@@ -1671,7 +1675,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): FieldWriting {
 		const loc = generatedLoc(r, field)
 		if (storedOnly(declared)) {
-			return fail(
+			return refuse(
 				"UnsupportedOperation",
 				loc,
 				`storage: generated field ${r.name}.${field} of ${typeLabel(declared)}, which is stored only, written by its caller and never by PostgreSQL from its row`
@@ -1679,7 +1683,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const above = closedReadNames(expr).find(row.above)
 		if (above !== undefined) {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				loc,
 				`a closed read of a closed relation of this level or below; ${above} is declared above`
@@ -1781,7 +1785,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			readers.map(({ field, read }) => {
 				const value = row[field]
 				if (value === undefined) {
-					return fail("MalformedDescription", loc, `row ${i} of ${name} with a value of ${field}`)
+					return refuse("MalformedDescription", loc, `row ${i} of ${name} with a value of ${field}`)
 				}
 				return read(value, i)
 			})
@@ -1837,7 +1841,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): ClosedSlot {
 		const declared = this.owned.relations[slot.fin.owner]
 		if (declared?.kind !== "closedRelation") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				loc,
 				`a closed relation ${slot.fin.owner}, whose count numbers slots`
@@ -1873,7 +1877,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					count:
 						count.kind === "int"
 							? count.value
-							: fail("MalformedDescription", at(i), "a natural count")
+							: refuse("MalformedDescription", at(i), "a natural count")
 				}
 			})
 		}
@@ -1961,11 +1965,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		meeting: LiteralMeeting
 	): TypedLiteral {
 		if (isInstantType(type)) {
-			return fail("MalformedDescription", loc, instantInputText("literal"))
+			return refuse("MalformedDescription", loc, instantInputText("literal"))
 		}
 		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
 		if (!admitted.ok) {
-			return fail(admitted.error.reason, loc, admitted.error.capability)
+			return refuse(admitted.error.reason, loc, admitted.error.capability)
 		}
 		return admitted.value
 	}
@@ -1987,7 +1991,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		return (value, row) => {
 			const judged = refined(admittedLiteral(value, type), type, patterns)
-			return judged.ok ? judged.value : fail(judged.error.reason, at(row), judged.error.capability)
+			return judged.ok
+				? judged.value
+				: refuse(judged.error.reason, at(row), judged.error.capability)
 		}
 	}
 
@@ -2014,7 +2020,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): ScalarType {
 		nestedFields(desc, (d) => {
 			if (isInstantDesc(d)) {
-				fail("MalformedDescription", loc, instantInputText("value a query carries"))
+				refuse("MalformedDescription", loc, instantInputText("value a query carries"))
 			}
 			if (d.kind !== "domain") {
 				return

@@ -1,5 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { catchRefusal, floatSpecials } from "#compiler/core/canonical.ts"
+import { catchRefusal, floatSpecials, refuse } from "#compiler/core/canonical.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -24,8 +24,7 @@ import {
 	type Env,
 	type LowerContext,
 	loweringAt,
-	refuse,
-	refuseAt
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import { equalityChain, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
@@ -164,7 +163,7 @@ export interface ScalarSite {
 
 /** A refusal at `expr`'s place in `site`. */
 const refuseIn = (site: ScalarSite, expr: ScalarExpr, tag: ProseTag, capability: string): never =>
-	refuseAt(tag, site.at(expr), capability)
+	refuse(tag, site.at(expr), capability)
 
 /**
  * The SQL of the scalar expression `expr` at `site`.
@@ -556,14 +555,14 @@ const querySite = (cx: LowerContext, env: Env): ScalarSite => ({
 			case "column":
 				return (
 					env.columns.get(expr.column.node)?.get(expr.column.name) ??
-					refuse(
+					refuseStep(
 						"MalformedDescription",
 						at,
 						`a column ${expr.column.node}.${expr.column.name} of a node in scope`
 					)
 				)
 			case "value":
-				return refuse("MalformedDescription", at, "VALUE only inside a domain predicate")
+				return refuseStep("MalformedDescription", at, "VALUE only inside a domain predicate")
 			case "param":
 				return cx.scalarParam(expr.param, expr.type, at)
 		}

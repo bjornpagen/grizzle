@@ -1,5 +1,5 @@
-import { fail } from "#compiler/check/fail.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
+import { refuse } from "#compiler/core/canonical.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -81,14 +81,14 @@ export class ParamCell {
 	 */
 	use(type: ScalarType, loc: SourceLoc): ParamId {
 		if (storedOnly(type)) {
-			return fail(
+			return refuse(
 				"UnsupportedOperation",
 				loc,
 				`storage: parameter ${this.name} of ${typeLabel(type)}, which is stored only and never a parameter`
 			)
 		}
 		if (searchedOnly(type)) {
-			return fail(
+			return refuse(
 				"UnsupportedOperation",
 				loc,
 				`textSearch: parameter ${this.name} of ${typeLabel(type)}, a search document, which PostgreSQL alone makes, a field holds and no parameter carries`
@@ -98,7 +98,7 @@ export class ParamCell {
 		switch (prior.kind) {
 			case "relation":
 			case "bound":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`parameter ${this.name} as one kind: it is also a relation parameter`
@@ -108,7 +108,7 @@ export class ParamCell {
 				return this.id
 			case "scalar":
 				if (!compatible(prior.type, type)) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						loc,
 						`compatible uses of parameter ${this.name}: it is used as ${typeLabel(prior.type)} and as ${typeLabel(type)}`
@@ -126,7 +126,7 @@ export class ParamCell {
 	relationUse(heading: Heading, loc: SourceLoc): ParamId {
 		const stored = heading.find((c) => storedOnly(c.type) || searchedOnly(c.type))
 		if (stored !== undefined) {
-			return fail(
+			return refuse(
 				"UnsupportedOperation",
 				loc,
 				`storage: relation parameter ${this.name}'s field ${stored.name} of ${typeLabel(stored.type)}, which is stored only and never a parameter`
@@ -135,13 +135,13 @@ export class ParamCell {
 		const prior = this.#entry
 		switch (prior.kind) {
 			case "scalar":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`parameter ${this.name} as one kind: it is also a scalar parameter`
 				)
 			case "bound":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`relation parameter ${this.name} as one kind: its ChangeSet binds it to a query`
@@ -151,7 +151,7 @@ export class ParamCell {
 				return this.id
 			case "relation":
 				if (!sameHeading(prior.heading, heading)) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						loc,
 						`one heading for relation parameter ${this.name}: every use declares the same heading`
@@ -170,13 +170,13 @@ export class ParamCell {
 		const prior = this.#entry
 		switch (prior.kind) {
 			case "scalar":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`parameter ${this.name} as one kind: it is also a scalar parameter`
 				)
 			case "relation":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`relation parameter ${this.name} as one kind: its ChangeSet binds it to a query`
@@ -199,7 +199,7 @@ export class ParamCell {
 			case "bound":
 				return []
 			case "untyped":
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`a use of parameter ${this.name}: the query names it where none of its uses is checked`

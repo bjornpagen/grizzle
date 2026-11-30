@@ -5,12 +5,12 @@ import {
 	columnIn,
 	headingTargets,
 	type Lowerers,
-	type NodeLowerer,
 	namedMap,
 	nodeLabel,
+	type NodeLowerer,
 	outputNames,
 	queryInputs,
-	refuse
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { Select, SelectCore } from "#compiler/sql/ast.ts"
 import { cast, core, cteRefAs, provedSelect, select, target } from "#compiler/sql/build.ts"
@@ -123,7 +123,7 @@ export const requireAdmittedFeedback = (rec: NodeOf<"Recursive">): void => {
 	const at = nodeLabel(rec)
 	const block = feedbackBlock(rec)
 	if (block !== undefined) {
-		refuse(
+		refuseStep(
 			"UnsupportedOperation",
 			nodeLabel(block.node),
 			`positive linear feedback in the step of ${rec.id}: ${block.what} ${rec.self.id}; precompute independent aggregates before feedback or aggregate the completed result afterward`
@@ -131,7 +131,7 @@ export const requireAdmittedFeedback = (rec: NodeOf<"Recursive">): void => {
 	}
 	for (const c of rec.heading) {
 		if (!capsOf(c.type).includes("hashing")) {
-			refuse(
+			refuseStep(
 				"UnsupportedOperation",
 				at,
 				`hashing: ${typeLabel(c.type)} state column ${c.name} has no hash operator class, and a recursive UNION deduplicates only by hashing`

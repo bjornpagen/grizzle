@@ -8,10 +8,10 @@ import {
 	sameCompletedOrder
 } from "#compiler/ir/rel.ts"
 import {
-	type ColumnMap,
 	columnIn,
+	type ColumnMap,
 	nodeLabel,
-	refuse
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { OrderItem } from "#compiler/sql/ast.ts"
 import { asc, desc } from "#compiler/sql/build.ts"
@@ -109,7 +109,7 @@ export const sharedOrder = (
 	const [first, ...rest] = orders
 	const apart = rest.some((o) => !sameCompletedOrder(o, first))
 	if (apart || first.keys.some((k) => !heading.some((c) => c.name === k.column))) {
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			at,
 			`ordering: ${consumer} needs a completed total order over the fields common to every arm; no key of the union lies within them, so retain a key in each arm's find`

@@ -1,5 +1,5 @@
-import { fail } from "#compiler/check/fail.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
+import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -96,7 +96,7 @@ export const checkMemberHeading = (
 ): void => {
 	const root = query.dag.roots[0]
 	if (root.kind === "Union" && root.groups.length > 1) {
-		fail(
+		refuse(
 			"DescribedHeadingMismatch",
 			loc,
 			`a member of ${relation.name} with one heading; its arms deliver ${root.groups.length} headings`
@@ -114,7 +114,7 @@ export const checkMemberHeading = (
 	)
 	const extra = delivered.filter((c) => !expected.some((d) => d.name === c.name))
 	if (missing.length > 0 || extra.length > 0) {
-		fail(
+		refuse(
 			"DescribedHeadingMismatch",
 			loc,
 			`a member head of ${relation.name}'s heading (${names(expected)}${omitted(relation)}), not (${names(delivered)})`
@@ -123,7 +123,7 @@ export const checkMemberHeading = (
 	for (const c of expected) {
 		const d = delivered.find((x) => x.name === c.name)
 		if (d !== undefined && !entersColumn(c.type, d.type)) {
-			fail(
+			refuse(
 				"DescribedHeadingMismatch",
 				loc,
 				`a member column ${c.name} of ${relation.name}'s type ${typeLabel(c.type)}, not ${typeLabel(d.type)}; ${writtenOnly(d.type, c.type)}`

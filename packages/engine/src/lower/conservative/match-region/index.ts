@@ -18,17 +18,17 @@ import {
 	readsOnlyParameters
 } from "#compiler/lower/conservative/call/index.ts"
 import {
-	type ColumnMap,
 	columnIn,
+	type ColumnMap,
 	type Env,
 	type EvaluationLookup,
 	extendEnv,
 	type InputSource,
 	type LowerContext,
 	type Lowerers,
-	type NodeLowerer,
 	nodeLabel,
-	refuse,
+	type NodeLowerer,
+	refuseStep,
 	wholeSelect
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -186,7 +186,7 @@ const sharedSources = (node: Region): ReadonlySet<NodeId> => {
 }
 
 const ambiguous = (node: Region, source: NodeId, reader: string): never =>
-	refuse(
+	refuseStep(
 		"MalformedDescription",
 		nodeLabel(node),
 		`an outer reference from ${reader} to one occurrence: the source ${source} is matched by several occurrences of the region, so a reference to it names none of them`
@@ -469,7 +469,7 @@ export const regionParts = (
 			return varsReady && sourcesReady && siteReady
 		})
 		if (ready === undefined) {
-			return refuse(
+			return refuseStep(
 				"UnsupportedOperation",
 				at,
 				"an order of the region's occurrences in which every correlated source follows what it reads"
@@ -553,7 +553,7 @@ export const regionParts = (
 
 	const unresolved = equalities[0]
 	if (unresolved !== undefined) {
-		return refuse(
+		return refuseStep(
 			"MalformedDescription",
 			at,
 			`a value for ${unresolved.a.name} or ${unresolved.b.name}: a binding or a correlation`
@@ -613,7 +613,7 @@ export const regionParts = (
 		const v = varOf.get(column.name)
 		const e = v === undefined ? undefined : value.get(v)
 		if (e === undefined) {
-			return refuse(
+			return refuseStep(
 				"MalformedDescription",
 				at,
 				`a value for the variable ${column.name}: a binding, an equality or a correlation`

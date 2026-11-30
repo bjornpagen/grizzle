@@ -1,16 +1,5 @@
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
-import {
-	type ColumnEqualities,
-	type ColumnMap,
-	columnIn,
-	type Env,
-	extendEnv,
-	headingTargets,
-	type LowerContext,
-	nodeLabel,
-	refuse,
-	withLeading
-} from "#compiler/lower/conservative/context.ts"
+import { type ColumnEqualities, columnIn, type ColumnMap, type Env, extendEnv, headingTargets, type LowerContext, nodeLabel, refuseStep, withLeading } from "#compiler/lower/conservative/context.ts"
 import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import type { ConservativeOptions } from "#compiler/lower/conservative/types.ts"
 import { rightPerLeftRow } from "#compiler/lower/optimize/cte-policy/index.ts"
@@ -66,7 +55,7 @@ export const existenceTest = (
 	const negated = node.kind === "AntiJoin"
 	const feedback = cx.readsFeedback(node.right)
 	if (feedback && negated) {
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			nodeLabel(node),
 			"positive linear feedback: an anti-join whose negated side reads the feedback"

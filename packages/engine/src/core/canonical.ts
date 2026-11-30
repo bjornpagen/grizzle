@@ -10,11 +10,13 @@ import {
 	WellFormedWriter
 } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type CompileError,
+	CompileError,
 	isCompileError,
 	type KeyRefusal,
 	malformedArtifact,
 	malformedDescription,
+	prose,
+	type ProseTag,
 	resourceBound,
 	unrepresentableKeys,
 	within
@@ -246,6 +248,15 @@ export class Refusal extends Error {
 		super()
 		this.error = error
 	}
+}
+
+/**
+ * Throws the refusal of `tag` at `loc` in the words `text`, a Refusal for the catchRefusal around it to return: the one
+ * way a step inside a refusal-catching compile refuses in prose. A function declaration, so control flow knows a call
+ * never returns.
+ */
+export function refuse(tag: ProseTag, loc: SourceLoc, text: string): never {
+	throw new Refusal(CompileError.make(prose(tag, loc, text)))
 }
 
 /** Runs `f`, turning a thrown Refusal into a failure; any other throw is a defect and propagates. */

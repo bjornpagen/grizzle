@@ -31,20 +31,7 @@ import {
 	queryEvidence
 } from "#compiler/logical/annotate.ts"
 import { completeGroups } from "#compiler/logical/order.ts"
-import {
-	type ColumnMap,
-	columnIn,
-	distinctSelect,
-	emptyEnv,
-	carriesNothing,
-	evaluatedAsItStands,
-	headingTargets,
-	LowerContext,
-	nodeLabel,
-	refuse,
-	restrictedEnv,
-	type StatementParams
-} from "#compiler/lower/conservative/context.ts"
+import { carriesNothing, columnIn, type ColumnMap, distinctSelect, emptyEnv, evaluatedAsItStands, headingTargets, LowerContext, nodeLabel, refuseStep, restrictedEnv, type StatementParams } from "#compiler/lower/conservative/context.ts"
 
 import {
 	ConservativeDelivery,
@@ -432,7 +419,7 @@ const pageShapeOf = <F extends PageFill>(
 		switch (bound.kind) {
 			case "take":
 			case "takeThenOrder":
-				return refuse(
+				return refuseStep(
 					"UnsupportedOperation",
 					nodeLabel(bound.take),
 					"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union's first k, which only the merge across groups decides"
@@ -985,7 +972,7 @@ export const completedPageOrder = (
 			input.stated.keys.slice(0, shared).map((k) => ({ column: k.column, dir: k.dir }))
 		)
 	) {
-		return refuse(
+		return refuseStep(
 			"MalformedDescription",
 			"page compiler",
 			"a page template whose stated order begins its query's completed order"
@@ -1059,7 +1046,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		const checkedRoot = input.checked.dag.roots[0]
 		const optimizedRoot = input.optimized.query.dag.roots[0]
 		if (checkedRoot.kind !== "OrderedResult" || optimizedRoot.kind !== "OrderedResult") {
-			return refuse(
+			return refuseStep(
 				"MalformedDescription",
 				at,
 				"a page over an Ordered query, its root an ordered result"
@@ -1068,7 +1055,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		/** Exact page membership never rests on approximate retrieval. */
 		const misuse = approximatePageMisuse(checkedRoot)
 		if (misuse !== undefined) {
-			refuse("UnsupportedOperation", at, misuse.capability)
+			refuseStep("UnsupportedOperation", at, misuse.capability)
 		}
 		/**
 		 * The page records no shape certificate, and can rely on no premise its cache entry lacks: a shape's certificate
@@ -1089,7 +1076,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		 */
 		const unbound = comparators.find((c) => storedOnly(c.type) || searchedOnly(c.type))
 		if (unbound !== undefined) {
-			return refuse(
+			return refuseStep(
 				"UnsupportedOperation",
 				at,
 				`ordering: a page seeks by ${unbound.field}, of a type no parameter carries; retain a key of the result in find`

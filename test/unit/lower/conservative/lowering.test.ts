@@ -125,7 +125,7 @@ export const theKindTableLowersEveryNodeOfTheEveryKindFixtureAuditedUnlessItRead
 			kills: [
 				{
 					file: "packages/engine/src/lower/conservative/delta/index.ts",
-					original: `\t\treturn refuse(\n\t\t\t"UnsupportedOperation",\n\t\t\tat,\n\t\t\t\`delta.\${node.side}(\${node.relation}) outside a write program that supplies its delta relation\`\n\t\t)`,
+					original: `\t\treturn refuseStep(\n\t\t\t"UnsupportedOperation",\n\t\t\tat,\n\t\t\t\`delta.\${node.side}(\${node.relation}) outside a write program that supplies its delta relation\`\n\t\t)`,
 					replacement: "\t\treturn emptyRelation(cx, node.heading, node.id)",
 					why: "A delta read in a query is lowered as the empty relation instead of refused; the kind table's search fails."
 				},

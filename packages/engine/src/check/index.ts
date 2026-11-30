@@ -2,13 +2,13 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { pipelinedOverSearch } from "#compiler/check/approximate/attach.ts"
 import { Checker, type CheckOptions, type RootRole } from "#compiler/check/checker.ts"
 import { validateQueryStructure } from "#compiler/check/description.ts"
-import { fail, rootLoc } from "#compiler/check/fail.ts"
+import { rootLoc } from "#compiler/check/fail.ts"
 import { checkMemberHeading } from "#compiler/check/member.ts"
 import { resolveImport, resolveQuery } from "#compiler/check/params.ts"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { noClock } from "#compiler/ir/clock.ts"
@@ -37,7 +37,7 @@ const admitted = nominal<LogicalQuery, AdmittedQuery>()
 const admit = (query: LogicalQuery, loc: SourceLoc): AdmittedQuery => {
 	const overSearch = pipelinedOverSearch(query.dag.roots[0])
 	if (overSearch !== undefined) {
-		fail("UnsupportedOperation", loc, overSearch)
+		refuse("UnsupportedOperation", loc, overSearch)
 	}
 	return admitted(query)
 }

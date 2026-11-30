@@ -7,9 +7,9 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
-import { Refusal } from "#compiler/core/canonical.ts"
+import { refuse } from "#compiler/core/canonical.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
-import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
+import { type ProseTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -323,14 +323,9 @@ export interface InputSource {
 /** Where a lowering step refuses: the step's label under conservative lowering. */
 export const loweringAt = (at: string): SourceLoc => SourceLoc("conservative lowering", [at])
 
-/** A refusal at `loc`, for a lowering a persistent expression shares (span and vector operators). */
-export const refuseAt = (tag: ProseTag, loc: SourceLoc, capability: string): never => {
-	throw new Refusal(CompileError.make(prose(tag, loc, capability)))
-}
-
-/** A refusal at the lowering step labelled `at`. */
-export const refuse = (tag: ProseTag, at: string, capability: string): never =>
-	refuseAt(tag, loweringAt(at), capability)
+/** A refusal at the lowering step labelled `at` (core/canonical.ts refuse at loweringAt's place). */
+export const refuseStep = (tag: ProseTag, at: string, capability: string): never =>
+	refuse(tag, loweringAt(at), capability)
 
 export const nodeLabel = (node: RelNode): string => `node ${node.id} (${node.kind})`
 
@@ -1183,7 +1178,7 @@ export class LowerContext {
 			case "write":
 				return statement.params.member(slot, relation, allocate)
 			case "query":
-				return refuse(
+				return refuseStep(
 					"UnsupportedOperation",
 					at,
 					`the member slot ${slot} of ${relation} outside a write statement that fills it`
@@ -1207,7 +1202,7 @@ export class LowerContext {
 			case "write":
 				return statement.params.nestedRows(stratum, relation, rows, allocate)
 			case "query":
-				return refuse(
+				return refuseStep(
 					"UnsupportedOperation",
 					at,
 					`the nested rows of ${relation} in stratum ${stratum} outside a write statement that fills them`
@@ -1239,7 +1234,7 @@ export class LowerContext {
 			case "violationProbe":
 				break
 		}
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			at,
 			`relation parameter ${param} bound to a query outside a write program that holds its rows`
@@ -1261,7 +1256,7 @@ export class LowerContext {
 			case "ruleRegion":
 			case "violationProbe":
 			case "readBack":
-				return refuse(
+				return refuseStep(
 					"UnsupportedOperation",
 					at,
 					"a write filter's row outside the membership that names its values"
@@ -1522,7 +1517,7 @@ export class LowerContext {
 	scalarParam(param: ParamId, type: ScalarType, at: string): Expr {
 		const p = this.options.params.find((d) => d.id === param)
 		if (p === undefined || p.kind === "relation") {
-			return refuse("MalformedDescription", at, `a declared scalar parameter ${param}`)
+			return refuseStep("MalformedDescription", at, `a declared scalar parameter ${param}`)
 		}
 		const checked = this.paramTypeRef(p.type, { kind: "scalar", name: param })
 		return p.kind === "clock"
@@ -1578,14 +1573,14 @@ export class LowerContext {
 			case "scalar":
 				return this.params.scalar(bound.param, p.type, this.baseTypeRef(p.type))
 			case "clock":
-				return refuse(
+				return refuseStep(
 					"MalformedDescription",
 					"take bound",
 					`a take bound the call states; ${bound.param} is bound to the database's clock`
 				)
 			case "relation":
 			case undefined:
-				return refuse(
+				return refuseStep(
 					"MalformedDescription",
 					"take bound",
 					`a declared scalar parameter ${bound.param}`

@@ -29,7 +29,7 @@ import {
 	headingTargets,
 	type LowerContext,
 	nodeLabel,
-	refuse,
+	refuseStep,
 	StatementParams
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -179,7 +179,7 @@ const hostOrdered = (union: NodeOf<"Union">, orders: GroupOrders, at: string): v
 		for (const k of order.keys) {
 			const type = columnType(heading, k.column)
 			if (storedOnly(type) || searchedOnly(type)) {
-				refuse(
+				refuseStep(
 					"UnsupportedOperation",
 					at,
 					`ordering: a take over a union of several headings ordered again compares two rows of one heading group by ${k.column}, of a type the host never compares; retain a key of the union in each arm's find`
@@ -597,7 +597,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		}
 		for (const arm of group.arms) {
 			if (this.spine(arm).attachments.length > 0) {
-				refuse(
+				refuseStep(
 					"UnsupportedOperation",
 					nodeLabel(plan.union),
 					`attachments on the arm ${arm.id} of a heading group of several arms`
@@ -623,7 +623,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		for (const arm of spines) {
 			this.#refuseArmAttachments(arm)
 			if (arm.attachments.length > 0) {
-				refuse(
+				refuseStep(
 					"UnsupportedOperation",
 					nodeLabel(union),
 					`attachments on the arm ${arm.nodes[0].id} of a union of several arms, whose facts may come from several arms`
@@ -717,7 +717,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		}
 		for (const node of spineNodes) {
 			if (!below(node)) {
-				refuse(
+				refuseStep(
 					"UnsupportedOperation",
 					nodeLabel(node),
 					`delivering the heterogeneous union ${union.id} through ${node.kind}: each heading group is one statement, and only attachments, filters below one uncorrelated take, and one ordered result above them apply per group`
@@ -734,7 +734,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 	oneHeadingAttached(attach: NodeOf<"Attach">): void {
 		const heterogeneous = heterogeneousUnion(deliverySpine(attach.child))
 		if (heterogeneous !== undefined) {
-			refuse(
+			refuseStep(
 				"UnsupportedOperation",
 				nodeLabel(attach),
 				`an attached heterogeneous union ${heterogeneous.id} delivered per heading group; one attachment statement delivers one heading`

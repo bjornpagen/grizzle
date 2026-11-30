@@ -5,7 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { refuse, refuseBreach, refuseNamed } from "#compiler/analysis/theory/build.ts"
+import { refuseBreach, refuseNamed } from "#compiler/analysis/theory/build.ts"
 import {
 	type FamilyStated,
 	familyStatement,
@@ -14,7 +14,7 @@ import {
 	type Spelling
 } from "#compiler/analysis/theory/spelling.ts"
 import { foldRule } from "#compiler/check/fold.ts"
-import { sameContent } from "#compiler/core/canonical.ts"
+import { refuse, sameContent } from "#compiler/core/canonical.ts"
 import { identifierOf, identity, type LawColumnStatement } from "#compiler/core/identity.ts"
 import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"

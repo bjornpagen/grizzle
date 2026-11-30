@@ -32,9 +32,9 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
-import { type KeyLedger, Refusal } from "#compiler/core/canonical.ts"
+import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
-import { CompileError, type KeyRefusal, type ProseTag, prose } from "#compiler/core/errors.ts"
+import { type KeyRefusal } from "#compiler/core/errors.ts"
 import type { Identity, LawColumnStatement, HeldName } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -99,11 +99,6 @@ import {
 	indexMaxKeys,
 	textRoomBeside
 } from "#compiler/schema/representability.ts"
-
-/** A refusal deep inside recognition is a core Refusal, which the model's boundary returns (`catchRefusal`). */
-const refuse = (tag: ProseTag, loc: SourceLoc, capability: string): never => {
-	throw new Refusal(CompileError.make(prose(tag, loc, capability)))
-}
 
 /**
  * Judges an index the law model plans, `subject` over `key`, by `verdict`, its entry's: one whose entry no index holds is

@@ -3,9 +3,9 @@ import { emptyRelation } from "#compiler/lower/conservative/closed/index.ts"
 import {
 	distinctSelect,
 	type Lowerers,
-	type NodeLowerer,
 	nodeLabel,
-	refuse
+	type NodeLowerer,
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import type { FromSource } from "#compiler/sql/ast.ts"
@@ -37,7 +37,7 @@ const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
 			? subject.deltas(node.relation, node.side)
 			: undefined
 	if (source === undefined) {
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			at,
 			`delta.${node.side}(${node.relation}) outside a write program that supplies its delta relation`
@@ -49,7 +49,7 @@ const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
 	const alias = cx.relationAlias({ kind: "node", node: node.id })
 	const columnOf = (field: string): string =>
 		source.columns.find((c) => c.field === field)?.column ??
-		refuse("MalformedDescription", at, `a delta relation that holds the field ${field}`)
+		refuseStep("MalformedDescription", at, `a delta relation that holds the field ${field}`)
 	const targets = isNonEmpty(node.heading)
 		? mapNonEmpty(node.heading, (c) => target(col(alias, columnOf(c.name))))
 		: unitTargets

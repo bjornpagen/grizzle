@@ -28,8 +28,8 @@ import {
 	checkRelation
 } from "#compiler/check/index.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
-import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
-import { CompileError, type ProseTag, prose, ruleRefused } from "#compiler/core/errors.ts"
+import { catchRefusal, Refusal, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -808,10 +808,6 @@ export interface WriteFrontend extends WriteQueries {
 
 /** A tree's root fields, whose values name each of its trees: a tree's delete states them. */
 const rootFieldsOf = (shape: TreeShape): NonEmptyReadonlyArray<LawField> => shape.root
-
-const refuse = (tag: ProseTag, loc: SourceLoc, capability: string): never => {
-	throw new Refusal(CompileError.make(prose(tag, loc, capability)))
-}
 
 /**
  * Whether a fact determines a field's value: one its caller or its sequence writes (isCarried), one PostgreSQL

@@ -4,9 +4,9 @@ import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type LowerContext,
 	type Lowerers,
-	type NodeLowerer,
 	nodeLabel,
-	refuse
+	type NodeLowerer,
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { ContextColumn, ContextSource, TypeRef } from "#compiler/sql/ast.ts"
 import { col, columnDefinition, provedCore, select, target } from "#compiler/sql/build.ts"
@@ -47,7 +47,7 @@ const lowerContext: NodeLowerer<"Context"> = (node, cx) => {
 		judged: judgedType(cx, c.type)
 	}))
 	if (!isNonEmpty(columns)) {
-		return refuse("MalformedDescription", nodeLabel(node), "a context of at least one field")
+		return refuseStep("MalformedDescription", nodeLabel(node), "a context of at least one field")
 	}
 	const source: ContextSource = {
 		kind: "context",

@@ -7,7 +7,6 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { refuse } from "#compiler/analysis/theory/build.ts"
 import type { QueryColumns } from "#compiler/analysis/theory/columns.ts"
 import {
 	atColumn,
@@ -24,7 +23,7 @@ import { queryOf, ruleDesc } from "#compiler/analysis/theory/query.ts"
 import { type Successor, successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { FieldContainment, RegionFacts } from "#compiler/analysis/theory/unit.ts"
 import { leavesOf, ruleLeaves } from "#compiler/check/scan.ts"
-import { canonicalEquals } from "#compiler/core/canonical.ts"
+import { canonicalEquals, refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import { deepFreeze, mapRecord } from "#compiler/core/record.ts"

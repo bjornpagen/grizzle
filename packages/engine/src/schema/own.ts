@@ -15,6 +15,7 @@ import {
 	catchRefusal,
 	KeyLedger,
 	Refusal,
+	refuse,
 	sameContent,
 	unwrap
 } from "#compiler/core/canonical.ts"
@@ -24,8 +25,6 @@ import {
 	type CompileReason,
 	type KeyRefusal,
 	malformedDescription,
-	type ProseTag,
-	prose,
 	undeclaredRelation
 } from "#compiler/core/errors.ts"
 import { type IdentityDigest, schemaFingerprint } from "#compiler/core/fingerprint.ts"
@@ -453,14 +452,6 @@ export const rostersOf = (owned: Owned): ReadonlyArray<Roster> =>
 	Object.values(owned.relations).flatMap((r) => (r.kind === "closed" ? [r.roster] : []))
 
 /**
- * A function declaration, so that control flow knows a call never returns. Ownership's refusals are Refusals, which
- * own's boundary returns (core/canonical.ts catchRefusal).
- */
-function fail(tag: ProseTag, loc: SourceLoc, text: string): never {
-	throw new Refusal(CompileError.make(prose(tag, loc, text)))
-}
-
-/**
  * A stored relation's keys, its primary key first, each over a set of fields no earlier key of it holds. Two keys over
  * one set hold apart the same rows, whatever order each lists the fields in: they are one law, which one index
  * enforces (ir/law.ts KeyColumnSet), so a second is refused, MalformedDescription at its statement.
@@ -474,7 +465,7 @@ const distinctKeys = (
 		const set = nonEmptyNameSet(key.fields)
 		const held = bySet.get(set)
 		if (held !== undefined) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				key.loc,
 				`each key of ${relation} over a set of fields no other key of it holds; key (${key.fields.join(", ")}) holds the fields of ${held.primary ? "its primary key" : "its key"} (${held.fields.join(", ")}), which holds apart the same rows: state it once`
@@ -615,7 +606,7 @@ const ownUnits = (
 	for (const [i, a] of declared.entries()) {
 		for (const b of declared.slice(i + 1)) {
 			if (a.st.name === b.st.name) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					b.st.loc,
 					a.st.sealed === b.st.sealed
@@ -624,7 +615,7 @@ const ownUnits = (
 				)
 			}
 			if (nests(a.st.heading, b.st.heading)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					b.st.loc,
 					`unit ${b.st.name} over a heading no other unit's leads with or leads: unit ${a.st.name}'s (${a.st.heading.map((f) => f.field).join(", ")}) and its own (${b.st.heading.map((f) => f.field).join(", ")}) nest, and a lock on the inner key would not exclude a holder of the outer one; declare one of them`
@@ -643,7 +634,7 @@ const ownUnits = (
 				continue
 			}
 			if (r.level < level) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					st.loc,
 					`unit ${st.name} stated at or below the level of every relation under it; ${name}, keyed (${fields.join(", ")}, …), is a relation of ${levelName(r.level)}, below ${levelName(level)}, whose writes a process over ${levelName(r.level)} compiles without it: state the unit at ${levelName(r.level)}`
@@ -684,7 +675,7 @@ const ownUnits = (
 			})
 		}
 		if (st.kind === "series" && relations[st.relation]?.mutable === true) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				st.loc,
 				`series ${st.relation} over an immutable relation, whose numbers only grow by appends`
@@ -1216,14 +1207,14 @@ const ownKey = (
 		keyFields.map((field) => {
 			const decl = r.fields[field]
 			if (decl === undefined) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`a key over fields of ${name}; ${field} is not one`
 				)
 			}
 			if (!descCapabilities(decl.type).includes("equality")) {
-				return fail(
+				return refuse(
 					"UnsupportedOperation",
 					loc,
 					`equality: a key over ${name}.${field}, of a type with no equality, as bytea is: no key holds one`
@@ -1352,7 +1343,7 @@ const recordedLevels =
 		mapNonEmpty(levels, (level, at) => {
 			const fingerprint = recorded[at]
 			if (fingerprint === undefined) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					level.loc,
 					`a snapshot.json that records level ${at}, schema ${level.name}: it records ${recorded.length} levels`
@@ -1492,7 +1483,7 @@ class Owner {
 		for (const [level, schema] of this.#levels.entries()) {
 			for (const r of schema.relations) {
 				if (r.kind === "derived" && level === 0) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						r.loc,
 						`derived relation ${r.name} declared in an extension of the schema its definition reads, schema.extend`
@@ -1517,7 +1508,7 @@ class Owner {
 	#relation(name: string, loc: SourceLoc, what: string): RelationEntry {
 		const entry = this.#relations.get(name)
 		if (entry === undefined) {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				loc,
 				`${what} names ${name}, which no level of the schema declares`
@@ -1550,14 +1541,14 @@ class Owner {
 			}
 			const uses = queryUses(r.query)
 			if (uses.inputs.size > 0) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					entry.desc.loc,
 					`a parameterless definition for ${r.name}; it reads ${[...uses.inputs].toSorted(compareStrings).join(", ")}`
 				)
 			}
 			if (uses.contexts.size > 0) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					entry.desc.loc,
 					`a definition for ${r.name} that matches no context, which no session's claims stand for at the COMMIT that keeps it; it matches ${[...uses.contexts.keys()].toSorted(compareStrings).join(", ")}`
@@ -1567,7 +1558,7 @@ class Owner {
 			for (const read of uses.relations) {
 				const lower = this.#relation(read, entry.desc.loc, `the definition of ${r.name}`)
 				if (lower.level >= entry.level) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						entry.desc.loc,
 						`a definition over the levels below ${r.name}; ${read} is declared at its own level or above`
@@ -1578,7 +1569,7 @@ class Owner {
 				}
 			}
 			if (level !== r.level) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					entry.desc.loc,
 					`derived level ${level} for ${r.name}, one above the highest derived level it reads, not ${r.level}`
@@ -1642,7 +1633,7 @@ class Owner {
 					this.#rosterAt(d.roster, entry, locOf(field), d.kind === "closedId" ? "closedId" : "bits")
 				}
 				if (d.kind === "pattern" && (entry.desc.kind !== "closedRelation" || d !== desc)) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						locOf(field),
 						"str.pattern as a closed relation's own field: its values are patterns admitted where the schema compiles, which only a closed relation's rows state"
@@ -1699,14 +1690,14 @@ class Owner {
 			const fin = `fin(${slot.fin.owner}, ${JSON.stringify(slot.fin.count)})`
 			const declared = this.#relations.get(slot.fin.owner)
 			if (declared?.desc.kind !== "closedRelation") {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`${fin} over a closed relation the schema declares; ${slot.fin.owner} is not one`
 				)
 			}
 			if (declared.level > entry.level) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`${fin} over a closed relation of this level or below; ${slot.fin.owner} is declared above`
@@ -1715,7 +1706,7 @@ class Owner {
 			const owner = declared.desc
 			const count = owner.fields[slot.fin.count]
 			if (count === undefined || owner.key.includes(slot.fin.count) || !isNaturalDesc(count)) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`${fin} counted by a natural field of ${owner.name} beside its key; ${slot.fin.count} is not one`
@@ -1727,14 +1718,14 @@ class Owner {
 				return roster !== undefined && roster === fieldRosterOf(owner, field)
 			})
 			if (!paired || r.key.indexOf(slot.field) < owner.key.length) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`${fin} whose key, ${owner.key.join(", ")}, pairs with ${r.name}'s first key fields in order, roster for roster, the slot after them`
 				)
 			}
 			if (prefix !== undefined && prefix !== owner.key.length) {
-				return fail(
+				return refuse(
 					"MalformedDescription",
 					loc,
 					`slots counted over one owner prefix of ${r.name}'s key; ${fin}'s key has ${owner.key.length} fields where another slot's has ${prefix}`
@@ -1748,14 +1739,14 @@ class Owner {
 	#rosterAt(roster: string, entry: RelationEntry, loc: SourceLoc, former: string): RosterDesc {
 		const declared = this.#relations.get(roster)
 		if (declared?.desc.kind !== "closed") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				loc,
 				`${former}(${roster}) over a roster the schema declares; ${roster} is not one`
 			)
 		}
 		if (declared.level > entry.level) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				loc,
 				`${former}(${roster}) over a roster of this level or below; ${roster} is declared above`
@@ -1772,14 +1763,14 @@ class Owner {
 	#checkRoster(entry: RelationEntry, r: RosterDesc): void {
 		for (const handle of r.handles) {
 			if (handle.includes("\u0000") || !handle.isWellFormed()) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					labeledChildLoc(entry.desc.loc, "handles", `roster of ${r.name}`),
 					`handles that hold no NUL and no lone surrogate, as a PostgreSQL name does; ${JSON.stringify(handle)} holds one`
 				)
 			}
 			if (utf8Length(handle) > handleMaxBytes) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					labeledChildLoc(entry.desc.loc, "handles", `roster of ${r.name}`),
 					`handles of at most ${handleMaxBytes} UTF-8 bytes, the most a name holds (NAMEDATALEN - 1); ${JSON.stringify(handle)} has ${utf8Length(handle)}`
@@ -1808,7 +1799,7 @@ class Owner {
 			const loc = labeledChildLoc(entry.desc.loc, field, `field ${r.name}.${field}`)
 			const other = columns.get(identifierOf(identity.decodedColumn(declared)))
 			if (other !== undefined) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					loc,
 					`a closed-id field whose decoded column ${field}_name is no field of ${r.name}; ${other} is`
@@ -1850,7 +1841,7 @@ class Owner {
 				const first = defined(this.#statements[known], "a statement kept is at its index")
 				const merged = mergedEntry(first.entry, entry)
 				if (merged === undefined) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						form.loc,
 						`${statementLabel(form)} written twice, with two catalog entries: one statement's laws have one entry`
@@ -1868,7 +1859,7 @@ class Owner {
 	#declared(name: string, s: StatementEntry): RelationEntry {
 		const entry = this.#statementRelation(name, s)
 		if (entry.level > s.level) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} names ${name}, which a higher level declares`
@@ -1885,7 +1876,7 @@ class Owner {
 		const entry = this.#declared(name, s)
 		const desc = entry.desc
 		if (desc.kind === "derived") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} over a stored relation; ${name} is a derived relation, whose rows its definition states and no write draws`
@@ -1910,7 +1901,7 @@ class Owner {
 		const entry = this.#lawRelation(name, s)
 		const desc = entry.desc
 		if (desc.kind !== "relation") {
-			return fail(
+			return refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} over an ordinary relation; ${name} ${why}`
@@ -1922,7 +1913,7 @@ class Owner {
 	#requireFields(entry: LawRelationEntry, fields: ReadonlyArray<string>, s: StatementEntry): void {
 		for (const f of fields) {
 			if (!Object.hasOwn(entry.heading, f)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} names ${entry.desc.name}.${f}, which is not a field of ${entry.desc.name}`
@@ -1944,7 +1935,7 @@ class Owner {
 		}
 		const requireField = (field: string): void => {
 			if (!read.fields.has(field)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} names ${side.relation}.${field}, which is not a field of ${side.relation}`
@@ -1957,7 +1948,7 @@ class Owner {
 		for (const conjunct of side.selection.conjuncts) {
 			const foreign = foreignInput(conjunct)
 			if (foreign !== undefined) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${foreign}`
@@ -1985,14 +1976,14 @@ class Owner {
 		for (const t of side.terms) {
 			const desc = entry.heading[t.field]
 			if (desc !== undefined && !descCapabilities(desc).includes("equality")) {
-				fail(
+				refuse(
 					"UnsupportedOperation",
 					s.desc.loc,
 					`equality: ${statementLabel(s.desc)} reads ${side.relation}.${t.field}, of a type with no equality, as bytea is: no rule's side reads one`
 				)
 			}
 			if (t.kind === "pred" && (desc === undefined || !isNaturalDesc(desc))) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} reads pred(${side.relation}.${t.field}); pred reads a natural field, and ${t.field} is not one`
@@ -2002,7 +1993,7 @@ class Owner {
 		for (const conjunct of side.selection.conjuncts) {
 			const foreign = foreignInput(conjunct)
 			if (foreign !== undefined) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${foreign}`
@@ -2043,7 +2034,7 @@ class Owner {
 			}
 			for (const value of values) {
 				if (!isHandle(roster, value)) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						s.desc.loc,
 						`${statementLabel(s.desc)} compares ${term.field} with a handle of ${roster.name}; ${JSON.stringify(value)} is not one`
@@ -2239,7 +2230,7 @@ class Owner {
 				}
 				const entry = read.entry
 				if (entry.desc.kind !== "relation") {
-					fail(
+					refuse(
 						"MalformedDescription",
 						s.desc.loc,
 						`a key over an ordinary relation; ${d.side.relation} is keyed by its declaration`
@@ -2305,7 +2296,7 @@ class Owner {
 				)
 				const foreign = foreignInput(d.predicate)
 				if (foreign !== undefined) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						s.desc.loc,
 						`check ${d.name} over its row only, not ${foreign}`
@@ -2335,7 +2326,7 @@ class Owner {
 				this.#checkSide(d.member, s)
 				this.#checkSlots(d.slots, s)
 				if (member.level > this.#lawRelation(d.slots.owner, s).level) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						s.desc.loc,
 						`${statementLabel(d)} over an owner of the member's level or below`
@@ -2348,7 +2339,7 @@ class Owner {
 				this.#checkSide(d.member, s)
 				this.#checkSlots(d.slots, s)
 				if (d.slots.owner !== d.member.relation) {
-					fail(
+					refuse(
 						"MalformedDescription",
 						s.desc.loc,
 						`${statementLabel(d)} counted over its own relation; ${d.slots.owner} is another`
@@ -2378,11 +2369,15 @@ class Owner {
 	): OwnedStatement {
 		const foreign = foreignInput(d.predicate)
 		if (foreign !== undefined) {
-			fail("MalformedDescription", s.desc.loc, `check ${d.name} over its row only, not ${foreign}`)
+			refuse(
+				"MalformedDescription",
+				s.desc.loc,
+				`check ${d.name} over its row only, not ${foreign}`
+			)
 		}
 		for (const f of fieldRefs(d.predicate, new Set())) {
 			if (!read.fields.has(f)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(d)} names ${d.relation}.${f}, which is not a field of ${d.relation}`
@@ -2406,7 +2401,7 @@ class Owner {
 	#checkRacedKey(r: OrdinaryRelationOf, s: StatementEntry): void {
 		const key = r.primaryKey
 		if (Object.keys(r.fields).every((f) => key.includes(f))) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} over a relation with a field beside its primary key; ${r.name}'s key is its whole heading, so every row an insertion meets there is an exact repeat`
@@ -2414,7 +2409,7 @@ class Owner {
 		}
 		const spans = key.filter((f) => spanned(r.fields[f]?.type))
 		if (spans.length > 0) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} over a primary key of no range; ${r.name}.${spans.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met`
@@ -2425,7 +2420,7 @@ class Owner {
 			return writing === "drawn"
 		})
 		if (drawn.length > 0) {
-			fail(
+			refuse(
 				"MalformedDescription",
 				s.desc.loc,
 				`${statementLabel(s.desc)} over a primary key its insertions state; ${r.name}.${drawn.join(", ")} is drawn, so an insertion that draws it meets stored rows at another key`
@@ -2446,14 +2441,14 @@ class Owner {
 		)
 		for (const [relation, s] of this.#raced) {
 			if (this.#mutable.has(relation)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} over an immutable relation; ${relation} is mutable, so a row an insertion met may change`
 				)
 			}
 			if (families.has(relation)) {
-				fail(
+				refuse(
 					"MalformedDescription",
 					s.desc.loc,
 					`${statementLabel(s.desc)} over a relation no family holds; ${relation} is a family's member or owner, whose members grizzle writes under the owner an insertion states`
@@ -2791,7 +2786,7 @@ const declaredOf = (built: BuiltLevels): DeclaredEntries => {
 		levels.push(at.entries)
 	}
 	return mergedDeclared(levels, (what) =>
-		fail(
+		refuse(
 			"MalformedDescription",
 			built.desc.loc,
 			`one catalog entry for ${what}: one law has one entry`

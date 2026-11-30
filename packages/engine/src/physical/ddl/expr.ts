@@ -1,6 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { Refusal } from "#compiler/core/canonical.ts"
-import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
+import { refuse } from "#compiler/core/canonical.ts"
 import { bitInputText } from "#compiler/core/hex.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -38,10 +37,6 @@ import { plainType } from "#compiler/scalar/native.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { and, lit, tableCol } from "#compiler/sql/build.ts"
 
-const refusePersistent = (tag: ProseTag, loc: SourceLoc, capability: string): never => {
-	throw new Refusal(CompileError.make(prose(tag, loc, capability)))
-}
-
 /**
  * The text an element of an array literal of `type` spells `literal` with, the text its base type's input function
  * reads: a dictionary's element. A quoted spelling's own text, a bare one's digits or word.
@@ -53,7 +48,7 @@ export const persistentText = (
 ): string => {
 	const value = lowerLiteral(names, literal, type)
 	if (value.kind !== "literal") {
-		return refusePersistent(
+		return refuse(
 			"MalformedDescription",
 			SourceLoc("persistent literal", []),
 			"a literal of a type an array literal can hold"
@@ -74,7 +69,7 @@ export const persistentText = (
 		case "bits":
 			return bitInputText(v.hex)
 		case "null":
-			return refusePersistent(
+			return refuse(
 				"MalformedDescription",
 				SourceLoc("persistent literal", []),
 				"a literal of a value: an array literal's element is never NULL"
@@ -326,7 +321,7 @@ const persistentSite = (
 					const column = scope.reads.kind === "row" ? scope.reads.column(expr.column) : undefined
 					return (
 						column ??
-						refusePersistent(
+						refuse(
 							"MalformedDescription",
 							at,
 							`a column ${expr.column.name} of the constrained row`
@@ -336,13 +331,9 @@ const persistentSite = (
 				case "value":
 					return scope.reads.kind === "domain"
 						? { kind: "domainValue" }
-						: refusePersistent("MalformedDescription", at, "VALUE only inside a domain CHECK")
+						: refuse("MalformedDescription", at, "VALUE only inside a domain CHECK")
 				case "param":
-					return refusePersistent(
-						"MalformedDescription",
-						at,
-						"a persistent expression without parameters"
-					)
+					return refuse("MalformedDescription", at, "a persistent expression without parameters")
 			}
 		},
 		castType: (type) => fieldColumnType(names, type).type,

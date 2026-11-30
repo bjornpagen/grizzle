@@ -43,13 +43,8 @@ import {
 	typingEnv
 } from "#compiler/analysis/theory/theory.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
-import { catchRefusal, KeyLedger, Refusal, unwrap } from "#compiler/core/canonical.ts"
-import {
-	CompileError,
-	type KeyRefusal,
-	malformedDescription,
-	prose
-} from "#compiler/core/errors.ts"
+import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import {
 	identifierOf,
 	type Identity,
@@ -1456,7 +1451,7 @@ class Specializer {
 			]
 			const refused = wideRow(r.name, columns, heapTupleMaxBytes)
 			if (refused !== undefined) {
-				throw new Refusal(CompileError.make(prose("UnsupportedLawFamily", r.loc, refused)))
+				refuse("UnsupportedLawFamily", r.loc, refused)
 			}
 		}
 	}

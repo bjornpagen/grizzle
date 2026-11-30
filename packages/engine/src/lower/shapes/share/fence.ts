@@ -1,5 +1,5 @@
 import type { NodeOf } from "#compiler/ir/rel.ts"
-import { type Env, type LowerContext, refuse } from "#compiler/lower/conservative/context.ts"
+import { type Env, type LowerContext, refuseStep } from "#compiler/lower/conservative/context.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 
 /**
@@ -30,7 +30,7 @@ export const fencedScan = (
 		table?.kind !== "table" ||
 		more.length > 0
 	) {
-		return refuse("UnsupportedOperation", at, capability)
+		return refuseStep("UnsupportedOperation", at, capability)
 	}
 	return { scan, body, alias: table.alias }
 }

@@ -1,8 +1,8 @@
 import {
 	type Lowerers,
-	type NodeLowerer,
 	nodeLabel,
-	refuse
+	type NodeLowerer,
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 
 /**
@@ -13,7 +13,7 @@ import {
  * composition itself, so an OrderedSetAggregate node in its input is refused.
  */
 const lowerOrderedSetAggregate: NodeLowerer<"OrderedSetAggregate"> = (node) =>
-	refuse(
+	refuseStep(
 		"UnsupportedOperation",
 		nodeLabel(node),
 		`a public composition, not the ${node.rule} rewrite's ordered-set aggregate; the conservative lowering applies no rewrite`

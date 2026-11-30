@@ -3,10 +3,10 @@ import {
 	headingTargets,
 	type LowerContext,
 	type Lowerers,
-	type NodeLowerer,
 	namedMap,
 	nodeLabel,
-	refuse
+	type NodeLowerer,
+	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { cteRefAs } from "#compiler/sql/build.ts"
 
@@ -29,21 +29,21 @@ const lowerSelfRef: NodeLowerer<"SelfRef"> = (node, cx: LowerContext) => {
 	const at = nodeLabel(node)
 	const feedback = cx.feedback.get(node.recursive)
 	if (feedback === undefined) {
-		return refuse(
+		return refuseStep(
 			"MalformedDescription",
 			at,
 			`a feedback reference read inside the step of ${node.recursive}`
 		)
 	}
 	if (feedback.reads > 0) {
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			at,
 			`a single feedback reference in the step of ${node.recursive}: factor a nonlinear self-join or several transition arms to one feedback scan`
 		)
 	}
 	if (cx.sublinkDepth > feedback.sublinkDepth) {
-		return refuse(
+		return refuseStep(
 			"UnsupportedOperation",
 			at,
 			`a feedback reference of ${node.recursive} outside a subquery expression, which PostgreSQL refuses`

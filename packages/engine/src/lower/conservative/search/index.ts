@@ -1,8 +1,8 @@
+import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { isTextSearchWeight, type TextQueryParser } from "#compiler/ir/search.ts"
-import { refuseAt } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, type TextSearchRead } from "#compiler/scalar/compute/registry.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { binary, call, lit, types } from "#compiler/sql/build.ts"
@@ -29,7 +29,7 @@ export const lowerSearchOp = (
 ): Expr => {
 	const native = nativeOp(expr.op)
 	if (native === undefined || !admitsArity(native.operands, args.length)) {
-		return refuseAt(
+		return refuse(
 			"UnsupportedOperation",
 			at,
 			`a full text search operation of the scalar catalogue; ${describeOp(expr.op)} is not one`
@@ -37,7 +37,7 @@ export const lowerSearchOp = (
 	}
 	const [first, second] = args
 	if (first === undefined || second === undefined) {
-		return refuseAt("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+		return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 	}
 	const sql = native.sql
 	switch (sql.kind) {
@@ -49,7 +49,7 @@ export const lowerSearchOp = (
 				weight.value.kind !== "text" ||
 				!isTextSearchWeight(weight.value.value)
 			) {
-				return refuseAt(
+				return refuse(
 					"MalformedDescription",
 					at,
 					"a search document's part weighted by a literal weight label, A, B, C or D"
@@ -63,12 +63,12 @@ export const lowerSearchOp = (
 		case "infix":
 			return sql.op === "||" && sql.owner === "catalog"
 				? binary("||", first, second)
-				: refuseAt("UnsupportedOperation", at, `the tsvector operator ${sql.op}`)
+				: refuse("UnsupportedOperation", at, `the tsvector operator ${sql.op}`)
 		case "textSearch": {
 			const document = expr.args[0]
 			const configuration = configurationOf(
 				document === undefined
-					? refuseAt("MalformedDescription", at, `the document of ${describeOp(expr.op)}`)
+					? refuse("MalformedDescription", at, `the document of ${describeOp(expr.op)}`)
 					: document.type,
 				at
 			)
@@ -101,7 +101,7 @@ export const lowerSearchOp = (
 		case "epochDay":
 		case "dateOfEpochDay":
 		case "canonical":
-			return refuseAt(
+			return refuse(
 				"UnsupportedOperation",
 				at,
 				`a full text search operation over a search document; ${describeOp(expr.op)} is none`
@@ -132,5 +132,5 @@ const configurationOf = (type: ScalarType, at: SourceLoc): Expr => {
 	const base = baseOf(type)
 	return base.carrier === "tsvector"
 		? lit.text(`pg_catalog.${base.configuration}`, types.regconfig)
-		: refuseAt("MalformedDescription", at, "a search document of a text search configuration")
+		: refuse("MalformedDescription", at, "a search document of a text search configuration")
 }

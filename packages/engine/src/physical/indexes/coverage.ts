@@ -14,8 +14,8 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
-import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
+import { catchRefusal, refuse } from "#compiler/core/canonical.ts"
+import { type ProseTag } from "#compiler/core/errors.ts"
 import type { EntryRole, IndexMethod } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -221,7 +221,7 @@ export interface IndexSet {
 
 /** A function declaration, so that control flow knows a call never returns. */
 export function fail(tag: ProseTag, label: string, capability: string): never {
-	throw new Refusal(CompileError.make(prose(tag, SourceLoc(label, []), capability)))
+	return refuse(tag, SourceLoc(label, []), capability)
 }
 
 export const requestLabel = (r: IndexRequest): string =>
