@@ -9,7 +9,6 @@ import {
 	type ColumnRef,
 	type LiveArgs,
 	outsideSpec,
-	predicateTable,
 	sameArgs,
 	type ScalarExpr,
 	type TypedLiteral,
@@ -29,15 +28,13 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import {
 	type EvalLeaves,
-	compiledExpr,
-	noParamLeaf,
+	rowlessValue,
 	type SqlValue,
 	sqlNull
 } from "#compiler/scalar/compute/evaluate.ts"
 import { literalOfHost } from "#compiler/scalar/compute/literal.ts"
 import { nativeOp, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { and, lit, tableCol } from "#compiler/sql/build.ts"
 
@@ -220,11 +217,7 @@ const plannedConstants = (
  * pg_c_utf8 (scalar/compute/evaluate.ts), NULL included, or undefined where the host has no value for it.
  */
 const evaluated = (form: ScalarExpr, closed: EvalLeaves["closed"]): SqlValue | undefined => {
-	const table = predicateTable(form)
-	const value = compiledExpr(table)(
-		{ value: undefined, column: () => undefined, closed, param: noParamLeaf },
-		ProgramPatterns.of(tablePatterns(table))
-	)
+	const value = rowlessValue(form, closed)
 	return value.ok ? value.value : undefined
 }
 

@@ -62,6 +62,7 @@ import {
 	type EvalStop,
 	compiledExpr,
 	noParamLeaf,
+	rowlessLeaves,
 	type SqlValue,
 	sqlNull
 } from "#compiler/scalar/compute/evaluate.ts"
@@ -589,7 +590,7 @@ export type CallEvaluator = (
 export const callEvaluator =
 	(closed: EvalLeaves["closed"], patterns: PatternReads): CallEvaluator =>
 	(table, param) =>
-		compiledExpr(table)({ value: undefined, column: () => undefined, closed, param }, patterns)
+		compiledExpr(table)(rowlessLeaves(closed, param), patterns)
 
 /**
  * What the host's evaluator reads beside a row, for the expressions a write evaluates: the name of each closed

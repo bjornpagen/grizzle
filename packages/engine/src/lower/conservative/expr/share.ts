@@ -11,23 +11,16 @@ import {
 	mapArgs,
 	nativeEqualityKey,
 	outsideSpec,
-	predicateTable,
 	type ScalarExpr,
 	type TypedLiteral,
 	withArgs
 } from "#compiler/ir/expr.ts"
 import type { ClosedTheoryRelation } from "#compiler/ir/law.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
-import {
-	compiledExpr,
-	type EvalLeaves,
-	noParamLeaf,
-	sqlNull
-} from "#compiler/scalar/compute/evaluate.ts"
+import { type EvalLeaves, rowlessValue, sqlNull } from "#compiler/scalar/compute/evaluate.ts"
 import { literalOfHost } from "#compiler/scalar/compute/literal.ts"
 import { connectiveOps, definedIdOf, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 
 /**
  * Sharing inside one scalar expression: the rewrite, before a term lowers, that evaluates a subterm it reads more than
@@ -407,11 +400,7 @@ class Sharing {
 
 	/** Whether the host's evaluation of `form`, which reads no row, stops at a precondition its operands fail. */
 	#stops(form: ScalarExpr): boolean {
-		const table = predicateTable(form)
-		const value = compiledExpr(table)(
-			{ value: undefined, column: () => undefined, closed: this.#scope.host, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
-		)
+		const value = rowlessValue(form, this.#scope.host)
 		return !value.ok && value.error.kind === "undefined"
 	}
 
@@ -607,11 +596,7 @@ class Sharing {
 		) {
 			return undefined
 		}
-		const table = predicateTable(form)
-		const value = compiledExpr(table)(
-			{ value: undefined, column: () => undefined, closed: this.#scope.host, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
-		)
+		const value = rowlessValue(form, this.#scope.host)
 		return !value.ok || value.value === sqlNull
 			? undefined
 			: this.#literal(literalOfHost(value.value, form.type), form)

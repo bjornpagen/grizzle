@@ -22,6 +22,8 @@ import {
 	type ColumnRef,
 	describeOp,
 	type ExprTable,
+	predicateTable,
+	type ScalarExpr,
 	type TableExpr,
 	type TableExprOf,
 	type TypedLiteral
@@ -51,7 +53,11 @@ import {
 	type Undefined
 } from "#compiler/scalar/compute/registry.ts"
 import { decimalOfText, doubleOfText } from "#compiler/scalar/lexical.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import {
+	type PatternReads,
+	ProgramPatterns,
+	tablePatterns
+} from "#compiler/scalar/regex/patterns.ts"
 import { normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	compareValues,
@@ -1459,6 +1465,28 @@ export const compiledExpr = (table: ExprTable): CompiledExpr => {
 	const made = compiledTable(table.exprs, table.root)
 	compiledTables.set(table, made)
 	return made
+}
+
+/**
+ * The leaves of an evaluation over no row (EvalLeaves): no VALUE and no column, the closed relations `closed` answers,
+ * and the call's parameters `param` reads, `noParamLeaf` where it reads no call.
+ */
+export const rowlessLeaves = (
+	closed: EvalLeaves["closed"],
+	param: EvalLeaves["param"]
+): EvalLeaves => ({ value: undefined, column: () => undefined, closed, param })
+
+/**
+ * The host's value of `form`, which reads no row and no call's parameters, its closed reads answered by `closed` and
+ * its regex membership by the patterns its own table admits: what PostgreSQL computes under pg_c_utf8, NULL included
+ * (sqlNull), or why the host has none (EvalStop), a precondition its operands fail among them.
+ */
+export const rowlessValue = (form: ScalarExpr, closed: EvalLeaves["closed"]): SqlResult => {
+	const table = predicateTable(form)
+	return compiledExpr(table)(
+		rowlessLeaves(closed, noParamLeaf),
+		ProgramPatterns.of(tablePatterns(table))
+	)
 }
 
 /**
