@@ -10,7 +10,7 @@
  * with 40001.
  *
  * Keysets relate to each other by one GROUP BY over their keys, each tagged by its keyset (`keysetWhere`,
- * `flaggedKeys`), never by a join of two: a CTE holds no statistics, so PostgreSQL estimates it at a row and may pair
+ * `flaggedRows`), never by a join of two: a CTE holds no statistics, so PostgreSQL estimates it at a row and may pair
  * every row of one with every row of the other.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"

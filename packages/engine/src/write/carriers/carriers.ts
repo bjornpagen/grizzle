@@ -108,12 +108,9 @@ export interface CarrierColumn extends HeadingColumn {
  *
  * So no statement names an object of the session, and its text and its identity are the program's alone: it is one
  * statement in every session (one queryid, one entry a budget holds), a session plans it once, and no session creates,
- * empties or drops anything to run a write. A relation kept the rows otherwise, a temporary table the session stood up
- * once: its OID was the session's, so every statement naming it was a new statement in each session; its stand-up was
- * DDL at each session's first call, catalog rows and invalidations every backend reads, and a queue of them past its
- * length reset every backend's plans; its reader was a function no plan saw into, so metis's assign read every test of
- * the catalog for one (edullm Q14); and its emptying truncated it past 100 pages, planning what read it again. A
- * setting writes no heap, no catalog and no WAL, and every plan over it stays valid. A setting lives until the
+ * empties or drops anything to run a write. A temporary table would be the session's: its OID would make every
+ * statement naming it a new statement in each session, its creation DDL at each session's first call, catalog rows and
+ * invalidations every backend reads, and its emptying a truncation that plans what reads it again. A setting writes no heap, no catalog and no WAL, and every plan over it stays valid. A setting lives until the
  * transaction ends, its value reverting there, and each flight writes every carrier it reads before any statement reads
  * it (write/program/compile.ts), so a reader never meets another flight's rows, a share's of one call among them.
  *

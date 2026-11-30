@@ -47,7 +47,7 @@ export interface RowColumn {
 }
 
 /**
- * A member relation's rows as every family statement writes them (draw.ts Row): its key fields, in key order; then
+ * A member relation's rows as every family statement writes them (runtime/write/fill.ts Row): its key fields, in key order; then
  * every other column the host writes, its caller's, drawn and accumulated fields in its field order, and then,
  * for each family it is a member of, in their order as members (`memberFamilies`), its drawn law columns: a counted
  * index ‹i›, ‹s›, a tree's ‹ps›, and each fold's hidden accumulators, by fold and plane, the before then the after. A

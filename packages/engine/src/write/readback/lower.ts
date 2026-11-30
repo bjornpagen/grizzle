@@ -121,10 +121,8 @@ export const deltaSourceIn = (
  * the write's one flight, so each statement delivering an attachment bare or as an option checks that type itself and
  * raises a breach through the installation's refusal function (`breachGuard`), which aborts the write.
  *
- * A compile lowers each distinct read-back once (Making `kept`): two ChangeSets of one role whose read-backs are one query
- * over one delta source at one numbering (a learner's answerTestItem and skipTestItem, nine read-backs alike, the
- * largest of 14,277 nodes) take the program the first lowered, where each lowered it again (qti's write compile at hub
- * 2c1aa525b: 68 s of skipTestItem's SERIALIZABLE compile in one read-back). What a caller reads of a read-back's
+ * A compile lowers each distinct read-back once (`Lowered`): two ChangeSets of one role whose read-backs are one query
+ * over one delta source at one numbering take the program the first lowered. What a caller reads of a read-back's
  * program is its delivery program alone (placeReadBack, the riding read-backs), never its query, plan or
  * certificates. A kept program's labels are the first lowering's: its generated names' origins, which travel in
  * diagnostics only and no statement prints (sql/naming.ts NameOrigin), and its delivered attachments' Attach nodes',
@@ -279,7 +277,7 @@ const deltaSource = (
 
 /**
  * What decides a read-back's lowering besides its query's digest (QueryDigest), the names it reads under and its law
- * model (`lowered`), digested: in its nodes' topological order, which is the structure the query's digest numbers
+ * model (`Lowered`), digested: in its nodes' topological order, which is the structure the query's digest numbers
  * (ir/dag.ts topoOrder), each node's kind, the delta source each Delta node reads, its relation and side as `deltas`
  * gives it, and each Attach's judged type, which its delivered attachment carries (runtime/lower/tree.ts AttachedTree)
  * and a delivery reads (served/read.ts servedAttach); its parameters' declarations; where its names start and which

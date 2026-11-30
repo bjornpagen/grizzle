@@ -322,11 +322,10 @@ export type FreshGroups =
  * from the member's group fields. Every owner a ChangeSet inserts is fresh and its members stand at slots 0 … n − 1
  * (write/family/nesting.ts), so such a member meets a stored row at its key only where its owner already stood with
  * members, whose value the inserted owner's differs from: the conflict is its owner's key's, never a slot the caller
- * named, since grizzle draws the index (claims' openSession of a session whose key stands with other notes, refused at
- * TestSession's primary key, where it named Visit's). A member whose group field is a key generation over its own fields
- * is keyed by what it states, and names its own key's law: its group may name another stored owner than the one it is
- * nested under, a line off its document's path at the stored document its path names, whose conflict is the line's
- * (generated-pk's case 90).
+ * named, since grizzle draws the index: a session opened at a key that stands with members is refused at the
+ * session's primary key, never its member's. A member whose group field is a key generation over its own fields is
+ * keyed by what it states, and names its own key's law: its group may name another stored owner than the one it is
+ * nested under, a line off its document's path at the stored document its path names, whose conflict is the line's.
  */
 export type MemberKey =
 	| { readonly kind: "own" }
@@ -1353,7 +1352,7 @@ const unionOf = (
  * contract's (scalar/natural.ts isDrawnType), a count past the carrier's greatest value refuses the statement on the
  * count's contract, the one law a count past the bound breaks, raised under the owner's key before PostgreSQL would
  * narrow the count into the column and raise 22003, as the contract's CHECK refuses a count past its bound within the
- * carrier. A count of a bigint carrier is drawn in its own carrier, as it was.
+ * carrier. A count of a bigint carrier is drawn in its own carrier.
  */
 const drawnCount = (
 	w: WriteContext,
@@ -1444,7 +1443,7 @@ const appendScan = (
 	 * its column or a generated field's generation over the fields it reads (scan.ts scannedValue), every column at once,
 	 * so the groups read their owners in one pass of each source however many columns they copy (`groups`); no source
 	 * repeats a key (a slot's facts are host-normalized, insert/input.ts readInput, and a stratum's nested rows are one
-	 * per key, program/bind.ts nestedPlans), so a group meets at most one row of each. None where no copy is held.
+	 * per key, runtime/write/nesting.ts nestedRows), so a group meets at most one row of each. None where no copy is held.
 	 */
 	const heldOwners = isNonEmpty(heldReads)
 		? ownerShapes().map((owners): PerGroup => {
@@ -2747,7 +2746,7 @@ const insertOf = (
  * - no stored row at its primary key, so it met a counted family's slot key, its group and hidden index, over a column
  *   the host drew from 0 for a group whose owner the stratum restates (FreshGroups `drawn`, scan.ts GroupState `base`):
  *   the group holds a stored member, a member joining a stored closed owner's family, which is refused on that family's
- *   own law, witnessed by the member's key (docs/schema.md "A closed owner's family is fixed when the owner is inserted"), the
+ *   own law, witnessed by the member's key, since a closed owner's family is fixed when the owner is inserted: the
  *   first such family in the member's order of its families (statements.ts memberFamilies), each read by one probe of
  *   the group for that row; or
  * - none of these: the statement's defect, as an insert's arbitration of every object raises it (write/refusal.ts
