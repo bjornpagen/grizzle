@@ -358,28 +358,40 @@ const insertOf = (tables: Tables, w: Write, place: () => number): string => {
 	}
 }
 
-/** The statements of a transaction's steps on `tables`, after its SET TRANSACTION. */
+/**
+ * The statements of a transaction's steps on `tables`, after its SET TRANSACTION, each savepoint named by its place
+ * among the transaction's (`founding_<n>`), its release and rollback naming it: a RELEASE PostgreSQL answers in an
+ * aborted transaction (25P02) leaves its savepoint standing, so a later ROLLBACK TO SAVEPOINT of one name shared by
+ * every savepoint rolled back to that earlier one and recovered the transaction, which went on and committed what the
+ * model, reading the transaction aborted at its refusal outside every rolled-back savepoint, holds it never committed
+ * (census 6's red at 69e5960d: a key's refusal inside a released savepoint, then a rolled-back one). A savepoint's own
+ * name is the transaction's, so a refusal is recovered from by the rollback of the savepoint it is in alone.
+ */
 const statementsOf = (
 	tables: Tables,
 	t: Transaction,
 	place: () => number
-): ReadonlyArray<string> => [
-	`SET TRANSACTION ISOLATION LEVEL ${t.level}`,
-	...Arr.map(stepsOf(t), (step) => {
-		switch (step.kind) {
-			case "insert":
-				return insertOf(tables, step, place)
-			case "savepoint":
-				return "SAVEPOINT founding"
-			case "release":
-				return "RELEASE SAVEPOINT founding"
-			case "rollback":
-				return "ROLLBACK TO SAVEPOINT founding"
-			case "immediate":
-				return "SET CONSTRAINTS ALL IMMEDIATE"
-		}
-	})
-]
+): ReadonlyArray<string> => {
+	let savepoints = 0
+	return [
+		`SET TRANSACTION ISOLATION LEVEL ${t.level}`,
+		...Arr.map(stepsOf(t), (step) => {
+			switch (step.kind) {
+				case "insert":
+					return insertOf(tables, step, place)
+				case "savepoint":
+					savepoints += 1
+					return `SAVEPOINT founding_${String(savepoints)}`
+				case "release":
+					return `RELEASE SAVEPOINT founding_${String(savepoints)}`
+				case "rollback":
+					return `ROLLBACK TO SAVEPOINT founding_${String(savepoints)}`
+				case "immediate":
+					return "SET CONSTRAINTS ALL IMMEDIATE"
+			}
+		})
+	]
+}
 
 /**
  * A schedule's transactions on one installation, each held to the model (`modelOf`): committed exactly where the model

@@ -22,7 +22,7 @@
  * seal refused committed by the unsealed twin.
  */
 import { type Reached } from "@bjornpagen/testing/features"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	openTemplate,
@@ -75,13 +75,28 @@ export const aSealedUnitsRowsAtAKeyAreInsertedOnlyByTheTransactionThatFoundedItT
 			kind: "specification",
 			name: "the seal's meaning: a row at a key committed exactly where no other transaction founded the unit there, refused at its statement otherwise under 23503 and the unit's seal law, a rolled-back savepoint taking its foundings; the unsealed twin committing what its keys admit"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/sealed.test.ts#aSealedUnitsRowsAtAKeyAreInsertedOnlyByTheTransactionThatFoundedItThere:-:0.2.0.3.1.2.0.0.0.0.0.1.1.0.0.1.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"a READ COMMITTED transaction inserts Sheet 1 twice in a released savepoint, refused by Sheet's key, then rolls a second savepoint back and inserts Sheet 1 again; a later one inserts Sheet 1. Under one savepoint name the rollback went back to the first savepoint, which the refused RELEASE left standing, and the first transaction committed Sheet 1, so the later one met 23505 where the model commits it (census 6 at 69e5960d, rotating seed 0xf3b6d005)",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/seal.ts",
 				original: "\t\t\t\t\tcondition: foreign,",
 				replacement: "\t\t\t\t\tcondition: lit.bool(false),",
 				why: "The seal guard's check is dropped, so it always passes: a later transaction's row at a unit an earlier one founded commits, as the unsealed twin's does."
+			},
+			{
+				file: "test/pg/laws/sealed.fixtures.ts",
+				original: `\t\t\t\t\treturn \`ROLLBACK TO SAVEPOINT founding_\${String(savepoints)}\`\n`,
+				replacement: '\t\t\t\t\treturn "ROLLBACK TO SAVEPOINT founding_1"\n',
+				why: "Every rollback names the transaction's first savepoint: one a refused RELEASE left standing is rolled back to, the transaction recovers and commits a row the model holds it never committed; the kept case fails."
 			}
 		]
 	})
