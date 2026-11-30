@@ -325,8 +325,6 @@ export interface ProbeSql {
 	readonly ctes: ReadonlyArray<Cte>
 	/** The refusal CTE, at most one row: the requested fact's written fields, then the signed ordinal. */
 	readonly refusal: string
-	/** A written field's column of the refusal row. */
-	readonly refusalCol: (f: LawField) => Expr
 	/**
 	 * The refused fact's value at any field: a written field's column, or a generated field's value computed from the
 	 * row's written fields by its generation expression, the value PostgreSQL would have stored, so the refusal row
@@ -806,7 +804,6 @@ export const buildProbe = (
 	return {
 		ctes,
 		refusal,
-		refusalCol,
 		refusalValue: requestedValue(w, relation, fields, refusalCol),
 		ordinal: col(refusal, ordinalCol),
 		gate: notExists(simpleSelect(one, [cteRef(refusal)], undefined)),

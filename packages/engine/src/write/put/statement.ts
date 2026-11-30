@@ -24,7 +24,6 @@ import type {
 	Select,
 	SetCore,
 	StatementText,
-	Target,
 	Update
 } from "#compiler/sql/ast.ts"
 
@@ -291,14 +290,13 @@ const sameKeyArm = (
 	w: WriteContext,
 	head: ReturnType<typeof putHead>,
 	r4: string,
-	prefix: ReadonlyArray<Target>,
 	groups: ReadonlyArray<FieldColumns<string>>
 ): SetCore => {
 	const r4Col = (f: LawField) => col(r4, head.keys.of(f))
 	const facts = groups.flatMap((group) => group.pairs.map((p) => target(head.requested(p.field))))
 	return provedCore(
 		"keyed",
-		[...prefix, ...facts, target(lit.bool(true))],
+		[...facts, target(lit.bool(true))],
 		[
 			join(
 				cteRef(head.r1),
@@ -310,13 +308,13 @@ const sameKeyArm = (
 	)
 }
 
-/** A put statement's outer SELECT over its verdict rows `body`: the verdict CTE, the refusal CTE of
+/** A put statement's outer SELECT over its verdict rows `verdicts`: the verdict CTE, the refusal CTE of
  * `arms`, and the delivered columns, `deliver` of the verdict CTE, guarded. */
 const guardedPut = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: ReadonlyArray<Cte>,
-	verdicts: { readonly body: Select["body"]; readonly columns: ReadonlyArray<string> },
+	verdicts: Select["body"],
 	arms: (rv: string) => NonEmptyReadonlyArray<RefusalArm>,
 	deliver: (rv: string) => ReadonlyArray<ReturnedColumn>
 ): WithSelect => {
@@ -324,7 +322,7 @@ const guardedPut = (
 	const verdictCte: Cte = {
 		name: rv,
 		materialized: "MATERIALIZED",
-		query: select(verdicts.body)
+		query: select(verdicts)
 	}
 	const guarded = refusalGuard({ supply, schema: w.names.schema, verdicts: rv, arms: arms(rv) })
 	return {
@@ -474,7 +472,7 @@ export const buildUpsert = <T extends StatementText>(
 			w,
 			supply,
 			ctes,
-			{ body, columns: [...returned.columns, cU] },
+			body,
 			(rv) =>
 				probeArms(ownRefusal(relation.name), probe.checks, col(rv, cU), (f) =>
 					col(rv, returned.of(f))
@@ -585,13 +583,13 @@ export const buildUpdateFrom = <T extends StatementText>(
 				[cteRef(r2)],
 				undefined
 			),
-			sameKeyArm(w, head, r4, [], [fresh, old])
+			sameKeyArm(w, head, r4, [fresh, old])
 		])
 		const ast = guardedPut(
 			w,
 			supply,
 			ctes,
-			{ body, columns: [...fresh.columns, ...old.columns, c9] },
+			body,
 			(rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)],
 			text
 		)
