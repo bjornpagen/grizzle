@@ -24,7 +24,16 @@ import { floatImage } from "#compiler/lower/conservative/expr/ops.ts"
 import { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import { type DigestPart, digestPartOf, handleDigest } from "#compiler/scalar/variant-digest.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import { binary, call, cast, eq, lit, qualifiedCall, types } from "#compiler/sql/build.ts"
+import {
+	binary,
+	call,
+	cast,
+	digestOfHex,
+	eq,
+	lit,
+	qualifiedCall,
+	types
+} from "#compiler/sql/build.ts"
 
 /** The variant a type is, or a defect: an operation of a variant is typed over one (scalar/compute/typing.ts). */
 const variantOf = (expr: ScalarExpr): VariantInfo => {
@@ -84,7 +93,7 @@ const elseBytes = (x: Expr): Expr =>
 
 /** A digest's bytes as a literal, `decode('<hex>', 'hex')`. */
 const bytesLiteral = (digest: Sha256): Expr =>
-	call("decode", [lit.text(Sha256.toHex(digest), types.text), lit.text("hex", types.text)])
+	digestOfHex(lit.text(Sha256.toHex(digest), types.text))
 
 /** A float type's carrier, a real's or a double's. */
 const floatOf = (type: ScalarType): "float4" | "float8" =>

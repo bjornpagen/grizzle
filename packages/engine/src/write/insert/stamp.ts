@@ -86,13 +86,11 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 import { statedKey } from "#compiler/write/family/keyset.ts"
 import { written } from "#compiler/write/family/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** One head's stamps of an insert: its stamp source, the stamped fields it fills, and its CTE's names. */
 interface StampGroup extends HeadStamps {

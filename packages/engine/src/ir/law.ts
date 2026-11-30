@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { DeclaredName, Identity, IndexMethod, HeldName } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -708,6 +709,12 @@ export interface FamilyId {
 
 /** A family's key: one count counts one family. */
 export const familyKey = (id: FamilyId): string => `${id.owner}\u0000${id.count}`
+
+/**
+ * A family's name as a record holds it (core/causes.ts FamilyName), a refusal's or a binding's: its owner and its count
+ * alone, whatever else the id it is read from carries.
+ */
+export const familyNameOf = (id: FamilyId): FamilyName => ({ owner: id.owner, count: id.count })
 
 /** A generated field's law, by its relation and field (the `generated` arm of the public Law): its term has a value at
  * every row. */

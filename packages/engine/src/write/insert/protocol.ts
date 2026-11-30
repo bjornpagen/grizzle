@@ -26,7 +26,7 @@ import type {
 	StatementText,
 	Target
 } from "#compiler/sql/ast.ts"
-import { namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 
 import {
 	and,
@@ -185,8 +185,6 @@ const occupantVerdict = (insert: {
 	readonly of: InsertOf
 }): "conflict" | "met" =>
 	insert.of === "insert" && insert.relation.inserts === "race" ? "met" : "conflict"
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** No stored row of `relation` holds the requested fact's value at `key`, its insert's arbiter key, read at `requested`:
  * NOT EXISTS over the probe of `relation` at that key (probe.ts storedAt), each key field compared at its type. */

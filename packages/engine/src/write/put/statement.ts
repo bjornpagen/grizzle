@@ -44,7 +44,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { namedBody, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
@@ -193,8 +193,6 @@ interface UpsertSpec extends PutSpec {
 	readonly input: RelationInput
 	readonly arbiter: KeyArbiter
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** The shared head of every put statement: the input CTE r1 reading the member as facts of the relation, cast into its
  * column types, and the same-key check r4 when the input is not proved unique on the key.

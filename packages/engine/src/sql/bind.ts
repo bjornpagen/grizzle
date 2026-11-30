@@ -122,6 +122,7 @@ import {
 import {
 	type Alias,
 	type AdviceScope,
+	internal,
 	namedQuery,
 	type Scope,
 	ViewScope
@@ -3515,7 +3516,7 @@ class Binder {
 	}
 
 	#alias(written: string | undefined): Alias {
-		return this.#scope.alias({ kind: "internal", purpose: `bound ${written ?? "source"}` })
+		return this.#scope.alias(internal(`bound ${written ?? "source"}`))
 	}
 
 	/** `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them. */

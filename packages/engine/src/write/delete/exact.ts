@@ -36,7 +36,7 @@ import {
 	target,
 	targetAs
 } from "#compiler/sql/build.ts"
-import { namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import type { DeleteAnchor } from "#compiler/write/delete/anchor.ts"
 import { statedKey } from "#compiler/write/family/keyset.ts"
@@ -94,8 +94,6 @@ interface AnchoredDeleteSpec {
 	readonly relation: RelationInfo
 	readonly anchor: DeleteAnchor
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** The DELETE's matching part and the CTEs it reads, under its target alias `r3`: the statement around it (deletion)
  * returns the complete facts it removed, which delta.removed and the netting across strata read. */

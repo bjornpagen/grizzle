@@ -24,6 +24,7 @@ import {
 	binary,
 	call,
 	cast,
+	floatType,
 	isIn,
 	lit,
 	not,
@@ -380,7 +381,7 @@ const registryForm = (
  * (write/borrow/lock.ts).
  */
 export const canonicalForm = (x: Expr, carrier: NonIdentityCarrier): Expr =>
-	binary("+", x, lit.float(0, carrier === "float4" ? types.real : types.double))
+	binary("+", x, lit.float(0, floatType(carrier)))
 
 /**
  * A native call's operands as PostgreSQL must read them (registry.ts OperandReading): as they are for an overload that

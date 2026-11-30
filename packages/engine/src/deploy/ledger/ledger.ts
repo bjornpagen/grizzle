@@ -14,9 +14,7 @@ import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { isolationTrigger } from "#compiler/physical/ddl/isolation.ts"
 import {
-	digestOfHex,
 	folderOrdinal,
-	hexOfDigest,
 	ledgerHeadColumns,
 	ledgerHeadTableName,
 	ledgerTableName,
@@ -47,8 +45,10 @@ import {
 	cast,
 	col,
 	cUtf8Collation,
+	digestOfHex,
 	eq,
 	ge,
+	hexOfDigest,
 	lit,
 	namedType,
 	objectName,
@@ -114,7 +114,7 @@ const digestColumn = (schema: string, name: string): ColumnDef => ({
 	generated: undefined
 })
 
-/** The bytes a digest's text parameter $n spells (physical/ddl/ledger.ts digestOfHex). */
+/** The bytes a digest's text parameter $n spells (sql/build.ts digestOfHex). */
 const digestParam = (n: number): Expr => digestOfHex(param(n, types.text))
 
 /** The ledger's columns in table order: the rows statement's columns c1 to c7. */
@@ -190,7 +190,7 @@ export const ledgerDigests = ledgerColumns.filter((c) => ledgerColumnTypes[c] ==
  *   )
  *
  * Each digest, a snapshot's fingerprint or a text's, is its 32 bytes under the installation's digest domain
- * (`digestColumn`), written from the hex the shell holds it in and read back as that hex (physical/ddl/ledger.ts
+ * (`digestColumn`), written from the hex the shell holds it in and read back as that hex (sql/build.ts
  * digestOfHex, hexOfDigest).
  *
  * The ledger holds a folder row (ordinal 0) plus one row per file, and a file's row is inserted inside that file's own

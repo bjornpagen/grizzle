@@ -1,6 +1,12 @@
 import type { Identification } from "#compiler/analysis/physical/fds.ts"
 import type { Direction } from "#compiler/core/order.ts"
-import type { CompletedOrder, GroupOrders, Heading, NodeOf } from "#compiler/ir/rel.ts"
+import {
+	type CompletedOrder,
+	type GroupOrders,
+	type Heading,
+	type NodeOf,
+	sameCompletedOrder
+} from "#compiler/ir/rel.ts"
 import {
 	type ColumnMap,
 	columnIn,
@@ -101,11 +107,7 @@ export const sharedOrder = (
 	consumer: string
 ): CompletedOrder => {
 	const [first, ...rest] = orders
-	const apart = rest.some(
-		(o) =>
-			o.keys.length !== first.keys.length ||
-			o.keys.some((k, i) => k.column !== first.keys[i]?.column || k.dir !== first.keys[i].dir)
-	)
+	const apart = rest.some((o) => !sameCompletedOrder(o, first))
 	if (apart || first.keys.some((k) => !heading.some((c) => c.name === k.column))) {
 		return refuse(
 			"UnsupportedOperation",

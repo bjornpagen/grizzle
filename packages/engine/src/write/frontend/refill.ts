@@ -31,7 +31,7 @@ import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { appendStartOf, type FillOrder } from "#compiler/ir/fill.ts"
-import { columnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
+import { columnKey, familyKey, familyNameOf, type RelationInfo } from "#compiler/ir/law.ts"
 
 /** One of a stratum's writes as its refills start from it: its change, where it is, and where a put's rows come from. */
 export interface StratumWrite {
@@ -246,10 +246,7 @@ export const stratumRefill = (
 		return Result.err(
 			stale(closure.cycle.path, closure.cycle.path.reader, {
 				kind: "cycle",
-				refills: mapNonEmpty(closure.cycle.refills, (f) => ({
-					owner: f.id.owner,
-					count: f.id.count
-				}))
+				refills: mapNonEmpty(closure.cycle.refills, (f) => familyNameOf(f.id))
 			})
 		)
 	}
@@ -259,7 +256,7 @@ export const stratumRefill = (
 		return Result.err(
 			stale(treePath, treePath.reader, {
 				kind: "tree",
-				tree: { owner: tree.owner, count: tree.count }
+				tree: familyNameOf(tree)
 			})
 		)
 	}
@@ -271,7 +268,7 @@ export const stratumRefill = (
 			return Result.err(
 				stale(p, p.reader, {
 					kind: "chained",
-					refill: { owner: change.family.id.owner, count: change.family.id.count }
+					refill: familyNameOf(change.family.id)
 				})
 			)
 		}
@@ -294,7 +291,7 @@ export const stratumRefill = (
 				return Result.err(
 					stale(path, path.reader, {
 						kind: "edit",
-						family: { owner: reached.owner, count: reached.count }
+						family: familyNameOf(reached)
 					})
 				)
 			}
@@ -340,7 +337,7 @@ export const stratumRefill = (
 				at: appending.loc,
 				op: appending.change.op,
 				member: member.name,
-				family: { owner: queriedWay.hop.family.id.owner, count: queriedWay.hop.family.id.count },
+				family: familyNameOf(queriedWay.hop.family.id),
 				copy: columnKey(copy.from),
 				owner: queriedWay.hop.family.owner.name,
 				through: columnKey(copy.to),

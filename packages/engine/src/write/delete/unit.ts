@@ -106,7 +106,7 @@ import {
 	types,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { nestedRowsCte } from "#compiler/write/family/additions.ts"
 import {
@@ -135,17 +135,7 @@ import {
 } from "#compiler/write/family/keyset.ts"
 import type { Shaped } from "#compiler/write/family/scan.ts"
 import type { RowLayout } from "#compiler/write/family/statements.ts"
-import {
-	columnAt,
-	deletedResult,
-	type FamilyReturning,
-	type FamilyWriteSql,
-	installed,
-	internal,
-	slotReader,
-	tableAs,
-	taggedRows
-} from "#compiler/write/family/written.ts"
+import { columnAt, deletedResult, type FamilyReturning, type FamilyWriteSql, installed, slotReader, tableAs, taggedRows } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import {
 	readInput,

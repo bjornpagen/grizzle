@@ -38,7 +38,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import type { NameSupply } from "#compiler/sql/naming.ts"
+import { internal, type NameSupply } from "#compiler/sql/naming.ts"
 
 /** The installed refusal function of a schema, `<schema>.<refuse>(text, text, text) RETURNS boolean`: a function every
  * role executes (physical/ddl/roles.ts addWorlds), a write statement's refusals, a context source's (sql/print.ts
@@ -400,8 +400,6 @@ export const breachGuard =
 	(schema: string): BreachGuard =>
 	(supply, [first, ...rest]) =>
 		sourcedRefusalGuard(supply, schema, [breachArm(first), ...rest.map(breachArm)])
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** The refusal CTE and guard (see `refusalGuard`) of arms over sources of their own, each arm reading its rows: a
  * statement whose refusals stand in more than its verdict rows, ranked and ordered together as one guard's. */

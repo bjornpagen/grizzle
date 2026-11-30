@@ -651,6 +651,12 @@ export type ScalarExpr = ExprSpec &
 export type TableExpr = ExprSpecOver<TableArgs> &
 	Effects & { readonly id: ExprId; readonly deps: ExprDeps }
 
+/**
+ * Whether an expression reads no relation: no column of any node, so its value is the statement's alone, a constant or
+ * what its parameters fix, whatever row it stands at.
+ */
+export const readsNoRelation = (e: Pick<ScalarExpr, "deps">): boolean => e.deps.nodes.length === 0
+
 export type ExprOf<K extends ExprKind> = Extract<ScalarExpr, { readonly kind: K }>
 export type TableExprOf<K extends ExprKind> = Extract<TableExpr, { readonly kind: K }>
 

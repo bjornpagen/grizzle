@@ -70,7 +70,7 @@ import {
 	transformStatement
 } from "#compiler/sql/transform.ts"
 import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
-import { tableMaxColumns } from "#compiler/write/carriers/carriers.ts"
+import { tableMaxColumns } from "#compiler/core/page.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {

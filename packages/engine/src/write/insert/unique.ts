@@ -55,7 +55,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { requestedValue, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { atObject, atRow, storedAt, withinRow } from "#compiler/write/probe.ts"
@@ -339,8 +339,6 @@ export interface ProbeSql {
 	/** The checks probed, the i-th of ordinal i + 1. */
 	readonly checks: NonEmptyReadonlyArray<UniqueObject>
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** What an object a probe checks refuses a fact it meets as, the fact's values read by `value` (`probeArms`). */
 export type ObjectRefusal = (u: UniqueObject, value: (f: LawField) => Expr) => ArmRefusal

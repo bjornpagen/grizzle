@@ -412,9 +412,32 @@ const bitsByte = (x: Expr, i: number): Expr =>
 const signByte = (x: Expr, carrier: "float4" | "float8"): Expr =>
 	bitsByte(carrier === "float4" ? cast(x, types.double) : x, 0)
 
+/**
+ * The encoding a digest travels in between the shell and its bytea column: lowercase hex, the spelling every
+ * fingerprint and file digest the shell holds is in (snapshot.json, meta.json; core/sha256.ts sha256Hex), rendered at
+ * this boundary from the 32 bytes the column stores.
+ *
+ * @formatConstant PostgreSQL 19's encode and decode format name for hexadecimal
+ */
+const hexEncoding = "hex"
+
+/**
+ * The bytes a digest's hex spells, `decode(<hex>, 'hex')`: how a fingerprint or a file's digest enters its column, and a
+ * digest literal its bytes.
+ */
+export const digestOfHex = (hex: Expr): Expr =>
+	call("decode", [hex, lit.text(hexEncoding, types.text)])
+
+/** A digest column's bytes as their hex, `encode(<digest>, 'hex')`: how a rows statement reads one back. */
+export const hexOfDigest = (digest: Expr): Expr =>
+	call("encode", [digest, lit.text(hexEncoding, types.text)])
+
+/** A float carrier's SQL type: a float4's `real`, a float8's `double precision`. */
+export const floatType = (carrier: "float4" | "float8"): TypeRef =>
+	carrier === "float4" ? types.real : types.double
+
 /** A float type's +0, a literal of its SQL type. */
-const floatZero = (carrier: "float4" | "float8"): Expr =>
-	lit.float(0, carrier === "float4" ? types.real : types.double)
+const floatZero = (carrier: "float4" | "float8"): Expr => lit.float(0, floatType(carrier))
 
 /**
  * Of two floats PostgreSQL's equality holds equal, whether they are one value, as a fact's identity reads them: either

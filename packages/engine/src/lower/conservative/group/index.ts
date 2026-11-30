@@ -39,6 +39,7 @@ import {
 	countStar,
 	derived,
 	eq,
+	floatType,
 	keyedRead,
 	lit,
 	operandSelect,
@@ -55,7 +56,7 @@ const argumentOf = (args: ReadonlyArray<Expr>): Expr => defined(args[0], "an agg
 
 /** A float type's zero of one sign, a literal of its SQL type. */
 const zeroOf = (float: "float4" | "float8", negative: boolean): Expr =>
-	lit.float(negative ? -0 : 0, float === "float4" ? types.real : types.double)
+	lit.float(negative ? -0 : 0, floatType(float))
 
 /**
  * What an aggregate's argument proves of a float's -0, which a float's zero work reads (aggregateExpr): `unsigned`, that

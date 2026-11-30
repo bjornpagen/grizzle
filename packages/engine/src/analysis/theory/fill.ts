@@ -53,7 +53,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { lastNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
-import type { FamilyName, FilledLater, FillAxis, UnwritableCause } from "#compiler/core/causes.ts"
+import type { FilledLater, FillAxis, UnwritableCause } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -79,11 +79,12 @@ import {
 import {
 	columnKey,
 	familyKey,
+	familyNameOf,
+	fieldColumn,
 	type LawField,
 	type LawRelation,
 	type NativeColumn,
-	type TableRelation,
-	fieldColumn
+	type TableRelation
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
@@ -119,9 +120,6 @@ export const withGenerationInputs = (
 }
 
 /** A native column's identity within its relation: a field by its name, a law column by its identifier. */
-
-/** A family as a refusal names it. */
-const named = (f: Family): FamilyName => ({ owner: f.id.owner, count: f.id.count })
 
 const sameFamily = (a: Family, b: Family): boolean => familyKey(a.id) === familyKey(b.id)
 
@@ -490,7 +488,7 @@ const lawAndFamily = (rule: FillRule): { readonly law: LawId; readonly family: F
 const readLater = (writer: FillWriter, read: FillWriter): FilledLater | undefined =>
 	read.kind === "walk" || (writer.kind === "counted" && sameFamily(writer.family, read.family))
 		? undefined
-		: { kind: "countedFill", family: named(read.family) }
+		: { kind: "countedFill", family: familyNameOf(read.family.id) }
 
 /** A column of a draft layout: its entry, the row's own columns it reads, and everything it waits on. */
 interface DraftColumn {
@@ -667,7 +665,10 @@ const ownerLater = (
 	const writer = target.entry.writer
 	if (writer.kind === "counted") {
 		if (!sameFamily(writer.family, family)) {
-			return { kind: "later", later: { kind: "countedFill", family: named(writer.family) } }
+			return {
+				kind: "later",
+				later: { kind: "countedFill", family: familyNameOf(writer.family.id) }
+			}
 		}
 		return target.waits.settling
 			? { kind: "later", later: { kind: "afterMembers" } }
@@ -751,7 +752,7 @@ const unwritable = (
 			return {
 				relation: start.member.name,
 				family: start,
-				cause: { kind: "nestingCycle", families: cycle.toReversed().map(named) }
+				cause: { kind: "nestingCycle", families: cycle.toReversed().map((f) => familyNameOf(f.id)) }
 			}
 		}
 	}
@@ -768,7 +769,7 @@ const unwritable = (
 			return {
 				relation: root,
 				family: cycle[0],
-				cause: { kind: "unitCycle", root, families: cycle.map(named) }
+				cause: { kind: "unitCycle", root, families: cycle.map((f) => familyNameOf(f.id)) }
 			}
 		}
 	}
@@ -810,7 +811,7 @@ export const fillOrder = (
 				field: u.field,
 				law: u.law,
 				axis: u.axis,
-				family: named(u.family),
+				family: familyNameOf(u.family.id),
 				source: u.source,
 				later: u.later
 			})

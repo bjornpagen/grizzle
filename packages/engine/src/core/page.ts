@@ -57,3 +57,21 @@ export const itemIdBytes = 4
  * @verified 2026-11-20
  */
 export const heapTupleHeaderBytes = 23
+
+/**
+ * The most columns one table of PostgreSQL holds, MaxHeapAttributeNumber: a stored relation's table with the tag columns
+ * added to it, a view and a stored derived relation's table, each refused as ResourceBound where it is emitted
+ * (physical/ddl/context.ts), since PostgreSQL refuses the statement with 54011, "tables can have at most 1600 columns". A
+ * column the table once held and dropped counts too, which a migration cannot see: PostgreSQL refuses such an ADD COLUMN
+ * itself.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0
+ * @unit columns
+ * @scope one table or view, its dropped columns included
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/access/htup_details.h#L48
+ * @quote #define MaxHeapAttributeNumber 1600
+ * @verified 2026-11-20
+ */
+export const tableMaxColumns = 1_600

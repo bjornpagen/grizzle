@@ -38,13 +38,16 @@ import type {
  */
 export type Encoder = (value: unknown) => Result.Result<ParamText, EncodingFailure>
 
+/** A fact as the host holds it: each field's value by the field's name. */
+export type Fact = { readonly [field: string]: unknown }
+
 /**
  * An admitted fact (scalar/values/identity.ts) with its identity, factIdentity's over the input's heading: each field's
  * canonical text in field-name order, keyed (core/text.ts TextsId), the key's order the canonical order of facts.
  */
 export interface IdentifiedFact {
 	readonly identity: TextsId
-	readonly fact: { readonly [field: string]: unknown }
+	readonly fact: Fact
 }
 
 declare const normalFactsBrand: unique symbol
@@ -61,7 +64,7 @@ declare const normalFactsBrand: unique symbol
  */
 export interface NormalFacts {
 	/** The admitted facts, frozen, in canonical order. */
-	readonly facts: ReadonlyArray<{ readonly [field: string]: unknown }>
+	readonly facts: ReadonlyArray<Fact>
 	/** The same facts each with its identity. */
 	readonly entries: ReadonlyArray<IdentifiedFact>
 	readonly [normalFactsBrand]: true

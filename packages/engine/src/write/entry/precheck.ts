@@ -22,6 +22,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { internal } from "#compiler/sql/naming.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import {
 	filterFields,
@@ -187,8 +188,6 @@ const membershipOf = (
 		fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
 	)
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** The check of `input`, an addition's facts (see `buildEntryCheck`).
  *

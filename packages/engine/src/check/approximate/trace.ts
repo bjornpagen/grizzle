@@ -4,11 +4,12 @@ import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
+	canonicalPeeled,
 	describeOp,
 	exprClosure,
 	fieldReads,
-	type ScalarExpr,
-	canonicalPeeled
+	readsNoRelation,
+	type ScalarExpr
 } from "#compiler/ir/expr.ts"
 import {
 	exprsOf,
@@ -143,9 +144,6 @@ const anchorKeys = (source: RelNode): ReadonlyArray<KeySet> => {
 	}
 }
 
-/** Whether an expression reads no row: a parameter, a literal, or an operation over them. */
-const readsNoRow = (e: ScalarExpr): boolean => e.deps.nodes.length === 0
-
 /**
  * The conjuncts of the rule's filters in `chain` that fix a variable to a value that reads no row, `x = c` or `c = x`
  * for a column x of the filter's input, which names its region variable (toRegion).
@@ -166,7 +164,7 @@ const fixingConjuncts = (chain: ReadonlyArray<RelNode>): ReadonlyArray<FixingCon
 						return []
 					}
 					const fixed = (x: ScalarExpr, c: ScalarExpr): ReadonlyArray<FixingConjunct> =>
-						x.kind === "column" && x.column.node === node.input.id && readsNoRow(c)
+						x.kind === "column" && x.column.node === node.input.id && readsNoRelation(c)
 							? [{ name: x.column.name, node: node.input.id, conjunct }]
 							: []
 					return [...fixed(a, b), ...fixed(b, a)]
@@ -184,7 +182,7 @@ const anchorOf = (
 ): Omit<Anchor, "reads"> | undefined => {
 	const conditions = fixing.filter((f) => o.bindings.some((b) => b.var.name === f.name))
 	const fixed = new Set([
-		...o.constants.filter((c) => readsNoRow(c.expr)).map((c) => c.column),
+		...o.constants.filter((c) => readsNoRelation(c.expr)).map((c) => c.column),
 		...o.bindings.filter((b) => conditions.some((f) => f.name === b.var.name)).map((b) => b.column)
 	])
 	return anchorKeys(o.source).some((k) => k.every((field) => fixed.has(field)))
@@ -205,7 +203,7 @@ const queryVectorOf = (
 		| { readonly chain: ReadonlyArray<RelNode>; readonly region: NodeOf<"MatchRegion"> }
 		| undefined
 ): QueryVector | undefined => {
-	if (readsNoRow(e)) {
+	if (readsNoRelation(e)) {
 		return { kind: "constant", expr: e }
 	}
 	if (regioned === undefined || e.deps.nodes.some((n) => n !== input.id)) {

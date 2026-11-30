@@ -41,11 +41,9 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import { type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /**
  * One borrow as its arm of the borrow statement takes it: whether exclusive, and what it locks, a lock kind

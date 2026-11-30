@@ -11,6 +11,7 @@ import type { GeneratedLawId } from "#compiler/core/ids.ts"
 import { everyFact, type ExprDesc, type SideDesc, type TermDesc } from "#compiler/ir/desc.ts"
 import { type Family, orderOf } from "#compiler/ir/family.ts"
 import {
+	familyNameOf,
 	fieldNames,
 	generatedLaw,
 	generationOf,
@@ -77,7 +78,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 				kind: "family",
 				order: orderOf(d.family),
 				member: memberSide(d.family),
-				slots: Object.freeze({ owner: d.family.id.owner, count: d.family.id.count })
+				slots: Object.freeze(familyNameOf(d.family.id))
 			})
 		case "tree": {
 			const terms: SideDesc["terms"] = [
@@ -91,7 +92,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 					terms: Object.freeze(terms),
 					selection: everyFact
 				}),
-				slots: Object.freeze({ owner: d.family.id.owner, count: d.family.id.count }),
+				slots: Object.freeze(familyNameOf(d.family.id)),
 				root: Object.freeze(mapNonEmpty(d.family.shape.root, (r) => r.name))
 			})
 		}
@@ -100,7 +101,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 		case "fold":
 			return Object.freeze({
 				kind: "fold",
-				family: Object.freeze({ owner: d.family.owner, count: d.family.count }),
+				family: Object.freeze(familyNameOf(d.family)),
 				monoid: d.monoid,
 				step: side(d.step),
 				end: side(d.end)

@@ -19,6 +19,7 @@ import {
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type CertificateRule, makeCertificate } from "#compiler/ir/certificate.ts"
+import { readsNoRelation } from "#compiler/ir/expr.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import {
 	type ColumnMap,
@@ -463,7 +464,7 @@ export const approximateLowerer =
 		const where = eligibility(cx, env, trace, outputs, at)
 		const unique = uniqueSource(facts, node, [projection, ...trace.upper])
 		const constant = new Set(
-			projection.out.filter((o) => o.expr.deps.nodes.length === 0).map((o) => o.name)
+			projection.out.filter((o) => readsNoRelation(o.expr)).map((o) => o.name)
 		)
 		const orderBy: ReadonlyArray<OrderItem> = [
 			asc(distanceAt()),

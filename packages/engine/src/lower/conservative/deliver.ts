@@ -14,6 +14,7 @@ import {
 	type Heading,
 	type NodeOf,
 	type RelNode,
+	sameCompletedOrder,
 	soleOrder
 } from "#compiler/ir/rel.ts"
 import { withAdmission } from "#compiler/lower/conservative/admission.ts"
@@ -122,13 +123,10 @@ const printedStatement = (
 	return { ast, sql: unwrap(emit(ast, supply.map(), costChosen)) }
 }
 
-const sameOrder = (a: CompletedOrder, b: CompletedOrder): boolean =>
-	a.keys.length === b.keys.length &&
-	a.keys.every((k, i) => k.column === b.keys[i]?.column && k.dir === b.keys[i].dir)
-
 /** Whether two heading groups' orders are one: each group's the same. */
 const sameOrders = (a: GroupOrders, b: GroupOrders): boolean =>
-	a.length === b.length && a.every((o, i) => sameOrder(o, defined(b[i], "a group's order")))
+	a.length === b.length &&
+	a.every((o, i) => sameCompletedOrder(o, defined(b[i], "a group's order")))
 
 /**
  * How a plan bounds and orders its heading groups: not at all; in the ordered result's orders; by an uncorrelated

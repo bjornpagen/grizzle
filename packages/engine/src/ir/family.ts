@@ -165,8 +165,14 @@ export const familyOrder: Comparator<Family> = combineAll([
 	mapInput(compareStrings, (f: Family) => f.id.count)
 ])
 
-/** Whether a family is the tree of the relation `relation`: its family over itself whose members are a tree's. */
-export const isTreeOf = (f: Family, relation: string): boolean =>
+/** A family whose members are a tree's (MemberShape `tree`). */
+export type TreeFamily = Family & { readonly shape: TreeMembers }
+
+/**
+ * Whether a family is the tree of the relation `relation`: its family over itself whose members are a tree's, read
+ * back as one (TreeFamily).
+ */
+export const isTreeOf = (f: Family, relation: string): f is TreeFamily =>
 	f.shape.kind === "tree" && f.member.name === relation && f.owner.name === relation
 
 /** Whether `column` is a before or an after of a plane of one of `family`'s folds, a law column when hidden. */

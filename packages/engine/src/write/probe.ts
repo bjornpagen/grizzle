@@ -46,10 +46,8 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import type { NameSupply } from "#compiler/sql/naming.ts"
+import { internal, type NameSupply } from "#compiler/sql/naming.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** A driven read: its FROM source, and each column it delivers read by its installed name under the source's alias. */
 export interface Driven {

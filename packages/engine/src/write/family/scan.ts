@@ -92,7 +92,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import type { NameSupply } from "#compiler/sql/naming.ts"
+import { internal, type NameSupply } from "#compiler/sql/naming.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** A CTE's rows by the native columns they hold, each under a column name of the CTE. */
@@ -156,8 +156,6 @@ export interface Scan {
 	readonly cte: Cte
 	readonly rows: Scanned
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** A row a rule reads columns of, by key: the member's own, the member before it, or its owner. */
 export type Read = (key: ColumnKey) => Expr | undefined

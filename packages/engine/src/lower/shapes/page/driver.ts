@@ -9,7 +9,7 @@ import {
 	strongest,
 	type TemplateContext
 } from "#compiler/ir/evidence.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	type CompletedOrder,
 	type KeySet,
@@ -218,9 +218,6 @@ interface Spine {
 	readonly tested: ReadonlyArray<string>
 }
 
-/** Whether an expression is a statement value: it reads no relation. */
-const statementValue = (e: ScalarExpr): boolean => e.deps.nodes.length === 0
-
 /** The end a comparison's function states of its left operand: `<` and `<=` an upper end, `>` and `>=` a lower one. */
 const comparisonEnds: ReadonlyMap<string, "lower" | "upper"> = new Map([
 	["lt", "upper"],
@@ -246,7 +243,7 @@ const valueRanges = (filter: NodeOf<"Filter">): ReadonlyArray<ColumnRange> =>
 			return []
 		}
 		const columnAt = (column: ScalarExpr, value: ScalarExpr, bound: "lower" | "upper") =>
-			column.kind === "column" && column.column.node === filter.input.id && statementValue(value)
+			column.kind === "column" && column.column.node === filter.input.id && readsNoRelation(value)
 				? [
 						{
 							column: column.column.name,
@@ -290,7 +287,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 					if (e.kind === "column" && e.column.node === node.input.id) {
 						return below.column(e.column.name)
 					}
-					return statementValue(e) ? { kind: "value" } : undefined
+					return readsNoRelation(e) ? { kind: "value" } : undefined
 				}
 			}
 		}
@@ -303,7 +300,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 			 * (cte-policy valueFixings, valueRanges).
 			 */
 			const plain =
-				conjuncts(node.pred).filter((e) => !statementValue(e)).length ===
+				conjuncts(node.pred).filter((e) => !readsNoRelation(e)).length ===
 				fixings.length + ranges.length
 			if (below === undefined || !plain) {
 				return undefined
@@ -493,7 +490,7 @@ const guards = (
 	classOf: (v: VarDecl) => VarId,
 	headed: ReadonlySet<VarId>
 ): boolean =>
-	o.constants.every((c) => statementValue(c.expr)) &&
+	o.constants.every((c) => readsNoRelation(c.expr)) &&
 	o.bindings.every((b) => {
 		const k = classOf(b.var)
 		return (
@@ -618,7 +615,7 @@ const driverAt = (
 		}
 		columnOf.set(k, b.column)
 	}
-	if (!o.constants.every((c) => statementValue(c.expr))) {
+	if (!o.constants.every((c) => readsNoRelation(c.expr))) {
 		return undefined
 	}
 	/** Each class the call fixes, with its value: a filter's fixing, or a constant of the driver's. */

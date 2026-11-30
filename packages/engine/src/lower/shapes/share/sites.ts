@@ -1,5 +1,5 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { type NodeOf, type Occurrence, regionVarClasses, type VarDecl } from "#compiler/ir/rel.ts"
 import {
 	type ChainStep,
@@ -178,7 +178,7 @@ export const oneRowBefore = (
 
 /** Whether an expression is a value of the statement's own: it reads a parameter and no relation. */
 export const statementValue = (e: ScalarExpr): boolean =>
-	e.deps.params.length > 0 && e.deps.nodes.length === 0
+	e.deps.params.length > 0 && readsNoRelation(e)
 
 /**
  * Whether the statement's values bind occurrence `q` of `region`, a stored relation at constants of the statement's, at

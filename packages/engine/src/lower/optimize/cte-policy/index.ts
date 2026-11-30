@@ -19,7 +19,7 @@ import {
 	nodesByLabel,
 	type OuterRefs
 } from "#compiler/ir/dag.ts"
-import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { exprClosure, readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -1842,9 +1842,7 @@ export const valueFixings = (
 			column: ScalarExpr,
 			value: ScalarExpr
 		): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
-			column.kind === "column" &&
-			column.column.node === filter.input.id &&
-			value.deps.nodes.length === 0
+			column.kind === "column" && column.column.node === filter.input.id && readsNoRelation(value)
 				? [{ column: column.column.name, value }]
 				: []
 		return [...columnAtValue(x, y), ...columnAtValue(y, x)]

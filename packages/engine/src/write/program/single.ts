@@ -35,13 +35,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
-import {
-	namedBody,
-	type NameMap,
-	namesPast,
-	NameSupply,
-	type NameSupplyStart
-} from "#compiler/sql/naming.ts"
+import { internal, namedBody, type NameMap, namesPast, NameSupply, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import { inPlaceSites, printedOnce } from "#compiler/sql/print-once.ts"
 import { printArmBlock, printCteBlock } from "#compiler/sql/print.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
@@ -125,8 +119,6 @@ export interface SingleStatement {
 	/** Its units (UnitShape), in the order its WITH and its arms hold them. */
 	readonly units: NonEmptyReadonlyArray<UnitShape>
 }
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /** Fresh names at `start`: `count` columns and, first, one relation; and the start past them. */
 export const freshNames = (

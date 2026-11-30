@@ -13,12 +13,13 @@ import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
 import { type EvidenceContext, type Premise, strongest } from "#compiler/ir/evidence.ts"
 import {
+	canonicalPeeled,
 	type EqualityKey,
 	exprClosure,
 	nativeEqualityKey,
+	readsNoRelation,
 	type ScalarExpr,
-	type TypedLiteral,
-	canonicalPeeled
+	type TypedLiteral
 } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
@@ -1809,9 +1810,6 @@ export type FactFields = ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>
 
 const noFactFields: FactFields = new Map()
 
-/** Whether an expression reads no column of any node: a literal, a parameter, or a computation of them alone. */
-const readsNoColumn = (e: ScalarExpr): boolean => e.deps.nodes.length === 0
-
 /** `fields` with `key` added among column `column`'s keys, a key it already holds once. */
 const addFactKey = (
 	fields: Map<string, Array<ReadonlyArray<string>>>,
@@ -1866,7 +1864,9 @@ const factFieldsOf = (node: RelNode, reading: PropsReading): FactFields => {
 			const heading = new Set(all)
 			const out = new Map<string, Array<ReadonlyArray<string>>>()
 			for (const o of reading.occurrences) {
-				const fixed = new Set(o.constants.flatMap((k) => (readsNoColumn(k.expr) ? [k.column] : [])))
+				const fixed = new Set(
+					o.constants.flatMap((k) => (readsNoRelation(k.expr) ? [k.column] : []))
+				)
 				const varOf = new Map<string, string>()
 				for (const b of o.bindings) {
 					if (!varOf.has(b.column)) {

@@ -55,9 +55,9 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
-import { internal, one, tableAs } from "#compiler/write/family/written.ts"
+import { one, tableAs } from "#compiler/write/family/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { amongHeld } from "#compiler/write/probe.ts"
 

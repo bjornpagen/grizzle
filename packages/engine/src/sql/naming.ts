@@ -45,6 +45,12 @@ export type NameOrigin =
 	| { readonly kind: "param"; readonly param: ParamId }
 	| { readonly kind: "internal"; readonly purpose: string }
 
+/** A name's origin as a pass's own purpose (NameOrigin `internal`), no node, variable, field or parameter of the input. */
+export const internal = (purpose: string): Extract<NameOrigin, { readonly kind: "internal" }> => ({
+	kind: "internal",
+	purpose
+})
+
 interface NameEntry {
 	readonly name: string
 	readonly role: "relation" | "column"

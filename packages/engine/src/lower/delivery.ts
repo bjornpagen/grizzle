@@ -22,7 +22,7 @@ import {
 	types,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 
 /** A text column: the steps that make its result text (codec/scalar.ts ResultStep). */
 export interface TextDelivered {
@@ -97,8 +97,6 @@ export type PlainQuery = Omit<Select, "body"> & { readonly body: PlainCore }
  */
 export const isPlainQuery = (query: Select): query is PlainQuery =>
 	query.body.kind === "core" && query.body.distinct === false
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /**
  * Each target of `core` with its delivered column. The one site of the fact that a delivered query's targets are its

@@ -33,6 +33,7 @@ import { type AxisPair, type Family, isSequence, isTreeOf } from "#compiler/ir/f
 import {
 	columnKey,
 	familyKey,
+	familyNameOf,
 	type NativeColumn,
 	type RelationInfo,
 	sameNativeColumn
@@ -124,7 +125,7 @@ const readerRelation = (reader: Reader): RelationInfo =>
 /** A reader as a refusal names it. */
 export const derivedReader = (reader: Reader): DerivedReader => ({
 	kind: reader.kind,
-	family: { owner: reader.family.id.owner, count: reader.family.id.count },
+	family: familyNameOf(reader.family.id),
 	relation: readerRelation(reader).name,
 	column: columnKey(reader.column)
 })

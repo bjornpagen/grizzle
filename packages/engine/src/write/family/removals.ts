@@ -92,7 +92,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { NameSupply } from "#compiler/sql/naming.ts"
+import { internal, NameSupply } from "#compiler/sql/naming.ts"
 import {
 	type Hop,
 	type KeyArm,
@@ -119,32 +119,7 @@ import {
 	layoutColumns,
 	type RowLayout
 } from "#compiler/write/family/statements.ts"
-import {
-	fieldsEq,
-	columnAt,
-	drawnScan,
-	deletedResult,
-	type FamilyWriteSql,
-	groupAggregate,
-	insertedResult,
-	installed,
-	internal,
-	one,
-	ownerReadsOf,
-	type FamilyReturning,
-	rowNumber,
-	shapedCte,
-	type SlotReader,
-	slotReader,
-	tableAs,
-	recountUpdate,
-	type Seam,
-	seamUpdate,
-	taggedRows,
-	updatedResult,
-	updateReturning,
-	written
-} from "#compiler/write/family/written.ts"
+import { fieldsEq, columnAt, drawnScan, deletedResult, type FamilyWriteSql, groupAggregate, insertedResult, installed, one, ownerReadsOf, type FamilyReturning, rowNumber, shapedCte, type SlotReader, slotReader, tableAs, recountUpdate, type Seam, seamUpdate, taggedRows, updatedResult, updateReturning, written } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { type HeldKey, keyedAmong } from "#compiler/write/probe.ts"

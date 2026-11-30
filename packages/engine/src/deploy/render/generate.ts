@@ -60,7 +60,7 @@ import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
-import { tableMaxColumns } from "#compiler/write/carriers/carriers.ts"
+import { tableMaxColumns } from "#compiler/core/page.ts"
 
 /** What a schema's draft is drafted from: `grizzle check`'s, and `grizzle generate`'s before it names the folder. */
 export interface DraftInput {

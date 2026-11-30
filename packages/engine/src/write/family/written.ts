@@ -72,7 +72,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import {
 	type GroupState,
 	type PerGroup,
@@ -133,8 +133,6 @@ export interface FamilyReturning {
 	readonly result: FamilyPart["result"]
 	readonly rows: FamilyPart["rows"]
 }
-
-export const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 export const one = lit.int(1, types.integer)
 

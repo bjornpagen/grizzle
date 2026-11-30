@@ -48,15 +48,16 @@ import {
 } from "#compiler/ir/fill.ts"
 import type { Stamped } from "#compiler/ir/instant.ts"
 import {
-	type FamilyId,
-	familyKey,
-	type LawField,
-	type LawRelation,
-	type RelationInfo,
 	type ColumnKey,
 	columnKey,
 	columnKeyOf,
-	type NativeColumn
+	type FamilyId,
+	familyKey,
+	familyNameOf,
+	type LawField,
+	type LawRelation,
+	type NativeColumn,
+	type RelationInfo
 } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { NestedLayoutData, NestingData } from "#compiler/runtime/write/nesting.ts"
@@ -103,7 +104,7 @@ export const headingData = (heading: Heading): Heading =>
 
 /** A family's id as a binding holds it, a record of its owner and count alone. */
 const idData = (id: FamilyId): { readonly id: FamilyId } => ({
-	id: { owner: id.owner, count: id.count }
+	id: familyNameOf(id)
 })
 
 /** A position as a binding holds it, its family by id. */
@@ -416,7 +417,7 @@ export const statementFilled = (
 						field: column.name,
 						law,
 						axis,
-						family: { owner: family.id.owner, count: family.id.count },
+						family: familyNameOf(family.id),
 						source: { relation: source.relation, column: columnKey(source.column) },
 						later: { kind: "stamped" }
 					})

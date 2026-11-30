@@ -125,6 +125,14 @@ export interface CompletedOrder {
 	readonly keys: ReadonlyArray<OrderKey>
 }
 
+/** Whether two order keys are one: one column, one direction; a key beside none is none. */
+export const sameOrderKey = (a: OrderKey, b: OrderKey | undefined): boolean =>
+	b !== undefined && a.column === b.column && a.dir === b.dir
+
+/** Whether two completed orders are one: the same keys, in order. */
+export const sameCompletedOrder = (a: CompletedOrder, b: CompletedOrder): boolean =>
+	a.keys.length === b.keys.length && a.keys.every((k, i) => sameOrderKey(k, b.keys[i]))
+
 /**
  * The order a take ranks, or an ordered result delivers, rows of one or more heading groups in: each group's completed
  * order, in group order, one for rows of one heading (logical/order.ts completeGroups). Over a heterogeneous union every
@@ -146,8 +154,7 @@ export const mergeOrder = (orders: GroupOrders, heading: Heading): CompletedOrde
 	const keys: Array<OrderKey> = []
 	for (const [i, k] of first.keys.entries()) {
 		const shared =
-			heading.some((c) => c.name === k.column) &&
-			rest.every((o) => o.keys[i]?.column === k.column && o.keys[i].dir === k.dir)
+			heading.some((c) => c.name === k.column) && rest.every((o) => sameOrderKey(k, o.keys[i]))
 		if (!shared) {
 			break
 		}

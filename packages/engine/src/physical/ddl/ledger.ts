@@ -20,6 +20,7 @@ import type {
 import {
 	call,
 	col,
+	digestOfHex,
 	eq,
 	exists,
 	firstNonNull,
@@ -40,15 +41,6 @@ export const ledgerTableName: string = identifierOf(identity.ledger())
  * (identity.proofs): no Db reads it, so no fence or guard names it (deploy/ledger/ledger.ts proofsTable).
  */
 export const proofsTableName: string = identifierOf(identity.proofs())
-
-/**
- * The encoding a digest of the ledger and the proofs travels in between the shell and its bytea column: lowercase hex,
- * the spelling every fingerprint and file digest the shell holds is in (snapshot.json, meta.json; core/sha256.ts
- * sha256Hex), rendered at this boundary from the 32 bytes the column stores.
- *
- * @formatConstant PostgreSQL 19's encode and decode format name for hexadecimal
- */
-const hexEncoding = "hex"
 
 /**
  * The installation's digest domain in `schema` (core/identity.ts digestDomain): every SHA-256 digest column's type, a
@@ -74,14 +66,6 @@ export const digestDomainDdl = (schema: string): CreateDomain => {
 		]
 	}
 }
-
-/** The bytes a digest's hex spells, `decode(<hex>, 'hex')`: how a fingerprint or a file's digest enters its column. */
-export const digestOfHex = (hex: Expr): Expr =>
-	call("decode", [hex, lit.text(hexEncoding, types.text)])
-
-/** A digest column's bytes as their hex, `encode(<digest>, 'hex')`: how a rows statement reads one back. */
-export const hexOfDigest = (digest: Expr): Expr =>
-	call("encode", [digest, lit.text(hexEncoding, types.text)])
 
 /** The ordinal of a folder's row: the one row of its folder that records its source, target and file count. */
 export const folderOrdinal = 0

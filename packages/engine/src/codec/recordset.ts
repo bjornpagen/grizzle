@@ -19,6 +19,7 @@ import type { Param, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type {
 	ArrayTexts,
+	Fact,
 	IdentifiedFact,
 	KeyedFacts,
 	LiteralBound,
@@ -276,7 +277,7 @@ const placeOf = (spec: BuiltSpec, field: string | undefined): EncodingPlace => {
 /** A fact's row: each column's text of the fact's value, in column order, written by a native loop. */
 const rowOf = (
 	columns: ReadonlyArray<BuiltColumn>,
-	fact: { readonly [field: string]: unknown }
+	fact: Fact
 ): ReadonlyArray<ParamText> => {
 	const row: Array<ParamText> = []
 	for (const column of columns) {
@@ -284,8 +285,6 @@ const rowOf = (
 	}
 	return Object.freeze(row)
 }
-
-type Fact = { readonly [field: string]: unknown }
 
 /** The brand's one claim, which only normalFacts makes. */
 const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>()

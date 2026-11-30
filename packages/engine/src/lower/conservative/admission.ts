@@ -22,7 +22,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
+import { internal, namedQuery } from "#compiler/sql/naming.ts"
 
 /**
  * A call's admission: every caller parameter whose type PostgreSQL checks beyond its base (a contract's domain, a
@@ -42,8 +42,6 @@ import { namedQuery } from "#compiler/sql/naming.ts"
  * declares, never only those its statements' logic still reads. A read's admission is an entry of its one statement
  * (withAdmission); a write's rides the statements its flight may send first (write/program/admission.ts).
  */
-
-const internal = (purpose: string) => ({ kind: "internal", purpose }) as const
 
 /**
  * The caller parameters of `params` whose type PostgreSQL checks beyond its base: a scalar whose checked type is not
