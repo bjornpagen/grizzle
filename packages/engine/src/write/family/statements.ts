@@ -32,7 +32,8 @@ import {
 	type Probed,
 	probeGuard,
 	type RelationUniques,
-	type Requested
+	type Requested,
+	unnormalized
 } from "#compiler/write/insert/unique.ts"
 
 /**
@@ -260,9 +261,9 @@ export const candidateGate = (
 	const probe = buildProbe(w, supply, {
 		relation,
 		...probed,
+		checks: unnormalized(probed.checks),
 		input: candidates.name,
 		inputs,
-		normalized: false,
 		rows: "rows",
 		occupants: "probed"
 	})

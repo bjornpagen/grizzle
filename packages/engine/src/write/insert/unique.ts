@@ -144,6 +144,11 @@ export interface Probed {
 	readonly witness: "every" | "requestedAnew"
 }
 
+/** The checks `checks` of an input no host normalized: every pair within it is the statement's to find, at every
+ * object, whoever compares the pairs of a normalized input there (`Probed`). */
+export const unnormalized = (checks: ReadonlyArray<Probed>): ReadonlyArray<Probed> =>
+	checks.map((c) => ({ ...c, pairs: "statement" }))
+
 /**
  * Whether the host holds a fact's value at a field, which its same-key checks compare (normalize.ts): every field but a
  * generated one, whose value PostgreSQL computes from the row as it stores it, so that only a statement compares it, at
@@ -304,9 +309,6 @@ interface ProbeSpec {
 	/** The input CTE and its columns, each with the field it holds, in order. */
 	readonly input: string
 	readonly inputs: FieldColumns<string>
-	/** Whether the input's facts were normalized on the host, which refuses a pair within the input at every object
-	 * whose pairs are the host's (`Probed`). */
-	readonly normalized: boolean
 	/**
 	 * What the input CTE's rows are: `set`, a statement's input read as a set over its every column (insert/input.ts
 	 * readInput), no row of it repeating another; or `rows`, rows that may repeat, a family's laid-out candidates.
@@ -671,7 +673,7 @@ export const buildProbe = (
 	for (const [i, { object: check, pairs, witness }] of checks.entries()) {
 		const ordinal = i + 1
 		const own = predicate(check, fact)
-		if (!spec.normalized || pairs === "statement") {
+		if (pairs === "statement") {
 			const rows = pairedFacts(w, supply, {
 				relation,
 				fields,

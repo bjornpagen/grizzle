@@ -372,7 +372,6 @@ export const buildUpsert = <T extends StatementText>(
 			checks: spec.relation.uniques.checks,
 			input: r1,
 			inputs: head.inputs,
-			normalized: true,
 			rows: "set",
 			occupants: "probed"
 		})

@@ -96,7 +96,8 @@ import {
 	type Probed,
 	probeArms,
 	type ProbeSql,
-	type Requested
+	type Requested,
+	unnormalized
 } from "#compiler/write/insert/unique.ts"
 import {
 	atFields,
@@ -515,23 +516,23 @@ export const buildInsert = <T extends StatementText>(
 			ctes.push(sameKeyCte(r4, r1, pk, keys, inCol))
 		}
 		/** The unique probe, after every other name: its refusal gates the INSERT as the same-key check does. */
+		const checks: ReadonlyArray<Probed> =
+			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "span"
+				? [
+						{
+							object: arbitration.objects.arbiter,
+							pairs: "statement",
+							witness: spec.of === "insert" ? "requestedAnew" : "every"
+						},
+						...probed.checks
+					]
+				: probed.checks
 		const probe = buildProbe(w, supply, {
 			relation,
 			...probed,
-			checks:
-				arbitration.kind === "every" && arbitration.objects.arbiter.kind === "span"
-					? [
-							{
-								object: arbitration.objects.arbiter,
-								pairs: "statement",
-								witness: spec.of === "insert" ? "requestedAnew" : "every"
-							},
-							...probed.checks
-						]
-					: probed.checks,
+			checks: input.kind === "relation" ? checks : unnormalized(checks),
 			input: r1,
 			inputs,
-			normalized: input.kind === "relation",
 			rows: "set",
 			occupants: arbitration.kind === "every" ? "met" : "probed"
 		})
