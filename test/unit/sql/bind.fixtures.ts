@@ -36,6 +36,7 @@ import {
 	eq,
 	exists,
 	grouped,
+	isIn,
 	keyedRead,
 	keyedSet,
 	lit,
@@ -1419,6 +1420,51 @@ export const emptyUnionStatement = (): Select => {
 			[derived(select(setOperation("UNION", [arm("t0"), arm("t1")])), "d", false)],
 			undefined,
 			"a reader of a union every arm of which is empty"
+		)
+	)
+}
+
+/**
+ * A UNION of two fenced reads of T, each tagging its rows with a constant, `0::smallint` and `1::smallint`, and each
+ * reading its own tag `IN (1, 3, 4, 2)`, as a lowering writes a reader's filter of tags into each arm with no push:
+ * the tag-0 arm's conjunct folds false through its derived table's constant, so the arm is empty.
+ */
+export const fencedTagsStatement = (): Select => {
+	const arm = (tag: 0 | 1, alias: string, inner: string) =>
+		core(
+			[targetAs(col(alias, "a"), "a")],
+			[
+				derived(
+					{
+						...select(
+							keyedSet(
+								[targetAs(lit.int(tag, types.smallint), "tag"), targetAs(col(inner, "a"), "a")],
+								[table("app", "t", inner)],
+								undefined,
+								"a tagged read of T"
+							)
+						),
+						offset: lit.int(0, types.bigint)
+					},
+					alias,
+					false
+				)
+			],
+			isIn(col(alias, "tag"), [
+				lit.int(1, types.smallint),
+				lit.int(3, types.smallint),
+				lit.int(4, types.smallint),
+				lit.int(2, types.smallint)
+			])
+		)
+	return select(
+		keyedSet(
+			[target(col("d", "a"))],
+			[
+				derived(select(setOperation("UNION", [arm(0, "w0", "t0"), arm(1, "w1", "t1")])), "d", false)
+			],
+			undefined,
+			"a reader of a union of fenced tagged reads"
 		)
 	)
 }

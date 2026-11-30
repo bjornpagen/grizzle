@@ -168,13 +168,13 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\tconstantFalse(b.where) ||\n",
+				original: "\t\t\t\t\tconstantFalse(where) ||\n",
 				replacement: "",
 				why: "A constant false arm is kept: Rel0x0's second rule, `Bool = true AND Bool = false` folded to `false`, stays its UNION's, its scans advised though PostgreSQL plans none (SEQ_SCAN(v1@r6) matched, failed)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t(contradictoryClass(b.where) ||\n",
+				original: "\t\t\t\t(contradictoryClass(where) ||\n",
 				replacement: "\t\t\t\t(false ||\n",
 				why: "A contradictory class is kept: Rel0x0's arm of `Bool = 1 AND Bool = 0` stays its UNION's, whose scans PostgreSQL plans none of, the advice naming them failed and each read scanned 0 times (Laws 1 and 3)."
 			},

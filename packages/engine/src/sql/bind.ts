@@ -2748,16 +2748,63 @@ const emptyArm = (b: OperandBody): boolean => {
 			const ungroupedAggregate =
 				b.groupBy.length === 0 &&
 				(b.having !== undefined || b.targets.some((t) => overRowsOf(t.expr) === "aggregate"))
+			const where = throughConstants(b)
 			return (
 				!ungroupedAggregate &&
-				(contradictoryClass(b.where) ||
-					constantFalse(b.where) ||
+				(contradictoryClass(where) ||
+					constantFalse(where) ||
 					entriesOf(b.from).some(
 						(e) => e.join !== "left" && e.source.kind === "derived" && emptyArm(e.source.query.body)
 					))
 			)
 		}
 	}
+}
+
+/**
+ * A core's WHERE with each column of an inner-joined derived table that delivers a constant read as that constant, as
+ * PostgreSQL pulls the derived table up and folds the conjunct, and as a reader's conjunct pushed into the derived
+ * table reads it (`pushedCore`): so `emptyArm` proves an arm empty by the one fold however the constant reaches its
+ * WHERE, `w.tag IN (1, 3, 4, 2)` over a derived table delivering `0::smallint` as `tag` among them. A derived table
+ * whose query is no plain core (a set operation, a grouping, a LIMIT or OFFSET but a fence) delivers no constant here.
+ */
+const throughConstants = (c: SelectCore): Expr | undefined => {
+	const constants = new Map<string, Map<string, Expr>>()
+	for (const e of entriesOf(c.from)) {
+		const q = e.source.kind === "derived" && e.join !== "left" ? e.source.query : undefined
+		if (
+			q?.body.kind !== "core" ||
+			q.with !== undefined ||
+			q.limit !== undefined ||
+			(q.offset !== undefined && !fenceOnly(q.offset)) ||
+			q.body.groupBy.length > 0 ||
+			q.body.having !== undefined
+		) {
+			continue
+		}
+		const targets = q.body.targets
+		const delivered = new Map<string, Expr>()
+		for (const [at, name] of selectColumns(q).entries()) {
+			const delivery = targets[at]
+			const value = delivery === undefined ? open : foldedConstant(delivery.expr)
+			if (delivery !== undefined && value !== open && value !== unfoldable) {
+				delivered.set(name, delivery.expr)
+			}
+		}
+		if (delivered.size > 0 && e.source.kind === "derived") {
+			constants.set(e.source.alias, delivered)
+		}
+	}
+	return constants.size === 0
+		? c.where
+		: c.where === undefined
+			? undefined
+			: new (class extends Transform {
+					override readonly expr = (x: Expr): Expr =>
+						x.kind === "column" && x.table !== undefined
+							? (constants.get(x.table)?.get(x.column) ?? x)
+							: this.exprChildren(x)
+				})(identityHooks).expr(c.where)
 }
 
 /** The arms of a set operation, each its own conditions prove empty (`emptyArm`) taking no row. */

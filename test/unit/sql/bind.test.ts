@@ -68,6 +68,7 @@ import {
 	literalPointStatement,
 	taggedUnionStatement,
 	emptyUnionStatement,
+	fencedTagsStatement,
 	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
@@ -1206,6 +1207,39 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 				replacement:
 					'\t\t\treturn defect("a set operation every arm of which its own conditions prove empty")\n',
 				why: "A set operation every arm of which is empty is refused, as before: SWEEP-WRITE's program reads and the constant texts' installation die on the refusal."
+			}
+		]
+	}
+)
+
+/**
+ * An arm whose own WHERE folds false through its derived table's constant is empty, with no conjunct pushed (sql/bind.ts
+ * throughConstants, emptyArm): of a union of two fenced tagged reads, each reading its tag `IN (1, 3, 4, 2)`, the tag-0
+ * arm is pruned, the union its tag-1 arm alone, as PostgreSQL pulls the derived table up, folds `0 IN (1, 3, 4, 2)` and
+ * plans no read of the arm (READYKEYS: the one fold pushedCore reads a pushed conjunct by).
+ */
+export const anArmWhoseWhereFoldsFalseThroughItsDerivedConstantIsEmpty = property.exhaust(
+	finite(() => "the union"),
+	{
+		needs: {},
+		situations: ["a fenced arm whose tag folds its WHERE false"],
+		check: (_, c: Case<"a fenced arm whose tag folds its WHERE false">) => () =>
+			Effect.sync(() => {
+				c.note("a fenced arm whose tag folds its WHERE false")
+				const printed = printStatement(
+					bindSelect(fencedTagsStatement(), new AdviceScope(), catalog).statement
+				)
+				assert.ok(!Str.includes("UNION")(printed), `the tag-0 arm is pruned\n${printed}`)
+			}),
+		oracle: { kind: "specification", name: "PostgreSQL's fold of a pulled-up constant" },
+		box: "one union of two fenced tagged reads",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\tconst where = throughConstants(b)\n",
+				replacement: "\t\t\tconst where = b.where\n",
+				why: "An arm's WHERE is read as written, its derived table's constants unread: the tag-0 arm's `w.tag IN (1, 3, 4, 2)` folds to nothing, the arm kept and its read advised where PostgreSQL plans none."
 			}
 		]
 	}
