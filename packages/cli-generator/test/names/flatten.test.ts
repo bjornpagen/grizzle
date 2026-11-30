@@ -134,9 +134,10 @@ export const bodyFlags = property.explore(bodySpace, {
 			why: "Every string part of a multipart body is a file part; the property fails (CATCH's evidence, mutant cf831b2dd6)."
 		},
 		{
-			file: "packages/cli-generator/src/names/flatten.ts",
-			original: "Arr.every(Record.keys(schema), (keyword) => annotationKeywords.has(keyword))",
-			replacement: "Record.isEmptyReadonlyRecord(schema)",
+			file: "packages/cli-generator/src/model/annotation.ts",
+			original:
+				"schema === true || (isObject(schema) && Arr.every(Record.keys(schema), assertsNothing))",
+			replacement: "isObject(schema) && Record.isEmptyReadonlyRecord(schema)",
 			why: "An annotated schema that asserts nothing, `{ readOnly: true }` on 3.1 among them, is no bare schema, so its multipart part is skipped as unsupported where it is a file part; the property fails (census 5's case 15)."
 		},
 		{

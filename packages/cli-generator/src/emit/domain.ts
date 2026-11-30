@@ -30,6 +30,7 @@ import {
 	typeQuery
 } from "#emit/printer.ts"
 import type { Expr, Module, Statement, TypeExpr } from "#emit/printer.ts"
+import { admitsEverything } from "#model/annotation.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { domainNamespace } from "#names/domain.ts"
@@ -547,15 +548,12 @@ const keywordReadings = (
 	)
 }
 
-/** Whether `not` holds the schema every value meets, so the schema admits none. */
+/** Whether `not` holds a schema every value meets (model/annotation.ts admitsEverything), so the schema admits none. */
 const negatesEverything = (node: JsonObject): boolean =>
-	Option.exists(
-		keyword(node, "not"),
-		(value) => value === true || (isObject(value) && Record.isEmptyReadonlyRecord(value))
-	)
+	Option.exists(keyword(node, "not"), admitsEverything)
 
 /**
- * A schema object by its keywords, which all hold at once: `not: {}` admits nothing; then `const` and `enum`; `type`
+ * A schema object by its keywords, which all hold at once: a `not` of a schema that admits everything admits nothing; then `const` and `enum`; `type`
  * with each type's structure, left out where `const` and `enum` admit only values of its types and those are scalars;
  * `$ref`; each member of `allOf`; `anyOf`; `oneOf`; an object's or an array's structure where `type` names no type;
  * and the keywords of one JSON type. Annotations, extensions and the keywords normalize leaves out of the copy read

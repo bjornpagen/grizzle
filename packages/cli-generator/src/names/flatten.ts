@@ -10,6 +10,7 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import { admitsEverything } from "#model/annotation.ts"
 import { defsKeyOf, defsRefPrefix } from "#model/defs-ref.ts"
 import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
@@ -333,8 +334,7 @@ const scalarKinds: ReadonlySet<string> = new Set(["boolean", "integer", "number"
 const isScalar = (value: string): value is Scalar => scalarKinds.has(value)
 
 /**
- * The annotation keywords, which describe a value and assert nothing: a closed object admitting one value may carry
- * them beside its shape, and a schema of them alone is bare (isBareSchema).
+ * The keywords a closed object admitting one value may carry beside its shape: annotations, which assert nothing.
  */
 const annotationKeywords: ReadonlySet<string> = new Set([
 	"$comment",
@@ -347,13 +347,6 @@ const annotationKeywords: ReadonlySet<string> = new Set([
 	"writeOnly"
 ])
 
-/**
- * Whether a schema asserts nothing: it holds no keyword but annotations (annotationKeywords), which describe a value and
- * constrain none, so `{ readOnly: true }` is as bare as `{}`.
- */
-const isBareSchema = (schema: JsonObject): boolean =>
-	Arr.every(Record.keys(schema), (keyword) => annotationKeywords.has(keyword))
-
 const identityEncodings: ReadonlySet<string> = new Set(["7bit", "8bit", "binary"])
 
 /** A `contentEncoding` that sends the bytes as they are: `binary`, `7bit` or `8bit`, any case. */
@@ -363,7 +356,7 @@ const hasIdentityEncoding = ({ contentEncoding }: SchemaNode): boolean =>
 /**
  * A binary part (design 6.3 Binary): 3.0 `format: binary` on a string, a string whose
  * `contentEncoding` is an identity encoding (`binary`, `7bit`, `8bit`, any case), or 3.1+
- * `contentMediaType` without a `contentEncoding`, or a schema that asserts nothing (isBareSchema).
+ * `contentMediaType` without a `contentEncoding`, or a schema that asserts nothing (model/annotation.ts admitsEverything).
  * `format: byte`, any other `contentEncoding` and any other type are text.
  */
 const isBinary = (schema: SchemaNode, type: SchemaNode["type"]): boolean => {
@@ -379,7 +372,9 @@ const isBinary = (schema: SchemaNode, type: SchemaNode["type"]): boolean => {
 		return false
 	}
 
-	return Predicate.isString(schema.contentMediaType) || (type === undefined && isBareSchema(schema))
+	return (
+		Predicate.isString(schema.contentMediaType) || (type === undefined && admitsEverything(schema))
+	)
 }
 
 /**

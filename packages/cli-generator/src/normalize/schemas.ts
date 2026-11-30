@@ -16,6 +16,7 @@ import {
 	String as Str,
 	UndefinedOr
 } from "effect"
+import { admitsEverything } from "#model/annotation.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
@@ -828,8 +829,6 @@ const annotationKeys: ReadonlySet<string> = new Set([
 
 const isStructured = (value: Json): boolean => isArray(value) || isObject(value)
 
-const isEmptySchema = (value: Json): boolean => isObject(value) && Record.isEmptyRecord(value)
-
 const inTypes = (types: readonly string[], value: Json): boolean => {
 	if (value === null) {
 		return types.includes("null")
@@ -1032,7 +1031,7 @@ const removalCode = (
 	const notAsserted =
 		serverValidated.has(keyword) ||
 		(keyword === "format" && value !== "binary" && value !== "byte") ||
-		(keyword === "not" && !isEmptySchema(value)) ||
+		(keyword === "not" && !admitsEverything(value)) ||
 		(keyword === "const" && isStructured(value))
 	if (refused !== undefined) {
 		return refused
@@ -1058,8 +1057,7 @@ const retype = (value: Json): Json => {
  * stay: which keys it governs depends on the patterns, which are not asserted (SCH-15), so the
  * object is left open.
  */
-const constrainsKeys = (value: Json): boolean =>
-	value === false || (isObject(value) && !isEmptySchema(value))
+const constrainsKeys = (value: Json): boolean => !admitsEverything(value)
 
 const filterNode =
 	(recorder: Recorder): Visit =>
