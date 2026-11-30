@@ -1,13 +1,11 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { subtree } from "#compiler/check/approximate/trace.ts"
+import { operation, subtree } from "#compiler/check/approximate/trace.ts"
 import type { ResolvedStage } from "#compiler/check/params.ts"
 import { parentUse } from "#compiler/check/scan.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { inputsOf, keptRowsOf, type NodeOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
-
-const prefix = "approximateNearest"
 
 /**
  * The parent variables a source's Description reads, sorted: empty unless it is an attachment child reading its parent.
@@ -16,7 +14,7 @@ export const parentReads = (source: ResolvedStage): ReadonlyArray<string> =>
 	[...parentUse({ stage: source }).columns].toSorted(compareStrings)
 
 export const parentRefusal = (parents: ReadonlyArray<string>): string =>
-	`${prefix}: a source evaluated once per execution; this one reads the parent variable${parents.length === 1 ? "" : "s"} ${parents.join(", ")} of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
+	`${operation}: a source evaluated once per execution; this one reads the parent variable${parents.length === 1 ? "" : "s"} ${parents.join(", ")} of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
 
 /**
  * The searches an attachment's correlation column `column` passes through, traced from the child `start` down to the
@@ -129,7 +127,7 @@ export const attachmentRefusal = (dag: RelDag, search: RelNode): string | undefi
 			return correlatedRefusal(node, correlated.parent, correlated.child, search)
 		}
 		if (subtree(node.child).has(search) && reachableAvoiding(dag, node.child).has(search)) {
-			return `${prefix}: a search evaluated once per execution; ${search.id} is read by the attachment ${node.name} (${node.id}) and outside its child, and an attachment over an approximate source is a statement of its own, so the two statements would run two searches, which need not retrieve the same set`
+			return `${operation}: a search evaluated once per execution; ${search.id} is read by the attachment ${node.name} (${node.id}) and outside its child, and an attachment over an approximate source is a statement of its own, so the two statements would run two searches, which need not retrieve the same set`
 		}
 	}
 	return undefined
@@ -141,7 +139,7 @@ const correlatedRefusal = (
 	child: string,
 	search: RelNode
 ): string =>
-	`${prefix}: a source evaluated once per execution; the attachment ${node.name} (${node.id}) equates its parent's ${parent} with the column ${child} of the search ${search.id}, bound by the search's own source, so the child's candidates for each parent row would be a search of their own, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
+	`${operation}: a source evaluated once per execution; the attachment ${node.name} (${node.id}) equates its parent's ${parent} with the column ${child} of the search ${search.id}, bound by the search's own source, so the child's candidates for each parent row would be a search of their own, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
 
 /**
  * What in a child's subtree makes its attachment a statement of its own even under parent rows that read an
@@ -320,7 +318,7 @@ export const pipelinedOverSearch = (root: RelNode): string | undefined => {
 		if (search === undefined) {
 			continue
 		}
-		return `${prefix}: a search evaluated once per execution; the attachment ${attach.name} (${attach.id}) is a statement of its own (${why}), which computes the rows it attaches to again in the same snapshot, and those rows read the search ${search.id}, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query`
+		return `${operation}: a search evaluated once per execution; the attachment ${attach.name} (${attach.id}) is a statement of its own (${why}), which computes the rows it attaches to again in the same snapshot, and those rows read the search ${search.id}, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query`
 	}
 	return undefined
 }
