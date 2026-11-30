@@ -273,6 +273,10 @@ export const queryUses = (q: QueryDesc): QueryUses => {
 	}
 }
 
+/** The rules stage under any names `.named()` gives a query or a definition. */
+export const unnamed = (stage: QueryStageDesc): QueryStageDesc =>
+	stage.kind === "named" ? unnamed(stage.input) : stage
+
 /**
  * Whether a query stage, at any depth of its imports, attachments and interiors, approximates a nearest-neighbour
  * search.

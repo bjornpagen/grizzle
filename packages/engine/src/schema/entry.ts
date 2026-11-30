@@ -14,13 +14,12 @@ import {
 	levelChain,
 	type MatchDesc,
 	type QueryDesc,
-	type QueryStageDesc,
 	type RelationDesc,
 	type RuleDesc,
 	type SchemaDesc,
 	type SourceDesc
 } from "#compiler/ir/desc.ts"
-import { queryUses } from "#compiler/schema/walk.ts"
+import { queryUses, unnamed } from "#compiler/schema/walk.ts"
 
 /** A query entry as the analysis reads it: its name in the role and its definition over the base. */
 export interface EntryDefinition {
@@ -124,10 +123,6 @@ const refused = (
 	entry: string,
 	reason: WritabilityReason
 ): Result.Result<never, WritabilityRefused> => Result.err({ entry, reason })
-
-/** The rules stage under any names `.named()` gives a definition. */
-const unnamed = (stage: QueryStageDesc): QueryStageDesc =>
-	stage.kind === "named" ? unnamed(stage.input) : stage
 
 /** The relations of a schema through every level it extends, by name. */
 const relationsOf = (schema: SchemaDesc): ReadonlyMap<string, RelationDesc> => {

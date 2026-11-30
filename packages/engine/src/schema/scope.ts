@@ -10,13 +10,13 @@ import {
 	levelChain,
 	type MatchDesc,
 	type QueryDesc,
-	type QueryStageDesc,
 	readsRelation,
 	type RelationDesc,
 	type SchemaDesc,
 	type UnitDesc,
 	type VarDesc
 } from "#compiler/ir/desc.ts"
+import { unnamed } from "#compiler/schema/walk.ts"
 
 /**
  * A role's scope (role(base, name, entries, { scope })): the units its claims bind, each by an owner, a query over the
@@ -76,10 +76,6 @@ const keysOf = (schema: SchemaDesc, relation: string): ReadonlyArray<ReadonlyArr
 	}
 	return keys
 }
-
-/** The rules stage under any names `.named()` gives a query. */
-const unnamed = (stage: QueryStageDesc): QueryStageDesc =>
-	stage.kind === "named" ? unnamed(stage.input) : stage
 
 /**
  * Whether `matches` read every relation down an index from what an evaluation fixes: each context match binds its
