@@ -11,7 +11,6 @@ import { CompileError } from "#compiler/core/errors.ts"
 import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
 import type { LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { Lazy } from "#compiler/core/lazy.ts"
-import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -49,12 +48,7 @@ import {
 	type PlanBasis,
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
-import {
-	type BuiltSchema,
-	levelSchema,
-	type Over,
-	type SchemaInput
-} from "#compiler/program/input.ts"
+import type { BuiltSchema, SchemaInput } from "#compiler/program/input.ts"
 import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
 import type { DeclaredEntries } from "#compiler/schema/declared-entries.ts"
@@ -160,17 +154,6 @@ interface SchemaArtifactOptions {
 	 */
 	readonly codes: Codebook
 }
-
-/**
- * The schema a program over the schema or fragment `carried` compiles against when the caller names `named`
- * (levelSchema): on a role, a program over a level of its base means its evaluation over the role's world
- * (schema/scope.ts), each member of a unit the role's claims bind read at its owner's keys alone.
- */
-export const programSchema = (
-	carried: Over,
-	named: SchemaInput,
-	loc: SourceLoc
-): Result.Result<SchemaInput, CompileError> => levelSchema(carried, named, loc)
 
 /**
  * The law model of an owned schema that every installation of it plans over, planned. The program

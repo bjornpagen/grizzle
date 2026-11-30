@@ -33,8 +33,8 @@ import { completedPageOrder, statedOrderOf } from "#compiler/lower/shapes/page/c
 
 import { type SpecifiedArtifact, specifiedProgram } from "#compiler/lower/template.ts"
 import { roleGrants } from "#compiler/physical/ddl/roles.ts"
-import type { QueryInput, SchemaInput } from "#compiler/program/input.ts"
-import { artifactsCatalog, programSchema, type SchemaArtifacts } from "#compiler/program/schema.ts"
+import { levelSchema, type QueryInput, type SchemaInput } from "#compiler/program/input.ts"
+import { artifactsCatalog, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import { type Emitting, readAdmitted } from "#compiler/sql/emit.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -103,7 +103,7 @@ export interface CompileQueryOptions extends TemplateReading {
 /**
  * The schema a query compiles against: for a query value the caller names no schema for, the one it was built over,
  * which a fragment is not, since it installs nothing; otherwise the one the caller names, parsed where it was given,
- * which a query value's own schema or fragment must be a level of, held to a role's owner's rows (programSchema). A
+ * which a query value's own schema or fragment must be a level of, held to a role's owner's rows (program/input.ts levelSchema). A
  * bare Description carries no schema
  * and compiles against the named one.
  */
@@ -114,7 +114,7 @@ const schemaOfInput = (
 	switch (input.kind) {
 		case "built":
 			if (named !== undefined) {
-				return programSchema(input.schema, named, SourceLoc("compile", []))
+				return levelSchema(input.schema, named, SourceLoc("compile", []))
 			}
 			return input.schema.kind === "fragment"
 				? Result.err(

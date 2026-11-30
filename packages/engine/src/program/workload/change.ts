@@ -13,10 +13,10 @@ import { type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { NamedLogin, NamedRole } from "#compiler/physical/ddl/names.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
-import { type ParsedRole, parseOver } from "#compiler/program/input.ts"
+import { levelSchema, type ParsedRole, parseOver } from "#compiler/program/input.ts"
 import type { ExtractNames } from "#compiler/program/isolation/extract.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
-import { programSchema, roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
+import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
@@ -278,8 +278,8 @@ const applyLoc = SourceLoc("db.apply", [])
 
 /**
  * The parsed ChangeSet of a value, or the refusal of a value that is not one, or of one built over a schema that is no
- * level of the role's, or that reads a relation the role holds scoped other than row by row (program/schema.ts
- * programSchema), before any SQL.
+ * level of the role's, or that reads a relation the role holds scoped other than row by row (program/input.ts
+ * levelSchema), before any SQL.
  */
 export const parsedChange = (
 	role: ParsedRole,
@@ -295,7 +295,7 @@ export const parsedChange = (
 		)
 	}
 	return Result.flatMap(parseOver(change.over.value), (carried) =>
-		Result.map(programSchema(carried, role, applyLoc), () => change)
+		Result.map(levelSchema(carried, role, applyLoc), () => change)
 	)
 }
 

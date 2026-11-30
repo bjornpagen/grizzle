@@ -246,7 +246,9 @@ const levelOf = (carried: Over, named: SchemaInput): Level => {
  * The schema a value built over the schema or fragment `carried` describes compiles against when the caller names
  * `named`: `named` itself, when `carried` is one of its levels (levelOf); OutsideRole for a level or a fragment of the
  * base of a role that holds not every relation of it whole, which only a JavaScript caller reaches (the types refuse
- * it); otherwise a MalformedDescription at `loc`, before any SQL.
+ * it); otherwise a MalformedDescription at `loc`, before any SQL. On a role, a program over a level of its base means
+ * its evaluation over the role's world (schema/scope.ts), each member of a unit the role's claims bind read at its
+ * owner's keys alone.
  */
 export const levelSchema = (
 	carried: Over,
