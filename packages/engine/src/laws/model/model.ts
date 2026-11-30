@@ -1463,8 +1463,8 @@ class Specializer {
 	 * each table's own constraints, so its name is unique in no table's namespace.
 	 */
 	#ruleTrigger(law: TheoryLaw, planned: PlannedRule): RuleTrigger {
-		const { rule, holder } = planned
-		const named = this.#named(planned.named)
+		const { rule, holder, part } = planned
+		const named = this.#named(identity.lawTrigger(law.named, part))
 		const tables = [...law.reads].flatMap((name): ReadonlyArray<RuleTable> => {
 			const relation = this.theory.relations[name]
 			const touched = touches(rule, name, this.#proofs)
@@ -1473,7 +1473,7 @@ class Specializer {
 						{
 							relation,
 							touches: touched,
-							function: this.#named(identity.lawFunction(name, law.named, [...law.reads]))
+							function: this.#named(identity.lawFunction(name, law.named, part, [...law.reads]))
 						}
 					]
 				: []

@@ -1187,7 +1187,9 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
 - **Some axes are checked at commit**, decided once for the schema: the owner axis of every family, a tree among them,
   which holds each member to an owner that holds one, a foreign key into a closed owner and, into an open one, whose
   count an append rewrites in place, the family's own row trigger probing the owner at each member written and the
-  members at each owner deleted or changed, as a containment into an open relation is ([Rules](#rules)); the foreign key of an owner axis's copies, where its members a
+  members at each owner deleted or changed, as a containment into an open relation is ([Rules](#rules)); a tree's owner axis, where its copies are fields and a
+  write changes its rows, held the same way, by the tree's own row trigger for its copies and each containment that
+  rides it by its own; the foreign key of an owner axis's copies, where its members a
   refill can rewrite or its owner a put or a delete can re-place; and the predecessor axis of every sequence a refill
   rewrites.
 - **A refill is planned in the first stratum**, beside every edit of a family's members; a ChangeSet that needs one

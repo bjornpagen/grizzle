@@ -169,6 +169,22 @@ export const maxRolePrefixBytes: number =
 /** One part of an identity: a text, a list of parts, or a nested identity. */
 export type Part = string | ReadonlyArray<Part> | Identity<IdentityKind>
 
+/**
+ * The part of a law a rule judges (identity.lawTrigger, identity.lawFunction): the whole law, or one axis of a family
+ * law, its holding axis or its owner copies', predecessor or last axis, each a rule of its own.
+ */
+export type RulePart =
+	| { readonly kind: "law" }
+	| { readonly kind: "axis"; readonly axis: "holding" | "owner" | "predecessor" | "last" }
+
+/** The parts a rule's part adds to its names: none for the whole law, the axis for an axis. */
+const rulePartParts = (part: RulePart): ReadonlyArray<string> =>
+	part.kind === "law" ? [] : [part.axis]
+
+/** How a rule's part reads in a display: nothing for the whole law. */
+const rulePartDisplay = (part: RulePart): string =>
+	part.kind === "law" ? "" : `, its ${part.axis} axis`
+
 /** How a kind spells its identifier: readable, or hashed (`__<stem>_<digest>`). */
 type Form = "readable" | "hashed"
 
@@ -2298,26 +2314,33 @@ export const identity = Object.freeze({
 			readable("__snapshot_guard")
 		),
 	/**
-	 * The deferred constraint trigger a rule over a query is held by on every table it reads: one name for the rule,
-	 * which PostgreSQL scopes to each table's triggers and constraints.
+	 * The deferred constraint trigger a rule of a law is held by on every table it reads, `part` the part of the law it
+	 * judges: one name for the rule, which PostgreSQL scopes to each table's triggers and constraints.
 	 */
-	lawTrigger: (law: Identity<"law">): Identity<"lawTrigger"> =>
-		mint("lawTrigger", [law], ["rule", ...law.segments], `trigger of rule ${law.display}`, hashed),
+	lawTrigger: (law: Identity<"law">, part: RulePart): Identity<"lawTrigger"> =>
+		mint(
+			"lawTrigger",
+			[law, ...rulePartParts(part)],
+			["rule", ...law.segments, ...rulePartParts(part)],
+			`trigger of rule ${law.display}${rulePartDisplay(part)}`,
+			hashed
+		),
 	/**
-	 * The function a rule over a query's trigger on `relation`'s table runs, which reads the relations `reads`: its body
-	 * names their tables in PL/pgSQL text, which a rename of a table never reaches, so a rename of one of them names
-	 * another function, created in its place.
+	 * The function a rule of a law, the law's part `part`, runs on `relation`'s table, which reads the relations `reads`:
+	 * its body names their tables in PL/pgSQL text, which a rename of a table never reaches, so a rename of one of them
+	 * names another function, created in its place.
 	 */
 	lawFunction: (
 		relation: string,
 		law: Identity<"law">,
+		part: RulePart,
 		reads: ReadonlyArray<string>
 	): Identity<"lawFunction"> =>
 		mint(
 			"lawFunction",
-			[relation, law, ...reads],
-			["rule", ...nameSegments(relation), ...law.segments],
-			`function of rule ${law.display} on ${relation}`,
+			[relation, law, ...rulePartParts(part), ...reads],
+			["rule", ...nameSegments(relation), ...law.segments, ...rulePartParts(part)],
+			`function of rule ${law.display}${rulePartDisplay(part)} on ${relation}`,
 			hashed
 		),
 	/**

@@ -35,12 +35,7 @@ import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
-import {
-	type HeldName,
-	type Identity,
-	identity,
-	type LawColumnStatement
-} from "#compiler/core/identity.ts"
+import type { HeldName, Identity, LawColumnStatement, RulePart } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type CellSide, sideOf } from "#compiler/ir/cells.ts"
@@ -788,13 +783,13 @@ export type LawPlan =
 
 /**
  * One rule of a law's plan, judged at every COMMIT: the rule (analysis/theory/query.ts QueryRule), where it is held
- * (RuleHolder), and its name, its triggers' on each table it reads and the constraint its refusals name, minted from the
- * law and the part of the law it judges (identity.lawTrigger).
+ * (RuleHolder), and the part of the law it judges (core/identity.ts RulePart), which its name, its triggers' on each
+ * table it reads and the constraint its refusals name, is minted from with the law (identity.lawTrigger).
  */
 export interface PlannedRule {
 	readonly rule: QueryRule
 	readonly holder: RuleHolder
-	readonly named: Identity<"lawTrigger">
+	readonly part: RulePart
 }
 
 /**
@@ -834,7 +829,7 @@ const judgedPlan = (law: TheoryLaw, rule: QueryRule, holder: RuleHolder): LawPla
 	discharge: "installed",
 	law,
 	natives: [],
-	rules: [{ rule, holder, named: identity.lawTrigger(law.named) }]
+	rules: [{ rule, holder, part: { kind: "law" } }]
 })
 
 /** A containment law's detail. */
@@ -1989,16 +1984,17 @@ const isGenerated = (c: PlannedColumn): boolean => {
 
 /**
  * One axis of a family as planned: the natives either side reads, and how it is held: natively, by its foreign key and
- * the UNIQUE over its target's columns it references, which states every law its pairs state; or judged, by its rule
- * over the containment it states (`changingTargetDischarge`), a rule of the family's law, its target one a write
- * changes, with no foreign key, UNIQUE or law column of its own.
+ * the UNIQUE over its target's columns it references, which states every law its pairs state; or judged, its target
+ * one a write changes (`changingTargetDischarge`), with no foreign key, UNIQUE or law column of its own: by the
+ * family's law's rule over the containment of its own pairs, none where every pair it carries is a riding
+ * containment's, and each riding containment by its own discharge (`#containment`).
  */
 type AxisPlan = { readonly natives: ReadonlyArray<NativePlan> } & (
 	| {
 			readonly kind: "native"
 			readonly foreignKey: Extract<NativePlan, { readonly kind: "ForeignKey" }>
 	  }
-	| { readonly kind: "judged"; readonly rule: PlannedRule }
+	| { readonly kind: "judged"; readonly rules: ReadonlyArray<PlannedRule> }
 )
 
 /** An axis held by its foreign key (`AxisPlan`). */
@@ -2500,16 +2496,13 @@ export class Recognizer {
 		if (lowers.kind === "rides") {
 			const planned = this.#familyPlan(lowers.family, loc)
 			const axis = planned.axes[lowers.axis]
-			if (axis.kind === "judged") {
-				defect(
-					`a containment rides the ${lowers.axis} axis of its family, which carries its pairs on its foreign key`
-				)
+			if (axis.kind === "native") {
+				return done([
+					axis.foreignKey,
+					...this.#axisNatives(planned, [lowers.axis]),
+					...conditionsOf(planned, law.id)
+				])
 			}
-			return done([
-				axis.foreignKey,
-				...this.#axisNatives(planned, [lowers.axis]),
-				...conditionsOf(planned, law.id)
-			])
 		}
 		switch (d.pairing.kind) {
 			case "range":
@@ -3069,12 +3062,10 @@ class FamilyPlanner {
 							? "deferred"
 							: "cycle"
 					)
-				: this.#axis(
-						"owner",
+				: this.#treeCopies(
 						carried.owner,
 						{ relation: member, base: group, keyed },
 						{ relation: owner, base: ownerTargets },
-						"noAction",
 						this.#recognizer.refillDeferred("owner", f) ? "deferred" : "immediate"
 					)
 			: undefined
@@ -3133,7 +3124,9 @@ class FamilyPlanner {
 			{ kind: "Unique", relation: member, columns: successorKey },
 			...holding.natives,
 			...(holding.kind === "native" ? [holding.foreignKey] : []),
-			...(copies === undefined ? [] : [...copies.natives, copies.foreignKey]),
+			...(copies === undefined
+				? []
+				: [...copies.natives, ...(copies.kind === "native" ? [copies.foreignKey] : [])]),
 			...axes.predecessor.natives,
 			axes.predecessor.foreignKey,
 			...axes.last.natives,
@@ -3146,7 +3139,9 @@ class FamilyPlanner {
 			owner,
 			natives,
 			axes,
-			rules: holding.kind === "judged" ? [holding.rule] : [],
+			rules: [holding, ...(copies === undefined ? [] : [copies])].flatMap((axis) =>
+				axis.kind === "judged" ? axis.rules : []
+			),
 			conditions: this.#conditions,
 			folds
 		}
@@ -3170,6 +3165,102 @@ class FamilyPlanner {
 	#familyNamed(kind: "next" | "index"): DrawnStatement {
 		const { id, law } = this.#family
 		return { kind, owner: id.owner, count: id.count, family: law }
+	}
+
+	/**
+	 * A tree's owner axis where it carries copies: each member's root fields and its parent where its start is above 0,
+	 * with each copy it carries, contained in its parent's root fields and start with each copy's source, every column a
+	 * field. Its target is the tree's own relation; where a write changes it (`changingTargetDischarge`), the axis is
+	 * judged, with no foreign key, UNIQUE or law column of its own: the tree's law holds the containment of the pairs it
+	 * states itself, its formers' (`ruleOf`), and each containment that rides the axis is discharged by itself
+	 * (`#containment`), as one that rides no axis is. A copy of a law column, a fold's hidden accumulator, is no field a
+	 * containment of terms states, so such an axis stays its foreign key, as does one into a target no write changes,
+	 * pantry's Node and learning-commons' Outline among them: no action, grizzle drawing the copies itself, deferred
+	 * where a refill writes around it.
+	 */
+	#treeCopies(
+		pairs: NonEmptyReadonlyArray<CarriedPair>,
+		source: {
+			readonly relation: RelationInfo
+			readonly base: NonEmptyReadonlyArray<PlannedColumn>
+			readonly keyed: NonEmptyReadonlyArray<PlannedColumn>
+		},
+		target: {
+			readonly relation: RelationInfo
+			readonly base: NonEmptyReadonlyArray<PlannedColumn>
+		},
+		deferral: ForeignKeyDeferral
+	): AxisPlan {
+		const f = this.#family
+		const native = (): AxisPlan => this.#axis("owner", pairs, source, target, "noAction", deferral)
+		if (f.shape.kind !== "tree") {
+			defect("a tree's owner copies, planned for a tree")
+		}
+		const termOf = (field: LawField): ResolvedTerm => ({
+			kind: "field",
+			field: field.name,
+			column: field
+		})
+		const fieldOf = (c: PlannedColumn): LawField | undefined =>
+			c.kind === "field" ? c.field : undefined
+		const groupPairs = mapNonEmpty(f.group, (g) => ({
+			from: termOf(g.member),
+			to: termOf(g.owner)
+		}))
+		const copied: Array<{
+			readonly from: ResolvedTerm
+			readonly to: ResolvedTerm
+			readonly laws: CarriedPair["laws"]
+		}> = []
+		for (const p of pairs) {
+			const from = fieldOf(p.from)
+			const to = fieldOf(p.to)
+			if (from === undefined || to === undefined) {
+				return native()
+			}
+			copied.push({ from: termOf(from), to: termOf(to), laws: p.laws })
+		}
+		const members = this.#members(f.shape.start)
+		/** The containment of the group and the copies `carried`. */
+		const containmentOf = (carried: ReadonlyArray<(typeof copied)[number]>): ContainmentDetail => {
+			const all = extendNonEmpty(
+				groupPairs,
+				carried.map((c) => ({ from: c.from, to: c.to }))
+			)
+			return {
+				kind: "containment",
+				from: {
+					relation: this.#member.name,
+					rel: this.#member,
+					terms: mapNonEmpty(all, (p) => p.from),
+					selection: members
+				},
+				to: {
+					relation: this.#owner.name,
+					rel: this.#owner,
+					terms: mapNonEmpty(all, (p) => p.to),
+					selection: { conjuncts: [] }
+				},
+				pairs: all,
+				pairing: { kind: "scalar" },
+				lowers: { kind: "own" }
+			}
+		}
+		if (changingTargetDischarge(this.#law, containmentOf(copied)) === undefined) {
+			return native()
+		}
+		const own = copied.filter((c) => c.laws.includes(this.#law.id))
+		const ruled = isNonEmpty(own)
+			? changingTargetDischarge(this.#law, containmentOf(own))
+			: undefined
+		return {
+			kind: "judged",
+			natives: [],
+			rules:
+				ruled?.kind === "judged"
+					? [{ rule: ruled.rule, holder: ruled.holder, part: { kind: "axis", axis: "owner" } }]
+					: []
+		}
 	}
 
 	/**
@@ -3214,11 +3305,13 @@ class FamilyPlanner {
 			? {
 					kind: "judged",
 					natives: [],
-					rule: {
-						rule: changing.rule,
-						holder: changing.holder,
-						named: identity.lawTrigger(this.#law.named)
-					}
+					rules: [
+						{
+							rule: changing.rule,
+							holder: changing.holder,
+							part: { kind: "axis", axis: "holding" }
+						}
+					]
 				}
 			: this.#holdingReference(group, keyed, ownerKey)
 	}
