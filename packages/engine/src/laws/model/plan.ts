@@ -39,6 +39,7 @@ import type { Identity, LawColumnStatement, HeldName } from "#compiler/core/iden
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type CellSide, sideOf } from "#compiler/ir/cells.ts"
+import { fewestProbeIndexes, servesReverseProbe } from "#compiler/ir/chains.ts"
 import {
 	type CompareOp,
 	descText,
@@ -1309,35 +1310,19 @@ interface Planned {
 /** A relation that plans nothing a reference's UNIQUE could reuse. */
 const plansNothing: Planned = { uniques: [], probes: [], columns: [] }
 
-/** Whether every column of `columns` is one of `within`'s. */
-const within = (columns: ReadonlyArray<SideColumn>, outer: ReadonlyArray<SideColumn>): boolean =>
-	columns.every((c) => outer.some((o) => sameSideColumn(c, o)))
-
 /**
- * Whether a B-tree over `index`, in its order, serves a reverse probe over `probe`, columns compared by `same`, as the
- * index engine places a law's (physical/indexes/engine.ts reversePlacements): a unique one whose every column the probe
- * binds, finding at most one row, or one whose leading columns are the probe's, in any order; never one led by a probe
- * column that holds the rest further in, which reads that column's every row for each probe. `index` is unique wherever
- * this reads it.
+ * Whether a UNIQUE over `index`, in its order, serves a reverse probe over `probe`, as the index engine places a law's
+ * (ir/chains.ts servesReverseProbe): every column of it bound, at most one row, or its leading columns
+ * the probe's, in any order.
  */
-const servesProbeBy =
-	<C>(same: (a: C, b: C) => boolean) =>
-	(index: NonEmptyReadonlyArray<C>, probe: NonEmptyReadonlyArray<C>): boolean => {
-		const holds = (columns: ReadonlyArray<C>, outer: ReadonlyArray<C>): boolean =>
-			columns.every((c) => outer.some((o) => same(c, o)))
-		const lead = index.slice(0, probe.length)
-		return (
-			holds(index, probe) ||
-			(lead.length === probe.length && holds(lead, probe) && holds(probe, lead))
-		)
-	}
-
-/** servesProbeBy over the columns a side lowers to. */
-const servesProbe = servesProbeBy(sameSideColumn)
+const servesProbe = (
+	index: NonEmptyReadonlyArray<SideColumn>,
+	probe: NonEmptyReadonlyArray<SideColumn>
+): boolean => servesReverseProbe(sameSideColumn)({ keys: index, unique: true }, probe)
 
 /**
  * The order a UNIQUE over one column set is installed in, of the orders `orders` the plans landing on that set name, in
- * their order: the first that serves the most of its relation's distinct reverse probes `probes` (servesProbeBy), the
+ * their order: the first that serves the most of its relation's distinct reverse probes `probes` (servesReverseProbe), the
  * first plan's where none serves more. A UNIQUE holds its rows apart in any order of its columns and a foreign key
  * references its column set in any order, so the order is the law model's to choose, and the one that leads a probe
  * saves the B-tree the probe would take of its own: two fixed targets over (a, b) and (b, a) under one selection land
@@ -1351,32 +1336,30 @@ export const uniqueOrder =
 		orders: NonEmptyReadonlyArray<NonEmptyReadonlyArray<C>>,
 		probes: ReadonlyArray<NonEmptyReadonlyArray<C>>
 	): NonEmptyReadonlyArray<C> => {
-		const serves = servesProbeBy(same)
+		const serves = servesReverseProbe(same)
 		const served = (order: NonEmptyReadonlyArray<C>): number =>
-			probes.filter((probe) => serves(order, probe)).length
+			probes.filter((probe) => serves({ keys: order, unique: true }, probe)).length
 		const [first, ...rest] = orders
 		return rest.reduce((best, order) => (served(order) > served(best) ? order : best), first)
 	}
 
+/** A side column's identity within its relation: a field by its name, a law column by its term and selection. */
+const sideColumnKey = (c: SideColumn): string =>
+	c.kind === "field"
+		? keyOf("field", c.field.name)
+		: keyOf(
+				"law",
+				c.column.term.kind,
+				c.column.term.column.name,
+				c.column.selection.conjuncts.map((x) => x.text)
+			)
+
 /**
- * The B-trees the index engine creates for reverse probes no index serves: it plans the widest request first and drafts
- * each index to serve every later request it can (physical/indexes/engine.ts draftFor), so a probe over a subset of a
- * wider probe's columns leads that probe's index instead of taking one of its own, and a chain of probes, each over a
- * subset of the one before it, shares one index. Each probe, widest first, joins the first chain whose narrowest probe
- * holds its columns, or starts one.
+ * The B-trees the index engine creates for reverse probes no index serves: the fewest whose leading columns are each
+ * probe's set, as it plans every unserved chained request of a relation (ir/chains.ts fewestProbeIndexes),
+ * a probe over a subset of a wider probe's columns leading that probe's index.
  */
-const probeIndexes = (probes: ReadonlyArray<NonEmptyReadonlyArray<SideColumn>>): number => {
-	const narrowest: Array<NonEmptyReadonlyArray<SideColumn>> = []
-	for (const probe of probes.toSorted((a, b) => b.length - a.length)) {
-		const at = narrowest.findIndex((tail) => within(probe, tail))
-		if (at === -1) {
-			narrowest.push(probe)
-		} else {
-			narrowest[at] = probe
-		}
-	}
-	return narrowest.length
-}
+const probeIndexes = fewestProbeIndexes(sideColumnKey)
 
 /** The items of `items` with no earlier one `same` holds of, in their order. */
 const distinct = <A>(items: ReadonlyArray<A>, same: (a: A, b: A) => boolean): ReadonlyArray<A> =>
