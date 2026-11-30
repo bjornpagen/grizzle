@@ -700,17 +700,38 @@ const readByScan = (n: PlanNode): number => {
  * join filter removed. A sort, a hash, a window or an aggregate reads rows a scan below it counted, and so does a
  * Subquery Scan, which passes on the rows of the plan beneath it and which the planner keeps or elides by the plan it
  * picks for that subquery, so whichever of them the planner chooses for a step, the figure is the same; a scan run
- * again for each row of another, a worktable reread at every step, or a join examining pairs past its keys is counted
- * every time.
+ * again for each row of another, a worktable reread at every step, a join examining pairs past its keys, or a nested
+ * loop pairing its outer rows with an inner side no counted scan reads (`loopPairs`) is counted every time.
  */
 export const rowsScannedAndPaired = (plan: PlanNode): number =>
 	Math.round(
 		Iterator.from(planNodes(plan)).reduce(
 			(sum, n) =>
-				sum + (countedScan(n) ? readByScan(n) : 0) + n.rowsRemovedByJoinFilter * n.actualLoops,
+				sum +
+				(countedScan(n) ? readByScan(n) : 0) +
+				n.rowsRemovedByJoinFilter * n.actualLoops +
+				loopPairs(n),
 			0
 		)
 	)
+
+/** The inner side of a nested loop whose rows no counted scan reads (`loopPairs`), none for any other node. */
+const uncountedInner = (n: PlanNode): PlanNode | undefined => {
+	const inner = n.nodeType === "Nested Loop" ? n.children[1] : undefined
+	return inner === undefined || countedScan(inner) ? undefined : inner
+}
+
+/**
+ * The pairs a nested loop forms from an inner side that is no counted scan (a Materialize, a sort, a function's rows, a
+ * sub-plan's result): every row the inner side hands it over all of its loops, each one pair of an outer row and an
+ * inner one. A counted scan on the inner side counts those rows already (`readByScan`), each the pair its loop's key
+ * bound; any other inner side reads its rows once and hands them up again at every loop, so a cross product's pairs,
+ * which no scan rereads and no join filter removes, are counted here.
+ */
+const loopPairs = (n: PlanNode): number => {
+	const inner = uncountedInner(n)
+	return inner === undefined ? 0 : inner.actualRows * inner.actualLoops
+}
 
 /** Whether `rowsScannedAndPaired` counts a node's reads: a scan, but a bitmap's index half and a Subquery Scan. */
 const countedScan = (n: PlanNode): boolean =>
@@ -729,14 +750,16 @@ const countedScan = (n: PlanNode): boolean =>
 export const rowsScannedAndPairedSlack = (plan: PlanNode): number =>
 	0.5 +
 	Iterator.from(planNodes(plan)).reduce((sum, n) => {
+		const inner = uncountedInner(n)
+		const pairs = inner === undefined || inner.actualLoops <= 1 ? 0 : 0.005 * inner.actualLoops
 		if (n.actualLoops <= 1) {
-			return sum
+			return sum + pairs
 		}
 		const counts =
 			(countedScan(n)
 				? 0.005 + (Option.isSome(n.filter) ? 0.5 : 0) + (Option.isSome(n.recheckCond) ? 0.5 : 0)
 				: 0) + (n.joinFilter.kind === "filter" ? 0.5 : 0)
-		return sum + counts * n.actualLoops
+		return sum + pairs + counts * n.actualLoops
 	}, 0)
 
 export const findNodes = (

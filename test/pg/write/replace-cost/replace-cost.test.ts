@@ -21,9 +21,10 @@
  * (199 rows over 200 loops print as 0.99 a loop, read back as 198), so each figure is known within its slack
  * (rowsScannedAndPairedSlack, derived from the digits EXPLAIN prints), and the law holds the second increment to twice
  * the first within the slack the three figures add: no threshold chosen, no clock. A kept-row judgement that reads a
- * row's group, its earlier siblings or its path once per row would grow by more; each read the write makes is planned
- * under its advice, which fixes the scan and join a statistics-free planner chose apart from it before, so no case of
- * the box reaches such a read today, and the property states no kill.
+ * row's group, its earlier siblings or its path once per row grows by more, as does a nested loop pairing each row
+ * with every row of the unit, its pairs counted as the inner side hands them up at each loop. No such read is
+ * expressible today: each read the write makes is planned under its advice, and a read that binds no key its index
+ * serves is an internal compiler error (UninstalledIndex), so the property states no kill.
  * The pages the statements read and
  * the temp they wrote are reported beside the rows, unjudged. Every size is measured on a fresh installation that no
  * ANALYZE has run on when the write begins: autovacuum is off on each of its tables before the unit a case stores first
