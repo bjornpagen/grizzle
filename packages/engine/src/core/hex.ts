@@ -38,11 +38,11 @@ export const hexDigitsFor = (bits: number): number => Math.ceil(bits / hexDigitB
 
 /**
  * The bits one byte holds: PostgreSQL stores a bit string's bits in whole bytes (utils/varbit.h VARBITBYTES), its
- * length rounded up to them.
+ * length rounded up to them, and a digest's base32 text reads its bytes so many bits at a time (core/sha256.ts).
  *
  * @formatConstant a byte: 8 bits
  */
-const byteBits = 8
+export const byteBits = 8
 
 /**
  * `bits` rounded up to whole bytes: a set's width (ir/codes.ts RosterCodec). PostgreSQL stores a bit(n) in whole bytes,

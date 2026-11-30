@@ -7,6 +7,7 @@ import { createHash, type Hash, hash as hashOnce } from "node:crypto"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Utf8Writer, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { sha256Octets } from "#compiler/core/digest.ts"
+import { byteBits } from "#compiler/core/hex.ts"
 
 /**
  * How many bytes of a message a Sha256Messages writer holds before it passes them to the hash: the hash reads its
@@ -99,13 +100,6 @@ export const sha256ChunksHex = (chunks: TextChunks): string => {
 
 /** RFC 4648's base32 alphabet, lowercase. */
 const base32 = "abcdefghijklmnopqrstuvwxyz234567"
-
-/**
- * The bits one byte holds.
- *
- * @formatConstant a byte: 8 bits
- */
-const byteBits = 8
 
 /**
  * The bits one base32 character holds.
