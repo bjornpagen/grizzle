@@ -64,6 +64,7 @@ import {
 	type FoldedInputCase,
 	type FoldedInputFeature,
 	foldedInputStatement,
+	literalPointStatement,
 	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
@@ -1077,3 +1078,37 @@ export const theConstantFolderReadsAConstantAsPostgreSqlsInputReadsItOrFoldsItTo
 			]
 		}
 	)
+
+/**
+ * A literal point a range's literal bound already holds out splits nothing (sql/bind.ts outsideRange): a level of T at
+ * `b > 100 AND b <> 0` is one seek, the point implied, where `b > 100 AND b <> 150` is two, the range minus 150.
+ */
+export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust(
+	finite((source) => source.draw(element([0, 150] as const))),
+	{
+		needs: {},
+		situations: ["a point the range holds out", "a point inside the range"],
+		check: (_, c: Case<"a point the range holds out" | "a point inside the range">) => (point) =>
+			Effect.sync(() => {
+				const bound = bindSelect(literalPointStatement(point), new AdviceScope(), catalog)
+				c.note(point === 0 ? "a point the range holds out" : "a point inside the range")
+				assert.equal(
+					seeksOf(bound.statement).length,
+					point === 0 ? 1 : 2,
+					`b > 100 AND b <> ${String(point)}\n${printStatement(bound.statement)}`
+				)
+			}),
+		oracle: { kind: "specification", name: "the range's values but the points it reaches" },
+		box: "one point outside the range's literal bound and one inside",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\t\t\t\t!outsideRange(value, shaping.conjuncts, written, shaping.key.column)\n",
+				replacement: "\t\t\t\t\t\t\ttrue\n",
+				why: "A point the range's literal bounds already hold out splits the read as one inside it does: `b > 100 AND b <> 0` is two seeks, one of them below 0, which no row reaches."
+			}
+		]
+	}
+)

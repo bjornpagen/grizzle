@@ -195,12 +195,6 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
 				replacement: "\t\t\t\teq: bindings,\n",
 				why: "A span's read binds a membership through its GiST index, which searches no array: DatetimePl's read at its span's equality bound bool IN (0, 1, 0) as an index condition of the GiST index of (pg_create_physical_replication_slot, span_40, tick_0, fixed_0, bool), where PostgreSQL filtered it (Law 2, the kept case of Overlaps' JsonbPretty)."
-			},
-			{
-				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t\tdirected: isNonEmpty(order) ? order : undefined",
-				replacement: "\t\t\tdirected: keys",
-				why: "An ordered request's fixed keys directed as its order, as before: two seeks that differ only in a fixed key's direction are apart, and each takes an index of its own on the same columns, one of which PostgreSQL does not need."
 			}
 		]
 	})

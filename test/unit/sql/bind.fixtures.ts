@@ -1350,3 +1350,21 @@ export const foldedInputStatement = (c: FoldedInputCase): Select => {
 		)
 	)
 }
+
+/**
+ * A level of T at `f = $1 AND b > 100` and `b <> <point>`, a literal: 0, which the range's literal bound holds out, or
+ * 150, inside it.
+ */
+export const literalPointStatement = (point: 0 | 150): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a")), target(col("t", "b"))],
+			[table("app", "t", "t")],
+			and([
+				eq(col("t", "f"), param(1, types.integer)),
+				binary(">", col("t", "b"), lit.int(100, types.integer)),
+				binary("<>", col("t", "b"), lit.int(point, types.integer))
+			]),
+			"a level of T's ranged b, a literal point excluded"
+		)
+	)

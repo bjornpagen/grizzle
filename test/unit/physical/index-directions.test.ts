@@ -175,6 +175,12 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 				replacement:
 					"\t\t\tdirected: isNonEmpty(order) && !isNonEmpty(bound) ? order : undefined\n",
 				why: "A seek past keys it binds by equality reads its order in any direction: a mixed vector's seek past its leading key lands on an index whose keys after it hold another order."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\t\t\tdirected: isNonEmpty(order) ? order : undefined\n",
+				replacement: "\t\t\tdirected: keys\n",
+				why: "An ordered request's fixed keys directed as its order: a mixed vector's seek binding its leading key asks that key's direction too, so the seeks of one program ask indexes of their own on the same columns."
 			}
 		]
 	})
