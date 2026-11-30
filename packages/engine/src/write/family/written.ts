@@ -22,6 +22,7 @@ import {
 	columnKey,
 	columnKeyOf
 } from "#compiler/ir/law.ts"
+import type { Heading } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	arraysSource,
@@ -90,7 +91,8 @@ import {
 	type ReturnedColumn,
 	returnedColumn,
 	returnedRows,
-	type WriteContext
+	type WriteContext,
+	factHeading
 } from "#compiler/write/insert/statement.ts"
 import { bound, probeKey } from "#compiler/write/probe.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
@@ -200,8 +202,7 @@ export const columnAt = (shape: Shaped, key: ColumnKey): string =>
 	defined(shape.columns.get(key), `the column ${key} of ${shape.name}`)
 
 /** The fact columns a family write returns of `relation`: every field, key first. */
-const factColumns = (relation: RelationInfo) =>
-	keyFirst(relation).map((f) => ({ name: f.name, type: f.type }))
+const factColumns = (relation: RelationInfo): Heading => factHeading(keyFirst(relation))
 
 /** An inserted facts' result, as a family statement's inserts are read. */
 export const insertedResult = (relation: RelationInfo): InsertResult => ({
@@ -230,7 +231,7 @@ export const updatedResult = (
 	relation: RelationInfo,
 	fields: NonEmptyReadonlyArray<LawField>
 ): UpdateResult => {
-	const columns = fields.map((f) => ({ name: f.name, type: f.type }))
+	const columns = factHeading(fields)
 	return {
 		kind: "update",
 		relation: relation.name,

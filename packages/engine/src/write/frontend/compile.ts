@@ -175,7 +175,7 @@ import {
 } from "#compiler/write/frontend/schedule.ts"
 import { payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import { type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
-import { isCarried, keyFirst } from "#compiler/write/insert/statement.ts"
+import { isCarried, keyFirst, factHeading } from "#compiler/write/insert/statement.ts"
 import {
 	entryUniques,
 	type RelationUniques,
@@ -1503,14 +1503,14 @@ const compile = (
 					relation,
 					"insert",
 					"rows",
-					relation.fields
-						.filter(
+					factHeading(
+						relation.fields.filter(
 							(f) =>
 								f.writing.kind !== "instant" &&
 								f.writing.kind !== "place" &&
 								!computed.some((c) => c.field.name === f.name)
 						)
-						.map((f) => ({ name: f.name, type: f.type })),
+					),
 					{ kind: "family" },
 					relation.loc,
 					computed

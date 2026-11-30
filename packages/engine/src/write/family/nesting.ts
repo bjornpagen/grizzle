@@ -61,6 +61,7 @@ import {
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { NestedLayoutData, NestingData } from "#compiler/runtime/write/nesting.ts"
 import { laidLayout, type RowLayout, rowLayout } from "#compiler/write/family/statements.ts"
+import { factHeading } from "#compiler/write/insert/statement.ts"
 
 /** A family a nesting reaches, at its depth: 1 for a family of the insert's own rows, n + 1 for one whose owners are a
  * depth-n family's members; with the heading each of its members' own fields are admitted by, the level they stand at. */
@@ -238,9 +239,9 @@ const ownHeading = (relation: LawRelation, at: FillPosition): Heading => {
 	const supplied = new Set<string>(
 		at.kind === "member" ? at.family.group.map((g) => g.member.name) : []
 	)
-	return relation.fields
-		.filter((f) => f.writing.kind === "caller" && !supplied.has(f.name))
-		.map((f) => ({ name: f.name, type: f.type }))
+	return factHeading(
+		relation.fields.filter((f) => f.writing.kind === "caller" && !supplied.has(f.name))
+	)
 }
 
 /**
@@ -544,9 +545,11 @@ export const nestingOf = (
 			start,
 			own: ownHeading(relation, start).filter((f) => !ownStamped.has(columnKeyOf(f.name))),
 			layouts,
-			top: relation.fields
-				.filter((f) => f.writing.kind !== "generated" && !ownStamped.has(columnKeyOf(f.name)))
-				.map((f) => ({ name: f.name, type: f.type })),
+			top: factHeading(
+				relation.fields.filter(
+					(f) => f.writing.kind !== "generated" && !ownStamped.has(columnKeyOf(f.name))
+				)
+			),
 			walked: new Set([...walkedAt(fill, relation, start)].filter((k) => !ownStamped.has(k))),
 			pending: ownStamped,
 			stamps

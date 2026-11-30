@@ -59,11 +59,11 @@ import {
 	type ModifyingStatement,
 	ownBuild,
 	requestedValue,
-	type ResultColumn,
 	returnedColumn,
 	returnedRows,
 	type WriteContext,
-	type StatementWriting
+	type StatementWriting,
+	factHeading
 } from "#compiler/write/insert/statement.ts"
 
 interface DeleteSpec {
@@ -130,10 +130,7 @@ const deletion = (
 		where: conjunction(match.where),
 		returning: returned.pairs.map((p) => targetAs(stored(p.field), p.column))
 	}
-	const columns: ReadonlyArray<ResultColumn> = outFields.map((f) => ({
-		name: f.name,
-		type: f.type
-	}))
+	const columns = factHeading(outFields)
 	const outer = returnedRows(
 		"keyed",
 		returned.pairs.map((p) => returnedColumn(col(r2, p.column), p.field.type, p.column)),

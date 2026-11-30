@@ -80,7 +80,7 @@ import {
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
-import { type Proposal, proposalOf } from "#compiler/write/insert/statement.ts"
+import { type Proposal, proposalOf, factHeading } from "#compiler/write/insert/statement.ts"
 
 /** Whether a stratum writes its family members' rows, by its additions and removals (write/family/additions.ts,
  * removals.ts), beside a unit delete or with none. */
@@ -434,7 +434,7 @@ export const freshLayoutOf = (
 /** A relation as a fill's data holds it (runtime/write/fill.ts FillRelation). */
 const fillRelation = (relation: TableRelation): FillRelation => ({
 	name: relation.name,
-	fields: relation.fields.map((f) => ({ name: f.name, type: f.type })),
+	fields: factHeading(relation.fields),
 	keys: relation.keyNames.map((k) => mapNonEmpty(k.fields, (f) => f.name))
 })
 

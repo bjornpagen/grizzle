@@ -120,12 +120,6 @@ export const keyOrderedSource = (
 	}
 }
 
-/** One result column: a fact field by its name, or a protocol marker. */
-export interface ResultColumn {
-	readonly name: string
-	readonly type: ScalarType
-}
-
 export type InsertVariant = "protocol" | "pureSet" | "spanKey" | "family"
 
 /** The action an insert statement realizes: an insertion, or a put's insert half. Its rows are facts made present
@@ -162,7 +156,7 @@ export interface InsertResult {
 	readonly of: InsertOf
 	readonly proposes: Proposal
 	/** The outer SELECT's columns, position by position: the fact fields. */
-	readonly columns: ReadonlyArray<ResultColumn>
+	readonly columns: Heading
 	/** The complete fact's fields, key first. */
 	readonly fields: ReadonlyArray<string>
 	readonly key: KeySet
@@ -174,7 +168,7 @@ export interface DeleteResult {
 	readonly relation: StoredRelationName
 	/** exact: the facts a delete member names; displacing: the occupants a put replaces. */
 	readonly mode: "exact" | "displacing"
-	readonly columns: ReadonlyArray<ResultColumn>
+	readonly columns: Heading
 	/** The complete fact's fields, key first. */
 	readonly fields: ReadonlyArray<string>
 	readonly key: KeySet

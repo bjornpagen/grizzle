@@ -11,7 +11,7 @@ import { factNe, typedEq } from "#compiler/ir/compare.ts"
 import { fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
-import type { KeySet } from "#compiler/ir/rel.ts"
+import type { KeySet, Heading } from "#compiler/ir/rel.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
@@ -66,7 +66,6 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	requestedValue,
-	type ResultColumn,
 	returnedColumn,
 	type ReturnedColumn,
 	returnedRows,
@@ -74,7 +73,8 @@ import {
 	type WithSelect,
 	type WriteContext,
 	type StatementWriting,
-	writtenFields
+	writtenFields,
+	factHeading
 } from "#compiler/write/insert/statement.ts"
 import { buildProbe, ownRefusal, probeArms } from "#compiler/write/insert/unique.ts"
 import { joinedAtKey } from "#compiler/write/probe.ts"
@@ -87,7 +87,7 @@ export type PutResult =
 	| {
 			readonly kind: "upsert"
 			readonly relation: StoredRelationName
-			readonly columns: ReadonlyArray<ResultColumn>
+			readonly columns: Heading
 			/** The complete fact, positions 0 to fields.length - 1, key first. */
 			readonly fields: ReadonlyArray<string>
 			readonly key: KeySet
@@ -95,7 +95,7 @@ export type PutResult =
 	| {
 			readonly kind: "update"
 			readonly relation: StoredRelationName
-			readonly columns: ReadonlyArray<ResultColumn>
+			readonly columns: Heading
 			readonly fields: ReadonlyArray<string>
 			readonly key: KeySet
 			readonly old: number
@@ -280,9 +280,6 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	}
 }
 
-const factColumns = (fields: ReadonlyArray<LawField>): Array<ResultColumn> =>
-	fields.map((f) => ({ name: f.name, type: f.type }))
-
 /** The second arm of a statement's verdict rows with a same-key check: the input's facts at the key r4 holds, in each
  * of the verdict heading's groups of fact columns, then the marker true. Every column is an input value, so none is
  * manufactured. */
@@ -422,7 +419,7 @@ export const buildUpsert = <T extends StatementText>(
 			returning: returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column))
 		}
 		ctes.push(cte(r2, insert))
-		const columns = factColumns(all)
+		const columns = factHeading(all)
 		const result: PutResult = {
 			kind: "upsert",
 			relation: relation.name,
@@ -547,7 +544,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 		const result: PutResult = {
 			kind: "update",
 			relation: relation.name,
-			columns: [...factColumns(all), ...factColumns(all)],
+			columns: [...factHeading(all), ...factHeading(all)],
 			fields: fieldNames(all),
 			key: fieldNames(pk),
 			old: all.length

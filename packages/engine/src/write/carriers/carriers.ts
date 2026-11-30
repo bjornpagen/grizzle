@@ -61,7 +61,8 @@ import {
 	writeKeeps,
 	type WriteStatement,
 	writeValue,
-	type StatementWriting
+	type StatementWriting,
+	factHeading
 } from "#compiler/write/insert/statement.ts"
 
 /**
@@ -520,10 +521,7 @@ export const buildFillCarrier = (
  * position by position: what it holds is some of the relation's facts as they stand before or after a change, a set by
  * the relation's key, as the write oracle's state comparison holds them (test/support/oracle/write/realize.ts). */
 export const relationCarrier = (supply: CarrierSupply, relation: RelationInfo): WriteCarrier =>
-	supply.next(
-		relation.heading.map((f) => ({ name: f.name, type: f.type })),
-		{
-			ranks: ["cross"],
-			rows: `${relation.name}'s facts`
-		}
-	)
+	supply.next(factHeading(relation.heading), {
+		ranks: ["cross"],
+		rows: `${relation.name}'s facts`
+	})

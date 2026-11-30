@@ -1085,10 +1085,7 @@ const placeReadBacks = (
 			relations.get(named.relation),
 			`the delta of ${named.relation} a read-back names`
 		)
-		const carrier = supply.next(
-			relation.heading.map((f) => ({ name: f.name, type: f.type })),
-			deltaRows(named, step)
-		)
+		const carrier = supply.next(factHeading(relation.heading), deltaRows(named, step))
 		own.set(named.side, carrier)
 		const side: CarriedSide = { relation: named.relation, side: named.side, carrier }
 		const list = carries.get(step)

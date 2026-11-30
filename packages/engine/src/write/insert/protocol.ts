@@ -79,14 +79,14 @@ import {
 	type ModifyingStatement,
 	proposalOf,
 	requestedValue,
-	type ResultColumn,
 	returnedColumn,
 	returnedRows,
 	type Returning,
 	startOf,
 	type WriteContext,
 	type StatementWriting,
-	writtenFields
+	writtenFields,
+	factHeading
 } from "#compiler/write/insert/statement.ts"
 
 import {
@@ -641,10 +641,7 @@ export const buildInsert = <T extends StatementText>(
 			]
 		}
 		ctes.push(cte(r2, insert))
-		const columns: ReadonlyArray<ResultColumn> = outFields.map((f) => ({
-			name: f.name,
-			type: f.type
-		}))
+		const columns = factHeading(outFields)
 		/** The verdict rows (see `buildInsert`): every row r2 returned, then the same-key pair, then the probe's refusal. */
 		const factOf = (alias: string, name: (f: LawField) => string): ReadonlyArray<Target> =>
 			outFields.map((f) => targetAs(col(alias, name(f)), retCol(f)))
