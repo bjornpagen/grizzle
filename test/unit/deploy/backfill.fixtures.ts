@@ -149,6 +149,7 @@ const successorOf = (m: Migration, to: DeploySubject, declared: Declarations): M
 
 /** The declarations of dropping `drops`, each a relation and a field of it. */
 const droppedFields = (drops: ReadonlyArray<readonly [string, string]>): Declarations => ({
+	writes: [],
 	renames: [],
 	drops: Arr.map(drops, ([relation, field]) => ({
 		kind: "field",
@@ -815,7 +816,9 @@ const renamedKeyCase = (
 	key: string,
 	step: string
 ): StoredKeyCase => {
-	const stored = storedNames(declaredMigrationOf(storedLines, after, { renames, drops: [] }))
+	const stored = storedNames(
+		declaredMigrationOf(storedLines, after, { renames, drops: [], writes: [] })
+	)
 	return { stored, after: { ...stored, key, step }, readBy: (m) => m.key }
 }
 
@@ -1287,7 +1290,8 @@ const renamedCases: {
 		reshaped: reshapedCase(
 			successorOf(drawnMigration, reshapedSchema(form, accumulators, naming, declaredEnding), {
 				renames,
-				drops: []
+				drops: [],
+				writes: []
 			}),
 			naming.owner
 		)
@@ -1446,6 +1450,7 @@ const keyedTree = (() => {
 				timestamp: draftedAt(1),
 				workload: noWorkload,
 				declared: {
+					writes: [],
 					renames: [],
 					drops: [{ kind: "field", relation: parsedName("Node"), field: parsedName("doc") }]
 				}

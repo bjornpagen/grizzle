@@ -167,6 +167,7 @@ const declaredOf =
 	(version: number): Declarations =>
 		version === 1 && change === "dropped"
 			? {
+					writes: [],
 					renames: [],
 					drops: [{ kind: "field", relation: parsedName("Note"), field: parsedName("n") }]
 				}

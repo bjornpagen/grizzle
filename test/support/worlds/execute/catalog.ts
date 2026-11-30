@@ -903,7 +903,7 @@ const dropsOf = (
 			}
 		}
 	}
-	return { renames: [], drops }
+	return { writes: [], renames: [], drops }
 }
 
 /**

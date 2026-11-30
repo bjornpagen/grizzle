@@ -9,7 +9,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
 import { asidesOf, setAside } from "#compiler/deploy/diff/aside.ts"
-import { applyDeclarations } from "#compiler/deploy/diff/declared.ts"
+import { applyDeclarations, declaredWrites } from "#compiler/deploy/diff/declared.ts"
 import { diff } from "#compiler/deploy/diff/diff.ts"
 import {
 	type AbandonedSchema,
@@ -232,7 +232,8 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 					asides,
 					temporaries,
 					abandoned: input.abandoned,
-					rosters
+					rosters,
+					written: declaredWrites(state, installation, input.declared)
 				})
 			),
 			installation

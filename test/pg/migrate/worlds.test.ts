@@ -148,6 +148,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 							const to = defined(versions[i], "a version")
 							return from !== undefined && from.login !== to.login
 								? {
+										writes: [],
 										renames: [
 											{
 												from: { kind: "login", login: parsedName(from.login) },

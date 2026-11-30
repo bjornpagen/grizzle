@@ -255,6 +255,7 @@ export const fieldRenamedOver = (
 } => {
 	const schema = schemaOver(pattern, to)
 	const declared: Declarations = {
+		writes: [],
 		renames: [
 			{
 				from: { kind: "field", relation: parsedName("T"), field: parsedName("u") },

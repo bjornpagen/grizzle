@@ -242,6 +242,7 @@ const declaredFrom = (
 ): Declarations => {
 	const kept = new Set(Arr.map(version.logins(name), (l) => l.name))
 	return {
+		writes: [],
 		renames: [],
 		drops: Arr.flatMap(before === undefined ? [] : before.logins(name), (l): ReadonlyArray<Named> =>
 			kept.has(l.name) ? [] : [{ kind: "login", login: parsedName(l.name) }]

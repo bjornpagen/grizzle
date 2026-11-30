@@ -801,6 +801,7 @@ type StepError = SqlError | MigrateError | TransactionRolledBack | Disagreement
 
 /** The drops a roster's declaration declares after the one before it: each handle it no longer holds live. */
 export const removedHandles = (before: Declaration, after: Declaration): Declarations => ({
+	writes: [],
 	renames: [],
 	drops: Arr.map(
 		Arr.filter(before, (h) => !after.includes(h)),
@@ -1359,6 +1360,7 @@ export const real = (
 				{ ...before, generated: without(before.generated, p.name) },
 				after,
 				{
+					writes: [],
 					renames: [],
 					drops: [{ kind: "field", relation: relationName, field: parsedName(p.name) }]
 				}

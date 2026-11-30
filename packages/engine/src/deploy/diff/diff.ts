@@ -65,7 +65,8 @@ import {
 	type Step,
 	type Swap,
 	slots,
-	type TableSlot
+	type TableSlot,
+	type WrittenTable
 } from "#compiler/deploy/diff/plan.ts"
 import {
 	cutGrants,
@@ -206,6 +207,13 @@ interface DiffInput {
 	/** Each roster the previous snapshot records, with what the draft makes of it (snapshot/build.ts rosterFates): which
 	 * of the previous installation's domains are a roster's, and which roster of the target each continues as. */
 	readonly rosters: ReadonlyArray<PreviousRoster>
+	/**
+	 * The tables the data steps a reviewer writes in Structure are declared to write, with their columns
+	 * (declared.ts declaredWrites, Declarations `writes`): Structure then holds a data step, every guard lifted around it
+	 * (`unguard`), and each foreign key the target keeps over a key it references whose columns they write is held
+	 * apart from them (takenByReplacement, Replacement `written`).
+	 */
+	readonly written: ReadonlyArray<WrittenTable>
 }
 
 /** How a marker names a holder's kind. */
@@ -1755,6 +1763,12 @@ class Differ {
 		/** Whether the backfill revalues one of `columns` of `table` in place. */
 		const revaluedAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean =>
 			columns.some((c) => fateAt(table, c) === "revalued")
+		/** Whether a declared data step writes one of `columns` of `table` (DiffInput `written`); the backfill's own
+		 * writes, the columns it revalues (`revaluedAt`), are declared by construction. */
+		const writtenAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean =>
+			this.input.written.some(
+				(w) => nameKey(w.table) === nameKey(table) && columns.some((c) => w.columns.has(c))
+			)
 		/** Whether the target holds the previous constraint `o` as it is: a constraint of its identity it does not define
 		 * otherwise (redefinedConstraint). */
 		const keptAsIs = (o: RecordedObject): boolean => {
@@ -1896,6 +1910,13 @@ class Differ {
 					: []
 			const sides = [[over.table, over.columns] as const, ...referenced]
 			const how = strongestReplacement([
+				...referenced.flatMap(([table, columns]) =>
+					v.kind === "foreignKey" &&
+					keptAsIs(o) &&
+					(writtenAt(table, columns) || revaluedAt(table, columns))
+						? (["written"] as const)
+						: []
+				),
 				...sides.flatMap(([table, columns]) => replacedAt(table, columns)),
 				...((sides.some(([table, columns]) => revaluedAt(table, columns)) &&
 					revaluationTakes(o, over)) ||
@@ -2038,7 +2059,7 @@ class Differ {
 				this.ownConstraint(v, arrival)
 				return
 			case "foreignKey":
-				this.foreignKey(v, before)
+				this.foreignKey(v, before, arrival)
 				return
 			case "storedTable":
 				this.view(v, before)
@@ -2948,11 +2969,13 @@ class Differ {
 	/**
 	 * What Structure's data steps write (`recheck`): the columns each step grizzle drafts writes, each table's fill its
 	 * set-aside fields' (Action fill) and the backfill's the columns it draws and carries (`backfilled`); or `unknown`
-	 * where Structure holds a step a reviewer writes, a placeholder column's UPDATE, whose writes no reading of the
-	 * draft decides.
+	 * where Structure holds a step a reviewer writes, a placeholder column's UPDATE or one declared (DiffInput
+	 * `written`), whose writes no reading of the draft proves: a declaration holds a foreign key apart, which leaves its
+	 * law to the foreign key's validation, and proves nothing else of what the step writes.
 	 */
 	stepWrites(backfilled: ReadonlyArray<StoredColumnKey>): StepWrites {
 		if (
+			isNonEmpty(this.input.written) ||
 			[...this.alterations.structure.values()].some((a) =>
 				[a.first, ...a.rest].some((x) => x.kind === "addColumnPlaceholder")
 			)
@@ -2970,14 +2993,16 @@ class Differ {
 		}
 	}
 
-	/** The tables Structure's data steps write rows of: each a reviewer's UPDATE a placeholder column invites, a fill or
-	 * the backfill's (`backfilled`) writes, each once, none where Structure holds no data step. Each runs after SET
+	/** The tables Structure's data steps write rows of: each a reviewer's UPDATE a placeholder column invites, each a
+	 * reviewer's step is declared to write (DiffInput `written`), a fill or the backfill's (`backfilled`) writes, each
+	 * once, none where Structure holds no data step. Each runs after SET
 	 * CONSTRAINTS ALL IMMEDIATE (checkedAtOnce, structure.immediate), before which Structure runs no UPDATE: its drops
 	 * and its tables' alterations, which write no row. */
 	dataSteps(backfilled: ReadonlyArray<ObjectName>): ReadonlyArray<ObjectName> {
 		const tables = new Map<NameKey, ObjectName>()
 		for (const t of [
 			...backfilled,
+			...this.input.written.map((w) => w.table),
 			...[...this.fills.values()].map((f) => f.table),
 			...[...this.alterations.structure.values()].flatMap((a) =>
 				[a.first, ...a.rest].some((x) => x.kind === "addColumnPlaceholder") ? [a.table] : []
@@ -3426,12 +3451,15 @@ class Differ {
 		])
 	}
 
-	/** A table that holds no row takes it validated at once, as `addTables` installs it. In structure.constraints it
-	 * joins its table's one alteration there, but onto a key that slot adds again (constrainedKeys), whose table's
-	 * alteration its own may stand before: then it is its own statement, after the key's, where it is drafted. */
+	/** A table that holds no row takes it validated at once, as `addTables` installs it, and so does one held apart from
+	 * a declared data step (Replacement `written`), validated over every row in Structure's own transaction, after the
+	 * steps, which its drop held both tables for. In structure.constraints it joins its table's one alteration there,
+	 * but onto a key that slot adds again (constrainedKeys), whose table's alteration its own may stand before: then it
+	 * is its own statement, after the key's, where it is drafted. */
 	foreignKey(
 		v: Installed & { readonly kind: "foreignKey" },
-		before: RecordedObject | undefined
+		before: RecordedObject | undefined,
+		arrival: Arrival
 	): void {
 		const { table: t, constraint: c } = v
 		if (before !== undefined) {
@@ -3459,7 +3487,10 @@ class Differ {
 			}
 		}
 		const afterKey = this.attached.has(referencedAfter(c)) || this.replaces(referencedAfter(c))
-		if (!this.mayHoldRows(t) && !afterKey) {
+		if (
+			(!this.mayHoldRows(t) || (arrival.kind === "replaced" && arrival.how === "written")) &&
+			!afterKey
+		) {
 			constrained(add(false))
 			return
 		}
@@ -4238,8 +4269,12 @@ const setOf = (
 
 /** How a migration replaces the physical column of a table both snapshots install (ColumnFate): a field whose type
  * changes is converted in place; a law column whose definition changes, or a field rewritten, is redefined, dropped and
- * added again. Either first drops everything built over the column (dropReplaced). */
-type Replacement = "converted" | "redefined"
+ * added again. Either first drops everything built over the column (dropReplaced). A foreign key over a key whose
+ * columns a declared data step writes (DiffInput `written`) is held apart from the steps, `written`: dropped before
+ * Structure, so PostgreSQL's check of each referenced row the steps update, the RI query it plans itself, runs for none
+ * of them, and added again after them in Structure, validating every row once in the same transaction, whose DROP
+ * holds both tables ACCESS EXCLUSIVE until it commits, so no other writer meets either without it. */
+type Replacement = "converted" | "redefined" | "written"
 
 /** What a replacement of a column does to an object built over it: `how` the column is replaced, and the object's own
  * drop, which dropReplaced drafts before the replacement. */
@@ -4249,9 +4284,16 @@ interface Replaced {
 	readonly drops: ReadonlyArray<Drop>
 }
 
-/** The strongest of `hows`: a conversion in place takes more than a law column dropped and added again. */
+/** The strongest of `hows`: a conversion in place takes more than a law column dropped and added again, which takes more
+ * than a foreign key held apart from a data step. */
 const strongestReplacement = (hows: ReadonlyArray<Replacement>): Replacement | undefined =>
-	hows.includes("converted") ? "converted" : hows.includes("redefined") ? "redefined" : undefined
+	hows.includes("converted")
+		? "converted"
+		: hows.includes("redefined")
+			? "redefined"
+			: hows.includes("written")
+				? "written"
+				: undefined
 
 /** What a migration does to a field of a table both snapshots install, read off its type, its writing and its draw
  * before and after:

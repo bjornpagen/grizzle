@@ -44,6 +44,7 @@ export {
 export {
 	type AbandonedSchema,
 	type Declarations,
+	type DeclaredWrite,
 	noDeclarations,
 	type Rename
 } from "#compiler/deploy/diff/plan.ts"

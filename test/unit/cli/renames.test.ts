@@ -201,7 +201,7 @@ export const theRenameDeclarationReaderRefusesACommandLineThatRenamesOrDropsANam
 		check: (_, c: Case<Listed>) => (listing) =>
 			Effect.sync(() => {
 				const ruling = listRuling(listing)
-				const read = parseDeclarations(listing.renames, listing.drops)
+				const read = parseDeclarations(listing.renames, listing.drops, [])
 				c.noteAll(listingFeatures(listing))
 				if (ruling === "refused") {
 					assert.ok(
@@ -214,6 +214,7 @@ export const theRenameDeclarationReaderRefusesACommandLineThatRenamesOrDropsANam
 				}
 				if (ruling === "parsed") {
 					assert.deepEqual(succeeded(read), {
+						writes: [],
 						renames: Arr.map(listing.renames, (r) => succeeded(parseRename(r))),
 						drops: Arr.map(listing.drops, (d) => succeeded(parseDrop(d)))
 					})
@@ -259,6 +260,7 @@ export const theRenameDeclarationReaderResolvesAHandleRenamesRosterToTheSchemasA
 				const declared = succeeded(
 					parseDeclarations(
 						Arr.map(r.renames, (to, at) => `Kind#h${at}=${to.roster}#${to.handle}`),
+						[],
 						[]
 					)
 				)

@@ -189,7 +189,11 @@ export const shrinkAfterDataStep = Effect.gen(function* () {
 		m.snapshot,
 		setsOf(m.declared, stateOf("hole")).version,
 		m.folders.length + 2,
-		{ renames: [], drops: [{ kind: "handle", roster: parsedName("Pair"), handle: "Left" }] }
+		{
+			writes: [],
+			renames: [],
+			drops: [{ kind: "handle", roster: parsedName("Pair"), handle: "Left" }]
+		}
 	)
 	const held = Effect.map(
 		m.owner.values(`SELECT ${members}::text FROM ${table} WHERE ${id} = 1`, []),

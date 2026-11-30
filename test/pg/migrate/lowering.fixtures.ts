@@ -229,6 +229,7 @@ const schemaOf = (name: string, use: "Use" | "Usage", version: Version) =>
 const declaredAt = (c: WalkCase, step: number): Declarations =>
 	step > 0 && useName(c, step) !== useName(c, step - 1)
 		? {
+				writes: [],
 				renames: [
 					{
 						from: { kind: "relation", relation: parsedName(useName(c, step - 1)) },

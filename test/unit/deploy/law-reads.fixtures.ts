@@ -109,9 +109,10 @@ const declaredOf = (change: Change): Declarations => {
 	const pay = { kind: "field" as const, relation: parsedName("T"), field: parsedName("pay") }
 	switch (change) {
 		case "drop":
-			return { renames: [], drops: [pay] }
+			return { writes: [], renames: [], drops: [pay] }
 		case "rename":
 			return {
+				writes: [],
 				renames: [{ from: pay, to: { ...pay, field: parsedName("paid") } }],
 				drops: []
 			}

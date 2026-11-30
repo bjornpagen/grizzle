@@ -139,6 +139,7 @@ const keyedDraft = (tree: DocTree) =>
 			timestamp: draftedAt(1),
 			workload: noWorkload,
 			declared: {
+				writes: [],
 				renames: [],
 				drops: [{ kind: "field", relation: parsedName("Node"), field: parsedName("doc") }]
 			}

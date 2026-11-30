@@ -1122,7 +1122,7 @@ const declarationsOf = (m: Model): Declarations => {
 			})
 		}
 	}
-	return { renames: [], drops }
+	return { writes: [], renames: [], drops }
 }
 
 /** The placeholders a version's draft asks for, by printed table and column, each with its typed default: every caller

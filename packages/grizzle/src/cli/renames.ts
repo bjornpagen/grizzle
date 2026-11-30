@@ -32,7 +32,7 @@ import {
 	namedSpelling,
 	parseDeclaredName
 } from "#compiler/plan/migrate.ts"
-import type { Declarations, Named, Rename } from "#compiler/plan/migration.ts"
+import type { Declarations, DeclaredWrite, Named, Rename } from "#compiler/plan/migration.ts"
 
 /** The sign a login's name follows, which no declared name holds. */
 const loginSign = "@"
@@ -41,7 +41,7 @@ const loginSign = "@"
 export type DeclarationFault =
 	| {
 			readonly kind: "spelling"
-			readonly flag: "rename" | "drop"
+			readonly flag: "rename" | "drop" | "writes"
 			readonly given: string
 			readonly problem: string
 	  }
@@ -61,7 +61,9 @@ export class DeclarationRefused extends Data.TaggedError("DeclarationRefused")<{
 		const fault = this.fault
 		switch (fault.kind) {
 			case "spelling":
-				return `--${fault.flag} ${fault.given} is not ${fault.flag === "rename" ? "<old>=<new>, each side" : "<old>,"} Relation, Relation.field, Roster#handle or @login: ${fault.problem}`
+				return fault.flag === "writes"
+					? `--writes ${fault.given} is not <Relation>(<field>, …): ${fault.problem}`
+					: `--${fault.flag} ${fault.given} is not ${fault.flag === "rename" ? "<old>=<new>, each side" : "<old>,"} Relation, Relation.field, Roster#handle or @login: ${fault.problem}`
 			case "kinds":
 				return `--rename ${fault.given} renames one kind of name to another; both sides are relations, fields, handles or logins`
 			case "unchanged":
@@ -69,11 +71,11 @@ export class DeclarationRefused extends Data.TaggedError("DeclarationRefused")<{
 			case "ambiguous":
 				return `--rename ${fault.given} reads ${fault.readings} ways, a handle holding =<Roster>#, which only the split between its sides may`
 			case "twice":
-				return `${fault.name} is declared twice: a name is renamed or dropped once`
+				return `${fault.name} is declared twice: a name is renamed or dropped once, and a relation's writes are declared by one --writes, a field once`
 			case "merged":
 				return `two names are renamed to ${fault.name}: a rename gives each name its own`
 			case "custom":
-				return "grizzle generate --custom drafts nothing, so it takes no --rename or --drop; declare them on the draft"
+				return "grizzle generate --custom drafts nothing, so it takes no --rename, --drop or --writes; declare them on the draft"
 			case "unknownRoster":
 				return `--rename names roster ${fault.roster} after its =, which the schema does not declare; a handle rename's new side names its roster as the schema declares it`
 		}
@@ -87,7 +89,7 @@ const refused = (fault: DeclarationFault): Result.Result<never, DeclarationRefus
 /** A declared name's text, parsed, or the spelling fault of `given` under `flag`. */
 const declared = (
 	text: string,
-	flag: "rename" | "drop",
+	flag: "rename" | "drop" | "writes",
 	given: string
 ): Result.Result<DeclaredName, DeclarationRefused> => {
 	const parsed = parseDeclaredName(text)
@@ -266,12 +268,48 @@ export const parseDrop = (given: string): Result.Result<Named, DeclarationRefuse
 	namedOf(given, "drop", given)
 
 /**
- * The declarations of a command line's `--rename` and `--drop` values, each read and the whole checked (see the
- * header): no name is renamed or dropped twice, and no two are renamed to one.
+ * One `--writes` value, read: `<Relation>(<field>, …)`, a relation's declared name, then in parentheses at least one of
+ * its fields' declared names, separated by commas, spaces around each name ignored, no field named twice. Whether the
+ * relation and its fields are the target's is the draft's to decide (deploy/render/generate.ts writtenColumns).
+ */
+const parseWrites = (given: string): Result.Result<DeclaredWrite, DeclarationRefused> => {
+	const spelling = (problem: string) =>
+		refused({ kind: "spelling", flag: "writes", given, problem })
+	const open = Str.indexOf("(")(given)
+	if (Option.isNone(open) || !Str.endsWith(")")(given)) {
+		return spelling("a relation's fields are written in parentheses after it")
+	}
+	const inside = Str.slice(open.value + 1, given.length - 1)(given)
+	return Result.flatMap(
+		declared(Str.trim(Str.slice(0, open.value)(given)), "writes", given),
+		(relation) =>
+			Result.gen(function* () {
+				const fields: Array<DeclaredName> = []
+				for (const text of Str.split(inside, ",")) {
+					const field = yield* declared(Str.trim(text), "writes", given)
+					if (Arr.some(fields, (f) => declaredAlike(f, field))) {
+						return yield* refused({ kind: "twice", name: `${relation}.${field}` })
+					}
+					fields.push(field)
+				}
+				const [first, ...rest] = fields
+				if (first === undefined) {
+					return yield* spelling("a relation's fields, at least one")
+				}
+				return { relation, fields: [first, ...rest] }
+			})
+	)
+}
+
+/**
+ * The declarations of a command line's `--rename`, `--drop` and `--writes` values, each read and the whole checked (see
+ * the header): no name is renamed or dropped twice, no two are renamed to one, and no relation's writes are declared
+ * twice.
  */
 export const parseDeclarations = (
 	renames: ReadonlyArray<string>,
-	drops: ReadonlyArray<string>
+	drops: ReadonlyArray<string>,
+	writes: ReadonlyArray<string>
 ): Result.Result<Declarations, DeclarationRefused> =>
 	Result.gen(function* () {
 		const read: Array<Rename> = []
@@ -298,7 +336,15 @@ export const parseDeclarations = (
 			}
 			renamedTo.add(key)
 		}
-		return { renames: read, drops: dropped }
+		const written: Array<DeclaredWrite> = []
+		for (const given of writes) {
+			const w = yield* parseWrites(given)
+			if (Arr.some(written, (x) => declaredAlike(x.relation, w.relation))) {
+				return yield* refused({ kind: "twice", name: w.relation })
+			}
+			written.push(w)
+		}
+		return { renames: read, drops: dropped, writes: written }
 	})
 
 /**

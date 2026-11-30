@@ -25,6 +25,7 @@ export const caseGen: Gen<Stored> = (source) => ({
 
 /** What a draft to a version storing `stored` declares: Coded dropped where the version no longer stores Code. */
 export const declaredFor = (stored: Stored): Declarations => ({
+	writes: [],
 	renames: [],
 	drops:
 		firstStored.code && !stored.code ? [{ kind: "relation", relation: parsedName("Coded") }] : []

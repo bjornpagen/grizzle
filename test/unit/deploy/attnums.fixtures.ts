@@ -95,12 +95,13 @@ const descOf = (m: Model): SchemaDesc => ({
 const declaredOf = (m: Model, c: Command): Declarations => {
 	const first = m.fields[0]
 	if (first === undefined || c === "add") {
-		return { renames: [], drops: [] }
+		return { writes: [], renames: [], drops: [] }
 	}
 	const relation = parsedName("T")
 	return c === "drop"
-		? { renames: [], drops: [{ kind: "field", relation, field: parsedName(first) }] }
+		? { writes: [], renames: [], drops: [{ kind: "field", relation, field: parsedName(first) }] }
 		: {
+				writes: [],
 				renames: [
 					{
 						from: { kind: "field", relation, field: parsedName(first) },
@@ -176,6 +177,7 @@ export const draftsByPrefix: Need<ReadonlyMap<string, Drafted>> = {
 		const created: Drafted = {
 			model: initial,
 			drafted: draft(emptySnapshot({ schemaName: "Attnums", schema: "attnums" }), initial, {
+				writes: [],
 				renames: [],
 				drops: []
 			})

@@ -198,7 +198,7 @@ const relationRename = (from: string, to: string): Declarations["renames"][numbe
 	to: { kind: "relation", relation: parsedName(to) }
 })
 
-const noneDeclared: Declarations = { renames: [], drops: [] }
+const noneDeclared: Declarations = { writes: [], renames: [], drops: [] }
 
 /** A change applied: the model after it, what it declares, and the situation it reaches. */
 interface Step {
@@ -241,6 +241,7 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					)
 				}),
 				declared: {
+					writes: [],
 					renames: [],
 					drops: [{ kind: "handle", roster: parsedName(nameOf(x)), handle }]
 				},
@@ -263,6 +264,7 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					)
 				}),
 				declared: {
+					writes: [],
 					renames: [
 						{
 							from: { kind: "handle", roster: parsedName(nameOf(x)), handle: from },
@@ -286,7 +288,11 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 				const renamed: RosterState = { ...x, group, spelled }
 				return {
 					next: withRoster(m, renamed),
-					declared: { renames: [relationRename(nameOf(x), nameOf(renamed))], drops: [] },
+					declared: {
+						writes: [],
+						renames: [relationRename(nameOf(x), nameOf(renamed))],
+						drops: []
+					},
 					feature: middleHole(x) ? "a roster renamed over a middle hole" : undefined
 				}
 			}
@@ -297,7 +303,11 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					fields: fieldsMoved(m, x.id, fresh.id),
 					nextId: m.nextId + 1
 				},
-				declared: { renames: [], drops: [{ kind: "relation", relation: parsedName(nameOf(x)) }] },
+				declared: {
+					writes: [],
+					renames: [],
+					drops: [{ kind: "relation", relation: parsedName(nameOf(x)) }]
+				},
 				feature: "a roster renamed undeclared"
 			}
 		}
@@ -323,6 +333,7 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					nextId: m.nextId
 				},
 				declared: {
+					writes: [],
 					renames: [relationRename(nameOf(x), nameOf(dropped))],
 					drops: [{ kind: "relation", relation: parsedName(nameOf(dropped)) }]
 				},
@@ -341,6 +352,7 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					spelled: x.spelled
 				}),
 				declared: {
+					writes: [],
 					renames: [relationRename(nameOf(x), nameOf(y)), relationRename(nameOf(y), nameOf(x))],
 					drops: []
 				},

@@ -554,6 +554,7 @@ const namedOf = (dimension: Dimension, n: Name): Named => {
 
 /** The draft's declarations: each declared rename and drop of every track. */
 const declarationsOf = (box: Box): Declarations => ({
+	writes: [],
 	renames: Arr.flatMap(tracksOf(box), (t) =>
 		Arr.flatMap(t.operations, (op) =>
 			op.kind === "rename" && op.declared
@@ -621,7 +622,7 @@ const previousOf = (box: Box): DeploySnapshot => {
 	const first = draft(
 		emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 		subjectOf(box, "start"),
-		{ renames: [], drops: [] },
+		{ writes: [], renames: [], drops: [] },
 		new Map()
 	)
 	if (Result.isFailure(first)) {
@@ -1049,13 +1050,14 @@ export const canonicalDeclarations = (op: CanonicalOp): Declarations => {
 	switch (op) {
 		case "renamed":
 			return {
+				writes: [],
 				renames: [{ from, to: { kind: "relation", relation: parsedName(canonicalRenamed) } }],
 				drops: []
 			}
 		case "dropped":
-			return { renames: [], drops: [from] }
+			return { writes: [], renames: [], drops: [from] }
 		case "kept":
 		case "respelled":
-			return { renames: [], drops: [] }
+			return { writes: [], renames: [], drops: [] }
 	}
 }

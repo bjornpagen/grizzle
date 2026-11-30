@@ -195,6 +195,7 @@ const installationOf = (v: Version): Installation => {
 
 /** What a turn declares: C's drop and the counter login's, each the reviewer's to see go. */
 const declaredOf = (t: Turn): Declarations => ({
+	writes: [],
 	renames: [],
 	drops: [
 		...(t.before.third === "C" && t.after.third === "none"
@@ -393,6 +394,7 @@ const freshOf = (
 		installationOf(v),
 		emptySnapshot({ schemaName: "Worlds", schema: "worlds" }),
 		{
+			writes: [],
 			renames: [],
 			drops: []
 		}

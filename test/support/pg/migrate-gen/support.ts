@@ -1869,7 +1869,7 @@ const declarationsOf = (
 			}
 		}
 	}
-	return { renames, drops }
+	return { renames, drops, writes: [] }
 }
 
 /**

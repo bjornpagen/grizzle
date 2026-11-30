@@ -257,6 +257,17 @@ export default g.defineConfig({
      schema the configuration no longer lists, which a schema renamed in code leaves; see [Renames and
      drops](#renames-and-drops). The decision is the SQL itself: `check` and `migrate` refuse the folder while it is
      commented. The two comment lines may stay.
+   - **A data step that rewrites a referenced column** (`--writes`): declare it when you generate, `grizzle generate
+     grizzle.config.ts --writes 'Node(ancestry, rubric)'`, one `--writes <Relation>(<field>, ...)` per relation the
+     steps you write in Structure rewrite in place. The draft then drops each foreign key whose referenced columns
+     those fields are before the data steps and adds it again after them, validated once over every row, in Structure's
+     one transaction, which holds both tables for itself, so PostgreSQL never runs its planned check of each updated
+     referenced row. Write the step right after the file's `SET CONSTRAINTS ALL IMMEDIATE`. pantry's
+     ancestry-placement step, which rewrites `node.ancestry` and `node.rubric` under a tree whose owner axis copies
+     them, took 13 s, 56 s and 217 s at 12.9k, 25.8k and 51.6k nodes undeclared, each update's check of the copies
+     that reference it reading its tree again; declared, each row is written once and the foreign key validated once.
+     A step that rewrites a referenced column it does not declare still meets the foreign key, which holds the law, at
+     that quadratic cost. A relation or field the schema does not declare is refused; a `--custom` folder takes none.
 4. Tune if needed: batch a large backfill, add a data fix, reorder within a file. The catalog must end where the
    snapshot says. Name a PostgreSQL type or function the way the drafts do, by its schema
    (`"pg_catalog"."text"`, `"pg_catalog"."count"(*)`) or its keyword (`integer`, `bigint`, `boolean`): a statement
@@ -273,7 +284,8 @@ export default g.defineConfig({
 For data-only work: `grizzle generate grizzle.config.ts --custom --name <name>`, write the SQL files, then `check`,
 commit and `migrate`.
 
-Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...`,
+Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+[--writes <Relation>(<field>, ...)]...`,
 `grizzle generate <config> --custom --name <name> [--schema <schema>]`, `grizzle draft-key <config> [generate's flags]`
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle migrate
@@ -287,7 +299,7 @@ chain's, never a clock's: a schema's first folder is `19700101000000`, each late
 folder's, so a draft is a function of the source and the committed chain, byte for byte, wherever and whenever it runs,
 and two drafts on one chain share a timestamp, which generate, check and migrate refuse as a forked chain. `--schema`
 is accepted only when the config lists several installations, each by its top level's name; there it is required with
-`--custom`, `--rename` or `--drop`. Exit codes: 0 ok, 1
+`--custom`, `--rename`, `--drop` or `--writes`. Exit codes: 0 ok, 1
 refused, 2 usage error, 130 interrupted.
 
 ## Reading a draft

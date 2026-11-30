@@ -182,6 +182,7 @@ const replaced = (c: CopyCase): ReadonlySet<string> => {
 const declaredOf = (c: CopyCase): Declarations =>
 	c.change.kind === "remove copy"
 		? {
+				writes: [],
 				renames: [],
 				drops: [
 					{

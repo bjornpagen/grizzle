@@ -248,7 +248,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 				naming: { kind: "named", name: initMigrationName },
 				timestamp: "20261012000001",
 				abandoned: [],
-				declared: { renames: [], drops: [] }
+				declared: { writes: [], renames: [], drops: [] }
 			}),
 			"generateMigration"
 		)

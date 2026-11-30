@@ -20,7 +20,8 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *
  * Exactly these commands exist, each over the configuration file its one argument names:
  *
- *     grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]… [--drop <old>]… [--phases]
+ *     grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]… [--drop <old>]…
+ *         [--writes <Relation>(<field>, …)]… [--phases]
  *     grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
@@ -36,9 +37,10 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  * named after its change, and a custom one needs it.
  * `--schema` chooses one configured schema, by its declared name or its PostgreSQL schema identifier; it is accepted
  * only when the configuration declares several, and `--custom` and a declaration need it there (generate.ts).
- * `--rename <old>=<new>` and `--drop <old>`, each given once per name, declare the draft's renames and drops, read here
- * (renames.ts), so a declaration its text shows wrong never reaches the compiler; a custom migration drafts nothing
- * and takes none. `--phases` reports each phase of the run on stderr as it starts and ends, with the process's
+ * `--rename <old>=<new>` and `--drop <old>`, each given once per name, declare the draft's renames and drops, and
+ * `--writes <Relation>(<field>, …)`, once per relation, the fields the data steps a reviewer writes in its Structure
+ * rewrite in place, each read here (renames.ts), so a declaration its text shows wrong never reaches the compiler; a
+ * custom migration drafts nothing and takes none. `--phases` reports each phase of the run on stderr as it starts and ends, with the process's
  * readings (phases.ts), and changes nothing else the command writes or prints. Flags follow drizzle's spelling, as
  * `--flag value` or `--flag=value`, anywhere after the command, and only generate and draft-key, which takes exactly
  * generate's, take any but `--phases`, which check takes too. `--help` (or `-h`, anywhere, or no argument) prints the
@@ -60,7 +62,8 @@ export interface DraftRequest {
 	readonly mode: GenerateMode
 	/** `--schema`: a declared schema name or PostgreSQL schema identifier, or none for every configured one. */
 	readonly schema: Option.Option<string>
-	/** `--rename` and `--drop`: the draft's declared renames and drops, none for a custom migration. */
+	/** `--rename`, `--drop` and `--writes`: the draft's declared renames, drops and data steps' writes, none for a custom
+	 * migration. */
 	readonly declared: Declarations
 }
 
@@ -221,13 +224,14 @@ const declaredOf = (
 ): Result.Result<Declarations, CliError> => {
 	const renames = scanned.repeated.get("rename") ?? []
 	const drops = scanned.repeated.get("drop") ?? []
-	if (renames.length === 0 && drops.length === 0) {
+	const writes = scanned.repeated.get("writes") ?? []
+	if (renames.length === 0 && drops.length === 0 && writes.length === 0) {
 		return Result.succeed(noDeclarations)
 	}
 	if (mode.kind === "custom") {
 		return Result.fail(cliError(new DeclarationRefused({ fault: { kind: "custom" } })))
 	}
-	return Result.mapError(parseDeclarations(renames, drops), cliError)
+	return Result.mapError(parseDeclarations(renames, drops, writes), cliError)
 }
 
 /** A command that drafts, generate or draft-key, over the request generate's flags make (DraftRequest). */

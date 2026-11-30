@@ -207,6 +207,7 @@ const withNote = (name: string, version: Version) => {
 const declaredAt = (c: GuardCase, step: number): Declarations =>
 	step > 0 && postName(c, step) !== postName(c, step - 1)
 		? {
+				writes: [],
 				renames: [
 					{
 						from: { kind: "relation", relation: parsedName(postName(c, step - 1)) },

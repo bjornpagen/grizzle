@@ -622,6 +622,7 @@ const storedNames = (sys: System) => ({
 
 /** The drop a removal of `handle` declares, `--drop <roster>#<handle>`. */
 const dropOf = (before: Model, handle: string): Declarations => ({
+	writes: [],
 	renames: [],
 	drops: [{ kind: "handle", roster: before.tier.closed, handle }]
 })

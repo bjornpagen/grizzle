@@ -88,6 +88,7 @@ credentials.
 
 ```text
 grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+        [--writes <Relation>(<field>, ...)]...
     draft the next migration from the schemas' changes
 grizzle generate <config> --custom --name <name> [--schema <schema>]
     an empty migration for data steps
@@ -112,7 +113,7 @@ one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after
 committed chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the
 newest folder's, so two drafts on one chain (two lines of work merged) share a timestamp, which `generate`, `check` and
 `migrate` refuse as a forked chain. `--schema` is accepted only when the config lists several schemas, and required
-there with `--custom`, `--rename` or `--drop`. Exit codes: 0 ok, 1 refused, 2 usage error, 130 interrupted.
+there with `--custom`, `--rename`, `--drop` or `--writes`. Exit codes: 0 ok, 1 refused, 2 usage error, 130 interrupted.
 
 The loop: change the schema in code, run `grizzle generate grizzle.config.ts`, read the SQL it drafts and resolve its
 markers, run `grizzle check grizzle.config.ts`, commit, and run `grizzle migrate grizzle.config.ts` from CI or the
@@ -129,8 +130,8 @@ deploy.
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
   runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads
   and digests by one code:
-  1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename` and `--drop` in order, as
-     generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
+  1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in order,
+     as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
   2. the configuration: the configuration file's bytes, and every module its import loads but grizzle's and a
      package's, each by its path from the configuration file's directory and its bytes;
   3. the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package
@@ -283,6 +284,17 @@ the stored rows alone don't determine is refused, naming it: copies that read ea
 chain is drawn by recursion: along a family's slots by the family's scan, and down a tree from its roots. The
 backfill's window functions and its recursive steps are migration SQL you review; queries at run time use neither.
 
+- **A data step that rewrites a referenced column is declared.** `--writes <Relation>(<field>, ...)`, once per
+  relation, names the fields the data steps you write in the draft's Structure rewrite in place, each as the schema
+  declares it: the draft drops each foreign key whose referenced columns they are before Structure's data steps, and
+  adds it again after them, validated over every row once, in Structure's one transaction, whose drop holds both of its
+  tables for itself until it commits, so no other writer meets either without it. PostgreSQL then runs its check of
+  each referenced row an UPDATE changes, a query its RI code plans itself, for none of the step's rows: undeclared,
+  each such check reads the rows that reference the updated one by whatever index the planner picks, which on a tree
+  is the whole tree (pantry's ancestry placement, 13 s, 56 s and 217 s at 12.9k, 25.8k and 51.6k nodes). A step that
+  rewrites a referenced column it does not declare meets the foreign key as it stands, which holds the law at that
+  cost; a declared write proves nothing else of what the step writes, so Structure's re-check reads as after any step
+  a reviewer writes. A relation or field the schema does not declare is refused, and a `--custom` folder takes none.
 - **Data steps** go in a custom migration, `generate --custom`: a folder holding only `meta.json`, from the committed
   snapshot to itself.
   Add `01-<words>.sql`, `02-<words>.sql` and so on, each one transaction unless its first line is

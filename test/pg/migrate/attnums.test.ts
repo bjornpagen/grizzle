@@ -69,6 +69,7 @@ export const attnums = property.exhaust(finite(int(1, slack + past)), {
 						declared: (version) =>
 							version === 1
 								? {
+										writes: [],
 										renames: [],
 										drops: Arr.map(first, (c) => ({
 											kind: "field",

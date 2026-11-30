@@ -4,6 +4,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Named } from "#compiler/core/errors.ts"
+import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { DeployPhase } from "#compiler/ir/products.ts"
 import type {
@@ -47,10 +48,33 @@ export interface Rename {
 export interface Declarations {
 	readonly renames: ReadonlyArray<Rename>
 	readonly drops: ReadonlyArray<Named>
+	/**
+	 * What the data steps a reviewer writes in the draft's Structure rewrite in place (`--writes`), each relation once by
+	 * the name the target declares it by: the draft holds each foreign key whose referenced columns they write apart
+	 * from the steps, dropped before them and added again after them in Structure's one transaction, so PostgreSQL's
+	 * check of a referenced row's update, its planned RI query, runs for none of their rows, and the one validation of
+	 * the foreign key's addition reads every row once (diff.ts takenByReplacement, Replacement `written`). A step that
+	 * writes a referenced column it does not declare meets the foreign key as it stands, which holds it, at that query's
+	 * cost.
+	 */
+	readonly writes: ReadonlyArray<DeclaredWrite>
 }
 
-/** No rename and no drop declared: a draft that declares nothing. */
-export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: [] })
+/** A relation's fields a data step rewrites in place, as `--writes <Relation>(<field>, ...)` declares them. */
+export interface DeclaredWrite {
+	readonly relation: DeclaredName
+	readonly fields: NonEmptyReadonlyArray<DeclaredName>
+}
+
+/** A table a data step is declared to write, and the columns of it it writes (declared.ts declaredWrites), as the
+ * target installs them. */
+export interface WrittenTable {
+	readonly table: ObjectName
+	readonly columns: ReadonlySet<string>
+}
+
+/** No rename, no drop and no write declared: a draft that declares nothing. */
+export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: [], writes: [] })
 
 /** Where a drafted statement goes. Slots are ordered, and each names the file its steps go to (`slotFile`), which
  * consecutive slots naming one file share; `planFiles` numbers the files in slot order:

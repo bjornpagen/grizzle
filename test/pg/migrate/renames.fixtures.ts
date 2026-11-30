@@ -259,7 +259,7 @@ const declarationsOf = (p: Plan): Declarations => {
 			handle: defined(handles[p.removed.value], "a handle")
 		})
 	}
-	return { renames, drops }
+	return { renames, drops, writes: [] }
 }
 
 /** What a version reads of one relation: its table's OID, and each live field's attribute number and values. */

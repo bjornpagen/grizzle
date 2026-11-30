@@ -222,6 +222,7 @@ const declaredAt = (h: History, stages: ReadonlyArray<Stage>, v: number): Declar
 	const before = defined(stages[v - 1], "the stage before the rename")
 	const after = defined(stages[v], "the stage after the rename")
 	return {
+		writes: [],
 		renames: [
 			{
 				from: {

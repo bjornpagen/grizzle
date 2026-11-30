@@ -204,6 +204,7 @@ const kindsOf = (shape: Shape): ReadonlyArray<CommentFeature> =>
 			: [shape.kind]
 
 const renamed: Declarations = {
+	writes: [],
 	renames: [
 		{
 			from: { kind: "field", relation: parsedName("T"), field: parsedName("u") },

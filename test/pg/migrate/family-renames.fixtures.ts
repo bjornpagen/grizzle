@@ -615,7 +615,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 					]
 		)
 	]
-	return { renames, drops: [] }
+	return { renames, drops: [], writes: [] }
 }
 
 /** The installation of a version's schema under the installed schema `name`, owned by `owner`, under `codes`. */
@@ -1261,6 +1261,7 @@ const regroupFeature = (regroup: Regroup): ChangeFeature => {
 const changeDeclarations = (c: ChangeCase): Declarations =>
 	Option.exists(c.regroup, (r) => r.kind === "redrawn")
 		? {
+				writes: [],
 				renames: [],
 				drops: [{ kind: "field", relation: parsedName("Member"), field: parsedName("at") }]
 			}

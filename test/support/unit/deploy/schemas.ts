@@ -108,6 +108,7 @@ export const shopV3: SchemaDesc = {
 
 /** What shopV3 declares against shopV2, the one drop it makes: Task.weight (`--drop Task.weight`). */
 export const shopV3Declared: Declarations = {
+	writes: [],
 	renames: [],
 	drops: [{ kind: "field", relation: parsedName("Task"), field: parsedName("weight") }]
 }
@@ -160,6 +161,7 @@ export const books2: SchemaDesc = {
 
 /** What books2 declares against books1, its two renames: Note to Remark, and Entry's memo to remark. */
 export const books2Declared: Declarations = {
+	writes: [],
 	renames: [
 		{
 			from: { kind: "relation", relation: parsedName("Note") },

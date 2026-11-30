@@ -107,7 +107,8 @@ const text = (value: string): Uint8Array => encoder.encode(value)
 
 /**
  * A request as the key reads it: what generate makes and its folder's name (none for one named after its change), the
- * schema `--schema` chooses (none for every one), and each declared rename and drop, spelled as the flags spell it.
+ * schema `--schema` chooses (none for every one), and each declared rename and drop, spelled as the flags spell it, and
+ * each declared write, its relation and then its fields.
  */
 const requestJson = (request: DraftRequest): Json => {
 	const mode = request.mode
@@ -117,7 +118,8 @@ const requestJson = (request: DraftRequest): Json => {
 			mode.kind === "custom" ? mode.name : mode.naming.kind === "named" ? mode.naming.name : null,
 		schema: Option.getOrNull(request.schema),
 		renames: Arr.map(request.declared.renames, (r) => [namedSpelling(r.from), namedSpelling(r.to)]),
-		drops: Arr.map(request.declared.drops, namedSpelling)
+		drops: Arr.map(request.declared.drops, namedSpelling),
+		writes: Arr.map(request.declared.writes, (w) => [w.relation, ...w.fields])
 	}
 }
 
@@ -191,7 +193,7 @@ export const nodeVariables: ReadonlyArray<string> = [
 export const draftInputs = {
 	flags: {
 		documented:
-			"the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename` and `--drop` in order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone",
+			"the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone",
 		gather: (context) =>
 			Effect.succeed([
 				{

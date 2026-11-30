@@ -118,7 +118,7 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 						previous: emptySnapshot({ schemaName: "Hex", schema: installation.names.schema }),
 						installation,
 						workload: noWorkload,
-						declared: { renames: [], drops: [] },
+						declared: { writes: [], renames: [], drops: [] },
 						abandoned: []
 					})
 				)

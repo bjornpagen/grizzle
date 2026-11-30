@@ -39,7 +39,7 @@ import {
 	setAside,
 	withNames
 } from "#compiler/deploy/diff/aside.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, WrittenTable } from "#compiler/deploy/diff/plan.ts"
 import { drawnWriting, fieldWriting } from "#compiler/deploy/snapshot/build.ts"
 import {
 	type AnyObject,
@@ -2217,4 +2217,48 @@ const manifestUnderRoles = (
 		publicRevokes: renamedIn(manifest.publicRevokes),
 		comments: renamedIn(manifest.comments)
 	}
+}
+
+/**
+ * The tables the data steps a draft's Structure holds are declared to write in place (Declarations `writes`), each with
+ * the columns of it they write, as the target installs them: what the diff holds the foreign keys over them apart from
+ * the steps by (diff.ts takenByReplacement, Replacement `written`), and the tables Structure's data steps write
+ * (diff.ts dataSteps). Each relation and field is named as the target declares it, alike as the naming door reads
+ * names (declaredAlike); a relation the target does not declare as an ordinary one, or a field it does not declare on
+ * it, is refused (Misdeclaration `writesUndeclared`), naming it.
+ */
+export const declaredWrites = (
+	target: SnapshotContent,
+	installation: Installation,
+	declarations: Declarations
+): ReadonlyArray<WrittenTable> => {
+	const loc = SourceLoc(`grizzle generate of schema ${target.schemaName}`, [])
+	const refuse = (written: Named): never => {
+		throw new Refusal(
+			misdeclared(SourceLoc(loc.label, [namedSpelling(written)]), {
+				kind: "writesUndeclared",
+				written
+			})
+		)
+	}
+	return declarations.writes.map((w): WrittenTable => {
+		const found = Object.entries(target.theory.relations).find(([name]) =>
+			declaredAlike(declared(name), w.relation)
+		)
+		if (found?.[1].kind !== "relation") {
+			return refuse({ kind: "relation", relation: w.relation })
+		}
+		const [name, relation] = found
+		return {
+			table: installation.names.relation(name),
+			columns: new Set(
+				w.fields.map((f) => {
+					const field = relation.fields.find((x) => declaredAlike(declared(x.name), f))
+					return field === undefined
+						? refuse({ kind: "field", relation: w.relation, field: f })
+						: field.column
+				})
+			)
+		}
+	})
 }

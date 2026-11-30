@@ -957,6 +957,7 @@ export const vectorFates: {
 	renamed: {
 		after: vectorRenamed,
 		declared: {
+			writes: [],
 			renames: [
 				{
 					from: { kind: "field", relation: parsedName("Member"), field: parsedName("member") },
@@ -969,6 +970,7 @@ export const vectorFates: {
 	dropped: {
 		after: vectorDropped,
 		declared: {
+			writes: [],
 			renames: [],
 			drops: [{ kind: "field", relation: parsedName("Member"), field: parsedName("member") }]
 		}
@@ -1420,6 +1422,7 @@ const fieldDrop = (r: string, field: string) =>
 /** The re-key's declarations: O's id and each member's g dropped, and the index of each family the migration draws
  * anew. */
 const rekeyDeclarations = (r: Rekey): Declarations => ({
+	writes: [],
 	renames: [],
 	drops: [
 		fieldDrop("O", "id"),

@@ -99,6 +99,7 @@ export const renamingGen: Gen<RosterRenaming> = (source) => ({
 
 /** The renaming's declarations: the roster's rename where its name moves, and each handle's whose name moves. */
 const declarationsOf = (r: RosterRenaming): Declarations => ({
+	writes: [],
 	renames: [
 		...(r.roster === "Kind"
 			? []

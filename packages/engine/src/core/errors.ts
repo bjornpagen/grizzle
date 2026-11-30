@@ -877,7 +877,9 @@ export const namedSpelling = (n: Named): string => {
  * - `renameAcross`: a rename of `from` to `to` where the two do not correspond: a stored relation and a roster, a
  *   field onto a relation, or a handle into a roster, other than the one its own continues as;
  * - `renamedTwice`: two renames of `from`;
- * - `renamedOnto`: two renames to `to`.
+ * - `renamedOnto`: two renames to `to`;
+ * - `writesUndeclared`: a write of `written`, a relation or one of its fields the target does not declare as an
+ *   ordinary relation's.
  */
 export type Misdeclaration =
 	| { readonly kind: "dropUnheld"; readonly dropped: Named }
@@ -887,6 +889,7 @@ export type Misdeclaration =
 	| { readonly kind: "renameAcross"; readonly from: Corresponding; readonly to: Named }
 	| { readonly kind: "renamedTwice"; readonly from: Named }
 	| { readonly kind: "renamedOnto"; readonly to: Named }
+	| { readonly kind: "writesUndeclared"; readonly written: Named }
 
 /** A name whose rename may name what does not correspond to it (renameAcross): every kind but a login, which is one
  * kind of its own. */
@@ -921,6 +924,8 @@ const misdeclaredText = (m: Misdeclaration): string => {
 			return `${namedSpelling(m.from)} is renamed twice: a declaration renames a name once`
 		case "renamedOnto":
 			return `two names are renamed to ${namedSpelling(m.to)}: a rename gives each name its own`
+		case "writesUndeclared":
+			return `--writes names ${namedSpelling(m.written)}, which the schema does not declare as an ordinary relation's: name each relation and field as the schema declares it`
 	}
 }
 

@@ -646,6 +646,7 @@ export const previewCase = (k: PreviewCase, c: Case<PreviewFeature>) =>
 				(name) => ({
 					...versionOf(secondHues, name),
 					declarations: {
+						writes: [],
 						renames: [],
 						drops: [{ kind: "handle", roster: parsedName("Hue"), handle: "b" }]
 					}

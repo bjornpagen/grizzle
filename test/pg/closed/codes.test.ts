@@ -148,6 +148,7 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 									i + 2,
 									step.kind === "remove"
 										? {
+												writes: [],
 												renames: [],
 												drops: [{ kind: "handle", roster: after.closed, handle: step.handle }]
 											}

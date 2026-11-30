@@ -179,6 +179,7 @@ export const versionOf = (name: string, v: VersionModel, bound: number) => {
 /** What the second version declares: the roster's rename, and each handle's whose name moves, by the roster's names
  * before and after (`--rename`). */
 export const declarationsOf = (c: RowCase): Declarations => ({
+	writes: [],
 	renames: [
 		...(c.second.roster === c.first.roster
 			? []

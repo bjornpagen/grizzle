@@ -425,6 +425,7 @@ const declaredOf =
 		const kept = Arr.map(secondOf(c).fields, (h) => h.name)
 		return version === 1
 			? {
+					writes: [],
 					renames: [],
 					drops: Arr.flatMap(c.fields, (x) =>
 						Arr.contains(kept, x.name)

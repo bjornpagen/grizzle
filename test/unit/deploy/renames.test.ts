@@ -71,7 +71,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 					const previous = draft(
 						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 						{ desc: goneDesc(gone, true), logins: [] },
-						{ renames: [], drops: [] },
+						{ writes: [], renames: [], drops: [] },
 						new Map()
 					)
 					if (Result.isFailure(previous)) {
@@ -80,7 +80,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 					const drafted = draft(
 						previous.success.snapshot,
 						{ desc: goneDesc(gone, false), logins: [] },
-						{ renames: [], drops: gone.declared ? [x] : [] },
+						{ writes: [], renames: [], drops: gone.declared ? [x] : [] },
 						new Map()
 					)
 					if (gone.writing === "caller" && !gone.declared) {
@@ -142,7 +142,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				const previous = draft(
 					emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 					{ desc: respelledDesc(respelling, "before"), logins: [] },
-					{ renames: [], drops: [] },
+					{ writes: [], renames: [], drops: [] },
 					new Map()
 				)
 				if (Result.isFailure(previous)) {
@@ -151,7 +151,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				const drafted = draft(
 					previous.success.snapshot,
 					{ desc: respelledDesc(respelling, "after"), logins: [] },
-					{ renames: [], drops: [] },
+					{ writes: [], renames: [], drops: [] },
 					new Map()
 				)
 				if (Result.isFailure(drafted)) {
@@ -252,7 +252,7 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 					const previous = draft(
 						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 						canonicalSubject(op, "start"),
-						{ renames: [], drops: [] },
+						{ writes: [], renames: [], drops: [] },
 						new Map()
 					)
 					if (Result.isFailure(previous)) {

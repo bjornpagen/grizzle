@@ -125,7 +125,8 @@ const secondDeclared = {
 			to: { kind: "handle", roster: parsedName("Kind"), handle: "bit" }
 		}
 	],
-	drops: [{ kind: "handle", roster: parsedName("Color"), handle: "green" }]
+	drops: [{ kind: "handle", roster: parsedName("Color"), handle: "green" }],
+	writes: []
 } as const
 
 /** A value of the first version. */

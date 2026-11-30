@@ -242,7 +242,11 @@ const selectSchemas = (
 		if (options.mode.kind === "custom") {
 			return refuseChoice({ kind: "unchosen", by: "custom", schemas })
 		}
-		if (options.declared.renames.length > 0 || options.declared.drops.length > 0) {
+		if (
+			options.declared.renames.length > 0 ||
+			options.declared.drops.length > 0 ||
+			options.declared.writes.length > 0
+		) {
 			return refuseChoice({ kind: "unchosen", by: "declarations", schemas })
 		}
 	}

@@ -688,6 +688,7 @@ const drafting = (
 	const owned = owning(descOf(d))
 	const rosters = rostersOf(owned)
 	const declared: Declarations = {
+		writes: [],
 		renames: [],
 		drops: Arr.map(d.drops, (handle) => ({ kind: "handle", roster, handle }) as const)
 	}
@@ -735,7 +736,7 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 		previous: emptyOf(),
 		installation,
 		workload: noWorkload,
-		declared: { renames: [], drops: [] },
+		declared: { writes: [], renames: [], drops: [] },
 		abandoned: []
 	})
 	if (!draft.ok) {

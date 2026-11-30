@@ -171,13 +171,13 @@ export type CommandName =
 
 /**
  * The flags of `grizzle generate`: its switches, the flags that take a value once, and the flags that take one each
- * time they are given, a declaration each (renames.ts). `--phases`, the one switch `grizzle check` takes too, reports
+ * time they are given, a declaration each (renames.ts): a rename, a drop, or a data step's write. `--phases`, the one switch `grizzle check` takes too, reports
  * the run's phases on stderr (phases.ts).
  */
 export const generateFlags = {
 	switches: ["custom", "phases"],
 	valued: ["name", "schema"],
-	repeated: ["rename", "drop"]
+	repeated: ["rename", "drop", "writes"]
 } as const
 export type SwitchFlag = (typeof generateFlags.switches)[number]
 export type ValuedFlag = (typeof generateFlags.valued)[number]

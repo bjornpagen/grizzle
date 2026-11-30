@@ -302,6 +302,7 @@ const fileNames = ["01-setup.sql", "05-publish.sql"] as const
 
 /** The renames and drops a draft declares, from small pools of each kind (`--rename`, `--drop`). */
 const declaredGen: Gen<Declarations> = (source) => ({
+	writes: [],
 	renames: source.draw(
 		subarray<Rename>([
 			{
@@ -579,7 +580,7 @@ export const draftedMetaOf = (files: ReadonlyArray<MetaFile>): MigrationMeta => 
 	source: SchemaFingerprint(Str.repeat(64)("0")),
 	target: SchemaFingerprint(Str.repeat(64)("1")),
 	laws: { schemas: ["repro"], constraintToLaw: { tables: {}, domains: {} } },
-	declared: { renames: [], drops: [] },
+	declared: { writes: [], renames: [], drops: [] },
 	files
 })
 

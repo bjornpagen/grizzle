@@ -45,6 +45,7 @@ export const renamingGen: Gen<HandleRenaming> = (source) => ({
 
 /** The renaming's handle declarations, each handle whose name moves. */
 const declarationsOf = (r: HandleRenaming): Declarations => ({
+	writes: [],
 	renames: Arr.flatMap(handles, (handle, i) => {
 		const to = r.to[i] ?? handle
 		return to === handle

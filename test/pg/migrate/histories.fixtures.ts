@@ -818,7 +818,7 @@ const identityDeclarations = (before: Model, after: Model): Declarations => {
 			})
 		}
 	}
-	return { renames, drops }
+	return { renames, drops, writes: [] }
 }
 
 /** The renames the model's identity map makes between two of its states, by declared names, for the carry model. */
@@ -1160,7 +1160,11 @@ const exchange = (h: History, before: Model, p: Params["exchange a login's and a
 			draftOf(
 				built,
 				h.schema,
-				{ renames: [], drops: [{ kind: "login", login: parsedName(loginName(login)) }] },
+				{
+					writes: [],
+					renames: [],
+					drops: [{ kind: "login", login: parsedName(loginName(login)) }]
+				},
 				h.previous,
 				h.steps
 			)
