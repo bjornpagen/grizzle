@@ -4,6 +4,7 @@ import type { OutputText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeleteResult, InsertResult } from "#compiler/write/insert/statement.ts"
 
+/** A fact: each field it holds, by name, its codec's host value (scalar/values/identity.ts CarrierHost). */
 export type Fact = { readonly [field: string]: unknown }
 
 /** The fact of `fields` read from `values` from position `offset` on: a frozen record without a prototype, so a field

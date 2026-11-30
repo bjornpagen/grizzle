@@ -53,7 +53,6 @@ import {
 } from "#compiler/runtime/write/fill.ts"
 import {
 	nestedConflict,
-	type NestedFact,
 	type NestedRow,
 	nestedRows,
 	nestedRowsOf,
@@ -63,6 +62,7 @@ import {
 	type NestingData
 } from "#compiler/runtime/write/nesting.ts"
 import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
+import type { Fact } from "#compiler/runtime/write/rows.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import { DigestBook, isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
@@ -123,10 +123,7 @@ const keyedFacts = (
  * The brand's claim, that no two facts share a key, still holds: bind refills only fields no key of the owner reads,
  * so every key value is the one the same-key checks judged.
  */
-export const refilledSlot = (
-	slot: NormalizedSlot,
-	facts: (fact: { readonly [field: string]: unknown }) => { readonly [field: string]: unknown }
-): NormalizedSlot => {
+export const refilledSlot = (slot: NormalizedSlot, facts: (fact: Fact) => Fact): NormalizedSlot => {
 	const refilled = new TextsMap<IdentifiedFact>()
 	for (const e of slot.entries) {
 		refilled.set(e.identity, { identity: e.identity, fact: Object.freeze(facts(e.fact)) })
@@ -337,7 +334,7 @@ const filledFacts = (
  * wholeKey); none where it holds none whole. */
 const statedKey = (
 	facts: CheckedFacts,
-	fact: { readonly [field: string]: unknown }
+	fact: Fact
 ): Readonly<Record<string, KeyHost>> | undefined => {
 	const specs = new Map(
 		facts.host.keys.flatMap((k) => k.fields).map((f) => [f.field, f.spec] as const)
@@ -759,7 +756,7 @@ const conflictOf = <E>(
 /** A nested fact's field, by its name. */
 const byName =
 	(field: string) =>
-	(fact: NestedFact): unknown =>
+	(fact: Fact): unknown =>
 		fact[field]
 
 /** The refusal of two nested facts or rows of `facts`'s relation at its primary key, the key a nested set holds them

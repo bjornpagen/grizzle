@@ -16,9 +16,6 @@ import {
 } from "#compiler/runtime/write/cells.ts"
 import type { HostEvaluator } from "#compiler/runtime/write/fill.ts"
 
-/** A fact of a member relation's slot, as normalization admitted it: its fields' host values by name. */
-export type Fact = { readonly [field: string]: unknown }
-
 /** The context the host fills in: the installation's codes, the evaluator of generated fields, and the write's column
  * index (cells.ts ColumnIndex), which every row of the write is laid out by. */
 export interface FillContext {

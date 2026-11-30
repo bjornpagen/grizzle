@@ -36,6 +36,7 @@ import {
 } from "#compiler/runtime/write/fill.ts"
 import type { GroupData, InputData, SlotData } from "#compiler/runtime/write/normalize.ts"
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
+import type { Fact } from "#compiler/runtime/write/rows.ts"
 import {
 	comparisonHolds,
 	type EvalLeaves,
@@ -66,9 +67,6 @@ import type {
 	Witness
 } from "#compiler/types/changeset/changeset.ts"
 
-/** A fact as the host states it: each field it carries, by name, its codec's admitted host value. */
-type HostFact = { readonly [field: string]: unknown }
-
 /**
  * A column of a stated row beyond the fields the ChangeSet states, as the host holds it: `filled`, the value the write
  * fills it at, as its stratum's plan draws it (a count or an end it recounts, a stored value its read found, a member's
@@ -94,7 +92,7 @@ export type FilledColumn =
  */
 export interface JudgedRow {
 	readonly kind: "known" | "ifFresh"
-	readonly stated: HostFact
+	readonly stated: Fact
 	readonly filled: (column: ColumnKey) => FilledColumn
 	/** Each field the row's call computes by a term the host does not evaluate, which the database supplies, by what
 	 * supplies it (runtime/write/binding.ts ComputedFields `source`). */
@@ -512,7 +510,7 @@ const statedWitness = (relation: WitnessTable, row: JudgedRow, codes: Codebook):
 
 /** A query entry's fact as a fact of its target: each head field under the target field it writes, a literal-fixed
  * field at its literal; a context-fixed field, whose value the claims hold, left out. */
-const targetFact = (entry: WitnessEntry, fact: HostFact): HostFact => {
+const targetFact = (entry: WitnessEntry, fact: Fact): Fact => {
 	const out: Record<string, unknown> = {}
 	for (const [head, field] of entry.head) {
 		if (Object.hasOwn(fact, head)) {

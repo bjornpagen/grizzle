@@ -53,6 +53,7 @@ import {
 	type HostNode,
 	type StatementFills
 } from "#compiler/runtime/write/fill.ts"
+import type { Fact } from "#compiler/runtime/write/rows.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import type { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
@@ -120,9 +121,6 @@ export interface NestedWalk {
 	readonly codes: Codebook
 	readonly columns: ColumnIndex
 }
-
-/** A fact's host values by field name, as its codecs admitted them (scalar/values/identity.ts CarrierHost). */
-export type NestedFact = { readonly [field: string]: unknown }
 
 /**
  * A row one nested write fills, of a relation its family statements write: its walk's cells (cells.ts Cells), which hold
@@ -220,7 +218,7 @@ class AtKey<I, V> {
  * tree's nodes in pre-order.
  */
 export interface NestedSet {
-	readonly tops: Map<StoredRelationName, TextsMap<AtKey<ReadonlyArray<Signed>, NestedFact>>>
+	readonly tops: Map<StoredRelationName, TextsMap<AtKey<ReadonlyArray<Signed>, Fact>>>
 	readonly rows: Map<StoredRelationName, TextsMap<AtKey<ReadonlyArray<string>, NestedRow>>>
 }
 
@@ -266,10 +264,7 @@ export const nestedRows = (
 	into: NestedSet,
 	book: DigestBook,
 	transport: Transport
-): Result.Result<
-	ReadonlyArray<NestedFact>,
-	EncodingFailure | MessageBound | NestedGeneratedNull
-> => {
+): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound | NestedGeneratedNull> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -305,11 +300,11 @@ export const nestedRows = (
 		shapes.set(reached, made)
 		return made
 	}
-	const tops: Array<NestedFact> = []
+	const tops: Array<Fact> = []
 	const relation = nesting.relation
 	const byKey = into.tops.getOrInsertComputed(
 		relation,
-		() => new TextsMap<AtKey<ReadonlyArray<Signed>, NestedFact>>()
+		() => new TextsMap<AtKey<ReadonlyArray<Signed>, Fact>>()
 	)
 	const own = walk.columns(relation)
 	/** A field of the insert's own row as its facts are read: its name, its position among its relation's columns and its
@@ -389,7 +384,7 @@ export const nestedRows = (
 		}
 		const at = byKey.get(key)
 		if (at === undefined) {
-			byKey.set(key, new AtKey<ReadonlyArray<Signed>, NestedFact>(signature, fact))
+			byKey.set(key, new AtKey<ReadonlyArray<Signed>, Fact>(signature, fact))
 		} else if (at.held(signature, fact, sameSignature) !== fact) {
 			continue
 		}
@@ -450,7 +445,7 @@ const firstConflicting = <V>(byKey: TextsMap<AtKey<unknown, V>>): V | undefined 
 export const nestedConflict = (
 	set: NestedSet
 ):
-	| { readonly kind: "fact"; readonly relation: StoredRelationName; readonly fact: NestedFact }
+	| { readonly kind: "fact"; readonly relation: StoredRelationName; readonly fact: Fact }
 	| { readonly kind: "row"; readonly relation: StoredRelationName; readonly row: NestedRow }
 	| undefined => {
 	for (const [relation, byKey] of byCodePoint(set.tops)) {

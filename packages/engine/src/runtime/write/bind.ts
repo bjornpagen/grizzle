@@ -77,12 +77,7 @@ import {
 	type FlightWrite,
 	sharedWhole
 } from "#compiler/runtime/write/flight.ts"
-import {
-	type Fact,
-	type FillContext,
-	type Grouped,
-	groupReader
-} from "#compiler/runtime/write/keys.ts"
+import { type FillContext, type Grouped, groupReader } from "#compiler/runtime/write/keys.ts"
 import {
 	type LaidColumn,
 	type LaidLayout,
@@ -103,6 +98,7 @@ import {
 	type SlotData
 } from "#compiler/runtime/write/normalize.ts"
 import { keyWitness } from "#compiler/runtime/write/outcome.ts"
+import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Batching, Transport } from "#compiler/runtime/write/transport.ts"
 import {

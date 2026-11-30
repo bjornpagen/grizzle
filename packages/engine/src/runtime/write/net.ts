@@ -6,6 +6,7 @@ import { type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import { addInto, type Side, type Weighted, weightOf, type ZSet } from "#compiler/core/zset.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
+import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { digestOf } from "#compiler/scalar/values/bytes.ts"
 import { admittedText } from "#compiler/scalar/values/identity.ts"
 
@@ -14,8 +15,6 @@ const codePointOrder = (a: string, b: string) => {
 	const order = compareCodePoints(a, b)
 	return order < 0 ? -1 : order > 0 ? 1 : 0
 }
-
-type Fact = { readonly [field: string]: unknown }
 
 export type AddedTag = "insert" | "put"
 export type RemovedTag = "delete" | "displaced"
