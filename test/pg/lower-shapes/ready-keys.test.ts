@@ -17,8 +17,7 @@
  * claims' chain reaches, its Clerk user, its person and the person's assignments of the test (share/keys.ts KeyAnalysis
  * #crossing): the test, a constant no key of the assignments leads with, seeds no key set where the claims reach the
  * sittings, where it derived the status at every learner's assignments of the test; and the take sorts the chain's rows,
- * asking no take seek of the assignments, which the chain does not lead with (physical/access/extract.ts Resolution
- * `leads`), where every learner's assignments of the test in number order were an index no plan read.
+ * asking no take seek of the assignments, which the chain does not lead with (sql/bind.ts orderedOf), where every learner's assignments of the test in number order were an index no plan read.
  *
  * On PostgreSQL 19, a ledger in small (ready-keys.fixtures.ts): learners signed in as Clerk users, each learner's
  * assignments, their events, invalidations, reinstatements and grants, a few learners and then a few hundred more, each
@@ -36,8 +35,8 @@
  * however many learners stand beside it, and whatever the statistics say: stored relations' rows and CTE scans' with
  * what their filters removed.
  *
- * And the workload's indexes are the paths its reads' chains seek by, no more and no fewer (physical/access/extract.ts,
- * read off the query each read's lowering lowers, program/workload/compile.ts loweredIr): every chain step reads
+ * And the workload's indexes are the paths its reads' chains seek by, no more and no fewer (physical/install/compile.ts,
+ * read off the bound plans of each read's statements, sql/plan.ts planRequests): every chain step reads
  * through an index, within each read's bound, every index the installation builds for the workload's access is read by
  * some read's plan, where extraction anticipating every join order asked a take seek and an equality lookup no chain
  * runs, which misleading statistics led PostgreSQL to read every learner's assignments of a test by, and those over the
@@ -47,8 +46,8 @@
  * family keyed by the root, the step and its own fields and contained at the root and the step in the step's: a
  * round's attempts, each keyed by itself and carrying its learner, read at the call's round, and their responses,
  * keyed by the learner, the attempt and the item. The attempts drive the responses (cte-policy semiJoinDriven), read
- * once at their sitting through the index the access asks of it, never probed per response (physical/access/extract.ts
- * visit), and each attempt's row binds the learner the containment and the attempt's key make equal to its responses'
+ * once at their sitting through the index the access asks of it, never probed per response (lower/shapes/index.ts
+ * semiJoinShape), and each attempt's row binds the learner the containment and the attempt's key make equal to its responses'
  * (lower/optimize/eliminate R03.containedEquality), so the responses are read at their key's prefix and the workload
  * builds no index over them, where the attempt alone asked one, a B-tree insert on every response.
  *
@@ -91,13 +90,13 @@ const oracle = {
 
 /**
  * The kill that reads a driven semi-join's driver as an existence test's right side, probed at the pairs per left row
- * (physical/access/extract.ts visit).
+ * (lower/shapes/index.ts semiJoinShape).
  */
 const drivenProbed = {
-	file: "packages/engine/src/physical/access/extract.ts",
+	file: "packages/engine/src/lower/shapes/index.ts",
 	original:
-		"\t\t\t\t\t\tsemiJoinDriven(n) === undefined\n\t\t\t\t\t\t\t? fixedOn(n.on.map((p) => p.right))\n\t\t\t\t\t\t\t: mapPushed(pushed, (c) => n.on.find((p) => p.left === c)?.right)\n",
-	replacement: "\t\t\t\t\t\tfixedOn(n.on.map((p) => p.right))\n",
+		"\t\t\t: semiJoinDriven(node) !== undefined\n\t\t\t\t? driven(node, cx, env)\n\t\t\t\t: plain(node, cx, env)\n",
+	replacement: "\t\t\t: plain(node, cx, env)\n",
 	why: "A driven semi-join's driver is read as if each left row probed it at the pairs: a round's attempts, which drive its responses at the call's round, ask a key lookup at their own number and no index at the round, and each read of them reads every learner's attempts."
 } as const
 
@@ -267,31 +266,27 @@ const workloadOracle = {
 } as const
 
 /**
- * The kills of the workload's indexes: a path asked that no chain seeks by, a chain step's path dropped, a take seek
- * asked of an occurrence its region's chain does not lead with, a driven semi-join's driver probed per left row, and no
- * containment's equality stated.
+ * The kills of the workload's indexes: a request asked that no plan seeks by, a read's seek without a key dropped, a
+ * driven semi-join's driver probed per left row, and no containment's equality stated. A take seek asked of an occurrence
+ * its region's chain does not lead with has no kill: the installation asks an index only for the reads its bound plans
+ * make (physical/install/compile.ts, sql/plan.ts planRequests), and the binding asks a take seek only of the entry whose
+ * own columns its level orders by (sql/bind.ts orderedOf), so a request no plan reads is no longer expressible there;
+ * the anticipating extraction it killed in (physical/access/extract.ts) went whole in a09f5f8376.
  */
 const accessKills = [
 	{
-		file: "packages/engine/src/physical/access/extract.ts",
+		file: "packages/engine/src/physical/install/compile.ts",
+		original: "\t\t\t\tp.plans.flatMap(planRequests).map((request): AskedIndexRequest => ({\n",
+		replacement:
+			'\t\t\t\tp.plans.flatMap(planRequests).flatMap((r) => [r, { ...r, keys: r.keys.toReversed(), fixed: 0, use: "page seek" as const }]).map((request): AskedIndexRequest => ({\n',
+		why: "Each read's index request also asks its keys reversed as an order, which no plan seeks by: the installation builds indexes no plan of the workload reads, each a write's upkeep for nothing."
+	},
+	{
+		file: "packages/engine/src/sql/bind.ts",
 		original:
-			"\t\tif (path !== undefined) {\n\t\t\tthis.lookups.push({ path, binds: [sorted(seeks)] })\n",
-		replacement:
-			'\t\tif (path !== undefined) {\n\t\t\tfor (const c of base.heading.slice(-1)) {\n\t\t\t\tthis.lookups.push({ path: { ...path, keys: [asc(c.name)], fixed: 1, use: "equality lookup", method: "btree" }, binds: [[c.name]] })\n\t\t\t}\n\t\t\tthis.lookups.push({ path, binds: [sorted(seeks)] })\n',
-		why: "Each chain step also asks an index led by its relation's last column, which no read seeks by: the installation builds indexes no plan of the workload reads, each a write's upkeep for nothing."
-	},
-	{
-		file: "packages/engine/src/physical/access/extract.ts",
-		original: "\t\t\t\t: seeks.some((c) => !isFewValued(heading, c))\n",
-		replacement: "\t\t\t\t: false && seeks.some((c) => !isFewValued(heading, c))\n",
-		why: "A chain step whose seek holds no declared key asks no index: the status read at a sitting's number, and the events at it, are read through no index of theirs, their relation's every row."
-	},
-	{
-		file: "packages/engine/src/physical/access/extract.ts",
-		original: "\t\t\t\t\t\t\t\t\t\t: lead.occurrence === n.occurrences[at],\n",
-		replacement:
-			"\t\t\t\t\t\t\t\t\t\t: region.occurrences.every((o) => o === facts || !restricted(o)),\n",
-		why: "A take seek is asked of an occurrence its region's chain does not lead with: the open sittings' take asks every learner's assignments of the test in number order, an index no plan of the chain reads, built for nothing."
+			'\t\tif (many && b0 !== undefined) {\n\t\t\treturn { kind: "seek", eq: [b0, ...bs], keyed: false }\n\t\t}\n',
+		replacement: "",
+		why: "A read whose equalities hold no declared key asks no index: the status read at a sitting's number, and the events at it, are read through no index of theirs, their relation's every row."
 	},
 	drivenProbed,
 	noContainedEquality
