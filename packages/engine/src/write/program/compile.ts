@@ -1109,46 +1109,51 @@ interface Lowering {
 	readonly bound: BoundCarrierOf
 }
 
-/** The optimized artifact: the scheduled statements, each lowered once. Each member slot two or more statements read is staged once into a carrier (slot-carriers.ts), which those
- * statements read; the conservative realization, the write oracle's baseline, reads every slot's arrays itself. Its
- * caller parameters are admitted in the statements a call may send first (admission.ts admittedFlight), as the
- * conservative realization's are. */
+/**
+ * The optimized artifact, the scheduled statements, each lowered once, and the family statements it places, built once
+ * (`familyProgram`). Each member slot two or more statements read is staged once into a carrier (slot-carriers.ts),
+ * which those statements read; the conservative realization, the write oracle's baseline, reads every slot's arrays
+ * itself. Its caller parameters are admitted in the statements a call may send first (admission.ts admittedFlight), as
+ * the conservative realization's are.
+ */
 const optimizedArtifact = (
 	frontend: WriteFrontend,
 	plan: WritePlan,
 	lowering: Lowering,
 	options: CompileWriteOptions
-): WriteArtifact => {
+): { readonly artifact: WriteArtifact; readonly families: ReadonlyArray<FamilyPlacement> } => {
+	const placed = optimizedPlacement(frontend, plan, lowering, options)
 	const staged = withStagedSlots(
-		optimizedPlacement(frontend, plan, lowering, options).statements,
+		placed.builder.statements,
 		plan.carriers,
 		plan.declaring,
 		lowering.w.binding
 	)
-	return settledArtifact(
-		admittedFlight(
-			staged.statements,
-			lowering.w.cx,
-			callerParams(frontend.params),
-			lowering.w.binding
+	return {
+		artifact: settledArtifact(
+			admittedFlight(
+				staged.statements,
+				lowering.w.cx,
+				callerParams(frontend.params),
+				lowering.w.binding
+			),
+			staged.carriers
 		),
-		staged.carriers
-	)
+		families: placed.families
+	}
 }
 
-/** The optimized artifact's statements.
- *
- * Every later statement reads the shared sub-query from the carrier just filled.
- *
- * Every later part reads the shared sub-query from its CTE.
- *
- * The read-back's other statements read what its first one reads. */
+/**
+ * The optimized artifact's statements, and the family statements it places (`familyProgram`), each built once: a
+ * sub-query several statements share is read by every later statement from the carrier its first fills, and by every
+ * later part of a single statement from its CTE; a read-back's other statements read what its first one reads.
+ */
 const optimizedPlacement = (
 	frontend: WriteFrontend,
 	plan: WritePlan,
 	lowering: Lowering,
 	options: CompileWriteOptions
-): ArtifactBuilder => {
+): { readonly builder: ArtifactBuilder; readonly families: ReadonlyArray<FamilyPlacement> } => {
 	const { w, sharing, state } = lowering
 	const b = newBuilder(w.cx.names.codes)
 	/**
@@ -1517,7 +1522,7 @@ const optimizedPlacement = (
 			}
 		}
 	}
-	return b
+	return { builder: b, families }
 }
 
 /** A single statement's parts as its build makes them: its shared sub-queries, its writes, each with its step, and where
@@ -2105,7 +2110,7 @@ const compileAt = (
 	for (const [param, carrier] of plan.bound) {
 		bound.set(param, carrierRows(carrier))
 	}
-	const optimized = optimizedArtifact(restated, plan, lowering, options)
+	const { artifact: optimized, families } = optimizedArtifact(restated, plan, lowering, options)
 	const program: CompiledWrite = {
 		level: options.level,
 		exclusion: noExclusion,
@@ -2117,7 +2122,7 @@ const compileAt = (
 		choices: chosen.choices,
 		plan,
 		artifact: optimized,
-		placements: familyProgram(restated, lowering.w, plan.sources),
+		placements: families,
 		params: callerParams(frontend.params),
 		clocked: clockedParams(frontend.params),
 		slots: frontend.slots,
