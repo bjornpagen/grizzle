@@ -21,7 +21,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
@@ -49,8 +49,24 @@ export const aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReads
 				kind: "specification",
 				name: "README's rule for a literal: it takes the type of the term it stands for or meets; only the user's spelling puts a term first"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/analysis/literal-heads.test.ts#aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReadsIt:-:3"
+					),
+					reason:
+						"census 5's red on 887c132c: the conjunct 0 = r3.c4 over a derived table whose head fixes c4 at 7 excludes every row (its class 7 = 0), which 67474b5f refused as an internal compiler error; a provably empty read compiles, the conjunct its reader's",
+					since: "2026-11-30"
+				}
+			],
 			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\treturn pushed === noRow ? undefined : pushed\n",
+					replacement:
+						'\treturn pushed === noRow ? defect("a conjunct excludes every row of the query it reads") : pushed\n',
+					why: "A conjunct that leaves a derived table's query no row is refused as an internal compiler error, as 67474b5f refused it, where a provably empty read compiles: the literal-headed column read at another literal through a join dies in the binding; the property fails."
+				},
 				{
 					file: "packages/engine/src/analysis/theory/leaves.ts",
 					original: "\tisBare(e) ? typedAs(e, columns(column)) : e\n",

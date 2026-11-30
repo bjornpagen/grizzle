@@ -57,7 +57,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import {
 	amountSchemaOf,
@@ -284,7 +284,16 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItAHeadLiteralReadWh
 			name: "the builders' admission: a schema schema.extend builds compiles to its artifacts"
 		},
 		box: "every check, key and selection over, and containment into, on its pair or its id alone, a derived relation of Item whose two arms deliver a text or Numeric head literal, the Numeric finite, NaN, an infinity, or one past numeric(p, s)'s greatest precision or scale, one in both or a discriminant, and over its semijoin binding it by a variable a stored match binds, a literal, or a variable only its head literal defines",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/analysis/theory/rule-query.test.ts#aRuleOverAQueryCompilesWheneverTheBuildersAdmitItAHeadLiteralReadWhereATermOfItsColumnStands:-:0.1.0.0"
+				),
+				reason:
+					"census 5's red on 887c132c: the conjunct r8.c8 = 'a' over a derived table whose head states c8 'b' excludes every row, which 67474b5f refused as an internal compiler error; a provably empty read compiles, the conjunct its reader's",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",

@@ -136,7 +136,6 @@ import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
 import {
 	foldedCore,
 	passesThrough,
-	printExpr,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
@@ -2365,7 +2364,10 @@ const fenceOnly = (offset: Expr): boolean =>
  * Whether a derived table's query takes a conjunct of its reader pushed into it (allpaths.c subquery_push_qual's
  * conditions, as grizzle's queries meet them), and the query with it pushed (`pushedThrough`): the conjunct holds no
  * sublink and no VOLATILE call, and reads `alias`, each column it reads of `alias` at that column's place among the
- * query's outputs.
+ * query's outputs. A conjunct that leaves the query no row (`noRow`), every arm of it excluded, is pushed nowhere: it
+ * stays its reader's, above the fence PostgreSQL pushes no qual past, so PostgreSQL plans every read the binding plans
+ * and the reader's filter takes the rows to none, where a query of none pushed in would let PostgreSQL prove the whole
+ * level empty and plan no read the advice carries.
  */
 const pushedInto = (
 	q: OperandSelect,
@@ -2379,11 +2381,7 @@ const pushedInto = (
 	}
 	const names = selectColumns(q)
 	const pushed = pushedThrough(q, alias, c, (column) => names.indexOf(column), past, folds)
-	return pushed === noRow
-		? defect(
-				`the conjunct ${printExpr(c)} of a reader of ${alias} excludes every row of the query it reads: PostgreSQL plans no read of it, nor of what joins it`
-			)
-		: pushed
+	return pushed === noRow ? undefined : pushed
 }
 
 /** What a query pushed a conjunct takes no row of (`pushedBody`): one PostgreSQL plans no read of. */
