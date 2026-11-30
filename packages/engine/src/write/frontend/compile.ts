@@ -508,15 +508,15 @@ const sourceReadsIn = (reads: SourceReads, at: Counterpart): SourceReads =>
 	reads.kind === "described" ? describedIn(reads.node, at) : reads
 
 /** An action's source with the node it names read through `at`. */
-export const sourceIn = (source: ActionSource, at: Counterpart): ActionSource =>
+const sourceIn = (source: ActionSource, at: Counterpart): ActionSource =>
 	source.kind === "described" ? Object.freeze({ kind: "described", node: at(source.node) }) : source
 
 /** An action's information with the node its reads name read through `at`. */
-export const infoIn = (info: ActionInfo, at: Counterpart): ActionInfo =>
+const infoIn = (info: ActionInfo, at: Counterpart): ActionInfo =>
 	Object.freeze({ ...info, reads: sourceReadsIn(info.reads, at) })
 
 /** A refused addition with the node its sources name read through `at`. */
-export const outsideIn = (write: OutsideWrite, at: Counterpart): OutsideWrite =>
+const outsideIn = (write: OutsideWrite, at: Counterpart): OutsideWrite =>
 	Object.freeze({ entry: write.entry, reads: sourceReadsIn(write.reads, at) })
 
 /** A family statement's source with the node it names read through `at`. */
@@ -542,6 +542,39 @@ const familyAtIn = (placed: FamilyAt, at: Counterpart): FamilyAt =>
 const memberCheckIn = (check: MemberCheck, at: Counterpart): MemberCheck =>
 	Object.freeze({ ...check, source: familySourceIn(check.source, at) })
 
+/** A stratum's writes as each form of the write DAG names their nodes: its actions, its refused additions, its prechecks
+ * and its family statements (`stratumIn`). */
+interface NamedStratum<A> {
+	readonly actions: ReadonlyArray<A>
+	readonly outside: ReadonlyArray<OutsideWrite>
+	readonly checks: ReadonlyArray<MemberCheck>
+	readonly family: ReadonlyArray<FamilyAt>
+}
+
+/**
+ * A stratum's writes as one form of the write DAG names them: each node the stratum names read through `at`, its
+ * counterpart there, its actions' sources and reads, its refused additions' sources, its prechecks' described sources
+ * and its unit deletes', so every step planned of the stratum names the nodes of the one DAG its statements lower.
+ */
+export const stratumIn = <A extends { readonly source: ActionSource; readonly info: ActionInfo }>(
+	stratum: NamedStratum<A>,
+	at: Counterpart
+): NamedStratum<A> =>
+	Object.freeze({
+		actions: Object.freeze(
+			stratum.actions.map((action): A =>
+				Object.freeze({
+					...action,
+					source: sourceIn(action.source, at),
+					info: infoIn(action.info, at)
+				})
+			)
+		),
+		outside: Object.freeze(stratum.outside.map((write) => outsideIn(write, at))),
+		checks: Object.freeze(stratum.checks.map((c) => memberCheckIn(c, at))),
+		family: Object.freeze(stratum.family.map((f) => familyAtIn(f, at)))
+	})
+
 /** The write's queries before its DAG is analyzed: the strata, each with its refused additions, and the read-backs over
  * the nodes the frontend built, read in each form of the DAG through that form's counterparts (queriesIn). */
 interface Drafted {
@@ -556,24 +589,7 @@ const queriesIn = (drafted: Drafted, dag: ValidDag, at: Counterpart): WriteQueri
 	Object.freeze({
 		ir: Object.freeze({
 			dag,
-			strata: Object.freeze(
-				drafted.strata.map((stratum): WriteStratum =>
-					Object.freeze({
-						actions: Object.freeze(
-							stratum.actions.map((action) =>
-								Object.freeze({
-									...action,
-									source: sourceIn(action.source, at),
-									info: infoIn(action.info, at)
-								})
-							)
-						),
-						outside: Object.freeze(stratum.outside.map((write) => outsideIn(write, at))),
-						checks: Object.freeze(stratum.checks.map((c) => memberCheckIn(c, at))),
-						family: Object.freeze(stratum.family.map((f) => familyAtIn(f, at)))
-					})
-				)
-			),
+			strata: Object.freeze(drafted.strata.map((stratum) => stratumIn(stratum, at))),
 			reads: Object.freeze(drafted.reads.map((r) => Object.freeze({ ...r, node: at(r.node) }))),
 			params: drafted.params,
 			bound: Object.freeze(drafted.bound.map((b) => Object.freeze({ ...b, node: at(b.node) })))

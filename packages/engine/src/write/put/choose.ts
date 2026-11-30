@@ -10,12 +10,10 @@ import { type PrimaryKeyObject, readFields } from "#compiler/laws/model/uniques.
 import {
 	type ActionInfo,
 	type Counterpart,
-	infoIn,
 	type MemberCheck,
 	type MemberSlot,
 	type OutsideWrite,
-	outsideIn,
-	sourceIn,
+	stratumIn,
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
@@ -347,9 +345,9 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 }
 
 /**
- * The chosen targets over another form of the write DAG (`WriteFrontend.restated`): each action and refused addition
- * with the nodes it names read in `restate` (`WriteFrontend.restate`), which holds every node the frontend's queries
- * name, each choice as it was made. A choice names no node.
+ * The chosen targets over another form of the write DAG (`WriteFrontend.restated`): each stratum with the nodes it names
+ * read in `restate` (`WriteFrontend.restate`), which holds every node the frontend's queries name (frontend/compile.ts
+ * stratumIn), each choice as it was made. A choice names no node.
  */
 export const chosenIn = (
 	chosen: ChosenTargets,
@@ -357,24 +355,7 @@ export const chosenIn = (
 ): ChosenTargets => {
 	const at: Counterpart = (node) => defined(restate.get(node), "a node the write's queries name")
 	return {
-		strata: Object.freeze(
-			chosen.strata.map((stratum): ChosenStratum =>
-				Object.freeze({
-					actions: Object.freeze(
-						stratum.actions.map((action): ChosenAction =>
-							Object.freeze({
-								...action,
-								source: sourceIn(action.source, at),
-								info: infoIn(action.info, at)
-							})
-						)
-					),
-					outside: Object.freeze(stratum.outside.map((write) => outsideIn(write, at))),
-					checks: stratum.checks,
-					family: stratum.family
-				})
-			)
-		),
+		strata: Object.freeze(chosen.strata.map((stratum) => stratumIn(stratum, at))),
 		choices: chosen.choices
 	}
 }
