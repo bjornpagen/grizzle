@@ -791,29 +791,93 @@ const entryPrivileges = (w: WrittenEntry): EntryPrivileges => {
 }
 
 /**
- * The columns a role's write of a query entry is granted on the table it writes, each by `column`, the one source its
- * column grants (`writePlan`) and its RoleGrants (`roleGrants`) read: SELECT of every field; INSERT of every column a
+ * One grant a role's installation states on a base relation's table, by the relation's name, each column by its
+ * installed identifier: `privileges` on the table, in the order a GRANT names them, or `privilege` on the columns named
+ * alone. The one derivation of what a role holds on a table: its GRANTs (`writePlan`, `addRole`) print it, and its
+ * RoleGrants (`roleGrants`) fold it.
+ */
+type TableGrant =
+	| {
+			readonly kind: "table"
+			readonly relation: string
+			readonly privileges: NonEmptyReadonlyArray<TablePrivilege>
+	  }
+	| {
+			readonly kind: "columns"
+			readonly relation: string
+			readonly privilege: ColumnPrivilege
+			readonly columns: NonEmptyReadonlyArray<string>
+	  }
+
+/** The statement of a TableGrant to the role `to`, its relation by its installed table. */
+const grantStatement =
+	(b: InstallBuilder, to: string) =>
+	(g: TableGrant): SqlStatement => {
+		const installed = b.names.relation(g.relation)
+		switch (g.kind) {
+			case "table":
+				return {
+					kind: "grant",
+					privileges: g.privileges,
+					on: { kind: "TABLE", names: [installed] },
+					to: [{ kind: "role", name: to }]
+				}
+			case "columns":
+				return {
+					kind: "grantColumns",
+					privilege: g.privilege,
+					table: installed,
+					columns: g.columns,
+					to
+				}
+		}
+	}
+
+/** The grant of `privilege` on `columns` of `relation`, none where `columns` is empty. */
+const columnsGrant = (
+	relation: string,
+	privilege: ColumnPrivilege,
+	columns: ReadonlyArray<string>
+): ReadonlyArray<TableGrant> =>
+	isNonEmpty(columns) ? [{ kind: "columns", relation, privilege, columns }] : []
+
+/**
+ * The grants a role's write of one entry holds on the table it writes (`entryPrivileges`). A whole entry's are on the
+ * table. A query entry writes by column grants on its fields alone: SELECT of every field; INSERT of every column a
  * write names, every field but a generated one, the caller's and those grizzle writes for it (a family's drawn index
  * and count, a fold's accumulator), then the drawn law columns grizzle writes; UPDATE of its updatable fields where its
- * entry holds UPDATE (`entryPrivileges`). A generated field, which PostgreSQL computes, takes no INSERT or UPDATE.
+ * entry holds UPDATE; then DELETE on the table where it holds it. A generated field, which PostgreSQL computes, takes no
+ * INSERT or UPDATE.
  */
-const queryEntryColumns = (
+const entryGrants = (
 	natives: ReadonlyArray<NamedNative>,
-	w: WrittenEntry,
-	writable: CheckedEntry,
-	column: (field: LawField) => string
-): {
-	readonly select: ReadonlyArray<string>
-	readonly insert: ReadonlyArray<string>
-	readonly update: ReadonlyArray<string>
-} => ({
-	select: w.relation.fields.map(column),
-	insert: [
-		...w.relation.fields.filter((f) => f.writing.kind !== "generated").map(column),
-		...drawnColumnsOf(natives, w.relation.name)
-	],
-	update: entryPrivileges(w).includes("UPDATE") ? updatableFields(writable).map(column) : []
-})
+	w: WrittenEntry
+): ReadonlyArray<TableGrant> => {
+	const relation = w.relation.name
+	const held = entryPrivileges(w)
+	if (w.write.kind === "whole") {
+		return [{ kind: "table", relation, privileges: held }]
+	}
+	const fields = w.relation.fields
+	const deletes: TableGrant = { kind: "table", relation, privileges: ["DELETE"] }
+	return [
+		...columnsGrant(
+			relation,
+			"SELECT",
+			fields.map((f) => f.column)
+		),
+		...columnsGrant(relation, "INSERT", [
+			...fields.filter((f) => f.writing.kind !== "generated").map((f) => f.column),
+			...drawnColumnsOf(natives, relation)
+		]),
+		...columnsGrant(
+			relation,
+			"UPDATE",
+			held.includes("UPDATE") ? updatableFields(w.write.writable).map((f) => f.column) : []
+		),
+		...(held.includes("DELETE") ? [deletes] : [])
+	]
+}
 
 const writePlan = (
 	b: InstallBuilder,
@@ -824,7 +888,6 @@ const writePlan = (
 ): WritePlan => {
 	const e = w.write
 	const written = w.relation
-	const held = entryPrivileges(w)
 	const grantee: NonEmptyReadonlyArray<Grantee> = [{ kind: "role", name: identifierOf(theory) }]
 	const grant = (privileges: NonEmptyReadonlyArray<Privilege>, on: Grant["on"]): Grant => ({
 		kind: "grant",
@@ -832,43 +895,14 @@ const writePlan = (
 		on,
 		to: grantee
 	})
+	const grants = entryGrants(b.natives, w).map(grantStatement(b, identifierOf(theory)))
 	if (e.kind === "whole") {
-		const r = e.relation
-		const tableName = b.names.relation(r.name)
-		return {
-			membership: everyRow,
-			functions: [],
-			grants: [
-				grant(held, {
-					kind: "TABLE",
-					names: [tableName]
-				})
-			]
-		}
+		return { membership: everyRow, functions: [], grants }
 	}
 	const writable = e.writable
 	const relation = written.name
 	const tableName = b.names.relation(relation)
 	const column = (field: LawField): string => b.names.column(relation, field.name)
-	const {
-		select: all,
-		insert: insertable,
-		update: updatable
-	} = queryEntryColumns(b.natives, w, writable, column)
-	const columnGrant = (
-		privilege: ColumnPrivilege,
-		columns: ReadonlyArray<string>
-	): ReadonlyArray<SqlStatement> =>
-		isNonEmpty(columns)
-			? [{ kind: "grantColumns", privilege, table: tableName, columns, to: identifierOf(theory) }]
-			: []
-	/** A query entry writes by column grants on its fields alone. */
-	const grants: ReadonlyArray<SqlStatement> = [
-		...columnGrant("SELECT", all),
-		...columnGrant("INSERT", insertable),
-		...columnGrant("UPDATE", updatable),
-		...(held.includes("DELETE") ? [grant(["DELETE"], { kind: "TABLE", names: [tableName] })] : [])
-	]
 	/** The entry's probes (see `addWorlds`), exactly those of T's unique objects (write/insert/unique.ts
 	 * RelationUniques.probes) an entry's precheck calls: whether T holds a fact that conflicts with the submitted values
 	 * at one of its unique objects and lies outside the entry's membership, which the policy's own predicate decides
@@ -1220,6 +1254,29 @@ const seamHolds = (
 	return out
 }
 
+/**
+ * The grants a role holds beyond its entries' own (`entryGrants`), on the relations of the families whose members it
+ * writes: UPDATE of each member's successors it sets (`seamHolds`), then on each owner of `holds` (`ownerHolds`), SELECT of
+ * the columns it reads beside its key and UPDATE of its count and ends where it recounts it.
+ */
+const familyGrants = (
+	model: LawModel,
+	written: ReadonlyArray<WrittenEntry>,
+	holds: ReadonlyArray<OwnerHold>
+): ReadonlyArray<TableGrant> => [
+	...[...seamHolds(model, written)].flatMap(([member, successors]) =>
+		columnsGrant(member, "UPDATE", successors)
+	),
+	...holds.flatMap((h) => {
+		const of = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
+			fields.map((f) => f.column)
+		return [
+			...columnsGrant(h.owner.name, "SELECT", h.kind === "apart" ? of(h.select) : []),
+			...columnsGrant(h.owner.name, "UPDATE", of(h.update))
+		]
+	})
+]
+
 /** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier. */
 export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 	const written = roleWrites(world)
@@ -1236,41 +1293,20 @@ export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 					: { kind: "columns", columns: new Set([...was.columns, ...held.columns]) }
 		)
 	}
-	const columns = (
-		relation: string,
-		privilege: TablePrivilege,
-		list: ReadonlyArray<string>
-	): void => {
-		if (isNonEmpty(list)) {
-			hold(relation, privilege, { kind: "columns", columns: new Set(list) })
+	for (const g of [
+		...written.flatMap((w) => entryGrants(model.natives, w)),
+		...familyGrants(model, written, ownerHolds(model, written))
+	]) {
+		switch (g.kind) {
+			case "table":
+				for (const p of g.privileges) {
+					hold(g.relation, p, { kind: "table" })
+				}
+				break
+			case "columns":
+				hold(g.relation, g.privilege, { kind: "columns", columns: new Set(g.columns) })
+				break
 		}
-	}
-	for (const w of written) {
-		const relation = w.relation.name
-		const privileges = entryPrivileges(w)
-		if (w.write.kind !== "rows") {
-			for (const p of privileges) {
-				hold(relation, p, { kind: "table" })
-			}
-			continue
-		}
-		const granted = queryEntryColumns(model.natives, w, w.write.writable, (f) => f.column)
-		columns(relation, "SELECT", granted.select)
-		columns(relation, "INSERT", granted.insert)
-		columns(relation, "UPDATE", granted.update)
-		if (privileges.includes("DELETE")) {
-			hold(relation, "DELETE", { kind: "table" })
-		}
-	}
-	for (const [member, successors] of seamHolds(model, written)) {
-		columns(member, "UPDATE", successors)
-	}
-	for (const h of ownerHolds(model, written)) {
-		const owner = h.owner.name
-		const of = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
-			fields.map((f) => f.column)
-		columns(owner, "SELECT", h.kind === "apart" ? of(h.select) : [])
-		columns(owner, "UPDATE", of(h.update))
 	}
 	return out
 }
@@ -1673,41 +1709,10 @@ const addRole = (
 			membership: plan.membership
 		})
 	}
-	for (const [member, successors] of seamHolds(b.model, written)) {
-		grants.push({
-			kind: "grantColumns",
-			privilege: "UPDATE",
-			table: b.names.relation(member),
-			columns: successors,
-			to: theory
-		})
-	}
 	const holds = ownerHolds(b.model, written)
+	appendAll(grants, familyGrants(b.model, written, holds).map(grantStatement(b, theory)))
 	for (const hold of holds) {
 		const owner = hold.owner.name
-		const ownerTable = b.names.relation(owner)
-		const columns = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
-			fields.map((field) => b.names.column(owner, field.name))
-		const select = hold.kind === "apart" ? columns(hold.select) : []
-		const update = columns(hold.update)
-		if (isNonEmpty(select)) {
-			grants.push({
-				kind: "grantColumns",
-				privilege: "SELECT",
-				table: ownerTable,
-				columns: select,
-				to: theory
-			})
-		}
-		if (isNonEmpty(update)) {
-			grants.push({
-				kind: "grantColumns",
-				privilege: "UPDATE",
-				table: ownerTable,
-				columns: update,
-				to: theory
-			})
-		}
 		columnDomains(b, hold.update, use)
 		after.push(b.table(owner))
 		const membership = holdMembership(b.names, role, hold, (member) =>
