@@ -2869,7 +2869,13 @@ const pushedCore = (
 		...body,
 		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted]))
 	}
-	return value !== open || (folds && emptyArm(pushed)) ? (pruned(pushed) ?? pushed) : pushed
+	/**
+	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made: pruned,
+	 * or, reading a placeholder, its WHERE `false` beside its placeholders (`emptied`), so no later binding has to prove
+	 * it again.
+	 */
+	const proven = value !== open || (folds && emptyArm(pushed))
+	return proven ? (pruned(pushed) ?? emptied(pushed)) : pushed
 }
 
 /**
