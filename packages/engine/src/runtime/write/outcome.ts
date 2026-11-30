@@ -1,5 +1,6 @@
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { detailValue } from "#compiler/codec/read.ts"
+import { tupleConverter } from "#compiler/codec/row.ts"
 import type { RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TextsId } from "#compiler/core/text.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
@@ -12,8 +13,7 @@ import {
 	relationIdentity,
 	type Tag
 } from "#compiler/runtime/write/net.ts"
-import { putRowConverter } from "#compiler/runtime/write/put-rows.ts"
-import { type Fact, writeRowConverter } from "#compiler/runtime/write/rows.ts"
+import { type Fact, factOf } from "#compiler/runtime/write/rows.ts"
 import {
 	byStratum,
 	removedTag,
@@ -116,34 +116,37 @@ interface RowChange {
 
 type ChangesConverter = (row: ReadonlyArray<OutputText>) => ReadonlyArray<RowChange>
 
-/** The changes of one write statement's rows, converted as its StatementSpec converts them, by its result
- * (`changeTags`): an insert's rows are facts its action made present, a deletion's facts made absent; an upsert's rows
- * are a put's facts, an update's each a put's fact and the occupant it displaced. */
+/**
+ * The changes of one write statement's rows, converted as its StatementSpec converts them, by its result
+ * (write/program/artifact.ts changeTags): an insert's rows are facts its action made present, a deletion's facts made
+ * absent; an upsert's rows are a put's facts, an update's each a put's fact and the occupant it displaced, from its
+ * result's `old` column on. A refusal is never a row: the statement that detects it raises it, and the runtime
+ * classifies the error. A result descriptor records its columns, so its text rows convert without reading SQL, each
+ * field through its exact codec (codec/row.ts tupleConverter), trusting PostgreSQL's output text, a closed id's and a
+ * set's by the installation's codes.
+ */
 const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConverter => {
+	const convert = tupleConverter(result.columns, codes)
+	const fields = result.fields
 	switch (result.kind) {
 		case "insert": {
-			const convert = writeRowConverter(result, codes)
-			return (row) => [{ tag: result.of, fact: convert(row).fact }]
+			const tag = result.of
+			return (row) => [{ tag, fact: factOf(fields, convert(row), 0) }]
 		}
 		case "delete": {
-			const convert = writeRowConverter(result, codes)
 			const tag = removedTag(result)
-			return (row) => [{ tag, fact: convert(row).fact }]
+			return (row) => [{ tag, fact: factOf(fields, convert(row), 0) }]
 		}
 		case "upsert":
+			return (row) => [{ tag: "put", fact: factOf(fields, convert(row), 0) }]
 		case "update": {
-			const convert = putRowConverter(result, codes)
+			const old = result.old
 			return (row): ReadonlyArray<RowChange> => {
-				const r = convert(row)
-				switch (r.kind) {
-					case "added":
-						return [{ tag: "put", fact: r.fact }]
-					case "replaced":
-						return [
-							{ tag: "displaced", fact: r.old },
-							{ tag: "put", fact: r.fact }
-						]
-				}
+				const values = convert(row)
+				return [
+					{ tag: "displaced", fact: factOf(fields, values, old) },
+					{ tag: "put", fact: factOf(fields, values, 0) }
+				]
 			}
 		}
 	}
