@@ -394,9 +394,10 @@ export interface AccessKey {
  * What a workload program's predicates, joins, seeks and approximate retrievals ask of an index.
  *
  * An access path names one relation, an access method and the key columns in index order, with the direction of each.
- * Its `use` is the use family that produced it. A path is a pure value of the IR the workload compiler extracted
- * (physical/access/extract.ts extractAccess); equal paths of the workload's programs become one IndexRequest with role
- * `access` (physical/access/paths.ts). The fixed form policy that decides which paths exist is extractAccess'.
+ * Its `use` is the use family that produced it. A path is the access request a bound statement's plan makes of its
+ * relation (sql/bind.ts, sql/plan.ts), read as a path (physical/access/paths.ts pathOf); equal paths of the workload's
+ * programs become one IndexRequest with role `access` (physical/access/paths.ts). The binding decides which paths
+ * exist: each read it binds through an index asks one.
  */
 export interface AccessPath {
 	readonly relation: string

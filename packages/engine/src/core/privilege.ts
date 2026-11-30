@@ -15,10 +15,11 @@ export type TableHeld =
 
 /**
  * The privileges a role holds on each relation's table, by the relation's name and the privilege, as its installation
- * grants them (physical/ddl/roles.ts `writePlan`, `seamHolds`, `ownerHolds`): on each relation it writes, its entry's (`entryPrivileges`),
- * a whole entry's on the table and a query entry's on its columns (`queryEntryColumns`); UPDATE of a member's
- * successors it sets (`seamHolds`); on each owner of a family whose member it writes and which it does not write whole,
- * SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it (`ownerHolds`); a
+ * grants them, one ordered list of table grants folded into this record (physical/ddl/roles.ts `roleGrants`): on each
+ * relation it writes, its entry's, a whole entry's on the table and a query entry's on its columns (`entryGrants`);
+ * UPDATE of a member's successors it sets and, on each owner of a family whose member it writes and which it does not
+ * write whole, SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it
+ * (`familyGrants`, over `seamHolds` and `ownerHolds`); a
  * relation held two ways holds both, a table grant covering every column. No other table: the role reads through its
  * views. The one derivation of what the role may read and write of a table: its certification (`grantedPrivileges`),
  * its UPDATEs (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes
