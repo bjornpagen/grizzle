@@ -6,6 +6,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, boolean, element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
+import { exactParts } from "#compiler/core/decimal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
 	Expr,
@@ -1280,3 +1281,72 @@ export const rangeAlone = (conditions: ReadonlyArray<Expr>): boolean =>
 			c.op !== "<>" &&
 			(c.left.kind === "column" || c.right.kind === "column")
 	)
+
+/** What a case of the constant folder's input property reaches. */
+export type FoldedInputFeature =
+	| "a UUID spelling uuid_in reads"
+	| "a UUID spelling uuid_in refuses"
+	| "a UUID text cast to uuid"
+	| "a numeric underflowing float8"
+	| "a numeric float8 holds as a subnormal"
+
+/** One UUID's canonical text, which every spelling below spells or misspells. */
+const canonicalUuid = "a0eebc999c0b4ef8bb6d6bb9bd380a11"
+
+/** Spellings of the canonical UUID, each by whether uuid_in (uuid.c string_to_uuid) reads it. */
+export const uuidSpellings: ReadonlyArray<{ readonly text: string; readonly reads: boolean }> = [
+	{ text: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", reads: true },
+	{ text: "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11", reads: true },
+	{ text: "{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11}", reads: true },
+	{ text: canonicalUuid, reads: true },
+	{ text: `{${canonicalUuid}}`, reads: true },
+	{ text: "a0ee-bc99-9c0b-4ef8-bb6d-6bb9-bd38-0a11", reads: true },
+	{ text: "-a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", reads: false },
+	{ text: "a0eebc99--9c0b-4ef8-bb6d-6bb9bd380a11", reads: false },
+	{ text: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11-", reads: false },
+	{ text: "a0e-ebc99-9c0b-4ef8-bb6d-6bb9bd380a11", reads: false },
+	{ text: "{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", reads: false },
+	{ text: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11}", reads: false },
+	{ text: " a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", reads: false },
+	{ text: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a1", reads: false },
+	{ text: "{a0ee}bc999c0b4ef8bb6d6bb9bd380a11", reads: false }
+]
+
+/** A case of the folder's inputs: a UUID spelling, read as a uuid literal or as a text cast to uuid, or a numeric's float8. */
+export type FoldedInputCase =
+	| { readonly kind: "uuid"; readonly at: number; readonly cast: boolean }
+	| { readonly kind: "float"; readonly zeros: 309 | 399 }
+
+/**
+ * A level of T whose WHERE holds one constant conjunct: a spelling `<>` the canonical UUID, which folds to false, the
+ * level read `WHERE false`, exactly where uuid_in reads the spelling; or 1 at `zeros` zeros past the point as numeric,
+ * cast to float8: 1e-310 `= 0`, a subnormal float8in reads, folds to false; 1e-400 `<> 0` underflows, which float8in
+ * refuses (22003), so it folds to nothing and stands as written, where read as zero it would fold to false.
+ */
+/** The spelling at `at`. */
+const spelling = (at: number): string => defined(uuidSpellings[at], "a spelling").text
+
+export const foldedInputStatement = (c: FoldedInputCase): Select => {
+	const conjunct =
+		c.kind === "uuid"
+			? binary(
+					"<>",
+					c.cast
+						? cast(lit.text(spelling(c.at), types.text), types.uuid)
+						: lit.text(spelling(c.at), types.uuid),
+					lit.text(canonicalUuid, types.uuid)
+				)
+			: binary(
+					c.zeros === 309 ? "=" : "<>",
+					cast(lit.decimal(exactParts(1n, c.zeros + 1), types.numeric), types.double),
+					lit.float(0, types.double)
+				)
+	return select(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			conjunct,
+			"a level of one constant conjunct"
+		)
+	)
+}

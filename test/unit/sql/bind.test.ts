@@ -31,7 +31,7 @@
  * an ordered seek of its group then its order, and one in an order no B-tree holds, an internal compiler error.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -61,6 +61,10 @@ import {
 	contextLevel,
 	evaluated,
 	type ExcludedCase,
+	type FoldedInputCase,
+	type FoldedInputFeature,
+	foldedInputStatement,
+	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
 	existsFenced,
@@ -973,6 +977,102 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 					replacement:
 						'\tconst above = (p: Expr) => binary(">=", column, p)\n\tconst below = (p: Expr) => binary("<=", column, p)\n',
 					why: "The seeks are not disjoint: a row at a point is read by the seek below it and the seek above it, counted twice, where the point excludes it."
+				}
+			]
+		}
+	)
+
+/**
+ * The constant folder reads a constant as PostgreSQL's input reads it, or folds it to nothing (sql/bind.ts uuidOf,
+ * castFolded): a UUID spelling uuid_in reads (an optional `{…}`, 32 hex digits, a single `-` after any group of four but
+ * the last) folds to the canonical UUID, so `spelling <> canonical` is false and the level reads `WHERE false`, as a
+ * uuid literal or as a text cast to uuid; a spelling uuid_in refuses (22P02) folds to nothing and the conjunct stands,
+ * PostgreSQL's to refuse; a numeric cast to float8 that underflows to zero from a nonzero value (1e-400) folds to
+ * nothing, as float8in refuses it (22003), while a nonzero subnormal (1e-310) folds to its value.
+ */
+export const theConstantFolderReadsAConstantAsPostgreSqlsInputReadsItOrFoldsItToNothing =
+	property.exhaust(
+		finite((source): FoldedInputCase =>
+			source.draw(element([true, false]))
+				? {
+						kind: "uuid",
+						at: source.draw(
+							element(
+								nonEmpty(
+									Arr.map(uuidSpellings, (_, at) => at),
+									"the spellings"
+								)
+							)
+						),
+						cast: source.draw(element([false, true]))
+					}
+				: { kind: "float", zeros: source.draw(element([309, 399] as const)) }
+		),
+		{
+			needs: {},
+			situations: [
+				"a UUID spelling uuid_in reads",
+				"a UUID spelling uuid_in refuses",
+				"a UUID text cast to uuid",
+				"a numeric underflowing float8",
+				"a numeric float8 holds as a subnormal"
+			],
+			check: (_, c: Case<FoldedInputFeature>) => (drawn) =>
+				Effect.sync(() => {
+					const printed = printStatement(
+						bindSelect(foldedInputStatement(drawn), new AdviceScope(), catalog).statement
+					)
+					const folded = Str.includes("WHERE false")(printed)
+					if (drawn.kind === "uuid") {
+						const reads = uuidSpellings[drawn.at]?.reads === true
+						c.note(reads ? "a UUID spelling uuid_in reads" : "a UUID spelling uuid_in refuses")
+						if (drawn.cast) {
+							c.note("a UUID text cast to uuid")
+						}
+						assert.equal(
+							folded,
+							reads,
+							`${uuidSpellings[drawn.at]?.text ?? ""} folds exactly where uuid_in reads it\n${printed}`
+						)
+						return
+					}
+					c.note(
+						drawn.zeros === 399
+							? "a numeric underflowing float8"
+							: "a numeric float8 holds as a subnormal"
+					)
+					assert.equal(
+						folded,
+						drawn.zeros === 309,
+						`1e-${String(drawn.zeros + 1)}::numeric::float8 folds exactly where float8in reads it\n${printed}`
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL's uuid_in and float8in, each input read or refused"
+			},
+			box: "fifteen spellings of one UUID, each as a uuid literal and as a text cast to uuid, and 1e-310 and 1e-400 cast to float8",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\tif (text[at] === "-" && pair % 2 === 1 && pair < 15) {\n',
+					replacement: '\t\tif (text[at] === "-" && pair % 2 === 1) {\n',
+					why: "A hyphen after the last group is read: `…0a11-`, which uuid_in refuses, folds to the canonical UUID and the level reads no row where PostgreSQL raises 22P02."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\treturn at === text.length ? { kind: "uuid", text: hex.toLowerCase() } : undefined\n',
+					replacement: '\treturn { kind: "uuid", text: hex.toLowerCase() }\n',
+					why: "Text past the UUID is ignored: a closing `}` with no opening one folds, where uuid_in refuses it."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\treturn value === undefined || !Number.isFinite(value) || (value === 0 && nonzero)\n",
+					replacement: "\t\treturn value === undefined || !Number.isFinite(value)\n",
+					why: "A numeric underflowing float8 folds to zero: 1e-400::numeric::float8 = 0 folds true, where float8in raises 22003."
 				}
 			]
 		}

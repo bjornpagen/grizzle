@@ -3113,13 +3113,37 @@ const decimalOf = (text: string): Decimal | undefined => {
 	return { kind: "numeric", digits: negative ? -magnitude : magnitude, scale: fraction.length }
 }
 
-/** A UUID's text in uuid_in's one spelling (`Spelled`): 32 hexadecimal digits once hyphens and braces go; none else. */
+/**
+ * A UUID's text in uuid_in's one spelling (`Spelled`), read by uuid_in's own grammar (uuid.c string_to_uuid): an
+ * optional leading `{` closed by a `}` that ends the text, 32 hexadecimal digits read in pairs, a single `-` allowed
+ * only after each group of four digits but the last, and nothing else, no space; none for any other spelling, which
+ * uuid_in refuses (22P02) and the binding leaves to PostgreSQL to refuse.
+ */
 const uuidOf = (text: string): Spelled | undefined => {
-	const hex = text.toLowerCase().replaceAll("-", "").replaceAll("{", "").replaceAll("}", "")
-	return hex.length === 32 &&
-		everyChar(hex, (ch) => (ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f"))
-		? { kind: "uuid", text: hex }
-		: undefined
+	const isHex = (ch: string | undefined): boolean =>
+		ch !== undefined &&
+		((ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F"))
+	const braced = text.startsWith("{")
+	let at = braced ? 1 : 0
+	let hex = ""
+	for (let pair = 0; pair < 16; pair++) {
+		const [a, b] = [text[at], text[at + 1]]
+		if (!isHex(a) || !isHex(b)) {
+			return undefined
+		}
+		hex += `${a ?? ""}${b ?? ""}`
+		at += 2
+		if (text[at] === "-" && pair % 2 === 1 && pair < 15) {
+			at += 1
+		}
+	}
+	if (braced) {
+		if (text[at] !== "}") {
+			return undefined
+		}
+		at += 1
+	}
+	return at === text.length ? { kind: "uuid", text: hex.toLowerCase() } : undefined
 }
 
 /** A decimal's text, as numeric_out spells it: its digits with a point `scale` digits from their end. */
@@ -3208,7 +3232,19 @@ const castFolded = (
 						? v.value
 						: undefined
 		const value = double === undefined ? undefined : name === "real" ? Math.fround(double) : double
-		return value === undefined || !Number.isFinite(value) ? undefined : { kind: "float", value }
+		/**
+		 * A nonzero value that reaches zero underflows, which float8in and float4's check refuse (22003), a nonzero
+		 * subnormal passing: the binding leaves the cast to PostgreSQL to refuse.
+		 */
+		const nonzero =
+			typeof v === "object" && v.kind === "numeric"
+				? v.digits !== 0n
+				: typeof v === "object" && v.kind === "float"
+					? v.value !== 0
+					: v !== 0n
+		return value === undefined || !Number.isFinite(value) || (value === 0 && nonzero)
+			? undefined
+			: { kind: "float", value }
 	}
 	if (name === "boolean") {
 		return typeof v === "boolean" ? v : undefined
