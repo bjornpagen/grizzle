@@ -589,15 +589,16 @@ const parseRoleSpace = (
 }
 
 /**
- * The PostgreSQL role a block's role space installs for the role stem `stem` (core/identity.ts roleInSpace), or the
- * block's rolePrefix refused when the role is past PostgreSQL's longest identifier.
+ * The PostgreSQL role a block's installation installs for the role stem `stem`, a role a served file or a compile names,
+ * under the block's role space (core/identity.ts roleInSpace), or the block's rolePrefix refused when the role is past
+ * PostgreSQL's longest identifier: the one place a layer makes the role its pool logs in as and its Dbs take on.
  */
-const spaceRole = (
-	space: RoleSpace,
+export const connectionRole = (
+	connection: ParsedConnection,
 	where: SettingPath,
 	stem: string
 ): Result.Result<string, SettingFault> => {
-	const role = roleInSpace(space, stem)
+	const role = roleInSpace(connection.roles, stem)
 	return role.ok
 		? Result.succeed(role.value)
 		: Result.fail(
@@ -608,17 +609,6 @@ const spaceRole = (
 				})
 			)
 }
-
-/**
- * The PostgreSQL role a block's installation installs for the role stem `stem`, a role a served file or a compile names,
- * under the block's role space (spaceRole): the one place a layer makes the role its pool logs in as and its Dbs take
- * on.
- */
-export const connectionRole = (
-	connection: ParsedConnection,
-	where: SettingPath,
-	stem: string
-): Result.Result<string, SettingFault> => spaceRole(connection.roles, where, stem)
 
 /**
  * A DbConfig's pool bounds, `setting` as its block's plain data holds them (parseConnection read it as data): parsed,

@@ -143,8 +143,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 			{
 				file: "packages/grizzle/src/adapter/pool/served.ts",
 				original: "\t\t\treturn Effect.succeed(unsourced)",
-				replacement:
-					"\t\t\treturn Effect.map(liveSourceSessions<LiveOf<L>>(login.base), (live) => live.subscriptions)",
+				replacement: "\t\t\treturn liveSourceOf<LiveOf<L>>(login.base)",
 				why: "A layer whose login serves no live read looks up its installation's live source all the same, so the layer given none fails to build with LiveSourceMissing: LiveSource required regardless."
 			},
 			{

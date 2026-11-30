@@ -42,7 +42,6 @@ export type Message =
 	| {
 			readonly kind: "relation"
 			readonly relation: number
-			readonly namespace: string
 			readonly name: string
 			readonly columns: ReadonlyArray<Column>
 	  }
@@ -293,10 +292,10 @@ const messageOf = (reader: Reader): Message => {
 		}
 		case messageTag.relation: {
 			const relation = reader.uint32("a Relation's OID")
-			const namespace = reader.string("a Relation's namespace")
+			reader.string("a Relation's namespace")
 			const name = reader.string("a Relation's name")
 			reader.skip(stepped.replicaIdentity, "a Relation's replica identity")
-			return { kind: "relation", relation, namespace, name, columns: columnsOf(reader) }
+			return { kind: "relation", relation, name, columns: columnsOf(reader) }
 		}
 		case messageTag.insert: {
 			const relation = reader.uint32("an Insert's OID")

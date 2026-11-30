@@ -11,6 +11,7 @@ import {
 	type ChangesUnroutable,
 	type DecodedTransaction,
 	type LiveTables,
+	type TransactionReader,
 	transactionReader
 } from "#adapter/live/changes.ts"
 import {
@@ -401,7 +402,7 @@ const awaitDue = (delivered: Delivered): Effect.Effect<void> =>
  * one; a CopyData no format reads fails the stream.
  */
 const receiver =
-	(delivered: Delivered, reader: ReturnType<typeof transactionReader>, heard: () => void) =>
+	(delivered: Delivered, reader: TransactionReader, heard: () => void) =>
 	(chunk: Uint8Array): void => {
 		heard()
 		if (delivered.failure !== undefined) {

@@ -29,10 +29,10 @@ const columns = [
 ] as const
 
 export const relationMessages: ReadonlyArray<Message> = [
-	{ kind: "relation", relation: routedId, namespace: "app", name: "routed", columns },
-	{ kind: "relation", relation: wholeId, namespace: "app", name: "whole", columns },
-	{ kind: "relation", relation: unreadId, namespace: "app", name: "unread", columns },
-	{ kind: "relation", relation: ledgerId, namespace: "app", name: ledger, columns }
+	{ kind: "relation", relation: routedId, name: "routed", columns },
+	{ kind: "relation", relation: wholeId, name: "whole", columns },
+	{ kind: "relation", relation: unreadId, name: "unread", columns },
+	{ kind: "relation", relation: ledgerId, name: ledger, columns }
 ]
 
 export const tables: ReadonlyMap<string, ReadonlyArray<string>> = new Map([

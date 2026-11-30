@@ -208,6 +208,21 @@ export interface Subscriptions {
 }
 
 /**
+ * A read registered and ended at once with `error`: its initial answer the error, then its end, as every later turn's;
+ * where it stands read by `state`.
+ */
+const endedLive = <Row extends object, E>(
+	answer: LiveAnswer<Row, E>,
+	error: AnswerFailure<"live">,
+	state: Live<E>["state"]
+): Live<E> => ({
+	initial: Stream.make(answer.error(error)),
+	changes: Stream.make(answer.end),
+	turn: Effect.succeedSome([answer.end]),
+	state
+})
+
+/**
  * The registry of no installation's live source: a live source's built over a login whose served file holds none
  * (pool/live.ts), and a layer's whose login's file holds none (pool/served.ts), which none of its own calls reaches,
  * since it has no watched read. A read registered on it, which only a layer of another login of the installation
@@ -220,12 +235,7 @@ export const unsourced: Subscriptions = {
 				"Unsourced",
 				"the live source was built over a login whose served file holds no live source: build it over one that serves a read"
 			)
-			return {
-				initial: Stream.make(request.answer.error(error)),
-				changes: Stream.make(request.answer.end),
-				turn: Effect.succeedSome([request.answer.end]),
-				state: Effect.succeed<SubscriptionState["kind"]>("ended")
-			}
+			return endedLive(request.answer, error, Effect.succeed<SubscriptionState["kind"]>("ended"))
 		})
 }
 
@@ -370,12 +380,7 @@ export const makeSubscriptions = (
 							? standing.error
 							: sourceClosed()
 					endSubscription(subscription, error)
-					return {
-						initial: Stream.make(answer.error(error)),
-						changes: Stream.make(answer.end),
-						turn: Effect.succeedSome([answer.end]),
-						state
-					}
+					return endedLive(answer, error, state)
 				}
 				generation.members.add(subscription)
 				addRoutes(generation.index, subscription, request.keys)

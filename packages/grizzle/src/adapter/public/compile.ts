@@ -1,5 +1,6 @@
 import { readJson } from "@bjornpagen/grizzle-text/chunks"
 import { Effect, type Result } from "effect"
+import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
 	type ServedEntry,
@@ -15,7 +16,6 @@ import {
 	type AnyLogin,
 	type AnyWorkload,
 	type CompileError,
-	malformedArtifact,
 	malformedDescription,
 	defect,
 	SourceLoc,
@@ -158,11 +158,4 @@ export const plannedQueriesOf = (
  * `grizzle generate` has not written since its indexes joined it, is refused.
  */
 export const indexesOf = (snapshot: unknown): Result.Result<InstalledIndexes, CompileError> =>
-	readHost(
-		malformedArtifact(
-			"snapshot",
-			[],
-			"a snapshot read as data, as an import of snapshot.json yields it"
-		),
-		() => toResult(snapshotIndexes(snapshot))
-	)
+	readHost(snapshotUnread(), () => toResult(snapshotIndexes(snapshot)))

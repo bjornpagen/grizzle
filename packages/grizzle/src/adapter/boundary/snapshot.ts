@@ -43,6 +43,14 @@ const sealedSnapshot = (
 				)
 	)
 
+/** The refusal of a snapshot value whose reading throws: a snapshot is read as data, as an import of snapshot.json yields it. */
+export const snapshotUnread = (): CompileError =>
+	malformedArtifact(
+		"snapshot",
+		[],
+		"a snapshot read as data, as an import of snapshot.json yields it"
+	)
+
 /** Parses the snapshot DbLayer.make is given, the value JSON.parse or a JSON import of snapshot.json yields, into what
  * the layer over its level `level` and its Dbs read of it (served.ts servedSnapshot): its recorded fingerprint, the one
  * every Db's prologue guards the database's ledger with, trusted as `grizzle generate` wrote it; and its levels' schemas,
@@ -55,14 +63,7 @@ export const parseSnapshot = (
 	json: unknown,
 	level: number
 ): Result.Result<ServedSnapshot, CompileError> =>
-	readHost(
-		malformedArtifact(
-			"snapshot",
-			[],
-			"a snapshot read as data, as an import of snapshot.json yields it"
-		),
-		() => toResult(servedSnapshot(json, level))
-	)
+	readHost(snapshotUnread(), () => toResult(servedSnapshot(json, level)))
 
 /**
  * A committed snapshot as the command line reads its two files: the record its seal holds, with the derived runtime

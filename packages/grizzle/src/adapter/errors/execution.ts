@@ -1,6 +1,7 @@
 import * as Data from "effect/Data"
 import {
 	type AcquireRefusal,
+	isAcquireRefusal,
 	type AttestationRefused,
 	type ClaimRefused,
 	CommitLost,
@@ -175,19 +176,12 @@ const resourceStates: ReadonlySet<string> = new Set([
 ])
 
 const readStage = (reason: ReadReason): ReadStage => {
+	if (isAcquireRefusal(reason)) {
+		return "acquire"
+	}
 	switch (reason._tag) {
 		case "ServerError":
 			return resourceStates.has(reason.sqlstate) ? "resource" : "execute"
-		case "CredentialError":
-		case "TlsRefused":
-		case "StartupRefused":
-		case "SocketFailed":
-		case "ConnectionClosed":
-		case "DriverRefused":
-		case "PasswordAsked":
-		case "NoCancelKey":
-		case "LayerReleased":
-			return "acquire"
 		case "ConnectionLost":
 		case "CommitLost":
 			return "transport"
@@ -214,7 +208,7 @@ const readStage = (reason: ReadReason): ReadStage => {
  * A read failed for `reason`. Its stage follows: a server's refusal is at stage `resource` when its SQLSTATE is a
  * runtime resource failure and at `execute` otherwise, an acquisition's and a released handle's at `acquire`, a
  * session's at `transport`, `driver` or `decode`, the compiler's at `compile`, the host's at `encode`, `resource` or
- * `request`.
+ * `input`.
  */
 export class ReadFailure extends Data.TaggedError("ReadFailure")<{ readonly reason: ReadReason }> {
 	get stage(): ReadStage {
@@ -336,7 +330,7 @@ export type ReadError = ReadFailure | TransientFailure | StaleSnapshot | AdviceU
 
 /**
  * Why a write changed nothing because its session could not be had or broke before COMMIT was sent: the
- * acquisition's refusal, its db.compile handle's ended Scope, or the connection lost or the driver failed.
+ * acquisition's refusal, its layer released, or the connection lost or the driver failed.
  */
 export type TransportReason = AcquireRefusal | ConnectionLost | DriverFailure
 
@@ -349,11 +343,15 @@ export class TransportFailure extends Data.TaggedError("TransportFailure")<{
 }> {
 	get stage(): TransportStage {
 		const reason = this.reason
-		return reason._tag === "ConnectionLost"
-			? "transport"
-			: reason._tag === "DriverFailure"
-				? "driver"
-				: "acquire"
+		if (isAcquireRefusal(reason)) {
+			return "acquire"
+		}
+		switch (reason._tag) {
+			case "ConnectionLost":
+				return "transport"
+			case "DriverFailure":
+				return "driver"
+		}
 	}
 
 	override get message(): string {

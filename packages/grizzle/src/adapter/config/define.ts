@@ -22,12 +22,10 @@ type NoOtherSettings<C> = { readonly [K in Exclude<keyof C, keyof GrizzleConfig>
  * packages/grizzle/src/adapter/types/config.ts), grizzle.config.ts by convention, and takes exactly its settings
  * (NoOtherSettings), as the command line's loader does.
  *
- * This module is public: the connection barrel (packages/grizzle/src/adapter/public/layer.ts) re-exports it. It imports no Node module,
- * so the package root stays free of them. The command line (config.ts) reads the configurations defineConfig typed
- * from this module's one registry: the bin and the application import this one file, through the package's export and
- * through config.ts, so they share its module instance and its WeakMap.
- *
- * The identity function that types a configuration: `export default defineConfig({ ... })`.
+ * This module is public: the configuration barrel (packages/grizzle/src/adapter/public/config.ts) re-exports it. It
+ * imports no Node module, so the package root stays free of them. The command line (config.ts) reads the
+ * configurations defineConfig typed from this module's one registry: the bin and the application import this one file,
+ * through the package's export and through config.ts, so they share its module instance and its WeakMap.
  */
 export const defineConfig = <const C extends GrizzleConfig>(config: C & NoOtherSettings<C>): C => {
 	defined.set(config, config)

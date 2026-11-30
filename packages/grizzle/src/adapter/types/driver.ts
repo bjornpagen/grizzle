@@ -98,8 +98,8 @@ export type PgWireMode =
  * The configuration of every session's client, each setting stated, so pg reads none of them from the environment
  * (connection/environment.ts): the destination and login, the password as a function pg calls when the server asks for
  * one, verify-full TLS negotiated by SSLRequest over a network transport's socket, or `false` over a Unix socket, which
- * has none and which pg would otherwise read PGSSLMODE for, no connect timeout, its wire mode, text results, and a
- * login's pinned startup options, which an owner's session leaves out.
+ * has none and which pg would otherwise read PGSSLMODE for, no connect timeout, its wire mode, text results, and its
+ * startup options: a login's pinned ones, an owner's own, and none for a replication connection.
  *
  * `connectionTimeoutMillis` is 0, the one value pg 8.23 sets no timer for (lib/client.js `if
  * (this._connectionTimeoutMillis > 0)`): a connection attempt waits for its server's own answer or failure, never a

@@ -11,14 +11,13 @@ import {
 } from "#adapter/live/leader.ts"
 import type { ChangeSink, ChangeSource, SourceRefusal } from "#adapter/live/source.ts"
 import { preparedStatement, rowsAlone } from "#adapter/wire/batch.ts"
-import { connectListener, type LoginConnection } from "#adapter/wire/session.ts"
+import { connectListener } from "#adapter/wire/session.ts"
 import {
 	type LiveSecret,
 	openPayload,
 	textParam,
 	type WalPosition
 } from "#compiler/plan/runtime.ts"
-import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
 
 /**
  * The installation's fan-out as a change source (live/source.ts ChangeSource), one per process's live source, built in
@@ -70,17 +69,6 @@ import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
  * So a read that waits with every session idle and the slot confirmed to the end of the WAL waits on something other
  * than this process's routing: a key the listener never received, or a consumer that stopped pulling.
  *
- * What the source runs with: the decoder login's connection and its sessions' texts, the installation's live source,
- * and the candidacy each process runs for its leader.
- */
-export interface Fanout {
-	readonly connection: LoginConnection
-	readonly session: ServedSession
-	readonly source: Extract<ServedLive, { readonly kind: "source" }>
-	readonly candidacy: Candidacy
-}
-
-/**
  * The process's leadership of the installation: whether a candidacy runs, and the source it reports its end to, the one
  * a read last opened.
  */
@@ -188,12 +176,17 @@ export const checkedSlot = (
 	lost: Option.exists(seen.heard, (before) => invalidates(before, at))
 })
 
-/** The fan-out's change source, in the layer's scope (see the header). */
-export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never, Scope.Scope> =>
+/**
+ * The fan-out's change source, in the layer's scope (see the header), over the candidacy each process runs for its
+ * leader, whose decoder login's connection and sessions' texts and installation's live source the listener runs with.
+ */
+export const fanoutSource = (
+	candidate: Candidacy
+): Effect.Effect<ChangeSource, never, Scope.Scope> =>
 	Effect.map(Effect.scope, (layer) => {
 		const leader: Leadership = { running: false, sink: undefined }
-		const lead = leading(leader, candidacy(fanout.candidacy), layer)
-		const slot = textParam(fanout.candidacy.slot)
+		const lead = leading(leader, candidacy(candidate), layer)
+		const slot = textParam(candidate.slot)
 		return {
 			open: (sink) =>
 				Effect.gen(function* () {
@@ -214,7 +207,7 @@ export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never,
 						}
 					}
 					const session = yield* connectListener(
-						{ ...fanout.connection, controls: fanout.session },
+						{ ...candidate.decoder, controls: candidate.session },
 						{
 							notified: (payload) => {
 								const current = state.current
@@ -258,7 +251,7 @@ export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never,
 						}
 					)
 					const secret = yield* Effect.flatMap(
-						rowsAlone(session, preparedStatement(fanout.source.secret, [])),
+						rowsAlone(session, preparedStatement(candidate.source.secret, [])),
 						secretOf
 					)
 					if (state.current.kind === "opening") {
@@ -268,10 +261,13 @@ export const fanoutSource = (fanout: Fanout): Effect.Effect<ChangeSource, never,
 							seen: { kind: "unchecked", heard: Option.none() }
 						}
 					}
-					yield* rowsAlone(session, preparedStatement(fanout.source.listen, []))
+					yield* rowsAlone(session, preparedStatement(candidate.source.listen, []))
 					const standing: Effect.Effect<WalPosition, SourceRefusal> = Effect.gen(function* () {
 						const heard = stands.next
-						const checked = yield* rowsAlone(session, preparedStatement(fanout.source.check, [slot]))
+						const checked = yield* rowsAlone(
+							session,
+							preparedStatement(candidate.source.check, [slot])
+						)
 						const check = slotCheckOf(checked)
 						if (check.kind === "stands") {
 							return check.at

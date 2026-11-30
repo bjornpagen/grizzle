@@ -205,7 +205,7 @@ export interface ChangeExplain<X> {
 }
 
 /**
- * What db.apply and a compiled ChangeSet's apply answer: the ChangeSet was accepted, with each written relation's counts
+ * What a write member's call answers: the ChangeSet was accepted, with each written relation's counts
  * and the read-backs; it changed nothing; laws rejected it, `refused` saying which and how grizzle decided them
  * (types/changeset BrokenLaws), with the witness; or a fact it inserts or puts lies outside the written world relation. A
  * rejection names `every` law grizzle decides refused it: each rule of a table's CHECKs a row you stated breaks, the
@@ -234,13 +234,13 @@ export type ApplyOutcome<Reads> =
 	| { readonly kind: "outside-world"; readonly relation: string }
 
 /**
- * The outcome values' constructors, the ones the adapter answers with (adapter/outcomes), so an application's test
- * builds the exact outcome db.apply answers.
+ * The outcome values' constructors, the ones the adapter answers with (adapter/outcomes), which type each outcome's
+ * kind by what built it.
  */
 export interface ApplyOutcomeConstructor {
 	/**
 	 * A committed application: `accepted` with `counts` when some relation's count is nonzero, and `no-change`
-	 * otherwise, each with the read-backs `reads`. The kind follows the counts alone, as db.apply decides it.
+	 * otherwise, each with the read-backs `reads`. The kind follows the counts alone.
 	 */
 	committed<Reads>(
 		counts: Extract<ApplyOutcome<Reads>, { readonly kind: "accepted" }>["counts"],

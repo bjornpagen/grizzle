@@ -1,5 +1,6 @@
 import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
+import * as Rec from "effect/Record"
 import type { RefusedVariable } from "#adapter/connection/environment.ts"
 import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { Law, BrokenLaws, Witness } from "#compiler/plan/change.ts"
@@ -115,8 +116,7 @@ export class SocketFailed extends Data.TaggedError("SocketFailed")<{ readonly co
 
 /**
  * The server refused the startup with an ErrorResponse, such as 28P01 for a wrong password, 53300 for too many
- * connections or 3D000 for no such database: `error` is its report. Its stage is `authentication` for SQLSTATE class 28
- * (invalid authorization) and `connect` for any other.
+ * connections or 3D000 for no such database: `error` is its report.
  */
 export class StartupRefused extends Data.TaggedError("StartupRefused")<{
 	readonly error: ServerError
@@ -223,6 +223,26 @@ export class LayerReleased extends Data.TaggedError("LayerReleased") {
  * deadline of grizzle's: an interruption, the caller's own timeout among them, ends it.
  */
 export type AcquireRefusal = ConnectRefusal | LayerReleased
+
+/** Each tag of a refusal of a session (AcquireRefusal), under itself: the roster is complete by its type. */
+const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
+	CredentialError: "CredentialError",
+	SocketFailed: "SocketFailed",
+	StartupRefused: "StartupRefused",
+	TlsRefused: "TlsRefused",
+	ConnectionClosed: "ConnectionClosed",
+	DriverRefused: "DriverRefused",
+	PasswordAsked: "PasswordAsked",
+	NoCancelKey: "NoCancelKey",
+	LayerReleased: "LayerReleased"
+}
+
+/** The tags of a refusal of a session (acquireTags). */
+const acquireTagSet: ReadonlySet<string> = new Set(Rec.keys(acquireTags))
+
+/** Whether a failure is a refusal of a session (AcquireRefusal), by its tag. */
+export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is AcquireRefusal =>
+	acquireTagSet.has(failure._tag)
 
 /**
  * What a connection block's or a DbConfig's setting must be, as its parse holds it (connection/config.ts): the rule a
@@ -399,8 +419,7 @@ export class RecordsUnserved extends Data.TaggedError("RecordsUnserved")<{
 }
 
 /**
- * No provided DbLayer serves the role: the context holds no layer built for the login that holds it (`login`), or the
- * role is in no login at all (undefined).
+ * No provided DbLayer serves the role: the context holds no layer built for the login that holds it (`login`).
  */
 export class RoleOutsideLayers extends Data.TaggedError("RoleOutsideLayers")<{
 	readonly role: string

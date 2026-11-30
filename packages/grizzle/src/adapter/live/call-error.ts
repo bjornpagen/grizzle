@@ -19,7 +19,12 @@ import type {
 	ReadReason,
 	TransportReason
 } from "#adapter/errors/execution.ts"
-import type { AcquireRefusal, ConnectionLost, TlsFault } from "#adapter/errors/failures.ts"
+import {
+	type AcquireRefusal,
+	type ConnectionLost,
+	isAcquireRefusal,
+	type TlsFault
+} from "#adapter/errors/failures.ts"
 import type { LeaderReason } from "#adapter/live/leader.ts"
 import type { SourceLoss, SourceRefusal } from "#adapter/live/source.ts"
 import type {
@@ -203,26 +208,6 @@ export const outcomeReading = {
 	"invariant-rejected": "refused",
 	"outside-world": "outsideWorld"
 } as const satisfies Reading<string, "outcome">
-
-/** Each tag of a refusal of a session (failures.ts AcquireRefusal), under itself: the roster is complete by its type. */
-const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
-	CredentialError: "CredentialError",
-	SocketFailed: "SocketFailed",
-	StartupRefused: "StartupRefused",
-	TlsRefused: "TlsRefused",
-	ConnectionClosed: "ConnectionClosed",
-	DriverRefused: "DriverRefused",
-	PasswordAsked: "PasswordAsked",
-	NoCancelKey: "NoCancelKey",
-	LayerReleased: "LayerReleased"
-}
-
-/** The tags of a refusal of a session (acquireTags). */
-const acquireTagSet: ReadonlySet<string> = new Set(Rec.keys(acquireTags))
-
-/** Whether a failure is a refusal of a session (failures.ts AcquireRefusal), by its tag. */
-const isAcquireRefusal = (failure: { readonly _tag: string }): failure is AcquireRefusal =>
-	acquireTagSet.has(failure._tag)
 
 /** The kinds a refusal of a session reads as (connectCallError), under themselves: complete by their type. */
 const connectKindRoster: { readonly [K in ConnectKind]: K } = {

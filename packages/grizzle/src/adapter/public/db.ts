@@ -2,7 +2,7 @@ import type { DbOf } from "#adapter/types/db.ts"
 
 /**
  * Public barrel: Db, its workload handles' types (WorkloadHandles, MemberHandle, MemberCalls and the explains) and the
- * explain types (StatementPlan, Plan and their parts). packages/grizzle/src/index.ts re-exports it.
+ * explain types (StatementPlan, Plan and their parts). packages/grizzle/src/runtime.ts re-exports it.
  *
  * `Db` is both the value Db.open lives on and the type of an opened database. The types are the public shapes of
  * packages/grizzle/src/adapter/types/db.ts; the value is the adapter's (packages/grizzle/src/adapter/db/served.ts). No
@@ -18,10 +18,6 @@ export type { AttestedOptions, OpenOptions, TokenOptions } from "#adapter/types/
 
 export const Db: DbConstructor = { open: openDb, openMoved }
 
-/**
- * The inet and cidr host values and their parses (scalar/values/net.ts): what a server attests a request's address as
- * (Db.open's `attested`), read from its edge's header by `Inet.parse`, the one text PostgreSQL's inet_out prints.
- */
 /**
  * grizzle's artifact format (engine core/format.ts artifactFormat), the identity of every file generate writes and the
  * codec texts a served file's programs read: a reader folding it into a fingerprint of what it read (den's

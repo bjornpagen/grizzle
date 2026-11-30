@@ -4,18 +4,22 @@ import {
 	faultAt,
 	liveSourceSettings,
 	type ParsedConnection,
-	parseConnection,
 	type SettingPath
 } from "#adapter/connection/config.ts"
 import { readHost } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
-import { DbConfigRefused, type SettingFault } from "#adapter/errors/failures.ts"
-import { liveSourceKey, type LiveSourceSessions } from "#adapter/live/layer.ts"
+import type { SettingFault } from "#adapter/errors/failures.ts"
+import { liveSourceKey } from "#adapter/live/layer.ts"
 import { fanoutSource } from "#adapter/live/listen.ts"
-import { makeSubscriptions, unsourced } from "#adapter/live/subscriptions.ts"
-import { loginEnvironment, readServedLogin } from "#adapter/pool/served.ts"
+import { makeSubscriptions, type Subscriptions, unsourced } from "#adapter/live/subscriptions.ts"
+import {
+	configLayer,
+	loginConnection,
+	parsedConfig,
+	readServedLogin,
+	refusedConfig
+} from "#adapter/pool/served.ts"
 import type { LoginBase, LiveSourceConfigShape, LiveSourceService } from "#adapter/types/layer.ts"
-import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 import { liveSlotOf, slotCommand } from "#compiler/plan/runtime.ts"
 import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
@@ -44,9 +48,6 @@ interface ParsedLive extends ParsedConnection {
 /** The block a LiveSource config's settings sit in, as a refusal names their paths. */
 const liveConfig: SettingPath = ["LiveSource"]
 
-const refusedConfig = (fault: SettingFault): OpenError =>
-	new OpenError({ reason: new DbConfigRefused(fault) })
-
 const loginRefused: SettingFault = faultAt(liveConfig, "login", { kind: "servedLogin" })
 
 /**
@@ -64,16 +65,11 @@ const liveLogin = <L extends AnyLogin>(
 		}))
 	)
 
-/** A LiveSource config, parsed once (connection/config.ts); a refusal is OpenError{stage: "config"}. */
+/** A LiveSource config, parsed once (pool/served.ts parsedConfig); a refusal is OpenError{stage: "config"}. */
 const parseLiveConfig = <L extends AnyLogin>(
 	config: LiveSourceConfigShape<L>
 ): Result.Result<ParsedLive, OpenError> =>
-	Result.mapError(
-		Result.flatMap(parseConnection(config, liveConfig, liveSourceSettings), (parsed) =>
-			Result.map(liveLogin(config), (login) => ({ ...parsed, ...login }))
-		),
-		refusedConfig
-	)
+	parsedConfig(config, liveConfig, liveSourceSettings, () => liveLogin(config))
 
 /**
  * The live source in the layer's scope: over a login that serves a read, the decoder login's connection, its role the
@@ -85,39 +81,27 @@ const parseLiveConfig = <L extends AnyLogin>(
  */
 const makeLiveSource = (
 	parsed: ParsedLive
-): Effect.Effect<LiveSourceSessions, OpenError, Scope.Scope> => {
+): Effect.Effect<Subscriptions, OpenError, Scope.Scope> => {
 	const source = parsed.source
 	switch (source.kind) {
 		case "none":
-			return Effect.succeed({ subscriptions: unsourced })
+			return Effect.succeed(unsourced)
 		case "source":
 			return Effect.gen(function* () {
 				const decoder = yield* Effect.fromResult(
 					Result.mapError(connectionRole(parsed, liveConfig, source.stem), refusedConfig)
 				)
-				const connection: LoginConnection = {
-					driver: parsed.driver,
-					transport: parsed.transport,
-					database: parsed.database,
-					role: decoder
-				}
 				const slot = liveSlotOf(source.stem, parsed.database)
 				const fanout = yield* fanoutSource({
-					connection,
+					decoder: loginConnection(parsed, decoder),
 					session: parsed.session,
 					source,
-					candidacy: {
-						decoder: connection,
-						session: parsed.session,
-						source,
-						slot,
-						createSlot: slotCommand(source.createSlot, slot),
-						start: slotCommand(source.start, slot),
-						tables: new Map(Rec.toEntries(source.tables))
-					}
+					slot,
+					createSlot: slotCommand(source.createSlot, slot),
+					start: slotCommand(source.start, slot),
+					tables: new Map(Rec.toEntries(source.tables))
 				})
-				const subscriptions = yield* makeSubscriptions(fanout)
-				return { subscriptions }
+				return yield* makeSubscriptions(fanout)
 			})
 	}
 }
@@ -129,16 +113,10 @@ const makeLiveSource = (
  */
 export const liveSourceLayer = <const L extends AnyLogin>(
 	config: LiveSourceConfigShape<L>
-): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError> => {
-	const read = parseLiveConfig(config)
-	return Layer.unwrap(
-		Effect.gen(function* () {
-			const parsed = yield* Effect.fromResult(read)
-			yield* loginEnvironment
-			return Layer.effect(
-				liveSourceKey<LiveSourceService<LoginBase<L>>>(parsed.base),
-				makeLiveSource(parsed)
-			)
-		})
+): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError> =>
+	configLayer(parseLiveConfig(config), (parsed) =>
+		Layer.effect(
+			liveSourceKey<LiveSourceService<LoginBase<L>>>(parsed.base),
+			makeLiveSource(parsed)
+		)
 	)
-}

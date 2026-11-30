@@ -365,7 +365,7 @@ interface DecoderByReads extends Readonly<Record<Reads, ServedDecoder>> {
 export type LiveSourceConfigShape<L> = DbConnection & { readonly login: ServedLogin<L> }
 
 /**
- * LiveSource.layer; packages/grizzle/src/adapter/live/layer.ts implements it. Its config is parsed where it is given,
+ * LiveSource.layer; packages/grizzle/src/adapter/pool/live.ts implements it. Its config is parsed where it is given,
  * as DbLayer.make's is: one no connection can use fails the layer with OpenError{stage: "config"}. Building the layer
  * connects nothing: the installation's fan-out and this process's candidacy for its leader start at the first watch of
  * any layer it serves, and end with its scope. Over a login that serves no read it holds no source and reads no
