@@ -66,12 +66,12 @@ const factRecord = (fact: RecordsFact): Readonly<Record<string, unknown>> =>
 const optionValue = (
 	value: unknown,
 	refuse: RecordsRefusal
-): { readonly some: boolean; readonly value: unknown } => {
+): { readonly some: true; readonly value: unknown } | { readonly some: false } => {
 	if (isRecord(value) && value["_tag"] === "Some") {
 		return { some: true, value: value["value"] }
 	}
 	if (isRecord(value) && value["_tag"] === "None") {
-		return { some: false, value: undefined }
+		return { some: false }
 	}
 	return refuse("an Option of the attachment's records")
 }
