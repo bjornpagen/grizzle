@@ -752,7 +752,7 @@ export const compiledOrRefused = (
 }
 
 /** The statements of a compiled write program, as it sends them. */
-export const statementsOf = (program: {
+const statementsOf = (program: {
 	readonly artifact: { readonly statements: ReadonlyArray<{ readonly ast: SqlStatement }> }
 }) => Arr.map(program.artifact.statements, (st) => st.ast)
 

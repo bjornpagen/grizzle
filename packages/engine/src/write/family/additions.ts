@@ -366,7 +366,7 @@ export const memberKeyOf = (
 
 /** What `member`'s inserts refuse a conflict at each unique object as (insert/unique.ts ObjectRefusal): its primary key's
  * by its key (MemberKey), every other object's its own. */
-export const memberRefusal = (member: AppendedMember): ObjectRefusal => {
+const memberRefusal = (member: AppendedMember): ObjectRefusal => {
 	const own = ownRefusal(member.relation.name)
 	const key = member.key
 	return (u, value) =>

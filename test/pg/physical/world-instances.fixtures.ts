@@ -31,7 +31,7 @@ const Pin = relation("Pin", { doc: int4, k: int4 }, ["doc", "k"])
  * A second query entry of Seen's definition, named so its view's name takes every byte PostgreSQL allows, 63: an
  * instance of it past the view is named within them by construction (core/identity.ts roleViewInstance).
  */
-export const longEntry = "SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie"
+const longEntry = "SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie"
 
 /** The schema under `name`, its reader whose one entry is Seen, the programs reading Seen and the login serving them. */
 export const builtOf = (name: string) => {
