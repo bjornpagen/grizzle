@@ -24,7 +24,7 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
-import { everyCallCount } from "#test/support/kernel/calls.ts"
+import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
 
 /** A dimension a statement grows along, each item of it one more reference across the scopes it opens. */
 export type Dimension = "nesting" | "width" | "chain" | "ctes"
@@ -119,22 +119,39 @@ const grown = (dimension: Dimension, n: number): Select => {
 /** The module whose calls the property counts: the scope check's. */
 const checked = "packages/engine/src/sql/scope.ts"
 
+/** Every dimension a statement grows in. */
+const dimensions: ReadonlyArray<Dimension> = ["nesting", "width", "chain", "ctes"]
+
 /**
- * The calls the scope check makes over the statement of `n` items along `dimension`, every function of its module
- * counted (kernel/calls.ts everyCallCount), the statement built before counting; and that it finds the statement in
- * scope.
+ * The calls the scope check makes over the statement of each size along each dimension, every function of its module
+ * counted in a window of the counting child (kernel/child-counts.ts), each statement built before its window, and that
+ * it finds each statement in scope: at 4s, 8s and 12s items, `s` the case's step. A process of its own, which ran
+ * nothing before the work, so the counts are the work's whatever a test's worker ran before it: in a worker of the full
+ * unit tier the chain's count at 4 items read 169 where it reads 172 in a process of its own, the same work counted
+ * three calls short once the worker had run other properties' compiles.
  */
-export const callsAt = (dimension: Dimension, n: number) =>
-	Effect.gen(function* () {
-		const statement = grown(dimension, n)
-		const [escapes, counts] = yield* everyCallCount(
-			Effect.sync(() => scopeEscapes(statement)),
-			(file) => file === checked
-		)
-		assert.deepEqual(
-			escapes,
-			[],
-			`the ${dimension} statement of ${n} items binds every name it reads`
-		)
-		return Arr.reduce([...counts.values()], 0, (sum, k) => sum + k)
-	})
+export const scopeCalls: ChildWork<{ readonly step: number }> = ({ step }, counts) =>
+	Effect.forEach(dimensions, (dimension) =>
+		Effect.forEach([4 * step, 8 * step, 12 * step], (n) =>
+			Effect.gen(function* () {
+				const statement = grown(dimension, n)
+				const [escapes, called] = yield* counts.every(
+					Effect.sync(() => scopeEscapes(statement)),
+					(file) => file === checked
+				)
+				assert.deepEqual(
+					escapes,
+					[],
+					`the ${dimension} statement of ${n} items binds every name it reads`
+				)
+				return Arr.reduce([...called.values()], 0, (sum, k) => sum + k)
+			})
+		).pipe(Effect.map((calls) => [dimension, calls] as const))
+	)
+
+/** The scope check's calls at each size along each dimension (`scopeCalls`), counted in a counting child. */
+export const scopeCallsAt = (step: number) =>
+	countedInChild<ReadonlyArray<readonly [Dimension, readonly [number, number, number]]>>(
+		{ module: "test/unit/sql/scope.fixtures.ts", name: "scopeCalls" },
+		{ step }
+	)

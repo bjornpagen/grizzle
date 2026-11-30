@@ -16,27 +16,20 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Record as Rec } from "effect"
+import { Effect } from "effect"
 import { affine } from "#test/support/growth.ts"
-import { callsAt, type Dimension } from "#test/unit/sql/scope.fixtures.ts"
+import { type Dimension, scopeCallsAt } from "#test/unit/sql/scope.fixtures.ts"
 
 type ScopeCostFeature = `dimension ${Dimension}` | "step 1" | "step 2"
-
-/** Every dimension a statement grows in, each measured at three sizes an equal step apart. */
-const dimensions: { readonly [D in Dimension]: D } = {
-	nesting: "nesting",
-	width: "width",
-	chain: "chain",
-	ctes: "ctes"
-}
 
 /** The scope check's calls are affine in a statement's size along every dimension it grows in. */
 export const theScopeCheckIsOneWalkOfTheStatementAffineInItsSizeAlongEveryDimension =
 	property.exhaust(finite(int(1, 2)), {
-		needs: {},
+		needs: { checkout: Checkout.dir },
 		situations: [
 			"step 1",
 			"step 2",
@@ -48,13 +41,13 @@ export const theScopeCheckIsOneWalkOfTheStatementAffineInItsSizeAlongEveryDimens
 		check: (_, c: Case<ScopeCostFeature>) => (step) =>
 			Effect.gen(function* () {
 				c.note(step === 1 ? "step 1" : "step 2")
-				for (const dimension of Rec.values(dimensions)) {
+				for (const [dimension, [first, second, third]] of yield* scopeCallsAt(step)) {
 					c.note(`dimension ${dimension}`)
-					const counted = new Map<number, number>()
-					for (const n of [4 * step, 8 * step, 12 * step]) {
-						const calls = yield* callsAt(dimension, n)
-						counted.set(n, calls)
-					}
+					const counted = new Map([
+						[4 * step, first],
+						[8 * step, second],
+						[12 * step, third]
+					])
 					affine(
 						(n) => {
 							const calls = counted.get(n)
