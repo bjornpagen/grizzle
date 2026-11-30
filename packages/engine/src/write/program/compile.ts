@@ -1914,8 +1914,8 @@ const checkReads = (step: Extract<PlanStep, { readonly kind: "check" }>): Readon
  * Everything that reads the level is `compile`'s: the lowering's write context and the statements built over it. So
  * is everything a compile appends to as it lowers, made afresh at each level and never held here:
  * the facts whose certificates the lowering records (writeFacts), the statement share, the shape state and the share
- * index's memo, and its placement (`#place`), which reads no level but holds the physical analysis of the write's
- * whole DAG its facts read: each compile places the write for itself and drops the placement as it returns. A prepared
+ * index's memo, and its placement, which reads no level but holds the physical analysis of the write's whole DAG its
+ * facts read: each compile places the write for itself and drops the placement as it returns. A prepared
  * write holds no analysis beyond what its compiled write holds (`frontend`, the put choices).
  */
 export class PreparedWrite {
@@ -1944,27 +1944,12 @@ export class PreparedWrite {
 	}
 
 	/**
-	 * The write placed (PlacedWrite): its restated front end and the placement of its deduplication over the restated
-	 * DAG (writeFacts), which read no level either. A placement holds the physical analysis its facts read, so the
-	 * placed write is its one compile's and held by nothing past it (`compile`).
-	 */
-	#place(): Result.Result<PlacedWrite, CompileError> {
-		return catchRefusal(() => {
-			/** The optimized artifact lowers the restated write DAG (`WriteFrontend.restated`), its actions and read-backs
-			 * each the restated node standing in its place, and each put its choice; the conservative realization lowers
-			 * the checked one. */
-			const restated: WriteFrontend = Object.freeze({ ...this.frontend, ...this.frontend.restated })
-			const placement = placementOf(restated.ir.dag, this.frontend)
-			return {
-				compile: (level: Isolation): Result.Result<CompiledWrite, CompileError> =>
-					catchRefusal(() => compileAt(this, restated, placement, level))
-			}
-		})
-	}
-
-	/**
-	 * The write compiled at `level` (compileWrite's steps 3 to 5), placed for this compile alone (`#place`); refused at
-	 * READ COMMITTED where it has no form there (NoReadCommittedForm, `readCommittedLack`), before it is placed.
+	 * The write compiled at `level` (compileWrite's steps 3 to 5), placed for this compile alone; refused at READ
+	 * COMMITTED where it has no form there (NoReadCommittedForm, `readCommittedLack`), before it is placed. The optimized
+	 * artifact lowers the restated write DAG (`WriteFrontend.restated`), its actions and read-backs each the restated node
+	 * standing in its place, and each put its choice; the conservative realization lowers the checked one. Its placement
+	 * of the deduplication over the restated DAG (writeFacts) reads no level, but holds the physical analysis its facts
+	 * read, so it is this compile's alone and held by nothing past it.
 	 */
 	compile(level: Isolation): Result.Result<CompiledWrite, CompileError> {
 		const lack = this.readCommittedLack
@@ -1977,13 +1962,11 @@ export class PreparedWrite {
 				})
 			)
 		}
-		return Result.flatMap(this.#place(), (placed) => placed.compile(level))
+		return catchRefusal(() => {
+			const restated: WriteFrontend = Object.freeze({ ...this.frontend, ...this.frontend.restated })
+			return compileAt(this, restated, placementOf(restated.ir.dag, this.frontend), level)
+		})
 	}
-}
-
-/** A prepared write placed (PreparedWrite #place): compiled at a level from its placement. */
-interface PlacedWrite {
-	readonly compile: (level: Isolation) => Result.Result<CompiledWrite, CompileError>
 }
 
 const prepare = (

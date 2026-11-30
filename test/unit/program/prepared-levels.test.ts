@@ -273,9 +273,10 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\t\treturn Result.flatMap(this.#place(), (placed) => placed.compile(level))\n",
+				original:
+					"\t\t\treturn compileAt(this, restated, placementOf(restated.ir.dag, this.frontend), level)\n",
 				replacement:
-					"\t\tthis.held ??= this.#place()\n\t\treturn Result.flatMap(this.held, (placed) => placed.compile(level))\n",
+					"\t\t\treturn compileAt(this, restated, (this.held ??= placementOf(restated.ir.dag, this.frontend)), level)\n",
 				why: "A prepared write keeps its placement for its next compile, as the role's compile kept every member's: the placement's physical analysis outlives the compile that read it, so at the role's last ChangeSet's start the analyses alive outnumber those before the login compiled, and the search fails."
 			}
 		]
