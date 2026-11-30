@@ -1,12 +1,11 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { analyzedDefinition, type DeclaredColumn } from "#compiler/analysis/derived/analyze.ts"
-import { viewDependencies } from "#compiler/analysis/derived/drawn.ts"
+import {
+	analyzedDefinition,
+	type DeclaredColumn,
+	definitionRead
+} from "#compiler/analysis/derived/analyze.ts"
 import { type InheritedKey, inheritedKeys } from "#compiler/analysis/logical/derived.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
@@ -16,8 +15,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
-import { classMembers, type ViewRead, viewAlternatives } from "#compiler/ir/keys.ts"
-import { unitColumns } from "#compiler/ir/unit-bound.ts"
+import type { ViewRead } from "#compiler/ir/keys.ts"
 import type { WholeKey } from "#compiler/logical/props.ts"
 
 declare const worldQueryBrand: unique symbol
@@ -144,20 +142,6 @@ export const analyzeWorld = (
 		keys,
 		reads: [...reads].toSorted(compareStrings),
 		contexts: [...contexts].toSorted(compareStrings),
-		read: {
-			heading,
-			keys: keys.map((k) => ({
-				fields: mapNonEmpty(k.columns, (c) => c.name),
-				premises: k.proof.premises,
-				context: k.proof.context,
-				members: classMembers(k.proof),
-				alternatives: viewAlternatives(k.proof)
-			})),
-			determined: viewDependencies(base.owned, root),
-			unit: unitColumns(
-				root,
-				heading.map((c) => c.name)
-			)
-		}
+		read: definitionRead(base.owned, root, heading, keys)
 	})
 }

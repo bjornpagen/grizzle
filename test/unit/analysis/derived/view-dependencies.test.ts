@@ -64,8 +64,8 @@ export const aViewsNumberDeterminesItsLearnerExactlyWhereEveryRuleDrawsThemFromA
 		kills: [
 			{
 				file: "packages/engine/src/analysis/derived/analyze.ts",
-				original: "\t\t\t\t\t\tdetermined: viewDependencies(owned, root),\n",
-				replacement: "\t\t\t\t\t\tdetermined: [],\n",
+				original: "\tdetermined: viewDependencies(owned, root),\n",
+				replacement: "\tdetermined: [],\n",
 				why: "A view's columns inherit no containment: a view of a sitting's status, every rule of which draws its learner and its number from an assignment or an event of it, holds no dependency of its learner on its number, and a read of it at a number is keyed by nothing."
 			},
 			{

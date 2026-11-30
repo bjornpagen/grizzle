@@ -335,6 +335,31 @@ const provenKey = (key: { readonly columns: DeclaredKey; readonly proof: KeyProo
 })
 
 /**
+ * A definition rooted at `root` as a Base over it reads it (ViewRead): its heading, each of `keys` on its proof's grounds
+ * (`provenKey`), the dependencies its columns hold read over `owned` (drawn.ts viewDependencies), and the unit key its
+ * definition proves of its heading (ir/unit-bound.ts unitColumns): a derived relation's read and a world relation's.
+ */
+export const definitionRead = (
+	owned: Owned,
+	root: RelNode,
+	heading: NonEmptyReadonlyArray<HeadingColumn>,
+	keys: ReadonlyArray<{
+		readonly columns: NonEmptyReadonlyArray<HeadingColumn>
+		readonly proof: KeyProof
+	}>
+): ViewRead => ({
+	heading,
+	keys: keys.map((k) =>
+		provenKey({ columns: mapNonEmpty(k.columns, (c) => c.name), proof: k.proof })
+	),
+	determined: viewDependencies(owned, root),
+	unit: unitColumns(
+		root,
+		heading.map((c) => c.name)
+	)
+})
+
+/**
  * A stored derived relation's view as a Base over its table reads it: its definition's proven keys and each key a law
  * states of its fields, every fact read (ir/desc.ts candidateKeyFields), which the law model installs as a UNIQUE of its
  * table (laws/model/plan.ts projectedKey) and the theory states as its evidence (analysis/theory/theory.ts
@@ -386,23 +411,17 @@ export const derivedDefinition = (
 		({ root, heading }) =>
 			Result.map(analyzeLogical(checked.dag, analyses, keptNodes([root])), (analyzed) => {
 				const props = defined(analyzed.props.get(root), "a definition's root, kept")
-				const keys = inheritedKeys(root, heading, props.keys, props.prove, () => true).map((k) =>
-					provenKey({ columns: mapNonEmpty(k.columns, (c) => c.name), proof: k.proof })
-				)
 				return {
 					checked,
 					root,
 					analyzed,
 					heading,
-					read: {
+					read: definitionRead(
+						owned,
+						root,
 						heading,
-						keys,
-						determined: viewDependencies(owned, root),
-						unit: unitColumns(
-							root,
-							heading.map((c) => c.name)
-						)
-					}
+						inheritedKeys(root, heading, props.keys, props.prove, () => true)
+					)
 				}
 			})
 	)
