@@ -940,28 +940,15 @@ const ridingFamily = (
 	}
 	const deltas: DeltasOf = (relation, side) =>
 		deltaSourceIn(relation, frontend.deltaEntries, (target) => held(target, side))
-	let cursor = namesPast(deltaNames, start)
-	const placed = readBacks.map((read, at) => {
-		const program = context.lower(read, deltas, cursor)
-		const statement = program.statement
-		cursor = namesPast(statement.sql.nameMap, cursor)
-		const width = sentHeading(program.parts, program.roots).length
-		const own = ridingPartOf(statement, width, new NameSupply(cursor))
-		cursor = namesPast(own.part.nameMap, cursor)
-		const tag = sql.parts.length + at
-		const rider: RidingReadBack = Object.freeze({
-			name: read.name,
-			query: read.query,
-			run: Object.freeze({
-				delivery: program.delivery,
-				parts: program.parts,
-				roots: program.roots
-			}),
-			tag,
-			part: own.shape
-		})
-		return { rider, part: own.part, tag }
-	})
+	const lowered = ridersOver(
+		readBacks,
+		deltas,
+		context,
+		namesPast(deltaNames, start),
+		sql.parts.length
+	)
+	const placed = lowered.placed
+	let cursor = lowered.cursor
 	/** Each carried side's fill, a part of no row after the read-backs', over its CTE, or of no row where none is. */
 	const stashes = carries.map((c, at) => {
 		const stashSupply = new NameSupply(cursor)
@@ -1593,6 +1580,50 @@ const ridingPartOf = (
 	}
 }
 
+/**
+ * The read-backs `readBacks` lowered over `deltas` to ride one statement, in order from `start`: each named past every
+ * name before it, its part's names past its statement's (`ridingPartOf`), its rows behind its tag, `firstTag` and
+ * on, one for each read-back; and the names' end past the last.
+ */
+const ridersOver = (
+	readBacks: ReadonlyArray<ReadBack>,
+	deltas: DeltasOf,
+	context: RidingContext,
+	start: NameSupplyStart,
+	firstTag: number
+): {
+	readonly placed: ReadonlyArray<{
+		readonly rider: RidingReadBack
+		readonly part: ReadBackPart
+		readonly tag: number
+	}>
+	readonly cursor: NameSupplyStart
+} => {
+	let cursor = start
+	const placed = readBacks.map((read, at) => {
+		const program = context.lower(read, deltas, cursor)
+		const statement = program.statement
+		cursor = namesPast(statement.sql.nameMap, cursor)
+		const width = sentHeading(program.parts, program.roots).length
+		const own = ridingPartOf(statement, width, new NameSupply(cursor))
+		cursor = namesPast(own.part.nameMap, cursor)
+		const tag = firstTag + at
+		const rider: RidingReadBack = Object.freeze({
+			name: read.name,
+			query: read.query,
+			run: Object.freeze({
+				delivery: program.delivery,
+				parts: program.parts,
+				roots: program.roots
+			}),
+			tag,
+			part: own.shape
+		})
+		return { rider, part: own.part, tag }
+	})
+	return { placed, cursor }
+}
+
 /** What riding a single statement reads beside its parts: the write's front end, the sides of the deltas some statement
  * makes, and how a read-back lowers over the deltas and naming start it is given, composed into the statement it rides,
  * never printed apart (write/readback/lower.ts lowerRidingReadBack). */
@@ -1674,27 +1705,15 @@ const ridingSingle = (
 	}
 	const deltas: DeltasOf = (relation, side) =>
 		deltaSourceIn(relation, frontend.deltaEntries, (target) => held(target, side))
-	let cursor = namesPast(deltaNames, start)
-	const placed = readBacks.map((read, at) => {
-		const program = context.lower(read, deltas, cursor)
-		const statement = program.statement
-		cursor = namesPast(statement.sql.nameMap, cursor)
-		const width = sentHeading(program.parts, program.roots).length
-		const own = ridingPartOf(statement, width, new NameSupply(cursor))
-		cursor = namesPast(own.part.nameMap, cursor)
-		const rider: RidingReadBack = Object.freeze({
-			name: read.name,
-			query: read.query,
-			run: Object.freeze({
-				delivery: program.delivery,
-				parts: program.parts,
-				roots: program.roots
-			}),
-			tag: built.writes.length + at,
-			part: own.shape
-		})
-		return { rider, part: own.part }
-	})
+	const lowered = ridersOver(
+		readBacks,
+		deltas,
+		context,
+		namesPast(deltaNames, start),
+		built.writes.length
+	)
+	const placed = lowered.placed
+	let cursor = lowered.cursor
 	/** Each carried side's fill's names, past every read-back's. */
 	const stashNames = carries.map((c) => {
 		const stashSupply = new NameSupply(cursor)
