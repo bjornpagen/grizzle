@@ -130,7 +130,7 @@ interface GenerateOptions {
 	readonly phases: Phases
 }
 
-interface DraftMarker {
+export interface DraftMarker {
 	readonly file: string
 	readonly kind: ReturnType<typeof findMarkers>[number]["kind"]
 	readonly line: number
@@ -144,16 +144,16 @@ interface DraftLoss {
 
 /**
  * What generate wrote for one schema's snapshot: nothing; the snapshot files written again for their derived facts
- * alone, with no folder; an empty custom folder, its name and path; or a drafted folder and the snapshot files it
- * replaced, manifest.json's path and snapshot.json's.
+ * alone, with no folder; an empty custom folder, as it was staged (StagedFolder) and its path; or a drafted folder, as
+ * it was staged and its path, and the snapshot files it replaced, manifest.json's path and snapshot.json's.
  */
 type Written =
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "rederived"; readonly snapshotPaths: ReadonlyArray<string> }
-	| { readonly kind: "custom"; readonly folder: string; readonly path: string }
+	| { readonly kind: "custom"; readonly folder: StagedFolder; readonly path: string }
 	| {
 			readonly kind: "drafted"
-			readonly folder: string
+			readonly folder: StagedFolder
 			readonly path: string
 			readonly snapshotPaths: ReadonlyArray<string>
 	  }
@@ -196,7 +196,7 @@ type Written =
  * renamed in code leaves, starts the schema under the loss of their rows (abandonedSchemas). generate never reads the
  * configuration's connection.
  */
-export type SchemaGenerateReport = SchemaWritten & {
+export type SchemaGenerateReport = Written & {
 	readonly schema: string
 	readonly ident: string
 	/** The snapshot the schema's directory now commits. */
@@ -209,17 +209,6 @@ export type SchemaGenerateReport = SchemaWritten & {
 	readonly certification: ServedWorkloadPlan["certification"]
 	/** The relations each login fences, with the roles that rely on each (ServedBasis); none for a custom folder. */
 	readonly fences: ServedWorkloadPlan["fences"]
-}
-
-/** What writing a draft's folder and snapshot wrote (Written), with the folder's files, markers and losses. */
-type SchemaWritten = Written & {
-	/** The folder's SQL files, by name; none when nothing was written. */
-	readonly files: ReadonlyArray<string>
-	readonly markers: ReadonlyArray<DraftMarker>
-	/** Each loss of stored data the folder drafts, by file, with what it loses. */
-	readonly losses: ReadonlyArray<DraftLoss>
-	/** The most locks one transaction of each drafted file holds, as its meta.json records it (deploy/locks/demand.ts). */
-	readonly locks: ReadonlyArray<{ readonly file: string; readonly locks: number }>
 }
 
 /** The refusal of `step` of a schema's draft, which the compiler refused. */
@@ -1304,45 +1293,29 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 /** Puts a staged draft's folder in place whole, then its snapshot. */
 const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 	draft: StagedDraft
-): Effect.fn.Return<SchemaWritten, CliError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<Written, CliError, FileSystem.FileSystem | Path.Path> {
 	const { schema } = draft
 	if (draft.kind === "unchanged") {
-		const unchanged: SchemaWritten = {
-			kind: "unchanged",
-			files: [],
-			markers: [],
-			losses: [],
-			locks: []
-		}
+		const unchanged: Written = { kind: "unchanged" }
 		return unchanged
 	}
 	if (draft.kind === "rederived") {
-		const rederived: SchemaWritten = {
+		const rederived: Written = {
 			kind: "rederived",
-			snapshotPaths: yield* commitSnapshotFiles(schema.declared, draft.staging, draft.manifest),
-			files: [],
-			markers: [],
-			losses: [],
-			locks: []
+			snapshotPaths: yield* commitSnapshotFiles(schema.declared, draft.staging, draft.manifest)
 		}
 		return rederived
 	}
 	const folder = draft.folder
-	const written = {
-		folder: folder.name,
-		path: yield* commitFolder(schema.declared, draft.staging, folder.name),
-		files: folder.files,
-		markers: folder.markers,
-		losses: folder.losses,
-		locks: folder.locks
-	}
+	const path = yield* commitFolder(schema.declared, draft.staging, folder.name)
 	if (draft.kind === "custom") {
-		const custom: SchemaWritten = { ...written, kind: "custom" }
+		const custom: Written = { kind: "custom", folder, path }
 		return custom
 	}
-	const drafted: SchemaWritten = {
-		...written,
+	const drafted: Written = {
 		kind: "drafted",
+		folder,
+		path,
 		snapshotPaths: yield* commitSnapshotFiles(schema.declared, draft.staging, draft.manifest)
 	}
 	return drafted

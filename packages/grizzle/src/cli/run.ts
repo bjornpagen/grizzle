@@ -24,7 +24,7 @@ import { type ConfigFile, readsNothingGenerated, resolveConfig } from "#cli/conf
 import { migrationConnection } from "#cli/connection.ts"
 import { draftKey, grizzleCheckout } from "#cli/draft-inputs.ts"
 import type { CliError } from "#cli/errors.ts"
-import { generateMigrations, type SchemaGenerateReport } from "#cli/generate.ts"
+import { type DraftMarker, generateMigrations, type SchemaGenerateReport } from "#cli/generate.ts"
 import { drift, migrate, roles, uninstallAll } from "#cli/migrate.ts"
 import { names } from "#cli/names.ts"
 import { type PhaseMeter, phasedEffect, phaseRun } from "#cli/phases.ts"
@@ -81,10 +81,7 @@ const noChanges = "no changes"
  * A marker a drafted folder leaves to resolve, as generate prints it: its file and line, its kind, and that kind's fix,
  * so a confirm is never told to fill a placeholder.
  */
-export const markerLine = (
-	folder: string,
-	marker: SchemaGenerateReport["markers"][number]
-): string =>
+export const markerLine = (folder: string, marker: DraftMarker): string =>
 	`${folder}/${marker.file}:${marker.line}: ${marker.kind}: ${refusalText[marker.kind].fix}`
 
 /** The next step after a generate that wrote no folder: commit what it wrote, snapshot.json, the served files or both. */
@@ -198,22 +195,24 @@ const renderWrites = (
 	const folderOf = (r: (typeof written)[number]) => relative(r.path)
 	const files = [
 		...Arr.flatMap(written, (r) => [
-			...Arr.map([...r.files, metaFileName], (f) => `${folderOf(r)}/${f}`),
+			...Arr.map([...r.folder.files, metaFileName], (f) => `${folderOf(r)}/${f}`),
 			...(r.kind === "drafted" ? Arr.map(r.snapshotPaths, relative) : [])
 		]),
 		...Arr.flatMap(rederived, (r) => Arr.map(r.snapshotPaths, relative)),
 		...served,
 		...unserved
 	]
-	const markers = Arr.flatMap(written, (r) => Arr.map(r.markers, (m) => markerLine(folderOf(r), m)))
+	const markers = Arr.flatMap(written, (r) =>
+		Arr.map(r.folder.markers, (m) => markerLine(folderOf(r), m))
+	)
 	const losses = Arr.flatMap(written, (r) =>
 		Arr.map(
-			r.losses,
+			r.folder.losses,
 			(l) => `${folderOf(r)}/${l.file}: data loss: ${l.loses}: ${refusalText.unresolvedLoss.fix}`
 		)
 	)
 	const locks = Arr.flatMap(written, (r) =>
-		Arr.isReadonlyArrayNonEmpty(r.locks) ? [locksLine(folderOf(r), r.locks)] : []
+		Arr.isReadonlyArrayNonEmpty(r.folder.locks) ? [locksLine(folderOf(r), r.folder.locks)] : []
 	)
 	const custom = Arr.some(written, (r) => r.kind === "custom")
 	return [
