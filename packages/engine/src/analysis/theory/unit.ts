@@ -2324,6 +2324,21 @@ export const wholeRule = (
 	return undefined
 }
 
+/**
+ * The declared unit that holds every row a whole rule's violation reads at one of its units (`declaredOf`), its rule's
+ * unit `unit`: the one declared unit every holder sits in, whose key leads the rule's unit, so the rows a rule's
+ * violation reads at one of its units are rows of that declared unit at one key, every write of which borrows it
+ * exclusively there; none where a holder sits in no declared unit, two sit in two, or the declared unit is wider than the
+ * rule's own.
+ */
+export const ruleDeclaredUnit = (
+	unit: Unit,
+	memberOf: (relation: string) => DeclaredMember | undefined
+): string | undefined => {
+	const declared = declaredOf(unit, headNonEmpty(unit.holders).fields, memberOf)
+	return "condition" in declared ? undefined : declared.unit
+}
+
 /** The widest unit a query over `stored` may have: the shortest primary key among them. */
 const widestOf = (stored: NonEmptyReadonlyArray<HolderRelation>): number =>
 	stored.reduce(

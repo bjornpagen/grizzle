@@ -1692,21 +1692,23 @@ const madeOf = (at: Installation, served: Served): ReadonlyMap<string, ReadonlyS
  * among its `absent`.
  */
 export const breaksAt = (made: ReadonlySet<Made>, w: Witness, relation: string): boolean =>
-	(made.has("present") && (w.rows.includes(relation) || w.present.includes(relation))) ||
-	(made.has("absent") && w.absent.includes(relation))
+	(made.has("present") &&
+		(w.rows.some((o) => o.relation === relation) ||
+			w.present.some((o) => o.relation === relation))) ||
+	(made.has("absent") && w.absent.some((o) => o.relation === relation))
 
 /** The occurrences of a witness some role's write can make true, each by where it stands and its relation. */
 const settable = (
 	writers: Writers,
 	w: Witness
 ): ReadonlyArray<{ readonly at: "rows" | "present" | "absent"; readonly relation: string }> => [
-	...w.rows.flatMap((relation) =>
+	...w.rows.flatMap(({ relation }) =>
 		writers.makes(relation, "present") ? [{ at: "rows" as const, relation }] : []
 	),
-	...w.present.flatMap((relation) =>
+	...w.present.flatMap(({ relation }) =>
 		writers.makes(relation, "present") ? [{ at: "present" as const, relation }] : []
 	),
-	...w.absent.flatMap((relation) =>
+	...w.absent.flatMap(({ relation }) =>
 		writers.makes(relation, "absent") ? [{ at: "absent" as const, relation }] : []
 	)
 ]
@@ -1763,7 +1765,7 @@ const roleView = (at: Installation, served: Served): RoleView => {
 	const probed = new Set(
 		[...made].flatMap(([relation, m]) =>
 			broken(at, relation, m).flatMap((b) =>
-				b.witnesses.flatMap((w) => [...w.rows, ...w.present, ...w.absent])
+				b.witnesses.flatMap((w) => [...w.rows, ...w.present, ...w.absent].map((o) => o.relation))
 			)
 		)
 	)

@@ -11,7 +11,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import type { TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
+import type { LawHolding, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
 import {
 	type CheckedSchema,
 	checkedReality,
@@ -42,7 +42,7 @@ import {
 	theoryEvidence,
 	typingEnv
 } from "#compiler/analysis/theory/theory.ts"
-import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
+import { ruleDeclaredUnit, type StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import {
@@ -2208,6 +2208,28 @@ const dischargedLaws = (
 export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArray<TriggerLaw> =>
 	model.rules.flatMap((r) =>
 		r.law.reads.has(relation) || r.tables.some((t) => t.relation.name === relation)
-			? [{ law: r.law.id, witnesses: witnesses(r.rule) }]
+			? [{ law: r.law.id, witnesses: witnesses(r.rule), held: lawHolding(model, r.rule) }]
 			: []
 	)
+
+/**
+ * What holds a rule's occurrences at a write's key (analysis/isolation/facts.ts LawHolding): the declared unit every
+ * relation a whole rule reads sits in at its unit (analysis/theory/unit.ts ruleDeclaredUnit), by the owned schema's
+ * membership and each stored relation's declared unit (ir/unit.ts StoredUnit `declared`), the membership the borrow
+ * rules read (program/isolation/borrows.ts borrowInstallationOf); a probed rule, or a whole rule no declared unit holds,
+ * is probed.
+ */
+const lawHolding = (model: LawModel, rule: QueryRule): LawHolding => {
+	if (rule.kind !== "whole") {
+		return probedLaw
+	}
+	const unit = ruleDeclaredUnit(
+		rule.unit,
+		(relation) =>
+			model.owned.unitOf.get(relation) ??
+			model.theory.upkeeps.find((u) => u.relation === relation)?.stored.declared
+	)
+	return unit === undefined ? probedLaw : { kind: "unit", unit }
+}
+
+const probedLaw: LawHolding = Object.freeze({ kind: "probed" })

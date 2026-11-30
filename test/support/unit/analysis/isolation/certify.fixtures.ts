@@ -2318,17 +2318,20 @@ export const relationsOf = (
 				triggerLaws: Arr.map(lawsOver(relations, i), ({ home, at, law }) => ({
 					law: lawId(home, at),
 					witnesses: Arr.map(law, (w) => ({
-						rows: Arr.map(w.rows, relationName),
-						present: Arr.map(w.present, relationName),
-						absent: Arr.map(w.absent, relationName)
-					}))
+						rows: Arr.map(w.rows, (r) => ({ relation: relationName(r), fields: new Map() })),
+						present: Arr.map(w.present, (r) => ({ relation: relationName(r), fields: new Map() })),
+						absent: Arr.map(w.absent, (r) => ({ relation: relationName(r), fields: new Map() }))
+					})),
+					held: { kind: "probed" as const }
 				})),
 				keys: Arr.map(r.keys, keyOf),
 				countedGroups: Arr.map(r.counted, keyOf),
 				references: Arr.map(r.references, (ref) => ({
 					relation: relationName(ref.relation),
+					fields: keyOf(ref.key),
 					columns: keyOf(ref.key),
-					onUpdate: ref.onUpdate
+					onUpdate: ref.onUpdate,
+					checked: "immediate" as const
 				})),
 				inserts: insertsOf(r),
 				upkept: []

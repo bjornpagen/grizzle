@@ -122,16 +122,20 @@ const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Re
 			if (object.kind === "ForeignKey") {
 				const reference: Reference = {
 					relation: object.target.name,
+					fields: object.columns.map(columnKey),
 					columns: object.targetColumns.map(columnKey),
-					onUpdate: object.onUpdate
+					onUpdate: object.onUpdate,
+					checked: object.deferrable ? "deferrable" : "immediate"
 				}
 				return [[object.relation.name, reference]]
 			}
 			if (object.kind === "PeriodForeignKey") {
 				const reference: Reference = {
 					relation: object.target.name,
+					fields: object.columns.map(columnKey),
 					columns: object.targetColumns.map(columnKey),
-					onUpdate: "noAction"
+					onUpdate: "noAction",
+					checked: object.deferrable ? "deferrable" : "immediate"
 				}
 				return [[object.relation.name, reference]]
 			}

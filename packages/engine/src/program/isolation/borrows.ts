@@ -64,7 +64,8 @@ export const borrowInstallationOf = <S extends ParamSource>(
 			relationFacts(artifacts.laws, triggerLawsOver),
 			privileges,
 			units,
-			new Set(kept.map((r) => r.name))
+			new Set(kept.map((r) => r.name)),
+			new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : [])))
 		)
 	)
 }

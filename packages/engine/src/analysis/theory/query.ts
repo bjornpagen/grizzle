@@ -1,4 +1,4 @@
-import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
@@ -1316,27 +1316,13 @@ interface ArmReads {
 	readonly negated: ReadonlyArray<Negation>
 }
 
-/** The matches an arm's negations read at `polarity` (Polarity), at any depth: what each negated arm reads at the other. */
-const negatedReads = (
-	arm: Pick<LiveArm, "negated">,
-	polarity: Polarity
-): ReadonlyArray<ReadMatch> =>
-	arm.negated.flatMap((n) => n.arms.flatMap((a) => readsAt(a, flipped(polarity))))
-
 /**
  * The matches an arm reads at `polarity` (Polarity), at any depth: its own matches positively, a definition it matches
- * by what each of its arms reads at the same polarity (DefinedMatch), and its negations'.
+ * by what each of its arms reads at the same polarity (DefinedMatch), and its negations' (`scopedReadsAt`, its scopes
+ * dropped).
  */
-const readsAt = (arm: ArmReads, polarity: Polarity): ReadonlyArray<ReadMatch> => [
-	...arm.matches.flatMap((m): ReadonlyArray<ReadMatch> =>
-		m.kind === "defined"
-			? m.arms.flatMap((a) => readsAt(a, polarity))
-			: polarity === "positive"
-				? [m]
-				: []
-	),
-	...negatedReads(arm, polarity)
-]
+const readsAt = (arm: ArmReads, polarity: Polarity): ReadonlyArray<ReadMatch> =>
+	scopedReadsAt(arm, 0, polarity, new Scopes()).matches.map((m) => m.match)
 
 /**
  * The stored and closed relations a match reads: a stored or closed relation's itself, and an aggregating rule's every
@@ -1352,14 +1338,6 @@ const storedOf = (m: ReadMatch): ReadonlyArray<StoredMatch> => {
 			)
 	}
 }
-
-/** The stored and closed matches among `matches`, read as their relations' rows are. */
-const storedAmong = (matches: ReadonlyArray<ReadMatch>): ReadonlyArray<StoredMatch> =>
-	matches.flatMap((m) => (m.kind === "stored" ? [m] : []))
-
-/** What the aggregating rules among `matches` read (`storedOf`), each a read of both polarities. */
-const groupedAmong = (matches: ReadonlyArray<ReadMatch>): ReadonlyArray<StoredMatch> =>
-	matches.flatMap((m) => (m.kind === "grouped" ? storedOf(m) : []))
 
 /** Every match an arm reads, at any depth and either polarity. */
 const everyRead = (arm: ArmReads): ReadonlyArray<ReadMatch> => [
@@ -4905,130 +4883,453 @@ export const coversOf = (
  * where it stands among some witness's `absent`, as Touches names them (`touches`).
  */
 export interface Witness {
-	readonly rows: NonEmptyReadonlyArray<string>
-	readonly present: ReadonlyArray<string>
-	readonly absent: ReadonlyArray<string>
+	readonly rows: NonEmptyReadonlyArray<WitnessOccurrence>
+	readonly present: ReadonlyArray<WitnessOccurrence>
+	readonly absent: ReadonlyArray<WitnessOccurrence>
+}
+
+/**
+ * One occurrence of a witness: the relation one row of which it reads, and the class of each field of that row the
+ * witness binds to a variable of its arms (number), by the field's name. Two fields of a witness's occurrences that
+ * share a class hold one value in every violation through it: one variable of one arm, or two its matches tie together,
+ * a definition's head to the term its match binds there, a negation's arm's head to the term it negates at, a key's two
+ * facts at its terms, and a containment's source to its target at theirs. A field bound to any other term, every field
+ * of an aggregate's read and of a whole rule's occurrences, has no class: none is stated equal to any other.
+ */
+export interface WitnessOccurrence {
+	readonly relation: string
+	readonly fields: ReadonlyMap<string, number>
+}
+
+/** An occurrence of `relation` no field of which the witness ties to another: an aggregate's read, a whole rule's. */
+const unclassed = (relation: string): WitnessOccurrence => ({ relation, fields: new Map() })
+
+/** The scoped variable a term is, none for any other term: a variable of one instance of an arm a witness reads, by the
+ * instance's scope, a number of the witness's own, and its name. */
+const scopedVar = (scope: number, term: InferredExpr): string | undefined =>
+	term.kind === "var" ? `${scope} ${term.var}` : undefined
+
+/** Two scoped variables a witness holds one value at. */
+type Link = readonly [string, string]
+
+/** The fresh scopes one rule's witnesses are built in: every instance of an arm its own. */
+class Scopes {
+	#next = 0
+	fresh(): number {
+		return this.#next++
+	}
+}
+
+/**
+ * The links a match of a definition, or a negation, makes between the terms it binds in the scope `outer` and the head
+ * an arm of what it matches delivers there, in the arm's scope `inner`: each heading field both state as a variable.
+ */
+const headLinks = (
+	outer: number,
+	bindings: InferredBindings,
+	inner: number,
+	head: Readonly<Record<string, InferredExpr>>
+): ReadonlyArray<Link> =>
+	Object.entries(bindings).flatMap(([field, term]): ReadonlyArray<Link> => {
+		const from = scopedVar(outer, term)
+		const at = head[field]
+		const to = at === undefined ? undefined : scopedVar(inner, at)
+		return from === undefined || to === undefined ? [] : [[from, to]]
+	})
+
+/** A match an alternative reads, with the scope its bindings' variables are in. */
+interface ScopedMatch {
+	readonly match: ReadMatch
+	readonly scope: number
+}
+
+/** A negation an alternative states, with the scope its bindings' terms are in. */
+interface ScopedNegation {
+	readonly negation: Negation
+	readonly scope: number
 }
 
 /**
  * An arm with each definition it matches (DefinedMatch) read through one of the definition's arms, at any depth: one
  * choice of a rule at every match of a definition, the facts of the arm being those of some choice. Its matches are
- * the arm's own and the chosen arms', in the arm's order, and its negations the arm's own, then the chosen arms'.
+ * the arm's own and the chosen arms', in the arm's order, each with its scope, and its negations the arm's own, then the
+ * chosen arms'; `links` ties each definition's match to the head of the arm chosen for it.
  */
-interface Alternative extends ArmReads {
-	readonly matches: ReadonlyArray<ReadMatch>
+interface Alternative {
+	readonly matches: ReadonlyArray<ScopedMatch>
+	readonly negated: ReadonlyArray<ScopedNegation>
+	readonly links: ReadonlyArray<Link>
 }
 
 /**
- * The alternatives of `arm` (Alternative), one for each choice of an arm at every definition it matches, at any depth:
- * a witness is a shape of a violation through one row of each match, so it reads one rule of a union it matches, as an
- * arm the union is distributed into does. Inside a negation no choice is made: no fact of a definition agrees with the
- * negated terms exactly when none of any of its arms does, so a negation reads every arm (`readsAt`).
+ * The alternatives of `arm` (Alternative), its variables in the scope `scope`, one for each choice of an arm at every
+ * definition it matches, at any depth, each chosen arm in a fresh scope: a witness is a shape of a violation through
+ * one row of each match, so it reads one rule of a union it matches, as an arm the union is distributed into does.
+ * Inside a negation no choice is made: no fact of a definition agrees with the negated terms exactly when none of any of
+ * its arms does, so a negation reads every arm (`scopedReadsAt`).
  */
 const alternativesOf = (
-	arm: Pick<LiveArm, "matches" | "negated">
+	arm: Pick<LiveArm, "matches" | "negated">,
+	scope: number,
+	scopes: Scopes
 ): NonEmptyReadonlyArray<Alternative> =>
 	arm.matches.reduce<NonEmptyReadonlyArray<Alternative>>(
 		(partials, m) =>
 			m.kind === "defined"
 				? flatMapNonEmpty(partials, (p) =>
-						mapNonEmpty(flatMapNonEmpty(m.arms, alternativesOf), (c) => ({
-							matches: [...p.matches, ...c.matches],
-							negated: [...p.negated, ...c.negated]
-						}))
+						flatMapNonEmpty(m.arms, (a) => {
+							const inner = scopes.fresh()
+							return mapNonEmpty(alternativesOf(a, inner, scopes), (c) => ({
+								matches: [...p.matches, ...c.matches],
+								negated: [...p.negated, ...c.negated],
+								links: [...p.links, ...headLinks(scope, m.bindings, inner, a.head), ...c.links]
+							}))
+						})
 					)
-				: mapNonEmpty(partials, (p) => ({ ...p, matches: [...p.matches, m] })),
-		[{ matches: [], negated: arm.negated }]
+				: mapNonEmpty(partials, (p) => ({ ...p, matches: [...p.matches, { match: m, scope }] })),
+		[{ matches: [], negated: arm.negated.map((negation) => ({ negation, scope })), links: [] }]
+	)
+
+/** The matches some reads read, each with its scope, and the links that tie their scopes to the reading arm's. */
+interface ScopedReads {
+	readonly matches: ReadonlyArray<ScopedMatch>
+	readonly links: ReadonlyArray<Link>
+}
+
+const joinedReads = (reads: ReadonlyArray<ScopedReads>): ScopedReads => ({
+	matches: reads.flatMap((r) => r.matches),
+	links: reads.flatMap((r) => r.links)
+})
+
+/**
+ * What an arm in scope `scope` reads at `polarity` (`readsAt`), each match with its scope: its own matches positively,
+ * a definition it matches by what each of its arms reads at the same polarity, each arm in a fresh scope tied to the
+ * match's terms, and its negations' (`negationReads`).
+ */
+const scopedReadsAt = (
+	arm: ArmReads,
+	scope: number,
+	polarity: Polarity,
+	scopes: Scopes
+): ScopedReads =>
+	joinedReads([
+		...arm.matches.map((m): ScopedReads => {
+			if (m.kind === "defined") {
+				return joinedReads(
+					m.arms.map((a) => {
+						const inner = scopes.fresh()
+						const read = scopedReadsAt(a, inner, polarity, scopes)
+						return {
+							...read,
+							links: [...headLinks(scope, m.bindings, inner, a.head), ...read.links]
+						}
+					})
+				)
+			}
+			return polarity === "positive" ? { matches: [{ match: m, scope }], links: [] } : noReads
+		}),
+		...arm.negated.map((negation) => negationReads({ negation, scope }, polarity, scopes))
+	])
+
+const noReads: ScopedReads = Object.freeze({ matches: [], links: [] })
+
+/** What a negation's arms read at the polarity it turns `polarity` into, each in a fresh scope tied to its terms. */
+const negationReads = (n: ScopedNegation, polarity: Polarity, scopes: Scopes): ScopedReads =>
+	joinedReads(
+		n.negation.arms.map((a) => {
+			const inner = scopes.fresh()
+			const read = scopedReadsAt(a, inner, flipped(polarity), scopes)
+			return {
+				...read,
+				links: [...headLinks(n.scope, n.negation.bindings, inner, a.head), ...read.links]
+			}
+		})
+	)
+
+/** What an alternative reads at `polarity`, at any depth: its matches positively, and its negations'. */
+const alternativeReads = (alt: Alternative, polarity: Polarity, scopes: Scopes): ScopedReads =>
+	joinedReads([
+		polarity === "positive" ? { matches: alt.matches, links: [] } : noReads,
+		...alt.negated.map((n) => negationReads(n, polarity, scopes))
+	])
+
+/** What an alternative's negations alone read at `polarity`, at any depth. */
+const alternativeNegated = (alt: Alternative, polarity: Polarity, scopes: Scopes): ScopedReads =>
+	joinedReads(alt.negated.map((n) => negationReads(n, polarity, scopes)))
+
+/**
+ * One witness being built: the links its alternatives and its law make, and each occurrence by its relation and each
+ * field's scoped variable, which `built` resolves into classes, one per set of variables the links tie together.
+ */
+class WitnessBuilder {
+	readonly #links: Array<Link> = []
+	readonly #scopes: Scopes
+	constructor(scopes: Scopes) {
+		this.#scopes = scopes
+	}
+	get scopes(): Scopes {
+		return this.#scopes
+	}
+	link(links: ReadonlyArray<Link>): void {
+		appendAll(this.#links, links)
+	}
+	/** Each term of `from`, in its scope, tied to the one at its place in `to`, in its own. */
+	terms(
+		from: { readonly scope: number; readonly terms: ReadonlyArray<InferredExpr> },
+		to: { readonly scope: number; readonly terms: ReadonlyArray<InferredExpr> }
+	): void {
+		from.terms.forEach((term, i) => {
+			const a = scopedVar(from.scope, term)
+			const at = to.terms[i]
+			const b = at === undefined ? undefined : scopedVar(to.scope, at)
+			if (a !== undefined && b !== undefined) {
+				this.#links.push([a, b])
+			}
+		})
+	}
+	/** The witness of its occurrences, each stored match's fields resolved into the classes its links make. */
+	built(parts: {
+		readonly rows: NonEmptyReadonlyArray<PendingOccurrence>
+		readonly present: ReadonlyArray<PendingOccurrence>
+		readonly absent: ReadonlyArray<PendingOccurrence>
+	}): Witness {
+		const parent = new Map<string, string>()
+		const find = (v: string): string => {
+			let at = v
+			for (let up = parent.get(at); up !== undefined && up !== at; up = parent.get(at)) {
+				at = up
+			}
+			parent.set(v, at)
+			return at
+		}
+		for (const [a, b] of this.#links) {
+			const [ra, rb] = [find(a), find(b)]
+			if (ra !== rb) {
+				parent.set(ra, rb)
+			}
+		}
+		const classes = new Map<string, number>()
+		const resolve = (o: PendingOccurrence): WitnessOccurrence => ({
+			relation: o.relation,
+			fields: new Map(
+				o.fields.map(([field, v]) => [
+					field,
+					classes.getOrInsertComputed(find(v), () => classes.size)
+				])
+			)
+		})
+		return {
+			rows: mapNonEmpty(parts.rows, resolve),
+			present: parts.present.map(resolve),
+			absent: parts.absent.map(resolve)
+		}
+	}
+}
+
+/** An occurrence before its witness resolves its classes: its relation and each field's scoped variable. */
+interface PendingOccurrence {
+	readonly relation: string
+	readonly fields: ReadonlyArray<readonly [string, string]>
+}
+
+/** A stored match's occurrence, each field it binds to a variable by that variable in its scope. */
+const storedOccurrence = (m: StoredMatch, scope: number): PendingOccurrence => ({
+	relation: m.relation,
+	fields: Object.entries(m.bindings).flatMap(([field, term]) => {
+		const v = scopedVar(scope, term)
+		return v === undefined ? [] : [[field, v] as const]
+	})
+})
+
+/**
+ * The occurrences the aggregating rules among some matches read (`storedOf`), at any depth, each in a fresh scope of its
+ * body's arm, the arm's group fields tied to the terms the match binds them to (`headLinks`): every row of a group a
+ * fold reads holds the group's key, the value the match binds there.
+ */
+const groupedOccurrences = (
+	b: WitnessBuilder,
+	matches: ReadonlyArray<ScopedMatch>
+): ReadonlyArray<PendingOccurrence> =>
+	matches.flatMap(({ match, scope }) =>
+		match.kind !== "grouped"
+			? []
+			: match.groups.body.flatMap((arm) => {
+					const inner = b.scopes.fresh()
+					b.link(headLinks(scope, match.bindings, inner, arm.head))
+					const reads = joinedReads([
+						scopedReadsAt(arm, inner, "positive", b.scopes),
+						scopedReadsAt(arm, inner, "negative", b.scopes)
+					])
+					return [...readOccurrences(b, reads), ...groupedOccurrences(b, reads.matches)]
+				})
 	)
 
 /**
- * The relations of an alternative's matches a witness holds one row of each of, in order, each occurrence once: its
- * stored and closed matches'; one that matches aggregating rules' groups alone, every relation they read (`storedOf`),
- * as a whole rule with no positive occurrence lists every occurrence.
+ * The occurrences of an alternative's matches a witness holds one row of each of, in order: its stored and closed
+ * matches'; one that matches aggregating rules' groups alone, every relation they read (`groupedOccurrences`), as a
+ * whole rule with no positive occurrence lists every occurrence.
  */
-const matched = (matches: ReadonlyArray<ReadMatch>): NonEmptyReadonlyArray<string> => {
-	const [first, ...rest] = storedAmong(matches).map((m) => m.relation)
+const matched = (
+	b: WitnessBuilder,
+	matches: ReadonlyArray<ScopedMatch>
+): NonEmptyReadonlyArray<PendingOccurrence> => {
+	const [first, ...rest] = matches.flatMap(({ match, scope }) =>
+		match.kind === "stored" ? [storedOccurrence(match, scope)] : []
+	)
 	if (first !== undefined) {
 		return [first, ...rest]
 	}
-	const [one, ...more] = groupedAmong(matches).map((m) => m.relation)
+	const [one, ...more] = groupedOccurrences(b, matches)
 	if (one === undefined) {
 		defect("an arm's groups read some relation")
 	}
 	return [one, ...more]
 }
 
-/** The relations of the stored matches an arm reads at `polarity`, at any depth, in order, each occurrence once. */
-const readAt = (arm: Alternative, polarity: Polarity): ReadonlyArray<string> =>
-	storedAmong(readsAt(arm, polarity)).map((m) => m.relation)
-
-/** The relations of the stored matches an arm's negations read at `polarity`, at any depth, in order, each once. */
-const negatedAt = (arm: Alternative, polarity: Polarity): ReadonlyArray<string> =>
-	storedAmong(negatedReads(arm, polarity)).map((m) => m.relation)
+/** The occurrences of the stored matches some reads read, each in its scope, and their links made the witness's. */
+const readOccurrences = (
+	b: WitnessBuilder,
+	reads: ScopedReads
+): ReadonlyArray<PendingOccurrence> => {
+	b.link(reads.links)
+	return reads.matches.flatMap(({ match, scope }) =>
+		match.kind === "stored" ? [storedOccurrence(match, scope)] : []
+	)
+}
 
 /**
- * The relations the aggregating rules an arm reads at any depth read (`storedOf`), each occurrence once: a witness
- * holds them both present and absent, a fold changed by every row of its group a write puts or takes, as a whole
- * rule's occurrence of both polarities is.
+ * The occurrences the aggregating rules an alternative reads at any depth read (`groupedOccurrences`): a witness holds
+ * them both present and absent, a fold changed by every row of its group a write puts or takes, as a whole rule's
+ * occurrence of both polarities is.
  */
-const groupedAt = (arm: Alternative): ReadonlyArray<string> =>
-	groupedAmong(everyRead(arm)).map((m) => m.relation)
+const groupedAt = (b: WitnessBuilder, alt: Alternative): ReadonlyArray<PendingOccurrence> => {
+	const reads = joinedReads([
+		alternativeReads(alt, "positive", b.scopes),
+		alternativeReads(alt, "negative", b.scopes)
+	])
+	b.link(reads.links)
+	return groupedOccurrences(b, reads.matches)
+}
+
+/** A breaking or target arm of a rule as one witness reads it: one of its alternatives, its terms in its root scope. */
+interface ArmAt {
+	readonly alt: Alternative
+	readonly scope: number
+	readonly terms: ReadonlyArray<InferredExpr>
+}
+
+/** Every alternative of each of `arms`, each arm's root in a fresh scope. */
+const armsAt = (
+	arms: NonEmptyReadonlyArray<SideArm>,
+	scopes: Scopes
+): NonEmptyReadonlyArray<ArmAt> =>
+	flatMapNonEmpty(arms, (arm) => {
+		const scope = scopes.fresh()
+		return mapNonEmpty(alternativesOf(arm, scope, scopes), (alt) => ({
+			alt,
+			scope,
+			terms: arm.terms
+		}))
+	})
 
 /**
  * The witnesses of a rule (Witness): one per alternative (`alternativesOf`) of an arm of a check's side and of a
- * containment's source, each beside every alternative of the target, and one per pair of alternatives of a key's side,
- * each with itself and with every one after it.
+ * containment's source, each beside every alternative of the target, its terms tied to the source's, and one per pair
+ * of alternatives of a key's side, each with itself and with every one after it, each instance in scopes of its own and
+ * the two tied at the key's terms. A whole rule's one witness is its every read, unclassed.
  */
 export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
+	const scopes = new Scopes()
 	switch (rule.kind) {
 		case "whole": {
-			const at = (polarities: ReadonlyArray<Yields>): ReadonlyArray<string> =>
-				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [r.relation] : []))
+			const at = (polarities: ReadonlyArray<Yields>): ReadonlyArray<WitnessOccurrence> =>
+				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [unclassed(r.relation)] : []))
 			const [first, ...rest] = at(["positive"])
 			return [
 				{
-					rows: first === undefined ? mapNonEmpty(rule.reads, (r) => r.relation) : [first, ...rest],
+					rows:
+						first === undefined
+							? mapNonEmpty(rule.reads, (r) => unclassed(r.relation))
+							: [first, ...rest],
 					present: at(["both"]),
 					absent: at(["negative", "both"])
 				}
 			]
 		}
 		case "check":
-			return mapNonEmpty(flatMapNonEmpty(rule.side.arms, alternativesOf), (arm) => ({
-				rows: matched(arm.matches),
-				present: [...negatedAt(arm, "positive"), ...groupedAt(arm)],
-				absent: [...readAt(arm, "negative"), ...groupedAt(arm)]
-			}))
-		case "contained": {
-			const to = flatMapNonEmpty(rule.to.arms, alternativesOf)
-			const grouped = to.flatMap(groupedAt)
-			const present = [...to.flatMap((a) => readAt(a, "negative")), ...grouped]
-			const target = [...to.flatMap((a) => readAt(a, "positive")), ...grouped]
-			return mapNonEmpty(flatMapNonEmpty(rule.from.arms, alternativesOf), (arm) => ({
-				rows: matched(arm.matches),
-				present: [...present, ...negatedAt(arm, "positive"), ...groupedAt(arm)],
-				absent: [...readAt(arm, "negative"), ...groupedAt(arm), ...target]
-			}))
-		}
-		case "key": {
-			const arms = flatMapNonEmpty(rule.side.arms, alternativesOf)
-			return flatMapNonEmpty(arms, (arm, i) =>
-				mapNonEmpty([arm, ...arms.slice(i + 1)], (other) => ({
-					rows: extendNonEmpty(matched(arm.matches), matched(other.matches)),
+			return mapNonEmpty(armsAt(rule.side.arms, scopes), ({ alt }) => {
+				const b = new WitnessBuilder(scopes)
+				b.link(alt.links)
+				return b.built({
+					rows: matched(b, alt.matches),
 					present: [
-						...negatedAt(arm, "positive"),
-						...negatedAt(other, "positive"),
-						...groupedAt(arm),
-						...groupedAt(other)
+						...readOccurrences(b, alternativeNegated(alt, "positive", scopes)),
+						...groupedAt(b, alt)
 					],
 					absent: [
-						...readAt(arm, "negative"),
-						...readAt(other, "negative"),
-						...groupedAt(arm),
-						...groupedAt(other)
+						...readOccurrences(b, alternativeReads(alt, "negative", scopes)),
+						...groupedAt(b, alt)
 					]
-				}))
-			)
+				})
+			})
+		case "contained":
+			return mapNonEmpty(armsAt(rule.from.arms, scopes), (from) => {
+				const b = new WitnessBuilder(scopes)
+				b.link(from.alt.links)
+				const target = armsAt(rule.to.arms, scopes).map((t) => {
+					b.link(t.alt.links)
+					b.terms(from, t)
+					return {
+						present: readOccurrences(b, alternativeReads(t.alt, "negative", scopes)),
+						absent: readOccurrences(b, alternativeReads(t.alt, "positive", scopes)),
+						grouped: groupedAt(b, t.alt)
+					}
+				})
+				const grouped = target.flatMap((t) => t.grouped)
+				return b.built({
+					rows: matched(b, from.alt.matches),
+					present: [
+						...target.flatMap((t) => t.present),
+						...grouped,
+						...readOccurrences(b, alternativeNegated(from.alt, "positive", scopes)),
+						...groupedAt(b, from.alt)
+					],
+					absent: [
+						...readOccurrences(b, alternativeReads(from.alt, "negative", scopes)),
+						...groupedAt(b, from.alt),
+						...target.flatMap((t) => t.absent),
+						...grouped
+					]
+				})
+			})
+		case "key": {
+			return flatMapNonEmpty(armsAt(rule.side.arms, scopes), (first, i) => {
+				const [head, ...tail] = armsAt(rule.side.arms, scopes).slice(i)
+				if (head === undefined) {
+					defect("a key's side yields its alternatives alike at every reading")
+				}
+				return mapNonEmpty([head, ...tail], (other) => {
+					const b = new WitnessBuilder(scopes)
+					b.link(first.alt.links)
+					b.link(other.alt.links)
+					b.terms(first, other)
+					return b.built({
+						rows: extendNonEmpty(matched(b, first.alt.matches), matched(b, other.alt.matches)),
+						present: [
+							...readOccurrences(b, alternativeNegated(first.alt, "positive", scopes)),
+							...readOccurrences(b, alternativeNegated(other.alt, "positive", scopes)),
+							...groupedAt(b, first.alt),
+							...groupedAt(b, other.alt)
+						],
+						absent: [
+							...readOccurrences(b, alternativeReads(first.alt, "negative", scopes)),
+							...readOccurrences(b, alternativeReads(other.alt, "negative", scopes)),
+							...groupedAt(b, first.alt),
+							...groupedAt(b, other.alt)
+						]
+					})
+				})
+			})
 		}
 	}
 }

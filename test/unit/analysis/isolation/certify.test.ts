@@ -628,8 +628,9 @@ export const theIsolationCertifierRunsARoleREADCOMMITTEDExactlyWhenEveryConditio
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/certify.ts",
-					original: "\t...w.rows.flatMap((relation) =>",
-					replacement: "\t...[...new Set(w.rows)].flatMap((relation) =>",
+					original: "\t...w.rows.flatMap(({ relation }) =>",
+					replacement:
+						"\t...[...new Set(w.rows.map((o) => o.relation))].map((relation) => ({ relation })).flatMap(({ relation }) =>",
 					why: "A witness's rows counted by relation, so a self-join's two rows count once and the self-join neighbour is certified READ COMMITTED; the search fails."
 				},
 				{

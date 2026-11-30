@@ -241,7 +241,11 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 				recorded.asked.push(relation)
 				const laws = Arr.map(
 					lawIds.slice(0, recorded.asked.length % (lawIds.length + 1)),
-					(law): TriggerLaw => ({ law, witnesses: [{ rows: [relation], present: [], absent: [] }] })
+					(law): TriggerLaw => ({
+						law,
+						witnesses: [{ rows: [{ relation, fields: new Map() }], present: [], absent: [] }],
+						held: { kind: "probed" }
+					})
 				)
 				recorded.laws.set(relation, laws)
 				return laws

@@ -18,8 +18,10 @@ import type {
 	StatementFacts,
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
+import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { wild } from "#test/support/kernel/naming.ts"
 
 /** The box's relations: L and M, each keyed (k, n), under the unit Learner at k where drawn so; F, a fact keyed (k). */
 export type Rel = "L" | "M" | "F"
@@ -48,10 +50,32 @@ interface DrawnStatement {
 	readonly write: DrawnWrite | undefined
 }
 
-/** A case: which of L and M sit in Learner, what roles may do to each relation, and one member's statements. */
+/**
+ * The law a case holds over L and M, if any: none; L ⊆ M, whose one witness is a row of L present and its row of M
+ * absent; or a check over M ⋈ L, whose witness is a row of M present and the row of L it joins present.
+ */
+type DrawnShape = "none" | "contained" | "pair"
+
+/**
+ * The drawn law: its shape; whether its witness ties L's fields k and n to M's (WitnessOccurrence `fields`), as its rule's
+ * join does, or states no class; and whether a whole rule's declared unit, Learner, holds it (facts.ts LawHolding).
+ */
+interface DrawnLaw {
+	readonly shape: DrawnShape
+	readonly tied: boolean
+	readonly held: "probed" | "unit"
+}
+
+/** A case: which of L and M sit in Learner, what roles may do to each relation, the law over L and M, and one
+ * member's statements. */
 export interface Drawn {
 	readonly inUnit: ReadonlySet<Rel>
 	readonly grants: ReadonlyMap<Rel, ReadonlySet<TablePrivilege>>
+	readonly law: DrawnLaw
+	/** Whether Learner is sealed at founding (BorrowInstallation `sealed`). */
+	readonly sealed: boolean
+	/** M's foreign key into L(k, n), if any: from M(k, n), aligned at the unit key, or from M(n, k), crossed. */
+	readonly references: "none" | "aligned" | "crossed"
 	readonly statements: Arr.NonEmptyReadonlyArray<DrawnStatement>
 }
 
@@ -92,6 +116,13 @@ export const drawnGen: Gen<Drawn> = (s) => {
 	return {
 		inUnit: new Set(Arr.filter(["L", "M"] as const, () => s.draw(boolean))),
 		grants: new Map(Arr.map(RELS, (rel) => [rel, s.draw(grantGen)] as const)),
+		law: {
+			shape: s.draw(element(["none", "contained", "pair"] as const)),
+			tied: s.draw(boolean),
+			held: s.draw(element(["probed", "unit"] as const))
+		},
+		sealed: s.draw(boolean),
+		references: s.draw(element(["none", "aligned", "crossed"] as const)),
 		statements: [first, ...rest]
 	}
 }
@@ -108,19 +139,58 @@ const bindingOf = (by: By): Binding => {
 	}
 }
 
-const relationFacts = (rel: Rel): RelationFacts => ({
-	triggerLaws: [],
+/** An occurrence of the drawn law's witness: k and n of classes 0 and 1 where it is tied, none where not. */
+const occurrenceOf = (relation: Rel, tied: boolean): WitnessOccurrence => ({
+	relation,
+	fields: new Map(
+		tied
+			? [
+					["k", 0],
+					["n", 1]
+				]
+			: []
+	)
+})
+
+/** The drawn law's one witness (DrawnShape). */
+const witnessOf = (law: DrawnLaw): Witness =>
+	law.shape === "contained"
+		? { rows: [occurrenceOf("L", law.tied)], present: [], absent: [occurrenceOf("M", law.tied)] }
+		: { rows: [occurrenceOf("M", law.tied), occurrenceOf("L", law.tied)], present: [], absent: [] }
+
+const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
+	triggerLaws:
+		d.law.shape === "none" || rel === "F"
+			? []
+			: [
+					{
+						law: wild.lawId("l_in_m"),
+						witnesses: [witnessOf(d.law)],
+						held: d.law.held === "unit" ? { kind: "unit", unit: "Learner" } : { kind: "probed" }
+					}
+				],
 	keys: [rel === "F" ? ["k"] : ["k", "n"]],
 	countedGroups: [],
-	references: [],
+	references:
+		rel === "M" && d.references !== "none"
+			? [
+					{
+						relation: "L",
+						fields: d.references === "aligned" ? ["k", "n"] : ["n", "k"],
+						columns: ["k", "n"],
+						onUpdate: "noAction",
+						checked: "immediate"
+					}
+				]
+			: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })
 
 /** A case's installation: each relation's facts, Learner's members at k, and one role's grants. */
-export const installationOf = (d: Drawn): BorrowInstallation =>
+export const drawnInstallation = (d: Drawn): BorrowInstallation =>
 	borrowInstallation(
-		new Map(Arr.map(RELS, (rel) => [rel, relationFacts(rel)] as const)),
+		new Map(Arr.map(RELS, (rel) => [rel, relationFacts(rel, d)] as const)),
 		[new Map(Arr.map([...d.grants], ([rel, held]) => [rel, held] as const))],
 		new Map(
 			Arr.map([...d.inUnit], (rel): readonly [string, UnitPlace] => [
@@ -128,7 +198,8 @@ export const installationOf = (d: Drawn): BorrowInstallation =>
 				{ unit: "Learner", fields: [{ key: "child", field: "k" }] }
 			])
 		),
-		new Set()
+		new Set(),
+		new Set(d.sealed ? ["Learner"] : [])
 	)
 
 const readOf = (r: DrawnRead): ReadFact => {
@@ -204,6 +275,13 @@ export type BorrowFeature =
 	| "a write not joined with a fact its statement reads"
 	| "a write after a fact, joined with no held row"
 	| "a write before a fact read only later"
+	| "a law's occurrence another role can make true"
+	| "a law's occurrence its borrows hold"
+	| "an arbitration a unique check decides across units"
+	| "a foreign key check of a row its write's unit holds"
+	| "a foreign key check of a changed unit's row at no borrowed key"
+	| "a law's occurrence only a whole rule's unit holds"
+	| "a law's occurrence in an open unit a present row shows at its key"
 
 /** The text of a read's group, as two reads of one group share it. */
 const groupText = (r: DrawnRead): string =>
@@ -211,7 +289,8 @@ const groupText = (r: DrawnRead): string =>
 
 /**
  * The borrow rules over the drawn case, apart from the code (analysis/isolation/borrows.ts's doc): a read of a unit's
- * relation binding k to a parameter is held, shared, and any other a fault; a write of a unit's relation is exclusive
+ * relation binding k to a parameter is held, shared, one of a relation no role writes or an arbitration of its whole
+ * key while no role changes it needs no borrow, and any other is a fault; a write of a unit's relation is exclusive
  * at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault; outside
  * the unit, an update or delete is a fault, an insert into a relation a role changes too; a read of a relation no role
  * writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed relation
@@ -296,6 +375,27 @@ export const expectedOf = (d: Drawn): Expected => {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add("a write before a fact read only later")
 			}
+			if (
+				d.references !== "none" &&
+				w.rel === "M" &&
+				w.op !== "delete" &&
+				d.inUnit.has("L") &&
+				changed("L")
+			) {
+				if (d.inUnit.has("M") && d.references === "aligned") {
+					features.add("a foreign key check of a row its write's unit holds")
+				} else {
+					faults.add(`${statement}|L|check`)
+					features.add("a foreign key check of a changed unit's row at no borrowed key")
+				}
+			}
+			const unheld = lawFaultsAt(d, w, features)
+			if (unheld.size > 0) {
+				faults.add(`${statement}|${w.rel}|law`)
+				features.add("a law's occurrence another role can make true")
+			} else if (d.law.shape !== "none") {
+				features.add("a law's occurrence its borrows hold")
+			}
 		}
 		for (const r of s.reads) {
 			const site = `${statement}|${r.rel}`
@@ -303,6 +403,10 @@ export const expectedOf = (d: Drawn): Expected => {
 				if (param(r.k)) {
 					take(r, "shared")
 					features.add(r.mode === "positive" ? "a held positive read" : "a held absence read")
+				} else if (!written(r.rel)) {
+					features.add("a read of a relation no role writes")
+				} else if (r.mode === "arbiter" && present(r) && !changed(r.rel)) {
+					features.add("an arbitration a unique check decides across units")
 				} else {
 					faults.add(`${site}|key`)
 					features.add("a unit read at no key")
@@ -332,6 +436,96 @@ export const expectedOf = (d: Drawn): Expected => {
 	}
 }
 
+/**
+ * The law's faults at a write (analysis/isolation/borrows.ts lawFaults), restated over the drawn law: for the written
+ * row at each occurrence of its relation the write makes true, none where an occurrence of M it needs present references
+ * it, an insert of L, by an aligned key over a tied witness (the witness is that writer's); else each other occurrence
+ * some role can make true is a fault unless held: by the whole rule's Learner, by Learner at the written row's key
+ * where the witness is tied and both sit in it, or, an occurrence of L needed present that no role changes, by an
+ * aligned key over a tied witness from the written row of M, or from M held so; or, Learner sealed, a tied occurrence in
+ * it that such a present row shows at its key (`shown`), an open Learner's row there not fixed by it. Each occurrence held
+ * by the whole rule's Learner alone, and each an open Learner's present row shows, is a feature.
+ */
+const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): ReadonlySet<Rel> => {
+	const law = d.law
+	if (law.shape === "none") {
+		return new Set()
+	}
+	const can = (rel: Rel, p: TablePrivilege): boolean => d.grants.get(rel)?.has(p) ?? false
+	const needs: ReadonlyArray<{ readonly rel: Rel; readonly makes: "present" | "absent" }> =
+		law.shape === "contained"
+			? [
+					{ rel: "L", makes: "present" },
+					{ rel: "M", makes: "absent" }
+				]
+			: [
+					{ rel: "M", makes: "present" },
+					{ rel: "L", makes: "present" }
+				]
+	const made =
+		w.op === "insert" ? ["present"] : w.op === "delete" ? ["absent"] : ["present", "absent"]
+	const settable = (n: (typeof needs)[number]): boolean =>
+		n.makes === "present"
+			? can(n.rel, "INSERT") || can(n.rel, "UPDATE")
+			: can(n.rel, "DELETE") || can(n.rel, "UPDATE")
+	/** Whether M's row references L's by the drawn key, its columns of one class with L's. */
+	const refers = law.tied && d.references === "aligned"
+	const unheld = new Set<Rel>()
+	for (const [mine, n] of needs.entries()) {
+		if (n.rel !== w.rel || !made.includes(n.makes)) {
+			continue
+		}
+		const sameUnit = (o: (typeof needs)[number]): boolean =>
+			law.tied && d.inUnit.has(w.rel) && d.inUnit.has(o.rel)
+		const unitHeld = (o: (typeof needs)[number]): boolean =>
+			(law.held === "unit" && d.inUnit.has(o.rel)) || sameUnit(o)
+		const passed =
+			w.op === "insert" &&
+			Arr.some(
+				needs,
+				(o, i) => i !== mine && o.makes === "present" && o.rel === "M" && n.rel === "L" && refers
+			)
+		if (passed) {
+			continue
+		}
+		const anchors = [
+			...(n.makes === "present" ? [n] : []),
+			...Arr.filter(needs, (o, i) => i !== mine && o.makes === "present" && unitHeld(o))
+		]
+		/** Whether a present row shows Learner at o's key, founded there where Learner is sealed: a tied row of Learner,
+		 * or M referencing L by the aligned key, its unit key field k of one class with o's. */
+		const shown = (o: (typeof needs)[number]): boolean =>
+			law.tied &&
+			d.inUnit.has(o.rel) &&
+			Arr.some(
+				anchors,
+				(h) =>
+					d.inUnit.has(h.rel) || (h.rel === "M" && d.references === "aligned" && d.inUnit.has("L"))
+			)
+		for (const [i, o] of needs.entries()) {
+			const implied =
+				o.makes === "present" &&
+				o.rel === "L" &&
+				!(can("L", "UPDATE") || can("L", "DELETE")) &&
+				refers &&
+				Arr.some(anchors, (h) => h.rel === "M")
+			if (i === mine || !settable(o) || implied) {
+				continue
+			}
+			if (!sameUnit(o) && unitHeld(o)) {
+				features.add("a law's occurrence only a whole rule's unit holds")
+			}
+			if (!unitHeld(o) && shown(o) && !d.sealed) {
+				features.add("a law's occurrence in an open unit a present row shows at its key")
+			}
+			if (!unitHeld(o) && !(d.sealed && shown(o))) {
+				unheld.add(o.rel)
+			}
+		}
+	}
+	return unheld
+}
+
 /** A case aimed at the gate: an immutable fact of F read beside a write of M not joined with it, in one statement or
  * the statement after, M in Learner or not. */
 export const gateGen: Gen<Drawn> = (s) => {
@@ -346,11 +540,85 @@ export const gateGen: Gen<Drawn> = (s) => {
 			["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
 			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
 		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
 		statements: together
 			? [{ reads: [fact, arbiter], write }]
 			: [
 					{ reads: s.draw(boolean) ? [fact] : [], write: s.draw(boolean) ? write : undefined },
 					{ reads: [arbiter, fact], write }
 				]
+	}
+}
+
+/** A case aimed at a foreign key check: a write of M into Learner beside L, which a role changes, M's foreign key into
+ * L aligned at the unit key or crossed, M in Learner or not, its arbitration at a drawn key. */
+export const checkGen: Gen<Drawn> = (s) => {
+	const arbiter: DrawnRead = { rel: "M", mode: "arbiter", k: s.draw(byGen), n: ":n" }
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(s.draw(boolean) ? ["L", "M"] : ["L"]),
+		grants: new Map([
+			["L", all],
+			["M", s.draw(boolean) ? all : new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: s.draw(boolean),
+		references: s.draw(element(["aligned", "crossed"] as const)),
+		statements: [{ reads: [arbiter], write: { rel: "M", op: "insert", joined: s.draw(boolean) } }]
+	}
+}
+
+/** A case aimed at a law's occurrence another row holds: an insert of L or M under a law over the two, drawn
+ * contained or a pair, tied or not, probed or held by Learner, beside M's foreign key into L, Learner sealed or open
+ * over either, the other relation's changes granted. */
+export const lawGen: Gen<Drawn> = (s) => {
+	const rel = s.draw(element(["L", "M"] as const))
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(s.draw(element([["L"], ["M"], ["L", "M"]] as const))),
+		grants: new Map([
+			["L", all],
+			["M", all],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: {
+			shape: s.draw(element(["contained", "pair"] as const)),
+			tied: s.draw(boolean),
+			held: s.draw(element(["probed", "unit"] as const))
+		},
+		sealed: s.draw(boolean),
+		references: s.draw(element(["none", "aligned", "crossed"] as const)),
+		statements: [
+			{
+				reads: [{ rel, mode: "arbiter", k: ":k", n: ":n" }],
+				write: { rel, op: "insert", joined: false }
+			}
+		]
+	}
+}
+
+/** A case aimed at an open unit's row a present row shows: an insert of M, outside Learner or in it, under a tied pair
+ * over M and L in Learner, M's foreign key into L aligned, Learner open or sealed, L granted every change. */
+export const shownGen: Gen<Drawn> = (s) => {
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(s.draw(boolean) ? ["L", "M"] : ["L"]),
+		grants: new Map([
+			["L", all],
+			["M", all],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: { shape: "pair", tied: true, held: "probed" },
+		sealed: s.draw(boolean),
+		references: "aligned",
+		statements: [
+			{
+				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
+				write: { rel: "M", op: "insert", joined: false }
+			}
+		]
 	}
 }

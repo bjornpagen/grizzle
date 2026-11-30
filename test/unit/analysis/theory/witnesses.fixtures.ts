@@ -176,9 +176,9 @@ export interface Named {
 }
 
 export const byName = (w: Witness): Named => ({
-	rows: w.rows,
-	present: w.present,
-	absent: w.absent
+	rows: Arr.map(w.rows, (o) => o.relation),
+	present: Arr.map(w.present, (o) => o.relation),
+	absent: Arr.map(w.absent, (o) => o.relation)
 })
 
 export type Feature =

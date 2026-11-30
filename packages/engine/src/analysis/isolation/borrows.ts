@@ -13,7 +13,10 @@
  *   relation outside every unit is an insert-only append: no role updates or deletes the relation, and its
  *   arbitration, a read of mode `arbiter` sealed at a whole declared key, is decided by PostgreSQL's unique check.
  * - A read. A read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one
- *   group per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key). It
+ *   group per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one
+ *   binding no unit key is sealed as a read outside every unit is, or a fault: an arbitration of a whole declared key of
+ *   an insert-only relation, a key across units such as a UNIQUE over no unit field, is decided by PostgreSQL's unique
+ *   check whatever unit a writer holds, and a relation no role writes changes under no call. It
  *   binds the key by bindings the call holds before its first snapshot (core/certificate.ts KeySite `bound`), a stored
  *   row's field bound to one among them; or by the fields of the row one other read of its body finds, a positive
  *   point lookup at a whole declared key bound so: of an immutable fact or a relation no role writes (`learned`), or of
@@ -30,13 +33,18 @@
  *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
  *   before the fact's writer, whatever later statement saw that writer's commit.
  * - A law a trigger holds. Of every witness a write breaks (certify.ts breaksAt), every occurrence but the written row
- *   is one no role's write can make true (certify.ts madeBy). A held occurrence, one of a unit the call borrows at the
- *   key the witness equates with the written row's, needs the witness's equated fields, which no fact states yet: it is
- *   a fault until they do.
+ *   is one no role's write can make true (certify.ts madeBy), or one the write holds (lawFaults' WitnessAt): a row of a
+ *   unit the write borrows exclusively at the key the witness ties to the written row's (a whole rule's declared unit,
+ *   facts.ts LawHolding `unit`, or the written row's own unit, analysis/theory/query.ts WitnessOccurrence `fields`), which
+ *   every other write of it there borrows too, so the judge's read at COMMIT sees every write of it that committed
+ *   before and none can commit until it ends; or an insert-only row such a row references by an immediate foreign key,
+ *   present before it was written and never changed; or any row of a sealed unit such a row shows founded at the
+ *   key the witness ties to it, every row of which its founding committed at once. A witness one of whose other occurrences references an inserted
+ *   row so is that occurrence's writer's to judge: it writes only after the row is committed, held by these rules.
  * - Foreign keys are PostgreSQL's own, checked at READ COMMITTED by row locks on both sides: a referencing check finds
  *   its row and holds it, or refuses its call. A check of a unit's row some role updates or deletes, where a delete and
- *   an insert at one key in one transaction refuse a check that waited on the old row, is a read of the unit: the call
- *   borrows it shared at the key the written row's references bind.
+ *   an insert at one key in one transaction refuse a check that waited on the old row, is a read of the unit, held where
+ *   the written row sits in that unit and its key references the unit key it holds, which the write borrows exclusively.
  *
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
@@ -72,9 +80,12 @@ import {
 	type FieldBinding,
 	type MemberFacts,
 	type ReadFact,
+	type Reference,
 	type RelationFacts,
+	type TriggerLaw,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
+import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
 import type {
 	Borrow,
 	BorrowLock,
@@ -109,7 +120,8 @@ const heldBy = (place: UnitPlace): NonEmptyReadonlyArray<string> =>
  * unit each relation that sits in one sits under, a stored relation's by its theory's unit as a stored one's (D11), one
  * map every reader reads membership from; and what roles may make of each relation (Made), by their grants and the
  * updates those grants carry by ON UPDATE CASCADE, and a stored relation's rows as its holders' writers make them, none
- * for a relation no role writes.
+ * for a relation no role writes: present, and absent too unless its unit is sealed, whose holders' rows at a key never
+ * change once its founding commits, so the upkeep there only ever inserts.
  */
 export interface BorrowInstallation {
 	readonly relations: ReadonlyMap<string, RelationFacts>
@@ -117,18 +129,25 @@ export interface BorrowInstallation {
 	readonly made: ReadonlyMap<string, ReadonlySet<Made>>
 	/** Whether some role updates or deletes the relation, so a row of it, once committed, may change. */
 	readonly changed: ReadonlySet<string>
+	/**
+	 * The units sealed at founding (schema/own.ts SealedUnit), by name: every row of each at a key is inserted by the one
+	 * transaction that founds it there, so once any row of it at a key is committed every row there is, and none changes.
+	 */
+	readonly sealed: ReadonlySet<string>
 }
 
 /**
  * The installation's borrow facts (BorrowInstallation) from each relation's facts, every role's privileges, the units
  * the IR declares by relation, and the stored relations (D11), whose rows the judge deletes and inserts again at a unit
- * as its holders change, so each is changed and made present and absent by its writers whatever the grants say.
+ * as its holders change, so each is changed and made present and absent by its writers whatever the grants say, but
+ * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
 	privileges: ReadonlyArray<ReadonlyMap<string, ReadonlySet<TablePrivilege>>>,
 	units: ReadonlyMap<string, UnitPlace>,
-	stored: ReadonlySet<string>
+	stored: ReadonlySet<string>,
+	sealed: ReadonlySet<string>
 ): BorrowInstallation => {
 	const made = new Map<string, Set<Made>>()
 	const changed = new Set<string>()
@@ -160,9 +179,12 @@ export const borrowInstallation = (
 	}
 	for (const relation of stored) {
 		note(relation, "insert")
-		note(relation, "delete")
+		const unit = units.get(relation)?.unit
+		if (unit === undefined || !sealed.has(unit)) {
+			note(relation, "delete")
+		}
 	}
-	return { relations, units, made, changed }
+	return { relations, units, made, changed, sealed }
 }
 
 /** The installation as certify.ts's seals read it: a relation no role writes is unwritten, one no role changes insert-only. */
@@ -556,7 +578,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			const key = keyOf(at, siteOf(member, p), place)
 			if (key.kind === "site") {
 				take(place.unit, "shared", key.site)
-			} else {
+			} else if (!sealed(p.seal)) {
 				faults.push({
 					kind: "key",
 					statement: p.statement,
@@ -813,8 +835,9 @@ const gateFaults = (
 }
 
 /**
- * The laws' faults: of each witness a write of a relation breaks, every occurrence but one of the written relation's
- * that some role's write can make true, which no borrow holds until witnesses state the fields they equate.
+ * The laws' faults: of each witness a write of a relation breaks, for each occurrence of the written relation the
+ * written row may be (`mine`), every other occurrence some role's write can make true that the write's borrows do not
+ * hold (WitnessAt `held`), none where another occurrence takes the witness over (WitnessAt `passed`).
  */
 const lawFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<BorrowFault> =>
 	member.statements.flatMap((s, statement) =>
@@ -824,34 +847,184 @@ const lawFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<B
 				law.witnesses
 					.filter((witness) => breaksAt(made, witness, w.relation))
 					.flatMap((witness) => {
-						const occurrences = [
-							...witness.rows.map((relation) => ({ relation, makes: "present" as const })),
-							...witness.present.map((relation) => ({ relation, makes: "present" as const })),
-							...witness.absent.map((relation) => ({ relation, makes: "absent" as const }))
-						]
-						const own = occurrences.findIndex((o) => o.relation === w.relation && made.has(o.makes))
-						return occurrences.flatMap((o, i): ReadonlyArray<BorrowFault> =>
-							i !== own && (at.made.get(o.relation)?.has(o.makes) ?? false)
-								? [
-										{
-											kind: "law",
-											statement,
-											relation: w.relation,
-											law: law.law,
-											occurrence: o.relation
-										}
-									]
-								: []
-						)
+						const occurrences = needsOf(witness)
+						const unheld = new Set<string>()
+						for (const [mine, o] of occurrences.entries()) {
+							if (o.occurrence.relation !== w.relation || !made.has(o.makes)) {
+								continue
+							}
+							const view = witnessAt(at, law, occurrences, mine, w.op)
+							if (view.passed) {
+								continue
+							}
+							for (const [i, other] of occurrences.entries()) {
+								if (
+									i !== mine &&
+									(at.made.get(other.occurrence.relation)?.has(other.makes) ?? false) &&
+									!view.held(i)
+								) {
+									unheld.add(other.occurrence.relation)
+								}
+							}
+						}
+						return [...unheld].map((occurrence): BorrowFault => ({
+							kind: "law",
+							statement,
+							relation: w.relation,
+							law: law.law,
+							occurrence
+						}))
 					})
 			)
 		})
 	)
 
+/** One occurrence of a witness with what it needs of its row: present (`rows`, `present`) or absent (`absent`). */
+interface Need {
+	readonly occurrence: WitnessOccurrence
+	readonly makes: Made
+}
+
+const needsOf = (witness: Witness): ReadonlyArray<Need> => [
+	...witness.rows.map((occurrence): Need => ({ occurrence, makes: "present" })),
+	...witness.present.map((occurrence): Need => ({ occurrence, makes: "present" })),
+	...witness.absent.map((occurrence): Need => ({ occurrence, makes: "absent" }))
+]
+
+/**
+ * A witness as one write reads it, its written row the occurrence `mine`:
+ *
+ * - `held`, of each other occurrence by its place, whether no other call makes it true unseen by the write's judge: a
+ *   row of the declared unit that holds a whole rule (facts.ts LawHolding `unit`); a row of the written row's own unit
+ *   at its key, each of the unit's key fields of one class in both (WitnessOccurrence `fields`), which the write borrows
+ *   exclusively and every other writer of it there too; or a row it needs present of an insert-only relation that the
+ *   written row, or such a held row it needs present, references by an immediate foreign key at a whole declared key
+ *   of it, each referenced column of one class with the referencing column, which PostgreSQL found committed when that
+ *   row was written and no write changes or removes since;
+ * - `passed`, whether the witness is another call's to judge: the write inserts its row, and another occurrence it
+ *   needs present references it by such a foreign key, so that row is written only once the written row is committed,
+ *   by a call whose judge sees it, its own write held to this witness by these rules in turn.
+ */
+interface WitnessAt {
+	readonly held: (i: number) => boolean
+	readonly passed: boolean
+}
+
+const witnessAt = (
+	at: BorrowInstallation,
+	law: TriggerLaw,
+	needs: ReadonlyArray<Need>,
+	mine: number,
+	op: WriteFact["op"]
+): WitnessAt => {
+	const written = defined(needs[mine], "the written row's occurrence").occurrence
+	const home = at.units.get(written.relation)
+	const sameUnit = (o: WitnessOccurrence): boolean => {
+		const place = at.units.get(o.relation)
+		return (
+			home !== undefined &&
+			place?.unit === home.unit &&
+			place.fields.every((f, i) => {
+				const c = o.fields.get(f.field)
+				const w = home.fields[i]
+				return c !== undefined && w !== undefined && c === written.fields.get(w.field)
+			})
+		)
+	}
+	const unitHeld = (o: WitnessOccurrence): boolean =>
+		(law.held.kind === "unit" && at.units.get(o.relation)?.unit === law.held.unit) || sameUnit(o)
+	const anchors = [
+		...(defined(needs[mine], "the written row's occurrence").makes === "present" ? [written] : []),
+		...needs.flatMap((n, i) =>
+			i !== mine && n.makes === "present" && unitHeld(n.occurrence) ? [n.occurrence] : []
+		)
+	]
+	const implied = (n: Need): boolean =>
+		n.makes === "present" &&
+		!at.changed.has(n.occurrence.relation) &&
+		anchors.some((h) => refersTo(at, h, n.occurrence))
+	return {
+		held: (i) => {
+			const n = needs[i]
+			return (
+				n !== undefined &&
+				(unitHeld(n.occurrence) || implied(n) || anchors.some((h) => founds(at, h, n.occurrence)))
+			)
+		},
+		passed:
+			op === "insert" &&
+			needs.some(
+				(n, i) => i !== mine && n.makes === "present" && refersTo(at, n.occurrence, written)
+			)
+	}
+}
+
+/**
+ * Whether occurrence `h`, a row present at the write's judge, shows the sealed unit `o` sits in founded at `o`'s key:
+ * `h` a row of that unit at it, each of the unit's key fields of one class in both, or `h` referencing a row of it there
+ * by an immediate foreign key whose columns hold the unit's key fields, each of one class with `o`'s. A sealed unit's
+ * rows at a founded key are every row its founding inserted, committed before `h` was, or written by the write's own
+ * call, which then founds it under its exclusive borrow; none changes after, so `o`'s row is there or not, whichever
+ * call writes.
+ */
+const founds = (at: BorrowInstallation, h: WitnessOccurrence, o: WitnessOccurrence): boolean => {
+	const place = at.units.get(o.relation)
+	if (place === undefined || !at.sealed.has(place.unit)) {
+		return false
+	}
+	const key = place.fields.map((f) => o.fields.get(f.field))
+	const sameKey = (classes: ReadonlyArray<number | undefined>): boolean =>
+		classes.length === key.length && key.every((c, i) => c !== undefined && c === classes[i])
+	const home = at.units.get(h.relation)
+	if (home?.unit === place.unit && sameKey(home.fields.map((f) => h.fields.get(f.field)))) {
+		return true
+	}
+	return (at.relations.get(h.relation)?.references ?? []).some((r) => {
+		const target = at.units.get(r.relation)
+		return (
+			r.checked === "immediate" &&
+			target?.unit === place.unit &&
+			sameKey(
+				target.fields.map((f) => {
+					const k = r.columns.indexOf(f.field)
+					const field = k < 0 ? undefined : r.fields[k]
+					return field === undefined ? undefined : h.fields.get(field)
+				})
+			)
+		)
+	})
+}
+
+/**
+ * Whether a row of occurrence `from` references the row of occurrence `to` by an immediate foreign key at a whole
+ * declared key of `to`'s relation, each column it references of one class with the column that references it.
+ */
+const refersTo = (
+	at: BorrowInstallation,
+	from: WitnessOccurrence,
+	to: WitnessOccurrence
+): boolean =>
+	(at.relations.get(from.relation)?.references ?? []).some((r) => {
+		const target = at.relations.get(to.relation)
+		return (
+			r.relation === to.relation &&
+			r.checked === "immediate" &&
+			target !== undefined &&
+			keyIn(target, r.columns) !== undefined &&
+			r.columns.every((column, k) => {
+				const field = r.fields[k]
+				const c = field === undefined ? undefined : from.fields.get(field)
+				return c !== undefined && c === to.fields.get(column)
+			})
+		)
+	})
+
 /**
  * The foreign key checks' faults: each insert or update of a relation referencing a unit's relation some role changes,
  * where a delete and an insert at one key in one transaction refuse a check that waited on the old row, is a read of
- * that unit at the referencing columns, which no fact binds to the call yet.
+ * that unit at the referencing columns, held only where the written relation sits in the same unit and the foreign key
+ * carries its key to the referenced one (heldCheck): the check then reads a row at the unit key the write itself
+ * borrows exclusively, which no other call changes until it ends; any other is a fault.
  */
 const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<BorrowFault> =>
 	member.statements.flatMap((s, statement) =>
@@ -860,7 +1033,9 @@ const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray
 				? (at.relations.get(w.relation)?.references ?? []).flatMap(
 						(r): ReadonlyArray<BorrowFault> => {
 							const place = at.units.get(r.relation)
-							return place !== undefined && at.changed.has(r.relation)
+							return place !== undefined &&
+								at.changed.has(r.relation) &&
+								!heldCheck(at.units.get(w.relation), r, place)
 								? [{ kind: "check", statement, relation: r.relation, unit: place.unit }]
 								: []
 						}
@@ -868,3 +1043,16 @@ const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray
 				: []
 		)
 	)
+
+/**
+ * Whether a foreign key `r` of a relation at `from` in a unit references `to`, its target's place, at the written row's
+ * own unit key: both in one unit, and each of the unit's key fields the target holds at a column the key references
+ * from the column the referencing relation holds that field at.
+ */
+const heldCheck = (from: UnitPlace | undefined, r: Reference, to: UnitPlace): boolean =>
+	from !== undefined &&
+	from.unit === to.unit &&
+	to.fields.every((f, i) => {
+		const at = r.columns.indexOf(f.field)
+		return at >= 0 && r.fields[at] === from.fields[i]?.field
+	})

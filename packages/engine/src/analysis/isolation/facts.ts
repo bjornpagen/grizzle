@@ -44,7 +44,19 @@ export interface RelationFacts {
 export interface TriggerLaw {
 	readonly law: LawId
 	readonly witnesses: NonEmptyReadonlyArray<Witness>
+	readonly held: LawHolding
 }
+
+/**
+ * What holds a rule's occurrences at a write's key (TriggerLaw): `unit`, a whole rule (analysis/theory/query.ts
+ * WholeRule) every relation of which sits in the declared unit `unit`, whose key leads the rule's unit
+ * (analysis/theory/unit.ts ruleDeclaredUnit), so every occurrence of a witness through a written row is a row of that
+ * unit at the written row's key, which the write borrows exclusively and every other writer of it borrows there too;
+ * or `probed`, a rule no declared unit holds, whose probes read occurrences at keys no borrow of the write holds.
+ */
+export type LawHolding =
+	| { readonly kind: "unit"; readonly unit: string }
+	| { readonly kind: "probed" }
 
 /**
  * What an insertion meets at a stored row (ir/law.ts Inserts): `repeatable`, an exact repeat at every field it states
@@ -57,7 +69,7 @@ export type InsertsFact =
 	| { readonly kind: "race"; readonly key: NonEmptyReadonlyArray<string> }
 
 /**
- * One foreign key of a relation: the relation it references, that relation's columns it references by their texts
+ * One foreign key of a relation: the relation it references, its own columns that reference it, that relation's columns it references by their texts
  * (RelationFacts), a declared key of it, law columns among them where a law's key is, a PERIOD key's range left out,
  * which its check reads by overlap; and what an update of the referenced key does to the rows that reference it:
  * carried to them (ON UPDATE CASCADE, a family's owner axis), or refused while any references it (NO ACTION).
@@ -66,8 +78,16 @@ export type InsertsFact =
  */
 export interface Reference {
 	readonly relation: string
+	/** The referencing relation's columns, by the same texts, each at the place of the referenced column it holds. */
+	readonly fields: ReadonlyArray<string>
 	readonly columns: ReadonlyArray<string>
 	readonly onUpdate: OnUpdate
+	/**
+	 * When PostgreSQL checks it: `immediate`, at the end of the statement that writes the referencing row, so a row it
+	 * finds was committed before, or written by the call itself, by then; `deferrable`, at COMMIT where a transaction
+	 * defers it, beside the rule judge's triggers.
+	 */
+	readonly checked: "immediate" | "deferrable"
 }
 
 /**

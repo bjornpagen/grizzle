@@ -116,8 +116,13 @@ export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOc
 					assert.deepEqual(actual, expected, "the witnesses, every occurrence")
 					for (let r = 0; r < RELATIONS; r += 1) {
 						const name = nameOf(r)
-						const added = Arr.some(ws, (w) => w.rows.includes(name) || w.present.includes(name))
-						const withdrawn = Arr.some(ws, (w) => w.absent.includes(name))
+						const added = Arr.some(
+							ws,
+							(w) =>
+								Arr.some(w.rows, (o) => o.relation === name) ||
+								Arr.some(w.present, (o) => o.relation === name)
+						)
+						const withdrawn = Arr.some(ws, (w) => Arr.some(w.absent, (o) => o.relation === name))
 						const t = touches(rule, name, { kind: "none" })
 						assert.equal(
 							t !== undefined && (t.kind === "added" || t.kind === "both"),
