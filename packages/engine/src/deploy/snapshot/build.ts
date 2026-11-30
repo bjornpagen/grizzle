@@ -42,7 +42,11 @@ import {
 	ledgerPrivilegesObject,
 	ledgerPublished
 } from "#compiler/deploy/ledger/ledger.ts"
-import { installed, type ManifestObject } from "#compiler/deploy/snapshot/objects.ts"
+import {
+	installed,
+	keyOrCheckDefinition,
+	type ManifestObject
+} from "#compiler/deploy/snapshot/objects.ts"
 import {
 	type RecordedManifest,
 	type RecordedObject,
@@ -117,7 +121,6 @@ import {
 	addedColumn,
 	type AlterTableAction,
 	type CreateIndex,
-	type CreateTable,
 	nameKey,
 	type NameKey,
 	type ObjectName,
@@ -776,13 +779,9 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 			setAt(holds, n.object.relation.name, n.object.column, holdsOf(n.plan))
 		}
 	}
-	const creates = new Map<NameKey, CreateTable>()
 	const lawColumns = new Map<NameKey, Map<string, ReadonlyArray<LawId>>>()
 	for (const o of installation.manifest.objects) {
 		const v = installed(o)
-		if (v.kind === "table") {
-			creates.set(nameKey(v.create.table), v.create)
-		}
 		if (v.kind === "lawColumn") {
 			setAt(
 				lawColumns,
@@ -825,15 +824,7 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 		})
 		on.indexes.set(name, { columns, reasons })
 	}
-	const declared = (table: ObjectName, name: string): TableConstraint => {
-		const create = creates.get(nameKey(table))
-		const constraint =
-			create === undefined ? undefined : tableConstraints(create).find((c) => c.name === name)
-		if (constraint === undefined) {
-			defect(`the constraint ${name}, which its table ${table.name} declares`)
-		}
-		return constraint
-	}
+	const objects = new Map(installation.manifest.objects.map((o) => [o.ident, o] as const))
 	for (const o of installation.manifest.objects) {
 		const v = installed(o)
 		switch (v.kind) {
@@ -843,14 +834,7 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 				break
 			case "primaryKey":
 			case "unique":
-				index(
-					v.table,
-					v.name,
-					constraintKeys(
-						v.placement.kind === "own" ? v.placement.constraint : declared(v.table, v.name)
-					),
-					o.reasons
-				)
+				index(v.table, v.name, constraintKeys(keyOrCheckDefinition(v, objects)), o.reasons)
 				break
 			case "storedTable":
 				index(v.create.name, v.primaryKey.name, constraintKeys(v.primaryKey), o.reasons)
