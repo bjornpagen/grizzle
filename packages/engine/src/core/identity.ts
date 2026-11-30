@@ -2380,6 +2380,51 @@ export const identity = Object.freeze({
 	 * A table's rule capture of one statement event (sql/ast.ts CreateTransitionTrigger): one name per event, which
 	 * PostgreSQL scopes to each table's triggers, as the isolation trigger's is.
 	 */
+	/**
+	 * The function a table's row probes run (physical/ddl/rules.ts addRowProbes), each rule its own row triggers hold
+	 * over `relation` probed in it at COMMIT for the one row its event wrote: its body names the table's columns and the
+	 * rules' reads in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names
+	 * another.
+	 */
+	rowProbe: (relation: string): Identity<"rowProbe"> =>
+		mint(
+			"rowProbe",
+			[relation],
+			["probe", ...nameSegments(relation)],
+			`row probe of ${relation}`,
+			hashed
+		),
+	/**
+	 * The function of one rule's probes of one side of `relation` its row probe calls (physical/ddl/rules.ts
+	 * addRowProbes), named by the selections it takes, `selections`, each an argument, as a judge's block is
+	 * (ruleJudgeBlock), so a block whose arguments change is another function.
+	 */
+	rowProbeBlock: (
+		rule: Identity<"lawTrigger">,
+		law: Identity<"law">,
+		relation: string,
+		side: "added" | "removed",
+		selections: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
+	): Identity<"rowProbeBlock"> =>
+		mint(
+			"rowProbeBlock",
+			[rule, relation, side, ...selections],
+			["probe", ...law.segments],
+			`the row probe of rule ${law.display} over the rows ${side === "added" ? "a write adds to" : "a write removes from"} ${relation}`,
+			hashed
+		),
+	/**
+	 * A table's row probe trigger (sql/ast.ts CreateConstraintTrigger): one name, which PostgreSQL scopes to each table's
+	 * triggers and constraints, as a clock's move guard's is.
+	 */
+	rowProbeTrigger: (): Identity<"rowProbeTrigger"> =>
+		mint(
+			"rowProbeTrigger",
+			[],
+			["probe", "rows"],
+			"the row probe of each written row",
+			readable("__row_probe")
+		),
 	captureTrigger: (event: "insert" | "update" | "delete"): Identity<"captureTrigger"> =>
 		mint(
 			"captureTrigger",

@@ -22,8 +22,10 @@ import { assert } from "@bjornpagen/testing/assert"
  *   the delete's check is one probe of each child at the deleted key, an existence read of the child's key (test, k)
  *   at test, one descent of its h pages, root to the leaf holding the victim's entry, which the same transaction
  *   deleted, so the probe reads that row's one heap page and finds it gone; no child row stands, so no probe reads Test
- *   again. So each child's indexes are read at most h pages and its heap one, and Test not at all: Σ (h + 1) over the
- *   children, read probe by probe off each table's heap and indexes (pg_stat_get_xact_blocks_fetched). Counted, never
+ *   again; and Test's row probe fires once for the deleted row, however many rules read it, PostgreSQL fetching that
+ *   row's one heap page for its event. So each child's indexes are read at most h pages and its heap one, and Test's
+ *   heap one page and its indexes none: 1 + Σ (h + 1) over the children, read probe by probe off each table's heap and
+ *   indexes (pg_stat_get_xact_blocks_fetched). Counted, never
  *   timed. PostgreSQL's own RESTRICT check, counted empty, ties every path at a row and reads the narrower
  *   sibling whole by a skip scan of n: a real Test delete of metis read 7,006 buffers against a bound of 100. Its red,
  *   the twenty foreign keys at 8f821763: 140, 640, 120, 120 and 140 pages never vacuumed, counted empty, analyzed,
@@ -126,16 +128,16 @@ export const aDeleteOfARowTwentyContainmentsReferenceReadsOneDescentOfEachRefere
 						)
 						assert.ok(
 							pagesRead(m) <= pageBound(m) &&
-								m.test.heap === 0 &&
+								m.test.heap <= 1 &&
 								m.test.index === 0 &&
 								Arr.every(m.children, (p) => p.read.index <= p.height && p.read.heap <= 1),
-							`with every table ${state}: the commit's checks read ${String(pagesRead(m))} pages against Σ (h + 1) = ${String(pageBound(m))}, Test ${String(m.test.index)} index + ${String(m.test.heap)} heap, past 0, or a child past one descent h of its key and the victim's heap page; ${probes}`
+							`with every table ${state}: the commit's checks read ${String(pagesRead(m))} pages against 1 + Σ (h + 1) = ${String(pageBound(m))}, Test ${String(m.test.index)} index + ${String(m.test.heap)} heap, past 0 + 1, or a child past one descent h of its key and the victim's heap page; ${probes}`
 						)
 						c.note(`with every table ${state}`)
 					}),
 			oracle: {
 				kind: "universal",
-				name: "bound: each child's probe reads one descent of its key, h pages, and the victim's heap page, and Test none: Σ (h + 1)"
+				name: "bound: Test's row probe fetches its deleted row once, and each child's probe reads one descent of its key, h pages, and the victim's heap page: 1 + Σ (h + 1)"
 			},
 			box: "every pg_class state, Test referenced by 20 children of 200 tests of 50 rows each beside the one deleted",
 			kept: [],

@@ -761,9 +761,11 @@ export const measured = (
 	})
 
 /**
- * The pages the commit's checks of the victim's delete read at most: each child's probe at the deleted key descends
- * its key's index once, root to the leaf that held the victim's entry, its h pages, and reads the victim's one heap
- * page, which the same transaction deleted, so it finds no row and never probes Test again. Test is read not at all.
+ * The pages the commit's checks of the victim's delete read at most: Test's row probe fires once for the deleted row,
+ * whatever the rules over it (physical/ddl/rules.ts addRowProbes), PostgreSQL fetching the row's one heap page for its
+ * event; each child's probe at the deleted key descends its key's index once, root to the leaf that held the victim's
+ * entry, its h pages, and reads the victim's one heap page, which the same transaction deleted, so it finds no row and
+ * never probes Test again.
  *
  * @limitKind derived
  * @owner PostgreSQL 19's B-tree descent (nbtsearch.c _bt_search: one page a level, root to leaf) and its heap fetch of
@@ -771,12 +773,13 @@ export const measured = (
  * @unit pages
  * @scope one commit's checks of one deleted test with its one row of each child, all of Test and every child's heap
  *   and indexes together
- * @derivation Σ over the children of (h + 1), h each child's key's height as its metapage records it (heightsOf):
- *   one descent and one heap page a probe, one probe a child, none of Test.
+ * @derivation 1 + Σ over the children of (h + 1), h each child's key's height as its metapage records it
+ *   (heightsOf): the event's one fetch of Test's deleted row, then one descent and one heap page a probe, one probe a
+ *   child.
  * @from {@link Measured} `children[].height`
  */
 export const pageBound = (m: Measured): number =>
-	Arr.reduce(m.children, 0, (sum, p) => sum + p.height + 1)
+	Arr.reduce(m.children, 1, (sum, p) => sum + p.height + 1)
 
 /** The pages the commit's checks read of Test and every child, heaps and indexes together. */
 export const pagesRead = (m: Measured): number =>
