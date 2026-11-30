@@ -1,0 +1,133 @@
+/**
+ * The drift check's catalog reads on PostgreSQL 19 (adapter/admission/drift.ts descriptionSelect, roles.ts
+ * privilegesSelect): each reads a schema's objects through the dependency PostgreSQL records of every object on its
+ * namespace (sql/catalog.ts namespaceMembers), by index probes keyed by the namespace's oid, since no index of pg_class,
+ * pg_type or pg_proc leads with the namespace; edullm's ledger result composition's description read 29k blocks a call,
+ * 1.35 M of the database's whole life's 1.84 M, by scans of each catalog once an arm and of pg_constraint once an index
+ * (GATE5, census 5).
+ *
+ * - **Property:** a stray session's objects in a schema, every kind a description reads by its schema: the description's
+ *   keys of its relations, types, functions and statistics objects are exactly the schema's by the namespace columns
+ *   (relnamespace, typnamespace, pronamespace, stxnamespace), a relation's row type, an implicit array and an
+ *   extension's member left out as both leave them, and that reach holds every object the situation made there.
+ * - **Oracle:** specification, the reach restated by the namespace columns over the catalog PostgreSQL holds.
+ * - **Box, exhausted:** each situation (catalog-reads.fixtures.ts situations): every relation kind, every type kind,
+ *   every routine kind, a statistics object, a superuser's objects, objects moved in and out by ALTER ... SET SCHEMA,
+ *   and an extension's members beside a table it takes.
+ * - **Kills:** a reach that drops a composite type's relation; one that drops an index.
+ * - **Features:** each situation.
+ *
+ * And the work each read does is its schema's own: the rows it examines in pg_catalog (every row a sequential scan
+ * returns and every entry an index scan returns, the backend's own counts) never grow as the database grows by objects
+ * no schema read holds.
+ *
+ * - **Property:** a schema of one unit and of four (catalog-reads.fixtures.ts schemaStatements), then the database
+ *   doubled three times by unrelated tables, indexes, views, types, functions and statistics objects, each read's rows
+ *   counted after each doubling, its caches warm: the rows it examines after the second and the third are at most
+ *   those after the one before.
+ * - **Oracle:** PostgreSQL's per-transaction counts (pg_stat_get_xact_tuples_returned) of each catalog relation.
+ * - **Box, exhausted:** each read, the description and the privileges read, over each size.
+ * - **Kills:** the functions of a description read by pronamespace; an index's constraint found by conindid alone; the
+ *   privileges read's functions by pronamespace.
+ * - **Features:** each read over each size.
+ */
+
+import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Effect } from "effect"
+import {
+	reachOf,
+	situationNames,
+	type SituationName,
+	situations,
+	workCases,
+	type WorkFeature,
+	workFeatures,
+	workOf
+} from "#test/pg/migrate/catalog-reads.fixtures.ts"
+import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/** Every kind of object a stray session makes in a schema is described exactly as the namespace columns reach it. */
+export const aDescriptionReachesEveryObjectItsSchemasNamespaceColumnsHold = property.exhaust(
+	finite((source) => source.draw(element(situations))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: situationNames satisfies ReadonlyArray<Reached<SituationName>>,
+		check:
+			({ substrate }, k: Case<SituationName>) =>
+			(situation) =>
+				Effect.provideServiceEffect(
+					Effect.sync(() => k.note(situation.name)).pipe(Effect.andThen(reachOf(situation))),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the schema's relations, types, functions and statistics objects by the namespace columns, row types, implicit arrays and extension members left out"
+		},
+		box: "each situation: every relation, type and routine kind, a statistics object, a superuser's objects, objects moved in and out, an extension's members",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original:
+					'\t\t\tC.catalogCore(\n\t\t\t\trow(c),\n\t\t\t\t[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],\n\t\t\t\tC.eq(t.col("typtype"), C.letter("c"))\n\t\t\t),\n',
+				replacement: "",
+				why: "A description reaches no composite type's relation, so a stray CREATE TYPE ... AS is never drift."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original:
+					'\t\t\tC.catalogCore(\n\t\t\t\trow(c),\n\t\t\t\t[\n\t\t\t\t\tC.join(\n\t\t\t\t\t\tC.join(m.item, i.item, C.eq(i.col("indrelid"), m.col("oid"))),\n\t\t\t\t\t\tc.item,\n\t\t\t\t\t\tC.eq(c.col("oid"), i.col("indexrelid"))\n\t\t\t\t\t)\n\t\t\t\t],\n\t\t\t\tundefined\n\t\t\t)\n',
+				replacement: "",
+				why: "A description reaches no index, so a stray CREATE INDEX is never drift."
+			}
+		]
+	}
+)
+
+/** Each catalog read examines its schema's own rows: doubling the database by unrelated objects adds none. */
+export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = property.exhaust(
+	finite((source) => source.draw(element(workCases))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: workFeatures satisfies ReadonlyArray<Reached<WorkFeature>>,
+		check:
+			({ substrate }, k: Case<WorkFeature>) =>
+			(w) =>
+				Effect.provideServiceEffect(
+					Effect.sync(() => k.note(w.feature)).pipe(Effect.andThen(workOf(w.read, w.units))),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "the backend's per-transaction counts of the rows each pg_catalog relation returned to the read"
+		},
+		box: "the description and the privileges read over a schema of one and of four units, the database doubled three times",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original:
+					'\t\t\t\t[C.namespaceMembers("pg_proc", "p").item],\n\t\t\t\tnotExtensionMember("pg_proc", p.col("oid"))',
+				replacement:
+					'\t\t\t\t[C.inNamespace(p.item, n, p.col("pronamespace"))],\n\t\t\t\tC.and([inSchema(n), notExtensionMember("pg_proc", p.col("oid"))])',
+				why: "A description reads its schema's functions by a scan of pg_proc, every function of the database."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original: 'C.join(i.item, k.item, C.eq(k.col("conrelid"), i.col("indrelid")))',
+				replacement: "C.join(i.item, k.item, C.bool(true))",
+				why: "An index's constraint is found by conindid alone, a scan of pg_constraint, every constraint of the database, an index."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/roles.ts",
+				original: '\tconst f = C.namespaceMembers("pg_proc", "f")',
+				replacement: '\tconst f = C.from("pg_proc", "f")',
+				why: "The privileges read reads its schemas' functions by a scan of pg_proc, every function of the database."
+			}
+		]
+	}
+)

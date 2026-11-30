@@ -3068,6 +3068,8 @@ export const catalogExpr = (e: CatalogExpr): Printed => {
 				: printedOf(`EXISTS (${catalogSelectText(e.query)})`, "atom")
 		case "scalar":
 			return printedOf(`(${catalogSelectText(e.query)})`, "atom")
+		case "arrayRead":
+			return printedOf(`ARRAY(${catalogSelectText(e.query)})`, "atom")
 		case "case": {
 			const parts = ["CASE"]
 			if (e.operand !== undefined) {

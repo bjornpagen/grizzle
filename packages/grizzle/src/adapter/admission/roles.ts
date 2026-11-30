@@ -190,14 +190,20 @@ export interface PrivilegeDifference {
 const typesArray = (family: PrivilegeFamily): C.CatalogExpr =>
 	C.array(Arr.map(privilegeFamilies[family], C.text), "text")
 
-/** Whether a namespace is among the judged schemas $2. */
-const inJudged = (namespace: C.CatalogExpr): C.CatalogExpr => {
-	const s = C.from("pg_namespace", "s")
-	return C.exists(
-		C.anyRow(
-			[s.item],
-			C.and([C.eq(s.col("oid"), namespace), C.any(s.col("nspname"), C.arrayParam(2, "text"))])
-		)
+/** The CTE of the judged schemas' namespace members (sql/catalog.ts namespaceMemberCte), $2 naming them. */
+const judgedMembers = (): C.CatalogCte => C.namespaceMemberCte(C.arrayParam(2, "text"))
+
+/**
+ * The CTE `relation(oid, relkind)`: every relation of the judged schemas $2, read once by their namespace members
+ * (judgedMembers) with no filter of its own, so the table, column and sequence arms each filter its rows, never a scan
+ * of pg_class a filter by kind would let the planner start from.
+ */
+const judgedRelations = (): C.CatalogCte => {
+	const m = C.namespaceMembers("pg_class", "m")
+	return C.cte(
+		"relation",
+		["oid", "relkind"],
+		C.query([m.col("oid"), m.col("relkind")], [m.item], undefined)
 	)
 }
 
@@ -217,7 +223,10 @@ const typesOf = (family: PrivilegeFamily): C.CatalogSource =>
 /**
  * Every privilege the role holds on the judged schemas $2, the other schemas $3, and each object of the judged schemas
  * of a family, as `(family, oid, column, type)`, the column empty but for a column's privilege; and each of a database's
- * family the role holds on the current database by a grant of its own (the module's header).
+ * family the role holds on the current database by a grant of its own (the module's header). The judged schemas'
+ * objects are read by index probes keyed by their namespaces (judgedMembers), in proportion to the schemas' own
+ * objects, and a type is one their dependencies reach, never a dependent one (an implicit array or a relation's row
+ * type), which the read does not judge.
  */
 const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 	const d = C.from("pg_database", "d")
@@ -228,12 +237,10 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 		true
 	)
 	const n = C.from("pg_namespace", "n")
-	const c = C.from("pg_class", "c")
+	const c = C.fromCte("relation", "c")
 	const a = C.from("pg_attribute", "a")
-	const t = C.from("pg_type", "t")
-	const f = C.from("pg_proc", "f")
-	const k = C.from("pg_class", "k")
-	const e = C.from("pg_type", "e")
+	const t = C.namespaceMembers("pg_type", "t")
+	const f = C.namespaceMembers("pg_proc", "f")
 	const none = C.text("")
 	const schema = typesOf("schema")
 	const table = typesOf("table")
@@ -257,7 +264,6 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 			[C.text("table"), c.col("oid"), none, table.col("t")],
 			[C.crossJoin(c.item, table.item)],
 			C.and([
-				inJudged(c.col("relnamespace")),
 				C.inList(c.col("relkind"), privilegedRelations),
 				C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), table.col("t")])
 			])
@@ -279,7 +285,6 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 				)
 			],
 			C.and([
-				inJudged(c.col("relnamespace")),
 				C.inList(c.col("relkind"), privilegedRelations),
 				C.catalogCall("has_column_privilege", [
 					granteeOid(),
@@ -294,7 +299,6 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 			[C.text("sequence"), c.col("oid"), none, sequence.col("t")],
 			[C.crossJoin(c.item, sequence.item)],
 			C.and([
-				inJudged(c.col("relnamespace")),
 				C.eq(c.col("relkind"), C.letter("S")),
 				C.catalogCall("has_sequence_privilege", [granteeOid(), c.col("oid"), sequence.col("t")])
 			])
@@ -302,25 +306,12 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 		C.catalogCore(
 			[C.text("type"), t.col("oid"), none, type.col("t")],
 			[C.crossJoin(t.item, type.item)],
-			C.and([
-				inJudged(t.col("typnamespace")),
-				C.notExists(
-					C.anyRow(
-						[k.item],
-						C.and([C.eq(k.col("oid"), t.col("typrelid")), C.ne(k.col("relkind"), C.letter("c"))])
-					)
-				),
-				C.notExists(C.anyRow([e.item], C.eq(e.col("typarray"), t.col("oid")))),
-				C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])
-			])
+			C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])
 		),
 		C.catalogCore(
 			[C.text("function"), f.col("oid"), none, fn.col("t")],
 			[C.crossJoin(f.item, fn.item)],
-			C.and([
-				inJudged(f.col("pronamespace")),
-				C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])
-			])
+			C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])
 		),
 		C.catalogCore(
 			[C.text("database"), d.col("oid"), none, C.asText(x.col("privilege_type"))],
@@ -484,6 +475,8 @@ const privilegesSelect = (): C.CatalogSelect => {
 				["oid"],
 				C.query([r.col("oid")], [r.item], C.eq(r.col("rolname"), C.param(1, "text")))
 			),
+			judgedMembers(),
+			judgedRelations(),
 			C.cte("held", ["family", "oid", "attname", "privilege"], C.union(heldArms())),
 			C.cte(
 				"expected",
@@ -817,27 +810,21 @@ export const attributeDifferences = (
 	return out
 }
 
-const classes = C.from("pg_class", "c")
-const namespaces = C.from("pg_namespace", "n")
+const classes = C.namespaceMembers("pg_class", "c")
 const policies = C.from("pg_policy", "p")
 
 /** The policies naming the role $1 on the tables of the installation's level schemas $2 (text[]), each by its table and
- * name. */
+ * name: the schemas' tables read by their namespaces (sql/catalog.ts namespaceMemberCte), each one's policies by its
+ * oid. */
 export const policiesQuery: CatalogQuery<ExpectedPolicy> = {
 	sql: emitCatalog(
-		C.query(
-			[C.asText(classes.col("relname")), C.asText(policies.col("polname"))],
-			[
-				C.inNamespace(
-					C.join(policies.item, classes.item, C.eq(classes.col("oid"), policies.col("polrelid"))),
-					namespaces,
-					classes.col("relnamespace")
-				)
-			],
-			C.and([
-				C.any(C.asText(namespaces.col("nspname")), C.arrayParam(2, "text")),
+		C.withCtes(
+			[C.namespaceMemberCte(C.arrayParam(2, "text"))],
+			C.query(
+				[C.asText(classes.col("relname")), C.asText(policies.col("polname"))],
+				[C.join(classes.item, policies.item, C.eq(policies.col("polrelid"), classes.col("oid")))],
 				C.any(C.roleOid(C.param(1, "text")), policies.col("polroles"))
-			])
+			)
 		)
 	),
 	what: "a policy's table and name",

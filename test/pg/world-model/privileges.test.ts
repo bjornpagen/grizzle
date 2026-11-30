@@ -52,8 +52,8 @@ export const privilegesTamperMigrated = programProperty({
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original:
-				'\t\t\t\t\tC.caseWhen(\n\t\t\t\t\t\t[{ when: c.col("relrowsecurity"), result: C.text("enabled") }],\n\t\t\t\t\t\tC.text("disabled")\n\t\t\t\t\t),\n',
-			replacement: '\t\t\t\t\tC.text("disabled"),\n',
+				'\t\t\t\t\t\tC.caseWhen(\n\t\t\t\t\t\t\t[{ when: c.col("relrowsecurity"), result: C.text("enabled") }],\n\t\t\t\t\t\t\tC.text("disabled")\n\t\t\t\t\t\t),\n',
+			replacement: '\t\t\t\t\t\tC.text("disabled"),\n',
 			why: "The drift check reads no table's relrowsecurity (adapter/admission/drift.ts), so a table's row security enabled or disabled by hand is no fact that departs, and a migrate over it ends ok; the property fails."
 		},
 		{

@@ -293,18 +293,28 @@ const scratchSchema = (schema: string): TypeSchema =>
 
 const scratchTypes = nominal<string, TypeSchema>()
 
-/** Whether the object `oid` of the catalog `catalog` is no extension's member. */
+/**
+ * Whether the object `oid` of the catalog `catalog` is no extension's member: its extension memberships, counted, are
+ * none. A count is a scalar subquery of the object's own key, evaluated for each object by a probe of
+ * pg_depend_depender_index; PostgreSQL turns a NOT EXISTS into an anti-join or a hashed subplan, either of which may
+ * read every dependency of the catalog's kind, the database's whole (subselect.c convert_EXISTS_sublink_to_join,
+ * convert_EXISTS_to_ANY), and an aggregate's subquery into neither (simplify_EXISTS_query).
+ */
 const notExtensionMember = (catalog: C.CatalogRelation, oid: C.CatalogExpr): C.CatalogExpr => {
 	const x = C.from("pg_depend", "x")
-	return C.notExists(
-		C.anyRow(
-			[x.item],
-			C.and([
-				C.eq(x.col("classid"), C.catalogRegclass(catalog)),
-				C.eq(x.col("objid"), oid),
-				C.eq(x.col("deptype"), C.letter("e"))
-			])
-		)
+	return C.eq(
+		C.scalar(
+			C.query(
+				[C.countStar],
+				[x.item],
+				C.and([
+					C.eq(x.col("classid"), C.catalogRegclass(catalog)),
+					C.eq(x.col("objid"), oid),
+					C.eq(x.col("deptype"), C.letter("e"))
+				])
+			)
+		),
+		C.literal(0n, "bigint")
 	)
 }
 
@@ -398,6 +408,9 @@ const when = (condition: C.CatalogExpr, then: C.CatalogExpr): C.CatalogExpr =>
 /** The schema read is $1. */
 const inSchema = (n: C.CatalogSource): C.CatalogExpr => C.eq(n.col("nspname"), C.param(1, "text"))
 
+/** The schema read, $1, as the namespaces sql/catalog.ts namespaceMemberCte reads the objects of. */
+const schemaRead: C.CatalogExpr = C.array([C.param(1, "text")], "text")
+
 /** `from` joined to its namespace `n` by `namespace`. */
 /**
  * A manifest identity as physical/obligations/graph.ts spells it: `<kind>:`, the schema the keys spell ($2), then each
@@ -441,17 +454,27 @@ const containerOf = (oid: C.CatalogExpr): C.CatalogExpr => {
 /**
  * The identity a relation row `c` describes: a relation something lies in by its own (containerIdent); an index by
  * the key or exclusion constraint it backs, which the manifest installs as the constraint (`constraint:<s>.<t>.<k>`),
- * else by its own name (`index:`); a sequence by its own name, `sequence:`, which no manifest identity spells.
+ * else by its own name (`index:`); a sequence by its own name, `sequence:`, which no manifest identity spells. The
+ * constraint an index backs lies in the table the index indexes, so it is read by that table's constraints
+ * (pg_constraint_conrelid_contypid_conname_index), never by conindid, which no index of pg_constraint holds.
  */
 const relationIdent = (c: C.CatalogSource): C.CatalogExpr => {
 	const backed = (): C.CatalogExpr => {
+		const i = C.from("pg_index", "i")
 		const k = C.from("pg_constraint", "k")
 		const t = C.from("pg_class", "t")
 		return C.scalar(
 			C.query(
 				[identOf("constraint", [t.col("relname"), k.col("conname")])],
-				[C.join(k.item, t.item, C.eq(t.col("oid"), k.col("conrelid")))],
+				[
+					C.join(
+						C.join(i.item, k.item, C.eq(k.col("conrelid"), i.col("indrelid"))),
+						t.item,
+						C.eq(t.col("oid"), k.col("conrelid"))
+					)
+				],
 				C.and([
+					C.eq(i.col("indexrelid"), c.col("oid")),
 					C.eq(k.col("conindid"), c.col("oid")),
 					C.inList(k.col("contype"), C.letters(["p", "u", "x"]))
 				])
@@ -514,6 +537,61 @@ const relationWithin = (c: C.CatalogSource): C.CatalogExpr => {
 	)
 }
 
+/** The columns of a pg_class row the description reads, which the CTE `relation` carries (relationsOf). */
+const relationColumns = [
+	"oid",
+	"relname",
+	"relkind",
+	"relowner",
+	"relpersistence",
+	"reloptions",
+	"relreplident",
+	"relrowsecurity",
+	"relforcerowsecurity"
+] as const
+
+/**
+ * The CTE `relation`: every relation of the schema $1, `own`, whether it is no extension's member, and its pg_class
+ * row's columns the description reads (relationColumns), each read once: a relation the namespace's dependencies
+ * reach (sql/catalog.ts namespaceMemberCte), a composite type's by its type, which they reach, and an index by the
+ * relation it indexes, which lies in its schema (index.c index_create; ALTER TABLE ... SET SCHEMA moves its indexes,
+ * and no command moves an index alone). So a description reads its schema's relations by index probes, each
+ * relation's row and membership once, never a scan of pg_class.
+ */
+const relationsOf = (): C.CatalogCte => {
+	const m = C.namespaceMembers("pg_class", "m")
+	const t = C.namespaceMembers("pg_type", "t")
+	const i = C.from("pg_index", "i")
+	const c = C.from("pg_class", "c")
+	const row = (of: C.CatalogSource): NonEmptyReadonlyArray<C.CatalogExpr> => [
+		notExtensionMember("pg_class", of.col("oid")),
+		...Arr.map(relationColumns, (column) => of.col(column))
+	]
+	return C.cte(
+		"relation",
+		["own", ...relationColumns],
+		C.union([
+			C.catalogCore(row(m), [m.item], undefined),
+			C.catalogCore(
+				row(c),
+				[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],
+				C.eq(t.col("typtype"), C.letter("c"))
+			),
+			C.catalogCore(
+				row(c),
+				[
+					C.join(
+						C.join(m.item, i.item, C.eq(i.col("indrelid"), m.col("oid"))),
+						c.item,
+						C.eq(c.col("oid"), i.col("indexrelid"))
+					)
+				],
+				undefined
+			)
+		])
+	)
+}
+
 /**
  * Each fact of a schema's description, four text columns: its key, the identity of the object it describes and of the
  * relation it lies in (the object's own for an object that lies in none), and its description; $1 the schema read, $2
@@ -531,10 +609,15 @@ const relationWithin = (c: C.CatalogSource): C.CatalogExpr => {
  * or materialized view's and `row security <s>.<t>` of a table's, never parts of the relation's: an object of the
  * manifest sets each (`replicaIdentity:`, `rowSecurity:`), the table's other facts are its own, and so every fact is
  * one object's.
+ *
+ * Every object is read by index probes keyed by the schema's oid and the objects' own (relationsOf,
+ * sql/catalog.ts namespaceMemberCte), so a description reads blocks in proportion to its schema's objects, never to the
+ * database's catalogs. A type is one the namespace's dependencies reach, which is never a dependent type: an implicit
+ * array and a relation's row type are not described, by construction, a composite type's own among those described.
  */
 const descriptionSelect = (): C.CatalogSelect => {
 	const n = C.from("pg_namespace", "n")
-	const c = C.from("pg_class", "c")
+	const c = C.fromCte("relation", "c")
 	const a = C.from("pg_attribute", "a")
 	const k = C.from("pg_constraint", "k")
 	const t = C.from("pg_type", "t")
@@ -543,7 +626,6 @@ const descriptionSelect = (): C.CatalogSelect => {
 	const x = C.from("pg_statistic_ext", "x")
 	const policy = C.from("pg_policy", "p")
 	const rule = C.from("pg_rewrite", "r")
-	const relationKinds = C.letters(["r", "p", "m", "v", "S", "f", "c", "i", "I"])
 	const notValid = (): C.CatalogExpr => {
 		const i = C.from("pg_index", "i")
 		return C.scalar(
@@ -689,19 +771,6 @@ const descriptionSelect = (): C.CatalogSelect => {
 			)
 		)
 	}
-	const notComposite = (): C.CatalogExpr => {
-		const r = C.from("pg_class", "r")
-		return C.notExists(
-			C.anyRow(
-				[r.item],
-				C.and([C.eq(r.col("oid"), t.col("typrelid")), C.ne(r.col("relkind"), C.letter("c"))])
-			)
-		)
-	}
-	const notArray = (): C.CatalogExpr => {
-		const e = C.from("pg_type", "e")
-		return C.notExists(C.anyRow([e.item], C.eq(e.col("typarray"), t.col("oid"))))
-	}
 	/** A domain's identity, `domain:`, and any other type's, `type:`. */
 	const typeIdent = (of: C.CatalogSource): C.CatalogExpr =>
 		C.caseOf(
@@ -709,328 +778,278 @@ const descriptionSelect = (): C.CatalogSelect => {
 			[{ when: C.letter("d"), result: identOf("domain", [of.col("typname")]) }],
 			identOf("type", [of.col("typname")])
 		)
-	const relations = C.inNamespace(c.item, n, c.col("relnamespace"))
-	return C.union([
-		C.catalogCore(
-			[
-				C.concat([C.text("schema "), C.catalogCall("quote_ident", [C.param(2, "text")])]),
-				C.concat([C.text("schema:"), C.param(2, "text")]),
-				C.concat([C.text("schema:"), C.param(2, "text")]),
-				parts([owner(n.col("nspowner"))])
-			],
-			[n.item],
-			inSchema(n)
-		),
-		C.catalogCore(
-			[
-				keyOf("relation", [c.col("relname")]),
-				relationIdent(c),
-				relationWithin(c),
-				parts([
-					labelled("kind ", C.asText(c.col("relkind"))),
-					owner(c.col("relowner")),
-					C.caseOf(
-						c.col("relpersistence"),
-						[
-							{ when: C.letter("u"), result: C.text("unlogged") },
-							{ when: C.letter("t"), result: C.text("temporary") }
-						],
-						undefined
-					),
-					labelled("options ", C.asText(c.col("reloptions"))),
-					C.caseWhen(
-						[
-							{
-								when: C.inList(c.col("relkind"), C.letters(["m", "v"])),
-								result: labelled(
-									"as ",
-									C.catalogCall("pg_get_viewdef", [c.col("oid"), C.bool(false)])
-								)
-							},
-							{
-								when: C.inList(c.col("relkind"), C.letters(["i", "I"])),
-								result: C.catalogCall("pg_get_indexdef", [c.col("oid")])
-							}
-						],
-						undefined
-					),
-					notValid(),
-					sequence(),
-					ownedBy()
+	const relations = c.item
+	const types = C.namespaceMembers("pg_type", "t")
+	return C.withCtes(
+		[C.namespaceMemberCte(schemaRead), relationsOf()],
+		C.union([
+			C.catalogCore(
+				[
+					C.concat([C.text("schema "), C.catalogCall("quote_ident", [C.param(2, "text")])]),
+					C.concat([C.text("schema:"), C.param(2, "text")]),
+					C.concat([C.text("schema:"), C.param(2, "text")]),
+					parts([owner(n.col("nspowner"))])
+				],
+				[n.item],
+				inSchema(n)
+			),
+			C.catalogCore(
+				[
+					keyOf("relation", [c.col("relname")]),
+					relationIdent(c),
+					relationWithin(c),
+					parts([
+						labelled("kind ", C.asText(c.col("relkind"))),
+						owner(c.col("relowner")),
+						C.caseOf(
+							c.col("relpersistence"),
+							[
+								{ when: C.letter("u"), result: C.text("unlogged") },
+								{ when: C.letter("t"), result: C.text("temporary") }
+							],
+							undefined
+						),
+						labelled("options ", C.asText(c.col("reloptions"))),
+						C.caseWhen(
+							[
+								{
+									when: C.inList(c.col("relkind"), C.letters(["m", "v"])),
+									result: labelled(
+										"as ",
+										C.catalogCall("pg_get_viewdef", [c.col("oid"), C.bool(false)])
+									)
+								},
+								{
+									when: C.inList(c.col("relkind"), C.letters(["i", "I"])),
+									result: C.catalogCall("pg_get_indexdef", [c.col("oid")])
+								}
+							],
+							undefined
+						),
+						notValid(),
+						sequence(),
+						ownedBy()
+					])
+				],
+				[relations],
+				c.col("own")
+			),
+			C.catalogCore(
+				[
+					keyOf("replica identity", [c.col("relname")]),
+					identOf("replicaIdentity", [c.col("relname")]),
+					containerIdent(c),
+					C.asText(c.col("relreplident"))
+				],
+				[relations],
+				C.and([C.inList(c.col("relkind"), C.letters(["r", "p", "m"])), c.col("own")])
+			),
+			C.catalogCore(
+				[
+					keyOf("row security", [c.col("relname")]),
+					identOf("rowSecurity", [c.col("relname")]),
+					containerIdent(c),
+					parts([
+						C.caseWhen(
+							[{ when: c.col("relrowsecurity"), result: C.text("enabled") }],
+							C.text("disabled")
+						),
+						when(c.col("relforcerowsecurity"), C.text("forced"))
+					])
+				],
+				[relations],
+				C.and([C.inList(c.col("relkind"), C.letters(["r", "p"])), c.col("own")])
+			),
+			C.catalogCore(
+				[
+					keyOf("column", [c.col("relname"), a.col("attname")]),
+					identOf("column", [c.col("relname"), a.col("attname")]),
+					containerIdent(c),
+					parts([
+						C.catalogCall("format_type", [a.col("atttypid"), a.col("atttypmod")]),
+						collationOf(a.col("attcollation")),
+						when(a.col("attnotnull"), C.text("not null")),
+						C.caseOf(
+							a.col("attidentity"),
+							[
+								{ when: C.letter("a"), result: C.text("generated always as identity") },
+								{ when: C.letter("d"), result: C.text("generated by default as identity") }
+							],
+							undefined
+						),
+						columnDefault()
+					])
+				],
+				[C.join(relations, a.item, C.eq(a.col("attrelid"), c.col("oid")))],
+				C.and([
+					C.inList(c.col("relkind"), C.letters(["r", "p", "f", "c"])),
+					C.gt(a.col("attnum"), C.literal(0n, "smallint")),
+					C.not(a.col("attisdropped")),
+					c.col("own")
 				])
-			],
-			[relations],
-			C.and([
-				inSchema(n),
-				C.inList(c.col("relkind"), relationKinds),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		),
-		C.catalogCore(
-			[
-				keyOf("replica identity", [c.col("relname")]),
-				identOf("replicaIdentity", [c.col("relname")]),
-				containerIdent(c),
-				C.asText(c.col("relreplident"))
-			],
-			[relations],
-			C.and([
-				inSchema(n),
-				C.inList(c.col("relkind"), C.letters(["r", "p", "m"])),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		),
-		C.catalogCore(
-			[
-				keyOf("row security", [c.col("relname")]),
-				identOf("rowSecurity", [c.col("relname")]),
-				containerIdent(c),
-				parts([
-					C.caseWhen(
-						[{ when: c.col("relrowsecurity"), result: C.text("enabled") }],
-						C.text("disabled")
-					),
-					when(c.col("relforcerowsecurity"), C.text("forced"))
-				])
-			],
-			[relations],
-			C.and([
-				inSchema(n),
-				C.inList(c.col("relkind"), C.letters(["r", "p"])),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		),
-		C.catalogCore(
-			[
-				keyOf("column", [c.col("relname"), a.col("attname")]),
-				identOf("column", [c.col("relname"), a.col("attname")]),
-				containerIdent(c),
-				parts([
-					C.catalogCall("format_type", [a.col("atttypid"), a.col("atttypmod")]),
-					collationOf(a.col("attcollation")),
-					when(a.col("attnotnull"), C.text("not null")),
-					C.caseOf(
-						a.col("attidentity"),
-						[
-							{ when: C.letter("a"), result: C.text("generated always as identity") },
-							{ when: C.letter("d"), result: C.text("generated by default as identity") }
-						],
-						undefined
-					),
-					columnDefault()
-				])
-			],
-			[
-				C.inNamespace(
-					C.join(a.item, c.item, C.eq(c.col("oid"), a.col("attrelid"))),
-					n,
-					c.col("relnamespace")
-				)
-			],
-			C.and([
-				inSchema(n),
-				C.inList(c.col("relkind"), C.letters(["r", "p", "f", "c"])),
-				C.gt(a.col("attnum"), C.literal(0n, "smallint")),
-				C.not(a.col("attisdropped")),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		),
-		C.catalogCore(
-			[
-				keyOf("constraint", [c.col("relname"), k.col("conname")]),
-				identOf("constraint", [c.col("relname"), k.col("conname")]),
-				containerIdent(c),
-				C.catalogCall("pg_get_constraintdef", [k.col("oid")])
-			],
-			[
-				C.inNamespace(
-					C.join(k.item, c.item, C.eq(c.col("oid"), k.col("conrelid"))),
-					n,
-					c.col("relnamespace")
-				)
-			],
-			C.and([
-				inSchema(n),
-				C.notInList(k.col("contype"), C.letters(["n", "t"])),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		),
-		C.catalogCore(
-			[
-				keyOf("domain constraint", [t.col("typname"), k.col("conname")]),
-				identOf("domain", [t.col("typname")]),
-				identOf("domain", [t.col("typname")]),
-				C.catalogCall("pg_get_constraintdef", [k.col("oid")])
-			],
-			[
-				C.inNamespace(
-					C.join(k.item, t.item, C.eq(t.col("oid"), k.col("contypid"))),
-					n,
-					t.col("typnamespace")
-				)
-			],
-			C.and([inSchema(n), notExtensionMember("pg_type", t.col("oid"))])
-		),
-		C.catalogCore(
-			[
-				keyOf("type", [t.col("typname")]),
-				typeIdent(t),
-				typeIdent(t),
-				parts([
-					labelled("kind ", C.asText(t.col("typtype"))),
-					owner(t.col("typowner")),
-					when(
-						C.eq(t.col("typtype"), C.letter("d")),
+			),
+			C.catalogCore(
+				[
+					keyOf("constraint", [c.col("relname"), k.col("conname")]),
+					identOf("constraint", [c.col("relname"), k.col("conname")]),
+					containerIdent(c),
+					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
+				],
+				[C.join(relations, k.item, C.eq(k.col("conrelid"), c.col("oid")))],
+				C.and([C.notInList(k.col("contype"), C.letters(["n", "t"])), c.col("own")])
+			),
+			C.catalogCore(
+				[
+					keyOf("domain constraint", [t.col("typname"), k.col("conname")]),
+					identOf("domain", [t.col("typname")]),
+					identOf("domain", [t.col("typname")]),
+					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
+				],
+				[C.join(types.item, k.item, C.eq(k.col("contypid"), t.col("oid")))],
+				notExtensionMember("pg_type", t.col("oid"))
+			),
+			C.catalogCore(
+				[
+					keyOf("type", [t.col("typname")]),
+					typeIdent(t),
+					typeIdent(t),
+					parts([
+						labelled("kind ", C.asText(t.col("typtype"))),
+						owner(t.col("typowner")),
+						when(
+							C.eq(t.col("typtype"), C.letter("d")),
+							labelled(
+								"over ",
+								C.catalogCall("format_type", [t.col("typbasetype"), t.col("typtypmod")])
+							)
+						),
+						collationOf(t.col("typcollation")),
+						when(t.col("typnotnull"), C.text("not null")),
 						labelled(
-							"over ",
-							C.catalogCall("format_type", [t.col("typbasetype"), t.col("typtypmod")])
+							"default ",
+							C.catalogCall("pg_get_expr", [t.col("typdefaultbin"), C.literal(0n, "oid")])
 						)
-					),
-					collationOf(t.col("typcollation")),
-					when(t.col("typnotnull"), C.text("not null")),
-					labelled(
-						"default ",
-						C.catalogCall("pg_get_expr", [t.col("typdefaultbin"), C.literal(0n, "oid")])
-					)
-				])
-			],
-			[C.inNamespace(t.item, n, t.col("typnamespace"))],
-			C.and([inSchema(n), notComposite(), notArray(), notExtensionMember("pg_type", t.col("oid"))])
-		),
-		C.catalogCore(
-			[
-				C.concat([
-					...keyParts("function", [p.col("proname")]),
-					C.text("("),
-					C.catalogCall("pg_get_function_identity_arguments", [p.col("oid")]),
-					C.text(")")
-				]),
-				identOf("function", [p.col("proname")]),
-				identOf("function", [p.col("proname")]),
-				parts([
-					owner(p.col("proowner")),
-					C.caseWhen(
-						[
-							{
-								when: C.and([
-									C.eq(p.col("provolatile"), C.letter("i")),
-									C.not(stringBodied(p.col("prosrc")))
-								]),
-								result: labelled(
-									"constant returning ",
-									C.catalogCall("format_type", [p.col("prorettype"), C.literal(-1n, "integer")])
-								)
-							},
-							{
-								when: C.and([C.eq(p.col("prokind"), C.letter("f")), stringBodied(p.col("prosrc"))]),
-								result: plpgsqlHeader(p.col("oid"), p.col("prosrc"))
-							},
-							{
-								when: C.inList(p.col("prokind"), C.letters(["f", "p"])),
-								result: C.catalogCall("pg_get_functiondef", [p.col("oid")])
-							}
-						],
-						labelled("kind ", C.asText(p.col("prokind")))
-					)
-				])
-			],
-			[C.inNamespace(p.item, n, p.col("pronamespace"))],
-			C.and([inSchema(n), notExtensionMember("pg_proc", p.col("oid"))])
-		),
-		C.catalogCore(
-			[
-				keyOf("trigger", [c.col("relname"), g.col("tgname")]),
-				identOf("trigger", [c.col("relname"), g.col("tgname")]),
-				containerIdent(c),
-				parts([
-					C.catalogCall("pg_get_triggerdef", [g.col("oid"), C.bool(false)]),
-					when(
-						C.ne(g.col("tgenabled"), C.letter("O")),
-						labelled("enabled ", C.asText(g.col("tgenabled")))
-					)
-				])
-			],
-			[
-				C.inNamespace(
-					C.join(g.item, c.item, C.eq(c.col("oid"), g.col("tgrelid"))),
-					n,
-					c.col("relnamespace")
-				)
-			],
-			C.and([inSchema(n), C.not(g.col("tgisinternal"))])
-		),
-		C.catalogCore(
-			[
-				keyOf("statistics", [x.col("stxname")]),
-				identOf("statistics", [x.col("stxname")]),
-				containerOf(x.col("stxrelid")),
-				parts([
-					owner(x.col("stxowner")),
-					labelled("kinds ", C.asText(x.col("stxkind"))),
-					statisticsColumns(),
-					labelled(
-						"expressions ",
-						C.asText(C.catalogCall("pg_get_statisticsobjdef_expressions", [x.col("oid")]))
-					),
-					statisticsTable(),
-					labelled("statistics target ", C.asText(x.col("stxstattarget")))
-				])
-			],
-			[C.inNamespace(x.item, n, x.col("stxnamespace"))],
-			inSchema(n)
-		),
-		C.catalogCore(
-			[
-				keyOf("policy", [c.col("relname"), policy.col("polname")]),
-				identOf("policy", [c.col("relname"), policy.col("polname")]),
-				containerIdent(c),
-				parts([
-					labelled("command ", C.asText(policy.col("polcmd"))),
-					C.caseWhen(
-						[{ when: policy.col("polpermissive"), result: C.text("permissive") }],
-						C.text("restrictive")
-					),
-					labelled(
-						"using ",
-						C.catalogCall("pg_get_expr", [policy.col("polqual"), policy.col("polrelid")])
-					),
-					labelled(
-						"check ",
-						C.catalogCall("pg_get_expr", [policy.col("polwithcheck"), policy.col("polrelid")])
-					),
-					policyRoles()
-				])
-			],
-			[
-				C.inNamespace(
-					C.join(policy.item, c.item, C.eq(c.col("oid"), policy.col("polrelid"))),
-					n,
-					c.col("relnamespace")
-				)
-			],
-			inSchema(n)
-		),
-		C.catalogCore(
-			[
-				keyOf("rule", [c.col("relname"), rule.col("rulename")]),
-				identOf("rule", [c.col("relname"), rule.col("rulename")]),
-				containerIdent(c),
-				C.catalogCall("pg_get_ruledef", [rule.col("oid"), C.bool(false)])
-			],
-			[
-				C.inNamespace(
-					C.join(rule.item, c.item, C.eq(c.col("oid"), rule.col("ev_class"))),
-					n,
-					c.col("relnamespace")
-				)
-			],
-			C.and([
-				inSchema(n),
-				C.ne(rule.col("rulename"), C.literal("_RETURN", "name")),
-				notExtensionMember("pg_class", c.col("oid"))
-			])
-		)
-	])
+					])
+				],
+				[types.item],
+				notExtensionMember("pg_type", t.col("oid"))
+			),
+			C.catalogCore(
+				[
+					C.concat([
+						...keyParts("function", [p.col("proname")]),
+						C.text("("),
+						C.catalogCall("pg_get_function_identity_arguments", [p.col("oid")]),
+						C.text(")")
+					]),
+					identOf("function", [p.col("proname")]),
+					identOf("function", [p.col("proname")]),
+					parts([
+						owner(p.col("proowner")),
+						C.caseWhen(
+							[
+								{
+									when: C.and([
+										C.eq(p.col("provolatile"), C.letter("i")),
+										C.not(stringBodied(p.col("prosrc")))
+									]),
+									result: labelled(
+										"constant returning ",
+										C.catalogCall("format_type", [p.col("prorettype"), C.literal(-1n, "integer")])
+									)
+								},
+								{
+									when: C.and([
+										C.eq(p.col("prokind"), C.letter("f")),
+										stringBodied(p.col("prosrc"))
+									]),
+									result: plpgsqlHeader(p.col("oid"), p.col("prosrc"))
+								},
+								{
+									when: C.inList(p.col("prokind"), C.letters(["f", "p"])),
+									result: C.catalogCall("pg_get_functiondef", [p.col("oid")])
+								}
+							],
+							labelled("kind ", C.asText(p.col("prokind")))
+						)
+					])
+				],
+				[C.namespaceMembers("pg_proc", "p").item],
+				notExtensionMember("pg_proc", p.col("oid"))
+			),
+			C.catalogCore(
+				[
+					keyOf("trigger", [c.col("relname"), g.col("tgname")]),
+					identOf("trigger", [c.col("relname"), g.col("tgname")]),
+					containerIdent(c),
+					parts([
+						C.catalogCall("pg_get_triggerdef", [g.col("oid"), C.bool(false)]),
+						when(
+							C.ne(g.col("tgenabled"), C.letter("O")),
+							labelled("enabled ", C.asText(g.col("tgenabled")))
+						)
+					])
+				],
+				[C.join(relations, g.item, C.eq(g.col("tgrelid"), c.col("oid")))],
+				C.not(g.col("tgisinternal"))
+			),
+			C.catalogCore(
+				[
+					keyOf("statistics", [x.col("stxname")]),
+					identOf("statistics", [x.col("stxname")]),
+					containerOf(x.col("stxrelid")),
+					parts([
+						owner(x.col("stxowner")),
+						labelled("kinds ", C.asText(x.col("stxkind"))),
+						statisticsColumns(),
+						labelled(
+							"expressions ",
+							C.asText(C.catalogCall("pg_get_statisticsobjdef_expressions", [x.col("oid")]))
+						),
+						statisticsTable(),
+						labelled("statistics target ", C.asText(x.col("stxstattarget")))
+					])
+				],
+				[C.namespaceMembers("pg_statistic_ext", "x").item],
+				undefined
+			),
+			C.catalogCore(
+				[
+					keyOf("policy", [c.col("relname"), policy.col("polname")]),
+					identOf("policy", [c.col("relname"), policy.col("polname")]),
+					containerIdent(c),
+					parts([
+						labelled("command ", C.asText(policy.col("polcmd"))),
+						C.caseWhen(
+							[{ when: policy.col("polpermissive"), result: C.text("permissive") }],
+							C.text("restrictive")
+						),
+						labelled(
+							"using ",
+							C.catalogCall("pg_get_expr", [policy.col("polqual"), policy.col("polrelid")])
+						),
+						labelled(
+							"check ",
+							C.catalogCall("pg_get_expr", [policy.col("polwithcheck"), policy.col("polrelid")])
+						),
+						policyRoles()
+					])
+				],
+				[C.join(relations, policy.item, C.eq(policy.col("polrelid"), c.col("oid")))],
+				undefined
+			),
+			C.catalogCore(
+				[
+					keyOf("rule", [c.col("relname"), rule.col("rulename")]),
+					identOf("rule", [c.col("relname"), rule.col("rulename")]),
+					containerIdent(c),
+					C.catalogCall("pg_get_ruledef", [rule.col("oid"), C.bool(false)])
+				],
+				[C.join(relations, rule.item, C.eq(rule.col("ev_class"), c.col("oid")))],
+				C.and([C.ne(rule.col("rulename"), C.literal("_RETURN", "name")), c.col("own")])
+			)
+		])
+	)
 }
 
 /**
@@ -1044,7 +1063,7 @@ interface Fact {
 	readonly description: string
 }
 
-const descriptions: CatalogQuery<Fact> = {
+export const descriptions: CatalogQuery<Fact> = {
 	sql: emitCatalog(descriptionSelect()),
 	what: "a fact's key, its object's and its relation's identities, and its description",
 	row: ([key, object, within, description]) =>
@@ -1063,24 +1082,26 @@ const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
 	const p = C.from("pg_proc", "p")
 	return {
 		sql: emitCatalog(
-			C.query(
-				[
-					C.asText(n.col("nspname")),
-					C.asText(p.col("proname")),
-					C.catalogCall("encode", [
-						C.catalogCall("sha256", [
-							C.catalogCall("convert_to", [p.col("prosrc"), C.literal("UTF8", "name")])
-						]),
-						C.text("hex")
+			C.withCtes(
+				[C.namespaceMemberCte(C.arrayParam(1, "text"))],
+				C.query(
+					[
+						C.asText(n.col("nspname")),
+						C.asText(p.col("proname")),
+						C.catalogCall("encode", [
+							C.catalogCall("sha256", [
+								C.catalogCall("convert_to", [p.col("prosrc"), C.literal("UTF8", "name")])
+							]),
+							C.text("hex")
+						])
+					],
+					[C.inNamespace(C.namespaceMembers("pg_proc", "p").item, n, p.col("pronamespace"))],
+					C.and([
+						C.eq(p.col("prokind"), C.letter("f")),
+						stringBodied(p.col("prosrc")),
+						notExtensionMember("pg_proc", p.col("oid"))
 					])
-				],
-				[C.inNamespace(p.item, n, p.col("pronamespace"))],
-				C.and([
-					C.any(n.col("nspname"), C.arrayParam(1, "text")),
-					C.eq(p.col("prokind"), C.letter("f")),
-					stringBodied(p.col("prosrc")),
-					notExtensionMember("pg_proc", p.col("oid"))
-				])
+				)
 			)
 		),
 		what: "a function's schema, its name and its source's digest",

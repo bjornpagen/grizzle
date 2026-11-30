@@ -191,6 +191,11 @@ export type CatalogExpr =
 	| { readonly kind: "exists"; readonly query: CatalogSelect; readonly not: boolean }
 	| { readonly kind: "scalar"; readonly query: CatalogSelect }
 	| {
+			/** ARRAY(<query>): the values of a read of one column, as an array, empty for none. */
+			readonly kind: "arrayRead"
+			readonly query: CatalogSelect
+	  }
+	| {
 			readonly kind: "case"
 			readonly operand: CatalogExpr | undefined
 			readonly whens: NonEmptyReadonlyArray<{
@@ -439,6 +444,60 @@ export const inNamespace = (
 	namespace: CatalogExpr
 ): CatalogFrom => join(rows, n.item, eq(n.col("oid"), namespace))
 
+/**
+ * A catalog whose rows a namespace's dependencies reach (namespaceMemberCte): pg_class's every relation but an index, a
+ * composite type's relation and a TOAST table (heap.c heap_create_with_catalog); pg_type's every type but a dependent
+ * one, an implicit array or a relation's row type, a multirange among those reached (pg_type.c
+ * GenerateTypeDependencies); pg_proc's every function (pg_proc.c ProcedureCreate); pg_statistic_ext's every statistics
+ * object (statscmds.c CreateStatistics).
+ */
+export type NamespacedCatalog = "pg_class" | "pg_type" | "pg_proc" | "pg_statistic_ext"
+
+/**
+ * The CTE `namespace_member(classid, objid)`: every object that lies in the namespaces `names` (a text[]) names, by the
+ * dependency PostgreSQL records of each on its namespace, read once by pg_depend_reference_index keyed by the
+ * namespaces' oids (an InitPlan): no index of pg_class, pg_type or pg_proc leads with the namespace (each leads with
+ * the name), so a read of a namespace's objects by `relnamespace` scans the whole catalog, every schema's objects; this
+ * one reads the namespaces' own. ALTER ... SET SCHEMA moves the dependency with the object (pg_depend.c
+ * changeDependencyFor), so the objects are exactly the namespaces' of the kinds NamespacedCatalog names. It states no
+ * catalog of its own, so no index but the reference index serves it: a catalog's equality would let a plan read the
+ * dependencies of every object of that catalog by pg_depend_depender_index, the database's whole. A name no namespace
+ * holds names none. A read of namespaceMembers states it among its CTEs.
+ */
+export const namespaceMemberCte = (names: CatalogExpr): CatalogCte => {
+	const d = from("pg_depend", "d")
+	const n = from("pg_namespace", "n")
+	return cte(
+		"namespace_member",
+		["classid", "objid"],
+		query(
+			[d.col("classid"), d.col("objid")],
+			[d.item],
+			and([
+				eq(d.col("refclassid"), catalogRegclass("pg_namespace")),
+				any(
+					d.col("refobjid"),
+					arrayRead(query([n.col("oid")], [n.item], any(n.col("nspname"), names)))
+				)
+			])
+		)
+	)
+}
+
+/** The rows of `catalog` among the read's namespace members (namespaceMemberCte) under `alias`, each by its oid. */
+export const namespaceMembers = (catalog: NamespacedCatalog, alias: string): CatalogSource => {
+	const m = fromCte("namespace_member", `${alias}_member`)
+	const o = from(catalog, alias)
+	return {
+		item: join(
+			m.item,
+			o.item,
+			and([eq(m.col("classid"), catalogRegclass(catalog)), eq(o.col("oid"), m.col("objid"))])
+		),
+		col: o.col
+	}
+}
+
 export const crossJoin = (left: CatalogFrom, right: CatalogFrom): CatalogFrom => ({
 	kind: "crossJoin",
 	left,
@@ -577,6 +636,9 @@ export const notExists = (query: CatalogSelect): CatalogExpr => ({
 
 /** A scalar subquery: its one value, or NULL for no row. */
 export const scalar = (query: CatalogSelect): CatalogExpr => ({ kind: "scalar", query })
+
+/** ARRAY(<query>): the values `query`, a read of one column, reads, as an array. */
+export const arrayRead = (query: CatalogSelect): CatalogExpr => ({ kind: "arrayRead", query })
 
 /** CASE WHEN ... END, NULL where no WHEN holds and `otherwise` is undefined. */
 export const caseWhen = (

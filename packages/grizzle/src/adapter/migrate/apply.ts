@@ -402,23 +402,28 @@ const schemaOwner: CatalogQuery<string> = {
  * The tables of the schemas $2 that carry an immutability guard of $1 (physical/ddl/immutable.ts
  * immutableTriggerName, immutableTruncateTriggerName), each as `<schema>.<table>`: the tables a no-transaction custom
  * file's statement may not write, read where the file runs, under the apply lock, so a folder applied before it in the
- * same apply, which adds or drops a guard, is read as it left them.
+ * same apply, which adds or drops a guard, is read as it left them. The schemas' tables are read by their namespaces
+ * (sql/catalog.ts namespaceMemberCte) and each one's triggers by its oid, never a scan of pg_trigger.
  */
 const guardedTables: CatalogQuery<string> = (() => {
 	const g = C.from("pg_trigger", "g")
-	const c = C.from("pg_class", "c")
+	const c = C.namespaceMembers("pg_class", "c")
 	const n = C.from("pg_namespace", "n")
 	return {
 		sql: emitCatalog(
-			C.query(
-				[C.asText(n.col("nspname")), C.asText(c.col("relname"))],
-				[g.item, c.item, n.item],
-				C.and([
-					C.eq(g.col("tgrelid"), c.col("oid")),
-					C.eq(c.col("relnamespace"), n.col("oid")),
-					C.any(g.col("tgname"), C.arrayParam(1, "text")),
-					C.any(n.col("nspname"), C.arrayParam(2, "text"))
-				])
+			C.withCtes(
+				[C.namespaceMemberCte(C.arrayParam(2, "text"))],
+				C.query(
+					[C.asText(n.col("nspname")), C.asText(c.col("relname"))],
+					[
+						C.inNamespace(
+							C.join(c.item, g.item, C.eq(g.col("tgrelid"), c.col("oid"))),
+							n,
+							c.col("relnamespace")
+						)
+					],
+					C.any(g.col("tgname"), C.arrayParam(1, "text"))
+				)
 			)
 		),
 		what: "a guarded table",
