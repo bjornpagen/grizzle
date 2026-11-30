@@ -1118,9 +1118,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	}
 }
 
-/** Normalizes and encodes one application's inputs.
- *
- * Binding one application's inputs to a WriteProgram, before any SQL is sent.
+/** Binding one application's inputs to a WriteProgram, before any SQL is sent: its inputs normalized and encoded.
  *
  * 1. Admission of every declared parameter's value, a relation parameter's facts normalized: a value missing or outside
  *    its type is its EncodingFailure, whatever the members hold, so no law the members break answers for an
@@ -1130,8 +1128,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
  *    deletions. A conflict is invariant-rejected with the key law before any SQL is sent, once every member is
  *    admitted. A commit is never split, whatever its members' sizes.
  * 3. Each statement's placeholder texts, through the statement's own encoders: a member slot's normalized facts as its
- *    arrays, a declared parameter's value (a ChangeSet.bind value under its private name, or the caller's), and an
- *    attachment's delivered parent keys from its parent statement's rows. A statement whose rows need an input that
+ *    arrays, and a declared parameter's value (a ChangeSet.bind value under its private name, or the caller's). A statement whose rows need an input that
  *    holds no fact writes and returns nothing, so it is not sent, nor, of a single statement, a part whose does: the
  *    statement is sent as the units of its other parts (runtime/write/parted.ts), and as none where no part is left. A
  *    column whose array would be longer than one string holds is refused as its LiteralBound, which the shell raises

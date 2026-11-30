@@ -234,7 +234,7 @@ export interface NestedGeneratedNull extends GeneratedNull {
 	readonly key: FillRefusal["key"]
 }
 
-/** A walk's refusal as the nested write's (fold.ts fillRefusal), a generated field with no value at the row it stopped. */
+/** A walk's refusal as the nested write's (fill.ts fillRefusal), a generated field with no value at the row it stopped. */
 const nestedRefusal = (
 	refused: FillRefusal,
 	place: EncodingPlace

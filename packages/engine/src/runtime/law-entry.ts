@@ -140,7 +140,7 @@ const patternsSource = (patterns: Patterns): string => {
 /**
  * A law as grizzle's artifacts record it (types/changeset RecordedLaw): what it states, with `entry` beside it where its
  * statements' author declares one, and nothing beside it otherwise, so a schema whose author declares no entry records
- * its laws as they state themselves and its artifacts are what they were before entries existed.
+ * its laws as they state themselves.
  */
 export const recordedLaw = (law: StatedLaw, entry: StatedEntry): RecordedLaw =>
 	entry.kind === "declared" ? Object.freeze({ ...law, entry }) : law

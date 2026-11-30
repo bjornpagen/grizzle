@@ -815,7 +815,7 @@ interface Interval {
 /**
  * Where a row being filled stands (ir/fill.ts FillAt): a row the ChangeSet writes itself (`top`); a walk's first row at a
  * member's position, of its family by key, its owner outside the walk, as a fresh owner's counted fill enters a nested
- * owner (write/bind.ts freshOwners, `entered`); a tree's root, of its tree's family, at its tree's first interval
+ * owner (runtime/write/bind.ts freshOwners, `entered`); a tree's root, of its tree's family, at its tree's first interval
  * (`root`); or a member the walk reaches in its owner's family, by key, at its slot `at` under the family's count field
  * `count`, after the member before it (`predecessor`, none at its first slot), a tree node at its interval (`tree`, none
  * for a member of a family that is no tree of its relation). A member holds its one step from its owner, never its whole
@@ -936,7 +936,7 @@ const keyOf = (row: Row): Readonly<Record<string, KeyHost>> | undefined =>
  * A column of a row the walk filled before the row it fills now reads it, which the fill order guarantees: its value, a
  * generated field's evaluated where it is first read, over the columns of its row it reads, each filled before it
  * too. No write carries a generated field, so a row whose walk entered it with the columns an earlier walk wrote holds
- * none, as a fresh owner's counted fill holds its owner, whose sequences that walk filled (write/bind.ts freshOwners).
+ * none, as a fresh owner's counted fill holds its owner, whose sequences that walk filled (runtime/write/bind.ts freshOwners).
  */
 const filledBefore = (
 	from: Row,

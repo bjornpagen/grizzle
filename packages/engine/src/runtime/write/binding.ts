@@ -1,5 +1,5 @@
 /**
- * A compiled write's binding: what binding one application of it reads besides the call's own values (write/program/
+ * A compiled write's binding: what binding one application of it reads besides the call's own values (runtime/write/
  * bind.ts bindWrite), every judgment it would otherwise take from the law model decided once, when the write compiles
  * (write/program/decide.ts decideBinding), and carried in the program as plain data. Binding reads the program and the
  * call's values, and never the law model: what a stratum's appends fill, which facts each slot's statement proposes,
@@ -209,7 +209,7 @@ export interface NestedAt {
 export interface Binding {
 	/** Each array member of the ChangeSet, in its strata's order. */
 	readonly members: ReadonlyArray<MemberAt>
-	/** The slot groups, as normalization reads them (write/normalize/normalize.ts GroupData). */
+	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */
 	readonly groups: ReadonlyArray<GroupData>
 	/** Each stratum's nested layouts, in the strata's order. */
 	readonly nested: ReadonlyArray<NestedAt>

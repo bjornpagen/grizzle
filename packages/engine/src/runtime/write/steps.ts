@@ -110,6 +110,16 @@ interface WritePart {
 /** What a statement's rows are read as: the relation they are facts of, and their result. */
 export type RowsStep = Pick<Extract<WriteStep, { readonly kind: "write" }>, "relation" | "result">
 
+/** The rows of `rows`, a statement's tagged rows, behind the tag `tag`, each cut to its `width` columns after it. */
+const taggedRows = (
+	rows: ReadonlyArray<ReadonlyArray<OutputText>>,
+	tag: number,
+	width: number
+): ReadonlyArray<ReadonlyArray<OutputText>> => {
+	const own = String(tag)
+	return rows.flatMap((row) => (row[0] === own ? [row.slice(1, 1 + width)] : []))
+}
+
 /** The write steps a statement's rows are read as, each with its own rows: a write step's are the statement's, a single
  * statement's and a family write's parts' are its rows of their tag, cut to their width; no other step has rows the
  * outcome reads. */
@@ -127,23 +137,17 @@ export const writeRows = (
 		case "write":
 			return [{ step, rows, returned: "facts" }]
 		case "single":
-			return step.parts.map((part, tag) => {
-				const own = String(tag)
-				return {
-					step: part.step,
-					rows: rows.flatMap((row) => (row[0] === own ? [row.slice(1, 1 + part.width)] : [])),
-					returned: "facts"
-				}
-			})
+			return step.parts.map((part, tag) => ({
+				step: part.step,
+				rows: taggedRows(rows, tag, part.width),
+				returned: "facts"
+			}))
 		case "familyWrite":
-			return step.parts.map((part, tag) => {
-				const own = String(tag)
-				return {
-					step: part,
-					rows: rows.flatMap((row) => (row[0] === own ? [row.slice(1, 1 + part.width)] : [])),
-					returned: part.rows
-				}
-			})
+			return step.parts.map((part, tag) => ({
+				step: part,
+				rows: taggedRows(rows, tag, part.width),
+				returned: part.rows
+			}))
 		case "carrier":
 		case "readBack":
 		case "check":

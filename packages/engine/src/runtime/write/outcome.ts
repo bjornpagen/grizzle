@@ -154,8 +154,8 @@ const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConv
 
 /**
  * The identity a write step's rows are told apart by: a relation's facts' (`relationIdentity` over its heading), but a
- * family's count statement's, whose rows are its owners' keys, counts and ends alone (write/family/statements.ts
- * countReturned), over exactly those columns, so no identity reads a column its statement did not return. A member's
+ * family's count statement's, whose rows are its owners' keys, counts and ends alone (write/family/written.ts
+ * recountUpdate, FamilyPart `counts`), over exactly those columns, so no identity reads a column its statement did not return. A member's
  * writer reads no other column of its owner, and an owner's change from a member write is that part of it.
  */
 const stepIdentity = (

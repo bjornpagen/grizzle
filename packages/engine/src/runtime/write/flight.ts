@@ -211,7 +211,7 @@ export interface FlightWrite {
 }
 
 /** A served write as an application runs it under the installation's codes, closed table and patterns: its binding's
- * closures, each placeholder with its encoder (lower/template.ts writeSlotOf), each written relation with its facts'
+ * closures, each placeholder with its encoder (runtime/lower/slots.ts writeSlotOf), each written relation with its facts'
  * identity. */
 export const loadWrite = (
 	served: ServedWrite,
