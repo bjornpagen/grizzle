@@ -242,7 +242,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
 			original:
-				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, c.to.fields), facts.context)\n",
+				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, targetFields(c)), facts.context)\n",
 			replacement:
 				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, source.heading.map((h) => h.name)), facts.context)\n",
 			why: "A join of several rows per driver row, each sitting's marks with their tags' definitions, is taken for one: the marked window is driven, and each window row reads every mark of its sitting."

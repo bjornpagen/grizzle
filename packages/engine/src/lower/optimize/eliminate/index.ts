@@ -13,6 +13,7 @@ import {
 	type Grounds,
 	type Premise,
 	strongest,
+	targetFields,
 	type TemplateContext
 } from "#compiler/ir/evidence.ts"
 import type { OpId, ScalarExpr } from "#compiler/ir/expr.ts"
@@ -77,14 +78,11 @@ export const boundThrough = <V>(
 	t: { readonly bindings: ReadonlyArray<{ readonly column: string; readonly var: V }> },
 	same: (a: V, b: V) => boolean
 ): boolean =>
-	containment.from.fields.length === containment.to.fields.length &&
-	containment.to.fields.every((field, i) => {
-		const at = o.bindings.filter((b) => b.column === field)
+	containment.fields.every((field) => {
+		const at = o.bindings.filter((b) => b.column === field.to)
 		return (
 			at.length > 0 &&
-			at.every((b) =>
-				t.bindings.some((x) => x.column === containment.from.fields[i] && same(x.var, b.var))
-			)
+			at.every((b) => t.bindings.some((x) => x.column === field.from && same(x.var, b.var)))
 		)
 	})
 
@@ -118,7 +116,7 @@ const waysVia = (
 		c.from.relation !== tb.relation ||
 		c.to.relation !== s.relation ||
 		!boundThrough(c, o, t, (a, b) => a.id === b.id) ||
-		!o.bindings.every((b) => c.to.fields.includes(b.column))
+		!o.bindings.every((b) => targetFields(c).includes(b.column))
 			? []
 			: [{ occurrence: o, via: t, containment: c }]
 	)
@@ -166,7 +164,7 @@ const eliminationProof = (
 ): Elimination | undefined => {
 	const one = exactlyOne(
 		way.containment,
-		keyAmong(physical.props(way.occurrence.source), way.containment.to.fields),
+		keyAmong(physical.props(way.occurrence.source), targetFields(way.containment)),
 		cx.ctx.evidenceContext
 	)
 	return one === undefined
@@ -461,8 +459,7 @@ const owedBy = (
 	to: Occurrence,
 	matched: ReadonlySet<number>
 ): ReadonlyArray<OwedEquality> =>
-	c.from.fields.flatMap((field, i) => {
-		const target = defined(c.to.fields[i], "a containment pairs its fields one for one")
+	c.fields.flatMap(({ from: field, to: target }, i) => {
 		const atFrom = boundAt(from, field)
 		const atTo = boundAt(to, target)
 		return matched.has(i) ||
@@ -503,14 +500,12 @@ const containedEqualityOf = (
 			for (const c of cx.ctx.catalog.containments) {
 				if (
 					c.from.relation !== r.relation ||
-					c.to.relation !== s.relation ||
-					c.from.fields.length !== c.to.fields.length
+					c.to.relation !== s.relation
 				) {
 					continue
 				}
-				const pairs = c.from.fields.flatMap((field, i) => {
+				const pairs = c.fields.flatMap(({ from: field, to: target }, i) => {
 					const v = boundAt(from, field)
-					const target = defined(c.to.fields[i], "a containment pairs its fields one for one")
 					return v !== undefined &&
 						to.bindings.some((b) => b.column === target && b.var.id === v.id)
 						? [{ i, target, v }]

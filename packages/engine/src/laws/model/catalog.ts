@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { viewContainments } from "#compiler/analysis/derived/drawn.ts"
 import { type CatalogKey, theoryCatalog } from "#compiler/analysis/physical/evidence.ts"
 import type { DerivedAnalysis } from "#compiler/analysis/schema.ts"
@@ -22,8 +23,12 @@ export const existenceConstraints = (
 			? []
 			: [
 					{
-						from: { relation: c.from.relation, fields: c.from.fields },
-						to: { relation: c.to.relation, fields: c.to.fields },
+						from: { relation: c.from.relation },
+						to: { relation: c.to.relation },
+						fields: c.from.fields.map((from, i) => ({
+							from,
+							to: defined(c.to.fields[i], "a containment pairs its fields one for one")
+						})),
 						laws: [c.law],
 						context: c.context
 					}
@@ -80,8 +85,9 @@ export const derivedEvidence = (
 				const rides = hops.flat()
 				return [
 					{
-						from: { relation: a.name, fields: c.pairs.map((p) => p.left) },
-						to: { relation: c.target, fields: c.pairs.map((p) => p.right) },
+						from: { relation: a.name },
+						to: { relation: c.target },
+						fields: c.pairs.map((p) => ({ from: p.left, to: p.right })),
 						laws: rides.flatMap((e) => e.laws),
 						context: strongest(["committedSnapshot", ...rides.map((e) => e.context)])
 					}

@@ -53,11 +53,17 @@ export interface KeyConstraint {
  * holds its definition's rows (laws/model/catalog.ts derivedEvidence).
  */
 export interface ExistenceConstraint {
-	readonly from: { readonly relation: string; readonly fields: ReadonlyArray<string> }
-	readonly to: { readonly relation: string; readonly fields: ReadonlyArray<string> }
+	readonly from: { readonly relation: string }
+	readonly to: { readonly relation: string }
+	/** Each field of the referencing fact with the field of the referenced one it equals, in the containment's order. */
+	readonly fields: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly laws: ReadonlyArray<LawId>
 	readonly context: EvidenceContext
 }
+
+/** The referenced fields of a containment (ExistenceConstraint `fields`), in its order. */
+export const targetFields = (c: ExistenceConstraint): ReadonlyArray<string> =>
+	c.fields.map((f) => f.to)
 
 /**
  * A declared closed relation as a query reads it whole (ir/rel.ts Closed, as the checker builds it), and what answers

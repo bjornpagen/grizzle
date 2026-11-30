@@ -7,6 +7,7 @@ import {
 	type Grounds,
 	type Premise,
 	strongest,
+	targetFields,
 	type TemplateContext
 } from "#compiler/ir/evidence.ts"
 import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -452,12 +453,12 @@ const chainFrom = (
 									c.to.relation !== source.relation ||
 									!boundThrough(c, o, t, sameClass) ||
 									o.bindings.some(
-										(b) => bound.has(classOf(b.var)) && !c.to.fields.includes(b.column)
+										(b) => bound.has(classOf(b.var)) && !targetFields(c).includes(b.column)
 									)
 								) {
 									return []
 								}
-								const one = exactlyOne(c, facts.keyAmong(source, c.to.fields), facts.context)
+								const one = exactlyOne(c, facts.keyAmong(source, targetFields(c)), facts.context)
 								return one === undefined ? [] : [joined([one.key.grounds, one.existence])]
 							})
 				})
@@ -836,7 +837,7 @@ const unitDetermined = (
 		: facts.containments.some(
 				(c) =>
 					c.from.relation === base.relation &&
-					holds(facts.unitOf(c.to.relation), (f) => c.from.fields[c.to.fields.indexOf(f)])
+					holds(facts.unitOf(c.to.relation), (f) => c.fields.find((p) => p.to === f)?.from)
 			)
 }
 
