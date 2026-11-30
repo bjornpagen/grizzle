@@ -333,9 +333,9 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				why: "A law's request is placed as one block of every column it binds, as a workload's equality lookup is, so a probe of two blocks, a unit-local law's whose unit's key leads, lands on an index that holds its columns in another block order: the equality lookup's index of Event (tenant, account) serves the probe of (account; tenant), and the property fails."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t\t\tif (!sameSet(keys.slice(at, at + block.length), block)) {",
-				replacement: "\t\t\t\tif (!block.every((k) => keys.some((l) => sameKey(l, k)))) {",
+				file: "packages/engine/src/ir/chains.ts",
+				original: "\t\t\tif (!sameSet(same)(keys.slice(at, at + block.length), block)) {",
+				replacement: "\t\t\tif (!block.every((k) => keys.some((l) => same(l, k)))) {",
 				why: "An index serves a block of a request's columns wherever it holds them, not only as its leading run: a lookup lands on an index that holds its columns after one it leaves unbound, which reads every row of that column's values and filters the rest."
 			},
 			{

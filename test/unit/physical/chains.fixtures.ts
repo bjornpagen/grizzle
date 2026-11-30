@@ -7,8 +7,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
-import { fewestSharingGroups, type SharingRequest } from "#compiler/physical/indexes/chains.ts"
-import type { OrderKey } from "#compiler/physical/indexes/coverage.ts"
+import { type DirectedKey, fewestSharingGroups, type SharingRequest } from "#compiler/ir/chains.ts"
 
 export type ChainFeature =
 	| "an antichain of three"
@@ -161,7 +160,7 @@ export type GroupFeature =
 	| "an ordered request whose sets are all an unordered one's"
 
 /** Whole rules' lookups over one unit {A} beside equality lookups, which share around a cycle of seven (the module's
- * doc of physical/indexes/chains.ts). */
+ * doc of ir/chains.ts). */
 const cycleOfSeven: ReadonlyArray<ReadonlyArray<string>> = [
 	["A", "ABC"],
 	["A", "ABCD"],
@@ -344,7 +343,7 @@ const sharingRequestOf = (r: Drawn, columns: number): SharingRequest => {
 		order:
 			r.order === undefined
 				? undefined
-				: Arr.map(r.order, (k): OrderKey => ({
+				: Arr.map(r.order, (k): DirectedKey => ({
 						key: columnName(k.column),
 						dir: k.descending ? "desc" : "asc"
 					}))
@@ -633,7 +632,7 @@ export const groupsShare = (
 ): boolean => {
 	const comparableSets = (x: ReadonlySet<string>, y: ReadonlySet<string>): boolean =>
 		Arr.every([...x], (m) => y.has(m)) || Arr.every([...y], (m) => x.has(m))
-	const agree = (a: ReadonlyArray<OrderKey>, b: ReadonlyArray<OrderKey>): boolean => {
+	const agree = (a: ReadonlyArray<DirectedKey>, b: ReadonlyArray<DirectedKey>): boolean => {
 		const along = Arr.flatMap(a, (k) =>
 			Arr.flatMap(b, (l) => (l.key === k.key ? [l.dir === k.dir] : []))
 		)

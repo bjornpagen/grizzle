@@ -164,7 +164,7 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 		],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/coverage.ts",
+				file: "packages/engine/src/ir/chains.ts",
 				original: "\treturn along.every((same) => same) || along.every((same) => !same)",
 				replacement: "\treturn along.every((same) => same)",
 				why: "An index serves its order forward alone, so a vector and its exact reverse install two indexes."

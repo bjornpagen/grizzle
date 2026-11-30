@@ -5,8 +5,83 @@ import {
 	type NonEmptyReadonlyArray,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { combineAll, compareNumbers, compareStrings, flip, mapInput } from "#compiler/core/order.ts"
-import { type OrderKey, ordersTogether } from "#compiler/physical/indexes/coverage.ts"
+import {
+	combineAll,
+	compareNumbers,
+	compareStrings,
+	type Direction,
+	flip,
+	mapInput
+} from "#compiler/core/order.ts"
+
+/** A key an ordered request's index holds in its direction, every one of them, or opposite, every one: its identity
+ * and direction. */
+export interface DirectedKey {
+	readonly key: string
+	readonly dir: Direction
+}
+
+/**
+ * Whether two orders take one direction on the keys they share: each key of one in the other's direction, or each
+ * opposite. An index holds an order when its keys and the order are together, its leading columns having placed the
+ * order's keys, since a B-tree scanned backward yields the exact reverse of its order; two orders one index holds are
+ * together, and orders together pairwise are together all at once on any index whose leading runs hold each, since each
+ * order fixes only the relative direction of keys adjacent in it, adjacent in the index too, and those pairs make a
+ * path, which no two of them constrain apart (physical/indexes/engine.ts `directionsOf`). What a chain of shared requests and
+ * an index's placements both read (physical/indexes/coverage.ts `together`).
+ */
+export const ordersTogether = (
+	a: ReadonlyArray<DirectedKey>,
+	b: ReadonlyArray<DirectedKey>
+): boolean => {
+	const along = a.flatMap((k) => b.filter((l) => l.key === k.key).map((l) => l.dir === k.dir))
+	return along.every((same) => same) || along.every((same) => !same)
+}
+
+/** Whether keys, as many of each, name exactly the same columns, by `same`, in any order. */
+const sameSet =
+	<C>(same: (a: C, b: C) => boolean) =>
+	(have: ReadonlyArray<C>, want: ReadonlyArray<C>): boolean =>
+		have.length === want.length &&
+		want.every((k) => have.some((l) => same(l, k))) &&
+		have.every((l) => want.some((k) => same(l, k)))
+
+/** Whether an index's keys `keys` lead with `blocks` in order, each block's columns, by `same`, in any order. */
+export const ledBy =
+	<C>(same: (a: C, b: C) => boolean) =>
+	(keys: ReadonlyArray<C>, blocks: ReadonlyArray<ReadonlyArray<C>>): boolean => {
+		let at = 0
+		for (const block of blocks) {
+			if (!sameSet(same)(keys.slice(at, at + block.length), block)) {
+				return false
+			}
+			at += block.length
+		}
+		return true
+	}
+
+/** Whether a unique index of `keys` is one all of whose keys `within` binds, by `same`: it finds at most one row. */
+export const keyedWithin =
+	<C>(same: (a: C, b: C) => boolean) =>
+	(
+		index: { readonly keys: ReadonlyArray<C>; readonly unique: boolean },
+		within: ReadonlyArray<C>
+	): boolean =>
+		index.unique && index.keys.every((k) => within.some((c) => same(k, c)))
+
+/**
+ * Whether a B-tree of `index`'s keys, unique or not, serves a law's reverse probe of `probe`'s columns, each compared by
+ * `same`: a unique index all of whose keys the probe binds, or one whose leading keys are exactly the probe's set, in
+ * any order (physical/indexes/coverage.ts `reversePlacements`, its B-tree placements, `placed`). What the law model counts a probe's index by
+ * without planning one.
+ */
+export const servesReverseProbe =
+	<C>(same: (a: C, b: C) => boolean) =>
+	(
+		index: { readonly keys: ReadonlyArray<C>; readonly unique: boolean },
+		probe: NonEmptyReadonlyArray<C>
+	): boolean =>
+		keyedWithin(same)(index, probe) || ledBy(same)(index.keys, [probe])
 
 /**
  * The fewest indexes a relation's chained requests share (physical/indexes/engine.ts `chainsOf`): each request is a
@@ -16,7 +91,7 @@ import { type OrderKey, ordersTogether } from "#compiler/physical/indexes/covera
  * along, in the fewest groups.
  *
  * Two requests may share an index exactly when every set of the one is comparable with every set of the other and their
- * orders are together (coverage.ts `ordersTogether`); a group whose members do pairwise has sets that are one chain and orders together
+ * orders are together (`ordersTogether`); a group whose members do pairwise has sets that are one chain and orders together
  * all at once, so the groups are the cliques of a cover of the graph that joins the requests that may share, and the
  * fewest groups are its fewest cliques.
  *
@@ -90,7 +165,7 @@ import { type OrderKey, ordersTogether } from "#compiler/physical/indexes/covera
  * order keys, whose directions its index takes up to reversal (none for an unordered request). */
 export interface SharingRequest {
 	readonly sets: NonEmptyReadonlyArray<ReadonlySet<string>>
-	readonly order: ReadonlyArray<OrderKey> | undefined
+	readonly order: ReadonlyArray<DirectedKey> | undefined
 }
 
 /** The fewest groups of chained requests, each by its members' positions, ascending, the groups in the order of their
@@ -108,14 +183,14 @@ interface Read {
 	readonly held: ReadonlySet<number>
 	readonly first: number
 	readonly last: number
-	readonly constraint: NonEmptyReadonlyArray<OrderKey> | undefined
+	readonly constraint: NonEmptyReadonlyArray<DirectedKey> | undefined
 	readonly signature: string
 }
 
 /** An order where it constrains its index's directions: two keys or more, since `ordersTogether` holds of any order of one. */
 const constraintOf = (
-	order: ReadonlyArray<OrderKey> | undefined
-): NonEmptyReadonlyArray<OrderKey> | undefined =>
+	order: ReadonlyArray<DirectedKey> | undefined
+): NonEmptyReadonlyArray<DirectedKey> | undefined =>
 	order !== undefined && order.length >= 2
 		? sortNonEmpty([defined(order[0], "an order's first key"), ...order.slice(1)], (a, b) =>
 				compareStrings(a.key, b.key)
@@ -123,7 +198,7 @@ const constraintOf = (
 		: undefined
 
 /** An order constraint as one text, up to reversing it whole: each key by whether it runs as the first key does. */
-const constraintText = (constraint: NonEmptyReadonlyArray<OrderKey> | undefined): string =>
+const constraintText = (constraint: NonEmptyReadonlyArray<DirectedKey> | undefined): string =>
 	constraint === undefined
 		? ""
 		: constraint
@@ -132,8 +207,8 @@ const constraintText = (constraint: NonEmptyReadonlyArray<OrderKey> | undefined)
 
 /** Whether order constraint `a` is implied by `b`: none, or its keys among `b`'s and together with them. */
 const implied = (
-	a: ReadonlyArray<OrderKey> | undefined,
-	b: ReadonlyArray<OrderKey> | undefined
+	a: ReadonlyArray<DirectedKey> | undefined,
+	b: ReadonlyArray<DirectedKey> | undefined
 ): boolean =>
 	a === undefined ||
 	(b !== undefined && a.every((k) => b.some((l) => l.key === k.key)) && ordersTogether(a, b))
@@ -480,3 +555,15 @@ export const fewestSharingGroups = (requests: ReadonlyArray<SharingRequest>): Sh
 		steps
 	}
 }
+
+/**
+ * The fewest B-trees whose leading columns are exactly each set of `probes`, each column by its identity `id`: the
+ * count of the fewest groups whose sets are each one chain under inclusion (`fewestSharingGroups`), as the engine plans
+ * the unserved chained requests of a relation, a law's reverse probes among them (physical/indexes/engine.ts
+ * `chainsOf`). What the law model counts a relation's probe indexes by without planning them.
+ */
+export const fewestProbeIndexes =
+	<C>(id: (c: C) => string) =>
+	(probes: ReadonlyArray<NonEmptyReadonlyArray<C>>): number =>
+		fewestSharingGroups(probes.map((p) => ({ sets: [new Set(p.map(id))], order: undefined })))
+			.groups.length

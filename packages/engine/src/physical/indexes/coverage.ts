@@ -34,6 +34,7 @@ import {
 	mapInput,
 	type Direction
 } from "#compiler/core/order.ts"
+import { type DirectedKey, keyedWithin, ledBy, ordersTogether } from "#compiler/ir/chains.ts"
 import type { LawIndexRequest, NativeColumn } from "#compiler/ir/law.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
@@ -578,40 +579,14 @@ const blocksOf = (request: IndexRequest, keys: Keys): NonEmptyReadonlyArray<Bloc
 export const sameKey = (a: IndexKey, b: IndexKey): boolean =>
 	sameColumn(a.column, b.column) && sameIndexOpclass(a.opclass, b.opclass)
 
-/** Whether keys, as many of each, name exactly the same columns under the same classes, in any order. */
-const sameSet = (have: ReadonlyArray<IndexKey>, want: ReadonlyArray<IndexKey>): boolean =>
-	have.length === want.length &&
-	want.every((k) => have.some((l) => sameKey(l, k))) &&
-	have.every((l) => want.some((k) => sameKey(l, k)))
-
-/** A key an ordered request's index holds in its direction, every one of them, or opposite, every one: its identity
- * and direction. */
-export interface OrderKey {
-	readonly key: string
-	readonly dir: Direction
-}
-
-/**
- * Whether two orders take one direction on the keys they share: each key of one in the other's direction, or each
- * opposite. An index holds an order when its keys and the order are together, its leading columns having placed the
- * order's keys, since a B-tree scanned backward yields the exact reverse of its order; two orders one index holds are
- * together, and orders together pairwise are together all at once on any index whose leading runs hold each, since each
- * order fixes only the relative direction of keys adjacent in it, adjacent in the index too, and those pairs make a
- * path, which no two of them constrain apart (physical/indexes/engine.ts `directionsOf`).
- */
-export const ordersTogether = (a: ReadonlyArray<OrderKey>, b: ReadonlyArray<OrderKey>): boolean => {
-	const along = a.flatMap((k) => b.filter((l) => l.key === k.key).map((l) => l.dir === k.dir))
-	return along.every((same) => same) || along.every((same) => !same)
-}
-
 /** Whether two lists of keys take one direction on the columns they share (`ordersTogether`): an index
  * holds an order (BlocksPlacement `directed`) when its keys and the order are together, its blocks having placed the
  * order's columns. */
 export const together = (a: ReadonlyArray<IndexKey>, b: ReadonlyArray<IndexKey>): boolean =>
 	ordersTogether(a.map(orderKeyOf), b.map(orderKeyOf))
 
-/** A key as an order's key (OrderKey): its identity in a chain's sets, and its direction. */
-export const orderKeyOf = (k: IndexKey): OrderKey => ({ key: keyIdentity(k), dir: k.dir })
+/** A key as an order's key (ir/chains.ts DirectedKey): its identity in a chain's sets, and its direction. */
+export const orderKeyOf = (k: IndexKey): DirectedKey => ({ key: keyIdentity(k), dir: k.dir })
 
 /** Whether an index's keys hold a placement (see engine.ts `planIndexes`), over `columns`, what its relation's columns hold. */
 const placed = (index: KeyedIndex, placement: IndexPlacement, columns: Columns): boolean => {
@@ -628,17 +603,12 @@ const placed = (index: KeyedIndex, placement: IndexPlacement, columns: Columns):
 			)
 		}
 		case "keyed":
-			return index.unique && keys.every((k) => placement.within.some((c) => sameKey(k, c)))
-		case "blocks": {
-			let at = 0
-			for (const block of placement.blocks) {
-				if (!sameSet(keys.slice(at, at + block.length), block)) {
-					return false
-				}
-				at += block.length
-			}
-			return placement.directed === undefined || together(keys, placement.directed)
-		}
+			return keyedWithin(sameKey)(index, placement.within)
+		case "blocks":
+			return (
+				ledBy(sameKey)(keys, placement.blocks) &&
+				(placement.directed === undefined || together(keys, placement.directed))
+			)
 	}
 }
 

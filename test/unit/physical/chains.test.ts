@@ -1,5 +1,5 @@
 /**
- * The fewest indexes chained requests share (physical/indexes/chains.ts fewestSharingGroups), the index engine's chain
+ * The fewest indexes chained requests share (ir/chains.ts fewestSharingGroups), the index engine's chain
  * cover: an exact construction, each stage polynomial but a search over what no earlier stage settles, since the fewest
  * groups are NP-hard (the module's doc).
  *
@@ -31,7 +31,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { constant, finite, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
-import { fewestSharingGroups } from "#compiler/physical/indexes/chains.ts"
+import { fewestSharingGroups } from "#compiler/ir/chains.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
 import {
 	type ChainFeature,
@@ -49,7 +49,7 @@ import {
 
 /** The search run on the raw requests: none merged as one, none riding another. */
 const rawSearch = {
-	file: "packages/engine/src/physical/indexes/chains.ts",
+	file: "packages/engine/src/ir/chains.ts",
 	original: "\tconst { kernel, riders } = canonical(reads, count)",
 	replacement: "\tconst { kernel, riders } = { kernel: reads, riders: new Map<number, number>() }"
 } as const
@@ -73,7 +73,7 @@ export const aFamilyOfSetsIsCoveredByTheFewestChainsUnderInclusionEachMemberOnce
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/chains.ts",
+				file: "packages/engine/src/ir/chains.ts",
 				original:
 					"\t\t\tif (back !== undefined && (layer[back] !== (layer[i] ?? 0) + 1 || !augmented(back))) {",
 				replacement: "\t\t\tif (back !== undefined) {",
@@ -107,19 +107,19 @@ export const requestsAreGroupedIntoTheFewestIndexesEachGroupsSetsOneChain = prop
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/chains.ts",
+				file: "packages/engine/src/ir/chains.ts",
 				original: "\t\t\t\ta.sets.every((x) => b.sets.every((y) => comparable(x, y))) &&",
 				replacement: "\t\t\t\tcomparable(lastNonEmpty(a.sets), lastNonEmpty(b.sets)) &&",
 				why: "Two requests share an index wherever their widest sets are comparable, whatever their lower sets: two requests whose lower sets clash below a shared set are put on one index, which can lead with only one of them."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/chains.ts",
+				file: "packages/engine/src/ir/chains.ts",
 				original: "\tr.sets.every((x) => s.held.has(x)) && implied(r.constraint, s.constraint)",
 				replacement: "\tr.sets.every((x) => s.held.has(x))",
 				why: "An ordered request rides a request of its sets whatever their orders: a seek rides another of its sets ordered apart from it, or an unordered one beside a seek apart from it, and the two apart share a group."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/chains.ts",
+				file: "packages/engine/src/ir/chains.ts",
 				original: "\tif (transitive) {",
 				replacement: "\tif (above.length >= 0) {",
 				why: "Every component's fewest chains taken for its fewest groups, its orientation transitive or not: a component whose requests interleave, two lookups of one unit's prefixes or a whole rule's lookup beside a lookup of a set its unit is no part of, is cut into chains that are no groups, or into more groups than the fewest."

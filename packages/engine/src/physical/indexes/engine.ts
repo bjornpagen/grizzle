@@ -31,6 +31,7 @@ import {
 	mapInput,
 	opposite
 } from "#compiler/core/order.ts"
+import { fewestSharingGroups } from "#compiler/ir/chains.ts"
 import type { LawIndexRequest } from "#compiler/ir/law.ts"
 import { lawColumnType } from "#compiler/ir/physical.ts"
 import {
@@ -44,7 +45,6 @@ import { baseOf, fewValued, type ScalarType, spanCarrierOf } from "#compiler/ir/
 import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
-import { fewestSharingGroups } from "#compiler/physical/indexes/chains.ts"
 import {
 	type Block,
 	type Columns,
