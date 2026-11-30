@@ -52,6 +52,7 @@ import { queryEvidence } from "#compiler/logical/annotate.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { definerTrigger, revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/definer.ts"
 import {
 	captured,
 	type RuleDelta,
@@ -67,7 +68,6 @@ import {
 	type JudgedSide,
 	loggedRows,
 	netted,
-	revokeOf,
 	selectionsMade
 } from "#compiler/physical/ddl/deltas.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
@@ -1711,15 +1711,7 @@ export const addRules = (
 					{
 						kind: "rowType",
 						ident: b.qualified("type", s.delta.ident),
-						ddl: [
-							create,
-							{
-								kind: "revoke",
-								privileges: ["ALL"],
-								on: { kind: "TYPE", names: [create.name] },
-								from: [{ kind: "PUBLIC" }]
-							}
-						],
+						ddl: [create, revokedFromPublic(["ALL"], { kind: "TYPE", names: [create.name] })],
 						reasons,
 						phase: "setup"
 					},
@@ -1763,7 +1755,7 @@ export const addRules = (
 		}
 		const ddl: readonly [PlFunction, Revoke] = [
 			running,
-			revokeOf(
+			revokeExecute(
 				fn,
 				params.map((p) => p.type)
 			)
@@ -1923,7 +1915,7 @@ export const addRules = (
 					(c) => defined(calls.get(c), "a call of a block of the part").fn
 				)
 			},
-			revokeOf(
+			revokeExecute(
 				fn,
 				walkedParams.map((p) => p.type)
 			)
@@ -2184,7 +2176,7 @@ export const addRules = (
 						type: deltaRowType(b.schema, side.delta)
 					}))
 				},
-				tableRevoke(log.table),
+				revokedFromPublic(["ALL"], { kind: "TABLE", names: [log.table] }),
 				{
 					kind: "createConstraintTrigger",
 					name: identifierOf(identity.ruleJudge()),
@@ -2247,14 +2239,6 @@ interface JudgeLog {
 	readonly tag: OrdinalType
 	readonly sides: NonEmptyReadonlyArray<JudgedSide>
 }
-
-/** REVOKE ALL ON TABLE <table> FROM PUBLIC: no role but the table's owner, the judge's definer, reads or writes it. */
-const tableRevoke = (table: ObjectName): Revoke => ({
-	kind: "revoke",
-	privileges: ["ALL"],
-	on: { kind: "TABLE", names: [table] },
-	from: [{ kind: "PUBLIC" }]
-})
 
 /**
  * The smallest integer type that holds every ordinal below `count`, from 0: a judged table's tag (`JudgeLog`), a part's
@@ -2687,24 +2671,7 @@ const addJudge = (
 	after: ReadonlyArray<Node<"setup" | "structure" | "validate">>
 ): Node<"validate"> => {
 	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
-	const ddl: readonly [PlFunction, Revoke] = [
-		{
-			kind: "createFunction",
-			advice: noAdvice,
-			language: "plpgsql",
-			name: judge,
-			params: [],
-			returns: "trigger",
-			volatility: "VOLATILE",
-			parallel: "UNSAFE",
-			security: "DEFINER",
-			body: {
-				declare,
-				body: appendNonEmpty(judging, { kind: "return", value: { kind: "plSpecial", name: "NEW" } })
-			}
-		},
-		revokeOf(judge, [])
-	]
+	const ddl: readonly [PlFunction, Revoke] = definerTrigger(judge, declare, judging)
 	return b.add(
 		{
 			kind: "ruleJudge",
@@ -3032,43 +2999,29 @@ const addCapture = (
 		...t.rules.map(({ rule }) => ({ kind: "law" as const, law: rule.law.id })),
 		...t.upkeeps.map((u) => enforcement(`derived relation ${u.relation}`))
 	]
-	const ddl: readonly [PlFunction, Revoke] = [
-		{
-			kind: "createFunction",
-			advice: noAdvice,
-			language: "plpgsql",
-			name: fn,
-			params: [],
-			returns: "trigger",
-			volatility: "VOLATILE",
-			parallel: "UNSAFE",
-			security: "DEFINER",
-			body: {
-				declare: [
-					...t.sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
-					{ name: captureNames.slot, type: types.tid },
-					{ name: captureNames.head, type: types.tid },
-					{ name: captureNames.row, type: types.tid },
-					...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
-				],
-				body: [
-					{
-						kind: "if",
-						branches: mapNonEmpty([b0, ...bs], (x) => ({
-							condition: eq(
-								{ kind: "plSpecial", name: "TG_OP" },
-								lit.text(x.event.toUpperCase(), types.text)
-							),
-							body: x.body
-						})),
-						else: []
-					},
-					{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
-				]
+	const ddl: readonly [PlFunction, Revoke] = definerTrigger(
+		fn,
+		[
+			...t.sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
+			{ name: captureNames.slot, type: types.tid },
+			{ name: captureNames.head, type: types.tid },
+			{ name: captureNames.row, type: types.tid },
+			...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
+		],
+		[
+			{
+				kind: "if",
+				branches: mapNonEmpty([b0, ...bs], (x) => ({
+					condition: eq(
+						{ kind: "plSpecial", name: "TG_OP" },
+						lit.text(x.event.toUpperCase(), types.text)
+					),
+					body: x.body
+				})),
+				else: []
 			}
-		},
-		revokeOf(fn, [])
-	]
+		]
+	)
 	const fnNode = b.add(
 		{ kind: "lawFunction", ident: b.qualified("function", named), ddl, reasons, phase: "validate" },
 		[tableNode(b, relation), ...after]

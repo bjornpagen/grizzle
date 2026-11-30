@@ -31,7 +31,7 @@ import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokeOf } from "#compiler/physical/ddl/deltas.ts"
+import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
 import { lastNumbered, tableNode } from "#compiler/physical/ddl/rules.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -44,6 +44,7 @@ import {
 	type PlBlock,
 	type PlFunction,
 	type PlStatement,
+	type Revoke,
 	type StoredColumnKey,
 	storedColumnKey
 } from "#compiler/sql/ast.ts"
@@ -271,7 +272,7 @@ export const addDataStepRecheck = (
 	}
 	const named = identity.dataStepRecheck()
 	const fn = objectName(b.schema, b.name(named))
-	const ddl: readonly [PlFunction, ReturnType<typeof revokeOf>] = [
+	const ddl: readonly [PlFunction, Revoke] = [
 		{
 			kind: "createFunction",
 			advice: noAdvice,
@@ -284,7 +285,7 @@ export const addDataStepRecheck = (
 			security: "DEFINER",
 			body: recheckBlock(rechecked)
 		},
-		revokeOf(fn, [])
+		revokeExecute(fn, [])
 	]
 	b.add(
 		{

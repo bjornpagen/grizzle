@@ -11,6 +11,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { isolationTrigger } from "#compiler/physical/ddl/isolation.ts"
 import {
 	digestOfHex,
@@ -33,7 +34,6 @@ import type {
 	Insert,
 	LockTable,
 	ObjectName,
-	Revoke,
 	Select,
 	SqlStatement,
 	Update
@@ -239,18 +239,14 @@ export const ledgerTable = (schema: string): CreateTable => ({
 	]
 })
 
-const revokePublic = (schema: string): Revoke => ({
-	kind: "revoke",
-	privileges: ["ALL"],
-	on: { kind: "TABLE", names: [ledgerName(schema)] },
-	from: [{ kind: "PUBLIC" }]
-})
-
 /** The ledger as an object of a snapshot manifest, created in Setup right after the isolation function its guard runs. */
 const ledgerObject = (schema: string): PhysicalObject<SqlStatement> => ({
 	kind: "ledger",
 	ident: ledgerIdent(schema),
-	ddl: [ledgerTable(schema), revokePublic(schema)],
+	ddl: [
+		ledgerTable(schema),
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [ledgerName(schema)] })
+	],
 	reasons: [{ kind: "enforcement", of: "the migrations ledger" }],
 	state: "needed",
 	phase: "setup"
@@ -324,12 +320,7 @@ const proofsObject = (schema: string): PhysicalObject<SqlStatement> => ({
 	ident: proofsIdent(schema),
 	ddl: [
 		proofsTable(schema),
-		{
-			kind: "revoke",
-			privileges: ["ALL"],
-			on: { kind: "TABLE", names: [proofsName(schema)] },
-			from: [{ kind: "PUBLIC" }]
-		}
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [proofsName(schema)] })
 	],
 	reasons: [{ kind: "enforcement", of: "the drift check's proofs" }],
 	state: "needed",
@@ -408,12 +399,7 @@ const headObject = (schema: string): PhysicalObject<SqlStatement> => ({
 	ident: headIdent(schema),
 	ddl: [
 		headTable(schema),
-		{
-			kind: "revoke",
-			privileges: ["ALL"],
-			on: { kind: "TABLE", names: [headName(schema)] },
-			from: [{ kind: "PUBLIC" }]
-		}
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [headName(schema)] })
 	],
 	reasons: [{ kind: "enforcement", of: "the migrations ledger's head" }],
 	state: "needed",

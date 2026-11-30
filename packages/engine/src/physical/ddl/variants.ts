@@ -56,6 +56,7 @@ import { type ArmField, onlyOf, type VariantInfo } from "#compiler/ir/scalar.ts"
 import { isNegativeZero } from "#compiler/lower/conservative/expr/variant.ts"
 import { subsetPredicate } from "#compiler/physical/closed/storage.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
 import { exactNumeric, exactPredicate } from "#compiler/physical/numeric/storage.ts"
 import { enforcement } from "#compiler/physical/obligations/graph.ts"
@@ -220,12 +221,7 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<VariantObjects> =>
 					ident: { kind: "type", schema: b.names.installation, name: rowNamed },
 					ddl: [
 						{ kind: "createRowType", name: row, attributes },
-						{
-							kind: "revoke",
-							privileges: ["ALL"],
-							on: { kind: "TYPE", names: [row] },
-							from: [{ kind: "PUBLIC" }]
-						}
+						revokedFromPublic(["ALL"], { kind: "TYPE", names: [row] })
 					],
 					reasons: why,
 					phase: "setup"

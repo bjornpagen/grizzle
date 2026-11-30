@@ -3,6 +3,7 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { identifierOf, identity, liveSlotLead } from "#compiler/core/identity.ts"
 import type { LivePlan, LiveTable } from "#compiler/live/notify.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { ObjectName, PublishedTable, Select } from "#compiler/sql/ast.ts"
 import {
@@ -58,12 +59,7 @@ const addLiveSecret = (
 			ident: b.qualified("table", named),
 			ddl: [
 				{ kind: "createLiveSecret", table },
-				{
-					kind: "revoke",
-					privileges: ["ALL"],
-					on: { kind: "TABLE", names: [table] },
-					from: [{ kind: "PUBLIC" }]
-				}
+				revokedFromPublic(["ALL"], { kind: "TABLE", names: [table] })
 			],
 			reasons: [why],
 			phase: "structure"

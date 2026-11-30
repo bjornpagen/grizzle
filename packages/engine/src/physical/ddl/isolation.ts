@@ -2,16 +2,15 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { definerTrigger, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
 import {
 	enforcement,
 	innerIdent,
 	type Node,
 	qualifiedIdent
 } from "#compiler/physical/obligations/graph.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateGuardTrigger,
-	Expr,
 	ObjectName,
 	PlFunction,
 	PlStatement,
@@ -27,8 +26,6 @@ const isolationTriggerName: string = identifierOf(identity.isolationTrigger())
 /** The installed guard function of a schema. */
 const isolationFunction = (schema: string): ObjectName => objectName(schema, isolationGuardName)
 
-const tgSpecial = (name: "TG_TABLE_SCHEMA" | "TG_TABLE_NAME"): Expr => ({ kind: "plSpecial", name })
-
 const refuseBelowSerializable: PlStatement = {
 	kind: "if",
 	branches: [
@@ -38,16 +35,12 @@ const refuseBelowSerializable: PlStatement = {
 				lit.text("serializable", types.text)
 			),
 			body: [
-				{
-					kind: "raise",
+				triggerRefusal({
+					errcode: "invalid_transaction_state",
+					constraint: undefined,
 					message: "a write to a grizzle table requires SERIALIZABLE",
-					using: [
-						{ option: "ERRCODE", value: lit.text("invalid_transaction_state", types.text) },
-						{ option: "SCHEMA", value: tgSpecial("TG_TABLE_SCHEMA") },
-						{ option: "TABLE", value: tgSpecial("TG_TABLE_NAME") },
-						{ option: "HINT", value: lit.text("write at SERIALIZABLE", types.text) }
-					]
-				}
+					hint: "write at SERIALIZABLE"
+				})
 			]
 		}
 	],
@@ -57,35 +50,8 @@ const refuseBelowSerializable: PlStatement = {
 /** The guard function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once, as
  * the refusal function's. It reads no table, so the header every installed function has confers
  * nothing. */
-const isolationFunctionDdl = (schema: string): readonly [PlFunction, Revoke] => {
-	const name = isolationFunction(schema)
-	return [
-		{
-			kind: "createFunction",
-			advice: noAdvice,
-			language: "plpgsql",
-			name,
-			params: [],
-			returns: "trigger",
-			volatility: "VOLATILE",
-			parallel: "UNSAFE",
-			security: "DEFINER",
-			body: {
-				declare: [],
-				body: [
-					refuseBelowSerializable,
-					{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
-				]
-			}
-		},
-		{
-			kind: "revoke",
-			privileges: ["EXECUTE"],
-			on: { kind: "FUNCTION", names: [{ ...name, args: [] }] },
-			from: [{ kind: "PUBLIC" }]
-		}
-	]
-}
+const isolationFunctionDdl = (schema: string): readonly [PlFunction, Revoke] =>
+	definerTrigger(isolationFunction(schema), [], [refuseBelowSerializable])
 
 /** The manifest identity of the guard function of `schema`. */
 export const isolationFunctionIdent = (schema: string): string =>

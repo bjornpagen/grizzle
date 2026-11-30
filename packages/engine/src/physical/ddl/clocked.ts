@@ -63,37 +63,32 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { type Clock, clocksOf, headNameOf } from "#compiler/ir/instant.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokeOf } from "#compiler/physical/ddl/deltas.ts"
+import { definerTrigger, thisTransaction, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
 import { headStamper } from "#compiler/physical/ddl/stamps.ts"
 import { enforcement } from "#compiler/physical/obligations/graph.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	type CreateConstraintTrigger,
 	type CreateTransitionTrigger,
 	type Expr,
 	type ObjectName,
-	type PlFunction,
 	type PlStatement,
 	transitionTables
 } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
-	call,
 	col,
 	distinctCore,
 	derived,
 	eq,
 	exists,
-	lit,
 	not,
 	objectName,
 	operandSelect,
 	row,
 	simpleSelect,
 	table,
-	target,
-	types
+	target
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { headValue } from "#compiler/write/insert/stamp.ts"
@@ -105,9 +100,6 @@ const clockTriggerName: Identifier<"clockTrigger"> = identifierOf(identity.clock
 const clockMoveTriggerName: Identifier<"clockMoveTrigger"> = identifierOf(
 	identity.clockMoveTrigger()
 )
-
-/** This transaction's 64-bit id, its top-level transaction's. */
-const thisTransaction: Expr = call("pg_current_xact_id", [])
 
 /** The fields of a clock's row that hold its scope's key, the first of its child, then the clock itself. */
 const stampedFields = (clock: Clock): NonEmptyReadonlyArray<LawField> => [
@@ -144,23 +136,13 @@ const stampedHere = (
 }
 
 /** The refusal a guard raises under `constraint`, its message and hint naming the clock. */
-const refusalOf = (clock: Clock, constraint: string, what: string): PlStatement => ({
-	kind: "raise",
-	message: `a row of ${clock.relation} is ${what} an instant of ${clock.relation}.${clock.field.name} its transaction did not stamp at its key`,
-	using: [
-		{ option: "ERRCODE", value: lit.text("check_violation", types.text) },
-		{ option: "CONSTRAINT", value: lit.text(constraint, types.text) },
-		{ option: "SCHEMA", value: { kind: "plSpecial", name: "TG_TABLE_SCHEMA" } },
-		{ option: "TABLE", value: { kind: "plSpecial", name: "TG_TABLE_NAME" } },
-		{
-			option: "HINT",
-			value: lit.text(
-				`leave ${clock.field.name} out of a served insert, which stamps it; a direct writer calls its scope's stamp function first and states the instant it returns`,
-				types.text
-			)
-		}
-	]
-})
+const refusalOf = (clock: Clock, constraint: string, what: string): PlStatement =>
+	triggerRefusal({
+		errcode: "check_violation",
+		constraint,
+		message: `a row of ${clock.relation} is ${what} an instant of ${clock.relation}.${clock.field.name} its transaction did not stamp at its key`,
+		hint: `leave ${clock.field.name} out of a served insert, which stamps it; a direct writer calls its scope's stamp function first and states the instant it returns`
+	})
 
 /** The insert guard's test of one clock (see the header): a distinct key and instant of the statement's rows its
  * transaction did not stamp. */
@@ -240,29 +222,6 @@ const movedColumns = (clocks: NonEmptyReadonlyArray<Clock>): NonEmptyReadonlyArr
 	return [first, ...rest]
 }
 
-/** A trigger function of `body`, SECURITY DEFINER, so its caller holds no privilege on the heads it reads. */
-const guardFunction = (
-	name: ObjectName,
-	body: NonEmptyReadonlyArray<PlStatement>
-): readonly [PlFunction, ReturnType<typeof revokeOf>] => [
-	{
-		kind: "createFunction",
-		advice: noAdvice,
-		language: "plpgsql",
-		name,
-		params: [],
-		returns: "trigger",
-		volatility: "VOLATILE",
-		parallel: "UNSAFE",
-		security: "DEFINER",
-		body: {
-			declare: [],
-			body: [...body, { kind: "return", value: { kind: "plSpecial", name: "NEW" } }]
-		}
-	},
-	revokeOf(name, [])
-]
-
 /**
  * Every clock relation's two guards (see the header), each function an object of its own after its relation's table
  * and its clocks' heads, and each trigger after its function, in Validate, as a rule's captures and a seal's guards
@@ -319,7 +278,7 @@ export const addClockGuards = (b: InstallBuilder): void => {
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guard.named),
-					ddl: guardFunction(fn, guard.body),
+					ddl: definerTrigger(fn, [], guard.body),
 					reasons,
 					phase: "validate"
 				},

@@ -22,6 +22,7 @@ import { fieldColumnType } from "#compiler/ir/physical.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { storedKeyPremise } from "#compiler/logical/props.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { columnDomains, emptyUse, usedNodes } from "#compiler/physical/ddl/domains.ts"
 import { lowerRow } from "#compiler/physical/ddl/expr.ts"
 import { lowerDefinition } from "#compiler/physical/derived/definition.ts"
@@ -167,12 +168,7 @@ const viewObjects = (
 		table: view,
 		actions: [{ kind: "addConstraint", constraint: primaryKey, notValid: false }]
 	}
-	const revoke: Revoke = {
-		kind: "revoke",
-		privileges: ["ALL"],
-		on: { kind: "TABLE", names: [view] },
-		from: [{ kind: "PUBLIC" }]
-	}
+	const revoke: Revoke = revokedFromPublic(["ALL"], { kind: "TABLE", names: [view] })
 	const use = emptyUse()
 	columnDomains(b, a.heading, use)
 	b.storedColumns(

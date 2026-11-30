@@ -65,6 +65,7 @@ import {
 } from "#compiler/physical/access/world-views.ts"
 import { namesConstant } from "#compiler/physical/ddl/constants.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
 	emptyUse,
 	structuralRegex,
@@ -959,12 +960,7 @@ const writePlan = (
 						params: params.map((p) => ({ name: p.column, type: p.type })),
 						body: bodyOf(probed, given)
 					},
-					{
-						kind: "revoke",
-						privileges: ["ALL"],
-						on: { kind: "FUNCTION", names: [probeName] },
-						from: [{ kind: "PUBLIC" }]
-					}
+					revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [probeName] })
 				],
 				reasons: [enforcement(`${what} of the writable entry ${role.name}.${e.name}`)],
 				phase: "publish"
@@ -1012,12 +1008,7 @@ const writePlan = (
 				params: fields.map((f) => ({ name: f.column, type: f.type })),
 				body
 			},
-			{
-				kind: "revoke",
-				privileges: ["ALL"],
-				on: { kind: "FUNCTION", names: [name] },
-				from: [{ kind: "PUBLIC" }]
-			}
+			revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [name] })
 		],
 		reasons: [enforcement(`the writable entry ${role.name}.${e.name}`)],
 		phase: "publish"

@@ -25,6 +25,7 @@ import type { DeployPhase, PhysicalReason } from "#compiler/ir/products.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { addIsolation } from "#compiler/physical/ddl/isolation.ts"
 import { digestDomainDdl, snapshotGuardDdl } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
@@ -246,12 +247,11 @@ const widenedRelation = (
 
 /** A constant of parameters' revoke from PUBLIC, which holds EXECUTE on every new function: a library function's and a
  * row function's (physical/ddl/row-functions.ts). */
-export const constantRevoke = (create: CreateConstant): SqlStatement => ({
-	kind: "revoke",
-	privileges: ["ALL"],
-	on: { kind: "FUNCTION", names: [{ ...create.name, args: create.params.map((p) => p.type) }] },
-	from: [{ kind: "PUBLIC" }]
-})
+export const constantRevoke = (create: CreateConstant): SqlStatement =>
+	revokedFromPublic(["ALL"], {
+		kind: "FUNCTION",
+		names: [{ ...create.name, args: create.params.map((p) => p.type) }]
+	})
 
 /** What every DDL generator of one installation shares: the owned schema, its law model, the installed names, the
  * obligation graph the objects go into, and the identities the installation names its own objects by (`name`).

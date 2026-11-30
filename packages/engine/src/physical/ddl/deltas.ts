@@ -38,7 +38,6 @@ import type {
 	OperandSelect,
 	PlDeclaration,
 	PlStatement,
-	Revoke,
 	SelectCore,
 	TransitionTable,
 	TypeRef
@@ -1061,11 +1060,3 @@ export const headed = (statement: OperandSelect, selections: DeltaSelections): O
 		}
 	}).select(moved)
 }
-
-/** REVOKE EXECUTE ON FUNCTION <fn>(<args>) FROM PUBLIC. */
-export const revokeOf = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Revoke => ({
-	kind: "revoke",
-	privileges: ["EXECUTE"],
-	on: { kind: "FUNCTION", names: [{ ...fn, args }] },
-	from: [{ kind: "PUBLIC" }]
-})

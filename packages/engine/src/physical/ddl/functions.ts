@@ -24,6 +24,7 @@ import {
 import { baseOf } from "#compiler/ir/scalar.ts"
 import { negativeZeroTest } from "#compiler/lower/conservative/expr/variant.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 import {
@@ -209,12 +210,7 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 					ident: { kind: "type", schema: level, name: named },
 					ddl: [
 						{ kind: "createRowType", name, attributes },
-						{
-							kind: "revoke",
-							privileges: ["ALL"],
-							on: { kind: "TYPE", names: [name] },
-							from: [{ kind: "PUBLIC" }]
-						}
+						revokedFromPublic(["ALL"], { kind: "TYPE", names: [name] })
 					],
 					reasons: [why(fn)],
 					phase: "setup"
@@ -351,12 +347,7 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 						namedAlone,
 						body: declaredBody(body)
 					},
-					{
-						kind: "revoke",
-						privileges: ["ALL"],
-						on: { kind: "FUNCTION", names: [signature] },
-						from: [{ kind: "PUBLIC" }]
-					},
+					revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [signature] }),
 					{ kind: "handOverFunction", name: signature, owner: ownerRole }
 				],
 				reasons: [why(fn)],

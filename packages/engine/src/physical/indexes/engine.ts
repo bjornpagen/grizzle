@@ -42,6 +42,7 @@ import {
 } from "#compiler/ir/products.ts"
 import { baseOf, fewValued, type ScalarType, spanCarrierOf } from "#compiler/ir/scalar.ts"
 import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
 import { fewestSharingGroups } from "#compiler/physical/indexes/chains.ts"
 import {
@@ -1241,12 +1242,7 @@ const createIndex = (
 				ident: { kind: "type", schema: level, name: typed },
 				ddl: [
 					{ kind: "createRowType", name: typeName, attributes },
-					{
-						kind: "revoke",
-						privileges: ["ALL"],
-						on: { kind: "TYPE", names: [typeName] },
-						from: [{ kind: "PUBLIC" }]
-					}
+					revokedFromPublic(["ALL"], { kind: "TYPE", names: [typeName] })
 				],
 				reasons: [reasonOf(request)],
 				phase: "setup"

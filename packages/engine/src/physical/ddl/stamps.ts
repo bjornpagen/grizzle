@@ -86,6 +86,7 @@ import type { LawField } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic, thisTransaction } from "#compiler/physical/ddl/definer.ts"
 import { headIdentities, type InstallNames } from "#compiler/physical/ddl/names.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -148,10 +149,6 @@ const childColumn = (at: number): string => `c${at + 1}`
 
 /** Every head table's column of the transaction that stamped each key last (identity.headStamper). */
 export const headStamper: Identifier<"headStamper"> = identifierOf(identity.headStamper())
-
-/** The transaction that stamped a head's key last, by its 64-bit id, the top-level transaction's inside a savepoint
- * too (PostgreSQL 19, xid8funcs.c pg_current_xact_id, GetTopFullTransactionId). */
-const thisTransaction: Expr = call("pg_current_xact_id", [])
 
 /** A head's table: its key's columns, its value's, and its stamper's, keyed by its key. */
 const headTable = (b: InstallBuilder, head: Head, name: ObjectName, key: string): CreateTable => {
@@ -423,18 +420,11 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 		const ident = (kind: "table" | "function", of: typeof named.table | typeof named.stamp) =>
 			named.relation === undefined ? b.qualified(kind, of) : b.qualifiedOf(kind, named.relation, of)
 		const level = named.relation === undefined ? b.schemaNode : b.levelNode(named.relation)
-		const revokeTable: Revoke = {
-			kind: "revoke",
-			privileges: ["ALL"],
-			on: { kind: "TABLE", names: [tableName] },
-			from: [{ kind: "PUBLIC" }]
-		}
-		const revokeFunction: Revoke = {
-			kind: "revoke",
-			privileges: ["EXECUTE"],
-			on: { kind: "FUNCTION", names: [functionNameOf(fn)] },
-			from: [{ kind: "PUBLIC" }]
-		}
+		const revokeTable: Revoke = revokedFromPublic(["ALL"], { kind: "TABLE", names: [tableName] })
+		const revokeFunction: Revoke = revokedFromPublic(["EXECUTE"], {
+			kind: "FUNCTION",
+			names: [functionNameOf(fn)]
+		})
 		const headNode = b.add(
 			{
 				kind: "head",

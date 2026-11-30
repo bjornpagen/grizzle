@@ -65,11 +65,15 @@ import { lawColumnType } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokeOf } from "#compiler/physical/ddl/deltas.ts"
+import {
+	definerTrigger,
+	revokedFromPublic,
+	thisTransaction,
+	triggerRefusal
+} from "#compiler/physical/ddl/definer.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import type { Owned, SealedUnit, UnitMember } from "#compiler/schema/own.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	type ColumnDef,
 	type CreateTable,
@@ -77,20 +81,16 @@ import {
 	type FromItem,
 	type Insert,
 	type ObjectName,
-	type PlFunction,
 	type PlStatement,
-	type Revoke,
 	transitionTables
 } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
-	call,
 	col,
 	distinctCore,
 	eq,
 	exists,
-	lit,
 	objectName,
 	select,
 	simpleSelect,
@@ -208,9 +208,6 @@ const foundingTable = (
 /** The alias of the rows a seal's statement reads, and of the founding table beside them. */
 const [rows, founded] = ["r1", "r2"] as const
 
-/** This transaction's 64-bit id, its top-level transaction's. */
-const thisTransaction = call("pg_current_xact_id", [])
-
 /**
  * The founding of each key of `from`'s rows, read under the alias `rows` by its key columns `keys`, that no transaction
  * has founded, under this transaction's id, into the founding table `into` over `foundingKeys`: a seal guard's of the
@@ -297,51 +294,19 @@ const guardBody = (
 				{
 					condition: foreign,
 					body: [
-						{
-							kind: "raise",
+						triggerRefusal({
+							errcode: "foreign_key_violation",
+							constraint: sealTriggerName,
 							message: `a row of sealed unit ${unit.name} is inserted at a key another transaction founded`,
-							using: [
-								{ option: "ERRCODE", value: lit.text("foreign_key_violation", types.text) },
-								{ option: "CONSTRAINT", value: lit.text(sealTriggerName, types.text) },
-								{ option: "SCHEMA", value: { kind: "plSpecial", name: "TG_TABLE_SCHEMA" } },
-								{ option: "TABLE", value: { kind: "plSpecial", name: "TG_TABLE_NAME" } },
-								{
-									option: "HINT",
-									value: lit.text(
-										`insert every row of unit ${unit.name} at a key in the transaction that inserts the first of them`,
-										types.text
-									)
-								}
-							]
-						}
+							hint: `insert every row of unit ${unit.name} at a key in the transaction that inserts the first of them`
+						})
 					]
 				}
 			],
 			else: []
-		},
-		{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
+		}
 	]
 }
-
-/** A trigger function of `body`, SECURITY DEFINER, so its caller holds no privilege on the founding table. */
-const triggerFunction = (
-	name: ObjectName,
-	body: NonEmptyReadonlyArray<PlStatement>
-): readonly [PlFunction, Revoke] => [
-	{
-		kind: "createFunction",
-		advice: noAdvice,
-		language: "plpgsql",
-		name,
-		params: [],
-		returns: "trigger",
-		volatility: "VOLATILE",
-		parallel: "UNSAFE",
-		security: "DEFINER",
-		body: { declare: [], body }
-	},
-	revokeOf(name, [])
-]
 
 /**
  * Each sealed unit's founding table, in Structure after its members' tables, and, in Validate as a rule's captures are,
@@ -370,15 +335,7 @@ export const addSeals = (b: InstallBuilder): void => {
 			{
 				kind: "founding",
 				ident: b.qualified("table", foundingNamed),
-				ddl: [
-					created,
-					{
-						kind: "revoke",
-						privileges: ["ALL"],
-						on: { kind: "TABLE", names: [into] },
-						from: [{ kind: "PUBLIC" }]
-					}
-				],
+				ddl: [created, revokedFromPublic(["ALL"], { kind: "TABLE", names: [into] })],
 				reasons,
 				phase: "structure"
 			},
@@ -393,8 +350,9 @@ export const addSeals = (b: InstallBuilder): void => {
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guardNamed),
-					ddl: triggerFunction(
+					ddl: definerTrigger(
 						guard,
+						[],
 						guardBody(unit, into, foundingKeys, keyColumnsOf(b.checked, member))
 					),
 					reasons,

@@ -6,8 +6,8 @@ import {
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { definerTrigger, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
 import { enforcement } from "#compiler/physical/obligations/graph.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateImmutableGuardTrigger,
 	EmittedText,
@@ -202,95 +202,59 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 		}
 		const fixed = fixedFields(relation)
 		/** The refusal of a write of the table, its message `message` and its hint `hint`. */
-		const refusal = (message: string, hint: string): PlStatement => ({
-			kind: "raise",
-			message,
-			using: [
-				{ option: "ERRCODE", value: lit.text("insufficient_privilege", types.text) },
-				{ option: "SCHEMA", value: { kind: "plSpecial", name: "TG_TABLE_SCHEMA" } },
-				{ option: "TABLE", value: { kind: "plSpecial", name: "TG_TABLE_NAME" } },
-				{ option: "HINT", value: lit.text(hint, types.text) }
-			]
-		})
+		const refusal = (message: string, hint: string): PlStatement =>
+			triggerRefusal({ errcode: "insufficient_privilege", constraint: undefined, message, hint })
 		const named = identity.immutableGuard(relation.name)
 		const fn = objectName(b.schema, b.name(named))
-		const ddl: readonly [PlFunction, Revoke] = [
-			{
-				kind: "createFunction",
-				advice: noAdvice,
-				language: "plpgsql",
-				name: fn,
-				params: [],
-				returns: "trigger",
-				volatility: "VOLATILE",
-				parallel: "UNSAFE",
-				security: "DEFINER",
-				body: {
-					declare: [],
-					body: [
+		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
+			fn,
+			[],
+			[
+				{
+					kind: "if",
+					branches: [
 						{
-							kind: "if",
-							branches: [
-								{
-									condition: eq(
-										{ kind: "plSpecial", name: "TG_OP" },
-										lit.text("TRUNCATE", types.text)
-									),
-									body: [
-										refusal(
-											"a TRUNCATE of an immutable relation removes its rows",
-											`declare mutable(${relation.name}) among the schema's rules: a closed relation's facts are never removed`
-										)
-									]
-								},
-								{
-									condition: eq(
-										{ kind: "plSpecial", name: "TG_OP" },
-										lit.text("DELETE", types.text)
-									),
-									body: [
-										refusal(
-											"a DELETE of an immutable relation removes its row",
-											`declare mutable(${relation.name}) among the schema's rules: a closed relation's facts are never removed`
-										)
-									]
-								}
-							],
-							else: []
+							condition: eq({ kind: "plSpecial", name: "TG_OP" }, lit.text("TRUNCATE", types.text)),
+							body: [
+								refusal(
+									"a TRUNCATE of an immutable relation removes its rows",
+									`declare mutable(${relation.name}) among the schema's rules: a closed relation's facts are never removed`
+								)
+							]
 						},
-						...(isNonEmpty(fixed)
-							? [
+						{
+							condition: eq({ kind: "plSpecial", name: "TG_OP" }, lit.text("DELETE", types.text)),
+							body: [
+								refusal(
+									"a DELETE of an immutable relation removes its row",
+									`declare mutable(${relation.name}) among the schema's rules: a closed relation's facts are never removed`
+								)
+							]
+						}
+					],
+					else: []
+				},
+				...(isNonEmpty(fixed)
+					? [
+							{
+								kind: "if",
+								branches: [
 									{
-										kind: "if",
-										branches: [
-											{
-												condition: call("record_image_ne", [
-													rowOf("OLD", fixed),
-													rowOf("NEW", fixed)
-												]),
-												body: [
-													refusal(
-														"an UPDATE of an immutable relation changes its row",
-														`declare mutable(${relation.name}) among the schema's rules, or insert a fact that supersedes it`
-													)
-												]
-											}
-										],
-										else: []
-									} as const satisfies PlStatement
-								]
-							: []),
-						{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
-					]
-				}
-			},
-			{
-				kind: "revoke",
-				privileges: ["EXECUTE"],
-				on: { kind: "FUNCTION", names: [{ ...fn, args: [] }] },
-				from: [{ kind: "PUBLIC" }]
-			}
-		]
+										condition: call("record_image_ne", [rowOf("OLD", fixed), rowOf("NEW", fixed)]),
+										body: [
+											refusal(
+												"an UPDATE of an immutable relation changes its row",
+												`declare mutable(${relation.name}) among the schema's rules, or insert a fact that supersedes it`
+											)
+										]
+									}
+								],
+								else: []
+							} as const satisfies PlStatement
+						]
+					: [])
+			]
+		)
 		const reasons = [enforcement(`the immutability of relation ${relation.name}`)]
 		const table = b.table(relation.name)
 		const fnNode = b.add(

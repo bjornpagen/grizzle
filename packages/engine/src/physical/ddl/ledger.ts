@@ -6,6 +6,7 @@
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateDomain,
@@ -310,11 +311,6 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 				]
 			}
 		},
-		{
-			kind: "revoke",
-			privileges: ["EXECUTE"],
-			on: { kind: "FUNCTION", names: [fn] },
-			from: [{ kind: "PUBLIC" }]
-		}
+		revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [fn] })
 	]
 }

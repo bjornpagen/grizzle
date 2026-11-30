@@ -63,6 +63,7 @@ import { baseOf, rosterOf, type ScalarType, textOf, typeLabel } from "#compiler/
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { persistentText } from "#compiler/physical/ddl/expr.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
@@ -970,12 +971,8 @@ export const qualifiedClosed = (
 }
 
 /** A constant's revoke from PUBLIC, which holds EXECUTE on every new function: a role is granted what it calls. */
-const revokeFromPublic = (fn: ObjectName): SqlStatement => ({
-	kind: "revoke",
-	privileges: ["ALL"],
-	on: { kind: "FUNCTION", names: [{ ...fn, args: [] }] },
-	from: [{ kind: "PUBLIC" }]
-})
+const argumentlessRevoke = (fn: ObjectName): SqlStatement =>
+	revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [{ ...fn, args: [] }] })
 
 /**
  * One array of a constant as the migration states it, under its function (sql/ast.ts PackConstant): its literal, the
@@ -1062,7 +1059,7 @@ const addPlanned = (
 	return b.addConstant(
 		planned.named,
 		{
-			ddl: () => [createOf(b, planned), revokeFromPublic(fn)],
+			ddl: () => [createOf(b, planned), argumentlessRevoke(fn)],
 			reasons
 		},
 		[b.schemaNode]
@@ -1261,7 +1258,7 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<RosterObjects> => {
 							returns: namesType,
 							body: lit.text(textArrayLiteral(codec.names), namesType)
 						},
-						revokeFromPublic(names)
+						argumentlessRevoke(names)
 					],
 					reasons: why
 				},
@@ -1337,7 +1334,7 @@ const addLive = (
 					returns: types.varbit,
 					body: lit.bits(liveHex(codec), types.varbit)
 				},
-				revokeFromPublic(live)
+				argumentlessRevoke(live)
 			],
 			reasons: [enforcement(`the live codes of roster ${roster}`)]
 		},
