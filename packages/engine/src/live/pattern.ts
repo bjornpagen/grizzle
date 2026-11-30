@@ -52,9 +52,23 @@ export const integers = (min: bigint, max: bigint): RegexNode => {
 	])
 }
 
+/** A nonzero digit, then at most `rest` digits more: the naturals of 1 to `rest` + 1 digits. */
+const leading = (b: RegexBuilder, rest: number): RegexNode =>
+	seq([set(runsOf("1-9")), digitsUpTo(b, rest)])
+
+/**
+ * The naturals below 10^`digits`, each in its canonical digits: 0, and a nonzero digit followed by fewer than `digits`
+ * digits; 0 alone where `digits` is 0. Built of the count alone, so its cost is the IR's few nodes however many digits
+ * it bounds (numeric's 131072 among them), never a bound's value spelled out.
+ */
+const naturalsBelow = (b: RegexBuilder, digits: number): RegexNode =>
+	digits >= 1 ? b.alt([literal("0"), leading(b, digits - 1)]) : literal("0")
+
 /** The spellings of the integers below 10^`count` in magnitude, as JSON writes an integer, "-0" among them. */
-export const integersBelow = (count: number): RegexNode =>
-	seq([signed(new RegexBuilder()), naturals(0n, 10n ** BigInt(count) - 1n)])
+export const integersBelow = (count: number): RegexNode => {
+	const b = new RegexBuilder()
+	return seq([signed(b), naturalsBelow(b, count)])
+}
 
 /** The point of a decimal's fraction. */
 const point = literal(".")
@@ -89,18 +103,22 @@ const fractions = (b: RegexBuilder, scale: number, zeros: number): RegexNode => 
  */
 export const decimals = (integerDigits: number, scale: number): RegexNode => {
 	const b = new RegexBuilder()
-	const leading = (rest: number): RegexNode => seq([set(runsOf("1-9")), digitsUpTo(b, rest)])
 	if (scale < 0) {
 		const zeros = -scale
 		return seq([
 			signed(b),
-			b.alt([literal("0"), seq([leading(integerDigits - zeros - 1), literal("0".repeat(zeros))])]),
+			b.alt([
+				literal("0"),
+				seq([leading(b, integerDigits - zeros - 1), literal("0".repeat(zeros))])
+			]),
 			optional(b, seq([point, b.repeat(literal("0"), 1, "unbounded")]))
 		])
 	}
-	const integer =
-		integerDigits >= 1 ? b.alt([literal("0"), leading(integerDigits - 1)]) : literal("0")
-	return seq([signed(b), integer, optional(b, fractions(b, scale, Math.max(0, -integerDigits)))])
+	return seq([
+		signed(b),
+		naturalsBelow(b, integerDigits),
+		optional(b, fractions(b, scale, Math.max(0, -integerDigits)))
+	])
 }
 
 /** `value` zero-padded to `width` digits. */

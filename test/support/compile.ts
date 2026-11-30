@@ -173,7 +173,7 @@ export const frontendOptions = (schemaValue: FixtureSchema): FrontendOptions => 
 	return {
 		claims: { kind: "every" },
 		laws: artifacts.laws,
-		derived: artifacts.derived,
+		views: artifacts.views,
 		codes: artifacts.names.codes,
 		clock: noClock,
 		source: transactionClock

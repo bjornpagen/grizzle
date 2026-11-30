@@ -1,6 +1,7 @@
 /** What the properties of openapi.test.ts read: its spaces, models and helpers. */
 
 import { documentWire } from "@bjornpagen/grizzle-openapi/document"
+import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import { array, type Gen } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
@@ -32,6 +33,7 @@ import {
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
 import { joined } from "#test/support/chunked.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import { documentErrors } from "#test/support/openapi/validator.ts"
 import {
 	type CaseSketch,
@@ -686,6 +688,44 @@ export const documentHolds = (
 			notes.note,
 			printed
 		)
+	}).pipe(Effect.scoped, Effect.orDie)
+
+/**
+ * The builds a document's text is counted by (kernel/calls.ts callCounts): a role's witness schema, a fact of the role
+ * alone (live/shape.ts witnessSchema), and a member's slot schemas (slotSchemas).
+ */
+const buildSites = Object.freeze({
+	witness: { file: "packages/engine/src/live/shape.ts", name: "witnessSchema" },
+	slots: { file: "packages/engine/src/live/shape.ts", name: "slotSchemas" }
+})
+
+/**
+ * The document of a login over a case sketch and a law level, compiled as generate compiles it, built again from its
+ * served file with its builds counted: one witness schema per role and one set of slot schemas per member, so its
+ * build is linear in its roles and members; a login the compiler refuses builds nothing.
+ */
+export const documentBuildsOncePerRoleAndMember = (
+	notes: Case<Feature>,
+	[sketch, level]: readonly [CaseSketch, LawLevel]
+) =>
+	Effect.gen(function* () {
+		const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
+		const shapes = notes.draw(loginGen(schema))
+		const compiled = yield* Effect.result(
+			compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
+		)
+		if (Answered.isFailure(compiled)) {
+			return
+		}
+		const file = compiled.success.back
+		const [text, counted] = yield* callCounts(
+			Effect.sync(() => openApiText(file)),
+			buildSites
+		)
+		assert.ok(text.ok, "the document of a served file generate wrote builds")
+		const members = Arr.reduce(file.roles, 0, (n: number, role) => n + role.members.length)
+		assert.equal(counted.witness, file.roles.length, "one witness schema per role")
+		assert.equal(counted.slots, members, "one set of slot schemas per member")
 	}).pipe(Effect.scoped, Effect.orDie)
 
 /** A login drawn over `schema`, which `logins` then holds with its case as `sketch`'s. */

@@ -14,6 +14,10 @@
  *   caller's value's one door) reads: every value of a type the host door reads, its one form unchanged, the wire reads
  *   back from its JSON as that one form, and every JSON the wire reads, the host door reads, its one form unchanged.
  *   Oracle: a differential with parseValue.
+ * - Built of its digit count: an exact integer's schema of any digit count, 131072 (numeric's integer digits) among
+ *   them, is built of the count alone, spelling no bound's value (regex/words.ts naturals, which reads a bound's digits:
+ *   10^131072 - 1 spelled took 30 ms a leaf, 172 s of a 514 s generate of qti-pie's ledger result composition at grizzle
+ *   6c5a8bd1, lane GENPERF). Oracle: the counted calls (kernel/calls.ts callCounts).
  *
  * Features: every carrier, a numeric under a typmod and a computed numeric, a negative scale, a scale past the
  * precision, zero of a numeric below one, NaN and the infinities of a float, a fixed-width range, a set of handles, a
@@ -25,6 +29,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { carriers } from "#compiler/ir/scalar.ts"
@@ -32,6 +37,7 @@ import { sameValue } from "#compiler/live/key.ts"
 import { decodeScalar, encodeScalar, parseScalar, scalarSchema } from "#compiler/live/wire.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import { schemaAdmits } from "#test/support/openapi/validator.ts"
 import {
 	carrierSpecOf,
@@ -195,10 +201,8 @@ export const theWiresOneTableParsesNothingItsSchemaRefusesAndRefusesWhatItsSchem
 			},
 			{
 				file: "packages/engine/src/live/pattern.ts",
-				original:
-					'\t\tintegerDigits >= 1 ? b.alt([literal("0"), leading(integerDigits - 1)]) : literal("0")',
-				replacement:
-					'\t\tintegerDigits >= 1 ? b.alt([literal("0"), leading(integerDigits)]) : literal("0")',
+				original: '\tdigits >= 1 ? b.alt([literal("0"), leading(b, digits - 1)]) : literal("0")',
+				replacement: '\tdigits >= 1 ? b.alt([literal("0"), leading(b, digits)]) : literal("0")',
 				why: "A decimal's schema admits one integer digit more than its type holds, which the parse refuses as range and no gap names."
 			},
 			{
@@ -280,3 +284,43 @@ export const theWiresOneTableParsesToExactlyWhatTheHostDoorParsesEveryValueItRea
 			}
 		]
 	})
+
+/** The digit counts of an exact integer's type: none, one, int8's, a long one, and numeric's 131072 integer digits. */
+const digitCounts: Gen<number> = (source) => source.draw(element([0, 1, 19, 1000, 131072]))
+
+/** The one function that spells a bound's value as digits (regex/words.ts naturals). */
+const boundSites = Object.freeze({
+	naturals: { file: "packages/text/src/regex/words.ts", name: "naturals" }
+})
+
+/**
+ * An exact integer's schema is built of its digit count alone: no call spells its bound, 10^digits - 1, as digits.
+ *
+ * Budget: every digit count of digitCounts, each counted once.
+ */
+export const anExactIntegersSchemaIsBuiltOfItsDigitCountAloneSpellingNoBound = property.exhaust(
+	finite(digitCounts),
+	{
+		needs: {},
+		situations: [],
+		check: () => (digits) =>
+			Effect.gen(function* () {
+				const [, counted] = yield* callCounts(
+					Effect.sync(() => scalarSchema({ carrier: "exactInteger", digits })),
+					boundSites
+				)
+				assert.equal(counted.naturals, 0, `the schema of ${digits} digits spells no bound's value`)
+			}),
+		oracle: { kind: "specification", name: "the counted calls of the schema's build" },
+		box: "exact integers of 0, 1, 19, 1000 and 131072 digits",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/live/pattern.ts",
+				original: "\treturn seq([signed(b), naturalsBelow(b, count)])",
+				replacement: "\treturn seq([signed(b), naturals(0n, 10n ** BigInt(count) - 1n)])",
+				why: "An exact integer's pattern spells 10^digits - 1 as digits, numeric's 131072 of them for each leaf: 30 ms a leaf, 172 s of a generate."
+			}
+		]
+	}
+)

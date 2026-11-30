@@ -565,9 +565,13 @@ const outcomeSchema = <L>(outcome: WireOutcome<L>, leaf: (l: L) => WireSchema): 
 
 /**
  * The JSON Schema of a refusal's witness: a key of one of the role's relations, a key of one whose fields the database
- * draws besides, each by what draws it (types/changeset DrawnBy), or none reported or reproduced.
+ * draws besides, each by what draws it (types/changeset DrawnBy), or none reported or reproduced. A fact of the role
+ * alone, which every member's slots share (slotSchemas): its holder builds it once for the role.
  */
-const witnessSchema = <L>(witness: RoleWitness<L>, leaf: (l: L) => WireSchema): WireSchema => {
+export const witnessSchema = <L>(
+	witness: RoleWitness<L>,
+	leaf: (l: L) => WireSchema
+): WireSchema => {
 	const valuesOf = (w: RoleWitness<L>[number]): WireSchema =>
 		withGaps(
 			{
@@ -728,20 +732,21 @@ const paramPlaceSchema: WireSchema = {
 const noValue: WireSchema = { not: {} }
 
 /**
- * The JSON Schema of each slot's values for one member of a role whose refusals name `witness` (live/events.ts
- * SlotValues): a read's rows, keys and key fields, or a write's outcome, and the slots every answer may carry, its texts,
- * its refusal's laws and witness and its errors, of exactly the kinds its call over HTTP may end with (servedKinds). A
- * slot no event of the member's shape carries admits no value.
+ * The JSON Schema of each slot's values for one member of a role whose refusals' witness schema is `witness` (its
+ * role's witnessSchema, built once for the role) (live/events.ts SlotValues): a read's rows, keys and key fields, or a
+ * write's outcome, and the slots every answer may carry, its texts, its refusal's laws and witness and its errors, of
+ * exactly the kinds its call over HTTP may end with (servedKinds). A slot no event of the member's shape carries admits
+ * no value.
  */
 export const slotSchemas = <L>(
 	member: MemberShape<L>,
-	witness: RoleWitness<L>,
+	witness: WireSchema,
 	leaf: (l: L) => WireSchema
 ): { readonly [S in Slot]: WireSchema } => {
 	const common = {
 		text: { type: "string" },
 		refused: refusedSchema,
-		witness: witnessSchema(witness, leaf),
+		witness,
 		transientReason: { type: "string", enum: [...transientTags] },
 		credentialReason: { type: "string", enum: [...credentialReasons] },
 		unavailableReason: unavailableReasonSchema,

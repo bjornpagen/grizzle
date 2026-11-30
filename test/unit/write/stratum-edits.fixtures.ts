@@ -67,7 +67,7 @@ const checked = checking(Edits)
 const frontendOptions: FrontendOptions = {
 	claims: reality.claims,
 	laws: reality.laws,
-	derived: reality.derived,
+	views: reality.views,
 	codes: artifacts.names.codes,
 	clock: reality.clock,
 	source: transactionClock

@@ -43,6 +43,10 @@
  *   the Db's opening as, and of its answer's sources: a live read's run and subscription, an answered read's run
  *   alone, and a ChangeSet's run and its refusing outcome.
  *
+ * - Built once per role and member: a document's build makes one witness schema per role, a fact of the role alone,
+ *   and one set of slot schemas per member (kernel/calls.ts callCounts), where each member built its role's witness
+ *   again, 206 s of a 514 s generate of qti-pie's ledger result composition at grizzle 6c5a8bd1 (lane GENPERF).
+ *
  * Oracle: the served file the document is read off, its members and their wires, the event model's own table, and the
  * classification's tables.
  *
@@ -57,6 +61,7 @@ import { Effect } from "effect"
 import { caseSketchGen } from "#test/support/oracle/public/generate.ts"
 import { lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import {
+	documentBuildsOncePerRoleAndMember,
 	documentHolds,
 	type Logins,
 	sharedDocumentsGen,
@@ -231,6 +236,34 @@ export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAl
 				original: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}.\``,
 				replacement: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}, \${listed(input.facts.map((f) => f.relation))}.\``,
 				why: "A body's description names the relations of its facts."
+			}
+		]
+	})
+
+/**
+ * A login's OpenAPI document is built once per role and member: one witness schema per role, one set of slot schemas
+ * per member, its build linear in them.
+ *
+ * Budget: 20 runs, each one login's document counted once.
+ */
+export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotSchemasPerMember =
+	property.explore((source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const, {
+		needs: {},
+		situations: [],
+		check: (_, notes: Case<Feature>) => (drawn) => documentBuildsOncePerRoleAndMember(notes, drawn),
+		oracle: {
+			kind: "specification",
+			name: "the served file's roles and members, the counted builds"
+		},
+		budget: { runs: 20, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/openapi/src/openapi.ts",
+				original: "\t\tconst items = eventsOf(shape, witness, operationId)",
+				replacement:
+					"\t\tconst items = eventsOf(shape, witnessSchema(roleWitness(role), leafSchema), operationId)",
+				why: "Each member builds its role's witness schema again, members times relations times fields: 206 s of a generate."
 			}
 		]
 	})

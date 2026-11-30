@@ -36,7 +36,6 @@ import {
 	type Retry,
 	regexRefOf,
 	type Role,
-	type RoleWitness,
 	roleWitness,
 	type ScalarType,
 	type SchemaGap,
@@ -58,6 +57,7 @@ import {
 	wireHeader,
 	wireRefusals,
 	wireScalarOf,
+	witnessSchema,
 	withGaps,
 	writeArtifactJson,
 	writeCanonicalJson
@@ -182,12 +182,13 @@ const componentReference: SchemaReference = (name) => ({
 })
 
 /**
- * An operation's events (live/events.ts events), the operation of a member of a role whose refusals name `witness`, each
- * the SSE item of its name and its payload's JSON as its data.
+ * An operation's events (live/events.ts events), the operation of a member of a role whose refusals' witness schema is
+ * `witness` (shape.ts witnessSchema, built once for the role), each the SSE item of its name and its payload's JSON as
+ * its data.
  */
 const eventsOf = (
 	shape: MemberShape<ServedLeaf>,
-	witness: RoleWitness<ServedLeaf>,
+	witness: WireSchema,
 	prefix: string
 ): ReadonlyArray<readonly [string, string, WireSchema]> => {
 	const slots = slotSchemas(shape, witness, leafSchema)
@@ -349,7 +350,7 @@ const inputDescription = (input: WireInput<ServedLeaf>): string => {
 }
 
 /**
- * The operation of one member of `role`, whose refusals name `witness`, in `file`'s document: its shape read off its
+ * The operation of one member of `role`, whose refusals' witness schema is `witness`, in `file`'s document: its shape read off its
  * served form, as generate read its wire, whose digest its request names in its one header, and which its
  * `x-grizzle-wire` carries for a client; its summary, what its program is; its description, what its program names;
  * and its body's description, what its input
@@ -358,7 +359,7 @@ const inputDescription = (input: WireInput<ServedLeaf>): string => {
 const operationOf = (
 	file: ServedFile,
 	role: ServedRoleForm,
-	witness: RoleWitness<ServedLeaf>,
+	witness: WireSchema,
 	member: ServedMember
 ): Result.Result<Operation, CompileError> =>
 	Result.map(memberShape(member, role.name), (shape): Operation => {
@@ -695,7 +696,7 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 	const operations: Array<Operation> = []
 	const tags: Array<Json> = []
 	for (const role of file.roles) {
-		const witness = roleWitness(role)
+		const witness = witnessSchema(roleWitness(role), leafSchema)
 		const read = Result.each(role.members, (member) => operationOf(file, role, witness, member))
 		if (!read.ok) {
 			return read

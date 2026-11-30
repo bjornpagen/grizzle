@@ -142,7 +142,7 @@ const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {
 				compileChangeSet(checking(s), desc, {
 					claims: options.claims,
 					laws: artifacts.laws,
-					derived: artifacts.derived,
+					views: artifacts.views,
 					codes: artifacts.names.codes,
 					clock: noClock,
 					source: transactionClock

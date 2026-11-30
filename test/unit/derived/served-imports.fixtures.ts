@@ -382,7 +382,7 @@ const writeOf = (program: unknown, artifacts: SchemaArtifacts) => {
 		compileChangeSet(artifacts.laws.checked, desc, {
 			claims: { kind: "every" },
 			laws: artifacts.laws,
-			derived: artifacts.derived,
+			views: artifacts.views,
 			codes: artifacts.names.codes,
 			clock: noClock,
 			source: transactionClock

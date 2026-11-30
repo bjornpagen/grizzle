@@ -6,7 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema, DerivedAnalysis } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
@@ -38,7 +38,11 @@ import {
 	type RelNode
 } from "#compiler/ir/rel.ts"
 import type { ReadBack } from "#compiler/ir/write.ts"
-import { type CatalogSchema, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
+import {
+	type CatalogSchema,
+	evidenceCatalog,
+	type ViewEvidence
+} from "#compiler/laws/model/catalog.ts"
 import { generations } from "#compiler/laws/model/generation.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { UniqueObject } from "#compiler/laws/model/uniques.ts"
@@ -243,9 +247,9 @@ export interface PrepareWriteOptions {
 	readonly claims: EntryClaims
 	/** What the compilation writes as: reality, or a role, whose filter functions its query entries' prechecks call. */
 	readonly world: WriteWorld
-	/** The schema's law model and its base's derived analysis (`SchemaArtifacts.laws`, `.derived`). */
+	/** The schema's law model and what its base's derived relations prove (`SchemaArtifacts.laws`, `.views`). */
 	readonly laws: LawModel
-	readonly derived: DerivedAnalysis
+	readonly views: ViewEvidence
 	/** Each parameter bound to the database's clock (write/frontend/compile.ts FrontendOptions `clock`), whose statements
 	 * print it as the reading itself. */
 	readonly clock: ClockBinding
@@ -1980,7 +1984,7 @@ const prepare = (
 			compileChangeSet(schema, desc, {
 				claims: options.claims,
 				laws: options.laws,
-				derived: options.derived,
+				views: options.views,
 				codes: options.names.codes,
 				clock: options.clock,
 				source: options.source

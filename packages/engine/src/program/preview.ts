@@ -41,6 +41,7 @@ import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { type FieldWriting, columnKeyOf } from "#compiler/ir/law.ts"
+import { derivedEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { type CompiledSchema, compiledSchema } from "#compiler/program/schema.ts"
@@ -230,7 +231,7 @@ const previewWrite = (
 		compileChangeSet(model.checked, parsed.desc, {
 			claims: { kind: "facts", present: new Set() },
 			laws: model,
-			derived: derivedAnalysis(model.checked),
+			views: derivedEvidence(derivedAnalysis(model.checked), model.existence),
 			codes,
 			clock: noClock,
 			source: transactionClock

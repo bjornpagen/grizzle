@@ -46,7 +46,7 @@ export const writeOptionsOf = <S extends ParamSource>(
 		claims,
 		world: writeWorldOf(world, artifacts.laws),
 		laws: artifacts.laws,
-		derived: artifacts.derived,
+		views: artifacts.views,
 		clock,
 		source,
 		catalog: servedCatalog(

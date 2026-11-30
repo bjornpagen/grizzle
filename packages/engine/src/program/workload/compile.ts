@@ -351,12 +351,11 @@ const changeSetIr = (
 	reads: WorkloadReads,
 	clock: ClockBinding
 ): Result.Result<{ readonly ir: ProgramIr; readonly frontend: WriteFrontend }, CompileError> => {
-	const derived = reads.artifacts.derived
 	return Result.map(
 		compileChangeSet(read, changeSet, {
 			claims: { kind: "every" },
 			laws: reads.artifacts.laws,
-			derived,
+			views: reads.artifacts.views,
 			codes: reads.artifacts.names.codes,
 			clock,
 			source: transactionClock

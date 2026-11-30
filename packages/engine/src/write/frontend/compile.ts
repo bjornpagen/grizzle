@@ -11,8 +11,7 @@ import {
 	type CheckedEntry,
 	type CheckedSchema,
 	type ClaimsMembership,
-	closedTableOf,
-	type DerivedAnalysis
+	closedTableOf
 } from "#compiler/analysis/schema.ts"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
@@ -84,7 +83,7 @@ import type {
 	Stratum,
 	WriteIR
 } from "#compiler/ir/write.ts"
-import { derivedEvidence, type ViewEvidence } from "#compiler/laws/model/catalog.ts"
+import type { ViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { keyWitness } from "#compiler/laws/model/uniques.ts"
 import {
@@ -184,9 +183,10 @@ export interface FrontendOptions {
 	readonly claims: EntryClaims
 	/** The law model of the checked schema's Owned (`SchemaArtifacts.laws`). */
 	readonly laws: LawModel
-	/** The derived analysis of the schema every written relation is an ordinary relation of, reality's own or the
-	 * role's base (`SchemaArtifacts.derived`). */
-	readonly derived: DerivedAnalysis
+	/** What the derived relations of the schema every written relation is an ordinary relation of prove, reality's own
+	 * or the role's base (`SchemaArtifacts.views`, laws/model/catalog.ts derivedEvidence): a fact of the schema, which
+	 * its holder derives once, so no ChangeSet's compile derives it again. */
+	readonly views: ViewEvidence
 	/** The installation's codes, which every member's normalizer admits a closed id's and a set's values by. */
 	readonly codes: Codebook
 	/** Each parameter bound to the database's clock (check/clock.ts clockParams), the binding of the clocked member the
@@ -1111,7 +1111,7 @@ const merge = (params: Map<string, ParamDecl>, decl: ParamDecl, loc: SourceLoc):
 }
 
 /** The ChangeSet description `desc` compiled against the checked schema `checked`. The law model and the derived
- * analysis are the ones its caller holds of the schema (`FrontendOptions.laws`, `.derived`).
+ * relations' evidence are the ones its caller holds of the schema (`FrontendOptions.laws`, `.views`).
  *
  * The write front end: a ChangeSetDesc against a schema to its WriteIR.
  *
@@ -1210,8 +1210,7 @@ const compile = (
 	const at = SourceLoc("ChangeSet", [])
 	/** The columns of each query the ChangeSet's members import, each checked once however many members navigate it. */
 	const columns = queryColumns(checked, at)
-	const { laws, derived, codes, clock } = options
-	const views = derivedEvidence(derived, laws.existence)
+	const { laws, views, codes, clock } = options
 	const existingKeysProof = existingKeysProofOver({ laws, views })
 	/** The base every written relation is an ordinary relation of: reality's own, or the role's base. */
 	const base = checked.definitions()

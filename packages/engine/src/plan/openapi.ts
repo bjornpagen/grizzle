@@ -35,12 +35,12 @@ export {
 export {
 	inputSchema,
 	type MemberShape,
-	type RoleWitness,
 	type SchemaReference,
 	slotSchemas,
 	type WireFacts,
 	type WireInput,
-	type WireParam
+	type WireParam,
+	witnessSchema
 } from "#compiler/live/shape.ts"
 export { type SchemaGap, scalarSchema, type WireSchema, withGaps } from "#compiler/live/wire.ts"
 export type { ServedFile, ServedMember, ServedRoleForm } from "#compiler/served/forms.ts"
