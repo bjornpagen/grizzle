@@ -142,8 +142,8 @@ const rowOf = (
 
 /**
  * The immutability guard of every immutable relation's table, a closed relation's: its facts are inserted, never changed
- * in place or deleted (schema/api.ts mutable), and the guard holds it against every UPDATE and every DELETE, whoever
- * runs it.
+ * in place or deleted (schema/api.ts mutable), and the guard holds it against every UPDATE, every DELETE and every
+ * TRUNCATE, whoever runs it.
  *
  * No role holds UPDATE or DELETE on an immutable relation (physical/ddl/roles.ts addWorlds), so a role's write is refused
  * by privilege, 42501. The table's owner, the migration identity, holds every privilege on it, and a direct writer that
@@ -152,7 +152,11 @@ const rowOf = (
  *
  *   CREATE OR REPLACE FUNCTION <schema>.<guard of R>() RETURNS trigger ... SECURITY DEFINER AS $$
  *   BEGIN
- *     IF TG_OP = 'DELETE' THEN
+ *     IF TG_OP = 'TRUNCATE' THEN
+ *       RAISE EXCEPTION 'a TRUNCATE of an immutable relation removes its rows'
+ *         USING ERRCODE = 'insufficient_privilege', SCHEMA = TG_TABLE_SCHEMA, TABLE = TG_TABLE_NAME,
+ *         HINT = 'declare mutable(R) among the schema''s rules: a closed relation''s facts are never removed';
+ *     ELSIF TG_OP = 'DELETE' THEN
  *       RAISE EXCEPTION 'a DELETE of an immutable relation removes its row'
  *         USING ERRCODE = 'insufficient_privilege', SCHEMA = TG_TABLE_SCHEMA, TABLE = TG_TABLE_NAME,
  *         HINT = 'declare mutable(R) among the schema''s rules: a closed relation''s facts are never removed';
@@ -168,8 +172,9 @@ const rowOf = (
  * the UPDATE's test over its fixed fields, every field but those its rows change in place (ir/law.ts RelationInfo
  * `inPlace`: an accumulated copy an owner axis carries from a mutable owner, and a generated field over one) and its
  * generated fields, which PostgreSQL computes from the row's other fields, and none where it has no fixed field; and the
- * table's trigger, `BEFORE UPDATE OR DELETE ... FOR EACH ROW` (sql/ast.ts CreateImmutableGuardTrigger), so a DELETE of
- * a row, and an UPDATE that would change a fixed field of one, is refused before it writes anything, with the error a
+ * table's two triggers (`guardFirings`, sql/ast.ts CreateImmutableGuardTrigger), `BEFORE UPDATE OR DELETE ... FOR EACH
+ * ROW` and `BEFORE TRUNCATE ... FOR EACH STATEMENT`, so a TRUNCATE, a DELETE of a row, and an UPDATE that would change a
+ * fixed field of one, is refused before it writes anything, with the error a
  * role's write meets (core/sqlstate.ts insufficientPrivilege), and every other UPDATE, an owner axis's cascade of its
  * count and copies, and a statement that changes no fixed field, runs as before. So a closed relation loses no row but by
  * a migration's data step, which runs with the guard dropped and is judged at its COMMIT (guardBracket): a unit-local

@@ -285,14 +285,22 @@ const declareInline = (inline: Inline, relation: string, constraint: InlineConst
  * constraint is a unique key's object, and one with a scalar component needs btree_gist. */
 type NativePlan =
 	| {
-			readonly kind: "inline"
+			/** A key its table declares inline: its object's kind, an exclusion constraint's a unique key's, its shape, and
+			 * whether a scalar component of a span key needs btree_gist. */
+			readonly kind: "inlineKey"
 			readonly relation: string
 			readonly named: Identity<IdentityKind>
-			/** The kind of its object: an exclusion constraint is a unique key's. */
-			readonly object: "primaryKey" | "unique" | "check"
+			readonly object: "primaryKey" | "unique"
 			readonly laws: ReadonlyArray<LawId>
-			readonly key: KeyShape | undefined
+			readonly key: KeyShape
 			readonly gist: boolean
+	  }
+	| {
+			/** A CHECK its table declares inline. */
+			readonly kind: "inlineCheck"
+			readonly relation: string
+			readonly named: Identity<IdentityKind>
+			readonly laws: ReadonlyArray<LawId>
 	  }
 	| {
 			/** A CHECK that reads a column a law adds, its own ALTER TABLE ... ADD CONSTRAINT after those columns, which an
@@ -461,25 +469,17 @@ export const addTables = (b: InstallBuilder): PlacedNatives => {
 const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePlan> => {
 	const sides = planSides(b)
 	const plans: Array<NativePlan> = []
-	/** A secondary constraint, declared inline in its table, and its object. */
+	/** A candidate key, declared inline in its table, and its object, an exclusion constraint's a unique key's. */
 	const declare = (
 		relation: string,
 		named: Identity<IdentityKind>,
-		constraint: InlineConstraint,
+		constraint: Extract<InlineConstraint, { readonly kind: "unique" | "exclude" }>,
 		laws: ReadonlyArray<LawId>,
-		key: KeyShape | undefined,
+		key: KeyShape,
 		gist: boolean
 	): void => {
 		declareInline(inline, relation, constraint)
-		plans.push({
-			kind: "inline",
-			relation,
-			named,
-			object: constraint.kind === "exclude" ? "unique" : constraint.kind,
-			laws,
-			key,
-			gist
-		})
+		plans.push({ kind: "inlineKey", relation, named, object: "unique", laws, key, gist })
 	}
 	/** A CHECK: inline in its table, or its own object after the law columns it reads. */
 	const declareCheck = (
@@ -500,7 +500,8 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 			})
 			return
 		}
-		declare(relation.name, named, constraint, laws, undefined, false)
+		declareInline(inline, relation.name, constraint)
+		plans.push({ kind: "inlineCheck", relation: relation.name, named, laws })
 	}
 	/** A primary key's object: its table declares the key itself (`primaryKeyOf`). */
 	const declarePrimary = (
@@ -510,7 +511,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 		key: KeyShape,
 		gist: boolean
 	): void => {
-		plans.push({ kind: "inline", relation, named, object: "primaryKey", laws, key, gist })
+		plans.push({ kind: "inlineKey", relation, named, object: "primaryKey", laws, key, gist })
 	}
 	for (const n of b.natives) {
 		if (n.namespace !== "constraint") {
@@ -820,7 +821,7 @@ const addNatives = (
 	const keys = new TupleMap<KeyTuple, Node<"structure">>()
 	for (const p of plans) {
 		switch (p.kind) {
-			case "inline": {
+			case "inlineKey": {
 				const object = b.add(
 					{
 						kind: p.object,
@@ -831,16 +832,26 @@ const addNatives = (
 					},
 					[b.table(p.relation), ...(p.gist ? [b.provider("btree_gist")] : [])]
 				)
-				if (p.key !== undefined) {
-					keyIndexes.push({
-						...p.key,
-						object,
-						role: p.object === "primaryKey" ? "primary" : "unique"
-					})
-					keys.set(keyTuple(p.key.key), object)
-				}
+				keyIndexes.push({
+					...p.key,
+					object,
+					role: p.object === "primaryKey" ? "primary" : "unique"
+				})
+				keys.set(keyTuple(p.key.key), object)
 				continue
 			}
+			case "inlineCheck":
+				b.add(
+					{
+						kind: "check",
+						ident: b.constraintOf(p.relation, p.named),
+						ddl: [],
+						reasons: lawReasons(p.laws),
+						phase: "structure"
+					},
+					[b.table(p.relation)]
+				)
+				continue
 			case "ownCheck": {
 				const ddl: ReadonlyArray<SqlStatement> = [
 					{
