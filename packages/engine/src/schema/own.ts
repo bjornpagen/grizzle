@@ -1336,6 +1336,17 @@ const recordedLevels =
 export const installationsOf = (owned: Owned): NonEmptyReadonlyArray<Identity<"schema">> =>
 	mapNonEmpty(owned.levels, (l) => l.installation)
 
+/** A row check's predicate over its row alone, or its refusal naming the input it reads beside it (schema/terms.ts). */
+const requireRowOnly = (
+	d: Extract<StatementDesc, { readonly kind: "check" }>,
+	s: StatementEntry
+): void => {
+	const foreign = foreignInput(d.predicate)
+	if (foreign !== undefined) {
+		refuse("MalformedDescription", s.desc.loc, `check ${d.name} over its row only, not ${foreign}`)
+	}
+}
+
 /** The candidate keys and row checks the statements state over one relation, in statement order. */
 interface RelationLaws {
 	readonly keys: ReadonlyArray<OwnedKey>
@@ -2274,21 +2285,10 @@ class Owner {
 					s,
 					"has fixed facts, which no row check constrains"
 				)
-				const foreign = foreignInput(d.predicate)
-				if (foreign !== undefined) {
-					refuse(
-						"MalformedDescription",
-						s.desc.loc,
-						`check ${d.name} over its row only, not ${foreign}`
-					)
-				}
+				requireRowOnly(d, s)
 				this.#requireFields(entry, [...fieldRefs(d.predicate, new Set())], s)
 				this.#checkPredicateHandles(d.predicate, entry.heading, s)
-				const checks =
-					this.#checkNames.get(d.relation) ?? DeclaredNamespace.of(`relation ${d.relation}'s check`)
-				this.#checkNames.set(d.relation, checks)
-				const named = identity.check(d.relation, declareName(checks, d.name, "check", d.loc))
-				return { ...d, check: { named, constraint: identifierOf(named) } }
+				return this.#namedCheck(d)
 			}
 			case "contained": {
 				this.#checkRuleSide(d.left, s)
@@ -2347,14 +2347,7 @@ class Owner {
 		read: Extract<SideRelationEntry, { readonly kind: "derived" }>,
 		s: StatementEntry
 	): OwnedStatement {
-		const foreign = foreignInput(d.predicate)
-		if (foreign !== undefined) {
-			refuse(
-				"MalformedDescription",
-				s.desc.loc,
-				`check ${d.name} over its row only, not ${foreign}`
-			)
-		}
+		requireRowOnly(d, s)
 		for (const f of fieldRefs(d.predicate, new Set())) {
 			if (!read.fields.has(f)) {
 				refuse(
@@ -2364,6 +2357,14 @@ class Owner {
 				)
 			}
 		}
+		return this.#namedCheck(d)
+	}
+
+	/**
+	 * A row check with its name declared in its relation's check namespace, an ordinary relation's or a derived one's, and
+	 * its constraint's identity at the naming door.
+	 */
+	#namedCheck(d: Extract<StatementDesc, { readonly kind: "check" }>): OwnedStatement {
 		const checks =
 			this.#checkNames.get(d.relation) ?? DeclaredNamespace.of(`relation ${d.relation}'s check`)
 		this.#checkNames.set(d.relation, checks)
