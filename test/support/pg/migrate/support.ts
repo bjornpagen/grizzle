@@ -405,7 +405,6 @@ type ComparableCatalog = WithRest<{
 		WithRest<{ readonly name: string; readonly columns: ReadonlyArray<Named> }>
 	>
 	readonly indexes: ReadonlyArray<WithRest<{ readonly name: string; readonly table: string }>>
-	readonly enums: ReadonlyArray<Named>
 	readonly domains: ReadonlyArray<Named>
 	readonly sequences: ReadonlyArray<Named>
 	readonly functions: ReadonlyArray<WithRest<{ readonly name: string; readonly args: string }>>
@@ -416,9 +415,11 @@ type ComparableCatalog = WithRest<{
 	readonly policies: ReadonlyArray<WithRest<{ readonly name: string; readonly table: string }>>
 	readonly roles: ReadonlyArray<Named>
 	readonly worlds: ReadonlyArray<Named>
+	readonly wholes: ReadonlyArray<Named>
 	readonly foreignGrants: ReadonlyArray<
 		WithRest<{ readonly schema: string; readonly grantee: string; readonly privilege: string }>
 	>
+	readonly otherTypes: ReadonlyArray<string>
 	readonly publishedTables: ReadonlyArray<WithRest<{ readonly table: string }>>
 }>
 
@@ -506,7 +507,7 @@ const comparable = (
 	catalog: Catalog,
 	schema: string,
 	abstract: (text: string) => string
-): Readonly<Record<string, unknown>> => {
+): { readonly [Part in keyof Catalog]: unknown } => {
 	/** Every name and text of the catalog with the schema's name replaced, and PostgreSQL's internal foreign-key triggers
 	 * without the OID it names them by. An ACL lists its grantees in the order they were granted, which a migration that
 	 * revokes and grants a role's privileges again changes; readCatalog orders its grant lists by privilege alone, so
@@ -544,7 +545,10 @@ const comparable = (
 	}
 	const c = trusted<ComparableCatalog>(normal(catalog))
 	return {
-		...c,
+		schema: c["schema"],
+		levels: c["levels"],
+		owner: c["owner"],
+		schemaGrants: c["schemaGrants"],
 		tables: ordered(
 			Arr.map(
 				Arr.filter(c.tables, (t) => !isBookkeepingObject(schema, t.name)),
@@ -574,7 +578,24 @@ const comparable = (
 		policies: ordered(c.policies, [(p) => p.table, (p) => p.name]),
 		roles: ordered(c.roles, [(r) => r.name]),
 		worlds: ordered(c.worlds, [(w) => w.name]),
-		foreignGrants: ordered(c.foreignGrants, [(g) => g.schema, (g) => g.grantee, (g) => g.privilege])
+		wholes: ordered(c.wholes, [(w) => w.name]),
+		foreignGrants: ordered(c.foreignGrants, [
+			(g) => g.schema,
+			(g) => g.grantee,
+			(g) => g.privilege
+		]),
+		/** Ordered as read, by role, schema (none first) and object type, under the abstracted names. */
+		defaultAcls: Arr.map(
+			ordered(catalog.defaultAcls, [
+				(d) => text(d.role),
+				(d) => text(Option.getOrElse(d.schema, () => "")),
+				(d) => d.objectType
+			]),
+			normal
+		),
+		/** readCatalog orders the types by their physical names, which a hashed name's digest spells per installation
+		 * (a rule's delta row type's), so two installations of one schema list them in different orders. */
+		otherTypes: ordered(c.otherTypes, [(t) => t])
 	}
 }
 
