@@ -62,7 +62,7 @@ export const sqlOver =
 			case "refused":
 				return testSql(`SELECT ${schema}."refuse"('${planned.sqlstate}') AS "${label}"`)
 			case "hold":
-				return testSql(`SELECT '${label}'::text AS "label" FROM pg_catalog.pg_sleep(60)`)
+				return testSql(`SELECT ${schema}."hold"('${label}') AS "label"`)
 			case "nullCell":
 			case "late":
 			case "stuck":

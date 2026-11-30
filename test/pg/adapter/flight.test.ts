@@ -1,7 +1,7 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { exact } from "@bjornpagen/testing/oracle"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Option } from "effect"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -67,18 +67,30 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 							`CREATE FUNCTION ${schema}."refuse"(code text) RETURNS text LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION USING ERRCODE = code; END$$`,
 							[]
 						)
+						/**
+						 * A hold (flight.fixtures.ts sqlOver) as the scripted session's: it runs until a CancelRequest stops it,
+						 * sleeping without end, and first says so on its own session, a NoticeResponse written ahead of the sleep
+						 * behind every answer the server made before it, so the tap reads the server standing at the hold off
+						 * the session's own stream (onServer's quiescent), every earlier answer recorded.
+						 */
+						const hold = `CREATE FUNCTION ${schema}."hold"(label text) RETURNS text LANGUAGE plpgsql AS $$BEGIN RAISE NOTICE 'hold'; PERFORM pg_catalog.pg_sleep('infinity'); RETURN label; END$$`
+						yield* s.admin.query(hold, [])
 						const table = `${schema}."t"`
 						/**
 						 * The case on a real session, held and interrupted where the scripted run was (drive.ts Interruption): its
 						 * gate holds once the run's delivered answers have reached the client, and the interruption comes once the
-						 * server is quiescent, waiting in a hold's sleep, or reading from the client with every query the client
-						 * sent answered, which it always comes to, so the wait ends whatever the product sent. There the real pair
-						 * must stand as the scripted one did: the client sent the queries the scripted client had, over every
-						 * flight, and the server answered those the scripted server had made. A count the client never sends
-						 * (layoutOf's, both flights of an alongside call, where its end waits for a first flight the gate holds) is
-						 * a red, never a wait.
+						 * server is quiescent, in a hold, or reading from the client with every query the client sent answered,
+						 * which it always comes to, so the wait ends whatever the product sent. There the real pair must stand as
+						 * the scripted one did: the client sent the queries the scripted client had, over every flight, and the
+						 * server answered those the scripted server had made. A count the client never sends (layoutOf's, both
+						 * flights of an alongside call, where its end waits for a first flight the gate holds) is a red, never a
+						 * wait.
 						 *
-						 * No CancelRequest's connection outlives the call.
+						 * The call is the scope's, and the gate opens as the scope closes, before the call is interrupted and the
+						 * session closed: a red that ends the scope while the gate holds and the server sits in a hold reports
+						 * itself, the call's interruption cancelling the hold and reading its answers, where the session's close
+						 * waited on a server that never reads its Terminate (census 7, f86afe8f3, a red judged hung). No
+						 * CancelRequest's connection outlives the call.
 						 */
 						const onServer = (c: FlightCase, interruption: Interruption) =>
 							Effect.scoped(
@@ -101,7 +113,12 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 									if (interruption.at !== undefined) {
 										tapped.gate.hold(interruption.at, { kind: "type", type: "Z" })
 									}
-									const fiber = yield* Effect.forkChild(callOf(session, c.call, sqlOf, prologue))
+									const fiber = yield* Effect.forkScoped(callOf(session, c.call, sqlOf, prologue))
+									yield* Effect.addFinalizer(() =>
+										Effect.sync(() => {
+											tapped.gate.release()
+										})
+									)
 									if (interruption.at !== undefined) {
 										const held = yield* Effect.raceFirst(
 											Effect.as(tapped.gate.holding, true),
@@ -109,9 +126,13 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 										)
 										if (held) {
 											/**
-											 * Whether the server is quiescent: in a hold's sleep, or reading from the client with every query
-											 * the client sent answered. Its wait is read before the traffic, so every query the client had
-											 * sent by then is in the window its answers are counted against.
+											 * Whether the server is quiescent: in a hold, which the window shows by the hold's notice, behind
+											 * every answer the server made before it on the same stream; or reading from the client with
+											 * every query the client sent answered. Its wait is read before the traffic, so every query the
+											 * client had sent by then is in the window its answers are counted against. A hold is never read
+											 * off the server's wait (PgSleep), which another connection reports while the answers made
+											 * before it may not have reached the tap yet: the window counted fewer than the server made
+											 * (census 7, the server standing at 2 answers made of the scripted 4).
 											 */
 											const quiescent = Effect.gen(function* () {
 												const rows = yield* s.admin.queryValues(
@@ -121,7 +142,7 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 												const waiting = rows[0]?.[0]
 												const window = tapped.since(mark)
 												return (
-													waiting === "PgSleep" ||
+													backendCount(window, "N") > 0 ||
 													(waiting === "ClientRead" &&
 														backendCount(window, "Z") === queriesSent(window))
 												)
@@ -249,7 +270,16 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 			name: "a real session interrupted at each answer, against the scripted session"
 		},
 		budget: { runs: 25, steered: 200 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/adapter/flight.test.ts#theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesForEveryFlightAndInterruptionPointTheServerCanBeMadeToShow:-:2.0.0.0.2.1.3.0.1.0"
+				),
+				reason:
+					"census 7 at f86afe8f3, judged hung: a read's flight [rows s0, hold s1, rows s2] held after 1 answer read the server quiescent by its backend's wait, PgSleep, before the answers it made ahead of the hold reached the tap, so the window stood at 2 answers made against the scripted 4; the red's scope closed with the gate holding and the session's close waited on the backend's pg_sleep(60). A hold is read off its own notice now, and the gate opens as the scope closes (2 of 4 and 1 of 8 concurrent replays hung before)",
+				since: "2026-11-30"
+			}
+		],
 		kills: [
 			{
 				file: "test/pg/adapter/flight.test.ts",
