@@ -39,7 +39,7 @@ import {
 	breakNames,
 	breaksOf,
 	built,
-	consumerNeed,
+	consumerRun,
 	containers,
 	CycleReads,
 	cyclic,
@@ -451,14 +451,14 @@ export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSa
  */
 export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObjectPrototypeProtoExists =
 	property.explore((source) => [source.draw(entriesGen), source.draw(decodedIn)] as const, {
-		needs: { checkout: Checkout.dir, consumerNeed },
+		needs: { checkout: Checkout.dir },
 		budget: { runs: 100, steered: 100 },
 		situations: [
 			"an own __proto__ key in this process",
 			"an own __proto__ key in a consumer's process"
 		] satisfies ReadonlyArray<Reached<`an own __proto__ key in ${DecodedIn}`>>,
 		check:
-			({ consumerNeed }, c: Case<`an own __proto__ key in ${DecodedIn}`>) =>
+			({ checkout }, c: Case<`an own __proto__ key in ${DecodedIn}`>) =>
 			([entries, where]) =>
 				Effect.gen(function* () {
 					if (Arr.some(entries, ([key]) => key === "__proto__")) {
@@ -476,17 +476,10 @@ export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObj
 							return
 						}
 						case "a consumer's process": {
-							const consumer = yield* consumerNeed
-							const answered = yield* consumer(entries)
-							assert.equal(
-								answered.kind,
-								"answer",
-								`the consumer's child exited:\n${answered.kind === "exited" ? answered.stderr : ""}`
-							)
-							if (answered.kind !== "answer") {
-								return
-							}
-							const answer = trustedJson<ConsumerRecord>(answered.line)
+							const root = yield* checkout
+							const ran = yield* consumerRun(root, entries)
+							assert.equal(ran.status, 0, `the consumer's child failed:\n${ran.stderr}`)
+							const answer = trustedJson<ConsumerRecord>(ran.stdout)
 							assert.equal(
 								answer.accessor,
 								true,

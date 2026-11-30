@@ -1,7 +1,6 @@
 /** What the properties of shape.test.ts read: its spaces, models and helpers. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { Checkout } from "@bjornpagen/testing/checkout"
 import type { CheckoutDir } from "@bjornpagen/testing/checkout"
 import {
 	array,
@@ -16,14 +15,12 @@ import {
 	uniqueArray,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { double } from "@bjornpagen/testing/values"
-import { Array as Arr, Cause, Data, Effect, Queue, Record as Rec, Stream } from "effect"
-import { ChildProcess } from "effect/process"
+import { Array as Arr, Data, Record as Rec } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import * as S from "#compiler/ir/shape.ts"
 import type { Place } from "#test/support/assert.ts"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
+import { run } from "#test/support/process.ts"
 
 /** A point: an integer x and an optional nonempty label. */
 const point = S.structWith({ x: S.integer }, { label: S.nonEmptyString })
@@ -460,49 +457,21 @@ export const depthFeature = (n: number): NestingFeature =>
 /** Where a record is decoded: in this test process, or in a child Node started as a library consumer's is. */
 export type DecodedIn = "this process" | "a consumer's process"
 
-/** What the consumer's child answers a record with: its line, or its exit, with what it wrote on stderr. */
-type ConsumerAnswer =
-	| { readonly kind: "answer"; readonly line: string }
-	| { readonly kind: "exited"; readonly stderr: string }
-
 /**
- * A child Node started in the checkout a worker runs the repository's code from (a worker tree, under a
- * mutant), with no flag, none of the hardened ones (test/support/process.ts hardenedNode), as a library consumer's is
- * (shape-record.child.ts); this Node reads no NODE_OPTIONS, so none reaches it either. It is Node itself, so the
- * worker's guard records what it reads in its own process, where a wrapper (env) ran it under strace. The function it gives hands the child a record's entries on a line
- * and takes its answer from the next line it prints, or its exit. The child ends with the scope it starts in.
+ * The record `entries` decoded in a child Node started in the checkout a worker runs the repository's code from (a
+ * worker tree, under a mutant), with no flag, none of the hardened ones (test/support/process.ts hardenedNode), as a
+ * library consumer's is (shape-record.child.ts); this Node reads no NODE_OPTIONS, so none reaches it either. It is Node
+ * itself, so the worker's guard records what it reads in its own process. The child is the case's own, run to its exit
+ * before the case goes on: one kept across cases would still be running as its unit ended, which the toolchain's runner
+ * reads as an observation past every key, so no property of its worker after it would ever be cached.
  */
-const consumerProcess = (checkout: CheckoutDir) =>
-	Effect.gen(function* () {
-		const requests = yield* Queue.unbounded<string>()
-		const answers = yield* Queue.unbounded<ConsumerAnswer>()
-		const handle = yield* ChildProcess.make(
-			process.execPath,
-			[`${import.meta.dirname}/shape-record.child.ts`],
-			{
-				cwd: checkout,
-				extendEnv: true,
-				stdin: Stream.encodeText(Stream.fromQueue(requests))
-			}
-		)
-		yield* Effect.forkScoped(
-			Effect.orDie(
-				Effect.gen(function* () {
-					const [, stderr] = yield* Effect.all(
-						[
-							Stream.runForEach(Stream.splitLines(Stream.decodeText(handle.stdout)), (line) =>
-								Queue.offer(answers, { kind: "answer", line })
-							),
-							Stream.mkString(Stream.decodeText(handle.stderr))
-						],
-						{ concurrency: "unbounded" }
-					)
-					yield* Queue.offer(answers, { kind: "exited", stderr })
-				})
-			)
-		)
-		return (entries: ReadonlyArray<readonly [string, number]>) =>
-			Effect.andThen(Queue.offer(requests, `${jsonText(entries)}\n`), Queue.take(answers))
+export const consumerRun = (
+	checkout: CheckoutDir,
+	entries: ReadonlyArray<readonly [string, number]>
+) =>
+	run(process.execPath, [`${import.meta.dirname}/shape-record.child.ts`, jsonText(entries)], {
+		cwd: checkout,
+		env: {}
 	})
 
 /** A number a refinement is tried on: an edge case, a 32-bit integer, or a double, a NaN or an infinity. */
@@ -546,29 +515,3 @@ export const decodedIn = weighted<DecodedIn>([
 	[7, constant("this process")],
 	[1, constant("a consumer's process")]
 ])
-
-/**
- * A consumer's child process, started once per worker in the worker's checkout (Checkout.dir, the worker tree under a
- * mutant), which every case of the consumer's kind on the worker asks in turn: what the search started once before its
- * cases, now once per worker. The property still needs Checkout.dir, so its kills and mutants run in worker trees.
- */
-export const consumerNeed = {
-	key: "test/unit/ir/shape.fixtures.ts consumerNeed",
-	budget: fixtureNeedBudget,
-	runNeeds: [],
-	open: Effect.gen(function* () {
-		const take = yield* Checkout.dir.open
-		const dir = yield* Effect.scoped(take)
-		const consumer = yield* consumerProcess(dir)
-		return consumer
-	}).pipe(
-		Effect.mapBoth({
-			onFailure: (error) =>
-				NeedFailed.make({
-					need: "test/unit/ir/shape.fixtures.ts consumerNeed",
-					message: Cause.pretty(Cause.fail(error))
-				}),
-			onSuccess: (made) => Effect.succeed(made)
-		})
-	)
-} as const satisfies Need<unknown>
