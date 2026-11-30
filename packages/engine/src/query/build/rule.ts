@@ -17,11 +17,10 @@ import type {
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 import {
+	admittedAttachment,
 	attachedDecoders,
-	attachmentName,
 	parentVars,
-	runAttach,
-	statedDelivery
+	runAttach
 } from "#compiler/query/build/attach.ts"
 
 import {
@@ -38,7 +37,6 @@ import { hostArguments } from "#compiler/query/build/host.ts"
 import {
 	isCallback,
 	newRuleContext,
-	noOrigin,
 	type RuleContext,
 	recordVariables,
 	requireDeclared,
@@ -379,30 +377,24 @@ const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carrie
 		 * minted over the arm's carriers, and its decoders built from the stated delivery (attach.ts attachedDecoders).
 		 */
 		attach: (name, child, delivery) => {
-			const label = `Finished.attach(${typeof name === "string" ? name : "?"})`
-			hostArguments(label, [name, child, delivery])
-			const n = attachmentName(name, state.heading, label)
-			if (!isCallback(child)) {
-				throw malformed(
-					label,
-					"an attachment child, (parent) => query(S).rule(...), a query over the parent's variables"
-				)
-			}
-			const stated = statedDelivery(delivery, label)
+			const admitted = admittedAttachment("Finished", name, child, delivery, state.heading)
 			const run = runAttach(
-				n,
+				admitted.name,
 				(scope) => child(parentVars(scope, state.heading, carriers)),
-				label,
+				admitted.label,
 				state.ctx.schema.over
 			)
 			return finishedValue(
 				{
 					ctx: state.ctx,
 					rule: { ...state.rule, attach: [...state.rule.attach, run.desc] },
-					heading: withAttachment(state.heading, n),
+					heading: withAttachment(state.heading, admitted.name),
 					carriers: state.carriers,
 					pending: state.pending,
-					attached: [...state.attached, { name: n, delivery: stated, child: run.state }]
+					attached: [
+						...state.attached,
+						{ name: admitted.name, delivery: admitted.delivery, child: run.state }
+					]
 				},
 				attachedDecoders(decoders, name, run.child, delivery)
 			)
@@ -568,11 +560,10 @@ const ruleValue = <S, Params, Sole, Facts, Cx>(
 			const id = `i${ctx.interiors.length}`
 			ctx.interiors.push({ id, arms: [stage.state.rule] })
 			const carriers = stage.finished.heading
-			return registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+			return registerSource({
 				desc: { kind: "interior", id: { owner: ctx, id } },
 				heading: stage.state.heading,
 				carriers,
-				origin: noOrigin,
 				scope: { kind: "interior", ctx },
 				label: `interior ${id}`
 			})

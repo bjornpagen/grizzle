@@ -14,7 +14,6 @@ import type { BuilderScope, OpenRows, OpenSource } from "#compiler/ir/open.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
 import {
 	fieldsHeading,
-	fieldTyping,
 	type Heading,
 	heading,
 	unionHeading,
@@ -29,7 +28,7 @@ import {
 	type SourceOrigin
 } from "#compiler/query/build/scope.ts"
 import { untyped } from "#compiler/scalar/compute/term.ts"
-import { describeField, type ScalarEnv } from "#compiler/scalar/registry.ts"
+import { describeFieldOrThrow, type ScalarEnv } from "#compiler/scalar/registry.ts"
 import { highestLevel, type Level } from "#compiler/schema/level.ts"
 import {
 	describedDesc as fieldDesc,
@@ -247,8 +246,22 @@ const sources = new WeakMap<object, SourceInfo>()
 export const registeredSource = (value: unknown): SourceInfo | undefined =>
 	hasProperties(value) ? sources.get(value) : undefined
 
-export const registerSource = <T extends object>(value: T, info: SourceInfo): T => {
-	sources.set(value, info)
+/**
+ * A source value a rule matches, registered with what the builder knows of it (SourceInfo): its value's heading is its
+ * carriers, and its variables come from no relation (noOrigin).
+ */
+export const registerSource = <C extends Carriers>(
+	info: Pick<SourceInfo, "desc" | "heading" | "scope" | "label"> & { readonly carriers: C }
+): Built & Headed<C> => {
+	const value = Object.freeze({ ...builtMark, heading: info.carriers })
+	sources.set(value, {
+		desc: info.desc,
+		heading: info.heading,
+		carriers: info.carriers,
+		origin: noOrigin,
+		scope: info.scope,
+		label: info.label
+	})
 	return value
 }
 
@@ -262,11 +275,10 @@ export const sourceValue = <C extends Carriers>(
 	carriers: C,
 	label: string
 ): Built & Headed<C> =>
-	registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+	registerSource({
 		desc,
 		heading: sourceHeading,
 		carriers,
-		origin: noOrigin,
 		scope: anywhere,
 		label
 	})
@@ -307,11 +319,10 @@ export const callSourceValue = <C extends Carriers>(
 	rows: ReadonlyArray<SourceInfo>,
 	label: string
 ): Built & Headed<C> =>
-	registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+	registerSource({
 		desc,
 		heading: sourceHeading,
 		carriers,
-		origin: noOrigin,
 		scope: callScope(
 			rows.flatMap((r) => (r.scope.kind === "written" ? [r.scope.over] : [])),
 			label
@@ -336,11 +347,8 @@ const callScope = (levels: ReadonlyArray<Level>, label: string): SourceScope => 
 
 /** A descriptor's carrier: its column and SQL type, as the registry admitted it. */
 const descriptorCarrier = (descriptor: unknown, label: string): Carrier => {
-	const field = describeField(descriptor, SourceLoc(label, []))
-	if (!field.ok) {
-		throw field.error
-	}
-	return Object.freeze({ column: field.value.column, sql: field.value.sql })
+	const field = describeFieldOrThrow(descriptor, SourceLoc(label, []))
+	return Object.freeze({ column: field.column, sql: field.sql })
 }
 
 /**
@@ -349,24 +357,18 @@ const descriptorCarrier = (descriptor: unknown, label: string): Carrier => {
  */
 const relationCarriers = (value: unknown, label: string): Carriers => {
 	const named = namedRelation(value, label)
-	const out: Record<string, Carrier> = {}
 	switch (named.kind) {
 		case "derived":
-			return Object.freeze(out)
+			return Object.freeze({})
 		case "relation":
 		case "closedRelation":
-			break
+			return descriptorCarriers(named.descriptors, label)
 		case "closed":
-			out["id"] = Object.freeze({
-				column: codeColumn(named.name, named.roster.handles),
-				sql: "code"
+			return Object.freeze({
+				id: Object.freeze({ column: codeColumn(named.name, named.roster.handles), sql: "code" }),
+				...descriptorCarriers(named.descriptors, label)
 			})
-			break
 	}
-	for (const [field, descriptor] of Object.entries(named.descriptors)) {
-		out[field] = descriptorCarrier(descriptor, `${label} ${field}`)
-	}
-	return Object.freeze(out)
 }
 
 /** The carriers of a heading of field descriptors, each field's descriptor's: a call's heading of values' rows. */
@@ -387,13 +389,8 @@ const descriptorsOf = (
 ): Readonly<Record<string, unknown>> => (hasProperties(value["fields"]) ? value["fields"] : {})
 
 /** The carriers of a context value's heading: each field's descriptor's. */
-const contextCarriers = (value: Readonly<Record<string, unknown>>, label: string): Carriers => {
-	const out: Record<string, Carrier> = {}
-	for (const [field, descriptor] of Object.entries(descriptorsOf(value))) {
-		out[field] = descriptorCarrier(descriptor, `${label} ${field}`)
-	}
-	return Object.freeze(out)
-}
+const contextCarriers = (value: Readonly<Record<string, unknown>>, label: string): Carriers =>
+	descriptorCarriers(descriptorsOf(value), label)
 
 /**
  * What a derived or world relation's variables are carried by: its definition's carriers, which the builder knows when
@@ -417,12 +414,7 @@ export const relationHeading = (value: unknown, env: ScalarEnv, label: string): 
 			roster: (name) =>
 				name === named.name ? Roster.of(name, handles.order, handles.handles) : env.roster(name)
 		}
-		return heading(
-			Object.entries(named.fields).map(
-				([name, desc]) => [name, fieldTyping(named.descriptors[name], desc, rosterEnv)] as const
-			),
-			[]
-		)
+		return fieldsHeading(named.fields, named.descriptors, rosterEnv)
 	}
 	return named.kind === "derived"
 		? fieldsHeading({}, {}, env)
@@ -573,11 +565,10 @@ export const relationParam = <C extends Carriers>(
 					"a heading of field descriptors or an ordinary relation, not a closed relation"
 				)
 			}
-			return registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+			return registerSource({
 				desc: { kind: "paramOf", name, relation: desc.name },
 				heading: relationHeading(headingArg, env, label),
 				carriers,
-				origin: noOrigin,
 				scope: anywhere,
 				label: `parameter ${name}`
 			})
@@ -597,11 +588,10 @@ export const relationParam = <C extends Carriers>(
 	for (const [field, descriptor] of fields) {
 		descs[field] = fieldDesc(descriptor, `${label} ${field}`)
 	}
-	return registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+	return registerSource({
 		desc: { kind: "param", name, heading: descs },
 		heading: fieldsHeading(descs, headingArg, env),
 		carriers,
-		origin: noOrigin,
 		scope: anywhere,
 		label: `parameter ${name}`
 	})

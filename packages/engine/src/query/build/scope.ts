@@ -260,8 +260,6 @@ export const recordVariables = (ctx: RuleContext, refs: Iterable<VarRef>): void 
  */
 type Callback = (...args: ReadonlyArray<unknown>) => unknown
 export const isCallback = (value: unknown): value is Callback => typeof value === "function"
-export const isObjectRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-	typeof value === "object" && value !== null
 
 /**
  * The relation variables over a source come from, which their origin names in the Description: a relation's, a closed

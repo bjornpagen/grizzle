@@ -40,13 +40,13 @@ import {
 } from "#compiler/scalar/compute/term.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
-import { describeField, spanType, type SqlTag } from "#compiler/scalar/registry.ts"
+import { describeFieldOrThrow, spanType, type SqlTag } from "#compiler/scalar/registry.ts"
 import { spanColumn } from "#compiler/scalar/span.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 import type { Span } from "#compiler/scalar/values/span.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
-import { malformed } from "#compiler/schema/protocol.ts"
+import { malformed, orThrow } from "#compiler/schema/protocol.ts"
 import type { HeadValue } from "#compiler/types/query/terms.ts"
 
 /**
@@ -75,9 +75,6 @@ interface ProducerValue<
 	extends Built, TermCarrier<T, S> {
 	readonly produces: F
 }
-
-const headValue = <V extends Built>(value: V, desc: OpenHead, typing: Typing): V =>
-	registerHead(value, desc, typing)
 
 /** The untyped term: a rule's comparisons record it as written, its literal operands carried by host kind for the checker to type. */
 export interface UntypedTerm extends Built {
@@ -193,11 +190,8 @@ export const paramTerm = <H, S extends SqlTag>(
 	descriptor: TermCarrier<H, S>,
 	label: string
 ): ScalarTerm<H, S> => {
-	const described = describeField(descriptor, SourceLoc(label, []))
-	if (!described.ok) {
-		throw described.error
-	}
-	return scalarTerm({ kind: "param", name, type: described.value.desc }, described.value.scalar, {
+	const described = describeFieldOrThrow(descriptor, SourceLoc(label, []))
+	return scalarTerm({ kind: "param", name, type: described.desc }, described.scalar, {
 		column: descriptor.column,
 		sql: descriptor.sql
 	})
@@ -456,7 +450,7 @@ const producer = <T, S extends SqlTag, F extends "intersection" | "difference">(
 	const l = spanTerm(left, `r.${fn}`)
 	carried(left, `r.${fn}`)
 	const r = spanOperand(right, l.typing, `r.${fn}`)
-	return headValue(
+	return registerHead(
 		Object.freeze({ ...builtMark, produces: fn, column: left.column, sql: left.sql }),
 		{ kind: "producer", fn, args: [l.expr, r] },
 		l.typing
@@ -478,7 +472,7 @@ export const pack = <T, S extends SqlTag>(
 ): ProducerValue<T, S, "pack"> => {
 	const s = spanTerm(spans, "r.pack")
 	carried(spans, "r.pack")
-	return headValue(
+	return registerHead(
 		Object.freeze({ ...builtMark, produces: "pack", column: spans.column, sql: spans.sql }),
 		{ kind: "producer", fn: "pack", args: [s.expr] },
 		s.typing
@@ -517,7 +511,7 @@ export const spanFromEnds = <T, S extends SqlTag>(
 		}
 		return typed(spanned.value)
 	})()
-	return headValue(
+	return registerHead(
 		Object.freeze({
 			...builtMark,
 			produces: "range",
@@ -537,22 +531,18 @@ export const spanFromEnds = <T, S extends SqlTag>(
 const aggregateHead = (fn: AggregateName, arg: unknown): HeadDesc => {
 	const label = `r.${fn}`
 	if (fn === "count") {
-		const overload = aggregateOverload({ name: "count" }, captureLoc(label, []))
-		if (!overload.ok) {
-			throw overload.error
-		}
-		return { desc: { kind: "aggregate", fn: "count" }, typing: typed(overload.value.result) }
+		const overload = orThrow(aggregateOverload({ name: "count" }, captureLoc(label, [])))
+		return { desc: { kind: "aggregate", fn: "count" }, typing: typed(overload.result) }
 	}
 	const x = firstTerm(arg, label)
 	carried(arg, label)
 	if (x.typing.kind === "untyped") {
 		return { desc: { kind: "aggregate", fn, arg: x.expr }, typing: untyped }
 	}
-	const overload = aggregateOverload({ name: fn, arg: x.typing.type }, captureLoc(label, []))
-	if (!overload.ok) {
-		throw overload.error
-	}
-	return { desc: { kind: "aggregate", fn, arg: x.expr }, typing: typed(overload.value.result) }
+	const overload = orThrow(
+		aggregateOverload({ name: fn, arg: x.typing.type }, captureLoc(label, []))
+	)
+	return { desc: { kind: "aggregate", fn, arg: x.expr }, typing: typed(overload.result) }
 }
 
 const aggregateValue = <T, S extends SqlTag, N extends AggregateName>(
@@ -560,7 +550,7 @@ const aggregateValue = <T, S extends SqlTag, N extends AggregateName>(
 	head: HeadDesc,
 	carrier: TermCarrier<T, S>
 ): AggregateValue<T, S, N> =>
-	headValue(
+	registerHead(
 		Object.freeze({ ...builtMark, aggregate: fn, column: carrier.column, sql: carrier.sql }),
 		head.desc,
 		head.typing

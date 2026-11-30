@@ -9,8 +9,10 @@ import {
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { AttachDesc } from "#compiler/ir/desc.ts"
 import { type Heading, hasName, headingField } from "#compiler/query/build/heading.ts"
+import { hostArguments } from "#compiler/query/build/host.ts"
 import {
 	type AttachScope,
+	isCallback,
 	newAttachScope,
 	requireLevel,
 	withAttach
@@ -40,6 +42,30 @@ export const attachmentName = (name: unknown, parent: Heading, label: string): s
 		)
 	}
 	return n
+}
+
+/**
+ * An attachment as `<builder>.attach(name, child, delivery)` admits it, `builder` the value it is called on: its
+ * arguments readable as data, its name a new field of the parent's heading `parent`, its child a callback, and its
+ * delivery a delivery name; refused otherwise. The label each refusal of the attachment names it by.
+ */
+export const admittedAttachment = (
+	builder: "Query" | "Finished",
+	name: unknown,
+	child: unknown,
+	delivery: unknown,
+	parent: Heading
+): { readonly label: string; readonly name: string; readonly delivery: Delivery } => {
+	const label = `${builder}.attach(${typeof name === "string" ? name : "?"})`
+	hostArguments(label, [name, child, delivery])
+	const n = attachmentName(name, parent, label)
+	if (!isCallback(child)) {
+		throw malformed(
+			label,
+			"an attachment child, (parent) => query(S).rule(...), a query over the parent's variables"
+		)
+	}
+	return { label, name: n, delivery: statedDelivery(delivery, label) }
 }
 
 /** The delivery names, each the delivery it names. */

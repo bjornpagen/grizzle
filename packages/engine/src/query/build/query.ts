@@ -9,7 +9,7 @@ import { decoderOf, headingsOf, oneOf, type RowDecoder } from "#compiler/core/de
 import { parseNameCharacters } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
-import { deepFreeze, isList, isPlainRecord } from "#compiler/core/record.ts"
+import { deepFreeze, hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	type FieldDesc,
 	type OrderDesc,
@@ -22,11 +22,10 @@ import {
 import type { BuilderScope, OpenBound, OpenExpr, OpenRows, VarScope } from "#compiler/ir/open.ts"
 
 import {
+	admittedAttachment,
 	attachedDecoders,
-	attachmentName,
 	parentVars,
-	runAttach,
-	statedDelivery
+	runAttach
 } from "#compiler/query/build/attach.ts"
 
 import {
@@ -39,13 +38,7 @@ import {
 } from "#compiler/query/build/heading.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import { type RuleRun, type RuleValue, runRule } from "#compiler/query/build/rule.ts"
-import {
-	isCallback,
-	isObjectRecord,
-	mintSite,
-	noOrigin,
-	type SchemaInfo
-} from "#compiler/query/build/scope.ts"
+import { isCallback, mintSite, type SchemaInfo } from "#compiler/query/build/scope.ts"
 
 import {
 	type AttachedChild,
@@ -379,26 +372,17 @@ export const queryOf = <
 		 * delivery (attach.ts attachedDecoders).
 		 */
 		attach: (name, child, delivery) => {
-			const label = `Query.attach(${typeof name === "string" ? name : "?"})`
-			hostArguments(label, [name, child, delivery])
-			const n = attachmentName(name, heading, label)
-			if (!isCallback(child)) {
-				throw malformed(
-					label,
-					"an attachment child, (parent) => query(S).rule(...), a query over the parent's variables"
-				)
-			}
-			const stated = statedDelivery(delivery, label)
+			const admitted = admittedAttachment("Query", name, child, delivery, heading)
 			const run = runAttach(
-				n,
+				admitted.name,
 				(scope) => child(parentVars(scope, heading, carriers)),
-				label,
+				admitted.label,
 				state.schema.over
 			)
 			return next(
 				{ kind: "attach", input: stage, attach: run.desc },
 				pending,
-				withAttachment(heading, n),
+				withAttachment(heading, admitted.name),
 				state.carriers,
 				records.kind === "described"
 					? records
@@ -408,7 +392,7 @@ export const queryOf = <
 								decoders: attachedDecoders(decoders, name, run.child, delivery)
 							}
 						]),
-				[...attached, { name: n, delivery: stated, child: run.state }]
+				[...attached, { name: admitted.name, delivery: admitted.delivery, child: run.state }]
 			)
 		},
 		named: (name) => {
@@ -656,11 +640,10 @@ const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd>(
 	}
 	const desc = publicDesc(state, label)
 	const carriers = headingOf(state.carriers)
-	return registerSource(Object.freeze({ ...builtMark, heading: carriers }), {
+	return registerSource({
 		desc: { kind: "query", query: desc, bind: out },
 		heading: state.heading,
 		carriers,
-		origin: noOrigin,
 		scope: { kind: "written", over },
 		label: "bound query"
 	})
@@ -690,7 +673,7 @@ const boundRelation = (
 	const isRelation =
 		typeof value === "object" &&
 		value !== null &&
-		(ownedKind(value) !== undefined || (isObjectRecord(value) && value["kind"] === "relation"))
+		(ownedKind(value) !== undefined || (hasProperties(value) && value["kind"] === "relation"))
 	if (registered !== undefined || isRelation) {
 		throw builderRefusal(
 			label,
@@ -924,11 +907,10 @@ const recursive = <S, const Row extends Record<string, FieldBase>>(
 	const recArms = arms(rec, "rec")
 	const rowHeading = fieldsHeading(rowDescs, row, info.env)
 	const token = {}
-	const self: SelfSource<Row> = registerSource(Object.freeze({ ...builtMark, heading: row }), {
+	const self: SelfSource<Row> = registerSource({
 		desc: { kind: "self" },
 		heading: rowHeading,
 		carriers: row,
-		origin: noOrigin,
 		scope: { kind: "self", token },
 		label: `self ${n}`
 	})
