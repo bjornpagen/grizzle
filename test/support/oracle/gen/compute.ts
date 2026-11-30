@@ -29,7 +29,6 @@ import { digitsOfExact, exactOf } from "#compiler/scalar/compute/bounds.ts"
 import { type LowerEnv, lowerPredicate, lowerTerm } from "#compiler/scalar/compute/lower.ts"
 import { firstOperand, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import {
-	anyNumeric,
 	commonType,
 	exactType,
 	isComputedNumeric,
@@ -39,7 +38,7 @@ import {
 } from "#compiler/scalar/compute/types.ts"
 import { noClosedRelations } from "#compiler/scalar/compute/typing.ts"
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
-import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { bareEnv, numericOwnLimits, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
@@ -669,11 +668,11 @@ const resolveTerm = (
 			const uncast = want === undefined || meets(arg.type, want) ? arg : undefined
 			const converts =
 				(castTargets.get(source) ?? []).includes("numeric") &&
-				(want === undefined || meets(anyNumeric, want))
+				(want === undefined || meets(numericOwnLimits, want))
 			if (converts && s.target % (usable.length + 1) === usable.length) {
 				return {
 					desc: { kind: "compute", fn: "numeric", args: [arg.desc] },
-					type: anyNumeric,
+					type: numericOwnLimits,
 					free: false
 				}
 			}
@@ -726,7 +725,7 @@ const resolveTerm = (
 					},
 					otherwise: arg.desc
 				},
-				type: anyNumeric,
+				type: numericOwnLimits,
 				free: false
 			}
 		}

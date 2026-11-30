@@ -27,8 +27,9 @@ import { int4Min, int8Max, int8Min } from "#compiler/ir/carriers.ts"
 import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
 import { noSpellings } from "#compiler/ir/pattern.ts"
 import { type Carrier, routable, type ScalarType } from "#compiler/ir/scalar.ts"
-import { anyNumeric, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { parseValue, type CarrierHost } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -272,7 +273,7 @@ export const cases: Arr.NonEmptyReadonlyArray<Case> = [
 	{ label: "int2", type: plainType("int2"), values: int(-32768, 32767) },
 	{ label: "int4", type: plainType("int4"), values: int4Gen },
 	{ label: "int8", type: plainType("int8"), values: int8Gen },
-	{ label: "numeric", type: anyNumeric, values: decimalGen },
+	{ label: "numeric", type: numericOwnLimits, values: decimalGen },
 	{
 		label: "numeric(7,2)",
 		type: scalars.numeric72,

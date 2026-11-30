@@ -69,14 +69,9 @@ import {
 	type FixedFn,
 	overloadOf
 } from "#compiler/scalar/compute/registry.ts"
-import {
-	anyNumeric,
-	exactType,
-	familyDigits,
-	wildcardText
-} from "#compiler/scalar/compute/types.ts"
+import { exactType, familyDigits, wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import { scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { numericOwnLimits, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import type { OwnedFixture } from "#test/support/evidence.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
@@ -549,7 +544,7 @@ export class Ir {
 			native.totality.kind === "exact"
 				? exactType(native.totality.yields === "integer" ? "exactInteger" : "exactMoney", digits)
 				: native.result === "numeric"
-					? anyNumeric
+					? numericOwnLimits
 					: isPlainCarrier(native.result)
 						? plainType(native.result)
 						: (first ?? fixtureError(`fixture IR: ${fn} has no operand to take its type from`))

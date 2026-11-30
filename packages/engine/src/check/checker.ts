@@ -184,7 +184,6 @@ import {
 } from "#compiler/scalar/compute/registry.ts"
 import { type Typing, typed, untyped } from "#compiler/scalar/compute/term.ts"
 import {
-	anyNumeric,
 	compatible,
 	exactType,
 	familyDigits,
@@ -211,7 +210,7 @@ import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { stretchSource } from "#compiler/scalar/regex/stretch.ts"
 import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
-import { hasCapability, spanType } from "#compiler/scalar/registry.ts"
+import { hasCapability, numericOwnLimits, spanType } from "#compiler/scalar/registry.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 /**
  * How a query is read: as rows (execute, get, compile, attach, derived, a ChangeSet member), as a page, as a
@@ -3964,7 +3963,7 @@ export class Checker {
 			return wildcardText
 		}
 		if (kind === "numeric") {
-			return anyNumeric
+			return numericOwnLimits
 		}
 		const carrier = kind === undefined ? undefined : plain[kind]
 		if (carrier === undefined) {

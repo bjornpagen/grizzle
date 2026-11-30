@@ -6,8 +6,9 @@ import type { RelationNormalizer } from "#compiler/codec/recordset.ts"
 import { type ScalarCodec, scalarCodec } from "#compiler/codec/scalar.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { type Carrier, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import { anyNumeric, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import type { CarrierHost } from "#compiler/scalar/values/identity.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
@@ -42,7 +43,7 @@ export const codecTypes = {
 	int2: ofCarrier("int2", plainType("int2")),
 	int4: ofCarrier("int4", plainType("int4")),
 	int8: ofCarrier("int8", plainType("int8")),
-	numeric: ofCarrier("numeric", anyNumeric),
+	numeric: ofCarrier("numeric", numericOwnLimits),
 	numeric72: ofCarrier("numeric", scalarOf(f.numeric(7, 2), {})),
 	numeric52: ofCarrier("numeric", scalarOf(f.numeric(5, 2), {})),
 	numericNeg: ofCarrier("numeric", scalarOf(f.numeric(5, -2), {})),

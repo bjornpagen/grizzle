@@ -31,7 +31,12 @@ import type { Uuid } from "#compiler/public/fields.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { closed, f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { foldInputOf } from "#test/support/fixtures/ir/fold.ts"
-import { anyNumeric, plainType, scalarOf, wildcardText } from "#test/support/fixtures/ir/scalar.ts"
+import {
+	numericOwnLimits,
+	plainType,
+	scalarOf,
+	wildcardText
+} from "#test/support/fixtures/ir/scalar.ts"
 import { definedOf } from "#test/support/oracle/gen/ops.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { heading } from "#test/support/unit/ir/fixture.ts"
@@ -56,7 +61,7 @@ export const T = {
 	int2: plainType("int2"),
 	int4: plainType("int4"),
 	int8: plainType("int8"),
-	numeric: anyNumeric,
+	numeric: numericOwnLimits,
 	numeric10_2: scalarOf(f.numeric(10, 2), {}),
 	float4: plainType("float4"),
 	float8: plainType("float8"),

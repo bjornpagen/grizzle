@@ -29,7 +29,12 @@ import { succeeded } from "#test/support/assert.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
 import { foldInputOf } from "#test/support/fixtures/ir/fold.ts"
-import { anyNumeric, plainType, scalarOf, wildcardText } from "#test/support/fixtures/ir/scalar.ts"
+import {
+	numericOwnLimits,
+	plainType,
+	scalarOf,
+	wildcardText
+} from "#test/support/fixtures/ir/scalar.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 import { castOpOf, definedOpOf } from "#test/support/oracle/gen/ops.ts"
 
@@ -52,7 +57,7 @@ export const scalarTypes = {
 	uuid: scalarOf(f.uuid, {}),
 	int4: plainType("int4"),
 	int8: plainType("int8"),
-	numeric: anyNumeric,
+	numeric: numericOwnLimits,
 	float8: plainType("float8"),
 	money: plainType("money"),
 	bool: plainType("bool"),

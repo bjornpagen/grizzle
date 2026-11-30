@@ -42,15 +42,15 @@ import type {
 	PreconditionProof
 } from "#compiler/ir/proof.ts"
 import {
-	baseOf,
 	type ContractInfo,
-	octetsOf,
+	type RegexRef,
+	type ScalarType,
+	baseOf,
 	integerTypmodOf,
 	isFloat,
+	octetsOf,
 	patternsText,
-	type RegexRef,
 	regexRefOf,
-	type ScalarType,
 	textInfoBounds,
 	textOf,
 	textPatterns,
@@ -80,7 +80,6 @@ import { admitLiteral, literalMember, refined } from "#compiler/scalar/compute/e
 import { nativeProof } from "#compiler/scalar/compute/native.ts"
 import type { NativeFn } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
-import { valueType } from "#compiler/scalar/compute/types.ts"
 import {
 	boundsOfType,
 	type ClosedRelations,
@@ -427,9 +426,7 @@ const guardTest = (
 		case "powerDomain":
 			return { kind: "positive" }
 		case "domain":
-			return withinGuards(valueType(operand.nominal).carrier)
-				? { kind: "within" }
-				: { kind: "typed" }
+			return withinGuards(baseOf(operand.nominal).carrier) ? { kind: "within" } : { kind: "typed" }
 		case "language":
 			return languageRemedy(operand, target, patterns)
 		case "lexical":

@@ -26,7 +26,8 @@ import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { anyNumeric, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { Expr, TypeRef } from "#compiler/sql/ast.ts"
 import { cast, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
@@ -89,7 +90,7 @@ const unscaled = (t: string): string =>
 
 /** A numeric field: a value's digits with no trailing zero after its point, so 1.0 and 1.00 are 1. */
 const numericField: BoxField = {
-	type: anyNumeric,
+	type: numericOwnLimits,
 	sqlType: types.numeric,
 	value: (t) => (Str.includes(".")(t) ? unscaled(t) : t)
 }

@@ -14,8 +14,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
-import { anyNumeric } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { ValueIdentity } from "#test/support/kernel/identity.ts"
 import type { Run } from "#test/support/oracle/compare.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
@@ -162,7 +162,7 @@ const floatClasses: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<string>>
 
 /** The columns of a drawn run: a numeric of no typmod and a double precision, each with its classes. */
 const columns = [
-	{ type: anyNumeric, classes: numericClasses },
+	{ type: numericOwnLimits, classes: numericClasses },
 	{ type: plainType("float8"), classes: floatClasses }
 ] as const
 

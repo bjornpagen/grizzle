@@ -34,10 +34,10 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import {
-	baseOf,
 	type NumericBound,
 	type ScalarType,
 	type SpanCarrier,
+	baseOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import { irLiteral } from "#compiler/scalar/compute/literal.ts"
@@ -47,12 +47,7 @@ import {
 	definedRangeOp,
 	overloadOf
 } from "#compiler/scalar/compute/registry.ts"
-import {
-	commonType,
-	exactNumericBound,
-	numericHull,
-	valueType
-} from "#compiler/scalar/compute/types.ts"
+import { commonType, exactNumericBound, numericHull } from "#compiler/scalar/compute/types.ts"
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
 import { numericValue } from "#compiler/scalar/registry.ts"
 import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
@@ -370,7 +365,7 @@ export class ViolationBuilder {
 		return this.expr({
 			kind: "cast",
 			cast: native.id,
-			args: [this.as(e, valueType(e.type))],
+			args: [this.as(e, baseOf(e.type))],
 			type,
 			nonNull: "strict",
 			volatility: native.volatility
@@ -688,4 +683,4 @@ export class ViolationBuilder {
  * The type two compatible operand columns meet as: their common value type, every contract dropped, with a numeric typmod or a regex refinement widened when they differ.
  */
 export const meetType = (a: ScalarType, b: ScalarType): ScalarType =>
-	commonType(valueType(a), valueType(b))
+	commonType(baseOf(a), baseOf(b))

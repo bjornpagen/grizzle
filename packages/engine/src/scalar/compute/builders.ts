@@ -31,7 +31,7 @@ import type { LiteralExpr, OpenExpr } from "#compiler/ir/open.ts"
 import { pastRawSpace } from "#compiler/ir/pattern-space.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
-import { baseOf, rosterOf, type ScalarType, spanOf, typeLabel } from "#compiler/ir/scalar.ts"
+import { type ScalarType, baseOf, rosterOf, spanOf, typeLabel } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchWeight,
 	type TextQueryParser,
@@ -78,7 +78,7 @@ import {
 	termOf,
 	typedTermOf
 } from "#compiler/scalar/compute/term.ts"
-import { compatible, valueType, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { compatible, wildcardText } from "#compiler/scalar/compute/types.ts"
 import {
 	adoptedType,
 	type ConstantGuard,
@@ -734,7 +734,7 @@ const factGuard =
 		if (!hasProperties(subject)) {
 			return malformed(call.loc, "a term as a guard's subject")
 		}
-		const tests = constantGuardTests(kind, valueType(s.type))
+		const tests = constantGuardTests(kind, baseOf(s.type))
 		if (!tests.ok) {
 			return malformed(call.loc, tests.error)
 		}

@@ -20,15 +20,15 @@ import { admitSpelling, knownOf, type PatternValue } from "#compiler/ir/pattern.
 import {
 	type Carrier,
 	type DeclaredType,
-	numericBoundOf,
 	Roster,
 	type RosterOrder,
 	type ScalarType,
+	baseOf,
+	numericBoundOf,
 	sameScalarType
 } from "#compiler/ir/scalar.ts"
 import {
 	exactNumericBound,
-	valueType,
 	wildcardText,
 	withoutSpanWidth
 } from "#compiler/scalar/compute/types.ts"
@@ -37,7 +37,8 @@ import { type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import type { Declarations } from "#compiler/schema/field-desc.ts"
 import type { TextRefinement } from "#compiler/text/refinement.ts"
 
-export { anyNumeric, wildcardText } from "#compiler/scalar/compute/types.ts"
+export { wildcardText } from "#compiler/scalar/compute/types.ts"
+export { numericOwnLimits } from "#compiler/scalar/registry.ts"
 export { plainType } from "#compiler/scalar/native.ts"
 
 /** No schema's declarations: what a type of no contract and no variant is described under (schema/field-desc.ts). */
@@ -166,7 +167,7 @@ const exactWidening = (
  * holds every one of its values, an exact conversion.
  */
 export const widensTo = (from: ScalarType, to: ScalarType): boolean => {
-	const v = valueType(from)
+	const v = baseOf(from)
 	if (sameScalarType(to, v) || sameScalarType(to, withoutSpanWidth(v))) {
 		return true
 	}

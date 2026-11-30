@@ -13,12 +13,7 @@ import {
 	typeLabel
 } from "#compiler/ir/scalar.ts"
 import { numericMaxDisplayScale } from "#compiler/scalar/compute/numeric.ts"
-import {
-	exactNumericBound,
-	exactType,
-	familyDigits,
-	valueType
-} from "#compiler/scalar/compute/types.ts"
+import { exactNumericBound, exactType, familyDigits } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { naturalType } from "#compiler/scalar/natural.ts"
 import { numericValue } from "#compiler/scalar/registry.ts"
@@ -417,7 +412,7 @@ export const unaryOverload = (
 	arg: ScalarType,
 	loc: SourceLoc
 ): Result.Result<UnaryOverload, CompileError> => {
-	const value = valueType(arg)
+	const value = baseOf(arg)
 	const c = value.carrier
 	if (name === "sum" || name === "mean") {
 		const table = name === "sum" ? sumOverloads : avgOverloads

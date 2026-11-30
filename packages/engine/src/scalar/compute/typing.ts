@@ -71,11 +71,18 @@ import { instantInputText, isInstantType } from "#compiler/ir/instant.ts"
 import { matchFlags, type PatternValue } from "#compiler/ir/pattern.ts"
 import type { Exact, Fact, NativeProof, OperationProof, Precondition } from "#compiler/ir/proof.ts"
 import {
+	type Carrier,
+	type ContractInfo,
+	type PatternLanguage,
+	type PlainType,
+	type RegexCheck,
+	type RegexRef,
+	type ScalarType,
+	type TextInfo,
+	type VariantInfo,
 	armAt,
 	baseOf,
 	capsOf,
-	type Carrier,
-	type ContractInfo,
 	enteredType,
 	integerTypmodOf,
 	isExactValue,
@@ -85,24 +92,17 @@ import {
 	languageWithin,
 	numericBoundOf,
 	numericTypmodOf,
-	type PatternLanguage,
-	type PlainType,
-	type RegexCheck,
-	type RegexRef,
 	regexRefOf,
 	rosterOf,
-	type ScalarType,
 	spanOf,
 	subsetWithin,
 	subsumes,
 	textBoundsOf,
-	type TextInfo,
 	textInfoBounds,
 	textOf,
 	textPatterns,
 	typeLabel,
-	wildcardPattern,
-	type VariantInfo
+	wildcardPattern
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchConfiguration,
@@ -170,7 +170,6 @@ import {
 } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import {
-	anyNumeric,
 	commonType,
 	exactFamily,
 	exactType,
@@ -182,7 +181,6 @@ import {
 	moneyDigits,
 	sameCarrier,
 	sameRegex,
-	valueType,
 	wideningOf,
 	wildcardText,
 	withoutSpanWidth
@@ -206,12 +204,13 @@ import {
 } from "#compiler/scalar/regex/translate.ts"
 import { collapseSources } from "#compiler/scalar/regex/whitespace.ts"
 import {
+	type TextLookup,
 	capabilitiesOf,
-	variantTagType,
+	numericOwnLimits,
 	numericValue,
 	searchType,
 	storedOnly,
-	type TextLookup
+	variantTagType
 } from "#compiler/scalar/registry.ts"
 import { Numeric, moneyFractionDigits, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import {
@@ -926,12 +925,12 @@ export const adoptedType = (t: ScalarType, role: Role): ScalarType => {
 	if (role === "compare" && t.contract !== undefined) {
 		return t
 	}
-	const v = valueType(t)
+	const v = baseOf(t)
 	if (v.carrier === "code" && v.only !== undefined) {
 		return Object.freeze({ ...v, only: undefined })
 	}
 	if (v.carrier === "numeric") {
-		return anyNumeric
+		return numericOwnLimits
 	}
 	if (v.carrier === "exactInteger" || v.carrier === "exactMoney") {
 		return exactType(v.carrier, numericMaxIntegerDigits)
@@ -1517,13 +1516,13 @@ export const withinGuards = (carrier: Carrier): boolean => {
 
 /**
  * The computed numeric of a node's proved bounds: their integer and fraction digits; numeric's own limits where nothing
- * is proved (anyNumeric). No numeric value has more integer digits than numeric's own limit, so a bound past it, an
+ * is proved (numericOwnLimits). No numeric value has more integer digits than numeric's own limit, so a bound past it, an
  * expression that may overflow, types as that limit: the refusal is the lowering's, which refuses such a bound as
  * ResourceBound (numericDigits) where the expression is compiled.
  */
 const numericOf = (bounds: Bounds | undefined): ScalarType =>
 	bounds === undefined
-		? anyNumeric
+		? numericOwnLimits
 		: numericValue({
 				digits: Math.min(bounds.digits, numericMaxIntegerDigits),
 				scale: bounds.scale
@@ -2411,7 +2410,7 @@ class Typing<R extends Refs> {
 
 	/** A term at its base carrier, as Type.base restates it: its node and its bounds its own. */
 	atCarrier(term: Typed): Typed {
-		return this.restate(term, valueType(term.nominal), term.actual, term.facts)
+		return this.restate(term, baseOf(term.nominal), term.actual, term.facts)
 	}
 
 	/** Two operands that meet, each at the type it meets the other at (types.ts meetingType). */
@@ -2531,7 +2530,7 @@ class Typing<R extends Refs> {
 				return this.cast(desc, at)
 			case "base": {
 				const arg = this.term(desc.arg, childLoc(at, "base"))
-				return this.restate(arg, valueType(arg.nominal), arg.actual, arg.facts)
+				return this.restate(arg, baseOf(arg.nominal), arg.actual, arg.facts)
 			}
 			case "retype":
 				return this.retype(desc, at)
@@ -2866,7 +2865,7 @@ class Typing<R extends Refs> {
 		const [lp, ...lengths] = mapNonEmpty([p, ...rest], bytesOf)
 		const bytes = lengths.reduce((sum, l) => {
 			const [x, y] = this.exactPair(sum, l, here)
-			const add = this.overload("add", [valueType(x.nominal), valueType(y.nominal)], here)
+			const add = this.overload("add", [baseOf(x.nominal), baseOf(y.nominal)], here)
 			const bounds = arithmeticBounds("add", x.bounds, y.bounds)
 			return this.native(add, [x, y], this.resultType(add, bounds), bounds, here, "length")
 		}, lp)
@@ -3917,7 +3916,7 @@ class Typing<R extends Refs> {
 				case "bigint":
 					return plainType("int8")
 				case "numeric":
-					return anyNumeric
+					return numericOwnLimits
 				case "money":
 					return plainType("money")
 				case "boolean":
@@ -3944,7 +3943,7 @@ class Typing<R extends Refs> {
 		operands: ReadonlyArray<Typed>,
 		at: SourceLoc
 	): Typed {
-		const exact = operands.find((a) => exactFamily(a.nominal) === valueType(a.nominal).carrier)
+		const exact = operands.find((a) => exactFamily(a.nominal) === baseOf(a.nominal).carrier)
 		const args =
 			exact === undefined
 				? operands
@@ -4178,7 +4177,7 @@ class Typing<R extends Refs> {
 			const base = this.convert(b, baseOf(type), at)
 			return this.domainCast(base, type, checkedKind(b.node), at)
 		}
-		const from = valueType(b.actual)
+		const from = baseOf(b.actual)
 		const to = baseOf(type)
 		if (from.carrier !== to.carrier) {
 			const op = castOf(from.carrier, to.carrier)
@@ -4361,7 +4360,7 @@ class Typing<R extends Refs> {
 		subject: Typed,
 		at: SourceLoc
 	): { readonly predicate: Typed; readonly within: readonly [Exact, Exact] | undefined } {
-		const v = valueType(subject.nominal)
+		const v = baseOf(subject.nominal)
 		const compareTo = (literal: LiteralDesc): Typed =>
 			this.literal(literal, this.adopt(v, "compare"), at)
 		const bounded = (literal: LiteralDesc): Typed =>
@@ -4433,7 +4432,7 @@ class Typing<R extends Refs> {
 	 */
 	castTo(arg: Typed, to: ScalarType, at: SourceLoc): Typed {
 		const target = baseOf(to)
-		const from = valueType(arg.actual)
+		const from = baseOf(arg.actual)
 		if (from.carrier === "text" && target.carrier !== "text") {
 			return this.parse(arg, to, at)
 		}
@@ -4449,7 +4448,7 @@ class Typing<R extends Refs> {
 			}
 			value = this.castNode(
 				arg,
-				numericTypmodOf(target) === undefined ? target : anyNumeric,
+				numericTypmodOf(target) === undefined ? target : numericOwnLimits,
 				{ kind: "registered", op },
 				at
 			)
@@ -4467,7 +4466,7 @@ class Typing<R extends Refs> {
 				`cast: into ${typeLabel(to)}, a closed id of a subset ${typeLabel(arg.nominal)} is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset`
 			)
 		}
-		if (numericTypmodOf(target) !== undefined && !sameShape(valueType(value.actual), target)) {
+		if (numericTypmodOf(target) !== undefined && !sameShape(baseOf(value.actual), target)) {
 			value = this.typmodCoercion(value, target, at)
 		}
 		const bound = numericBoundOf(target)
@@ -4614,8 +4613,8 @@ class Typing<R extends Refs> {
 			case "rem": {
 				const a = this.term(arg(0), here)
 				const b = this.operand(arg(1), a.nominal, "arithmetic", here)
-				this.requireNumeric(valueType(a.nominal), desc.fn, here)
-				const op = this.overload(desc.fn, [valueType(a.nominal), valueType(b.nominal)], here)
+				this.requireNumeric(baseOf(a.nominal), desc.fn, here)
+				const op = this.overload(desc.fn, [baseOf(a.nominal), baseOf(b.nominal)], here)
 				const bounds =
 					a.bounds === undefined || b.bounds === undefined
 						? undefined
@@ -4644,7 +4643,7 @@ class Typing<R extends Refs> {
 			case "power": {
 				const a = this.term(arg(0), here)
 				const b = this.operand(arg(1), a.nominal, "arithmetic", here)
-				const v = valueType(a.nominal)
+				const v = baseOf(a.nominal)
 				const op = this.overload("power", [v, v], here)
 				const bounds = powerBounds(a, b, v)
 				return this.native(
@@ -4666,11 +4665,11 @@ class Typing<R extends Refs> {
 					Math.max(desc.scale ?? 0, 0)
 				)
 				if (desc.scale === undefined) {
-					const op = this.overload(desc.fn, [valueType(a.nominal)], here)
+					const op = this.overload(desc.fn, [baseOf(a.nominal)], here)
 					return this.native(op, [a], this.resultType(op, bounds), bounds, here, spelling[desc.fn])
 				}
 				const digits = this.literal(desc.scale, plainType("int4"), childLoc(here, "scale"))
-				const op = this.overload(desc.fn, [valueType(a.nominal), plainType("int4")], here)
+				const op = this.overload(desc.fn, [baseOf(a.nominal), plainType("int4")], here)
 				return this.native(
 					op,
 					[a, digits],
@@ -4683,7 +4682,7 @@ class Typing<R extends Refs> {
 			case "minScale": {
 				const a = this.term(arg(0), here)
 				this.requireNumeric(a.nominal, desc.fn, here)
-				const op = this.overload("minScale", [anyNumeric], here)
+				const op = this.overload("minScale", [numericOwnLimits], here)
 				return this.native(
 					op,
 					[a],
@@ -4699,7 +4698,7 @@ class Typing<R extends Refs> {
 			case "floor":
 			case "sqrt": {
 				const a = this.term(arg(0), here)
-				const v = valueType(a.nominal)
+				const v = baseOf(a.nominal)
 				if (desc.fn !== "sqrt") {
 					this.requireNumeric(v, desc.fn, here)
 				}
@@ -4917,7 +4916,7 @@ class Typing<R extends Refs> {
 	 * lexical form, which Type.cast states with its proof, so Num.numeric refuses it whatever the operand.
 	 */
 	numeric(a: Typed, at: SourceLoc): Typed {
-		const from = valueType(a.actual)
+		const from = baseOf(a.actual)
 		if (isComputedNumeric(from)) {
 			return a
 		}
@@ -4931,7 +4930,7 @@ class Typing<R extends Refs> {
 					at,
 					`Num.numeric: a conversion of a number into numeric, and ${typeLabel(from)} is no number; a text becomes one by Text.parseNumeric(x), or by Type.cast(x, T) into a type with a lexical form, under Logic.when(Text.matches(x, lexicalForm(T)), …)`
 				)
-			: this.castNode(a, anyNumeric, { kind: "registered", op }, at)
+			: this.castNode(a, numericOwnLimits, { kind: "registered", op }, at)
 	}
 
 	requireNumeric(t: ScalarType, fn: string, at: SourceLoc): void {
@@ -4955,7 +4954,7 @@ class Typing<R extends Refs> {
 	): Typed {
 		const a0 = this.term(left, at)
 		const b0 = this.operand(right, a0.nominal, "arithmetic", at)
-		const va = valueType(a0.nominal)
+		const va = baseOf(a0.nominal)
 		if (isFloat(va) || va.carrier === "money" || va.carrier === "exactMoney") {
 			this.refusedAt("check", at, floatArithmeticText(fn, va))
 		}
@@ -4986,7 +4985,7 @@ class Typing<R extends Refs> {
 			)
 		}
 		const [a, b] = this.exactPair(a0, b0, at)
-		const op = this.overload(fn, [valueType(a.nominal), valueType(b.nominal)], at)
+		const op = this.overload(fn, [baseOf(a.nominal), baseOf(b.nominal)], at)
 		const bounds = arithmeticBounds(fn, a.bounds, b.bounds)
 		return this.nativeJudged(
 			op,
@@ -5004,7 +5003,7 @@ class Typing<R extends Refs> {
 	 * its operand's facts but its sign (negationFacts).
 	 */
 	unary(fn: "neg" | "abs", a: Typed, at: SourceLoc): Typed {
-		const op = this.overload(fn, [valueType(a.nominal)], at)
+		const op = this.overload(fn, [baseOf(a.nominal)], at)
 		const bounds =
 			a.bounds === undefined ? undefined : fn === "neg" ? negBounds(a.bounds) : absBounds(a.bounds)
 		const type = this.resultType(op, bounds)
@@ -5026,7 +5025,7 @@ class Typing<R extends Refs> {
 	 * rounded back; over an exact integer the exact sign.
 	 */
 	sign(a: Typed, at: SourceLoc): Typed {
-		const v = valueType(a.actual)
+		const v = baseOf(a.actual)
 		const carrier = v.carrier
 		switch (carrier) {
 			case "numeric":
@@ -5089,7 +5088,7 @@ class Typing<R extends Refs> {
 	): Typed {
 		const wide = this.castNode(
 			a,
-			via === "numeric" ? anyNumeric : plainType(via),
+			via === "numeric" ? numericOwnLimits : plainType(via),
 			{ kind: "registered", op: widen },
 			at
 		)
@@ -5104,7 +5103,7 @@ class Typing<R extends Refs> {
 			spelling.sign
 		)
 		const signed = this.castNode(s, v, { kind: "computed", op: back }, at)
-		return this.restate(signed, valueType(a.nominal), signed.actual, signed.facts)
+		return this.restate(signed, baseOf(a.nominal), signed.actual, signed.facts)
 	}
 
 	/**
@@ -5127,12 +5126,12 @@ class Typing<R extends Refs> {
 		const a0 = this.term(left, at)
 		const b0 = this.operand(right, a0.nominal, "arithmetic", at)
 		const widen =
-			valueType(a0.nominal).carrier === "int2" ||
-			valueType(a0.nominal).carrier === "exactInteger" ||
-			valueType(b0.nominal).carrier === "exactInteger"
+			baseOf(a0.nominal).carrier === "int2" ||
+			baseOf(a0.nominal).carrier === "exactInteger" ||
+			baseOf(b0.nominal).carrier === "exactInteger"
 		const a = widen ? this.widenExact(a0, "exactInteger", at) : a0
 		const b = widen ? this.widenExact(b0, "exactInteger", at) : b0
-		const op = this.overload(fn, [valueType(a.nominal), valueType(b.nominal)], at)
+		const op = this.overload(fn, [baseOf(a.nominal), baseOf(b.nominal)], at)
 		const ba = this.boundsOf(a, at)
 		const bb = this.boundsOf(b, at)
 		const da = ba.digits
@@ -5140,7 +5139,7 @@ class Typing<R extends Refs> {
 		const scale = Math.max(ba.scale, bb.scale)
 		const bounds = ofDigits(fn === "gcd" ? Math.max(da, db) : da + db + scale, scale, {
 			infinite: false,
-			nan: valueType(a.nominal).carrier === "numeric"
+			nan: baseOf(a.nominal).carrier === "numeric"
 		})
 		return this.native(op, [a, b], this.resultType(op, bounds), bounds, at, spelling[fn])
 	}
@@ -5167,7 +5166,7 @@ class Typing<R extends Refs> {
 			nc = this.literal(count.value, int4, childLoc(at, "count"))
 		} else {
 			nc = this.term(count, childLoc(at, "count"))
-			const c = valueType(nc.nominal).carrier
+			const c = baseOf(nc.nominal).carrier
 			if (c === "int2") {
 				nc = this.castNode(nc, int4, { kind: "registered", op: registeredCast("int2", "int4") }, at)
 			} else if (c !== "int4") {
@@ -5178,7 +5177,11 @@ class Typing<R extends Refs> {
 				)
 			}
 		}
-		const op = this.overload("widthBucket", [anyNumeric, anyNumeric, anyNumeric, int4], at)
+		const op = this.overload(
+			"widthBucket",
+			[numericOwnLimits, numericOwnLimits, numericOwnLimits, int4],
+			at
+		)
 		const bucket = ofRange(0n, BigInt(int4Max), int4Digits)
 		return this.native(
 			op,
@@ -5205,7 +5208,7 @@ class Typing<R extends Refs> {
 	/** width(s) = upper(s) - lower(s), the exact difference of its endpoints, which never overflows. */
 	width(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const s = this.span(desc, at)
-		const endpoint = valueType(s.span)
+		const endpoint = baseOf(s.span)
 		const point = boundsOfType(endpoint)
 		const upper = this.native(
 			this.overload("upper", [s.typed.actual], at),
@@ -5329,7 +5332,7 @@ const conversionOf = (from: ScalarType, to: ScalarType, how: CastHow): Conversio
 	if (how.kind === "coercion") {
 		return { kind: "exact" }
 	}
-	const source = valueType(from).carrier
+	const source = baseOf(from).carrier
 	switch (source) {
 		case "float4":
 		case "float8":
@@ -5634,7 +5637,7 @@ export const sameRefinement = (a: ScalarType, to: ScalarType): boolean => {
 	return sameShape(a, to)
 }
 
-const compatibleCore = (a: ScalarType, b: ScalarType): boolean => meets(valueType(a), valueType(b))
+const compatibleCore = (a: ScalarType, b: ScalarType): boolean => meets(baseOf(a), baseOf(b))
 
 /**
  * Whether a description is a bare reference: a variable, a row's field, a contract's VALUE or a parent's column, the

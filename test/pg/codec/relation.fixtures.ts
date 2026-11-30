@@ -5,8 +5,9 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { anyNumeric, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { HeadingField } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -41,7 +42,7 @@ export const fields: ReadonlyArray<{
 	readonly sql: string
 	readonly group: string
 }> = [
-	{ name: "n", type: anyNumeric, sql: "numeric", group: "r.n" },
+	{ name: "n", type: numericOwnLimits, sql: "numeric", group: "r.n" },
 	{ name: "m", type: numeric52, sql: "numeric(5,2)", group: "r.m" },
 	{
 		name: "d",

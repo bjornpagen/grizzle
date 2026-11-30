@@ -29,7 +29,7 @@ import {
 	definedIdOf
 } from "#compiler/scalar/compute/registry.ts"
 import { nativeCapabilities, type PlainCarrier } from "#compiler/scalar/native.ts"
-import { numericOwnLimits, numericValue } from "#compiler/scalar/registry.ts"
+import { numericValue } from "#compiler/scalar/registry.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 
 /**
@@ -73,12 +73,6 @@ export const literalNumeric = (parts: DecimalParts): ScalarType =>
 				}
 			: { digits: 0, scale: 0 }
 	)
-
-/**
- * Every numeric value: numeric of no typmod at numeric's own limits, numeric's type (scalar/registry.ts
- * numericOwnLimits). What a literal adopts before its own value bounds it, and what an overload is looked up by.
- */
-export const anyNumeric: ScalarType = numericOwnLimits
 
 /**
  * The bound every value of a numeric-convertible type has once converted into numeric exactly: an integer's or
@@ -175,9 +169,6 @@ export const wildcardText: ScalarType = Object.freeze({
 	contract: undefined,
 	text: "wildcard"
 })
-
-/** The base of a type: what an expression over a field computes with. */
-export const valueType = (t: ScalarType): PlainType => baseOf(t)
 
 /**
  * A span type with its fixed width dropped: what a value compared with a fixed-width span adopts. A width refines the
@@ -387,7 +378,7 @@ export const mixesExact = (a: ScalarType, b: ScalarType): boolean => {
 	return (
 		family !== undefined &&
 		family === exactFamily(b) &&
-		(valueType(a).carrier === family) !== (valueType(b).carrier === family)
+		(baseOf(a).carrier === family) !== (baseOf(b).carrier === family)
 	)
 }
 
@@ -411,7 +402,7 @@ export const meets = (a: ScalarType, b: ScalarType): boolean => {
  */
 export const meetingType = (operand: ScalarType, partner: ScalarType): ScalarType => {
 	const family = exactFamily(partner)
-	const value = valueType(operand)
+	const value = baseOf(operand)
 	const digits = familyDigits(value)
 	return family !== undefined &&
 		baseOf(partner).carrier === family &&

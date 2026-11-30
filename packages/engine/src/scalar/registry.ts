@@ -633,7 +633,7 @@ export const numericValue = (bound: NumericBound): ScalarType => numericOfBound(
 /**
  * numeric of no typmod at numeric's own limits, numericMaxIntegerDigits integer and numericMaxFractionDigits fraction
  * digits: every value numeric holds, NaN and the infinities among them. It is the type numeric declares, and the one
- * a literal adopts and an overload is looked up by (scalar/compute/types.ts anyNumeric): no bound is proved of it but
+ * a literal adopts before its own value bounds it and an overload is looked up by: no bound is proved of it but
  * numeric's own, which PostgreSQL enforces.
  */
 export const numericOwnLimits: NumericValueType = numericOfBound(numericOwnBound)

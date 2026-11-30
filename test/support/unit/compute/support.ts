@@ -45,7 +45,7 @@ import {
 import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { contractPredicateTable } from "#compiler/scalar/compute/total.ts"
-import { anyNumeric } from "#compiler/scalar/compute/types.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { type ScalarEnv, scalarTypeOf, type SqlTag } from "#compiler/scalar/registry.ts"
 import { spanColumn } from "#compiler/scalar/span.ts"
 import { carrierColumn, numericColumn, vectorColumn } from "#compiler/scalar/values/convert.ts"
@@ -209,11 +209,11 @@ export const testPg = {
 	numericOf: (precision: number, scale: number) =>
 		field({ kind: "numeric", precision, scale }, "numeric"),
 	/**
-	 * A computed numeric at numeric's own limits (types.ts anyNumeric): the type of an operand reaching every finite
+	 * A computed numeric at numeric's own limits (scalar/registry.ts numericOwnLimits): the type of an operand reaching every finite
 	 * value PostgreSQL's numeric holds, as a derived relation's inferred column or a Num.numeric conversion does. No
 	 * declaration states one, so it is an operand with no Description, never a field.
 	 */
-	computedNumeric: { sql: "numeric", column: plainColumns.numeric, scalar: anyNumeric },
+	computedNumeric: { sql: "numeric", column: plainColumns.numeric, scalar: numericOwnLimits },
 	/** An exact integer at numeric's own limit, a field's (scalar/exact.ts exactInteger). */
 	exactInteger: field({ kind: "exact", carrier: "exactInteger" }, "exact integer"),
 	uuid: field({ kind: "uuid" }, "uuid"),

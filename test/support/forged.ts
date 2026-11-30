@@ -9,8 +9,8 @@ import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Result } from "effect"
 import { canonicalTag } from "#compiler/core/canonical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { anyNumeric } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
@@ -23,7 +23,7 @@ const types: {
 	readonly money: ScalarType
 	readonly vector3: ScalarType
 } = {
-	numeric: anyNumeric,
+	numeric: numericOwnLimits,
 	numeric52: scalarOf(f.numeric(5, 2), {}),
 	money: plainType("money"),
 	vector3: scalarOf({ kind: "vector", dimensions: 3 }, {})

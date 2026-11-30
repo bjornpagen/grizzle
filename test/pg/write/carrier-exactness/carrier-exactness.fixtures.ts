@@ -16,7 +16,7 @@ import {
 } from "#compiler/ir/physical.ts"
 import { type Carrier, carriers, type ScalarType } from "#compiler/ir/scalar.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/roles.ts"
-import { anyNumeric as computedNumeric } from "#compiler/scalar/compute/types.ts"
+import { numericOwnLimits as computedNumeric } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { ColumnDefinition } from "#compiler/sql/ast.ts"
 import { cast, col, provedSelect, target, types } from "#compiler/sql/build.ts"
@@ -114,7 +114,7 @@ const anyText: Gen<string> = oneOf([
 
 /**
  * Numerics of any scale, display scale kept (1.10 is not 1.1), NaN and the infinities among them: a computed numeric's
- * values (scalar/compute/types.ts anyNumeric), which a carrier of a query's computed column holds.
+ * values (scalar/registry.ts numericOwnLimits), which a carrier of a query's computed column holds.
  */
 const anyNumericValue: Gen<Numeric> = oneOf([
 	decimalGen,

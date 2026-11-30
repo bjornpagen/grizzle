@@ -9,7 +9,7 @@ import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { builtExpr, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType, subsumes } from "#compiler/ir/scalar.ts"
 import { binaryCoercion, castOf } from "#compiler/scalar/compute/registry.ts"
-import { anyNumeric } from "#compiler/scalar/compute/types.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
@@ -42,7 +42,7 @@ export const types: Arr.NonEmptyReadonlyArray<Typed> = [
 	typed("int8", { kind: "pg", type: "int8" }),
 	typed("float4", { kind: "pg", type: "float4" }),
 	typed("float8", { kind: "pg", type: "float8" }),
-	{ name: "numeric", type: anyNumeric },
+	{ name: "numeric", type: numericOwnLimits },
 	typed("numeric(5,0)", { kind: "numeric", precision: 5, scale: 0 }),
 	typed("numeric(10,0)", { kind: "numeric", precision: 10, scale: 0 }),
 	typed("numeric(12,0)", { kind: "numeric", precision: 12, scale: 0 }),
@@ -152,7 +152,7 @@ export const dictionary: ReadonlyArray<{
 			"Infinity",
 			"-Infinity"
 		],
-		(text) => ({ literal: decimal(text), type: anyNumeric })
+		(text) => ({ literal: decimal(text), type: numericOwnLimits })
 	)
 ]
 
