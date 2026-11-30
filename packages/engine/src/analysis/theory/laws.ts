@@ -122,7 +122,12 @@ import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ContractInfo, type ScalarType, spanOf } from "#compiler/ir/scalar.ts"
 import { countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
 import { irLiteral, oppositeLiteral } from "#compiler/scalar/compute/literal.ts"
-import { type LowerEnv, lowerPredicate, lowerTerm } from "#compiler/scalar/compute/lower.ts"
+import {
+	type LowerEnv,
+	type Lowered,
+	lowerPredicate,
+	lowerTerm
+} from "#compiler/scalar/compute/lower.ts"
 import { noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
@@ -1370,25 +1375,22 @@ export class Normalizer {
 		const scope = side.scope
 		const definition = this.env.definition(scope.relation)
 		const texts = scope.selection.conjuncts.map((c) => ownedText(c, withoutSourceLocs))
-		if (definition === undefined) {
+		const heading = ((): NonEmptyReadonlyArray<string> => {
+			if (definition !== undefined) {
+				return headingOf(scope.relation, definition, loc)
+			}
 			const r = this.#sides.relation(scope.relation, loc)
 			for (const t of side.terms) {
 				this.#sides.term(r, t, loc)
 			}
-			return {
-				relation: scope.relation,
-				terms: side.terms,
-				selection: scope.selection,
-				texts,
-				heading: mapNonEmpty(r.heading, (f) => f.name)
-			}
-		}
+			return mapNonEmpty(r.heading, (f) => f.name)
+		})()
 		return {
 			relation: scope.relation,
 			terms: side.terms,
 			selection: scope.selection,
 			texts,
-			heading: headingOf(scope.relation, definition, loc)
+			heading
 		}
 	}
 
@@ -2401,15 +2403,20 @@ const totalEnv = (
 	params: noParams
 })
 
+/** A row expression lowered by `lower`, total, into the builder's DAG, each leaf read by `leaf` (`totalEnv`). */
+const totalBy =
+	(lower: (desc: ExprDesc, env: LowerEnv) => Result.Result<Lowered, CompileError>) =>
+	(
+		b: ViolationBuilder,
+		env: SidesEnv,
+		desc: ExprDesc,
+		loc: SourceLoc,
+		leaf: LowerEnv["leaf"]
+	): ScalarExpr =>
+		unwrap(Result.map(lower(desc, totalEnv(b, env, loc, leaf)), (l) => l.expr))
+
 /** Lowers a total predicate (a row check or a contract predicate) into the builder's DAG. */
-const lowerTotal = (
-	b: ViolationBuilder,
-	env: SidesEnv,
-	predicate: ExprDesc,
-	loc: SourceLoc,
-	leaf: LowerEnv["leaf"]
-): ScalarExpr =>
-	unwrap(Result.map(lowerPredicate(predicate, totalEnv(b, env, loc, leaf)), (l) => l.expr))
+const lowerTotal = totalBy(lowerPredicate)
 
 /**
  * A stored value of the contract whose predicate is false. Every column of the contract and both
@@ -2496,13 +2503,7 @@ const rowLeaf = (r: TheoryRelation, node: RelNode): LowerEnv["leaf"] =>
 	fieldLeaf(r, (field) => storedColumn(node.id, field.name, field.type))
 
 /** A term of a row expression lowered, total, into the builder's DAG: a law side's term, a field or pred's difference. */
-const lowerTermTotal = (
-	b: ViolationBuilder,
-	env: SidesEnv,
-	term: ExprDesc,
-	loc: SourceLoc,
-	leaf: LowerEnv["leaf"]
-): ScalarExpr => unwrap(Result.map(lowerTerm(term, totalEnv(b, env, loc, leaf)), (l) => l.expr))
+const lowerTermTotal = totalBy(lowerTerm)
 
 /**
  * The rows of a law side's partial projection, with each of `terms`' values over them: the rows its selection holds on,

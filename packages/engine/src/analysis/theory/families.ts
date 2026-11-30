@@ -10,6 +10,7 @@ import {
 	type FamilyStated,
 	familyStatement,
 	ownSpelling,
+	spelledSlots,
 	type Spelling
 } from "#compiler/analysis/theory/spelling.ts"
 import { foldRule } from "#compiler/check/fold.ts"
@@ -92,7 +93,7 @@ export type TreeStatement = Extract<StatementDesc, { readonly kind: "tree" }>
 export type FoldStatement = Extract<StatementDesc, { readonly kind: "fold" }>
 
 /** fin(O, n), as a refusal and a display spell a family. */
-export const slotsText = (id: FamilyId): string => `fin(${id.owner}, ${id.count})`
+export const slotsText = (id: FamilyId): string => spelledSlots(id, ownSpelling)
 
 /** A drawn law column of a family at the naming door: ‹s›, or a counted family's ‹i›, by the family's law. */
 const drawnColumn = (
