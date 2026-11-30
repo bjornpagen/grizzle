@@ -182,9 +182,9 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			{
 				file: "packages/engine/src/lower/optimize/simplify/rules.ts",
 				original:
-					"\t\treturn collapseInto(cx, cell, node, inputCell, () => {\n\t\t\tcertify(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])\n\t\t})",
+					"\t\treturn collapseInto(cx, cell, node, inputCell, () => {\n\t\t\tcertifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [\n\t\t\t\tinputCell.id\n\t\t\t])\n\t\t})",
 				replacement:
-					"\t\tif (!exclusive(cx, inputCell)) {\n\t\t\treturn false\n\t\t}\n\t\tcertify(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])\n\t\tcx.editor.redirect(cell, inputCell)\n\t\treturn true",
+					"\t\tif (!exclusive(cx, inputCell)) {\n\t\t\treturn false\n\t\t}\n\t\tcertifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])\n\t\tcx.editor.redirect(cell, inputCell)\n\t\treturn true",
 				why: "An identity projection removed while its input keeps its own metadata, not the projection's evidence, so an option's child over it states no card; the public-programs-planted search fails."
 			}
 		]

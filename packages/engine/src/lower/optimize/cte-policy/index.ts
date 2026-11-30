@@ -251,12 +251,11 @@ export const provedEmpty = (node: RelNode): boolean => {
 		case "Group":
 			return node.keys.length > 0 && provedEmpty(node.input)
 		case "SemiJoin":
+		case "Intersect":
 			return provedEmpty(node.left) || provedEmpty(node.right)
 		case "AntiJoin":
 		case "Difference":
 			return provedEmpty(node.left)
-		case "Intersect":
-			return provedEmpty(node.left) || provedEmpty(node.right)
 		case "Union":
 			return unionArms(node.groups).every(provedEmpty)
 		case "MatchRegion":
@@ -468,6 +467,20 @@ const boundPrefix = (
 }
 
 /**
+ * Whether a stored relation's fields, closed under its dependencies (closedUnder), hold one of its declared keys: some
+ * field of the key bound, and every other bound or a constant.
+ */
+const keyCovered = (
+	base: NodeOf<"Base">,
+	closed: { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> }
+): boolean =>
+	[base.primaryKey, ...base.keys].some(
+		(k) =>
+			k.some((f) => closed.bound.has(f)) &&
+			k.every((f) => closed.bound.has(f) || closed.constant.has(f))
+	)
+
+/**
  * What a chain's step reads (keyedRegionChain), each rank's rows a bound the declared facts prove: `key`, the bound
  * fields cover a declared key, its own or one the dependencies its containments give it determine, at most one row, a
  * descent of the key's index, its height in pages; `held`, a set the call or the statement passes in (`passedIn`: the
@@ -618,11 +631,9 @@ export const rootChain = (
 		if (o === undefined || source?.kind !== "Base") {
 			return false
 		}
-		const closed = closedUnder(source, new Set(columns), new Set(o.constants.map((c) => c.column)))
-		return [source.primaryKey, ...source.keys].some(
-			(k) =>
-				k.some((f) => closed.bound.has(f)) &&
-				k.every((f) => closed.bound.has(f) || closed.constant.has(f))
+		return keyCovered(
+			source,
+			closedUnder(source, new Set(columns), new Set(o.constants.map((c) => c.column)))
 		)
 	}
 	const [root] = regionRoots({ ...region, occurrences }, keyedAt)
@@ -727,11 +738,7 @@ const extendedChain = (
 		}
 		if (source.kind === "Base") {
 			const closed = closedUnder(source, new Set(at), constant)
-			const key = [source.primaryKey, ...source.keys].some(
-				(k) =>
-					k.some((f) => closed.bound.has(f)) &&
-					k.every((f) => closed.bound.has(f) || closed.constant.has(f))
-			)
+			const key = keyCovered(source, closed)
 			const unit = coversUnit(source, closed.bound)
 			return {
 				at: seek,
@@ -808,18 +815,6 @@ const extendedChain = (
 	return chain
 }
 
-/**
- * Whether fixing each of `columns` of `node` binds every stored relation its rows read on a non-empty prefix of one of
- * its declared keys, by the columns or by a relation bound before it (keyedRegionChain): each read at the values a
- * seek of that prefix, its rows the key's own, never another key's, whatever PostgreSQL estimates, so the node at one
- * key reads rows of that key alone, however many keys the store holds. Through the rows a node keeps of its input,
- * a step's, projections of columns, every arm of a union, a fold's grouping columns (a fold over a keyed relation, its
- * groups that key's), a take's partition (its ranks at a key its input's rows at that key, take/partition.ts) and a
- * region's chain; a set the statement holds (a delta, the call's input or context, a closed
- * relation's rows) is read whole, none of the store's. The proof a per-key read stands on (cte-policy attachmentRead
- * `perKey`), the declared facts alone, never a reading of selectivity: a prefix of constants alone, or a value no key
- * leads with, reads every key's rows (read-once's terms, each read by its purpose's value, every package's).
- */
 /**
  * A stored relation the rows before a read hold whole at `at` (`prefixOver`): at each value of those columns, every
  * row the relation holds there, read at exactly a proper prefix of one of its declared keys, at no constant, its other
@@ -1106,6 +1101,18 @@ export const attachmentPrefix = (
 export const heldSet = (node: RelNode): boolean =>
 	node.kind === "Closed" || node.kind === "SelfRef" || restrictedByValues(node)
 
+/**
+ * Whether fixing each of `columns` of `node` binds every stored relation its rows read on a non-empty prefix of one of
+ * its declared keys, by the columns or by a relation bound before it (keyedRegionChain): each read at the values a
+ * seek of that prefix, its rows the key's own, never another key's, whatever PostgreSQL estimates, so the node at one
+ * key reads rows of that key alone, however many keys the store holds. Through the rows a node keeps of its input,
+ * a step's, projections of columns, every arm of a union, a fold's grouping columns (a fold over a keyed relation, its
+ * groups that key's), a take's partition (its ranks at a key its input's rows at that key, take/partition.ts) and a
+ * region's chain; a set the statement holds (a delta, the call's input or context, a closed
+ * relation's rows) is read whole, none of the store's. The proof a per-key read stands on (cte-policy attachmentRead
+ * `perKey`), the declared facts alone, never a reading of selectivity: a prefix of constants alone, or a value no key
+ * leads with, reads every key's rows (read-once's terms, each read by its purpose's value, every package's).
+ */
 const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<string>): boolean =>
 	keyPrefixLength(node, columns) > 0
 
@@ -1499,26 +1506,14 @@ export interface CorrelatedSite {
 	}>
 }
 
-/** Whether occurrence `q` holds its source at `restriction` alone: each column at an outer row's same column, and no other. */
-const sameOuterRestriction = (
-	region: NodeOf<"MatchRegion">,
-	q: Occurrence,
+/**
+ * Whether two restrictions of one source are one: each column at the same outer row's same column, and no other column
+ * restricted.
+ */
+const sameRestriction = (
+	held: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>,
 	restriction: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
 ): boolean => {
-	const classOf = regionVarClasses(region)
-	const held = [
-		...q.constants.flatMap((k) =>
-			readsOuterRow(region, k.expr) ? [{ column: k.column, expr: k.expr }] : []
-		),
-		...q.bindings.flatMap((b) => {
-			const c = region.correlated.find(
-				(x) => readsOuterRow(region, x.expr) && classOf(x.var) === classOf(b.var)
-			)
-			return c === undefined || q.constants.some((k) => k.column === b.column)
-				? []
-				: [{ column: b.column, expr: c.expr }]
-		})
-	]
 	const same = (a: ScalarExpr, b: ScalarExpr): boolean =>
 		a === b ||
 		(a.kind === "column" &&
@@ -1535,6 +1530,19 @@ export const correlatedSites = (region: NodeOf<"MatchRegion">): ReadonlyArray<Co
 	const classOf = regionVarClasses(region)
 	const readsOuter = (e: ScalarExpr): boolean => readsOuterRow(region, e)
 	const outer = region.correlated.filter((c) => readsOuter(c.expr))
+	/**
+	 * What occurrence `q` holds its source at from outside the region: each constant reading an outer row, and each
+	 * binding no constant fixes whose class an outer correlation holds, at that correlation's value.
+	 */
+	const restrictionOf = (q: Occurrence) => [
+		...q.constants.flatMap((k) => (readsOuter(k.expr) ? [{ column: k.column, expr: k.expr }] : [])),
+		...q.bindings.flatMap((b) => {
+			const c = outer.find((x) => classOf(x.var) === classOf(b.var))
+			return c === undefined || q.constants.some((k) => k.column === b.column)
+				? []
+				: [{ column: b.column, expr: c.expr }]
+		})
+	]
 	const sites: Array<CorrelatedSite> = []
 	for (const o of region.occurrences) {
 		if (
@@ -1544,21 +1552,11 @@ export const correlatedSites = (region: NodeOf<"MatchRegion">): ReadonlyArray<Co
 		) {
 			continue
 		}
-		const restriction = [
-			...o.constants.flatMap((k) =>
-				readsOuter(k.expr) ? [{ column: k.column, expr: k.expr }] : []
-			),
-			...o.bindings.flatMap((b) => {
-				const c = outer.find((x) => classOf(x.var) === classOf(b.var))
-				return c === undefined || o.constants.some((k) => k.column === b.column)
-					? []
-					: [{ column: b.column, expr: c.expr }]
-			})
-		]
+		const restriction = restrictionOf(o)
 		if (
 			isNonEmpty(restriction) &&
 			region.occurrences.every(
-				(q) => q.source !== o.source || sameOuterRestriction(region, q, restriction)
+				(q) => q.source !== o.source || sameRestriction(restrictionOf(q), restriction)
 			) &&
 			keyPrefixBound(
 				o.source,
@@ -1724,18 +1722,8 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 			return leadOf(node.left)
 		case "Attach":
 			return leadOf(node.parent)
-		case "Union": {
-			const ranks = unionArms(node.groups).map(leadOf)
-			return ranks.reduce<Rank | undefined>(
-				(worst, r) =>
-					worst === undefined || r === undefined
-						? undefined
-						: rankOrder[r] > rankOrder[worst]
-							? r
-							: worst,
-				ranks[0]
-			)
-		}
+		case "Union":
+			return loosestRank(unionArms(node.groups).map(leadOf))
 		case "ApproximateNearest":
 		case "Base":
 		case "Call":
@@ -2363,8 +2351,7 @@ const holderOf = (
  *    boundary stays a program boundary rather than a forced fence; derived once, it would be derived whole.
  *
  * NOT MATERIALIZED never erases a DISTINCT, aggregate or other semantic boundary, and MATERIALIZED blocks parent
- * restrictions from entering the stage: the restrictions every use shares were already moved below it by
- * predicate movement. Distinct imports with different parameter bindings are different nodes, so they are never shared.
+ * restrictions from entering the stage. Distinct imports with different parameter bindings are different nodes, so they are never shared.
  * CTE rows belong to one execution and are never a result cache.
  */
 export const ctePolicyPass = (

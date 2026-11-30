@@ -68,7 +68,7 @@ export const restrictMeta = (meta: MetaSpec, heading: Heading): MetaSpec => {
 /**
  * A region heading widened by the variables it does not deliver yet, in the order given: a rewrite that must read a
  * region variable above the region (a semi-join's correlation, a membership predicate) reads it from the widened
- * region and restores the original heading with a projection, as fusion does with its hidden variables. A variable is
+ * region and restores the original heading with a projection. A variable is
  * the heading column the region delivers for it.
  */
 export const widenedHeading = (heading: Heading, vars: ReadonlyArray<VarDecl>): Heading => {
@@ -276,40 +276,6 @@ function* copyStep(
 	return sameArgs(e, spec) ? e : ed.expr(spec)
 }
 
-/**
- * The rewrite frame every relational rewrite edits the query DAG through.
- *
- * A rewrite never builds SQL: it replaces part of the owned DAG by an equivalent part, and the lowering that follows
- * sees only the result. The editor holds the DAG as cells (ir/rel.ts Cell), one per node, each with its label and its
- * current edit form, whose inputs are cells: a rewrite redefines a cell in place, and every reader holding the cell sees
- * the redefinition. It offers the few operations every rewrite needs:
- *
- * - fresh identifiers of every allocated kind that collide with nothing already present, and fresh column names
- *   within one heading;
- * - copy-on-write expression rewriting: an expression tree is copied with some column references replaced, and an
- *   expression no replacement touches is kept itself, so a tree shared by an untouched node is never changed; every
- *   expression is built over its arguments when it is made (ir/expr.ts builtExpr), so a copy's dependencies and effects
- *   are its new arguments';
- * - redirection, the one way a node is replaced by another of the same heading: every data input that reads the old
- *   cell, every column reference to it and every root move to the new one, except in the cells the caller excludes
- *   (the new cell itself, and the subtree of a region whose correlated sources read the old node's variables); a root
- *   moves in place, so the edited DAG has the roots of the DAG it edits, each where it moved, and a query's root stays
- *   first;
- * - correlation: whether a subtree's expressions read a node outside it, which is how a correlated source names an
- *   enclosing region or an earlier occurrence's source; demand analysis lists every node a scope expression reads
- *   (an occurrence's constant reading another occurrence's source included). A rewrite that would move a node out of
- *   the scope such a reference relies on refuses instead.
- *
- * `finish` folds the cells the roots still reach into nodes (ir/dag.ts finishCells), each built by the one constructor,
- * which computes its structural fields from what the edits left. A rewrite keeps every heading and scope promise the
- * DAG it edits holds, so the result is valid as that DAG was. A rewrite states only the rest of a node's metadata: no
- * record of what a node reads can outlive a rewrite that changes it. Node labels are kept as they are: certificates
- * name them, and dedup placement after the rewrites analyzes the same labels.
- *
- * It is not the catalog rewrites' editor (lower/shapes/catalog/edit.ts) because the two mint fresh identifiers apart:
- * this one mints `nw`, `ew`, `vw`, `ow` and `sw` labels, the catalog the allocated kinds' own prefixes, so for one DAG
- * they mint different labels.
- */
 /**
  * One state of an editor's cells as a graph: the cells the roots reach, in topological order, those of them that read a
  * recursion's feedback, and how each is read (analysis/demand Structure: its references and whether a scope expression
@@ -594,6 +560,40 @@ const noReaders: ReadonlyMap<Cell, number> = new Map()
 /** No cells: the feedback of a DAG no recursion's feedback scan is reached in. */
 const noCells: ReadonlySet<Cell> = new Set()
 
+/**
+ * The rewrite frame every relational rewrite edits the query DAG through.
+ *
+ * A rewrite never builds SQL: it replaces part of the owned DAG by an equivalent part, and the lowering that follows
+ * sees only the result. The editor holds the DAG as cells (ir/rel.ts Cell), one per node, each with its label and its
+ * current edit form, whose inputs are cells: a rewrite redefines a cell in place, and every reader holding the cell sees
+ * the redefinition. It offers the few operations every rewrite needs:
+ *
+ * - fresh identifiers of every allocated kind that collide with nothing already present, and fresh column names
+ *   within one heading;
+ * - copy-on-write expression rewriting: an expression tree is copied with some column references replaced, and an
+ *   expression no replacement touches is kept itself, so a tree shared by an untouched node is never changed; every
+ *   expression is built over its arguments when it is made (ir/expr.ts builtExpr), so a copy's dependencies and effects
+ *   are its new arguments';
+ * - redirection, the one way a node is replaced by another of the same heading: every data input that reads the old
+ *   cell, every column reference to it and every root move to the new one, except in the cells the caller excludes
+ *   (the new cell itself, and the subtree of a region whose correlated sources read the old node's variables); a root
+ *   moves in place, so the edited DAG has the roots of the DAG it edits, each where it moved, and a query's root stays
+ *   first;
+ * - correlation: whether a subtree's expressions read a node outside it, which is how a correlated source names an
+ *   enclosing region or an earlier occurrence's source; demand analysis lists every node a scope expression reads
+ *   (an occurrence's constant reading another occurrence's source included). A rewrite that would move a node out of
+ *   the scope such a reference relies on refuses instead.
+ *
+ * `finish` folds the cells the roots still reach into nodes (ir/dag.ts finishCells), each built by the one constructor,
+ * which computes its structural fields from what the edits left. A rewrite keeps every heading and scope promise the
+ * DAG it edits holds, so the result is valid as that DAG was. A rewrite states only the rest of a node's metadata: no
+ * record of what a node reads can outlive a rewrite that changes it. Node labels are kept as they are: certificates
+ * name them, and dedup placement after the rewrites analyzes the same labels.
+ *
+ * It is not the catalog rewrites' editor (lower/shapes/catalog/edit.ts) because the two mint fresh identifiers apart:
+ * this one mints `nw`, `ew`, `vw`, `ow` and `sw` labels, the catalog the allocated kinds' own prefixes, so for one DAG
+ * they mint different labels.
+ */
 export class DagEditor<R extends Roots = Roots> {
 	/**
 	 * The cells that read each cell, kept as each cell's node changes: what a redirection rewrites (Readers). It holds

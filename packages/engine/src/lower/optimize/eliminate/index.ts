@@ -114,7 +114,7 @@ const waysVia = (
 	t: Occurrence,
 	tb: Base
 ): ReadonlyArray<EliminationWay> =>
-	cx.catalog.containments.flatMap((c) =>
+	cx.ctx.catalog.containments.flatMap((c) =>
 		c.from.relation !== tb.relation ||
 		c.to.relation !== s.relation ||
 		!boundThrough(c, o, t, (a, b) => a.id === b.id) ||
@@ -383,11 +383,9 @@ const eliminateRule: Rule = {
 		if (node.kind !== "MatchRegion") {
 			return false
 		}
-		const ways = eliminationWays(cx, cell, node)
-		if (ways.length === 0) {
-			return false
-		}
-		const open = ways.filter((w) => !cx.cells.lateral(w.occurrence.source))
+		const open = eliminationWays(cx, cell, node).filter(
+			(w) => !cx.cells.lateral(w.occurrence.source)
+		)
 		if (open.length === 0) {
 			return false
 		}
@@ -502,7 +500,7 @@ const containedEqualityOf = (
 			if (to.id === from.id || s.kind !== "Base") {
 				continue
 			}
-			for (const c of cx.catalog.containments) {
+			for (const c of cx.ctx.catalog.containments) {
 				if (
 					c.from.relation !== r.relation ||
 					c.to.relation !== s.relation ||

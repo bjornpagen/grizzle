@@ -874,8 +874,6 @@ export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneN
 				const cxOf = (): RewriteCx => ({
 					editor,
 					ctx,
-					pass: "simplify",
-					catalog: ctx.catalog,
 					cells: editor.cellState(),
 					certify: (input) => {
 						ctx.certificates.record(succeeded(makeCertificate(input)))

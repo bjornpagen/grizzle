@@ -604,11 +604,7 @@ const existenceRule: Rule = {
 		if (node.kind !== "MatchRegion") {
 			return false
 		}
-		const shaped = shapedOf(cx, cell, node)
-		if (shaped.length === 0) {
-			return false
-		}
-		const candidates = shaped.filter(
+		const candidates = shapedOf(cx, cell, node).filter(
 			(o) => !cx.cells.lateral(o.source) && !joinedAbove(cx, cell, node, o)
 		)
 		if (candidates.length === 0) {
@@ -720,9 +716,7 @@ export const existencePotential: Potential = (cx) => {
 			comparisons++
 		}
 	}
-	return shaped.length === 0
-		? comparisons
-		: comparisons + shaped.filter((o) => !cx.cells.lateral(o.source)).length
+	return comparisons + shaped.filter((o) => !cx.cells.lateral(o.source)).length
 }
 
 /**

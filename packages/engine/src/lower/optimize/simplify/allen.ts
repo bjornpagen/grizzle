@@ -137,7 +137,7 @@ const endpointPredicates = (roots: ReadonlyArray<ScalarExpr>): number => {
  * - An empty or full mask drops the evaluation of its operands, none of which raises.
  *
  * It runs in the optimized lowering only, as simplify.allen, one traversal over every filter at the start of each
- * simplification pass (rules.ts allenNormalForm), before predicate movement and every other rewrite reads the filter.
+ * simplification pass (rules.ts allenNormalForm), before every other rewrite reads the filter.
  * The conservative lowering, the differential's comparator, keeps the endpoint form as written, so the
  * optimized-vs-conservative differential judges the rewrite on every generated query that states one. The workload
  * compiler reads each query's checked IR in this normal form (allenNormalDag), so the access extraction plans the span

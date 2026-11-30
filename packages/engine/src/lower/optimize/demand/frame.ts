@@ -3,12 +3,17 @@ import type { DemandAnalysis } from "#compiler/analysis/demand/demand.ts"
 import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { PhysicalProps } from "#compiler/analysis/physical/props.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import { type Certificate, makeCertificate } from "#compiler/ir/certificate.ts"
+import type { NodeId } from "#compiler/core/ids.ts"
+import {
+	type Certificate,
+	type CertificateRule,
+	localCertificate,
+	makeCertificate
+} from "#compiler/ir/certificate.ts"
 import type { FinishedCells } from "#compiler/ir/dag.ts"
-import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { Pass, PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import type { Cell, Rooted, Roots, VarDecl } from "#compiler/ir/rel.ts"
+import type { Cell, Heading, Rooted, Roots, VarDecl } from "#compiler/ir/rel.ts"
 import { type CellState, DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { QuietCells } from "#compiler/lower/optimize/demand/quiet.ts"
 
@@ -43,12 +48,32 @@ export interface CellPhysical {
 export interface RewriteCx {
 	readonly editor: DagEditor
 	readonly ctx: PassContext
-	readonly pass: string
-	readonly catalog: EvidenceCatalog
 	/** The editor's cells at that state (CellState), which the driver computed once for every reader of the state. */
 	readonly cells: CellState
 	/** Records a rewrite's certificate in the context's log; a refused certificate fails the pass. */
 	readonly certify: (input: Certificate) => void
+}
+
+/**
+ * Records a rewrite's local certificate (ir/certificate.ts localCertificate): `rule` read `inputs`, the nodes it
+ * replaced, and wrote `outputs`, keeping `heading`.
+ */
+export const certifyLocal = (
+	cx: Pick<RewriteCx, "certify">,
+	rule: CertificateRule,
+	inputs: ReadonlyArray<NodeId>,
+	heading: Heading,
+	outputs: ReadonlyArray<NodeId>
+): void => {
+	cx.certify(
+		localCertificate(
+			rule,
+			inputs,
+			outputs,
+			inputs,
+			heading.map((c) => c.name)
+		)
+	)
 }
 
 /** What a decision reads of the DAG as its driver found it: the DAG finished, each cell's node in it. */
@@ -196,16 +221,9 @@ const withPhysical = (
 }
 
 /** The rewrite cx over one editor's cells `cells`, under the compilation's catalog. */
-const rewriteCx = (
-	editor: DagEditor,
-	ctx: PassContext,
-	pass: string,
-	cells: CellState
-): RewriteCx => ({
+const rewriteCx = (editor: DagEditor, ctx: PassContext, cells: CellState): RewriteCx => ({
 	editor,
 	ctx,
-	pass,
-	catalog: ctx.catalog,
 	cells,
 	certify: (input) => {
 		const cert = unwrap(makeCertificate(input))
@@ -217,28 +235,22 @@ const rewriteCx = (
  * The rewrite cx at the next state of a pass's cells (DagEditor drivenState), its quiet cells told what the edits since
  * the last state moved (QuietCells taken).
  */
-const drivenCx = (
-	editor: DagEditor,
-	ctx: PassContext,
-	pass: string,
-	quiet: QuietCells
-): RewriteCx => {
+const drivenCx = (editor: DagEditor, ctx: PassContext, quiet: QuietCells): RewriteCx => {
 	const { cells, moved } = editor.drivenState()
 	quiet.taken(cells, moved, editor.drainMoves())
-	return rewriteCx(editor, ctx, pass, cells)
+	return rewriteCx(editor, ctx, cells)
 }
 
 /** A potential's value over the editor's DAG, with the analyses computed for it. */
 const measured = (
 	potential: Potential,
-	cx: RewriteCx,
-	computed: Computed
+	cx: RewriteCx
 ): { readonly value: number; readonly computed: Computed } => {
 	const measure = potential(cx)
 	if (typeof measure === "number") {
-		return { value: measure, computed }
+		return { value: measure, computed: noneComputed }
 	}
-	const known = withFinished(cx.editor, computed)
+	const known = withFinished(cx.editor, noneComputed)
 	return { value: measure.of(known.analyses), computed: known.computed }
 }
 
@@ -277,16 +289,16 @@ export const rewritePass = (spec: RewritePassSpec): Pass<LogicalQuery, LogicalQu
 			const editor = new DagEditor(query.dag)
 			const props = passProps(ctx)
 			const quiet = new QuietCells(editor)
-			let cx = drivenCx(editor, ctx, spec.name, quiet)
+			let cx = drivenCx(editor, ctx, quiet)
 			const potential = spec.potential(cx)
-			let start = measured(potential, cx, noneComputed)
+			let start = measured(potential, cx)
 			for (
 				let fired = fireNext(spec.rules, cx, props, start.computed, quiet);
 				fired !== undefined;
 				fired = fireNext(spec.rules, cx, props, start.computed, quiet)
 			) {
-				cx = drivenCx(editor, ctx, spec.name, quiet)
-				const after = measured(potential, cx, noneComputed)
+				cx = drivenCx(editor, ctx, quiet)
+				const after = measured(potential, cx)
 				invariant(
 					Number.isInteger(after.value) && after.value >= 0 && after.value < start.value,
 					`the ${spec.name} rewrite ${fired.rule.name} at node ${fired.cell.id} strictly lowers its pass's potential, a natural; ${start.value} became ${after.value}`
@@ -371,7 +383,7 @@ export const traversalPass = (spec: {
 	run: (query, ctx) =>
 		catchRefusal(() => {
 			const editor = new DagEditor(query.dag)
-			const cx = rewriteCx(editor, ctx, spec.name, editor.cellState())
+			const cx = rewriteCx(editor, ctx, editor.cellState())
 			spec.step(cx)
 			return settle(query, editor)
 		})

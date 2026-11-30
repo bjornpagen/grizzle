@@ -55,7 +55,7 @@ import { plainType } from "#compiler/scalar/native.ts"
  * seed, and the new seed filter's own sites, each a recursion inside R's base, in theirs, down to the last recursion
  * the predicate reaches, so a push closes sites and opens none.
  */
-export const seedRules = {
+const seedRules = {
 	filter: "graph.seedPushdown.filter",
 	constant: "graph.seedPushdown.constant",
 	region: "graph.seedPushdown.region"

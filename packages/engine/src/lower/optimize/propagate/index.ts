@@ -1,6 +1,5 @@
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
-import { type CertificateRule, localCertificate } from "#compiler/ir/certificate.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import {
@@ -21,7 +20,11 @@ import {
 import { baseOf, equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
-import { type RewriteCx, traversalPass } from "#compiler/lower/optimize/demand/frame.ts"
+import {
+	certifyLocal,
+	type RewriteCx,
+	traversalPass
+} from "#compiler/lower/optimize/demand/frame.ts"
 import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
 import { meets } from "#compiler/scalar/compute/types.ts"
 
@@ -486,6 +489,25 @@ interface Reading {
 }
 
 /**
+ * A reading of the values `known` holds for the cells `order` holds: a cell's, none for one outside `order` or not yet
+ * read; a reference to a column, its node's cell's; and a leaf's, what its `producers` hold.
+ */
+const readingOf = (
+	ed: DagEditor,
+	order: ReadonlyArray<Cell>,
+	producers: Producers,
+	known: ReadonlyMap<Cell, Values>
+): { readonly of: Reading["of"]; readonly valueAt: ValueOf; readonly leaves: LeafValues } => {
+	const byId = new Map<NodeId, Cell>(order.map((c) => [c.id, c]))
+	const of = (cell: Cell): Values => known.get(cell) ?? none
+	const valueOf: ValueOf = (ref) => {
+		const cell = byId.get(ref.node)
+		return cell === undefined ? undefined : of(cell).get(ref.name)
+	}
+	return { of, valueAt: valueOf, leaves: leavesOf(ed, producers, of) }
+}
+
+/**
  * The values of every column of the cells `order` holds, in topological order: each node's from its inputs'
  * (valuesOf), a reference to another node's column read through that node's, which a correlated source reads before
  * its node is reached, so the reading runs again while it finds more. Each round finds at least one more column of the
@@ -494,13 +516,7 @@ interface Reading {
  */
 const valuesAll = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Producers): Reading => {
 	const known = new Map<Cell, Values>()
-	const byId = new Map<NodeId, Cell>(order.map((c) => [c.id, c]))
-	const of = (cell: Cell): Values => known.get(cell) ?? none
-	const valueOf: ValueOf = (ref) => {
-		const cell = byId.get(ref.node)
-		return cell === undefined ? undefined : of(cell).get(ref.name)
-	}
-	const leaves = leavesOf(ed, producers, of)
+	const { of, valueAt: valueOf, leaves } = readingOf(ed, order, producers, known)
 	const size = (): number => [...known.values()].reduce((n, v) => n + v.size, 0)
 	for (let before = -1; size() > before;) {
 		before = size()
@@ -522,13 +538,7 @@ const valuesAll = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Produce
 const statedValues = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Producers): Reading => {
 	const joined = valuesAll(ed, order, producers)
 	const known = new Map<Cell, Values>(order.map((c) => [c, joined.of(c)]))
-	const byId = new Map<NodeId, Cell>(order.map((c) => [c.id, c]))
-	const of = (cell: Cell): Values => known.get(cell) ?? none
-	const valueOf: ValueOf = (ref) => {
-		const cell = byId.get(ref.node)
-		return cell === undefined ? undefined : of(cell).get(ref.name)
-	}
-	const leaves = leavesOf(ed, producers, of)
+	const { of, valueAt: valueOf, leaves } = readingOf(ed, order, producers, known)
 	for (let dropped = true; dropped;) {
 		dropped = false
 		for (const cell of order) {
@@ -611,9 +621,6 @@ const keptBy = (
 		case "OrderedResult":
 		case "Union":
 		case "Intersect":
-			return edgesOf(node)
-				.filter((e) => e === input)
-				.map(() => kept)
 		case "Difference":
 			return edgesOf(node)
 				.filter((e) => e === input)
@@ -719,24 +726,6 @@ const regionKept = (
 			}
 			return [o.id, out] as const
 		})
-	)
-}
-
-const certify = (
-	cx: PropagateCx,
-	rule: CertificateRule,
-	inputs: ReadonlyArray<NodeId>,
-	cell: Cell,
-	outputs: ReadonlyArray<NodeId>
-): void => {
-	cx.certify(
-		localCertificate(
-			rule,
-			inputs,
-			outputs,
-			inputs,
-			cell.current.heading.map((c) => c.name)
-		)
 	)
 }
 
@@ -867,7 +856,9 @@ const propagate =
 			})
 			if (added.length > 0) {
 				ed.set(cell, { ...node, occurrences })
-				certify(cx, propagateRules.restrict, [cell.id, ...added], cell, [cell.id])
+				certifyLocal(cx, propagateRules.restrict, [cell.id, ...added], cell.current.heading, [
+					cell.id
+				])
 			}
 		}
 
@@ -917,7 +908,9 @@ const propagate =
 			)
 			if (read.length > 0) {
 				ed.set(cell, next)
-				certify(cx, propagateRules.substitute, [...new Set(read)], cell, [cell.id])
+				certifyLocal(cx, propagateRules.substitute, [...new Set(read)], cell.current.heading, [
+					cell.id
+				])
 			}
 		}
 	}

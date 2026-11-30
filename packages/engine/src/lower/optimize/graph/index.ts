@@ -1,19 +1,7 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { rewritePass } from "#compiler/lower/optimize/demand/frame.ts"
-import { seedPotential, seedPushdown, seedRules } from "#compiler/lower/optimize/graph/seed.ts"
-
-const graphPassName = "graph"
-
-const rewrites = rewritePass({
-	name: graphPassName,
-	rules: [seedPushdown],
-	potential: () => seedPotential
-})
-
-const graphRules: ReadonlySet<CertificateRule> = new Set(Object.values(seedRules))
+import { seedPotential, seedPushdown } from "#compiler/lower/optimize/graph/seed.ts"
 
 /**
  * Bounded traversal specialization.
@@ -39,16 +27,11 @@ const graphRules: ReadonlySet<CertificateRule> = new Set(Object.values(seedRules
  *   program's probes are the workload extraction's (physical/access).
  *
  * A recursion here keeps its WITH RECURSIVE feedback and its complete state, as its lowering does at every depth
- * (shapes/recursion). Where no rule applies the pass returns its input unchanged.
+ * (shapes/recursion). Where no rule applies the pass returns its input unchanged, as every rewrite pass does: a push
+ * edits the DAG and certifies the edit together.
  */
-export const graphPass: Pass<LogicalQuery, LogicalQuery> = {
-	name: graphPassName,
-	run: (input, ctx) => {
-		const before = ctx.certificates.all().filter((c) => graphRules.has(c.rule)).length
-		return Result.map(rewrites.run(input, ctx), (output) =>
-			ctx.certificates.all().filter((c) => graphRules.has(c.rule)).length === before
-				? input
-				: output
-		)
-	}
-}
+export const graphPass: Pass<LogicalQuery, LogicalQuery> = rewritePass({
+	name: "graph",
+	rules: [seedPushdown],
+	potential: () => seedPotential
+})

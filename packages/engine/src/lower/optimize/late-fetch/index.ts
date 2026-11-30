@@ -55,6 +55,10 @@ interface Plan {
 	readonly narrow: Heading
 }
 
+/** The columns a take's orders read. */
+const orderedColumns = (take: Take): ReadonlySet<string> =>
+	new Set(take.orders.flatMap((o) => o.keys.map((k) => k.column)))
+
 /**
  * The region chain a take's stage is, where its cells admit a late fetch: an uncorrelated take off every recursion's
  * feedback, over an uncorrelated chain whose heading carries a wide column outside the take's order and whose region
@@ -72,7 +76,7 @@ const lateFetchChain = (cx: RewriteCx, takeCell: Cell, take: Take): RegionChain 
 	if (chain === undefined) {
 		return undefined
 	}
-	const ordered = new Set(take.orders.flatMap((o) => o.keys.map((k) => k.column)))
+	const ordered = orderedColumns(take)
 	return take.input.current.heading.some((c) => widePayload(c.type) && !ordered.has(c.name)) &&
 		chain.region.occurrences.some((o) => o.source.current.kind === "Base")
 		? chain
@@ -91,7 +95,7 @@ const lateFetchPlans = (
 ): ReadonlyArray<Plan> => {
 	const stage = take.input.current
 	const region = chain.region
-	const ordered = new Set(take.orders.flatMap((o) => o.keys.map((k) => k.column)))
+	const ordered = orderedColumns(take)
 	/** Each stage column by the region variable it carries. */
 	const columnsOf = new Map<VarId, Array<string>>()
 	for (const [col, v] of chain.columns) {
@@ -281,7 +285,7 @@ const lateFetchPotential: Potential = (cx) => {
 		if (node.kind !== "Take") {
 			continue
 		}
-		const ordered = new Set(node.orders.flatMap((o) => o.keys.map((k) => k.column)))
+		const ordered = orderedColumns(node)
 		count += node.heading.filter((c) => widePayload(c.type) && !ordered.has(c.name)).length
 	}
 	return count

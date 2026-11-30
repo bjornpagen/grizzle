@@ -4,7 +4,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { type CertificateRule, localCertificate } from "#compiler/ir/certificate.ts"
 import type { ColumnRef, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 
 import {
@@ -20,7 +19,12 @@ import {
 import { baseOf, sameScalarType } from "#compiler/ir/scalar.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
-import type { Potential, RewriteCx, Rule } from "#compiler/lower/optimize/demand/frame.ts"
+import {
+	certifyLocal,
+	type Potential,
+	type RewriteCx,
+	type Rule
+} from "#compiler/lower/optimize/demand/frame.ts"
 import { allenNormal } from "#compiler/lower/optimize/simplify/allen.ts"
 import {
 	conjunction,
@@ -53,24 +57,6 @@ const isEmptyRelation = (node: EditNode): boolean =>
  */
 const exclusive = (cx: RewriteCx, cell: Cell): boolean =>
 	cx.cells.references(cell) === 1 && !cx.editor.isRoot(cell) && !cx.cells.lateral(cell)
-
-const certify = (
-	cx: RewriteCx,
-	rule: CertificateRule,
-	inputs: ReadonlyArray<NodeId>,
-	heading: Heading,
-	outputs: ReadonlyArray<NodeId>
-): void => {
-	cx.certify(
-		localCertificate(
-			rule,
-			inputs,
-			outputs,
-			inputs,
-			heading.map((c) => c.name)
-		)
-	)
-}
 
 /**
  * `cell`, whose node is `node`, redefined as the closed relation `rows` of its own heading, keeping its metadata: every
@@ -147,10 +133,10 @@ const foldFilter: Rule = {
 		}
 		if (folded.kind === "value" && folded.value) {
 			return collapseInto(cx, cell, node, node.input, () => {
-				certify(cx, simplifyRules.fold, [node.input.id], node.heading, [cell.id])
+				certifyLocal(cx, simplifyRules.fold, [node.input.id], node.heading, [cell.id])
 			})
 		}
-		certify(cx, simplifyRules.fold, [node.input.id], node.heading, [cell.id])
+		certifyLocal(cx, simplifyRules.fold, [node.input.id], node.heading, [cell.id])
 		if (folded.kind === "value") {
 			toEmpty(cx, cell, node)
 		} else {
@@ -174,7 +160,7 @@ export const allenNormalForm = (cx: RewriteCx): void => {
 		}
 		const pred = allenNormal(cx.editor, node.pred)
 		if (pred !== undefined) {
-			certify(cx, simplifyRules.allen, [node.input.id], node.heading, [cell.id])
+			certifyLocal(cx, simplifyRules.allen, [node.input.id], node.heading, [cell.id])
 			cx.editor.set(cell, { ...node, pred })
 		}
 	}
@@ -207,7 +193,7 @@ const finiteFold: Rule = {
 				kept.push(row)
 			}
 		}
-		certify(cx, simplifyRules.finiteFold, [sourceCell.id], node.heading, [cell.id])
+		certifyLocal(cx, simplifyRules.finiteFold, [sourceCell.id], node.heading, [cell.id])
 		toClosed(
 			cx,
 			cell,
@@ -327,7 +313,7 @@ const emptyRule: Rule = {
 				replaceable(cx, cell)
 			) {
 				const arms = node.groups.flatMap((g) => g.arms)
-				certify(cx, simplifyRules.empty, ids(arms), node.heading, [cell.id])
+				certifyLocal(cx, simplifyRules.empty, ids(arms), node.heading, [cell.id])
 				toEmpty(cx, cell, node)
 				return true
 			}
@@ -341,7 +327,7 @@ const emptyRule: Rule = {
 			if (removed.length === 0) {
 				return false
 			}
-			certify(cx, simplifyRules.empty, ids(removed), node.heading, [cell.id])
+			certifyLocal(cx, simplifyRules.empty, ids(removed), node.heading, [cell.id])
 			ed.set(cell, { ...node, groups })
 			return true
 		}
@@ -350,7 +336,7 @@ const emptyRule: Rule = {
 			if (inputs === undefined || !replaceable(cx, cell)) {
 				return false
 			}
-			certify(cx, simplifyRules.empty, ids(inputs), node.heading, [cell.id])
+			certifyLocal(cx, simplifyRules.empty, ids(inputs), node.heading, [cell.id])
 			toEmpty(cx, cell, node)
 			return true
 		}
@@ -361,7 +347,7 @@ const emptyRule: Rule = {
 			const { left, right } = node
 			return (
 				collapseInto(cx, cell, node, left, () => {
-					certify(cx, simplifyRules.empty, [right.id], node.heading, [left.id])
+					certifyLocal(cx, simplifyRules.empty, [right.id], node.heading, [left.id])
 				}) || emptied()
 			)
 		}
@@ -387,7 +373,7 @@ const mergeFilters: Rule = {
 		}
 		const moved = ed.copyExpr(outer.pred, ed.retarget(innerCell, inner.input))
 		const pred = conjunction(ed, [...conjuncts(inner.pred), ...conjuncts(moved)], outer.pred)
-		certify(cx, simplifyRules.mergeFilters, [innerCell.id], outer.heading, [cell.id])
+		certifyLocal(cx, simplifyRules.mergeFilters, [innerCell.id], outer.heading, [cell.id])
 		ed.set(cell, { ...outer, input: inner.input, pred })
 		return true
 	}
@@ -412,7 +398,7 @@ const mergeProjections: Rule = {
 		const byName = new Map(inner.out.map((o) => [o.name, o.expr]))
 		const copy = ed.copier((ref) => (ref.node === innerCell.id ? byName.get(ref.name) : undefined))
 		const out = outer.out.map((o) => ({ name: o.name, expr: copy.of(o.expr) }))
-		certify(cx, simplifyRules.mergeProjections, [innerCell.id], outer.heading, [cell.id])
+		certifyLocal(cx, simplifyRules.mergeProjections, [innerCell.id], outer.heading, [cell.id])
 		ed.set(cell, { ...outer, input: inner.input, out })
 		return true
 	}
@@ -481,7 +467,9 @@ const identityProjection: Rule = {
 			return false
 		}
 		return collapseInto(cx, cell, node, inputCell, () => {
-			certify(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])
+			certifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [
+				inputCell.id
+			])
 		})
 	}
 }
@@ -568,7 +556,10 @@ const equality: Rule = {
 				!region.equalities.some((e) => samePair(e, m)) &&
 				!moved.slice(0, i).some((p) => samePair(p, m))
 		)
-		certify(cx, simplifyRules.equality, [regionCell.id], filter.heading, [regionCell.id, cell.id])
+		certifyLocal(cx, simplifyRules.equality, [regionCell.id], filter.heading, [
+			regionCell.id,
+			cell.id
+		])
 		const equalities = [...region.equalities, ...added]
 		if (rest.length > 0) {
 			ed.set(regionCell, { ...region, equalities })
@@ -609,7 +600,7 @@ const equality: Rule = {
  *   reads it;
  * - simplify.allen, before them all, once (allenNormalForm): a filter's predicate in Allen normal form (allen.ts): the
  *   comparisons and memberships of span endpoints over one pair of spans, with the Allen atoms over that pair beside
- *   them, as the table formula of their mask, so predicate movement and the shapes meet range operators.
+ *   them, as the table formula of their mask, so the rewrites and the shapes meet range operators.
  *
  * The potential (simplificationPotential) weighs the structure above the expressions: every rule removes a non-leaf
  * node, a node or an input edge and adds none, or in place folds a predicate or takes a filter's equalities into its

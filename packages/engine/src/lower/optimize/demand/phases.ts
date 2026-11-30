@@ -19,9 +19,8 @@ import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
  *   R01 fusion, then the same simplifications over the fused regions, whose projections now compose;
  * - rewrites, "relational rewrites": demand pruning (so a dead witness is an existential, which R03, R07 and R02
  *   need), R03 elimination, R07 closed membership (before R02, so a closed relation's facts become a read of its
- *   installed key set rather than an EXISTS over VALUES), R02 semi-joins, legal predicate movement, semi-join movement
- *   onto the occurrence and below the group whose keys it restricts, a simplification of the filters the movement
- *   leaves adjacent, pruning again over the narrowed graph, and R06 late payload fetch.
+ *   installed key set rather than an EXISTS over VALUES), R02 semi-joins, a simplification of the filters they leave
+ *   adjacent, pruning again over the narrowed graph, and R06 late payload fetch.
  *
  * The demanded columns and physical evidence are recomputed by every rewrite that reads them ("recompute evidence after
  * changes"): demand analysis and the physical analysis are pure functions of the current DAG.

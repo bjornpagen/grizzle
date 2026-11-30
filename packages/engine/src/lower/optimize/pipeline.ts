@@ -53,16 +53,16 @@ interface OptimizedOptions extends Omit<ConservativeOptions, "params" | "subject
 	readonly subject: OptimizedSubject
 }
 
-/**
- * What is compiled: a query, read as rows or by pages; a rule's probe over its region, which reads the session's delta of its relation
- * (RegionLowering); a derived relation's definition, which always wants every group; a write program's read-back; or a
- * write filter's membership at the row its caller names.
- */
 /** A derived relation's definition, which always wants every group. */
 interface DefinitionLowering {
 	readonly kind: "derivedDefinition"
 }
 
+/**
+ * What is compiled: a query, read as rows or by pages; a rule's probe over its region, which reads the session's delta of its relation
+ * (RegionLowering); a derived relation's definition, which always wants every group; a write program's read-back; or a
+ * write filter's membership at the row its caller names.
+ */
 type OptimizedSubject =
 	| { readonly kind: "query" }
 	| PageLowering

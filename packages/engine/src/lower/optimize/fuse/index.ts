@@ -131,7 +131,10 @@ type Image =
 /** An existential witness's image: its column left unbound. */
 const existential: Image = { kind: "exist" }
 
-/** A variable whose image is existential leaves its column unbound: an existential witness. */
+/**
+ * Fuses occurrence `o` of `region` over its chain (R01): the chain's region's occurrences copied into the region, each
+ * inner variable read as its image, and the chain's predicates one Filter above the fused region.
+ */
 const fuse = (
 	cx: RewriteCx,
 	cell: Cell,
@@ -269,11 +272,7 @@ const fuseRule: Rule = {
 		if (node.kind !== "MatchRegion") {
 			return false
 		}
-		const shaped = candidates(cx, cell, node)
-		if (shaped.length === 0) {
-			return false
-		}
-		const first = shaped.find((c) => quietChain(cx.cells, c.chain))
+		const first = candidates(cx, cell, node).find((c) => quietChain(cx.cells, c.chain))
 		if (first === undefined) {
 			return false
 		}
@@ -285,8 +284,8 @@ const fuseRule: Rule = {
 /**
  * The fusion potential: the reachable regions. Fusing an occurrence over a chain copies the chain's region's
  * occurrences into the fused region, which keeps its cell, and leaves the chain read by nothing, since quietChain
- * admits only a chain every node of which the occurrence alone references; the filter and the rename fusion may place
- * above the fused region are no regions. So each fusion removes exactly one region and adds none.
+ * admits only a chain every node of which the occurrence alone references; the filter fusion may place above the fused
+ * region is no region. So each fusion removes exactly one region and adds none.
  */
 const fusionPotential: Potential = (cx) =>
 	cx.cells.order.filter((cell) => cell.current.kind === "MatchRegion").length
@@ -304,17 +303,17 @@ const fusionPotential: Potential = (cx) =>
  * - an inner variable a column of the chain carries is renamed to the outer variable R binds that column to, or fixed
  *   to the expression R fixes it to; two columns carrying one inner variable and bound to two outer variables equate
  *   them;
- * - an inner variable R does not see is existential when nothing else needs it, and otherwise (a join between inner
- *   occurrences, an inner equality, a predicate) a fresh hidden variable of R;
- * - every predicate of the chain becomes a predicate over R's variables, in one Filter over the fused region, and when
- *   hidden variables widened R a projection onto R's original heading restores the set R denoted.
+ * - an inner variable R does not see is existential: one binding alone reads it, and no predicate or inner equality
+ *   (a chain with any other such variable is refused, since it would widen R by a hidden variable and need a
+ *   projection to restore R's heading);
+ * - every predicate of the chain becomes a predicate over R's variables, in one Filter over the fused region.
  *
  * R's readers then see one direct region, which the lowering emits as one SELECT with every join and predicate, and
  * the duplicate elimination the chain's projection owed moves to the single set boundary above R, where dedup
  * placement proves it redundant or keeps it ("unknown uniqueness retains exact deduplication").
  *
  * The certificate records what fusion must preserve: the complete bound tuple and projection equality
- * (the preserved heading is R's original one, restored by the projection), refined parameter validation (no
+ * (the preserved heading is R's original one, which the fused region keeps), refined parameter validation (no
  * expression is cast or moved across a write), the evidence context (fusion uses no evidence: queryLocal), and every
  * aggregate, limit and recursive boundary (a chain contains none, and a region on a recursive step is not touched).
  *

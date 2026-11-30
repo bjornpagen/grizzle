@@ -87,7 +87,7 @@ const membershipOf = (cx: RewriteCx, region: Region, o: Occurrence): Membership 
 	if (source.kind !== "Closed") {
 		return undefined
 	}
-	const evidence = cx.catalog.closed(source.closed)
+	const evidence = cx.ctx.catalog.closed(source.closed)
 	const declared = evidence === undefined ? [] : [...evidence.key, ...evidence.payload]
 	if (
 		evidence === undefined ||
@@ -174,11 +174,9 @@ const membershipRuleOf: Rule = {
 		if (region.kind !== "MatchRegion") {
 			return false
 		}
-		const shaped = shapedMemberships(cx, cell, region)
-		if (shaped.length === 0) {
-			return false
-		}
-		const m = shaped.find((x) => !cx.cells.lateral(x.occurrence.source))
+		const m = shapedMemberships(cx, cell, region).find(
+			(x) => !cx.cells.lateral(x.occurrence.source)
+		)
 		if (m === undefined) {
 			return false
 		}
@@ -254,9 +252,7 @@ const membershipPotential: Potential = (cx) => {
 		const node = cell.current
 		return node.kind === "MatchRegion" ? shapedMemberships(cx, cell, node) : []
 	})
-	return shaped.length === 0
-		? 0
-		: shaped.filter((m) => !cx.cells.lateral(m.occurrence.source)).length
+	return shaped.filter((m) => !cx.cells.lateral(m.occurrence.source)).length
 }
 
 /**

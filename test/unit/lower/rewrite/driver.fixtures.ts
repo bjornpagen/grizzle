@@ -410,7 +410,6 @@ export const workSites = Object.freeze({
  */
 export const scanned = (
 	rules: ReadonlyArray<Rule>,
-	name: string,
 	query: LogicalQuery,
 	ctx: PassContext
 ): LogicalQuery => {
@@ -418,8 +417,6 @@ export const scanned = (
 	const cxOf = (): RewriteCx => ({
 		editor,
 		ctx,
-		pass: name,
-		catalog: ctx.catalog,
 		cells: editor.cellState(),
 		certify: (input) => {
 			ctx.certificates.record(succeeded(makeCertificate(input)))
@@ -451,7 +448,6 @@ export const scanned = (
 export const scannedSimplification = (query: LogicalQuery, ctx: PassContext): LogicalQuery =>
 	scanned(
 		simplificationRules,
-		"simplify",
 		succeeded(traversalPass({ name: "simplify", step: allenNormalForm }).run(query, ctx)),
 		ctx
 	)

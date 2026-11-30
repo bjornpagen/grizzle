@@ -449,8 +449,6 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
 					const cxOf = (): RewriteCx => ({
 						editor,
 						ctx,
-						pass: "existence",
-						catalog: ctx.catalog,
 						cells: editor.cellState(),
 						certify: (input) => {
 							ctx.certificates.record(succeeded(makeCertificate(input)))

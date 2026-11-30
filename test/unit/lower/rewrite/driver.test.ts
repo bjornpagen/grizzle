@@ -247,7 +247,7 @@ export const aQuietCellIsJudgedAgainOnceAnythingItsVerdictReadMovesAsAScanOfEver
 					const rules = Arr.map(drawn.rules, (name) => toyRules[name])
 					const query = drawn.query
 					const scannedCtx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
-					const expected = scanned(rules, "toy", query, scannedCtx)
+					const expected = scanned(rules, query, scannedCtx)
 					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
@@ -294,7 +294,7 @@ export const aQuietCellWakesWhereAFiringMovedItsSubtreeAReachItReadOrItsReadersI
 					const rules = Arr.map(box.rules, (name) => toyRules[name])
 					const query = wakeGadget(defined(wakes[box.wake], "a wake"))
 					const scannedCtx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
-					const expected = scanned(rules, "toy", query, scannedCtx)
+					const expected = scanned(rules, query, scannedCtx)
 					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
