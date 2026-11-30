@@ -43,6 +43,8 @@ import {
 	type TreeFamilyShape,
 	type TreeStatement,
 	familySides,
+	relationField,
+	fieldTermOf,
 	treeShape
 } from "#compiler/analysis/theory/families.ts"
 import {
@@ -634,9 +636,6 @@ const scopeOver = (relation: string, conjuncts: ReadonlyArray<ExprDesc>): SideSc
 	selection: { conjuncts }
 })
 
-/** A field as a field term. */
-const termOf = (f: LawField): TermDesc => ({ kind: "field", field: f.name })
-
 /** A field as a description's operand, its contract stripped to its base: the form a fold's combine is proved in. */
 const based = (f: LawField): ExprDesc => ({ kind: "base", arg: { kind: "field", field: f.name } })
 
@@ -759,14 +758,6 @@ export class LawSides {
 		return r
 	}
 
-	/** The handle of the field `field` of `r`, refused when `r` has none: the one place a law's field name is resolved. */
-	#column(r: TheoryRelation, field: string, loc: SourceLoc): LawField {
-		return (
-			r.fields.find((f) => f.name === field) ??
-			refuse("MalformedDescription", loc, `a field ${r.name}.${field}`)
-		)
-	}
-
 	/** The law side of `scope` over `terms`, its relation and each term's field resolved, and its selection resolved. */
 	side(scope: SideScope, terms: NonEmptyReadonlyArray<TermDesc>, loc: SourceLoc): ResolvedSide {
 		const r = this.relation(scope.relation, loc)
@@ -780,7 +771,7 @@ export class LawSides {
 
 	/** The term `t` of a side of `r`, its field resolved. */
 	term(r: TheoryRelation, t: TermDesc, loc: SourceLoc): ResolvedTerm {
-		return { ...t, column: this.#column(r, t.field, loc) }
+		return { ...t, column: relationField(r, t.field, loc) }
 	}
 
 	/** The side of `scope` over `r` with its terms resolved, its selection resolved. */
@@ -814,7 +805,7 @@ export class LawSides {
 		literal: LiteralOperand,
 		loc: SourceLoc
 	): ResolvedSelector | undefined {
-		const col = this.#column(r, field, loc)
+		const col = relationField(r, field, loc)
 		const at = oppositeLiteral(literal.value, col.type)
 		if (literal.type === undefined) {
 			if (!at.ok) {
@@ -859,8 +850,8 @@ export class LawSides {
 	/** The sides a family's lemmas read (FamilySides), over its members' selection. */
 	familySides(f: FamilyShape, loc: SourceLoc): FamilySides {
 		const members = membersSelection(f)
-		const group = mapNonEmpty(f.group, (p) => termOf(p.member))
-		const keys = mapNonEmpty(f.group, (p) => termOf(p.owner))
+		const group = mapNonEmpty(f.group, (p) => fieldTermOf(p.member))
+		const keys = mapNonEmpty(f.group, (p) => fieldTermOf(p.owner))
 		const memberSide = (terms: NonEmptyReadonlyArray<TermDesc>): ResolvedSide =>
 			this.side(scopeOver(f.member.name, members), terms, loc)
 		const ownerSide = (terms: NonEmptyReadonlyArray<TermDesc>): ResolvedSide =>
@@ -870,7 +861,7 @@ export class LawSides {
 			witness: familyWitness(f),
 			group: memberSide(group),
 			owner: ownerSide(keys),
-			counted: ownerSide([...keys, termOf(f.count)]),
+			counted: ownerSide([...keys, fieldTermOf(f.count)]),
 			slots:
 				index === undefined
 					? undefined
@@ -893,7 +884,7 @@ export class LawSides {
 		const sides = this.familySides(f, loc)
 		const t = f.shape
 		const at = f.shape.index.field
-		const root = mapNonEmpty(t.root, termOf)
+		const root = mapNonEmpty(t.root, fieldTermOf)
 		const every = (terms: NonEmptyReadonlyArray<TermDesc>): ResolvedSide =>
 			this.side(scopeOver(f.member.name, []), terms, loc)
 		const memberSide = (terms: NonEmptyReadonlyArray<TermDesc>): ResolvedSide =>
@@ -946,22 +937,26 @@ export class LawSides {
 			next: [
 				memberSide(
 					extendNonEmpty(root, [
-						termOf(t.parent),
+						fieldTermOf(t.parent),
 						{ kind: "pred", field: at.name },
-						termOf(t.start)
+						fieldTermOf(t.start)
 					])
 				),
-				memberSide(extendNonEmpty(root, [termOf(t.parent), termOf(at), termOf(t.end)]))
+				memberSide(
+					extendNonEmpty(root, [fieldTermOf(t.parent), fieldTermOf(at), fieldTermOf(t.end)])
+				)
 			],
 			close: [
 				every(
 					extendNonEmpty(root, [
-						termOf(t.start),
+						fieldTermOf(t.start),
 						{ kind: "pred", field: f.count.name },
-						termOf(t.end)
+						fieldTermOf(t.end)
 					])
 				),
-				memberSide(extendNonEmpty(root, [termOf(t.parent), termOf(at), termOf(t.end)]))
+				memberSide(
+					extendNonEmpty(root, [fieldTermOf(t.parent), fieldTermOf(at), fieldTermOf(t.end)])
+				)
 			],
 			checks: [rooted, pinned, first, nonEmpty]
 		}
@@ -971,8 +966,8 @@ export class LawSides {
 	/** The sides a fold's law reads (FoldSides). */
 	foldSides(f: FamilyShape, fold: FoldEntry, loc: SourceLoc): FoldSides {
 		const members = membersSelection(f)
-		const group = mapNonEmpty(f.group, (p) => termOf(p.member))
-		const keys = mapNonEmpty(f.group, (p) => termOf(p.owner))
+		const group = mapNonEmpty(f.group, (p) => fieldTermOf(p.member))
+		const keys = mapNonEmpty(f.group, (p) => fieldTermOf(p.owner))
 		const memberSide = (
 			terms: NonEmptyReadonlyArray<TermDesc>,
 			more: ReadonlyArray<ExprDesc>
@@ -987,12 +982,12 @@ export class LawSides {
 			const index = accumulators.index
 			const planes = mapNonEmpty(accumulators.planes, (p) => ({
 				copy: [
-					memberSide([...group, { kind: "pred", field: index.name }, termOf(p.before)], []),
-					memberSide([...group, termOf(index), termOf(p.after)], [])
+					memberSide([...group, { kind: "pred", field: index.name }, fieldTermOf(p.before)], []),
+					memberSide([...group, fieldTermOf(index), fieldTermOf(p.after)], [])
 				] as const,
 				last: [
-					ownerSide([...keys, { kind: "pred", field: f.count.name }, termOf(p.end)], []),
-					memberSide([...group, termOf(index), termOf(p.after)], [])
+					ownerSide([...keys, { kind: "pred", field: f.count.name }, fieldTermOf(p.end)], []),
+					memberSide([...group, fieldTermOf(index), fieldTermOf(p.after)], [])
 				] as const,
 				before: p.before,
 				end: p.end,
@@ -1049,7 +1044,7 @@ export class LawSides {
 					kind: "aggregate",
 					aggregate,
 					members: stepping,
-					owner: ownerSide([...keys, termOf(p.end)], []),
+					owner: ownerSide([...keys, fieldTermOf(p.end)], []),
 					x,
 					identity: p.identity
 				}
@@ -1124,6 +1119,11 @@ export class Normalizer {
 			this.#laws.push(kept)
 			onNew(kept)
 		})
+	}
+
+	/** Keeps a draft as `#push` does, a new law among the theory's laws. */
+	#kept(draft: LawDraft, tracked: SourceLoc): KeptLaw {
+		return this.#keep(draft, tracked, (kept) => this.#laws.push(kept))
 	}
 
 	/** Keeps a draft as `#push` does, a new law handed to `keepNew`. */
@@ -1626,7 +1626,7 @@ export class Normalizer {
 				: wholeRule(stated, violation, this.env.relations, this.env.regionFacts, loc)
 		const discharged: QueryRule =
 			whole ?? lawOver(law, (side) => unwrap(this.#ruleSide(side.declared, side.input, loc)))
-		this.#keep(
+		this.#kept(
 			{
 				identity: {
 					shape,
@@ -1641,8 +1641,7 @@ export class Normalizer {
 					detail: { kind: "rule", rule: discharged, lowering }
 				}
 			},
-			loc,
-			(kept) => this.#laws.push(kept)
+			loc
 		)
 	}
 
@@ -1716,7 +1715,7 @@ export class Normalizer {
 	#family(s: FamilyStatement, index: number): void {
 		const loc = s.loc
 		const f = this.#entry(s.slots, loc).shape
-		this.#keep(
+		this.#kept(
 			{
 				identity: {
 					...this.#familyIdentity(f, { statement: index, kind: "family" }),
@@ -1728,8 +1727,7 @@ export class Normalizer {
 					detail: () => ({ kind: "family", family: this.#resolvedFamily(f.id) })
 				}
 			},
-			loc,
-			(kept) => this.#laws.push(kept)
+			loc
 		)
 	}
 
@@ -2574,6 +2572,34 @@ const projected = (
 		)
 	)
 
+/** The rows of a law's two sides, each with the values of its terms of `pairs` (`sideRows`): the source's, then the target's. */
+const pairedRows = (
+	b: ViolationBuilder,
+	env: SidesEnv,
+	from: ResolvedSide,
+	to: ResolvedSide,
+	pairs: NonEmptyReadonlyArray<ResolvedPair>,
+	loc: SourceLoc
+): {
+	readonly source: ReturnType<typeof sideRows>
+	readonly target: ReturnType<typeof sideRows>
+} => ({
+	source: sideRows(
+		b,
+		env,
+		from,
+		mapNonEmpty(pairs, (p) => p.from),
+		loc
+	),
+	target: sideRows(
+		b,
+		env,
+		to,
+		mapNonEmpty(pairs, (p) => p.to),
+		loc
+	)
+})
+
 /** A source projection with no matching target fact; the witness is the source projection. */
 const containmentViolation = (
 	b: ViolationBuilder,
@@ -2583,20 +2609,7 @@ const containmentViolation = (
 	pairs: NonEmptyReadonlyArray<ResolvedPair>,
 	loc: SourceLoc
 ): RelNode => {
-	const source = sideRows(
-		b,
-		env,
-		from,
-		mapNonEmpty(pairs, (p) => p.from),
-		loc
-	)
-	const target = sideRows(
-		b,
-		env,
-		to,
-		mapNonEmpty(pairs, (p) => p.to),
-		loc
-	)
+	const { source, target } = pairedRows(b, env, from, to, pairs, loc)
 	const met = pairsMet(pairs, source.values, target.values, (p) => `target#${termText(p.to)}`)
 	return b.anti(
 		projected(
@@ -2630,20 +2643,7 @@ const coverageViolation = (
 	spanPair: SpanPair,
 	loc: SourceLoc
 ): RelNode => {
-	const source = sideRows(
-		b,
-		env,
-		from,
-		mapNonEmpty(pairs, (p) => p.from),
-		loc
-	)
-	const target = sideRows(
-		b,
-		env,
-		to,
-		mapNonEmpty(pairs, (p) => p.to),
-		loc
-	)
+	const { source, target } = pairedRows(b, env, from, to, pairs, loc)
 	const met = pairsMet(pairs, source.values, target.values, (p) => termText(p.from))
 	const paired = mapNonEmpty(pairs, (pair, i) => ({
 		pair,
@@ -2805,18 +2805,24 @@ const pinViolation = (
 			b.op("ne", [b.col(region, pin.field), b.typed(pin.start, pin.field.type)])
 		])
 	)
-	return b.project(
-		off,
+	return witnessAt(b, off, group, witness, "a pin's group pairs with its witness")
+}
+
+/** The rows of `node` projected onto `witness`, each column read from the field of `fields` at its position. */
+const witnessAt = (
+	b: ViolationBuilder,
+	node: RelNode,
+	fields: NonEmptyReadonlyArray<LawField>,
+	witness: NonEmptyReadonlyArray<HeadingColumn>,
+	pairing: string
+): RelNode =>
+	b.project(
+		node,
 		mapNonEmpty(
 			witness,
-			(w, j) =>
-				[
-					w.name,
-					b.as(b.col(off, defined(group[j], "a pin's group pairs with its witness")), w.type)
-				] as const
+			(w, j) => [w.name, b.as(b.col(node, defined(fields[j], pairing)), w.type)] as const
 		)
 	)
-}
 
 /** A row of `r` whose predicate is false, named by `witness`, each read from the field of `fields` at its position. */
 const rowViolation = (
@@ -2828,23 +2834,9 @@ const rowViolation = (
 	witness: NonEmptyReadonlyArray<HeadingColumn>,
 	loc: SourceLoc
 ): RelNode => {
-	const region = b.scan(r, r.fields, [])
-	const pred = lowerTotal(b, env, predicate, loc, rowLeaf(r, region))
-	const refused = b.filter(region, b.not(pred))
-	return b.project(
-		refused,
-		mapNonEmpty(
-			witness,
-			(w, j) =>
-				[
-					w.name,
-					b.as(
-						b.col(refused, defined(fields[j], "a row law's fields pair with its witness")),
-						w.type
-					)
-				] as const
-		)
-	)
+	const lowered = checkPredicate(b, env, r, predicate, loc)
+	const refused = b.filter(lowered.region, b.not(lowered.predicate))
+	return witnessAt(b, refused, fields, witness, "a row law's fields pair with its witness")
 }
 
 /**

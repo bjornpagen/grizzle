@@ -160,15 +160,15 @@ const ordinary = (
 	return r
 }
 
-/** The field `name` of `r`. */
-const fieldOf = (r: TheoryRelation, name: string, loc: SourceLoc): LawField =>
+/** The field `name` of `r`, refused as a malformed description where `r` has none. */
+export const relationField = (r: TheoryRelation, name: string, loc: SourceLoc): LawField =>
 	r.fields.find((f) => f.name === name) ??
 	refuse("MalformedDescription", loc, `a field ${r.name}.${name}`)
 
 /** The field a side's term reads, refused when it is a pred term: a family's sides name fields. */
 const fieldTerm = (r: TheoryRelation, t: TermDesc, what: string, loc: SourceLoc): LawField =>
 	t.kind === "field"
-		? fieldOf(r, t.field, loc)
+		? relationField(r, t.field, loc)
 		: refuse("MalformedDescription", loc, `${what} names fields; ${termText(t)} is a pred term`)
 
 /** The drawn field `f`, refused when it is written otherwise: what a family draws, the caller never writes. */
@@ -275,7 +275,7 @@ export const familyShape = (
 	const id: FamilyId = { owner: s.slots.owner, count: s.slots.count }
 	const owner = ordinary(relations, s.slots.owner, "owner", loc)
 	const member = ordinary(relations, s.member.relation, "member", loc)
-	const count = drawnField(owner, fieldOf(owner, s.slots.count, loc), "count", loc)
+	const count = drawnField(owner, relationField(owner, s.slots.count, loc), "count", loc)
 	const width = owner.primaryFields.length + (s.order === "ordered" ? 1 : 0)
 	const side = familySides[s.order]
 	if (s.member.terms.length !== width) {
@@ -352,7 +352,7 @@ export const treeShape = (
 	/** A root field is a caller field, or a key generation of the relation, every member's own generated over the
 	 * reads its caller states, the root's by the tree's foreign keys. */
 	const root = mapNonEmpty(s.root, (name) => {
-		const f = fieldOf(t, name, loc)
+		const f = relationField(t, name, loc)
 		return f.writing.kind === "caller" || f.writing.kind === "keyGenerated"
 			? f
 			: refuseNamed(loc, "a tree's root fields are distinct caller fields of its relation")
@@ -367,7 +367,7 @@ export const treeShape = (
 	const parent = drawnOfTree(fieldTerm(t, parentTerm, "a tree's side", loc))
 	const at = drawnOfTree(fieldTerm(t, atTerm, "a tree's side", loc))
 	const id: FamilyId = { owner: t.name, count: s.slots.count }
-	const count = drawnOfTree(drawnField(t, fieldOf(t, s.slots.count, loc), "count", loc))
+	const count = drawnOfTree(drawnField(t, relationField(t, s.slots.count, loc), "count", loc))
 	const group: TreeFamilyShape["group"] = appendNonEmpty(
 		mapNonEmpty(root, (r) => ({ member: r, owner: r })),
 		{ member: parent, owner: start }
@@ -476,7 +476,8 @@ export interface AxisShape {
 	readonly target: AxisEnd
 }
 
-const fieldTermOf = (f: LawField): TermDesc => ({ kind: "field", field: f.name })
+/** A field as a field term. */
+export const fieldTermOf = (f: LawField): TermDesc => ({ kind: "field", field: f.name })
 
 /**
  * A family's axes as a containment rides them: owner F(g…) → O(k…) always; predecessor F(g…, pred(i)) → F(g…, i) and
@@ -903,7 +904,7 @@ const runningValue = (r: RelationInfo, named: LawField, loc: SourceLoc): Running
 	const text = [...textDigestsOf(r.fields)].find(([, digest]) => digest === named.name)?.[0]
 	return text === undefined
 		? { kind: "value", field: named }
-		: { kind: "digest", field: fieldOf(r, text, loc), digest: named }
+		: { kind: "digest", field: relationField(r, text, loc), digest: named }
 }
 
 /**
