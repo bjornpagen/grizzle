@@ -43,6 +43,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { orThrow } from "#compiler/core/canonical.ts"
 import {
 	type DecoderForm,
 	type Delivery,
@@ -84,7 +85,6 @@ import {
 	builderRefusal,
 	type HeadingTyping,
 	malformed,
-	orThrow,
 	requireDeclaredName,
 	requireName
 } from "#compiler/schema/protocol.ts"

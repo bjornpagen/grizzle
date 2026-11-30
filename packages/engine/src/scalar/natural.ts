@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { orThrow } from "#compiler/core/canonical.ts"
 import type { Column } from "#compiler/core/decoder.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -54,11 +55,8 @@ export const naturalType: ScalarType = describeFieldOrThrow(
 
 /** A field descriptor's canonical text, its identity. A decoded descriptor always has one, so a failure is a defect. */
 const fieldText = (desc: FieldDesc): string => {
-	const text = descText(desc)
-	if (!text.ok) {
-		throw text.error
-	}
-	return text.value
+	const text = orThrow(descText(desc))
+	return text
 }
 
 /** natural's descriptor as a Description states it, by its canonical text. */

@@ -2,6 +2,7 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { admitHostKey } from "#compiler/core/brand.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type DeclaredLanguage,
@@ -459,26 +460,25 @@ export const variantSpellings = (
 					`${label} of`,
 					`the SQL text of each field of the arm ${arm.handle}, exactly: ${fieldNames(arm)}`
 				)
-			const read = hostRead(
-				refused,
-				(): Result.Result<
-					ReadonlyArray<{ readonly name: string; readonly sql: string }>,
-					CompileError
-				> => {
-					if (
-						!isPlainRecord(fields) ||
-						Object.keys(fields).length !== arm.fields.length ||
-						arm.fields.some(([name]) => typeof fields[name] !== "string")
-					) {
-						return Result.err(refused())
+			const read = orThrow(
+				hostRead(
+					refused,
+					(): Result.Result<
+						ReadonlyArray<{ readonly name: string; readonly sql: string }>,
+						CompileError
+					> => {
+						if (
+							!isPlainRecord(fields) ||
+							Object.keys(fields).length !== arm.fields.length ||
+							arm.fields.some(([name]) => typeof fields[name] !== "string")
+						) {
+							return Result.err(refused())
+						}
+						return Result.ok(arm.fields.map(([name]) => ({ name, sql: String(fields[name]) })))
 					}
-					return Result.ok(arm.fields.map(([name]) => ({ name, sql: String(fields[name]) })))
-				}
+				)
 			)
-			if (!read.ok) {
-				throw read.error
-			}
-			return spelling({ kind: "of", variant, handle: arm.handle, fields: read.value })
+			return spelling({ kind: "of", variant, handle: arm.handle, fields: read })
 		}
 	})
 }

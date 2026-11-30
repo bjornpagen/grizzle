@@ -6,7 +6,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { KeyLedger } from "#compiler/core/canonical.ts"
+import { KeyLedger, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { compareIdentities, type Identity } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
@@ -28,7 +28,6 @@ import {
 } from "#compiler/physical/install/plan.ts"
 import { lawModel } from "#compiler/program/laws.ts"
 import { type Owned, type OwnedRelation, wholeViewOf } from "#compiler/schema/own.ts"
-import { orThrow } from "#compiler/schema/protocol.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
 /**

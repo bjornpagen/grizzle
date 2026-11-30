@@ -1,11 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
-import {
-	type Canonicalizable,
-	type TaggedValue,
-	canonicalTag,
-	int4Max
-} from "#compiler/core/canonical.ts"
+import { type Canonicalizable, canonicalTag, int4Max, orThrow, type TaggedValue } from "#compiler/core/canonical.ts"
 import {
 	type DecimalParts,
 	type FiniteParts,
@@ -260,11 +255,8 @@ export class Numeric implements Canonicalizable {
 		if (value instanceof Numeric) {
 			return value
 		}
-		const revived = hostRead(unrevived, () => Numeric.fromCanonical(decimalPayload(value)))
-		if (!revived.ok) {
-			throw revived.error
-		}
-		return revived.value
+		const revived = orThrow(hostRead(unrevived, () => Numeric.fromCanonical(decimalPayload(value))))
+		return revived
 	}
 
 	/**

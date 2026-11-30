@@ -2,7 +2,7 @@ import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { sameContent } from "#compiler/core/canonical.ts"
+import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
@@ -46,7 +46,6 @@ import {
 	frozenCopy,
 	frozenTuple,
 	malformed,
-	orThrow,
 	ownedDesc,
 	ownedEntry,
 	ownedEntryOf,

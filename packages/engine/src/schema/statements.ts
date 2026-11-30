@@ -1,4 +1,5 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
@@ -28,7 +29,6 @@ import {
 	type HeadingTyping,
 	isName,
 	malformed,
-	orThrow,
 	ownedDesc,
 	ownedEntry,
 	ownedKind,

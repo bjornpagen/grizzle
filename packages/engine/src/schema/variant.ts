@@ -17,6 +17,7 @@
  * found none to restate).
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, variantColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
@@ -105,36 +106,41 @@ export const readArms = (
 	roster: ClosedIdParts,
 	loc: SourceLoc
 ): ReadonlyArray<VariantArmParts> => {
-	const read = hostRead(
-		() => malformed(loc, "a variant's arms whose properties can be read: no refusing proxy"),
-		(): Result.Result<ReadonlyArray<VariantArmParts>, CompileError> => {
-			if (!isPlainRecord(arms)) {
-				return Result.err(
-					malformed(loc, "a variant's arms: a record of arms, each named by a handle of its roster")
-				)
-			}
-			const handles = roster.roster.handles
-			const keys = Object.keys(arms)
-			if (keys.some((key) => !handles.includes(key))) {
-				return Result.err(
-					ruleRefused(loc, "a variant holds at least one arm, each named by a handle of its roster")
-				)
-			}
-			const out: Array<VariantArmParts> = []
-			for (const handle of handles.filter((h) => keys.includes(h))) {
-				const fields = readArm(arms[handle], childLoc(loc, handle))
-				if (!fields.ok) {
-					return fields
+	const read = orThrow(
+		hostRead(
+			() => malformed(loc, "a variant's arms whose properties can be read: no refusing proxy"),
+			(): Result.Result<ReadonlyArray<VariantArmParts>, CompileError> => {
+				if (!isPlainRecord(arms)) {
+					return Result.err(
+						malformed(
+							loc,
+							"a variant's arms: a record of arms, each named by a handle of its roster"
+						)
+					)
 				}
-				out.push({ handle, fields: fields.value, check: undefined })
+				const handles = roster.roster.handles
+				const keys = Object.keys(arms)
+				if (keys.some((key) => !handles.includes(key))) {
+					return Result.err(
+						ruleRefused(
+							loc,
+							"a variant holds at least one arm, each named by a handle of its roster"
+						)
+					)
+				}
+				const out: Array<VariantArmParts> = []
+				for (const handle of handles.filter((h) => keys.includes(h))) {
+					const fields = readArm(arms[handle], childLoc(loc, handle))
+					if (!fields.ok) {
+						return fields
+					}
+					out.push({ handle, fields: fields.value, check: undefined })
+				}
+				return Result.ok(out)
 			}
-			return Result.ok(out)
-		}
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
-	return read.value
+	return read
 }
 
 /**
@@ -185,48 +191,44 @@ export const armChecks = (
 	arms: unknown,
 	checks: unknown
 ): ReadonlyArray<VariantArmParts> => {
-	const described = describeField(variantField(parts, {}), parts.loc)
-	if (!described.ok) {
-		throw described.error
-	}
-	const unchecked = described.value
+	const described = orThrow(describeField(variantField(parts, {}), parts.loc))
+	const unchecked = described
 	if (checks === undefined) {
 		return parts.arms
 	}
 	const loc = childLoc(parts.loc, "checks")
-	const read = hostRead(
-		() => malformed(loc, "a variant's checks whose properties can be read: no refusing proxy"),
-		(): Result.Result<ReadonlyArray<readonly [string, AuthorCallback]>, CompileError> => {
-			if (!isPlainRecord(checks) || !isPlainRecord(arms)) {
-				return Result.err(
-					malformed(loc, "a variant's checks: a record of a predicate callback per arm")
-				)
-			}
-			const out: Array<readonly [string, AuthorCallback]> = []
-			for (const handle of Object.keys(checks)) {
-				const callback = checks[handle]
-				const arm = parts.arms.find((a) => a.handle === handle)
-				if (arm === undefined || arm.fields.length === 0 || typeof callback !== "function") {
+	const read = orThrow(
+		hostRead(
+			() => malformed(loc, "a variant's checks whose properties can be read: no refusing proxy"),
+			(): Result.Result<ReadonlyArray<readonly [string, AuthorCallback]>, CompileError> => {
+				if (!isPlainRecord(checks) || !isPlainRecord(arms)) {
 					return Result.err(
-						malformed(
-							childLoc(loc, handle),
-							"a predicate callback (arm) => predicate of an arm of the variant with a field"
-						)
+						malformed(loc, "a variant's checks: a record of a predicate callback per arm")
 					)
 				}
-				out.push([
-					handle,
-					(row: unknown): unknown => Reflect.apply(callback, undefined, [row])
-				] as const)
+				const out: Array<readonly [string, AuthorCallback]> = []
+				for (const handle of Object.keys(checks)) {
+					const callback = checks[handle]
+					const arm = parts.arms.find((a) => a.handle === handle)
+					if (arm === undefined || arm.fields.length === 0 || typeof callback !== "function") {
+						return Result.err(
+							malformed(
+								childLoc(loc, handle),
+								"a predicate callback (arm) => predicate of an arm of the variant with a field"
+							)
+						)
+					}
+					out.push([
+						handle,
+						(row: unknown): unknown => Reflect.apply(callback, undefined, [row])
+					] as const)
+				}
+				return Result.ok(out)
 			}
-			return Result.ok(out)
-		}
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
 	const value = scalarTerm({ kind: "value" }, unchecked.scalar, unchecked)
-	const stated = new Map(read.value)
+	const stated = new Map(read)
 	return parts.arms.map((arm): VariantArmParts => {
 		const callback = stated.get(arm.handle)
 		if (callback === undefined) {
@@ -250,11 +252,8 @@ export const armChecks = (
 				"a predicate built from the arm's fields' comparisons"
 			)
 		}
-		const owned = decodeDesc("expr", expr)
-		if (!owned.ok) {
-			throw owned.error
-		}
-		return { ...arm, check: owned.value }
+		const owned = orThrow(decodeDesc("expr", expr))
+		return { ...arm, check: owned }
 	})
 }
 
@@ -307,48 +306,47 @@ export const variantCases = (
 ): ((value: unknown, handlers: unknown) => Readonly<Record<string, unknown>>) => {
 	return (value, handlers) => {
 		const loc = childLoc(parts.loc, "cases")
-		const read = hostRead(
-			() => malformed(loc, "a cases's handlers whose properties can be read: no refusing proxy"),
-			(): Result.Result<
-				ReadonlyArray<
-					readonly [VariantArmParts, AuthorCallback, Readonly<Record<string, unknown>>]
-				>,
-				CompileError
-			> => {
-				if (!isPlainRecord(handlers) || !isPlainRecord(arms)) {
-					return Result.err(malformed(loc, "a handler for each arm of the variant"))
-				}
-				const handles = parts.arms.map((arm) => arm.handle)
-				const keys = Object.keys(handlers)
-				if (keys.length !== handles.length || keys.some((key) => !handles.includes(key))) {
-					return Result.err(
-						malformed(loc, `a handler for each arm of the variant: ${handles.join(", ")}`)
-					)
-				}
-				const paired: Array<
-					readonly [VariantArmParts, AuthorCallback, Readonly<Record<string, unknown>>]
-				> = []
-				for (const arm of parts.arms) {
-					const handler = handlers[arm.handle]
-					const declared = arms[arm.handle]
-					if (typeof handler !== "function" || !isPlainRecord(declared)) {
+		const read = orThrow(
+			hostRead(
+				() => malformed(loc, "a cases's handlers whose properties can be read: no refusing proxy"),
+				(): Result.Result<
+					ReadonlyArray<
+						readonly [VariantArmParts, AuthorCallback, Readonly<Record<string, unknown>>]
+					>,
+					CompileError
+				> => {
+					if (!isPlainRecord(handlers) || !isPlainRecord(arms)) {
+						return Result.err(malformed(loc, "a handler for each arm of the variant"))
+					}
+					const handles = parts.arms.map((arm) => arm.handle)
+					const keys = Object.keys(handlers)
+					if (keys.length !== handles.length || keys.some((key) => !handles.includes(key))) {
 						return Result.err(
-							malformed(childLoc(loc, arm.handle), "a function of the arm's fields")
+							malformed(loc, `a handler for each arm of the variant: ${handles.join(", ")}`)
 						)
 					}
-					paired.push([
-						arm,
-						(fields: unknown): unknown => Reflect.apply(handler, undefined, [fields]),
-						declared
-					] as const)
+					const paired: Array<
+						readonly [VariantArmParts, AuthorCallback, Readonly<Record<string, unknown>>]
+					> = []
+					for (const arm of parts.arms) {
+						const handler = handlers[arm.handle]
+						const declared = arms[arm.handle]
+						if (typeof handler !== "function" || !isPlainRecord(declared)) {
+							return Result.err(
+								malformed(childLoc(loc, arm.handle), "a function of the arm's fields")
+							)
+						}
+						paired.push([
+							arm,
+							(fields: unknown): unknown => Reflect.apply(handler, undefined, [fields]),
+							declared
+						] as const)
+					}
+					return Result.ok(paired)
 				}
-				return Result.ok(paired)
-			}
+			)
 		)
-		if (!read.ok) {
-			throw read.error
-		}
-		const branches = read.value.map(([arm, handler, declared]) => {
+		const branches = read.map(([arm, handler, declared]) => {
 			const fields = Object.fromEntries(
 				arm.fields.map(
 					([name]) => [name, armField(value, arm.handle, name, declared[name])] as const

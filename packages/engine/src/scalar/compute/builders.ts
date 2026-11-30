@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { bitsColumn, type Column, codeColumn } from "#compiler/core/decoder.ts"
 import {
 	CompileError,
@@ -208,42 +209,32 @@ const readField = (value: unknown): FieldReading => {
  * never escaping as a defect.
  */
 const describedField = (value: unknown, loc: SourceLoc): DescribedField => {
-	const reading = hostRead(
-		() =>
-			malformedDescription(
-				loc,
-				"a field descriptor whose properties can be read: no refusing proxy"
-			),
-		() => Result.ok(readField(value))
+	const reading = orThrow(
+		hostRead(
+			() =>
+				malformedDescription(
+					loc,
+					"a field descriptor whose properties can be read: no refusing proxy"
+				),
+			() => Result.ok(readField(value))
+		)
 	)
-	if (!reading.ok) {
-		throw reading.error
-	}
-	const read = reading.value
+	const read = reading
 	switch (read.kind) {
 		case "registry": {
-			const described = describeField(value, loc)
-			if (!described.ok) {
-				throw described.error
-			}
+			const described = orThrow(describeField(value, loc))
 			return {
-				desc: described.value.desc,
-				scalar: described.value.scalar,
-				carrier: { column: described.value.column, sql: described.value.sql }
+				desc: described.desc,
+				scalar: described.scalar,
+				carrier: { column: described.column, sql: described.sql }
 			}
 		}
 		case "structural": {
-			const desc = decodeDesc("field", read.desc)
-			if (!desc.ok) {
-				throw desc.error
-			}
-			const scalar = decodeScalarType(read.scalar)
-			if (!scalar.ok) {
-				throw scalar.error
-			}
+			const desc = orThrow(decodeDesc("field", read.desc))
+			const scalar = orThrow(decodeScalarType(read.scalar))
 			return {
-				desc: desc.value,
-				scalar: scalar.value,
+				desc: desc,
+				scalar: scalar,
 				carrier: { column: read.column, sql: read.sql }
 			}
 		}
@@ -447,11 +438,8 @@ class Call {
 
 	/** The call checked: `real` typed by the typing of its placeholder `ph`. */
 	finish(real: OpenExpr, ph: ExprDesc): Checked {
-		const typed = typeOf(ph, this.env())
-		if (!typed.ok) {
-			throw typed.error
-		}
-		return mintChecked({ expr: real, type: typed.value.root.nominal })
+		const typed = orThrow(typeOf(ph, this.env()))
+		return mintChecked({ expr: real, type: typed.root.nominal })
 	}
 
 	/** finish of an expression whose value is its first term's, delivered through that term's carrier. */
@@ -483,10 +471,7 @@ class Call {
 	}
 
 	finishPredicate(real: OpenExpr, ph: ExprDesc): PredicateValue {
-		const typed = typePredicate(ph, this.env())
-		if (!typed.ok) {
-			throw typed.error
-		}
+		orThrow(typePredicate(ph, this.env()))
 		return predicateValue(real)
 	}
 }
@@ -1441,25 +1426,24 @@ export const variantMake = <V>(
 			`a handle of an arm of variant ${carried.variant.name} as make's arm (${carried.variant.arms.map((a) => a.handle).join(", ")})`
 		)
 	}
-	const stated = hostRead(
-		() => malformedDescription(call.loc, "make's fields whose properties can be read"),
-		(): Result.Result<Readonly<Record<string, unknown>>, CompileError> =>
-			hasProperties(fields) &&
-			!isList(fields) &&
-			Object.keys(fields).length === arm.fields.length &&
-			arm.fields.every((f) => Object.hasOwn(fields, f.name))
-				? Result.ok(fields)
-				: Result.err(
-						malformedDescription(
-							call.loc,
-							`make's fields, exactly the arm ${handle}'s: ${arm.fields.map((f) => f.name).join(", ")}`
+	const stated = orThrow(
+		hostRead(
+			() => malformedDescription(call.loc, "make's fields whose properties can be read"),
+			(): Result.Result<Readonly<Record<string, unknown>>, CompileError> =>
+				hasProperties(fields) &&
+				!isList(fields) &&
+				Object.keys(fields).length === arm.fields.length &&
+				arm.fields.every((f) => Object.hasOwn(fields, f.name))
+					? Result.ok(fields)
+					: Result.err(
+							malformedDescription(
+								call.loc,
+								`make's fields, exactly the arm ${handle}'s: ${arm.fields.map((f) => f.name).join(", ")}`
+							)
 						)
-					)
+		)
 	)
-	if (!stated.ok) {
-		throw stated.error
-	}
-	const operands = arm.fields.map((f) => call.operand(stated.value[f.name], f.type, "literal"))
+	const operands = arm.fields.map((f) => call.operand(stated[f.name], f.type, "literal"))
 	const op = { kind: "make", variant: described.desc, handle } as const
 	const checked = call.finish(
 		{ kind: "variant", op, args: operands.map((o) => o.real) },

@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { codeColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
@@ -200,14 +201,13 @@ const subsetOf = (
 		throw subsetRefused("closedId(roster) or closedId(roster, { only } or { except })")
 	}
 	const [subset] = rest
-	const read = hostRead(
-		() => subsetRefused("a closed id's subset whose properties can be read: no refusing proxy"),
-		() => readSubset(roster, subset)
+	const read = orThrow(
+		hostRead(
+			() => subsetRefused("a closed id's subset whose properties can be read: no refusing proxy"),
+			() => readSubset(roster, subset)
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
-	return read.value
+	return read
 }
 
 /**
@@ -217,18 +217,17 @@ const subsetOf = (
  * none, or the subset the caller states (readSubset).
  */
 export const closedIdParts = (closed: unknown, rest: ReadonlyArray<unknown>): ClosedIdParts => {
-	const read = hostRead(
-		() =>
-			malformedDescription(
-				captureLoc("closedId", []),
-				"a closed relation whose properties can be read: no refusing proxy"
-			),
-		() => readRoster(closed)
+	const read = orThrow(
+		hostRead(
+			() =>
+				malformedDescription(
+					captureLoc("closedId", []),
+					"a closed relation whose properties can be read: no refusing proxy"
+				),
+			() => readRoster(closed)
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
-	const roster = read.value
+	const roster = read
 	return partsOf(roster, subsetOf(roster, rest), (name) =>
 		name === roster.closed ? Roster.of(name, roster.order, roster.handles) : undefined
 	)

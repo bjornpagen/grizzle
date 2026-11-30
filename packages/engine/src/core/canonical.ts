@@ -251,6 +251,18 @@ export class Refusal extends Error {
 }
 
 /**
+ * A builder's value, or its CompileError thrown as itself, the error a public builder throws its caller (the one plain
+ * CompileError the engine's API throws): unwrap's twin outside a refusal-catching compile, whose thrown Refusal its
+ * catchRefusal returns, where no catchRefusal stands and the caller catches the CompileError.
+ */
+export const orThrow = <A>(result: Result.Result<A, CompileError>): A => {
+	if (!result.ok) {
+		throw result.error
+	}
+	return result.value
+}
+
+/**
  * Throws the refusal of `tag` at `loc` in the words `text`, a Refusal for the catchRefusal around it to return: the one
  * way a step inside a refusal-catching compile refuses in prose. A function declaration, so control flow knows a call
  * never returns.

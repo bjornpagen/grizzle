@@ -1,4 +1,5 @@
 import { allenMaskMax } from "#compiler/core/allen.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { type CellConversion, constantColumn } from "#compiler/core/decoder.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
@@ -46,7 +47,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 import type { Span } from "#compiler/scalar/values/span.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
-import { malformed, orThrow } from "#compiler/schema/protocol.ts"
+import { malformed } from "#compiler/schema/protocol.ts"
 import type { HeadValue } from "#compiler/types/query/terms.ts"
 
 /**

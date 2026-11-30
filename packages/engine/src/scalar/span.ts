@@ -1,4 +1,4 @@
-import { int4Max } from "#compiler/core/canonical.ts"
+import { int4Max, orThrow } from "#compiler/core/canonical.ts"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
 import { malformedDescription, unsupported } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -107,10 +107,7 @@ export const spanParts = (endpoint: unknown, rest: ReadonlyArray<unknown>): Span
 			"rangeEndpoint: an instant is the database's alone, stamped by an insert or read from a stored row, and a range's ends are values a caller states; ranges are over integer, bigint and domains over them"
 		)
 	}
-	const unchecked = spanType(described.scalar, undefined, loc)
-	if (!unchecked.ok) {
-		throw unchecked.error
-	}
+	orThrow(spanType(described.scalar, undefined, loc))
 	const given =
 		width === undefined
 			? undefined

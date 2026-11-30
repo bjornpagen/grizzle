@@ -13,6 +13,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Result as Public } from "effect"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
@@ -74,15 +75,14 @@ export const domainParserOf = <
 	}
 	const roster = rosterOf(described.scalar)
 	const patterns = new AnalyzedPatterns()
-	const typed = scalarTypeOf(
-		desc,
-		schemaEnvOf((name) => (roster?.closed === name ? roster : undefined), patterns, new Map()),
-		loc
+	const typed = orThrow(
+		scalarTypeOf(
+			desc,
+			schemaEnvOf((name) => (roster?.closed === name ? roster : undefined), patterns, new Map()),
+			loc
+		)
 	)
-	if (!typed.ok) {
-		throw typed.error
-	}
-	const type = typed.value
+	const type = typed
 	const spec = carrierSpecOf(type, firstCodebook(roster === undefined ? [] : [roster]))
 	const judge = judgeOf(new Map(), patterns)
 	const judged = [{ name: contract.name, type, writing: { kind: "caller" } }] as const

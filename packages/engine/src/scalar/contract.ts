@@ -1,4 +1,5 @@
 import { admitHostKey } from "#compiler/core/brand.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { admitDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -60,11 +61,8 @@ const buildPredicate = (predicate: unknown, base: Described, name: string): Expr
 			"a predicate built from Logic's comparisons over the value"
 		)
 	}
-	const owned = decodeDesc("expr", expr)
-	if (!owned.ok) {
-		throw owned.error
-	}
-	return owned.value
+	const owned = orThrow(decodeDesc("expr", expr))
+	return owned
 }
 
 /**
@@ -268,11 +266,8 @@ export const contractParts = (
 			"a domain name: a declared name, the domain's identity; a name given as a string"
 		)
 	}
-	const declared = admitDeclaredName(name, `domain name ${JSON.stringify(name)}`, nameLoc)
-	if (!declared.ok) {
-		throw declared.error
-	}
-	const contract = declared.value
+	const declared = orThrow(admitDeclaredName(name, `domain name ${JSON.stringify(name)}`, nameLoc))
+	const contract = declared
 	const [predicate, declaration, ...extra] = rest
 	if (extra.length > 0) {
 		throw malformedDescription(
@@ -288,10 +283,7 @@ export const contractParts = (
 			"a domain is over a value a caller brands; an instant is the database's clock's alone, so no domain is over one"
 		)
 	}
-	const domain = contractType(contract, described.scalar, loc, undefined, [])
-	if (!domain.ok) {
-		throw domain.error
-	}
+	orThrow(contractType(contract, described.scalar, loc, undefined, []))
 	const built = predicate === undefined ? undefined : buildPredicate(predicate, described, contract)
 	const facts = declaredFacts(declaration, built, contract)
 	return {

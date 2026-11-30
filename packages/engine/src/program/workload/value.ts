@@ -1,5 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { admitHostKey } from "#compiler/core/brand.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { type ClockUnit, isClockUnit } from "#compiler/core/clock.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
@@ -120,13 +121,6 @@ interface WorkloadState {
 const states = new WeakMap<object, WorkloadState>()
 
 const label = "workload"
-
-const orThrow = <A>(r: Result.Result<A, CompileError>): A => {
-	if (!r.ok) {
-		throw r.error
-	}
-	return r.value
-}
 
 /**
  * One program value with its Description, and the schema or fragment it was written over, undefined for a query rebuilt
@@ -479,19 +473,18 @@ export const workload = <S, P extends object>(
 	 * The caller's record is read once at the boundary (core/host.ts hostRead), its prototype and then its members into
 	 * the copy the value holds: a record whose reading throws is refused, never escaping as a defect.
 	 */
-	const read = hostRead(
-		() =>
-			malformed(label, "programs: a plain object of named programs whose reading throws nothing"),
-		() =>
-			isPlainRecord(programs)
-				? Result.ok(copyRecord(programs))
-				: Result.err(malformed(label, "programs: a plain object of named programs"))
+	const read = orThrow(
+		hostRead(
+			() =>
+				malformed(label, "programs: a plain object of named programs whose reading throws nothing"),
+			() =>
+				isPlainRecord(programs)
+					? Result.ok(copyRecord(programs))
+					: Result.err(malformed(label, "programs: a plain object of named programs"))
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
 	const descs: Record<string, ProgramDesc> = {}
-	const named = read.value
+	const named = read
 	const entries: Array<WorkloadProgram> = []
 	for (const name of Object.keys(named)) {
 		const program = workloadProgram(name, named[name], schema, built)

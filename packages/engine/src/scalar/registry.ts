@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import { orThrow } from "#compiler/core/canonical.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
 import {
 	type CompileError,
@@ -303,11 +304,8 @@ export const defineField = <
 	env: ScalarEnv
 ): T & M & Descriptor<Sql> => {
 	const frozen = deepFreeze(desc)
-	const scalar = scalarTypeOf(frozen, env, loc)
-	if (!scalar.ok) {
-		throw scalar.error
-	}
-	return defineDescriptor(target, { sql, desc: frozen, scalar: scalar.value }, members)
+	const scalar = orThrow(scalarTypeOf(frozen, env, loc))
+	return defineDescriptor(target, { sql, desc: frozen, scalar: scalar }, members)
 }
 
 export const isOwnedDescriptor = (value: unknown): value is Described =>
@@ -559,11 +557,8 @@ const brandedText = (b: Branded): string => {
 
 /** The throwing form, for builders. */
 export const describeFieldOrThrow = (value: unknown, loc: SourceLoc): Described => {
-	const described = describeField(value, loc)
-	if (!described.ok) {
-		throw described.error
-	}
-	return described.value
+	const described = orThrow(describeField(value, loc))
+	return described
 }
 
 /**

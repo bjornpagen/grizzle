@@ -81,9 +81,9 @@ export const describeQueryQueryFromDescriptionAndLowerQueryRebuildEveryGenerated
 		kills: [
 			{
 				file: "packages/engine/src/program/describe.ts",
-				original: "\treturn description.value",
+				original: "\treturn description\n}",
 				replacement:
-					'\treturn JSON.parse(JSON.stringify(description.value).replaceAll(/"~n:-?[0-9]+"/g, \'"~n:0"\'))',
+					'\treturn JSON.parse(JSON.stringify(description).replaceAll(/"~n:-?[0-9]+"/g, \'"~n:0"\'))\n}',
 				why: "A Description spells every integer literal as 0."
 			}
 		]

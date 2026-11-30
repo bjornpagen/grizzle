@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Json } from "#compiler/core/canonical.ts"
+import { type Json, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -24,11 +24,8 @@ import { type Owned, own, rostersOf } from "#compiler/schema/own.ts"
  */
 export const describeQuery = (query: unknown): Json => {
 	const input = queryInput(query)
-	const description = Result.flatMap(input, (i) => toQueryDescription(i.desc))
-	if (!description.ok) {
-		throw description.error
-	}
-	return description.value
+	const description = orThrow(Result.flatMap(input, (i) => toQueryDescription(i.desc)))
+	return description
 }
 
 /** The schema a query's artifacts are computed over, owned: a role's base, or the schema itself. */

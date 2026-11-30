@@ -7,7 +7,7 @@ import {
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import { sameContent } from "#compiler/core/canonical.ts"
+import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { admitClosedIdField, type HeldName } from "#compiler/core/identity.ts"
@@ -91,7 +91,6 @@ import {
 	frozenCopy,
 	frozenTuple,
 	malformed,
-	orThrow,
 	ownedDesc,
 	ownedEntry,
 	ownedEntryOf,

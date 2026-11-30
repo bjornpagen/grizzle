@@ -3,12 +3,13 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type CanonicalObject,
-	type CanonicalToken,
 	canonicalOf,
+	type CanonicalToken,
 	canonicalTokens,
 	canonicalTokensId,
 	compareCanonicalTokens,
 	everyProperty,
+	orThrow,
 	type Outside
 } from "#compiler/core/canonical.ts"
 import {
@@ -67,7 +68,7 @@ import { bareEnv } from "#compiler/scalar/registry.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { highestLevel, isLevelOver, type Level } from "#compiler/schema/level.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
-import { builderRefusal, malformed, orThrow, requireName } from "#compiler/schema/protocol.ts"
+import { builderRefusal, malformed, requireName } from "#compiler/schema/protocol.ts"
 import { recordOf } from "#compiler/schema/record.ts"
 import type {
 	ChangeSetConstructor,
@@ -1076,11 +1077,8 @@ const heldFacts = (facts: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
  * process.
  */
 const identityOf = (desc: QueryDesc | Readonly<Record<string, EqualedDesc>>): IdentityDigest => {
-	const identity = descIdentity(desc)
-	if (!identity.ok) {
-		throw identity.error
-	}
-	return identity.value
+	const identity = orThrow(descIdentity(desc))
+	return identity
 }
 
 /** The member state of `facts` as a member of `op` into `name` in the last stratum: an array of facts, or a query of
@@ -1210,17 +1208,16 @@ const recordEntries = <V>(
 	label: string,
 	what: string
 ): ReadonlyArray<readonly [string, V]> => {
-	const read = hostRead(
-		() => malformed(label, `${what} whose reading throws nothing`),
-		() =>
-			isPlainRecord(given) && Object.getOwnPropertySymbols(given).length === 0
-				? Result.ok(Object.entries(given))
-				: Result.err(malformed(label, `${what}, with no symbol key`))
+	const read = orThrow(
+		hostRead(
+			() => malformed(label, `${what} whose reading throws nothing`),
+			() =>
+				isPlainRecord(given) && Object.getOwnPropertySymbols(given).length === 0
+					? Result.ok(Object.entries(given))
+					: Result.err(malformed(label, `${what}, with no symbol key`))
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
-	return read.value
+	return read
 }
 
 /**
@@ -1478,28 +1475,27 @@ const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extend
 	params: Readonly<Record<string, ParamValue | Built>>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
 	const label = "ChangeSet.bind"
-	const read = hostRead(
-		() => malformed(label, "a record of parameter values whose reading throws nothing"),
-		() =>
-			isPlainRecord(params)
-				? Result.ok(
-						Object.entries(params).map(([name, value]): readonly [string, BindEntry] => [
-							name,
-							isBuilt(value)
-								? { kind: "rows", value }
-								: { kind: "value", value: owned(value, ownedBound) }
-						])
-					)
-				: Result.err(malformed(label, "a record of parameter values"))
+	const read = orThrow(
+		hostRead(
+			() => malformed(label, "a record of parameter values whose reading throws nothing"),
+			() =>
+				isPlainRecord(params)
+					? Result.ok(
+							Object.entries(params).map(([name, value]): readonly [string, BindEntry] => [
+								name,
+								isBuilt(value)
+									? { kind: "rows", value }
+									: { kind: "value", value: owned(value, ownedBound) }
+							])
+						)
+					: Result.err(malformed(label, "a record of parameter values"))
+		)
 	)
-	if (!read.ok) {
-		throw read.error
-	}
 	const free = freeParams(scopeOf(state))
 	const scalars = scalarParams(state)
 	const closed = new Map<string, BoundParam>()
 	const levels: [Level, ...Array<Level>] = [state.over]
-	for (const [name, entry] of read.value) {
+	for (const [name, entry] of read) {
 		if (!free.has(name)) {
 			throw malformed(
 				label,

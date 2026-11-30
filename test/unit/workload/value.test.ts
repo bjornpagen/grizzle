@@ -333,9 +333,9 @@ export const workloadSSignatureRefusesAProgramsRecordOrAProgramWhoseReadingThrow
 		kills: [
 			{
 				file: "packages/engine/src/scalar/contract.ts",
-				original: "!domain.ok",
-				replacement: "domain.ok",
-				why: "Operator mutant 66abd32500 at packages/engine/src/scalar/contract.ts:200 in contractParts: `!domain.ok` becomes `domain.ok`; the property fails (the census, lane TESTPOLICY2)."
+				original: "\torThrow(contractType(contract, described.scalar, loc, undefined, []))\n",
+				replacement: "\tcontractType(contract, described.scalar, loc, undefined, [])\n",
+				why: "Operator mutant 66abd32500 at packages/engine/src/scalar/contract.ts in contractParts, its check of the contract's type ignored (it read `!domain.ok` as `domain.ok`, before the check went through orThrow); the property fails (the census, lane TESTPOLICY2)."
 			}
 		]
 	})

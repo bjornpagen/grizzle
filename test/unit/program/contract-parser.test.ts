@@ -140,7 +140,7 @@ export const aContractsParserMintsExactlyWhatItsDomainAdmitsAndRefusesTheRestByT
 		kills: [
 			{
 				file: "packages/engine/src/contract/parser.ts",
-				original: "\tconst type = typed.value\n",
+				original: "\tconst type = typed\n",
 				replacement: "\tconst type = described.scalar\n",
 				why: "The checker is the type the builder read the contract as, outside any schema, which holds no predicate table: a negative sitting key and a handle past four characters, which the contract's predicate refuses, are minted where admission refuses them."
 			},
