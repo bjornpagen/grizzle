@@ -400,22 +400,11 @@ export const allVendoredBytes = Effect.forEach(manifest, (entry) => vendoredByte
 export type CommandRun = Readonly<{ exitCode: number; stdout: string; stderr: string }>
 
 /**
- * The grant of writes to the directories the runner records a Node child's reads in: its guard makes one for each child
- * it starts, under the worker's temporary directory, `toolchain-child-` and a random suffix (the toolchain's
- * runner/observe.ts), and hands it to the child only in the recorder module the child imports first (`--import`,
- * runner/recorder.ts), which appends the child's reads to a file there. A child under Node's permission model may write
- * nothing it is not granted, so the recorder's own write is refused (ERR_ACCESS_DENIED, FileSystemWrite) unless the
- * child is granted these directories, which its parent cannot name one by one: each is made as the child starts.
- * Outside the runner no child records, and the grant names no file.
- */
-const recordWrites = (): string =>
-	`--allow-fs-write=${process.getBuiltinModule("node:os").tmpdir()}/toolchain-child-*`
-
-/**
  * Runs the generator's own `validate` command, from the checkout a mutant reaches on disk, on a document written to
- * `dir`, under Node's permission model with file reads allowed and writes to the runner's record directories alone
- * (recordWrites): the process can open no socket, so a validation that reached for the network fails, and can
- * write nowhere else, so a validation that wrote a file fails.
+ * `dir`, under Node's permission model with file reads allowed and no write: the process can open no socket, so a
+ * validation that reached for the network fails, and can write nowhere, so a validation that wrote a file fails. The
+ * runner's recorder in it appends its reads to a descriptor its guard opened, never a path (the toolchain's
+ * runner/intercept.ts RecordStream), so it needs no grant.
  */
 export const validateOffline = (
 	checkout: CheckoutDir,
@@ -437,7 +426,7 @@ export const validateOffline = (
 			const handle = yield* spawner.spawn(
 				ChildProcess.make(
 					process.execPath,
-					["--permission", "--allow-fs-read=*", recordWrites(), bin, "validate", spec],
+					["--permission", "--allow-fs-read=*", bin, "validate", spec],
 					{ stdin: "ignore" }
 				)
 			)
