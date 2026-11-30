@@ -48,7 +48,7 @@ import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
-import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
+import { type Family, isSequence } from "#compiler/ir/family.ts"
 import type { FillColumn } from "#compiler/ir/fill.ts"
 import {
 	type ColumnKey,
@@ -61,7 +61,6 @@ import {
 	type RelationInfo
 } from "#compiler/ir/law.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
-import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { Assignment, Cte, Expr, SetArm } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -114,7 +113,8 @@ import {
 	type Shaped
 } from "#compiler/write/family/scan.ts"
 import {
-	endColumns,
+	endStart,
+	familyEnds,
 	layoutColumn,
 	layoutColumns,
 	type RowLayout
@@ -1947,16 +1947,12 @@ const recountOf = (
 	const lasts = mapNonEmpty(list, (r) => {
 		const family = r.family
 		const memberName = r.member.relation.name
-		const ends = family.axes.last.filter(
-			(p) => p.from.kind === "field" && p.from.field.writing.kind === "accumulated"
-		)
+		const ends = familyEnds(family)
 		const last = {
 			name: supply.relation(internal("recount last")),
 			group: mapNonEmpty(family.group, () => supply.column(internal("recount group"))),
 			count: supply.column(internal("recount count")),
-			columns: new Map(
-				ends.map((p) => [columnKey(p.from), supply.column(internal("recount end"))] as const)
-			)
+			columns: new Map(ends.map((e) => [e.key, supply.column(internal("recount end"))] as const))
 		}
 		const groupTargets = (alias: string) =>
 			mapNonEmpty(last.group, (c, i) =>
@@ -1998,11 +1994,8 @@ const recountOf = (
 				[
 					...groupTargets(g1),
 					targetAs(col(g1, r.groups.kept), last.count),
-					...ends.map((p) =>
-						targetAs(
-							scannedValue(w, family.member, readAt(s, r.scan), p.to),
-							columnAt(last, columnKey(p.from))
-						)
+					...ends.map((e) =>
+						targetAs(scannedValue(w, family.member, readAt(s, r.scan), e.to), columnAt(last, e.key))
 					)
 				],
 				[
@@ -2028,8 +2021,8 @@ const recountOf = (
 				[
 					...groupTargets(g2),
 					targetAs(col(g2, r.groups.kept), last.count),
-					...ends.map((p) =>
-						targetAs(col(m, installed(w, memberName, p.to)), columnAt(last, columnKey(p.from)))
+					...ends.map((e) =>
+						targetAs(col(m, installed(w, memberName, e.to)), columnAt(last, e.key))
 					)
 				],
 				[
@@ -2058,19 +2051,7 @@ const recountOf = (
 				[
 					...groupTargets(g3),
 					targetAs(col(g3, r.groups.kept), last.count),
-					...ends.map((p) => {
-						const base = defined(
-							baseLiteral(family, p.from),
-							`the start of ${name}'s end ${columnKey(p.from)}`
-						)
-						const type = defined(
-							endColumns(family).find(
-								(f) => columnKey({ kind: "field", field: f }) === columnKey(p.from)
-							),
-							"an end field"
-						).type
-						return targetAs(lowerLiteral(w.names, base, type), columnAt(last, columnKey(p.from)))
-					})
+					...ends.map((e) => targetAs(endStart(w, family, e, name), columnAt(last, e.key)))
 				],
 				[cteRefAs(r.groups.name, g3)],
 				and([here(g3), eq(col(g3, r.groups.kept), lit.int(0, bigint))])

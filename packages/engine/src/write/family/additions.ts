@@ -171,7 +171,8 @@ import {
 } from "#compiler/write/family/scan.ts"
 import {
 	candidateGate,
-	endColumns,
+	endStart,
+	familyEnds,
 	layoutColumn,
 	layoutColumns,
 	type Arbiter,
@@ -440,10 +441,8 @@ const ownedColumns = (member: AppendedMember): ReadonlyMap<ColumnKey, OwnedColum
 	}
 	for (const family of member.owns) {
 		claim(family.count, family, { kind: "count" })
-		for (const p of family.axes.last) {
-			if (p.from.kind === "field" && p.from.field.writing.kind === "accumulated") {
-				claim(p.from.field, family, { kind: "end", column: p.to })
-			}
+		for (const e of familyEnds(family)) {
+			claim(e.field, family, { kind: "end", column: e.to })
 		}
 	}
 	return owned
@@ -2511,14 +2510,11 @@ const candidatesOf = (
 			columnKeyOf(family.count.name),
 			fromLast(columnKeyOf(family.count.name), (s) => col(s, scan.count))
 		)
-		for (const p of family.axes.last) {
-			if (p.from.kind === "field" && p.from.field.writing.kind === "accumulated") {
-				const key = columnKey(p.from)
-				recounted.set(
-					key,
-					fromLast(key, (s) => scannedValue(w, family.member, readAt(s, scan), p.to))
-				)
-			}
+		for (const e of familyEnds(family)) {
+			recounted.set(
+				e.key,
+				fromLast(e.key, (s) => scannedValue(w, family.member, readAt(s, scan), e.to))
+			)
 		}
 	}
 	const valueOf = (key: ColumnKey, field: LawField | undefined): Expr => {
@@ -2960,16 +2956,12 @@ const recountOf = (
 	const bigint = types.bigint
 	const lasts = mapNonEmpty(recounted, ({ family, scans, puts }) => {
 		const memberName = family.member.name
-		const ends = family.axes.last.filter(
-			(p) => p.from.kind === "field" && p.from.field.writing.kind === "accumulated"
-		)
+		const ends = familyEnds(family)
 		const last = {
 			name: supply.relation(internal("last member")),
 			group: mapNonEmpty(family.group, () => supply.column(internal("last group key"))),
 			count: supply.column(internal("last count")),
-			columns: new Map(
-				ends.map((p) => [columnKey(p.from), supply.column(internal("last column"))] as const)
-			)
+			columns: new Map(ends.map((e) => [e.key, supply.column(internal("last column"))] as const))
 		}
 		const index = installed(w, memberName, family.shape.index)
 		const arms: Array<SetArm> = scans.map((scan) => {
@@ -2981,11 +2973,8 @@ const recountOf = (
 						targetAs(col(sc, defined(scan.group[i], "a scan group column")), c)
 					),
 					targetAs(col(sc, scan.count), last.count),
-					...ends.map((p) =>
-						targetAs(
-							scannedValue(w, family.member, readAt(sc, scan), p.to),
-							columnAt(last, columnKey(p.from))
-						)
+					...ends.map((e) =>
+						targetAs(scannedValue(w, family.member, readAt(sc, scan), e.to), columnAt(last, e.key))
 					)
 				],
 				[cteRefAs(scan.name, sc)],
@@ -3031,7 +3020,7 @@ const recountOf = (
 						...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
 						targetAs(cast(binary("+", stored.at(index), lit.int(1, bigint)), bigint), last.count),
 						...ends.map((e) =>
-							targetAs(stored.at(installed(w, memberName, e.to)), columnAt(last, columnKey(e.from)))
+							targetAs(stored.at(installed(w, memberName, e.to)), columnAt(last, e.key))
 						)
 					],
 					[cteRefAs(facts.name, p), stored.source],
@@ -3044,25 +3033,7 @@ const recountOf = (
 					[
 						...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
 						targetAs(lit.int(0, bigint), last.count),
-						...ends.map((e) => {
-							const type = defined(
-								endColumns(family).find(
-									(f) => columnKey({ kind: "field", field: f }) === columnKey(e.from)
-								),
-								"an end field"
-							).type
-							return targetAs(
-								lowerLiteral(
-									w.names,
-									defined(
-										baseLiteral(family, e.from),
-										`the start of ${name}'s end ${columnKey(e.from)}`
-									),
-									type
-								),
-								columnAt(last, columnKey(e.from))
-							)
-						})
+						...ends.map((e) => targetAs(endStart(w, family, e, name), columnAt(last, e.key)))
 					],
 					[cteRefAs(facts.name, p)],
 					and([
@@ -3120,23 +3091,18 @@ const recountOf = (
 			...x,
 			columns: [
 				{ column: x.last.count, base: lit.int(0, bigint) },
-				...[...x.last.columns].map(([key, column]) => {
-					const field = defined(
-						endColumns(x.family).find((f) => columnKeyOf(f.name) === key),
-						`the end ${key} of ${name}`
+				...[...x.last.columns].map(([key, column]) => ({
+					column,
+					base: endStart(
+						w,
+						x.family,
+						defined(
+							familyEnds(x.family).find((e) => e.key === key),
+							`the end ${key} of ${name}`
+						),
+						name
 					)
-					return {
-						column,
-						base: lowerLiteral(
-							w.names,
-							defined(
-								baseLiteral(x.family, { kind: "field", field }),
-								`the start of ${name}'s end ${key}`
-							),
-							field.type
-						)
-					}
-				})
+				}))
 			].map((c) => ({ ...c, side: supply.column(internal("recount side column")) }))
 		}))
 		const sides = supply.relation(internal("recount sides"))

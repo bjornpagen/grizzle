@@ -10,7 +10,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
-import { type Family, familyOrder } from "#compiler/ir/family.ts"
+import { baseLiteral, type Family, familyOrder } from "#compiler/ir/family.ts"
 import {
 	type LawField,
 	type NativeColumn,
@@ -20,6 +20,7 @@ import {
 	columnKeyOf
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { LaidColumn, LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import type { Cte, Expr } from "#compiler/sql/ast.ts"
 import type { NameSupply } from "#compiler/sql/naming.ts"
@@ -139,23 +140,45 @@ export const rowLayout = (relation: RelationInfo, families: ReadonlyArray<Family
 }
 
 /**
+ * One end of a family: a pair of its last axis whose `from` is an accumulated field of the owner, the field, its key and
+ * the member's column `to` it is drawn from, the last member's.
+ */
+export interface FamilyEnd {
+	readonly from: NativeColumn
+	readonly field: LawField
+	readonly key: ColumnKey
+	readonly to: NativeColumn
+}
+
+/** The ends of `family`, in the order its last axis carries them (`FamilyEnd`). */
+export const familyEnds = (family: Family): ReadonlyArray<FamilyEnd> =>
+	family.axes.last.flatMap((p) =>
+		p.from.kind === "field" && p.from.field.writing.kind === "accumulated"
+			? [{ from: p.from, field: p.from.field, key: columnKey(p.from), to: p.to }]
+			: []
+	)
+
+/**
  * The owner's end fields a family's recount sets beside its count: every accumulated field of the owner its family's
- * last axis carries, a fold's ends among them, in the order the axis carries them.
+ * last axis carries, a fold's ends among them, each once, in the order the axis carries them.
  */
 export const endColumns = (family: Family): ReadonlyArray<LawField> => {
 	const out: Array<LawField> = []
-	for (const pair of family.axes.last) {
-		const from = pair.from
-		if (
-			from.kind === "field" &&
-			from.field.writing.kind === "accumulated" &&
-			!out.some((f) => f.name === from.field.name)
-		) {
-			out.push(from.field)
+	for (const { field } of familyEnds(family)) {
+		if (!out.some((f) => f.name === field.name)) {
+			out.push(field)
 		}
 	}
 	return out
 }
+
+/** The value an end of `family` starts at, an empty group's, in its field's type (ir/family.ts baseLiteral). */
+export const endStart = (w: WriteContext, family: Family, end: FamilyEnd, owner: string): Expr =>
+	lowerLiteral(
+		w.names,
+		defined(baseLiteral(family, end.from), `the start of ${owner}'s end ${end.key}`),
+		end.field.type
+	)
 
 /** A member relation's rows as a CTE of each column of its row layout, key first, in layout order (`RowLayout`). */
 export interface LaidRows {
