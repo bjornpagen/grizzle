@@ -700,10 +700,8 @@ interface JudgeBorrow extends Borrow {
 }
 
 /** That one of `variables`, arrays of the judge, holds a row (deltas.ts holdsRows). */
-const anyHolds = (variables: NonEmptyReadonlyArray<string>): Expr => {
-	const [first, ...rest] = mapNonEmpty(variables, (name) => holdsRows({ kind: "plVar", name }))
-	return rest.length === 0 ? first : or([first, ...rest])
-}
+const anyHolds = (variables: NonEmptyReadonlyArray<string>): Expr =>
+	or(mapNonEmpty(variables, (name) => holdsRows({ kind: "plVar", name })))
 
 /**
  * A part of the judge (`partsOf`): its pass, `upkeep`, the stored relations' upkeep blocks of one stratum (phase A), or

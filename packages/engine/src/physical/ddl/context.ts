@@ -334,7 +334,6 @@ export class InstallBuilder {
 	readonly #columns = new Map<string, number>()
 	/** Every text column of the installation's stored tables (`texts`), read once on first use. */
 	#texts: StoredColumns | undefined = undefined
-	/** The identifiers of the levels' schemas, where every table of the installation is. */
 
 	constructor(input: {
 		readonly owned: Owned
@@ -411,7 +410,6 @@ export class InstallBuilder {
 		this.name(digestNamed)
 		this.name(identity.domainCheck(digestNamed))
 		this.digestDomain = this.addType(
-			"domain",
 			this.names.installation,
 			digestNamed,
 			{
@@ -510,6 +508,12 @@ export class InstallBuilder {
 		}
 	}
 
+	/** The language of the pattern whose installed spelling's ARE is `are`, none for a text no installed spelling's ARE
+	 * is (row-functions.ts RowScope languageOf). */
+	languageOf(are: string): string | undefined {
+		return this.#languages.get(are)
+	}
+
 	/**
 	 * A statement on an installed table with each CHECK it adds and each generation of a column it adds its row
 	 * function's call where the expression hoists (physical/ddl/row-functions.ts), each row function added as a constant
@@ -517,12 +521,6 @@ export class InstallBuilder {
 	 * is added through here, whatever adds it. Each column the statement gives its table is kept, by the table's name,
 	 * for the types of the parameters a later row function of the table reads it by.
 	 */
-	/** The language of the pattern whose installed spelling's ARE is `are`, none for a text no installed spelling's ARE
-	 * is (row-functions.ts RowScope languageOf). */
-	languageOf(are: string): string | undefined {
-		return this.#languages.get(are)
-	}
-
 	#withRowFunctions(statement: SqlStatement, reasons: ReadonlyArray<PhysicalReason>): SqlStatement {
 		if (
 			(statement.kind !== "createTable" && statement.kind !== "alterTable") ||
@@ -610,7 +608,6 @@ export class InstallBuilder {
 	/** Adds a domain of the installation in `schema`, the root's or a level's, which a column, a cast or a declaration
 	 * names by its schema and identifier (`typeNode`). */
 	addType(
-		kind: "domain",
 		schema: Identity<"schema">,
 		name: Identity<IdentityKind>,
 		spec: Omit<ObjectSpec<"setup">, "kind" | "ident" | "phase">,
@@ -618,8 +615,8 @@ export class InstallBuilder {
 	): Node<"setup"> {
 		const node = this.add(
 			{
-				kind,
-				ident: { kind, schema, name },
+				kind: "domain",
+				ident: { kind: "domain", schema, name },
 				ddl: spec.ddl,
 				reasons: spec.reasons,
 				phase: "setup"
@@ -894,10 +891,6 @@ export class InstallBuilder {
 		this.#views.set(view.relation, view)
 	}
 
-	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its
-	 * registered view, its table, or nothing. The request's relation and the fields it names are resolved here, each
-	 * absent one undefined to the request's own refusal: a stored relation's by its theory relation's field handles, or
-	 * a law column of it by its identifier, which is its installed column. */
 	/**
 	 * Every text column of every stored table of the installation, an ordinary relation's and a stored derived
 	 * relation's, by the table and column a statement reads it through: what a judged read reads each suffix test of as
@@ -925,6 +918,10 @@ export class InstallBuilder {
 		return this.#texts
 	}
 
+	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its
+	 * registered view, its table, or nothing. The request's relation and the fields it names are resolved here, each
+	 * absent one undefined to the request's own refusal: a stored relation's by its theory relation's field handles, or
+	 * a law column of it by its identifier, which is its installed column. */
 	target(relation: string): RelationTarget {
 		const view = this.#viewOf(relation)
 		if (view !== undefined) {

@@ -489,27 +489,6 @@ const priority: Comparator<Node<DeployPhase>> = combineAll([
 	mapInput(compareKeys, (o: Node<DeployPhase>) => o.key)
 ])
 
-/** The obligation graph, the source of the InstallationManifest. The schema pass emits a deterministic dependency graph
- * of physical objects, not DDL strings. Each object carries its DDL as SQL AST statements, the reasons it exists (a law
- * identity, the workload's access, or the enforcement of a declaration such as a relation's table), its state, and the
- * deployment phase its DDL belongs to. One law can require several objects, and an object a later request reuses (a
- * key index serving a law's probe) takes that request's reasons (`addReasons`).
- *
- * Each object is added after the objects it is created after (`to` depends on `from`) that its statements do not name,
- * each named by the handle its own addition returned and each of its phase or an earlier one; every object its
- * statements name it is created after too (namedEdges), which the graph reads off the statements, so no addition can
- * leave one out, and one of a later phase is refused as a defect of the additions. So the graph is acyclic and its
- * edges follow the phase order by construction. The install order is a topological order of the edges that is also
- * ordered by phase, Setup, Structure, Indexes, Validate, Publish, which refines the dependency order: namespaces;
- * constants, domains and helper types; tables, columns and identities; native references; the refusal function, law
- * functions and their triggers; stored tables; key, law and workload indexes; validation; grants and publication.
- * Ties are broken by a fixed kind rank and then by the objects' names, a hashed name by the identity it was minted
- * from, never by its digest, which is no order: equal inputs produce one order byte for byte, and two installations of
- * one schema one order.
- *
- * A freshly compiled object is `needed`: only installation and catalog validation establish the later states, created,
- * building, validated and trusted, which the deployment package records. The manifest holds the objects in install
- * order with every edge, the PUBLIC revokes and the role defaults. */
 /** A ready object, and the place it took among the ready ones, which breaks a tie of `priority`. */
 interface Ready {
 	readonly node: Node<DeployPhase>
@@ -586,6 +565,27 @@ class ReadyHeap {
 	}
 }
 
+/** The obligation graph, the source of the InstallationManifest. The schema pass emits a deterministic dependency graph
+ * of physical objects, not DDL strings. Each object carries its DDL as SQL AST statements, the reasons it exists (a law
+ * identity, the workload's access, or the enforcement of a declaration such as a relation's table), its state, and the
+ * deployment phase its DDL belongs to. One law can require several objects, and an object a later request reuses (a
+ * key index serving a law's probe) takes that request's reasons (`addReasons`).
+ *
+ * Each object is added after the objects it is created after (`to` depends on `from`) that its statements do not name,
+ * each named by the handle its own addition returned and each of its phase or an earlier one; every object its
+ * statements name it is created after too (namedEdges), which the graph reads off the statements, so no addition can
+ * leave one out, and one of a later phase is refused as a defect of the additions. So the graph is acyclic and its
+ * edges follow the phase order by construction. The install order is a topological order of the edges that is also
+ * ordered by phase, Setup, Structure, Indexes, Validate, Publish, which refines the dependency order: namespaces;
+ * constants, domains and helper types; tables, columns and identities; native references; the refusal function, law
+ * functions and their triggers; stored tables; key, law and workload indexes; validation; grants and publication.
+ * Ties are broken by a fixed kind rank and then by the objects' names, a hashed name by the identity it was minted
+ * from, never by its digest, which is no order: equal inputs produce one order byte for byte, and two installations of
+ * one schema one order.
+ *
+ * A freshly compiled object is `needed`: only installation and catalog validation establish the later states, created,
+ * building, validated and trusted, which the deployment package records. The manifest holds the objects in install
+ * order with every edge, the PUBLIC revokes and the role defaults. */
 export class ObligationGraph {
 	/** Every object by its manifest key (`identText`), each identity once (`add`), in the order they were added. */
 	readonly #nodes = new Map<string, Node<DeployPhase>>()

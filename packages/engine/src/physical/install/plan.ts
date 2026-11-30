@@ -677,7 +677,7 @@ const installedParamNamed = (
 /**
  * A pattern's structural text domain where the installation installs it, `installed` holding its pattern's key, and
  * otherwise UninstalledDomain: the naming of an installation's plan (ParamSource `planned` and `recorded`), which holds
- * the domain of every refinement any artifact over it types a value by (artifactDomains, ServedTypes `texts`), so only
+ * the domain of every refinement any artifact over it types a value by (artifactObjects, ServedTypes `texts`), so only
  * a statement no artifact of the installation's compiled, a program served from no workload of its, meets the refusal.
  */
 const installedTextNamed = (
@@ -707,7 +707,7 @@ const distinctDomains = (uses: ReadonlyArray<ParamDomainUse>): ReadonlyArray<Par
 /**
  * The plan of the installation over a basis (installBasis, planBasis) under `settings`, which its caller admitted
  * (program/install.ts installationOver) or made fresh (freshPlanSettings), with the domains its own artifacts
- * type a value by (artifactDomains), its worlds' and the types its served programs name from `params` (ParamSource):
+ * type a value by (artifactObjects), its worlds' and the types its served programs name from `params` (ParamSource):
  * planned from the programs, each contract outside the base admitted beside the context fields' (outsideContracts)
  * and held to its name's one definition once the names are read (paramContractsDefined); or recorded by a snapshot's
  * installation, whose whole set of domains it names, so a statement naming a domain the installation lacks is refused

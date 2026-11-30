@@ -1087,16 +1087,10 @@ export const addClosedRelations = (b: InstallBuilder, plan: ClosedPlan): void =>
 	}
 }
 
-/** What one roster installs: its names constant, its live-codes constant and its domain, and, when a set is typed over
- * it, its bits domain. */
-export interface RosterObjects {
-	readonly roster: HeldName
-	readonly names: { readonly name: ObjectName; readonly node: Node<"setup"> }
-	readonly live: { readonly name: ObjectName; readonly node: Node<"setup"> }
-	readonly domain: { readonly name: ObjectName; readonly node: Node<"setup"> }
-	readonly bits:
-		| { readonly domain: { readonly name: ObjectName; readonly node: Node<"setup"> } }
-		| undefined
+/** An object a roster installs in Setup, by its name and its node. */
+interface SetupObject {
+	readonly name: ObjectName
+	readonly node: Node<"setup">
 }
 
 /** The identities of a roster's constants (rosterConstants): its names constant and its live-codes constant. */
@@ -1232,13 +1226,15 @@ const setRosters = (b: InstallBuilder): ReadonlySet<HeldName> => {
  *
  * A roster whose live codes change is a new live constant, and its domains' CHECKs re-point at it, keeping their names;
  * a grown one whose codes pass its width's last byte has a bits domain of the new width.
+ *
+ * It returns the domains it adds, each roster's, then its bits domain where it has one, in roster name order.
  */
-export const addRosters = (b: InstallBuilder): ReadonlyArray<RosterObjects> => {
+export const addRosters = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 	const sets = setRosters(b)
 	return Object.values(b.owned.relations)
 		.flatMap((r) => (r.kind === "closed" ? [r] : []))
 		.toSorted((x, y) => compareStrings(x.name, y.name))
-		.map((r): RosterObjects => {
+		.flatMap((r): ReadonlyArray<ObjectName> => {
 			const roster = r.name
 			const codec = defined(b.names.codes.rosters.get(roster), "the codebook holds every roster")
 			const constants = b.names.rosterConstants(roster)
@@ -1246,7 +1242,7 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<RosterObjects> => {
 			const namesNamed = constants.names
 			const names: ObjectName = { schema: b.schema, name: b.name(namesNamed) }
 			const namesType = types.name(true)
-			const namesNode = b.addConstant(
+			b.addConstant(
 				namesNamed,
 				{
 					ddl: () => [
@@ -1294,20 +1290,11 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<RosterObjects> => {
 					}
 				]
 			}
-			const domainNode = b.addType(
-				"domain",
-				b.names.levelOf(roster),
-				domainNamed,
-				{ ddl: [create], reasons: why },
-				[b.levelNode(roster), live.node]
-			)
-			return {
-				roster,
-				names: { name: names, node: namesNode },
-				live,
-				domain: { name: domainName, node: domainNode },
-				bits: sets.has(roster) ? addBits(b, roster, codec, live) : undefined
-			}
+			b.addType(b.names.levelOf(roster), domainNamed, { ddl: [create], reasons: why }, [
+				b.levelNode(roster),
+				live.node
+			])
+			return sets.has(roster) ? [domainName, addBits(b, roster, codec, live)] : [domainName]
 		})
 }
 
@@ -1320,7 +1307,7 @@ const addLive = (
 	roster: HeldName,
 	codec: RosterCodec,
 	liveNamed: Identity<"rosterLive">
-): RosterObjects["live"] => {
+): SetupObject => {
 	const live: ObjectName = { schema: b.schema, name: b.name(liveNamed) }
 	const node = b.addConstant(
 		liveNamed,
@@ -1348,8 +1335,8 @@ const addBits = (
 	b: InstallBuilder,
 	roster: HeldName,
 	codec: RosterCodec,
-	live: RosterObjects["live"]
-): RosterObjects["bits"] => {
+	live: SetupObject
+): ObjectName => {
 	const why = [enforcement(`the live codes of roster ${roster}, which a set over it holds`)]
 	const domainNamed = b.names.bitsNamed(roster)
 	const domain: ObjectName = {
@@ -1357,8 +1344,7 @@ const addBits = (
 		name: b.name(domainNamed)
 	}
 	const value: Expr = { kind: "domainValue" }
-	const domainNode = b.addType(
-		"domain",
+	b.addType(
 		b.names.levelOf(roster),
 		domainNamed,
 		{
@@ -1380,7 +1366,7 @@ const addBits = (
 		},
 		[b.levelNode(roster), live.node]
 	)
-	return { domain: { name: domain, node: domainNode } }
+	return domain
 }
 
 /** Each distinct side the installation's ClosedChecks read, by its side and then its target relation's name, its
@@ -1446,17 +1432,19 @@ export const closedMembership = (
 	sides: SidePlans,
 	column: (c: NativeColumn) => Expr,
 	lower: (predicate: ScalarExpr) => Expr
-): { readonly predicate: Expr; readonly constants: ReadonlyArray<Node<"setup">> } => {
+): Expr => {
 	const plan = defined(
 		sides.get(check.side)?.get(check.target.name),
 		"every ClosedCheck's side is planned (planSides)"
 	)
 	const why = lawReasons(check.lawIds)
-	const constants = [
+	for (const planned of [
 		...arraysOf(plan.cells),
 		...layoutOf(plan.key).flatMap(arraysOf),
 		...plan.dictionaries
-	].map((planned) => addPlanned(b, planned, why))
+	]) {
+		addPlanned(b, planned, why)
+	}
 	const sourceOf = (field: string): Expr =>
 		column(
 			defined(
@@ -1500,10 +1488,7 @@ export const closedMembership = (
 					})
 				)
 	const guards = check.guard.map((g) => lower(g.predicate))
-	return {
-		predicate: isNonEmpty(guards)
-			? { kind: "or", args: [{ kind: "not", expr: { kind: "isTrue", expr: and(guards) } }, member] }
-			: member,
-		constants
-	}
+	return isNonEmpty(guards)
+		? { kind: "or", args: [{ kind: "not", expr: { kind: "isTrue", expr: and(guards) } }, member] }
+		: member
 }

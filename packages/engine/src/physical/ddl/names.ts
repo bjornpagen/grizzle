@@ -560,22 +560,6 @@ const rosterOf = (owned: Owned, roster: string) => {
 	return r.kind === "closed" ? r : missing(`physical: ${roster} is no roster of the owned schema`)
 }
 
-/** The installed names of one schema, gathered under the PostgreSQL schema the installation targets, so the installer,
- * the grants and the query lowerings (`PhysicalNames`) address one set of objects. Every name is minted at the naming
- * door (core/identity.ts) from the identity of what it names: ownership mints the relations', fields', contracts',
- * keys' and checks', the law model those of the objects it specializes, and the installer every other
- * one, a structural text domain by its pattern key's digest.
- *
- * The worlds' names (`worldNames`) are minted from declared names under the installation's identity: a login's
- * PostgreSQL role and a role's, its theory role (roles are cluster-wide); a relation's whole view, in its level's schema
- * of whole views, which every role holding the relation whole reads; a role's schema, and in it one view per query
- * entry, whose columns are its fields'; a role's policy on a table it writes; a writable entry's filter function, key
- * probes and unique probes in the base schema.
- *
- * Column types: a contract column is typed by its domain, a refined text column by its structural domain, a wildcard
- * text column is `text COLLATE pg_catalog.pg_c_utf8`, a closed id by its roster's domain over smallint, a set by its
- * roster's bits domain, a span by int4range or int8range, a vector by the extension's vector(N), and every other scalar
- * by the native type of its name. The base type, which drops every refinement but a set's, is the lowering's. */
 /**
  * A cast to `domain`, which the installation does not install, refused as UninstalledDomain where the statement is
  * compiled, never by PostgreSQL where it runs. A function declaration, so that control flow knows a call never returns.
@@ -646,6 +630,22 @@ export const headIdentities = (
 	}
 }
 
+/** The installed names of one schema, gathered under the PostgreSQL schema the installation targets, so the installer,
+ * the grants and the query lowerings (`PhysicalNames`) address one set of objects. Every name is minted at the naming
+ * door (core/identity.ts) from the identity of what it names: ownership mints the relations', fields', contracts',
+ * keys' and checks', the law model those of the objects it specializes, and the installer every other
+ * one, a structural text domain by its pattern key's digest.
+ *
+ * The worlds' names (`worldNames`) are minted from declared names under the installation's identity: a login's
+ * PostgreSQL role and a role's, its theory role (roles are cluster-wide); a relation's whole view, in its level's schema
+ * of whole views, which every role holding the relation whole reads; a role's schema, and in it one view per query
+ * entry, whose columns are its fields'; a role's policy on a table it writes; a writable entry's filter function, key
+ * probes and unique probes in the base schema.
+ *
+ * Column types: a contract column is typed by its domain, a refined text column by its structural domain, a wildcard
+ * text column is `text COLLATE pg_catalog.pg_c_utf8`, a closed id by its roster's domain over smallint, a set by its
+ * roster's bits domain, a span by int4range or int8range, a vector by the extension's vector(N), and every other scalar
+ * by the native type of its name. The base type, which drops every refinement but a set's, is the lowering's. */
 export const installNames = (input: NamesInput): InstallNames => {
 	const { owned, levels } = input
 	const codes = levelCodes(input.codes, owned)

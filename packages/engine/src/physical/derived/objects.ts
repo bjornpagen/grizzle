@@ -357,16 +357,16 @@ const viewObjects = (
  * every stored derived relation's table and unique indexes to the obligation graph: storage is the installation's
  * inference (analysis/derived/storage.ts), so no installation leaves a stored relation to an extension its caller may
  * not supply. Its table columns' patterns are among the installation's structural text domains
- * (physical/install/plan.ts artifactDomains).
+ * (physical/install/plan.ts artifactObjects).
  *
  * Each derived relation lowers to exactly these objects of the one obligation graph, through the installer's
  * extensions, so they share its install order, manifest and determinism with every native object:
  *
- * - the stored table `storedTable:<schema>.<relation>`, in Structure: `CREATE TABLE <schema>.<relation> (<columns>)
+ * - the stored table `table:<schema>.<relation>`, in Structure: `CREATE TABLE <schema>.<relation> (<columns>)
  *   AS <definition> WITH NO DATA`, the definition being the compiler's ordinary lowering of the query
  *   (`lowerDefinition`), so each column has the type the definition delivers; then `ALTER TABLE <relation> ADD
  *   CONSTRAINT <key> PRIMARY KEY (<cols>)` over its narrowest inherited key, the full heading when no narrower key is
- *   proven, the fields carrying its declared unit first (`unitFirst`), which marks each of them NOT NULL, as no
+ *   proven, the fields carrying its declared unit first (analysis/derived/storage.ts storedPrimaryKey), which marks each of them NOT NULL, as no
  *   derived column is NULL; then `REVOKE ALL ON TABLE <relation> FROM PUBLIC` at once, so PUBLIC never holds a
  *   privilege on it. It is created after the tables, roster domains, constants and lower stored relations its
  *   definition reads and after the domains its columns are typed by. WITH NO DATA makes creation cost nothing; the

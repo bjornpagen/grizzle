@@ -466,13 +466,11 @@ export const installationOfPlan = (
 		addLibrary(b)
 		const domains = [
 			b.names.digestDomain,
-			...rosters.flatMap((r) =>
-				r.bits === undefined ? [r.domain.name] : [r.domain.name, r.bits.domain.name]
-			),
+			...rosters,
 			...addTextDomains(b, plan.textPlans),
 			...addContractDomains(b),
 			...addOutsideContractDomains(b, plan.outsideContracts),
-			...variants.map((v) => v.domain)
+			...variants
 		]
 		const declared = addFunctions(b)
 		const { keyIndexes, tables } = addTables(b)

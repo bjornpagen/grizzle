@@ -22,7 +22,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, DomainName, Identifier } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { compareStrings } from "#compiler/core/order.ts"
+import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type ContractFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
 import { exprClosure, predicateTree } from "#compiler/ir/expr.ts"
@@ -331,16 +331,10 @@ interface TextDomainUse {
 }
 
 /** Canonical use order: table identifier, then column identifier. */
-const compareUses = (a: TextDomainUse, b: TextDomainUse): number =>
-	a.table < b.table
-		? -1
-		: a.table > b.table
-			? 1
-			: a.column < b.column
-				? -1
-				: a.column > b.column
-					? 1
-					: 0
+const compareUses: Comparator<TextDomainUse> = thenBy(
+	mapInput(compareStrings, (u: TextDomainUse) => u.table),
+	mapInput(compareStrings, (u: TextDomainUse) => u.column)
+)
 
 /**
  * A domain's physical definition, its CREATE DOMAIN but for the names it is created and checked under: its base type,
@@ -693,7 +687,6 @@ export const addParamDomains = (
 			() => b.name(identity.domainCheck(named))
 		)
 		b.addType(
-			"domain",
 			b.names.installation,
 			named,
 			{
@@ -750,7 +743,7 @@ const theoryTable = (o: OwnedRelation): string => {
  * Every structural text domain of an installation, each named at the naming door by its definition's digest
  * (textDomainIdentity), whatever uses it, so no use renames a domain, every compilation names a pattern alike, and
  * patterns of one membership share one domain. One rule holds: the installation holds the domain of every refinement
- * any artifact over it types a value by (physical/install/plan.ts artifactDomains), so every statement's cast to one
+ * any artifact over it types a value by (physical/install/plan.ts artifactObjects), so every statement's cast to one
  * names an installed domain, and no refinement needs a stored field to exist. Its uses are the stored fields of the
  * theory's relations; `columns`, the other columns the installation types by a pattern (a derived relation's view
  * column, a role view's, a context field a role reads); and `refinements`, the refinements its artifacts type a value
@@ -771,7 +764,7 @@ export const planTextDomains = (
 	theory: Theory,
 	/** The columns outside the stored relations the installation types by a refinement (TextColumnUse). */
 	columns: ReadonlyArray<TextColumnUse>,
-	/** The refinements its artifacts type a value by where no column is (`TextRefinements`). */
+	/** The refinements its artifacts type a value by where no column is. */
 	refinements: ReadonlyArray<RegexRef>
 ): ReadonlyArray<TextDomainPlan> => {
 	/** Each pattern key a stored column carries: its regex and its stored uses. */
@@ -885,7 +878,7 @@ export const addTextDomains = (
 			{ schema: b.schema, name: b.name(domain.named) },
 			() => b.name(domain.check)
 		)
-		b.addType("domain", b.names.installation, domain.named, { ddl: [ddl], reasons }, [b.schemaNode])
+		b.addType(b.names.installation, domain.named, { ddl: [ddl], reasons }, [b.schemaNode])
 		return [ddl.name]
 	})
 
@@ -940,7 +933,7 @@ const addContractDomain = (
 		{ schema: b.schema, name: b.name(named) },
 		() => b.name(identity.domainCheck(named))
 	)
-	b.addType("domain", b.names.installation, named, { ddl: [ddl], reasons }, [
+	b.addType(b.names.installation, named, { ddl: [ddl], reasons }, [
 		b.schemaNode,
 		...(isVectorRef(b, ddl.base) ? [b.provider("vector")] : [])
 	])
@@ -1035,7 +1028,7 @@ const inNoSchema = (
 /** The contracts outside the base an installation gives a domain (OutsideContracts), each once with its CHECK, in
  * base-first order (a contract after the contracts its base chain names): every contract the context fields of
  * `fields` name, down each contract's base chain, then every contract `params` lists (ParamContract), each contract an
- * artifact of the installation or a served program types a value by (physical/install/plan.ts artifactDomains,
+ * artifact of the installation or a served program types a value by (physical/install/plan.ts artifactObjects,
  * ServedTypes `contracts`), that the base does not declare. Each gets its domain whether a column carries it or not:
  * Db.open's admission validates each claim against a context contract's, every placeholder of a parameter is cast to
  * its contract's, and every read of a declared function's value to its field's. Each is named by the contract's name as a base contract's is: a declared name of the schema's one

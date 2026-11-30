@@ -235,11 +235,9 @@ export const served = property.exhaust(finite(int(1, 4)), {
 	kills: [
 		{
 			file: "packages/engine/src/physical/install/compile.ts",
-			original:
-				"\t\tconst domains = [\n\t\t\tb.names.digestDomain,\n\t\t\t...rosters.flatMap((r) =>\n\t\t\t\tr.bits === undefined ? [r.domain.name] : [r.domain.name, r.bits.domain.name]\n\t\t\t),\n\t\t\t...addTextDomains(b, plan.textPlans),\n\t\t\t...addContractDomains(b),\n\t\t\t...addOutsideContractDomains(b, plan.outsideContracts),\n\t\t\t...variants.map((v) => v.domain)\n\t\t]",
-			replacement:
-				"\t\tconst domains = [b.names.digestDomain, ...addTextDomains(b, plan.textPlans), ...addContractDomains(b), ...addOutsideContractDomains(b, plan.outsideContracts), ...variants.map((v) => v.domain)]",
-			why: "Operator mutant (element) at packages/engine/src/physical/install/compile.ts:440 in installationOver: `[\n\t\t\t\t\t...rosters.flatMap((r) =>\n\t\t\t\t\t\tr.bits === undefined ? [r.domain.name] : ` becomes `[...addTextDomains(b, plan.textPlans), ...addContractDomains(b), ...addOutsideCo`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			original: "\t\t\tb.names.digestDomain,\n\t\t\t...rosters,\n",
+			replacement: "\t\t\tb.names.digestDomain,\n",
+			why: "The installation's domains held without its rosters' domains and bits domains (physical/install/compile.ts installationOver), which what it installs after them reads; the property fails."
 		}
 	]
 })

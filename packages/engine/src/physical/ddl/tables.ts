@@ -244,8 +244,6 @@ const setUniqueBound = (
 	}
 }
 
-/** A field as a native column. */
-
 /** The law columns among native columns, by identifier: the columns a key or reference over them is created after. */
 const lawColumnsAmong = (columns: ReadonlyArray<NativeColumn>): ReadonlyArray<string> =>
 	columns.flatMap((c) => (c.kind === "law" ? [c.column] : []))
@@ -677,7 +675,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 				)
 				continue
 			case "ClosedCheck": {
-				const { predicate } = closedMembership(
+				const predicate = closedMembership(
 					b,
 					o,
 					sides,
@@ -747,9 +745,7 @@ const lawColumnGeneration = (
 ): StoredGeneration => {
 	const expr = lowerWrittenRow(b, o.relation, value.term, label)
 	const guard = value.guard.map((g) => lowerWrittenRow(b, o.relation, g, label))
-	return isNonEmpty(guard)
-		? { kind: "partial", when: guard.length === 1 ? guard[0] : and(guard), expr }
-		: { kind: "stored", expr }
+	return isNonEmpty(guard) ? { kind: "partial", when: and(guard), expr } : { kind: "stored", expr }
 }
 
 /**

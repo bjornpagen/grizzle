@@ -1045,7 +1045,7 @@ export const headed = (statement: OperandSelect, selections: DeltaSelections): O
 							}
 						: replaced(item)
 				),
-				where: isNonEmpty(kept) ? (kept.length === 1 ? headNonEmpty(kept) : and(kept)) : undefined
+				where: isNonEmpty(kept) ? and(kept) : undefined
 			}
 		}
 	}).select(statement)

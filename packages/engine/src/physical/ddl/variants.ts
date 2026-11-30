@@ -63,12 +63,6 @@ import { enforcement } from "#compiler/physical/obligations/graph.ts"
 import type { ColumnDefinition, Expr, ObjectName } from "#compiler/sql/ast.ts"
 import { and, call, cast, eq, lit, types } from "#compiler/sql/build.ts"
 
-/** A variant's objects: its composite's and its domain's names. */
-export interface VariantObjects {
-	readonly row: ObjectName
-	readonly domain: ObjectName
-}
-
 /** `(VALUE).attribute`: an attribute of the value a domain's CHECK judges. */
 const valueAttribute = (attribute: string): Expr => ({
 	kind: "attribute",
@@ -189,12 +183,12 @@ const nonEmptyArms = <A>(arms: ReadonlyArray<A>): NonEmptyReadonlyArray<A> => {
 /**
  * Adds each variant the owned schema holds (schema/own.ts OwnedVariant), in name order: its composite, then its domain
  * over it. Each is created after every object its statements name (physical/obligations/graph.ts namedEdges): the
- * domain after each domain its CHECK casts to.
+ * domain after each domain its CHECK casts to. It returns the domains it adds.
  */
-export const addVariants = (b: InstallBuilder): ReadonlyArray<VariantObjects> =>
+export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 	Object.values(b.owned.variants)
 		.toSorted((x, y) => compareStrings(x.name, y.name))
-		.map((v): VariantObjects => {
+		.map((v): ObjectName => {
 			const type = b.checked.fieldType(v.desc, v.loc)
 			if (type.carrier !== "variant") {
 				defect(`variant ${v.name}'s descriptor is a variant's`)
@@ -234,7 +228,6 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<VariantObjects> =>
 				name: b.name(domainNamed)
 			}
 			b.addType(
-				"domain",
 				b.names.installation,
 				domainNamed,
 				{
@@ -256,5 +249,5 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<VariantObjects> =>
 				},
 				[rowNode]
 			)
-			return { row, domain }
+			return domain
 		})

@@ -496,11 +496,10 @@ const worldViewPlan = (
 		)
 	}
 	const analysis = view.analysis
-	const decodes = analysis.heading.some((c) => baseOf(c.type).carrier === "code")
 	for (const c of analysis.heading) {
 		b.name(identity.column(c.name))
 		const field = parseDeclaredName(c.name)
-		if (decodes && baseOf(c.type).carrier === "code" && field.ok) {
+		if (baseOf(c.type).carrier === "code" && field.ok) {
 			b.name(identity.decodedColumn(field.value))
 		}
 	}
@@ -2034,11 +2033,11 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   a vector column; on no domain; SELECT on the whole view of each relation it
  *   holds whole and on each of its query entries' views, and on no other view: USAGE on a schema only resolves its
  *   names, and PostgreSQL checks SELECT on each view's own grants, so what a role reads is exactly what it holds. For
- *   each writable entry on T: a whole entry's table SELECT, INSERT and DELETE,
- *   and UPDATE when its relation is mutable, so an UPDATE of an immutable relation is refused by privilege (immutable by
- *   default is pinned); a query entry's column SELECT and INSERT on T's fields (the head's, the fixed ones and those
- *   T's family draws, which are all of them), column UPDATE on its mutable head fields that are neither fixed, nor in a
- *   key, nor drawn by T's family, and DELETE;
+ *   each writable entry on T, its grants (`entryGrants`): a whole entry's table SELECT and INSERT, and UPDATE and
+ *   DELETE as well by the write list, which names an open relation alone, so a closed relation is never updated or
+ *   deleted by privilege (immutable by default is pinned); a query entry's column SELECT on T's fields, column INSERT on
+ *   every field but a generated one and on the law columns T's family draws, column UPDATE on its updatable head fields
+ *   where its write list holds UPDATE, and DELETE by its write list;
  *   EXECUTE on its filter functions and key and unique probes. For each family whose member it writes, on the family's owner O, unless it
  *   writes O whole (`ownerHolds`): column SELECT on O's key, count, ends and the fields its owner axis copies into
  *   members, and, when O is mutable, column UPDATE on what its recount sets, O's count and ends, none on an immutable O, whose family is fixed at insert;

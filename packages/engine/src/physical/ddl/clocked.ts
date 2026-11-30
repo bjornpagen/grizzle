@@ -53,7 +53,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	isNonEmpty,
+	appendNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -229,9 +229,10 @@ const movedColumns = (clocks: NonEmptyReadonlyArray<Clock>): NonEmptyReadonlyArr
  * step of a later one.
  */
 export const addClockGuards = (b: InstallBuilder): void => {
-	const byRelation = new Map<string, Array<Clock>>()
+	const byRelation = new Map<string, NonEmptyReadonlyArray<Clock>>()
 	for (const clock of clocksOf(b.model.theory.instants)) {
-		byRelation.getOrInsertComputed(clock.relation, () => []).push(clock)
+		const at = byRelation.get(clock.relation)
+		byRelation.set(clock.relation, at === undefined ? [clock] : appendNonEmpty(at, clock))
 	}
 	if (byRelation.size === 0) {
 		return
@@ -239,9 +240,6 @@ export const addClockGuards = (b: InstallBuilder): void => {
 	b.name(identity.clockTrigger())
 	b.name(identity.clockMoveTrigger())
 	for (const [relation, clocks] of [...byRelation].toSorted(([x], [y]) => compareStrings(x, y))) {
-		if (!isNonEmpty(clocks)) {
-			continue
-		}
 		const reasons = [enforcement(`the scope order of the clocks of ${relation}`)]
 		const tableNode = b.table(relation)
 		const tableName = b.names.relation(relation)
