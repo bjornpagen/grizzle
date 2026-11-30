@@ -1,6 +1,11 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { LawIdentity, ResolvedSide, TheoryLaw } from "#compiler/analysis/theory/laws.ts"
-import type { LawSide, QueryRule, RuleLaw } from "#compiler/analysis/theory/query.ts"
+import {
+	lawOfRule,
+	type LawSide,
+	type QueryRule,
+	type RuleLaw
+} from "#compiler/analysis/theory/query.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { GeneratedLawId } from "#compiler/core/ids.ts"
 import { everyFact, type ExprDesc, type SideDesc, type TermDesc } from "#compiler/ir/desc.ts"
@@ -107,16 +112,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
  * A rule over a query as an outcome names it, as the same rule over stored relations is: a containment by its sides, a
  * key by its side, a check by its relation and name, a side's relation the derived relation it reads.
  */
-const ruleDescription = (rule: QueryRule): StatedLaw => {
-	switch (rule.kind) {
-		case "contained":
-		case "key":
-		case "check":
-			return ruleLawDescription(rule)
-		case "whole":
-			return ruleLawDescription(rule.law)
-	}
-}
+const ruleDescription = (rule: QueryRule): StatedLaw => ruleLawDescription(lawOfRule(rule))
 
 /** A rule over a query's law as an outcome names it (`ruleDescription`). */
 const ruleLawDescription = (law: RuleLaw<LawSide>): StatedLaw => {

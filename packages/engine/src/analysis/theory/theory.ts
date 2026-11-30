@@ -22,11 +22,11 @@ import {
 } from "#compiler/analysis/theory/laws.ts"
 import { typedHeads } from "#compiler/analysis/theory/leaves.ts"
 import {
+	lawOfRule,
 	type LawSide,
 	liveReading,
 	noClocks,
 	proofsOf,
-	type QueryRule,
 	type RuleLaw
 } from "#compiler/analysis/theory/query.ts"
 import {
@@ -319,18 +319,6 @@ export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement =>
 				display: `${d.monoid} fold over ${spelledSlots(d.family, spell)} of ${sideDisplay(d.step, spell)} into ${sideDisplay(d.end, spell)}`
 			}
 		}
-	}
-}
-
-/** The law a rule over a query states, whichever strategy judges it: its identity is the law's alone. */
-const lawOfRule = (rule: QueryRule): RuleLaw<LawSide> => {
-	switch (rule.kind) {
-		case "contained":
-		case "key":
-		case "check":
-			return rule
-		case "whole":
-			return rule.law
 	}
 }
 
@@ -1075,7 +1063,7 @@ export const theoryEvidence = (
 				keys.push({ ...key, law: law.id })
 			}
 		} else if (d.kind === "rule") {
-			const stated = d.rule.kind === "whole" ? d.rule.law : d.rule
+			const stated = lawOfRule(d.rule)
 			const contained = stated.kind === "contained" ? viewContainment(stated) : undefined
 			if (contained !== undefined) {
 				containments.push({ ...contained, law: law.id })

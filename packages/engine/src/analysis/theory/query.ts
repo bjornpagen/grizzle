@@ -229,6 +229,18 @@ export type RuleLaw<S> =
  */
 export type QueryRule = ProbedRule | WholeRule
 
+/** The law a rule over a query states, whichever strategy judges it: its identity is the law's alone. */
+export const lawOfRule = (rule: QueryRule): RuleLaw<LawSide> => {
+	switch (rule.kind) {
+		case "contained":
+		case "key":
+		case "check":
+			return rule
+		case "whole":
+			return rule.law
+	}
+}
+
 /**
  * A rule that is not unit-local, which the judge's probes judge, each reading the facts that break it about the rows a
  * write touched (`probe`), its sides read as their arms.

@@ -15,6 +15,7 @@ import { navigateQuery, Navigation, type RegionExtent } from "#compiler/analysis
 import {
 	everyRowProbe,
 	type FieldsOf,
+	lawOfRule,
 	type LawSide,
 	type ProbedRule,
 	type KeysOf,
@@ -23,7 +24,6 @@ import {
 	probeGuard,
 	clockOrders,
 	proofsOf,
-	type QueryRule,
 	type RuleLaw,
 	touchedOn,
 	type WholeRule
@@ -228,19 +228,7 @@ const distinctReasons = (reasons: ReadonlyArray<PhysicalReason>): ReadonlyArray<
 ]
 
 /** The SQLSTATE condition a rule's kind raises under. */
-const conditionOf = (rule: RuleTrigger): string => conditionOfRule(rule.rule)
-
-/** The SQLSTATE condition a rule raises under, its law's. */
-const conditionOfRule = (rule: QueryRule): string => {
-	switch (rule.kind) {
-		case "contained":
-		case "key":
-		case "check":
-			return conditionOfLaw(rule)
-		case "whole":
-			return conditionOfLaw(rule.law)
-	}
-}
+const conditionOf = (rule: RuleTrigger): string => conditionOfLaw(lawOfRule(rule.rule))
 
 /** The SQLSTATE condition a law raises under: 23503 for a containment, 23505 for a key, 23514 for a check. */
 const conditionOfLaw = (law: RuleLaw<LawSide>): string => {
