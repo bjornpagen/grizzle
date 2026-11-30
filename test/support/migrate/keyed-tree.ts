@@ -17,7 +17,7 @@ import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
-import { schema, select } from "#compiler/public/schema.ts"
+import { type AnyRelation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import {
@@ -102,9 +102,10 @@ export const nodeTable = (snapshot: DeploySnapshot): string =>
 /**
  * The stored tree: Node keyed by its document and start, rooted at `doc`, its parent the parent's start, its count
  * fold over each node's children, and its parent's kind copied along the parent axis, as the keyed tree holds them under
- * its other root.
+ * its other root; beside it the relations `beside`, which a later version of the schema adds
+ * (test/pg/migrate/declared-step-cost.fixtures.ts).
  */
-const docTreeOf = () => {
+export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 	const Node = relation(
 		"Node",
 		{
@@ -128,7 +129,7 @@ const docTreeOf = () => {
 	})
 	return schema(
 		forest,
-		[Node],
+		[Node, ...beside],
 		[
 			nodes,
 			foldBuilder(
@@ -177,7 +178,7 @@ export const docTree = (): DocTree => {
 	const g = succeeded(
 		generate({
 			previous: fromEmpty,
-			installation: compile(docTreeOf(), asDrafted),
+			installation: compile(docTreeOf([]), asDrafted),
 			name: "first",
 			timestamp: draftedAt(0),
 			workload: noWorkload,

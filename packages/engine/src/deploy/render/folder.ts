@@ -137,8 +137,9 @@ interface DraftedPath {
 	readonly target: SchemaFingerprint
 }
 
-/** The meta of a folder the generator drafted: the renames and drops it was drafted under, as `--rename` and `--drop`
- * declared them, and its decision record, every drafted statement of every file in its place in the draft, so each
+/** The meta of a folder the generator drafted: what it was drafted under, as `--rename`, `--drop` and `--writes`
+ * declared them, `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given, and its
+ * decision record, every drafted statement of every file in its place in the draft, so each
  * statement's owner is its position, each a decision's or one holding a placeholder by its text and every other by its
  * digest (MetaStep), as generate proved and recorded it (provedRecord). */
 export interface DraftedMeta extends MetaFields, DraftedPath {
@@ -548,8 +549,8 @@ interface MigrationFile {
  * in chain order by name. meta.json also records the folder's kind:
  * drafted, its source and its target, or a custom migration, its one snapshot, and the laws its statements' refusals
  * name (`laws`, FolderLaws), by which `grizzle migrate` names the law a refused constraint reports, each folder by its
- * own. A drafted folder records the renames
- * and drops it was drafted under (`declared`) and its decision record in `files`: every drafted statement of every
+ * own. A drafted folder records the renames,
+ * drops and writes it was drafted under (`declared`, DraftedMeta) and its decision record in `files`: every drafted statement of every
  * file in draft order, each group of statements the reviewer confirms as one, and each statement that loses stored
  * data no declaration names, with what it loses, each by its text, as is each statement holding a placeholder, and
  * every other statement by its tokens' digest (MetaStep). So `grizzle check` reads back that every loss is decided
