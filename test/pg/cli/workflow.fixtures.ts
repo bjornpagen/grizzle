@@ -283,7 +283,15 @@ const tampered = (kind: TamperKind, original: string): string => {
 		case "meta.json": {
 			const read = succeeded(decodeMeta(chunked(original)))
 			const elsewhere = SchemaFingerprint(Str.repeat(64)("0"))
-			return joined(succeeded(writeMeta({ ...read, source: elsewhere, target: elsewhere })))
+			return joined(
+				succeeded(
+					writeMeta(
+						read.kind === "custom"
+							? { ...read, snapshot: elsewhere }
+							: { ...read, source: elsewhere, target: elsewhere }
+					)
+				)
+			)
 		}
 	}
 }

@@ -22,7 +22,12 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
-import { type MigrationFolder, writeMeta } from "#compiler/deploy/render/folder.ts"
+import {
+	metaSource,
+	metaTarget,
+	type MigrationFolder,
+	writeMeta
+} from "#compiler/deploy/render/folder.ts"
 import { generateMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { confirmMarker, placeholderMarker } from "#compiler/deploy/render/markers.ts"
 import type { InstallationNames } from "#compiler/deploy/render/variables.ts"
@@ -905,8 +910,8 @@ export const recordedOf = (
 	files: number
 ): RecordedFolder => ({
 	folder: folder.name,
-	source: folder.meta.source,
-	target: folder.meta.target,
+	source: metaSource(folder.meta),
+	target: metaTarget(folder.meta),
 	files: folder.files.length,
 	meta: folder.metaDigest,
 	completed: Arr.map(Arr.take(folder.files, files), (f) => ({

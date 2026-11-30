@@ -6,7 +6,12 @@ import {
 	type LedgerState,
 	type RecordedFolder
 } from "#compiler/deploy/ledger/ledger.ts"
-import { type ReadMeta, recordsAsWritten } from "#compiler/deploy/render/folder.ts"
+import {
+	metaSource,
+	metaTarget,
+	type ReadMeta,
+	recordsAsWritten
+} from "#compiler/deploy/render/folder.ts"
 
 /**
  * A pending folder as `grizzle migrate` read it, decided before any statement runs: its name, its meta.json as read and
@@ -96,7 +101,7 @@ const moved = (recorded: RecordedFolder): FolderDecision =>
  *   operator decides: finish the folder under the draft that started it, or settle the catalog by hand.
  */
 const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision => {
-	if (partial.source !== folder.meta.source) {
+	if (partial.source !== metaSource(folder.meta)) {
 		return moved(partial)
 	}
 	if (partial.files !== folder.files.length) {
@@ -105,7 +110,7 @@ const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision
 	const done = new Set(completedFiles(partial))
 	const run = folder.files.flatMap((f) => (done.has(f.ordinal) ? [] : [f.ordinal]))
 	if (partial.meta === folder.metaDigest) {
-		return partial.target === folder.meta.target ? { kind: "resume", run } : moved(partial)
+		return partial.target === metaTarget(folder.meta) ? { kind: "resume", run } : moved(partial)
 	}
 	const unrecorded = folder.files.find(
 		(f) => done.has(f.ordinal) && !recordsAsWritten(folder.meta, f)
@@ -116,7 +121,7 @@ const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision
 	const next = folder.files.find((f) => !done.has(f.ordinal))
 	return next?.noTransaction === true
 		? refused({ kind: "redraftUnverifiable", file: next.name })
-		: { kind: "redraft", run, record: { meta: folder.metaDigest, target: folder.meta.target } }
+		: { kind: "redraft", run, record: { meta: folder.metaDigest, target: metaTarget(folder.meta) } }
 }
 
 /**
@@ -127,7 +132,8 @@ const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision
 export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderDecision => {
 	const complete = state.complete.find((f) => f.folder === folder.name)
 	if (complete !== undefined) {
-		return complete.source === folder.meta.source && complete.target === folder.meta.target
+		return complete.source === metaSource(folder.meta) &&
+			complete.target === metaTarget(folder.meta)
 			? { kind: "applied" }
 			: moved(complete)
 	}
@@ -144,8 +150,8 @@ export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderD
 	if (last !== undefined && compareCodePoints(folder.name, last.folder) <= 0) {
 		return refused({ kind: "sortsBefore", applied: last.folder })
 	}
-	if (folder.meta.source !== state.latest) {
-		return refused({ kind: "source", source: folder.meta.source, latest: state.latest })
+	if (metaSource(folder.meta) !== state.latest) {
+		return refused({ kind: "source", source: metaSource(folder.meta), latest: state.latest })
 	}
 	return { kind: "start" }
 }

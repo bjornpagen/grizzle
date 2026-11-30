@@ -79,6 +79,8 @@ export {
 	lossText,
 	metaFileName,
 	metaSeal,
+	metaSource,
+	metaTarget,
 	orderFolderFiles,
 	parseMigrationName,
 	readDecodedMeta,

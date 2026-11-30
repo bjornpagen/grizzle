@@ -128,24 +128,49 @@ interface MetaFields {
 	/** The declared schema name and its PostgreSQL schema. */
 	readonly schemaName: string
 	readonly schema: string
+	readonly laws: FolderLaws
+}
+
+/** The snapshot a drafted folder starts from, `source`, and the one it reaches, `target`. */
+interface DraftedPath {
 	readonly source: SchemaFingerprint
 	readonly target: SchemaFingerprint
-	readonly laws: FolderLaws
 }
 
 /** The meta of a folder the generator drafted: the renames and drops it was drafted under, as `--rename` and `--drop`
  * declared them, and its decision record, every drafted statement of every file in its place in the draft, so each
  * statement's owner is its position, each a decision's or one holding a placeholder by its text and every other by its
  * digest (MetaStep), as generate proved and recorded it (provedRecord). */
-export interface DraftedMeta extends MetaFields {
+export interface DraftedMeta extends MetaFields, DraftedPath {
 	readonly kind: "drafted"
 	readonly declared: Declarations
 	readonly files: ReadonlyArray<MetaFile>
 }
 
-/** The meta of a custom migration, for hand-written data steps: its source and target are one snapshot. */
+/** The meta of a custom migration, for hand-written data steps: the one snapshot it starts from and reaches. */
 export interface CustomMeta extends MetaFields {
 	readonly kind: "custom"
+	readonly snapshot: SchemaFingerprint
+}
+
+/** The snapshot a folder's migration starts from: a drafted folder's source, a custom one's snapshot. */
+export const metaSource = (meta: MigrationMeta | ReadMeta): SchemaFingerprint => {
+	switch (meta.kind) {
+		case "drafted":
+			return meta.source
+		case "custom":
+			return meta.snapshot
+	}
+}
+
+/** The snapshot a folder's migration reaches: a drafted folder's target, a custom one's snapshot. */
+export const metaTarget = (meta: MigrationMeta | ReadMeta): SchemaFingerprint => {
+	switch (meta.kind) {
+		case "drafted":
+			return meta.target
+		case "custom":
+			return meta.snapshot
+	}
 }
 
 export type MigrationMeta = DraftedMeta | CustomMeta
@@ -496,11 +521,12 @@ export const statedAdvice = (
 
 /** A committed folder's meta.json as readMeta reads it. */
 export type ReadMeta =
-	| (MetaFields & {
-			readonly kind: "drafted"
-			readonly declared: Declarations
-			readonly record: DecisionRecord
-	  })
+	| (MetaFields &
+			DraftedPath & {
+				readonly kind: "drafted"
+				readonly declared: Declarations
+				readonly record: DecisionRecord
+			})
 	| CustomMeta
 
 /** A drafted file of a migration folder: its name, `NN-<phase>.sql`, and its text as its chunks (grizzle-text TextChunks),
@@ -514,12 +540,13 @@ interface MigrationFile {
  *
  * Each declared schema has its own directory `migrations/<schema>/`, holding its snapshot.json and its folders.
  * A folder holds the drafted `NN-<phase>.sql` files and `meta.json`, which records
- * the folder's source and target snapshot fingerprints: `grizzle migrate` refuses a folder whose source is not
- * the database's latest applied target before any statement runs, and records both in the ledger.
+ * the snapshot fingerprints the folder starts from and reaches (metaSource, metaTarget): `grizzle migrate` refuses a
+ * folder whose source is not the database's latest applied target before any statement runs, and records both in the
+ * ledger.
  * The CLI supplies the timestamp, the second after the chain's last folder's (the Unix epoch for a schema's first), so a
  * draft is a function of its source and its committed chain: fourteen digits, `YYYYMMDDHHMMSS` in UTC, so folders sort
  * in chain order by name. meta.json also records the folder's kind:
- * drafted, or a custom migration, whose source and target are the same snapshot, and the laws its statements' refusals
+ * drafted, its source and its target, or a custom migration, its one snapshot, and the laws its statements' refusals
  * name (`laws`, FolderLaws), by which `grizzle migrate` names the law a refused constraint reports, each folder by its
  * own. A drafted folder records the renames
  * and drops it was drafted under (`declared`) and its decision record in `files`: every drafted statement of every
@@ -724,21 +751,13 @@ export const writeMeta = (meta: MigrationMeta): Result.Result<TextChunks, Compil
 	Result.flatMap(metaSeal(meta), (seal) => writeJsonText({ meta, seal }))
 
 /** Reads a folder's meta: what its form alone does not say. The shell trusts meta.json's meta once its seal holds
- * (boundary/meta.ts), and hands the meta here. A custom migration's source and target are one snapshot; a drafted
+ * (boundary/meta.ts), and hands the meta here. A custom migration's one snapshot is its own field; a drafted
  * folder's files read as its decision record (decisionRecord), proved where generate recorded it (provedRecord) and
  * carried by the seal, so no proof of it runs here. */
 export const readDecodedMeta = (meta: MigrationMeta): Result.Result<ReadMeta, CompileError> => {
 	switch (meta.kind) {
 		case "custom":
-			return meta.source === meta.target
-				? Result.ok(meta)
-				: Result.err(
-						malformedArtifact(
-							"meta",
-							[],
-							"a custom migration whose source and target are one snapshot"
-						)
-					)
+			return Result.ok(meta)
 		case "drafted":
 			return Result.ok({
 				kind: "drafted",

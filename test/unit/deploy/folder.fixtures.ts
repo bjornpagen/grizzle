@@ -26,7 +26,6 @@ import { type LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
 import {
-	type CustomMeta,
 	type DraftedFile,
 	type DraftedStep,
 	type FolderLaws,
@@ -279,6 +278,7 @@ type MetaKey =
 	| "schema"
 	| "source"
 	| "target"
+	| "snapshot"
 	| "laws"
 	| "kind"
 	| "declared"
@@ -295,7 +295,6 @@ export type Fault =
 	| { readonly kind: "not an object"; readonly value: unknown }
 	| { readonly kind: "field"; readonly key: MetaKey; readonly value: unknown }
 	| { readonly kind: "removed"; readonly key: MetaKey }
-	| { readonly kind: "custom with two snapshots" }
 
 const fingerprintGen = matching(regex("^[0-9a-f]{64}$"))
 
@@ -421,21 +420,21 @@ const lawsGen: Gen<FolderLaws> = (source) => ({
 	constraintToLaw: { tables: source.draw(ownedLawsGen), domains: source.draw(ownedLawsGen) }
 })
 
-/** A custom migration's source and target are one snapshot, and it drafts nothing, so it records no files. */
+/** A custom migration starts from and reaches one snapshot, and it drafts nothing, so it records no files. */
 export const metaGen: Gen<MigrationMeta> = (source) => {
 	const fields = {
 		schemaName: source.draw(matching(regex("^[A-Z][A-Za-z0-9]{0,8}$"))),
-		schema: source.draw(identGen),
-		source: SchemaFingerprint(source.draw(fingerprintGen)),
-		laws: source.draw(lawsGen)
+		schema: source.draw(identGen)
 	}
+	const from = SchemaFingerprint(source.draw(fingerprintGen))
+	const laws = source.draw(lawsGen)
 	const target = SchemaFingerprint(source.draw(fingerprintGen))
 	const custom = source.draw(boolean)
 	const declared = source.draw(declaredGen)
 	const files = recordOf(source.draw(boolean))
 	return custom
-		? { kind: "custom", ...fields, target: fields.source }
-		: { kind: "drafted", ...fields, target, declared, files }
+		? { kind: "custom", ...fields, snapshot: from, laws }
+		: { kind: "drafted", ...fields, source: from, target, laws, declared, files }
 }
 
 /** The values a field must not hold, by field: a custom migration's meta holds no declarations or files at all. */
@@ -447,6 +446,7 @@ const wrong: Arr.NonEmptyReadonlyArray<{
 	{ key: "schema", values: ["", false, {}] },
 	{ key: "source", values: ["", 1, null] },
 	{ key: "target", values: ["", [], null] },
+	{ key: "snapshot", values: ["", 2, null] },
 	{ key: "laws", values: [null, {}, [], "laws"] },
 	{ key: "kind", values: ["Drafted", "", true, 0, null] },
 	{
@@ -513,8 +513,7 @@ export const faultGen = (meta: MigrationMeta): Gen<Fault> => {
 			Arr.isReadonlyArrayNonEmpty(removable)
 				? map(element(removable), (w): Fault => ({ kind: "removed", key: w.key }))
 				: constant({ kind: "none" })
-		],
-		[1, constant({ kind: "custom with two snapshots" })]
+		]
 	]
 	return weighted(arms)
 }
@@ -528,22 +527,7 @@ export const handEdited = (meta: MigrationMeta, value: unknown): string =>
 		trusted<Json>({ meta: value, seal: succeeded(metaSeal(meta), "the original meta's seal") })
 	)
 
-/** A custom meta whose source and target are two snapshots, which grizzle never writes: sealed, so its read refuses it. */
-export const twoSnapshots = (meta: MigrationMeta): CustomMeta => ({
-	kind: "custom",
-	schemaName: meta.schemaName,
-	schema: meta.schema,
-	source: meta.source,
-	laws: meta.laws,
-	target: SchemaFingerprint(
-		meta.source === Str.repeat(64)("0") ? Str.repeat(64)("1") : Str.repeat(64)("0")
-	)
-})
-
-export const faultedMeta = (
-	meta: MigrationMeta,
-	fault: Exclude<Fault, { readonly kind: "custom with two snapshots" }>
-): unknown => {
+export const faultedMeta = (meta: MigrationMeta, fault: Fault): unknown => {
 	const fields: Readonly<Record<string, unknown>> = { ...meta }
 	switch (fault.kind) {
 		case "none":

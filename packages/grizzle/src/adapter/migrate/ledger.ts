@@ -20,6 +20,8 @@ import {
 	ledgerState,
 	ledgerStatements,
 	ledgerTableName,
+	metaSource,
+	metaTarget,
 	rowText,
 	SchemaFingerprint,
 	textParam
@@ -155,8 +157,8 @@ export const ledgerStateOf = (schema: string, read: LedgerRead): LedgerState => 
 /** The folder row, if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json. */
 export const folderParams = (folder: ParsedFolder): ReadonlyArray<ParamText> => [
 	textParam(folder.name),
-	textParam(folder.meta.source),
-	textParam(folder.meta.target),
+	textParam(metaSource(folder.meta)),
+	textParam(metaTarget(folder.meta)),
 	countParam(folder.files.length),
 	textParam(folder.metaDigest)
 ]
@@ -178,7 +180,7 @@ export const redraftParams = (folder: ParsedFolder, record: Redraft): ReadonlyAr
  */
 export const headParams = (folder: ParsedFolder, ordinal: number): ReadonlyArray<ParamText> => [
 	textParam(folder.name),
-	textParam(folder.meta.target),
+	textParam(metaTarget(folder.meta)),
 	countParam(ordinal),
 	countParam(folder.files.length)
 ]
@@ -191,8 +193,8 @@ export const fileParams = (folder: ParsedFolder, file: ParsedFile): ReadonlyArra
 	textParam(folder.name),
 	countParam(file.ordinal),
 	textParam(file.name),
-	textParam(folder.meta.source),
-	textParam(folder.meta.target),
+	textParam(metaSource(folder.meta)),
+	textParam(metaTarget(folder.meta)),
 	countParam(folder.files.length),
 	textParam(file.digest)
 ]

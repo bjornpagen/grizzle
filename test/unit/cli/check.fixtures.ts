@@ -170,7 +170,7 @@ export const plant = (ws: string, p: Planted, layout: Layout) =>
 							succeeded(
 								writeMeta(
 									meta.kind === "custom"
-										? { ...meta, source: stranger, target: stranger }
+										? { ...meta, snapshot: stranger }
 										: { ...meta, source: stranger }
 								)
 							)

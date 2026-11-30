@@ -21,6 +21,8 @@ import {
 	emptyFingerprint,
 	emptySnapshot,
 	folderParts,
+	metaSource,
+	metaTarget,
 	timestampText
 } from "#compiler/plan/migrate.ts"
 import type { ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
@@ -260,9 +262,9 @@ export const committedChain = <F extends FileText>(
 	): { readonly stop: ReadFolderInput<F> | undefined; readonly reached: string } => {
 		const folder = placed[at]
 		const meta = folder === undefined ? undefined : own(folder.meta)
-		return meta === undefined || meta.source !== reached
+		return meta === undefined || metaSource(meta) !== reached
 			? { stop: folder, reached }
-			: walk(at + 1, meta.target)
+			: walk(at + 1, metaTarget(meta))
 	}
 	const { stop, reached } = walk(0, emptyFingerprint(schema.ident))
 	return {

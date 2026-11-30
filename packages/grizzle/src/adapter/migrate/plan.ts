@@ -14,7 +14,14 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
 import type { SchemaFingerprint } from "#compiler/plan/common.ts"
-import { decideFolder, findMarkers, lossDecisions, lossText } from "#compiler/plan/migrate.ts"
+import {
+	decideFolder,
+	findMarkers,
+	lossDecisions,
+	lossText,
+	metaSource,
+	metaTarget
+} from "#compiler/plan/migrate.ts"
 import type { Redraft } from "#compiler/plan/migration.ts"
 import type { LedgerState, RecordedFolder } from "#compiler/plan/serve.ts"
 
@@ -56,8 +63,8 @@ export interface ApplyPlan {
 const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 	const done: RecordedFolder = {
 		folder: folder.name,
-		source: folder.meta.source,
-		target: folder.meta.target,
+		source: metaSource(folder.meta),
+		target: metaTarget(folder.meta),
 		files: folder.files.length,
 		meta: folder.metaDigest,
 		completed: Arr.map(folder.files, (f) => ({
@@ -66,7 +73,11 @@ const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 			digest: f.digest
 		}))
 	}
-	return { latest: folder.meta.target, complete: [...state.complete, done], partial: undefined }
+	return {
+		latest: metaTarget(folder.meta),
+		complete: [...state.complete, done],
+		partial: undefined
+	}
 }
 
 /** The applied files of the recorded folders whose texts are no longer the ones that ran. */

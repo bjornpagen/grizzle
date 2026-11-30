@@ -36,6 +36,7 @@ import {
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
 import type { LedgerState, RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
+import { metaTarget } from "#compiler/deploy/render/folder.ts"
 import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
@@ -315,7 +316,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					latest:
 						c.complete === 0
 							? emptyFingerprint(shop)
-							: defined(ran[c.complete - 1], "the latest complete folder").meta.target,
+							: metaTarget(defined(ran[c.complete - 1], "the latest complete folder").meta),
 					complete: Arr.map(Arr.take(ran, c.complete), (f, i) => recordedAt(i, f, f.files.length)),
 					partial:
 						partial === undefined
@@ -437,7 +438,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 										folder: folder.name,
 										kind: "redraft",
 										ordinals: run,
-										record: { meta: folder.metaDigest, target: folder.meta.target }
+										record: { meta: folder.metaDigest, target: metaTarget(folder.meta) }
 									}
 								})
 							}
@@ -552,9 +553,9 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/decide.ts",
-				original: "\tif (partial.source !== folder.meta.source) {",
+				original: "\tif (partial.source !== metaSource(folder.meta)) {",
 				replacement:
-					"\tif (partial.source !== folder.meta.source && partial.meta === folder.metaDigest) {",
+					"\tif (partial.source !== metaSource(folder.meta) && partial.meta === folder.metaDigest) {",
 				why: "A redraft of another source resumes; the plan's property fails."
 			},
 			{

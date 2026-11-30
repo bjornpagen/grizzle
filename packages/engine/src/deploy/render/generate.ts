@@ -434,8 +434,7 @@ export const customMigration = (input: {
 			kind: "custom",
 			schemaName: input.snapshot.schemaName,
 			schema: input.snapshot.schema,
-			source: input.snapshot.fingerprint,
-			target: input.snapshot.fingerprint,
+			snapshot: input.snapshot.fingerprint,
 			laws: folderLaws(input.snapshot, input.snapshot, [])
 		}
 		return { name, meta, metaText: unwrap(writeMeta(meta)), files: [] }

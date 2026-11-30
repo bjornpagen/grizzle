@@ -87,7 +87,6 @@ import {
 	type RecordMiss,
 	recordMisses,
 	timestampGen,
-	twoSnapshots,
 	wordsGen,
 	writtenText
 } from "#test/unit/deploy/folder.fixtures.ts"
@@ -375,10 +374,7 @@ export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarat
 							}
 							return
 						}
-						const text =
-							fault.kind === "custom with two snapshots"
-								? succeeded(writeMeta(twoSnapshots(meta)), "a sealed custom meta of two snapshots")
-								: chunked(handEdited(meta, faultedMeta(meta, fault)))
+						const text = chunked(handEdited(meta, faultedMeta(meta, fault)))
 						const read = readMeta(text)
 						if (Result.isSuccess(read)) {
 							assert.fail(`${Formatter.format(fault)} is read`)

@@ -248,8 +248,7 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 							kind: "custom",
 							schemaName: "s",
 							schema: "s",
-							source: SchemaFingerprint(Str.repeat(64)("0")),
-							target: SchemaFingerprint(Str.repeat(64)("0")),
+							snapshot: SchemaFingerprint(Str.repeat(64)("0")),
 							laws: { schemas: [], constraintToLaw: { tables: {}, domains: {} } }
 						},
 						metaText: text(x.meta),

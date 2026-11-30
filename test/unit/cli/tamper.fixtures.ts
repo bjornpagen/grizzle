@@ -483,7 +483,9 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const read = succeeded(decodeMeta(chunked(text)))
 				yield* fs.writeFileString(
 					meta,
-					joined(succeeded(writeMeta({ ...read, source: read.target })))
+					joined(
+						succeeded(writeMeta(read.kind === "drafted" ? { ...read, source: read.target } : read))
+					)
 				)
 				const tampered: Tampered = {
 					stage: "snapshot",
