@@ -46,7 +46,7 @@ import {
 	fieldTermsOf,
 	termText
 } from "#compiler/ir/desc.ts"
-import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
+import { fieldReads, type TypedLiteral } from "#compiler/ir/expr.ts"
 import type {
 	AxisKind,
 	AxisPair,
@@ -209,18 +209,19 @@ const sameSideColumn = (a: SideColumn, b: SideColumn): boolean => {
  * The field a planned column's values are of, whose descriptor and type size an index entry over it: a field itself,
  * or the field a law column holds the values of (a pred term's is its natural field).
  */
-const plannedField = (c: PlannedColumn): LawField => {
-	if (c.kind === "field") {
-		return c.field
-	}
-	const column = c.column
-	switch (column.kind) {
-		case "term":
-			return column.term.column
+const plannedField = (c: PlannedColumn): LawField =>
+	c.kind === "field" ? c.field : heldField(c.column)
+
+/** The field whose values a law column holds, its type the column's and an index entry over it sized as one of the
+ * field's: a term's own field, a constant's target field, a drawn column's or a counted predecessor's count. */
+export const heldField = (c: LawColumnPlan): LawField => {
+	switch (c.kind) {
 		case "constant":
 		case "drawn":
 		case "indexPred":
-			return column.field
+			return c.field
+		case "term":
+			return c.term.column
 	}
 }
 
@@ -1894,7 +1895,7 @@ class RowConditions {
 		if (c.kind === "field") {
 			return { kind: "field", field: c.field.name }
 		}
-		return this.#leaf({ kind: "law", column: c.column, type: heldType(c.column) })
+		return this.#leaf({ kind: "law", column: c.column, type: heldField(c.column).type })
 	}
 
 	literal(literal: TypedLiteral, type: ScalarType): ExprDesc {
@@ -1930,16 +1931,6 @@ class RowConditions {
 }
 
 /** The type of the values a law column holds: its field's. */
-const heldType = (column: LawColumnPlan): ScalarType => {
-	switch (column.kind) {
-		case "constant":
-		case "drawn":
-		case "indexPred":
-			return column.field.type
-		case "term":
-			return column.term.column.type
-	}
-}
 
 /** Whether PostgreSQL generates a column: a generated field, or a law column generated from its row. */
 const isGenerated = (c: PlannedColumn): boolean => {
@@ -2848,22 +2839,8 @@ interface FoldLaw {
 }
 
 /** Whether a field's writing generates it by an expression that reads `field`. */
-const readsField = (writing: LawField["writing"], field: LawField): boolean => {
-	if (writing.kind !== "generated") {
-		return false
-	}
-	const names = new Set<string>()
-	const visit = (e: ScalarExpr): void => {
-		if (e.kind === "column") {
-			names.add(e.column.name)
-		}
-		for (const a of e.args) {
-			visit(a)
-		}
-	}
-	visit(writing.expr)
-	return names.has(field.name)
-}
+const readsField = (writing: LawField["writing"], field: LawField): boolean =>
+	writing.kind === "generated" && fieldReads([writing.expr]).includes(field.name)
 
 /** The columns a family's owner axis writes on its members by ON UPDATE CASCADE: its group and every carried source,
  * where it carries any; none where it carries none, which is no foreign key of its own, nor for a tree's, which takes

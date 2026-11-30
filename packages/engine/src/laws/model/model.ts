@@ -117,6 +117,7 @@ import { keyOf } from "#compiler/laws/model/names.ts"
 import {
 	breaksKey,
 	type CheckPredicate,
+	heldField,
 	type LawColumnPlan,
 	type LawPlan,
 	type NativePlan,
@@ -2003,19 +2004,6 @@ const uniqueOrders = (
 	return (unique) => {
 		const columns = chosen.get(columnSetText(unique.relation.name, unique.columns))
 		return columns === undefined ? unique : { ...unique, columns }
-	}
-}
-
-/** The field whose values a law column holds, its type the column's and an index entry over it sized as one of the
- * field's: a term's own field, a constant's target field, a drawn column's or a counted predecessor's count. */
-const heldField = (c: LawColumnPlan): LawField => {
-	switch (c.kind) {
-		case "constant":
-		case "drawn":
-		case "indexPred":
-			return c.field
-		case "term":
-			return c.term.column
 	}
 }
 
