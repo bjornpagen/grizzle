@@ -284,7 +284,7 @@ export interface FillFamily {
 
 /** A fold as the host steps it (ir/family.ts FamilyFold): its monoid, and its step side's selection, each conjunct the
  * table of an expression over the member's row. */
-export interface FillFold {
+interface FillFold {
 	readonly monoid: MonoidName
 	readonly where: ReadonlyArray<ExprTable>
 }

@@ -11,7 +11,7 @@ import { frozenRecordOf, isList, isRecord } from "#compiler/core/record.ts"
  * How an attachment's relation holds its child's records: as an array at its place, nested in its parent's fact at its
  * count, an option, the one child or an arm, each stated apart under its own relation.
  */
-export type RecordsHolding = "array" | "option" | "one" | "arm"
+type RecordsHolding = "array" | "option" | "one" | "arm"
 
 /**
  * A relation that holds records, as its insert reads it: its name, its key's fields in order, its stored columns, each
@@ -25,7 +25,7 @@ export interface RecordsHolder {
 }
 
 /** An attachment's records: its name in its parent's rows, how its relation holds them, and the relation as a holder. */
-export interface RecordsAttachment {
+interface RecordsAttachment {
 	readonly name: string
 	readonly holding: RecordsHolding
 	readonly holder: RecordsHolder
@@ -45,7 +45,7 @@ export interface RecordsLayout {
  * Why a found row or an entry is none of a records' rows, refused by the reader of the facts as its caller refuses: the
  * compile's as a malformed description of its call, a served login's as a broken contract.
  */
-export type RecordsRefusal = (what: string) => never
+type RecordsRefusal = (what: string) => never
 
 /** One fact of a records' insert: its fields' values under their keys, and at each array's count the members it nests. */
 interface RecordsFact {

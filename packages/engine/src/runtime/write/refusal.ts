@@ -35,7 +35,7 @@ export type LawDetail =
 	| { readonly kind: "foreign"; readonly detail: string }
 
 /** What a DETAIL raised under SQLSTATE 40Z01 says: the concurrent change a write statement met. */
-export interface ChangeDetail {
+interface ChangeDetail {
 	readonly reason: ConcurrentChangeTag
 	readonly relation: string
 }

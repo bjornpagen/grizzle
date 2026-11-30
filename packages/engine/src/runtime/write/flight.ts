@@ -117,7 +117,7 @@ export interface FlightForm {
  * A single statement's form loaded: the form a call sends where `holdsFact` says which of its inputs hold a fact, of
  * the units it sends (parted.ts sentUnits), none where it sends none.
  */
-export interface PartedFlight {
+interface PartedFlight {
 	readonly sentFor: (holdsFact: (input: NeededInput) => boolean) => FlightForm | undefined
 	/**
 	 * Whether a call's facts may be cut into executions of a share each (bind.ts batchedExecutions): every unit sent

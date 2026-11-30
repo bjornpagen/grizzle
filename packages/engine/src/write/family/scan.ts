@@ -130,7 +130,7 @@ export interface Scanned extends PerGroup {
 }
 
 /** What a scan draws: a family's member columns, each with its rule, in the order the family fills them. */
-export interface ScanSpec {
+interface ScanSpec {
 	readonly family: Family
 	readonly member: LawRelation
 	readonly drawn: ReadonlyArray<FillColumn>

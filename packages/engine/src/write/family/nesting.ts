@@ -77,7 +77,7 @@ export interface Reached {
  * - `counted`: the ChangeSet's own rows of a counted family's member, which the rows the nesting writes include, once the
  *   counted family's fill completes them.
  */
-export type NestingRoot =
+type NestingRoot =
 	| { readonly kind: "plain" }
 	| { readonly kind: "tree"; readonly family: Family }
 	| { readonly kind: "counted" }

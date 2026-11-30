@@ -58,7 +58,7 @@ export const arrayElements = (text: string): ReadonlyArray<string> => {
  * Where a fused child column's text comes from: a field of the array's element, or the parent row's column it is
  * correlated to, of the same type, which the parent row delivers instead: equal values decode to one host value.
  */
-export type FusedSource =
+type FusedSource =
 	| { readonly from: "element" }
 	| { readonly from: "parent"; readonly parent: string }
 

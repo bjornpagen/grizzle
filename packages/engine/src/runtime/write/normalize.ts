@@ -244,7 +244,7 @@ export interface GroupData {
 }
 
 /** A member an enumerated input reads, by its member slot's name, with what admits its facts, whose faults name it. */
-export interface InputMember<N> {
+interface InputMember<N> {
 	readonly name: string
 	readonly normalize: N
 }
@@ -252,7 +252,7 @@ export interface InputMember<N> {
 /** An enumerated input as normalization runs it (`InputData`), each member with the normalizer that admits its facts,
  * and a single input with the key generations its slot's heading lists, which its facts are filled with
  * (`SlotFill`). */
-export type BindInput =
+type BindInput =
 	| {
 			readonly kind: "single"
 			readonly act: SingleAct
@@ -284,7 +284,7 @@ export interface BindGroup {
  * its field, the column its statement writes and PostgreSQL's CHECK proves again (ir/law.ts FieldWriting
  * `keyGenerated`). A slot of none fills nothing.
  */
-export interface SlotFill {
+interface SlotFill {
 	readonly stated: EvaluatedRelation
 	readonly generations: ReadonlyArray<{ readonly field: string; readonly generation: Generation }>
 }
@@ -512,7 +512,7 @@ export type HostSpanKey =
  * fact meet at such a key in their statements, the insert after the put (write/frontend/schedule.ts), whose arbiter or
  * probe meets the put's fact as a stored one. Every other key compares every addition.
  */
-export type AdditionOp = "put" | "insert"
+type AdditionOp = "put" | "insert"
 
 /** Whose additions a checked key compares: every addition's, or one kind's (`AdditionOp`). */
 type KeyCompares = "every" | AdditionOp
@@ -558,7 +558,7 @@ interface CheckedKeys {
  * query entry's; `relation`, the stored relation they write, a query entry's target, whose declared keys the checks
  * compare and whose table's constraints refuse a pair at one; and the checks.
  */
-export interface CheckedFacts {
+interface CheckedFacts {
 	readonly stated: RoleRelationName
 	readonly relation: StoredRelationName
 	readonly host: CheckedKeys

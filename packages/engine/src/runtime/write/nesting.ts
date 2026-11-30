@@ -86,7 +86,7 @@ export interface NestedLayoutData {
 
 /** A sequence a nesting reaches (`Reached`), the level of its members: what its facts split along, with the heading
  * each member's own fields are admitted by. */
-export interface NestedSequence extends SplitFamily {
+interface NestedSequence extends SplitFamily {
 	readonly heading: Heading
 }
 

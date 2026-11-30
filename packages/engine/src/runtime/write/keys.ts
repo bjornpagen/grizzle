@@ -34,7 +34,7 @@ export interface Grouped {
 }
 
 /** Which side of a family's group a row stands on: a member's group fields, or its owner's key fields, each pair's. */
-export type GroupSide = "member" | "owner"
+type GroupSide = "member" | "owner"
 
 /**
  * The reader of a row's group in a family, its group key texts keyed (core/text.ts TextsId), in the order the

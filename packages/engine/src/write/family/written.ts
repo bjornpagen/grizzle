@@ -96,7 +96,7 @@ import { bound, probeKey } from "#compiler/write/probe.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
 
 /** An update's rows: each fact after the update and before, a put's update's result. */
-export type UpdateResult = Extract<PutResult, { readonly kind: "update" }>
+type UpdateResult = Extract<PutResult, { readonly kind: "update" }>
 
 /** One part of a family write's rows: the relation its rows are facts of, what they mean, and how many columns they hold
  * behind their tag. */
@@ -421,7 +421,7 @@ export const taggedRows = (
  * family's group order, the first slot it draws, none where it draws no member, and its count as the statement leaves
  * it.
  */
-export interface SeamGroups {
+interface SeamGroups {
 	readonly name: string
 	readonly group: NonEmptyReadonlyArray<string>
 	readonly first: string
@@ -593,7 +593,7 @@ export const seamUpdate = (
 
 /** A recounted family's last member as its owner's recount reads it: the column of its count, and the column of each
  * end the family's last axis carries, by the owner's field's key. */
-export interface RecountedLast {
+interface RecountedLast {
 	readonly family: Family
 	readonly last: { readonly count: string; readonly columns: ReadonlyMap<ColumnKey, string> }
 }
@@ -694,7 +694,7 @@ export const ownerReadsOf = (drawn: ReadonlyArray<FillColumn>): OwnerReads =>
  * - `stored`: at each group's first drawn slot, which the CTE `groups` holds beside the group's key, each group drawn
  *   from past slot 0 continuing its seed, its stored member at the slot before.
  */
-export type DrawStart =
+type DrawStart =
 	| { readonly kind: "base" }
 	| {
 			readonly kind: "stored"
@@ -711,7 +711,7 @@ export type DrawStart =
  * starts (`DrawStart`), the owner columns its owner copies read (`OwnerReads`), the member columns the rows carry, by key,
  * and the rows themselves at their final slots, in the shape `rows` gives them (scan.ts ScanRows).
  */
-export interface FamilyDraw {
+interface FamilyDraw {
 	readonly family: Family
 	readonly member: RelationInfo
 	readonly drawn: ReadonlyArray<FillColumn>

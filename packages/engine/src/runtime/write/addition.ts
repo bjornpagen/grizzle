@@ -31,7 +31,7 @@ export interface NestedShape {
  * the node's fact states but its families' count fields. The two are apart so a reading keeps the shape and drops the
  * fields once each level is read (nesting.ts nestedReader).
  */
-export interface NestedAddition {
+interface NestedAddition {
 	readonly shape: NestedShape
 	readonly facts: ReadonlyArray<Readonly<Record<string, unknown>>>
 }

@@ -68,7 +68,7 @@ export interface OutcomeContext {
  * query entry's it writes the relation through); and the installation's codes, which a witness's closed ids and sets
  * are read by.
  */
-export interface WitnessRelations {
+interface WitnessRelations {
 	readonly relations: ReadonlyMap<
 		string,
 		{

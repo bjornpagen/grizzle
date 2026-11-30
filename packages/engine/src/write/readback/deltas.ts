@@ -217,7 +217,7 @@ export const carriedStash = (
 	)
 
 /** The names a carried side's fill riding its statement defines (`carriedStash`). */
-export type CarriedNames = StashNames & RidingNames
+type CarriedNames = StashNames & RidingNames
 
 /** The names of `carrier`'s fill riding its statement, drawn from `supply`. */
 export const carriedNames = (carrier: WriteCarrier, supply: NameSupply): CarriedNames => {

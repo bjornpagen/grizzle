@@ -271,7 +271,7 @@ type Rejected =
 	| { readonly kind: "generated-rejected"; readonly rejection: GeneratedRejection }
 
 /** What binding one application's rows on the host gives (`bindRows`): its bound rows, or its refusal. */
-export type RowsResult = BoundRows | Rejected
+type RowsResult = BoundRows | Rejected
 
 /** What binding one application gives (`bindWrite`): its bound write, or its refusal. */
 export type BindResult = BoundWrite | Rejected
