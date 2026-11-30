@@ -79,6 +79,7 @@ import { plainType } from "#compiler/scalar/native.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import type { Dml, EmittedSql, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import {
+	AdviceScope,
 	freshNames as startNames,
 	type NameMap,
 	NameSupply,
@@ -111,13 +112,10 @@ import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { noExclusion, type WriteExclusion } from "#compiler/runtime/write/flight.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
-import type { FamilyWriteStep } from "#compiler/runtime/write/steps.ts"
-import type { UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { FamilyWriteStep, UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
-import { unprintedText } from "#compiler/sql/emit.ts"
-import type { Emitting } from "#compiler/sql/emit.ts"
-import { AdviceScope } from "#compiler/sql/naming.ts"
+import { type Emitting, unprintedText } from "#compiler/sql/emit.ts"
 import { type AddedRows, unitSql } from "#compiler/write/delete/unit.ts"
 import {
 	type AppendedMember,
@@ -164,13 +162,17 @@ import {
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
 import { admittedFlight } from "#compiler/write/program/admission.ts"
-import { castsNothing, settledArtifact } from "#compiler/write/program/artifact.ts"
 import {
+	type Access,
+	carrierAccess,
+	castsNothing,
 	DependencyTracker,
 	type FormText,
 	type PlacedStatement,
 	type RidingReadBack,
+	relationAccess,
 	resultHeading,
+	settledArtifact,
 	singleStatementSpec,
 	type WriteArtifact,
 	wholeText,
@@ -314,12 +316,12 @@ export const uniqueAbortsOf = (
 }
 
 /** What a statement's input reads: the carriers it scans and the stored relations a described member reads. */
-const inputReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<string> =>
+const inputReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<Access> =>
 	inputs.flatMap((input) =>
 		input.kind === "carrier"
-			? [`carrier:${input.carrier.name}`]
+			? [carrierAccess(input.carrier.name)]
 			: input.kind === "described"
-				? input.node.meta.reads.map((r) => `relation:${r}`)
+				? input.node.meta.reads.map(relationAccess)
 				: []
 	)
 
@@ -331,11 +333,11 @@ const inputReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<string> =>
 const boundReads = (
 	bound: ReadonlyMap<ParamId, WriteCarrier>,
 	roots: ReadonlyArray<RelNode>
-): ReadonlyArray<string> =>
+): ReadonlyArray<Access> =>
 	bound.size === 0
 		? []
-		: [...boundParamsRead(roots)].map(
-				(param) => `carrier:${defined(bound.get(param), "a carried bound input's carrier").name}`
+		: [...boundParamsRead(roots)].map((param) =>
+				carrierAccess(defined(bound.get(param), "a carried bound input's carrier").name)
 			)
 
 /** The nodes a planned write lowers: its described input, its exception's, and the region a deletion is anchored on. */
@@ -978,7 +980,7 @@ const ridingFamily = (
 }
 
 /** What the statement filling a carried side's carrier writes, for the dependency tracker. */
-const carriedAccess = (carried: CarriedSide): string => `carrier:${carried.carrier.name}`
+const carriedAccess = (carried: CarriedSide): Access => carrierAccess(carried.carrier.name)
 
 /** A statement placed at the next position: its step, its spec, its audited AST, how its text is sent and the
  * read-backs riding it. */
@@ -1201,21 +1203,21 @@ const optimizedPlacement = (
 		recorded.push({ action, position })
 	}
 	/** The shared carriers a described member's statement reads, and the carriers of the bound inputs it reads. */
-	const sharedReads = (node: RelNode): ReadonlyArray<string> => [
-		...sharing.carriersRead(node).map((carrier) => `carrier:${carrier}`),
+	const sharedReads = (node: RelNode): ReadonlyArray<Access> => [
+		...sharing.carriersRead(node).map(carrierAccess),
 		...boundReads(plan.bound, [node])
 	]
 	/** What a read-back's statement reads: the relations its query reads, the bound inputs' carriers and the carriers of
 	 * the delta sides it reads carried (WritePlan `carried`). */
-	const readBackReads = (read: ReadBack): ReadonlyArray<string> => [
-		...read.node.meta.reads.map((r) => `relation:${r}`),
+	const readBackReads = (read: ReadBack): ReadonlyArray<Access> => [
+		...read.node.meta.reads.map(relationAccess),
 		...boundReads(plan.bound, [read.node]),
 		...read.deltas.flatMap((d) => {
 			const carrier = plan.carried.get(deltaTarget(frontend.deltaEntries, d.relation))?.get(d.side)
-			return carrier === undefined ? [] : [`carrier:${carrier.name}`]
+			return carrier === undefined ? [] : [carrierAccess(carrier.name)]
 		})
 	]
-	const describedReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<string> =>
+	const describedReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<Access> =>
 		inputs.flatMap((input) => (input.kind === "described" ? sharedReads(input.node) : []))
 	/** The statements an action's next statement follows: its own so far and those of the actions it depends on. */
 	const actionDeps = (action: PlanAction): ReadonlyArray<number> =>
@@ -1244,11 +1246,11 @@ const optimizedPlacement = (
 	/** What a planned write reads and writes after which actions, for the dependency tracker. */
 	const writeAccess = (
 		step: PlannedWrite
-	): readonly [ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<number>] => {
+	): readonly [ReadonlyArray<Access>, ReadonlyArray<Access>, ReadonlyArray<number>] => {
 		const inputs = [step.input, ...(step.op === "exactDelete" ? step.except : [])]
 		return [
-			[...inputReads(inputs), ...describedReads(inputs), `relation:${step.relation.name}`],
-			[`relation:${step.relation.name}`],
+			[...inputReads(inputs), ...describedReads(inputs), relationAccess(step.relation.name)],
+			[relationAccess(step.relation.name)],
 			actionDeps(step.action)
 		]
 	}
@@ -1262,7 +1264,7 @@ const optimizedPlacement = (
 		readBacks: ReadonlyArray<ReadBack>,
 		carries: ReadonlyArray<CarriedSide>
 	): ReadonlyArray<number> => {
-		const relations = placementRelations(placement).map((r) => `relation:${r}`)
+		const relations = placementRelations(placement).map(relationAccess)
 		const { node } = placement
 		const sources =
 			node.kind === "unit"
@@ -1286,11 +1288,8 @@ const optimizedPlacement = (
 				placed(
 					() => buildFillCarrier(w, carrier, { kind: "member", node: input.node }),
 					tracker.add(
-						[
-							...input.node.meta.reads.map((r) => `relation:${r}`),
-							...boundReads(plan.bound, [input.node])
-						],
-						[`carrier:${carrier.name}`]
+						[...input.node.meta.reads.map(relationAccess), ...boundReads(plan.bound, [input.node])],
+						[carrierAccess(carrier.name)]
 					),
 					() => ({
 						kind: "carrier",
@@ -1325,11 +1324,8 @@ const optimizedPlacement = (
 				)
 				break
 			case "fillMember": {
-				const reads = [
-					...step.node.meta.reads.map((r) => `relation:${r}`),
-					...sharedReads(step.node)
-				]
-				const deps = tracker.add(reads, [`carrier:${step.carrier.name}`])
+				const reads = [...step.node.meta.reads.map(relationAccess), ...sharedReads(step.node)]
+				const deps = tracker.add(reads, [carrierAccess(step.carrier.name)])
 				placed(
 					() => buildFillCarrier(w, step.carrier, { kind: "member", node: step.node }),
 					deps,
@@ -1345,10 +1341,10 @@ const optimizedPlacement = (
 			case "fillShare": {
 				const { share } = step
 				const reads = [
-					...share.node.meta.reads.map((r) => `relation:${r}`),
+					...share.node.meta.reads.map(relationAccess),
 					...boundReads(plan.bound, [share.node])
 				]
-				const deps = tracker.add(reads, [`carrier:${step.carrier.name}`])
+				const deps = tracker.add(reads, [carrierAccess(step.carrier.name)])
 				/** A shared sub-query's fill lowers its own copies rather than reading the carrier it fills. */
 				const fill = { ...w, cx: w.cx.withDispatch(sharing.filling(share)) }
 				placed(
@@ -1890,19 +1886,19 @@ const entryCheckOf = (
 
 /** The relations a check of a query entry reads beside its input: the entry's target and every relation its filter
  * reads. */
-const checkReads = (step: Extract<PlanStep, { readonly kind: "check" }>): ReadonlyArray<string> => {
+const checkReads = (step: Extract<PlanStep, { readonly kind: "check" }>): ReadonlyArray<Access> => {
 	const check = step.check
 	switch (check.kind) {
 		case "outside":
 			return []
 		case "claimed":
 			return [check.membership.target.name, ...queryUses(check.membership.filter).relations].map(
-				(r) => `relation:${r}`
+				relationAccess
 			)
 		case "membership": {
 			const filter = check.entry.filter
 			const read = filter.kind === "none" ? [] : [...queryUses(filter.query).relations]
-			return [check.entry.target.name, ...read].map((r) => `relation:${r}`)
+			return [check.entry.target.name, ...read].map(relationAccess)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { nominal } from "#compiler/core/brand.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -318,21 +319,35 @@ export const singleStatementSpec = (
 		dependsOn: Object.freeze([...dependsOn])
 	})
 
+declare const accessBrand: unique symbol
+
+/** What a statement reads or writes, as the dependency tracker tells them apart: a relation's facts, or a carrier's rows
+ * (`relationAccess`, `carrierAccess`). */
+export type Access = string & { readonly [accessBrand]: true }
+
+const access = nominal<string, Access>()
+
+/** The facts of the stored relation `relation`, as a statement reads or writes them. */
+export const relationAccess = (relation: string): Access => access(`relation:${relation}`)
+
+/** The rows of the carrier `carrier`, as a statement fills or reads them. */
+export const carrierAccess = (carrier: string): Access => access(`carrier:${carrier}`)
+
 /** The positions a statement depends on: every earlier statement that writes what it reads or writes, or reads what it
  * writes, over relations, carriers and sequences, with the earlier statements its action depends on. */
 export class DependencyTracker {
-	readonly #reads: Array<ReadonlySet<string>> = []
-	readonly #writes: Array<ReadonlySet<string>> = []
+	readonly #reads: Array<ReadonlySet<Access>> = []
+	readonly #writes: Array<ReadonlySet<Access>> = []
 
 	/** A statement that reads `reads` and writes `writes`, with no action of its own. */
-	add(reads: Iterable<string>, writes: Iterable<string>): ReadonlyArray<number> {
+	add(reads: Iterable<Access>, writes: Iterable<Access>): ReadonlyArray<number> {
 		return this.addAfter(reads, writes, [])
 	}
 
 	/** A statement of an action, which also depends on the earlier statements `also` of the actions it follows. */
 	addAfter(
-		reads: Iterable<string>,
-		writes: Iterable<string>,
+		reads: Iterable<Access>,
+		writes: Iterable<Access>,
 		also: Iterable<number>
 	): ReadonlyArray<number> {
 		const r = new Set(reads)

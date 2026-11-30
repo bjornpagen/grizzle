@@ -7,12 +7,12 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { servedDerivations } from "#compiler/analysis/derived/served.ts"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
-import type {
-	CheckedEntry,
-	CheckedSchema,
-	ClaimsMembership,
-	DerivedAnalysis
+import {
+	type CheckedEntry,
+	type CheckedSchema,
+	type ClaimsMembership,
+	closedTableOf,
+	type DerivedAnalysis
 } from "#compiler/analysis/schema.ts"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
