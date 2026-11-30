@@ -9,7 +9,7 @@ import {
 	type NamedDesc,
 	valueHeading
 } from "#compiler/ir/desc.ts"
-import type { OpenCallArg, OpenExpr } from "#compiler/ir/open.ts"
+import type { OpenCallArg, OpenExpr, OpenSource } from "#compiler/ir/open.ts"
 import {
 	decodedPathHeading,
 	piecesHeading,
@@ -312,8 +312,36 @@ export const callFields = <
  */
 const tokenField = regexField<string>(tokenPattern.source, [])
 
+/**
+ * The rows `desc` states, a source a rule matches as it matches a call's rows, of the heading its carriers name: each
+ * field its carrier's name, in their order, typed as the builder types that carrier (`${label} <name>`), the call
+ * reading no rows argument.
+ */
+const describedSource = <C extends Carriers>(
+	desc: OpenSource,
+	carriers: C,
+	label: string,
+	noun: string
+): Built & Headed<C> =>
+	callSourceValue(
+		desc,
+		heading(
+			Object.entries(carriers).map(
+				([name, carrier]) =>
+					[name, typed(describedField(carrier, `${label} ${name}`).scalar)] as const
+			),
+			[]
+		),
+		carriers,
+		[],
+		noun
+	)
+
 /** A token split's heading's descriptors: each token's place, a natural, and the token (tokenField). */
-const tokenCarriers = Object.freeze({ at: naturalDescriptor, token: tokenField })
+const tokenCarriers = Object.freeze({
+	[tokensHeading.at]: naturalDescriptor,
+	[tokensHeading.token]: tokenField
+})
 
 /**
  * r.tokens(text): the tokens of a whitespace-separated list, a source a rule matches as it matches a call's rows, of
@@ -323,21 +351,14 @@ const tokenCarriers = Object.freeze({ at: naturalDescriptor, token: tokenField }
  */
 export const tokensRows = (text: unknown): Built & Headed<typeof tokenCarriers> => {
 	const label = "r.tokens"
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "tokens" },
 			args: { text: valueArgument(text, `${label} text`) }
 		},
-		heading(
-			[
-				[tokensHeading.at, typed(describedField(naturalDescriptor, `${label} at`).scalar)],
-				[tokensHeading.token, typed(describedField(tokenField, `${label} token`).scalar)]
-			],
-			[]
-		),
 		tokenCarriers,
-		[],
+		label,
 		"a text's tokens"
 	)
 }
@@ -383,21 +404,14 @@ export const piecesRows = (
 	const label = "r.split"
 	const { separator: written, point } = separatorOf(separator, label)
 	const piece = pieceField(point)
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "pieces", separator: written },
 			args: { text: valueArgument(text, `${label} text`) }
 		},
-		heading(
-			[
-				[piecesHeading.at, typed(describedField(naturalDescriptor, `${label} at`).scalar)],
-				[piecesHeading.piece, typed(describedField(piece, `${label} piece`).scalar)]
-			],
-			[]
-		),
-		Object.freeze({ at: naturalDescriptor, piece }),
-		[],
+		Object.freeze({ [piecesHeading.at]: naturalDescriptor, [piecesHeading.piece]: piece }),
+		label,
 		"a text's pieces"
 	)
 }
@@ -406,7 +420,7 @@ export const piecesRows = (
 const restField = regexField<string>(wildcardPattern.source, ["su"])
 
 /** A rest's heading's descriptors: the text after the prefix (restField). */
-const restCarriers = Object.freeze({ rest: restField })
+const restCarriers = Object.freeze({ [restHeading.rest]: restField })
 
 /**
  * r.rest(text, prefix): the text after a prefix, a source a rule matches as it matches a call's rows, of `restHeading`:
@@ -417,7 +431,7 @@ const restCarriers = Object.freeze({ rest: restField })
  */
 export const restRows = (text: unknown, prefix: unknown): Built & Headed<typeof restCarriers> => {
 	const label = "r.rest"
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "rest" },
@@ -426,9 +440,8 @@ export const restRows = (text: unknown, prefix: unknown): Built & Headed<typeof 
 				prefix: valueArgument(prefix, `${label} prefix`)
 			}
 		},
-		heading([[restHeading.rest, typed(describedField(restField, `${label} rest`).scalar)]], []),
 		restCarriers,
-		[],
+		label,
 		"the rest of a text"
 	)
 }
@@ -449,27 +462,23 @@ export const splitLastRows = (
 	const label = "r.splitLast"
 	const { separator: written, point } = separatorOf(separator, label)
 	const after = pieceField(point)
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "splitLast", separator: written },
 			args: { text: valueArgument(text, `${label} text`) }
 		},
-		heading(
-			[
-				[splitLastHeading.before, typed(describedField(restField, `${label} before`).scalar)],
-				[splitLastHeading.after, typed(describedField(after, `${label} after`).scalar)]
-			],
-			[]
-		),
-		Object.freeze({ before: restField, after }),
-		[],
+		Object.freeze({
+			[splitLastHeading.before]: restField,
+			[splitLastHeading.after]: after
+		}),
+		label,
 		"a text split at its last separator"
 	)
 }
 
 /** A decoded path's heading's descriptors: the path its text spells, any text (restField), typed as its text's bound. */
-const decodedPathCarriers = Object.freeze({ path: restField })
+const decodedPathCarriers = Object.freeze({ [decodedPathHeading.path]: restField })
 
 /**
  * r.decodedPath(text): the path a percent-encoded URI path spells (RFC 3986 §2.1, §2.5), a source a rule matches as it
@@ -481,24 +490,20 @@ const decodedPathCarriers = Object.freeze({ path: restField })
  */
 export const decodedPathRows = (text: unknown): Built & Headed<typeof decodedPathCarriers> => {
 	const label = "r.decodedPath"
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "decodedPath" },
 			args: { text: valueArgument(text, `${label} text`) }
 		},
-		heading(
-			[[decodedPathHeading.path, typed(describedField(restField, `${label} path`).scalar)]],
-			[]
-		),
 		decodedPathCarriers,
-		[],
+		label,
 		"the path a text spells"
 	)
 }
 
 /** A target within a base's heading's descriptors: the reference's target, any text (restField), typed by its bound. */
-const resolvedWithinCarriers = Object.freeze({ target: restField })
+const resolvedWithinCarriers = Object.freeze({ [resolvedWithinHeading.target]: restField })
 
 /**
  * r.resolvedWithin(base, reference): a reference's target within its base (RFC 3986 §5.2), a source a rule matches as
@@ -512,7 +517,7 @@ export const resolvedWithinRows = (
 	reference: unknown
 ): Built & Headed<typeof resolvedWithinCarriers> => {
 	const label = "r.resolvedWithin"
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "split",
 			split: { kind: "resolvedWithin" },
@@ -521,12 +526,8 @@ export const resolvedWithinRows = (
 				reference: valueArgument(reference, `${label} reference`)
 			}
 		},
-		heading(
-			[[resolvedWithinHeading.target, typed(describedField(restField, `${label} target`).scalar)]],
-			[]
-		),
 		resolvedWithinCarriers,
-		[],
+		label,
 		"a reference's target within its base"
 	)
 }
@@ -548,7 +549,7 @@ const seriesEnd = (value: unknown, label: string) => {
 }
 
 /** A series' heading's descriptors: each element, an exact integer, as integer arithmetic counts. */
-const seriesCarriers = Object.freeze({ at: exactIntegerDescriptor })
+const seriesCarriers = Object.freeze({ [seriesHeading.at]: exactIntegerDescriptor })
 
 /**
  * r.series(low, high): each integer from `low` to `high`, both included, a source a rule matches as it matches a call's
@@ -559,18 +560,14 @@ const seriesCarriers = Object.freeze({ at: exactIntegerDescriptor })
  */
 export const seriesRows = (low: unknown, high: unknown): Built & Headed<typeof seriesCarriers> => {
 	const label = "r.series"
-	return callSourceValue(
+	return describedSource(
 		{
 			kind: "series",
 			low: seriesEnd(low, `${label} low`).expr,
 			high: seriesEnd(high, `${label} high`).expr
 		},
-		heading(
-			[[seriesHeading.at, typed(describedField(exactIntegerDescriptor, `${label} at`).scalar)]],
-			[]
-		),
 		seriesCarriers,
-		[],
+		label,
 		"a series"
 	)
 }
