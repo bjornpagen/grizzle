@@ -754,20 +754,19 @@ const createdKeys = (create: CreateIndex): NonEmptyReadonlyArray<KeyAt> =>
  */
 const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 	const schemas = new Map<string, Map<string, GatheredTable>>()
+	/** Each stored relation with its fields' names, an ordinary relation's fields and a stored derived relation's
+	 * heading. */
 	const relations = [
 		...Object.values(installation.laws.theory.relations).flatMap((t) =>
-			t.kind === "relation" ? [t.name] : []
+			t.kind === "relation" ? [{ relation: t.name, fieldNames: t.fields.map((f) => f.name) }] : []
 		),
-		...installation.checked.derived.map((a) => a.name)
+		...installation.checked.derived.map((a) => ({
+			relation: a.name,
+			fieldNames: a.heading.map((c) => c.name)
+		}))
 	]
-	const derivedHeadings = new Map(
-		installation.checked.derived.map((a) => [a.name, a.heading.map((c) => c.name)] as const)
-	)
-	for (const relation of relations) {
+	for (const { relation, fieldNames } of relations) {
 		const table = installation.names.relation(relation)
-		const fieldNames =
-			derivedHeadings.get(relation) ??
-			Object.keys(installation.owned.relations[relation]?.fields ?? {})
 		const fields = new Map(
 			fieldNames.map((field) => [installation.names.column(relation, field), field] as const)
 		)
