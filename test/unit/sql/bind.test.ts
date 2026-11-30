@@ -429,6 +429,11 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 							"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there"
 						)
 						break
+					case "tagged":
+						c.note(
+							"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once"
+						)
+						break
 					case "window":
 						c.note(
 							drawn.place.at === "a"
@@ -532,6 +537,12 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 				original: "\t\t\tif (!isDefinedEach(arms)) {\n",
 				replacement: "\t\t\tif (true) {\n",
 				why: "A reader's conjunct over a set operation is pushed into none of its arms: a fenced UNION nested in another's arm reads its stored rows whole, as rule-whole's reach of a region's roots read every node of every document for each write's judgement (10,017 rows at 2,500 documents, 20,017 at 5,000; INDEX_SCAN(node_ix_kind) and SEQ_SCAN where the region's document binds the read)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tif (name === "numeric") {\n',
+				replacement: '\tif (name === "numeric" && false) {\n',
+				why: "A numeric cast left unfolded: the reader's tag, 1::numeric, and each arm's are constants the binding reads no value of, so the tag is pushed into no arm, the arm tagged 2 stays in the derived UNION ALL beside the arm tagged 1, and T is read twice, where PostgreSQL proves the arm tagged 2 empty and plans no read of it."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

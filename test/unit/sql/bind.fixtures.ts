@@ -23,6 +23,7 @@ import {
 	asc,
 	binary,
 	call,
+	cast,
 	col,
 	columnDefinition,
 	core,
@@ -90,6 +91,7 @@ export type BindFeature =
 	| "a reader's conjunct moved beneath a fence, binding the read there"
 	| "a reader's conjunct over a column its derived table fixes, placed where the value is"
 	| "a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there"
+	| "a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once"
 	| "byte strings bound together, one equality of their row"
 	| "one byte string bound alone, an equality lookup"
 	| "a probe of a group in its order, an ordered seek of its group then its order"
@@ -124,6 +126,7 @@ export const bindFeatures = [
 	"a reader's conjunct moved beneath a fence, binding the read there",
 	"a reader's conjunct over a column its derived table fixes, placed where the value is",
 	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
+	"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once",
 	"byte strings bound together, one equality of their row",
 	"one byte string bound alone, an equality lookup",
 	"a probe of a group in its order, an ordered seek of its group then its order",
@@ -327,6 +330,7 @@ export type Place =
 	| { readonly kind: "fenced" }
 	| { readonly kind: "fixed through" }
 	| { readonly kind: "nested" }
+	| { readonly kind: "tagged" }
 	| { readonly kind: "hashed"; readonly both: boolean }
 	| { readonly kind: "ordered"; readonly how: "group" | "last"; readonly order: "a" | "d" }
 
@@ -368,7 +372,8 @@ const places: Arr.NonEmptyReadonlyArray<Place> = [
 	{ kind: "hashed", both: false },
 	{ kind: "ordered", how: "group", order: "a" },
 	{ kind: "ordered", how: "last", order: "a" },
-	{ kind: "ordered", how: "last", order: "d" }
+	{ kind: "ordered", how: "last", order: "d" },
+	{ kind: "tagged" }
 ]
 
 /** A case reading T at `place`, its literal equalities drawn (BindCase). */
@@ -407,6 +412,20 @@ export const bindAims: ReadonlyArray<readonly [BindFeature, Gen<BindCase>]> = [
 	[
 		"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
 		caseAt({ kind: "nested" })
+	],
+	[
+		"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once",
+		caseAt({ kind: "tagged" })
+	],
+	["a whole read beneath a window, at no partition", caseAt({ kind: "window", at: "b" })],
+	["a seek beneath a window, at its partition", caseAt({ kind: "window", at: "a" })],
+	[
+		"a derived table read per earlier row at its stored read's key",
+		(source): BindCase => ({
+			place: { kind: "joined", over: "stored" },
+			fixed: Arr.filter(fixedColumns, (f) => f !== "b" && source.draw(boolean)),
+			ranged: false
+		})
 	],
 	[
 		"a whole read of few values alone",
@@ -660,6 +679,33 @@ export const statementOf = (c: BindCase): Select => {
 				keyedSet([target(col("s", "w"))], [sRead], exists(test), "a read of S its reach tests")
 			)
 		}
+		case "tagged": {
+			/** A tag, numeric: an integer literal cast to numeric, as a closed relation's tag is read. */
+			const tag = (n: number) => cast(lit.int(n, types.integer), types.numeric)
+			const tagged = continuedAll(
+				"disjoint",
+				keyedSet(
+					[target(col("t", "b")), targetAs(tag(1), "g")],
+					[tRead],
+					whereOf(fixed),
+					"T's arm tagged 1"
+				),
+				keyedSet(
+					[target(col("x", "b")), targetAs(tag(2), "g")],
+					[table("app", "t", "x")],
+					undefined,
+					"T's arm tagged 2"
+				)
+			)
+			return select(
+				keyedSet(
+					[target(col("u", "b"))],
+					[derived(select(tagged), "u", false)],
+					eq(col("u", "g"), tag(1)),
+					"a read of T's arm tagged 1"
+				)
+			)
+		}
 		case "union": {
 			const united = continuedAll(
 				"disjoint",
@@ -886,6 +932,7 @@ export const specified = (c: BindCase): SpecifiedRead => {
 			return { kind: "index", probe: false, bound: sorted(["a", ...held]) }
 		case "top":
 		case "union":
+		case "tagged":
 		case "exists": {
 			const many = Arr.some(held, (f) => f !== "f")
 			if (many && Arr.contains(held, "a")) {
