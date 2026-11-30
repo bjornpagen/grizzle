@@ -738,6 +738,24 @@ export default defineConfig(
 		tests: { library: "installed", clockFree: ["test/**", "packages/cli-generator/test/**"] },
 		overrides: [
 			{
+				files: ["test/support/pg/adapter/support.ts"],
+				rules: active({
+					/** until's pause between looks at a fact a live session's backend makes true (pg_stat_activity, a socket's close):
+					 * the interval between reads of a state another process changes, which the test waits on; the verdict reads the
+					 * fact, never the time, and a fact that never holds is the runner's hung case. */
+					"testing/no-wall-clock-verdict": "off"
+				})
+			},
+			{
+				files: ["test/pg/adapter/warm-pool.fixtures.ts"],
+				rules: active({
+					/** The planted workload's own time on the live clock, which the pool under test reads: a burst's pause before it and
+					 * the reaper's window an idle session outlives; each verdict reads the sessions and plans that time leaves, never
+					 * the time. */
+					"testing/no-wall-clock-verdict": "off"
+				})
+			},
+			{
 				files: ["packages/cli-generator/test/support/capture-server.ts"],
 				rules: active({
 					/** The capture server plays its script: a scripted response's delay and each chunk's delay are what the property drew for the server to do (an idle stream, a late answer), the behaviour the generated CLI is checked against, never a wait for a fact. */
