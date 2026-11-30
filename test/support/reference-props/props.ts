@@ -3117,23 +3117,27 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		)
 		const srcFixed = new Set(fixedColumns(src))
 		/**
-		 * What a determinant's source attribute is given by in the region: the variable bound to it, the variables its
-		 * constant follows from, nothing for an attribute fixed in the source, a column of its class the scan binds, which
-		 * stands for it, or else its own hidden attribute; undefined only for a constant reading a region column no
-		 * variable is equal to.
+		 * What a determinant's source attribute is given by in the region: the variables its constant follows from, which
+		 * fix it in every row whether or not a variable is bound to it too (a constant propagation states beside a binding,
+		 * lower/optimize/propagate), the variable bound to it, nothing for an attribute fixed in the source, a column of its
+		 * class the scan binds, which stands for it, or else its own hidden attribute; undefined only for a constant reading
+		 * a region column no variable is equal to, bound to none.
 		 */
 		const givenBy = (
 			c: string
 		):
 			| { readonly given: ReadonlyArray<string>; readonly from: ReadonlyArray<string> }
 			| undefined => {
+			const needs = constant.get(c)
+			if (needs !== undefined) {
+				return { given: [c], from: needs }
+			}
 			const first = varsAt.get(c)?.[0]
 			if (first !== undefined) {
 				return { given: [c], from: [first] }
 			}
 			if (constant.has(c)) {
-				const needs = constant.get(c)
-				return needs === undefined ? undefined : { given: [c], from: needs }
+				return undefined
 			}
 			if (srcFixed.has(c)) {
 				return { given: [], from: [] }
@@ -3145,7 +3149,14 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 				? { given: [c], from: [hide(c)] }
 				: { given: [member], from: [memberVar] }
 		}
-		for (const d of determinantsOf(src)) {
+		/**
+		 * Each column a constant fixes and a variable is bound to, a determinant of its own (givenBy): the constant gives
+		 * it in every row, so it gives the variables bound to it and what it determines in the source.
+		 */
+		const fixings: ReadonlyArray<Determinant> = o.constants.flatMap((k) =>
+			varsAt.has(k.column) ? [{ columns: [k.column], at: bitsOf(srcAttributes, [k.column]) }] : []
+		)
+		for (const d of [...determinantsOf(src), ...fixings]) {
 			const givens = d.columns.map(givenBy)
 			if (!givens.every((g) => g !== undefined)) {
 				continue
