@@ -2389,16 +2389,19 @@ const noRow = "no row"
 
 /**
  * The restrictions a conjunct of a world view's reader pushed past its barrier (Binder `#world`) puts on the body's
- * stored reads, where PostgreSQL's planning of the installed text applies it, each added to `into` under the table read it
- * restricts: none at a query fenced by a WITH, LIMIT or OFFSET (allpaths.c subquery_is_pushdown_safe), where it is a
- * filter of its reader's scan; in each arm of a set operation but an EXCEPT (recurse_push_qual), through an arm that is
- * an append member as written (`appendMember`) to its one item, and none through an arm read through its wrapper,
- * fenced; through a pass-through projection (`passesThrough`), which PostgreSQL pulls up and the print folds, to its one
- * item; and through any other core's targets where they let it (`pushedCore`), to the one item it then reads, a derived
- * table's query or a table read, where it reads one item alone, else none, a filter or a join clause of the level. The
- * restrictions never reach the body's text: the body is bound as its installation bound it, its structure and its names
- * its installation's by construction, and each restriction only lets its table read's access path take what it fixes
- * (Binder `tableEntry`), as an index condition where an index serves it.
+ * stored reads, where PostgreSQL's planning of the installed text applies it, each added to `into` under the table read
+ * it restricts: none at a query fenced by a LIMIT or OFFSET (allpaths.c subquery_is_pushdown_safe), where it is a
+ * filter of its reader's scan, but past a WITH, which keeps PostgreSQL from pulling the query up (prepjointree.c
+ * is_simple_subquery) and never from pushing a qual into it (a world view's body that reads a claim holds the claims'
+ * MATERIALIZED CTE), the walk never entering a CTE, which no qual is pushed into; in each arm of a set operation but an
+ * EXCEPT (recurse_push_qual), through an arm that is an append member as written (`appendMember`) to its one item, and
+ * none through an arm read through its wrapper, fenced; through a pass-through projection (`passesThrough`), which
+ * PostgreSQL pulls up and the print folds, to its one item; and through any other core's targets where they let it
+ * (`pushedCore`), to the one item it then reads, a derived table's query or a table read, where it reads one item
+ * alone, else none, a filter or a join clause of the level. The restrictions never reach the body's text: the body is
+ * bound as its installation bound it, its structure and its names its installation's by construction, and each
+ * restriction only lets its table read's access path take what it fixes (Binder `tableEntry`), as an index condition
+ * where an index serves it.
  */
 const restrictionsPast = (
 	q: OperandSelect,
@@ -2406,13 +2409,7 @@ const restrictionsPast = (
 	c: Expr,
 	into: Map<FromSource, Array<Expr>>
 ): void => {
-	if (
-		opaque(c) ||
-		!qualifiersOf(c).has(alias) ||
-		q.with !== undefined ||
-		q.limit !== undefined ||
-		q.offset !== undefined
-	) {
+	if (opaque(c) || !qualifiersOf(c).has(alias) || q.limit !== undefined || q.offset !== undefined) {
 		return
 	}
 	const names = selectColumns(q)
