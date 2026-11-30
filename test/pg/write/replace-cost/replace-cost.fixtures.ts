@@ -40,7 +40,8 @@ const Doc = relation(
 		note: int8,
 		nodes: drawn(natural),
 		lines: drawn(natural),
-		tags: drawn(natural)
+		tags: drawn(natural),
+		places: drawn(natural)
 	},
 	["id"]
 )
@@ -63,36 +64,53 @@ const Line = relation("Line", { doc: int8, at: drawn(natural), words: int8 }, ["
 
 const Tag = relation("Tag", { doc: int8, label: int8 }, ["doc", "label"])
 
+const Asm = relation("Asm", { a: int8, note: int8, places: drawn(natural) }, ["a"])
+
+/** A Doc's placement of an assembly: a member of two counted families, the Doc's and the assembly's, which cross. */
+const Place = relation("Place", { doc: int8, a: int8 }, ["doc", "a"])
+
 /**
- * The box's schema: a Doc owning its tree of nodes, its lines and its tags, every relation mutable, since a replace
- * deletes the unit whole: a Doc's row inside the unit of its id, and its members inside the unit of their doc.
+ * The box's schema: a Doc owning its tree of nodes, its lines and its tags, and its placements of assemblies, each also
+ * a member of its assembly's counted family, so the two families cross (write/delete/unit.ts wholeAcross); every
+ * relation mutable, since a replace deletes the unit whole: a Doc's row inside the unit of its id, its members inside
+ * the unit of their doc, an assembly inside the unit of its own.
  */
 const build = (name: string) =>
 	schema(
 		name,
-		[Doc, Node, Line, Tag],
+		[Doc, Node, Line, Tag, Asm, Place],
 		[
 			tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] }),
 			counted(on(Node, "doc"), fin(Doc, "nodes")),
 			ordered(on(Line, "doc", "at"), fin(Doc, "lines")),
 			counted(on(Tag, "doc"), fin(Doc, "tags")),
+			counted(on(Place, "doc"), fin(Doc, "places")),
+			counted(on(Place, "a"), fin(Asm, "places")),
 			mutable(Doc),
 			mutable(Node),
 			mutable(Line),
 			mutable(Tag),
+			mutable(Asm),
+			mutable(Place),
 			unit("Document", { id: int8 }),
-			unit("Body", { doc: int8 })
+			unit("Body", { doc: int8 }),
+			unit("Assembly", { a: int8 })
 		]
 	)
 
 type Schema = ReturnType<typeof build>
 
-/** The replace's value beside the stored one: the same, or one changed at its first child, line or tag. */
+/**
+ * The replace's value beside the stored one: the same, or one changed at its first child, line or tag; or the same,
+ * beside a new Doc placing the unit's first assembly, whose group grows, so the unit keeps none of its placements: each
+ * reached across the crossing from that assembly's (write/delete/unit.ts wholeAcross).
+ */
 const situations = [
 	"replaced unchanged",
 	"its first child changed",
 	"its first line changed",
-	"its first tag changed"
+	"its first tag changed",
+	"replaced unchanged beside a new doc placing one of its assemblies"
 ] as const
 
 type Situation = (typeof situations)[number]
@@ -169,11 +187,18 @@ const unitFacts = (doc: bigint, rows: number, changed: Situation, tree: TreeShap
 		tags: Arr.map(indices(rows), (i) => ({
 			doc,
 			label: BigInt(i) + bump("its first tag changed", i)
-		}))
+		})),
+		places: Arr.map(indices(rows), (i) => ({ doc, a: assemblyOf(doc, i) }))
 	}
 }
 
-/** The units `units` inserted, each a doc's id, size and changed row (unitFacts). */
+/** The `i`th assembly a Doc places, its own: no two Docs of the box share one but the new Doc of the crossing. */
+const assemblyOf = (doc: bigint, i: number): bigint => doc * 1_000_000n + BigInt(i)
+
+/**
+ * The units `units` inserted, each a doc's id, size and changed row (unitFacts); and, `placing`, a new Doc of no tree,
+ * line or tag placing the first assembly of the unit of doc 1, the crossing's (`situations`).
+ */
 const insertOf = (
 	s: Schema,
 	units: ReadonlyArray<{
@@ -181,14 +206,14 @@ const insertOf = (
 		readonly rows: number
 		readonly changed: Situation
 		readonly tree: TreeShape
-	}>
+	}>,
+	placing: boolean
 ) => {
 	const facts = Arr.map(units, (u) => unitFacts(u.doc, u.rows, u.changed, u.tree))
+	const placer = placing ? [{ id: 3n, note: 0n, lines: [] }] : []
+	const placed = placing ? [{ doc: 3n, a: assemblyOf(1n, 0) }] : []
 	return ChangeSet.empty(s)
-		.insert(
-			Doc,
-			Arr.map(facts, (f) => f.doc)
-		)
+		.insert(Doc, [...Arr.map(facts, (f) => f.doc), ...placer])
 		.insert(
 			Node,
 			Arr.map(facts, (f) => f.node)
@@ -197,7 +222,14 @@ const insertOf = (
 			Tag,
 			Arr.flatMap(facts, (f) => f.tags)
 		)
+		.insert(Place, [...Arr.flatMap(facts, (f) => f.places), ...placed])
 }
+
+/** The assemblies `units` place, stored before them. */
+const assembliesOf = (units: ReadonlyArray<{ readonly doc: bigint; readonly rows: number }>) =>
+	Arr.flatMap(units, (u) =>
+		Arr.map(indices(u.rows), (i) => ({ a: assemblyOf(u.doc, i), note: 0n }))
+	)
 
 /**
  * What one size's write cost: the rows its unit delete read and paired, the rows all its statements did, and the pages
@@ -246,20 +278,31 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				{ discard: true }
 			)
 			const db = yield* openFull(fx, S)
-			const stored = yield* observedChange(
+			const units = [
+				{ doc: 1n, rows, changed: "replaced unchanged", tree },
+				{ doc: 2n, rows: beside, changed: "replaced unchanged", tree: "a complete tree" }
+			] as const
+			const assemblies = yield* observedChange(
 				db,
-				insertOf(S, [
-					{ doc: 1n, rows, changed: "replaced unchanged", tree },
-					{ doc: 2n, rows: beside, changed: "replaced unchanged", tree: "a complete tree" }
-				]),
+				ChangeSet.empty(S).insert(Asm, assembliesOf(units)),
 				attemptLabel,
 				{ kind: "none" }
 			)
+			const assembled = yield* assemblies.apply({})
+			assert.equal(assembled.value.kind, "accepted", "the assemblies are stored")
+			const stored = yield* observedChange(db, insertOf(S, units, false), attemptLabel, {
+				kind: "none"
+			})
 			const applied = yield* stored.apply({})
 			assert.equal(applied.value.kind, "accepted", `the unit of ${rows} rows a family is stored`)
-			const write = insertOf(S, [{ doc: 1n, rows, changed: situation, tree }]).delete(Doc, [
-				{ id: 1n, note: 0n }
-			])
+			const write = insertOf(
+				S,
+				[{ doc: 1n, rows, changed: situation, tree }],
+				situation === "replaced unchanged beside a new doc placing one of its assemblies"
+			)
+				.delete(Doc, [{ id: 1n, note: 0n }])
+				.delete(Asm, assembliesOf([{ doc: 1n, rows }]))
+				.insert(Asm, assembliesOf([{ doc: 1n, rows }]))
 			const analyzed = yield* substrate.admin.queryValues(
 				`SELECT coalesce(sum(analyze_count + autoanalyze_count), 0)::text FROM pg_catalog.pg_stat_user_tables WHERE relid IN (${Arr.join(
 					Arr.map(fx.tables, (table) => `'${table}'::pg_catalog.regclass`),

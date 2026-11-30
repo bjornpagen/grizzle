@@ -639,15 +639,26 @@ export const unitSql = (
 	 * empty, which the family's predecessor key refuses at commit (CO-PG: qti-pie's crossing shape over mutable owners,
 	 * a test replaced identically beside a new test placing one of its assemblies).
 	 *
-	 * One recursive read over the doomed rows the stratum does not keep, each a tid, each step fetching its row at its tid
-	 * and reaching the doomed rows of each of its groups at their group, a keyed read of the member's table per family,
-	 * UNION keeping each row once:
+	 * One recursive read over the broken GROUPS, each its owner's row: its family's place among `counted` and the owner's
+	 * tid, UNION visiting each group once. The seed is the groups of the doomed rows the stratum does not keep, each the
+	 * owner its group fields name in each family; a step fetches a broken group's owner at its tid, reads the group's
+	 * doomed members once at the group's key, and names each member's owner in every other family, by its key:
 	 *
-	 *   WITH RECURSIVE "b"("t") AS (SELECT d.<tid> FROM <doomed> AS d WHERE NOT EXISTS (<kept at d's tid>)
-	 *     UNION SELECT s.t FROM "b" AS x JOIN <relation> AS r ON r.ctid = x.t
-	 *       JOIN LATERAL (SELECT m.ctid FROM <relation> AS m WHERE m.<g…> = r.<g…> UNION ALL …) AS s(t) ON true
-	 *       JOIN <doomed> AS e ON e.<tid> = s.t)
-	 *   SELECT k.<key…>, k.<tid> FROM <kept> AS k WHERE NOT EXISTS (SELECT 1 FROM "b" AS y WHERE y.t = k.<tid>)
+	 *   WITH RECURSIVE "b"("f", "t") AS (
+	 *       SELECT <i>, o.ctid FROM <doomed> AS d JOIN <relation> AS r ON r.ctid = d.<tid>
+	 *         JOIN <owner i> AS o ON o.<key> = r.<group i> WHERE NOT EXISTS (<kept at d's tid>) UNION ALL …
+	 *     UNION SELECT s.f, s.t FROM "b" AS x CROSS JOIN LATERAL (
+	 *       SELECT <j>, p.ctid FROM <owner i> AS o JOIN <relation> AS m ON m.<group i> = o.<key>
+	 *         JOIN <doomed> AS e ON e.<tid> = m.ctid JOIN <owner j> AS p ON p.<key> = m.<group j>
+	 *         WHERE x.f = <i> AND o.ctid = x.t UNION ALL …) AS s("f", "t"))
+	 *   SELECT k.<key…>, k.<tid> FROM <kept> AS k JOIN <relation> AS r ON r.ctid = k.<tid>
+	 *     JOIN <owner i> AS q ON q.<key> = r.<group i> …
+	 *     WHERE NOT EXISTS (SELECT 1 FROM "b" AS y WHERE y.f = <i> AND y.t = q.ctid) AND …
+	 *
+	 * Each group is read once and each doomed member once per group it is in, so the closure reads the crossing's rows a
+	 * bounded number of times however large its groups, where a walk over the broken rows read each row's whole group
+	 * again for every row of it (test/pg/write/replace-cost: n² rows for a group of n). Every stored member's owner
+	 * stands, by its family's foreign key.
 	 */
 	const wholeAcross = (
 		relation: RelationInfo,
@@ -655,73 +666,119 @@ export const unitSql = (
 		doomedKeys: RowKeyset,
 		kept: RowKeyset
 	): RowKeyset => {
-		const broken = supply.relation(internal(`broken ${relation.name}`))
-		const t = supply.column(internal("broken row"))
-		const reached = supply.column(internal("reached row"))
-		const d = supply.relation(internal(`unkept ${relation.name}`))
-		const k = supply.relation(internal(`kept ${relation.name}`))
-		const x = supply.relation(internal(`broken row of ${relation.name}`))
-		const r = supply.relation(internal(`broken stored ${relation.name}`))
-		const sr = supply.relation(internal(`grouped with broken ${relation.name}`))
-		const e = supply.relation(internal(`doomed grouped ${relation.name}`))
-		const y = supply.relation(internal(`broken kept ${relation.name}`))
-		const o = supply.relation(internal(`whole kept ${relation.name}`))
-		const keptAt = (alias: string, tid: Expr) =>
-			simpleSelect(
-				[target(lit.int(1, types.integer))],
-				[cteRefAs(kept.name, alias)],
-				eq(col(alias, kept.row), tid)
+		const broken = supply.relation(internal(`broken groups of ${relation.name}`))
+		const f = supply.column(internal("broken family"))
+		const t = supply.column(internal("broken owner"))
+		const tagOf = (i: number): Expr => lit.int(i, types.integer)
+		/** The member at `m` in the group of `family` whose owner is at `o`, at the owner's key. */
+		const inGroup = (family: Family, m: string, o: string): Expr =>
+			and(
+				mapNonEmpty(family.group, (g) =>
+					typedEq(
+						g.member.type,
+						stored(o, family.owner, g.owner),
+						stored(m, relation, g.member),
+						w.names
+					)
+				)
 			)
-		const seed = provedCore(
-			"keyed",
-			[targetAs(col(d, doomedKeys.row), t)],
-			[cteRefAs(doomedKeys.name, d)],
-			notExists(keptAt(k, col(d, doomedKeys.row)))
-		)
-		const grouped = mapNonEmpty(counted, (family) => {
-			const m = supply.relation(internal(`group member of ${relation.name}`))
+		const seeds = mapNonEmpty(counted, (family, i) => {
+			const d = supply.relation(internal(`unkept ${relation.name}`))
+			const k = supply.relation(internal(`kept ${relation.name}`))
+			const r = supply.relation(internal(`unkept stored ${relation.name}`))
+			const o = supply.relation(internal(`unkept owner ${family.owner.name}`))
 			return core(
-				[target(rowOf(m))],
-				[tableAs(w, relation.name, m)],
-				and(
-					mapNonEmpty(family.group, (g) =>
-						typedEq(
-							g.member.type,
-							stored(m, relation, g.member),
-							stored(r, relation, g.member),
-							w.names
-						)
+				[targetAs(tagOf(i), f), targetAs(rowOf(o), t)],
+				[
+					{
+						kind: "joins",
+						first: cteRefAs(doomedKeys.name, d),
+						steps: [
+							{
+								kind: "on",
+								source: tableAs(w, relation.name, r),
+								on: eq(rowOf(r), col(d, doomedKeys.row))
+							},
+							{ kind: "on", source: tableAs(w, family.owner.name, o), on: inGroup(family, r, o) }
+						]
+					}
+				],
+				notExists(
+					simpleSelect(
+						[target(lit.int(1, types.integer))],
+						[cteRefAs(kept.name, k)],
+						eq(col(k, kept.row), col(d, doomedKeys.row))
 					)
 				)
 			)
 		})
+		const x = supply.relation(internal(`broken group of ${relation.name}`))
+		const reaches = counted.flatMap((family, i) =>
+			counted.flatMap((other, j) => {
+				if (j === i) {
+					return []
+				}
+				const o = supply.relation(internal(`broken owner ${family.owner.name}`))
+				const m = supply.relation(internal(`broken member ${relation.name}`))
+				const e = supply.relation(internal(`doomed member ${relation.name}`))
+				const p = supply.relation(internal(`reached owner ${other.owner.name}`))
+				return [
+					core(
+						[targetAs(tagOf(j), f), targetAs(rowOf(p), t)],
+						[
+							{
+								kind: "joins",
+								first: tableAs(w, family.owner.name, o),
+								steps: [
+									{ kind: "on", source: tableAs(w, relation.name, m), on: inGroup(family, m, o) },
+									{
+										kind: "on",
+										source: cteRefAs(doomedKeys.name, e),
+										on: eq(col(e, doomedKeys.row), rowOf(m))
+									},
+									{ kind: "on", source: tableAs(w, other.owner.name, p), on: inGroup(other, m, p) }
+								]
+							}
+						],
+						and([eq(col(x, f), tagOf(i)), eq(rowOf(o), col(x, t))])
+					)
+				]
+			})
+		)
+		const [r0, ...rs] = reaches
+		const s = supply.relation(internal(`reached groups of ${relation.name}`))
 		const step = core(
-			[targetAs(col(sr, reached), t)],
+			[targetAs(col(s, f), f), targetAs(col(s, t), t)],
 			[
 				{
 					kind: "joins",
 					first: cteRefAs(broken, x),
 					steps: [
-						{ kind: "on", source: tableAs(w, relation.name, r), on: eq(rowOf(r), col(x, t)) },
 						{
 							kind: "on",
 							source: derived(
-								namedQuery(operandSelect(operandUnionAll(grouped)), [reached]),
-								sr,
+								namedQuery(
+									operandSelect(
+										operandUnionAll([defined(r0, "a reach across two families"), ...rs])
+									),
+									[f, t]
+								),
+								s,
 								true
 							),
 							on: lit.bool(true)
-						},
-						{
-							kind: "on",
-							source: cteRefAs(doomedKeys.name, e),
-							on: eq(col(e, doomedKeys.row), col(sr, reached))
 						}
 					]
 				}
 			],
 			undefined
 		)
+		const o = supply.relation(internal(`whole kept ${relation.name}`))
+		const r = supply.relation(internal(`whole kept stored ${relation.name}`))
+		const owners = mapNonEmpty(counted, (family) => ({
+			family,
+			alias: supply.relation(internal(`whole kept owner ${family.owner.name}`))
+		}))
 		const name = supply.relation(internal(`whole ${relation.name}`))
 		const columns = mapNonEmpty(kept.columns, () => supply.column(internal("whole key")))
 		const row = supply.column(internal("whole row"))
@@ -736,13 +793,35 @@ export const unitSql = (
 							),
 							targetAs(col(o, kept.row), row)
 						],
-						[cteRefAs(kept.name, o)],
-						notExists(
-							simpleSelect(
-								[target(lit.int(1, types.integer))],
-								[cteRefAs(broken, y)],
-								eq(col(y, t), col(o, kept.row))
-							)
+						[
+							{
+								kind: "joins",
+								first: cteRefAs(kept.name, o),
+								steps: [
+									{
+										kind: "on",
+										source: tableAs(w, relation.name, r),
+										on: eq(rowOf(r), col(o, kept.row))
+									},
+									...owners.map(({ family, alias }) => ({
+										kind: "on" as const,
+										source: tableAs(w, family.owner.name, alias),
+										on: inGroup(family, r, alias)
+									}))
+								]
+							}
+						],
+						and(
+							mapNonEmpty(owners, ({ alias }, i) => {
+								const y = supply.relation(internal(`broken kept ${relation.name}`))
+								return notExists(
+									simpleSelect(
+										[target(lit.int(1, types.integer))],
+										[cteRefAs(broken, y)],
+										and([eq(col(y, f), tagOf(i)), eq(col(y, t), rowOf(alias))])
+									)
+								)
+							})
 						)
 					)
 				),
@@ -752,7 +831,7 @@ export const unitSql = (
 						{
 							name: broken,
 							materialized: undefined,
-							query: select(setOperation("UNION", [seed, step]))
+							query: select(setOperation("UNION", [operandSelect(operandUnionAll(seeds)), step]))
 						}
 					]
 				}

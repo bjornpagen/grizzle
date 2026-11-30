@@ -22,9 +22,11 @@
  * (rowsScannedAndPairedSlack, derived from the digits EXPLAIN prints), and the law holds the second increment to twice
  * the first within the slack the three figures add: no threshold chosen, no clock. A kept-row judgement that reads a
  * row's group, its earlier siblings or its path once per row grows by more, as does a nested loop pairing each row
- * with every row of the unit, its pairs counted as the inner side hands them up at each loop. No such read is
- * expressible today: each read the write makes is planned under its advice, and a read that binds no key its index
- * serves is an internal compiler error (UninstalledIndex), so the property states no kill.
+ * with every row of the unit, its pairs counted as the inner side hands them up at each loop. The unit's placements
+ * cross: each a member of its Doc's counted family and of its assembly's, so a replace beside a new Doc placing one of
+ * the unit's assemblies keeps none of the unit's placements, every group reached across the crossing (write/delete/
+ * unit.ts wholeAcross), whose walk reads each broken group once, its members once a group, where a walk over the broken
+ * rows read a group again for every row of it, the square of the unit.
  * The pages the statements read and
  * the temp they wrote are reported beside the rows, unjudged. Every size is measured on a fresh installation that no
  * ANALYZE has run on when the write begins: autovacuum is off on each of its tables before the unit a case stores first
@@ -121,8 +123,23 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 				reason:
 					"census 3 RED 18: the unit delete read 5,696, 11,394 and 22,798 rows at 100, 200 and 400 rows a family, which a ratio of sizes refused (2 rows past double): each node's parent read finds n − 1 rows, a negative fixed part, and EXPLAIN's two-decimal averages read 199 rows over 200 loops back as 198 and 399 over 400 as 400",
 				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/replace-cost/replace-cost.test.ts#theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit:-:4.0.0"
+				),
+				reason:
+					"the crossing (write/delete/unit.ts wholeAcross): Doc 1 and its assemblies replaced identically beside a new Doc placing Doc 1's first assembly read 30,908, 101,810 and 363,614 rows at 100, 200 and 400 placements, the walk over broken rows reading the Doc's whole group of placements again for every placement of it, until the walk went over groups",
+				since: "2026-11-30"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original: "and([eq(col(x, f), tagOf(i)), eq(rowOf(o), col(x, t))])",
+				replacement: "eq(col(x, f), tagOf(i))",
+				why: "The walk of the broken groups fetches every owner of a family at each broken group of it, where it fetches the group's own at its tuple id: each step pairs every broken group with every owner and every owner's members, so the crossing's unit delete reads the square of the unit."
+			}
+		]
 	}
 )
