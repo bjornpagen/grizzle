@@ -36,7 +36,9 @@ export const staffSuites = educationTests([
 			"teacher apply outside-world",
 			"teacher apply invariant-rejected"
 		],
-		properties: [{ kind: "world", role: "teacher" }, { kind: "witnesses" }, { kind: "reach" }]
+		properties: [{ kind: "world", role: "teacher" }, { kind: "witnesses" }, { kind: "reach" }],
+		kept: [],
+		kills: []
 	},
 	{
 		key: "school-admin",
@@ -54,6 +56,8 @@ export const staffSuites = educationTests([
 			"school_admin apply outside-world",
 			"school_admin apply invariant-rejected"
 		],
-		properties: [{ kind: "world", role: "school_admin" }, { kind: "witnesses" }, { kind: "reach" }]
+		properties: [{ kind: "world", role: "school_admin" }, { kind: "witnesses" }, { kind: "reach" }],
+		kept: [],
+		kills: []
 	}
 ])

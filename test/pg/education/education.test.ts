@@ -7,6 +7,7 @@
  * the stored facts are the model's, whose reality keeps every law of the base (the driver's laws-hold invariant), and
  * a witness a law shows a world names only values its caller submitted or holds whole.
  */
+import { ReplayToken } from "@bjornpagen/testing/property"
 import { educationTests, everyWriterApplies } from "#test/pg/education/support.ts"
 import { everyAction } from "#test/support/worlds/drive/suite.ts"
 import { everyRole } from "#test/support/worlds/generate/weights.ts"
@@ -36,6 +37,25 @@ export const educationSuites = educationTests([
 		cases: 24,
 		realization: "per-case",
 		required,
-		properties: [{ kind: "witnesses" }, { kind: "reach" }]
+		properties: [{ kind: "witnesses" }, { kind: "reach" }],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/education/education.test.ts#educationSuites/laws:-:0.0.0.0.0.0.1.0.0.0.0.0.1.1.1.0.1.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.1.0.0.0.3.0.2.0"
+				),
+				reason:
+					'a migration whose roster AttendanceStatus leaves out "Present": the next installation\'s declared reads of the student\'s Attendance were drawn at "Present", which its own field still listed, and grizzle refused the read as MalformedDescription, where the model wanted the migration applied (STRANGER\'s red on 2978c439; invalid/migrations.ts withMembers)',
+				since: "2026-11-30"
+			}
+		],
+		kills: [
+			{
+				file: "test/support/worlds/invalid/migrations.ts",
+				original:
+					"\t\trelations: Arr.map(base.relations, (r) => ({ ...r, fields: Arr.map(r.fields, field) })),\n",
+				replacement: "",
+				why: "A roster migration changes the roster alone (invalid/migrations.ts withMembers), so each relation field of its handles keeps the old version's members, from which the next installation draws a declared get read's key: education's Attendance read at the handle a removal of \"Present\" leaves out, which grizzle refuses as MalformedDescription, and the migration dies realizing the student's reads."
+			}
+		]
 	}
 ])

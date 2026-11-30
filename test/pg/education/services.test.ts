@@ -44,7 +44,9 @@ export const servicesSuites = educationTests([
 			{ kind: "rollup" },
 			{ kind: "witnesses" },
 			{ kind: "reach" }
-		]
+		],
+		kept: [],
+		kills: []
 	},
 	{
 		key: "importer",
@@ -73,6 +75,8 @@ export const servicesSuites = educationTests([
 			{ kind: "no-name" },
 			{ kind: "reach" },
 			{ kind: "witnesses" }
-		]
+		],
+		kept: [],
+		kills: []
 	}
 ])

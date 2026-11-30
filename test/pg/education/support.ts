@@ -6,6 +6,8 @@ import {
 	type Case,
 	family,
 	type Family as PropertyFamily,
+	type Kept,
+	type Kill,
 	type NeedFailed,
 	property
 } from "@bjornpagen/testing/property"
@@ -1343,6 +1345,10 @@ type EducationSuite = Realization & {
 	readonly cases: number | "runner's"
 	readonly required: Situations<Feature>
 	readonly properties: Arr.NonEmptyReadonlyArray<Property>
+	/** Its kept cases, each a red it caught. */
+	readonly kept: ReadonlyArray<Kept>
+	/** The kills it declares besides d5bd99bdd's defect, which every suite kills. */
+	readonly kills: ReadonlyArray<Kill>
 }
 
 /**
@@ -1410,8 +1416,9 @@ const educationProperty = (spec: EducationSuite) => {
 			name: "the worlds model (test/support/worlds/model) at every action, and each suite's education property: a world shows its role's own records, a witness only what its caller submitted or holds whole"
 		},
 		...(spec.cases === "runner's" ? {} : { budget: { runs: spec.cases, steered: spec.cases } }),
-		kept: [],
+		kept: spec.kept,
 		kills: [
+			...spec.kills,
 			{
 				file: "packages/engine/src/runtime/write/normalize.ts",
 				original: "relation: facts.relation,",

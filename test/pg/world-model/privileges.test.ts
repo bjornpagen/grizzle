@@ -38,6 +38,14 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"row security enabled by hand on Org, which no role's entry narrows, and a migration that leaves it so: the drift check refuses the run, Org's row security the only fact that departs",
 			since: "2026-11-25"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:3ffffff.1:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				'education installed, a catalog tamper, then a migration whose roster AttendanceStatus leaves out "Present": the next installation\'s declared reads of the student\'s Attendance were drawn at "Present", which its own field still listed, and grizzle refused the read as MalformedDescription (STRANGER\'s red on 2978c439; invalid/migrations.ts withMembers)',
+			since: "2026-11-30"
 		}
 	],
 	kills: [
@@ -53,6 +61,13 @@ export const privilegesTamperMigrated = programProperty({
 			original: "\t\t\tcatalogDeparted.has(this.failure.sqlstate) &&\n",
 			replacement: "\t\t\tcatalogDeparted.has(sqlstates.internalError) &&\n",
 			why: "A migration statement over an object the catalog lacks is reported as any failed statement, its fix to edit the file, never that the installation may have drifted, so the operator of a migrate whose folder drops a policy dropped by hand (42704) is never pointed at grizzle drift."
+		},
+		{
+			file: "test/support/worlds/invalid/migrations.ts",
+			original:
+				"\t\trelations: Arr.map(base.relations, (r) => ({ ...r, fields: Arr.map(r.fields, field) })),\n",
+			replacement: "",
+			why: "A roster migration changes the roster alone (invalid/migrations.ts withMembers), so each relation field of its handles keeps the old version's members, from which the next installation draws a declared get read's key: education's Attendance read at the handle a removal of \"Present\" leaves out, which grizzle refuses as MalformedDescription, and the migration dies realizing the student's reads."
 		}
 	]
 })

@@ -218,15 +218,22 @@ interface WorldObject {
 /**
  * What a world object waits for of a relation its statement reads, so a change to it drops and creates the object
  * again (packages/engine/src/deploy/diff/diff.ts worldChangesOf): an ordinary relation's columns, its fields, each by
- * its name and the type and collation its domain gives it (diff.ts sameRead); a roster's members, whose constant a
- * change replaces. No constraint of a table is in it, its primary key and the laws its CREATE TABLE declares inline,
- * which PostgreSQL keeps every view, function and policy over (CLOSEDID2's 5bdae3758); and no foreign key. What the
- * object's compile relies on of them is in its own statement (compiled.ts heldStatement).
+ * its name and the type and collation its domain gives it (diff.ts sameRead), a field of a roster's handles by the
+ * roster alone, whose type its members leave as it is; a roster's members, whose constant a change replaces. No
+ * constraint of a table is in it, its primary key and the laws its CREATE TABLE declares inline, which PostgreSQL keeps
+ * every view, function and policy over (CLOSEDID2's 5bdae3758); and no foreign key. What the object's compile relies
+ * on of them is in its own statement (compiled.ts heldStatement).
  */
 const readOf = (base: BaseSpec, name: string): unknown => {
 	const relation = relationSpecOf(base, name)
 	if (relation !== undefined) {
-		return { fields: relation.fields }
+		return {
+			fields: Arr.map(relation.fields, (f) =>
+				f.domain.kind === "handle"
+					? { name: f.name, domain: { kind: f.domain.kind, closed: f.domain.closed } }
+					: f
+			)
+		}
 	}
 	return Option.getOrUndefined(Arr.findFirst(base.closed, (c) => c.name === name))?.members
 }
