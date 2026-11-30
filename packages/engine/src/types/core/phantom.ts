@@ -759,7 +759,7 @@ type NamedTwice<P> = {
  * show, at a widened name, a union of names or in a rest of unknown length, is none here. One mapped pass places each
  * name under its positions and one reads them back, so a list of n names costs n at any length, with no recursion to
  * run out of depth. A family reads it as `Repeats<K> extends true`, the form a builder's declared generic signature
- * relates to its implementation's through (Bits.of).
+ * relates to its implementation's through (Bit.of).
  */
 export type Repeats<K> = [NamedTwice<PositionsByName<K>>] extends [never] ? false : true
 

@@ -398,11 +398,11 @@ type Orders<A, B> = Every<[Compares<A, B, OrderedSql>, HasOrder<A>]>
  * The scalar catalogue: PostgreSQL's scalar operators, functions and casts, in thirteen namespaces, each member in the
  * one whose domain it reads: Type (constants, contracts and casts), Num (the numeric family), Logic (comparisons,
  * connectives and conditionals over any type), Range (a span's endpoints), Text, Xml (XML Schema's pattern dialect),
- * Crypto, Distance (over vectors), Search (text search documents and queries), Bits (the set algebra), Net (the network
+ * Crypto, Distance (over vectors), Search (text search documents and queries), Bit (the set algebra), Net (the network
  * types' containment), Time (zones' wall clocks and epoch days) and Fn (declared functions). Each is the runtime
  * builders of packages/engine/src/scalar/compute bound to its public signature here (TypeApi, NumApi, LogicApi, RangeApi,
  * TextApi, XmlApi, CryptoApi, DistanceApi, SearchApi, BitApi, NetApi, TimeApi, FnApi) by the public barrels
- * public/compute.ts and public/fields.ts (Bits, beside Bits.of); what follows holds of all thirteen.
+ * public/compute.ts and public/fields.ts (Bit, its set algebra beside Bit.of); what follows holds of all thirteen.
  *
  * Every method threads the parameter maps of its operands into its result, and types its result as PostgreSQL's
  * overload does, over its operand's SQL type, the term's `sql`: arithmetic keeps the operand's SQL type without its
@@ -1549,12 +1549,12 @@ export interface SearchApi {
 }
 
 /**
- * The Bits namespace's set algebra over sets of one roster's handles, beside Bits.of, the set value (public/fields.ts).
+ * The Bit namespace's set algebra over sets of one roster's handles, beside Bit.of, the set value (public/fields.ts).
  */
 export interface BitApi {
 	/**
 	 * The set algebra over sets of one roster: the second operand is a set term of the first's roster, or a set value
-	 * (Bits.of), which takes the first operand's type. union is a | b, intersection a & b, difference a & ~b; no
+	 * (Bit.of), which takes the first operand's type. union is a | b, intersection a & b, difference a & ~b; no
 	 * complement is public, since ~a would hold the codes the roster has removed.
 	 */
 	union<A extends TermBase | FirstValue, X, PA, OA, V, L, const B>(
@@ -1600,7 +1600,7 @@ export interface BitApi {
 	>
 	/**
 	 * The set over a closed id's roster holding exactly its handle: the empty set with the id's code's bit set,
-	 * `set_bit`, the set Bits.of writes for that one handle. A NULL id, a closed read's at an absent key, gives a NULL
+	 * `set_bit`, the set Bit.of writes for that one handle. A NULL id, a closed read's at an absent key, gives a NULL
 	 * set, as every operation of the algebra does. A handle's membership in a set is subset(singleton(id), set), which
 	 * refuses a set over another roster.
 	 */

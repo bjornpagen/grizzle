@@ -174,7 +174,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 /**
  * A set's literal: a Set whose members are each a handle of the roster, as its handles in the roster's declared order,
  * so one set has one literal. A value that is no Set, or holds a member that is no string, is bitType; a string the
- * roster does not hold, or a set Bits.of made over another roster, whose handles are that roster's whatever their
+ * roster does not hold, or a set Bit.of made over another roster, whose handles are that roster's whatever their
  * names, is bitMember.
  */
 const bitsLiteral = (value: unknown, roster: Roster): Result.Result<LiteralDesc, ValueFault> => {

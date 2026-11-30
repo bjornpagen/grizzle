@@ -3595,8 +3595,8 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * Bits.singleton(id): the set over a closed id's roster holding exactly its handle, the empty set with the id's
-	 * code's bit set (registry.ts setAdjoin), so it is the set Bits.of writes for that one handle. A NULL id gives NULL,
+	 * Bit.singleton(id): the set over a closed id's roster holding exactly its handle, the empty set with the id's
+	 * code's bit set (registry.ts setAdjoin), so it is the set Bit.of writes for that one handle. A NULL id gives NULL,
 	 * and a term of any other type has no singleton.
 	 */
 	singleton(id: Typed, at: SourceLoc): Typed {
@@ -3624,7 +3624,7 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * Two sets of one roster: the second a term or a parameter of the first's roster, or a set value over it (Bits.of),
+	 * Two sets of one roster: the second a term or a parameter of the first's roster, or a set value over it (Bit.of),
 	 * a bare literal that adopts the first's type as an operand does, so its handles are coded by the first's roster. A
 	 * set over another roster is another universe, whose codes mean other handles.
 	 */

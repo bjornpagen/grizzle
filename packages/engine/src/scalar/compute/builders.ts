@@ -630,7 +630,7 @@ const variadic =
 
 /**
  * A set's union, intersection or difference with another set over its roster: the first operand's value, so its
- * carrier's. The second is a term or a parameter of the first's type, or a set value over its roster (Bits.of), a
+ * carrier's. The second is a term or a parameter of the first's type, or a set value over its roster (Bit.of), a
  * literal that takes the first operand's type, as a comparison's does.
  */
 const setOperation =
@@ -649,7 +649,7 @@ interface SetChecked extends Checked {
 }
 
 /**
- * Bits.singleton: the set over a closed id's roster holding exactly its handle. Its value is no operand's, so it is
+ * Bit.singleton: the set over a closed id's roster holding exactly its handle. Its value is no operand's, so it is
  * carried by the column of a set over that roster, which its checked type names.
  */
 const singleton = (id: unknown, extra: ReadonlyArray<unknown>): SetChecked => {

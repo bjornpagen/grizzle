@@ -358,7 +358,7 @@ export const admitSubsetHandle = (
 /**
  * A set of a roster's handles, read once into a fresh Set grizzle alone holds, so a later change to the caller's Set
  * changes no admitted value: a Set whose members are strings, each a handle the roster holds live, and which, where it
- * states its roster (Bits.of's), states this one. A Set cannot be frozen (Object.freeze leaves its members writable), so
+ * states its roster (Bit.of's), states this one. A Set cannot be frozen (Object.freeze leaves its members writable), so
  * the copy is what keeps the admitted value fixed.
  */
 export const admitHandles = (
