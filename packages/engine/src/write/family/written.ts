@@ -136,6 +136,15 @@ export const internal = (purpose: string) => ({ kind: "internal", purpose }) as 
 
 export const one = lit.int(1, types.integer)
 
+/** Each of `fields` read as `left` equal to it read as `right`, at its type, one equality each: the conjunction an index
+ * over the fields serves. */
+export const fieldsEq = (
+	w: WriteContext,
+	fields: NonEmptyReadonlyArray<LawField>,
+	left: (field: LawField) => Expr,
+	right: (field: LawField) => Expr
+): Expr => and(mapNonEmpty(fields, (f) => typedEq(f.type, left(f), right(f), w.names)))
+
 /** The installed name of a native column of `relation`. */
 export const installed = (w: WriteContext, relation: string, column: NativeColumn): string =>
 	column.kind === "field" ? w.names.column(relation, column.field.name) : column.column

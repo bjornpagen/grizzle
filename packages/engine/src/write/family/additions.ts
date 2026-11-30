@@ -181,6 +181,7 @@ import {
 	type RowLayout
 } from "#compiler/write/family/statements.ts"
 import {
+	fieldsEq,
 	columnAt,
 	drawnScan,
 	countOver,
@@ -738,15 +739,11 @@ const withDrawn = (
 						join(
 							cteRefAs(rows.name, a),
 							cteRefAs(scan.name, s),
-							and(
-								mapNonEmpty(member.relation.primaryFields, (f) =>
-									typedEq(
-										f.type,
-										col(s, columnAt(scan, columnKeyOf(f.name))),
-										col(a, columnAt(rows, columnKeyOf(f.name))),
-										w.names
-									)
-								)
+							fieldsEq(
+								w,
+								member.relation.primaryFields,
+								(f) => col(s, columnAt(scan, columnKeyOf(f.name))),
+								(f) => col(a, columnAt(rows, columnKeyOf(f.name)))
 							)
 						)
 					],

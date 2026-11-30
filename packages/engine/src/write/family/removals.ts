@@ -120,6 +120,7 @@ import {
 	type RowLayout
 } from "#compiler/write/family/statements.ts"
 import {
+	fieldsEq,
 	columnAt,
 	drawnScan,
 	deletedResult,
@@ -763,15 +764,11 @@ const merged = (
 	const s = supply.relation(internal("edited and refilled stored row"))
 	/** Whether a row of `shaped`, read as `r`, is the stored row read as `s`, by its primary key. */
 	const atKey = (shaped: Shaped, r: string): Expr =>
-		and(
-			mapNonEmpty(member.relation.primaryFields, (f) =>
-				typedEq(
-					f.type,
-					col(r, columnAt(shaped, columnKeyOf(f.name))),
-					col(s, w.names.column(name, f.name)),
-					w.names
-				)
-			)
+		fieldsEq(
+			w,
+			member.relation.primaryFields,
+			(f) => col(r, columnAt(shaped, columnKeyOf(f.name))),
+			(f) => col(s, w.names.column(name, f.name))
 		)
 	const holds = (shaped: Shaped): Expr => {
 		const r = supply.relation(internal("edited and refilled source"))
@@ -1033,15 +1030,11 @@ const deferralOf = (
 			return []
 		}
 		const y = supply.relation(internal("deferring stored"))
-		const keyAt = and(
-			mapNonEmpty(member.relation.primaryFields, (f) =>
-				typedEq(
-					f.type,
-					col(y, w.names.column(memberName, f.name)),
-					col(x, columnAt(d.facts, columnKeyOf(f.name))),
-					w.names
-				)
-			)
+		const keyAt = fieldsEq(
+			w,
+			member.relation.primaryFields,
+			(f) => col(y, w.names.column(memberName, f.name)),
+			(f) => col(x, columnAt(d.facts, columnKeyOf(f.name)))
 		)
 		const compared = d.as === "inserts" ? d.slot.heading : groupFields
 		const stored = notExists(
@@ -1293,15 +1286,11 @@ const redraw = (
 		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
 		/** The put's update of the member, read as `u`. */
 		const uAt = (u: string): Expr =>
-			and(
-				mapNonEmpty(member.relation.primaryFields, (f) =>
-					typedEq(
-						f.type,
-						col(u, columnAt(read.updated, columnKeyOf(f.name))),
-						col(m, w.names.column(name, f.name)),
-						w.names
-					)
-				)
+			fieldsEq(
+				w,
+				member.relation.primaryFields,
+				(f) => col(u, columnAt(read.updated, columnKeyOf(f.name))),
+				(f) => col(m, w.names.column(name, f.name))
 			)
 		const u = supply.relation(internal("put overlay"))
 		return firstNonNull([
@@ -1367,15 +1356,11 @@ const redraw = (
 			simpleSelect(
 				[target(one)],
 				[cteRefAs(read.removed.name, x)],
-				and(
-					mapNonEmpty(member.relation.primaryFields, (f) =>
-						typedEq(
-							f.type,
-							col(x, columnAt(read.removed, columnKeyOf(f.name))),
-							col(m, w.names.column(name, f.name)),
-							w.names
-						)
-					)
+				fieldsEq(
+					w,
+					member.relation.primaryFields,
+					(f) => col(x, columnAt(read.removed, columnKeyOf(f.name))),
+					(f) => col(m, w.names.column(name, f.name))
 				)
 			)
 		)
@@ -1745,15 +1730,11 @@ const writesOf = (
 	const columns = layoutColumns(member.layout)
 	/** Whether the row `x` of `xs` and the row `y` of `ys` hold one key, each key field at its type. */
 	const sameKey = (x: string, xs: Shaped, y: string, ys: Shaped): Expr =>
-		and(
-			mapNonEmpty(relation.primaryFields, (f) =>
-				typedEq(
-					f.type,
-					col(x, columnAt(xs, columnKeyOf(f.name))),
-					col(y, columnAt(ys, columnKeyOf(f.name))),
-					w.names
-				)
-			)
+		fieldsEq(
+			w,
+			relation.primaryFields,
+			(f) => col(x, columnAt(xs, columnKeyOf(f.name))),
+			(f) => col(y, columnAt(ys, columnKeyOf(f.name)))
 		)
 	/** The rows written: every redrawn member and every put-updated one, each key once. */
 	const written_ = shapedCte(supply, "written member", keys)
