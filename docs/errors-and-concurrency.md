@@ -586,7 +586,8 @@ statement's. The role is certified READ COMMITTED when all of these hold, and st
   instant or a place has one: it takes its stamp from its scope's or its group's head row at its key, which serializes
   the calls of one key and no others ([Instants](reads-and-writes.md#instants)), and reads nothing of its own relation to do it.
 - **It only inserts.** It states `insert`, not `write`, so it holds INSERT and SELECT alone, and every relation it
-  writes is one no role updates or deletes: by a grant, by a ChangeSet, or by an `ON UPDATE CASCADE` into it.
+  writes is one no role updates or deletes: by a grant, by a ChangeSet, or by a copy write its owner's update carries
+  into it.
 - **Its relations' laws hold at READ COMMITTED.** Every law over a relation it writes is one PostgreSQL checks at every
   level (a key, a CHECK, a domain, a foreign key), or a rule over a query that its writes can break only through the
   one row each inserts. A trigger checks such a rule at COMMIT, and generate reads each way the rule can be broken (a

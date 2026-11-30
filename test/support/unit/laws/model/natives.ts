@@ -109,12 +109,11 @@ export const columnText = (
 }
 
 /** A foreign key as its domain reads it: its relations, its pairs of referencing and referenced columns as a set,
- * its update action and its deferral. */
+ * and its deferral. */
 export interface ForeignKeyShape {
 	readonly from: string
 	readonly to: string
 	readonly pairs: ReadonlyArray<string>
-	readonly onUpdate: "cascade" | "noAction"
 	readonly deferrable: boolean
 }
 
@@ -132,7 +131,6 @@ const foreignKeyShape = (model: LawModel, fk: NativeOf<"ForeignKey">): ForeignKe
 	from: fk.relation.name,
 	to: fk.target.name,
 	pairs: pairsOf(model, fk),
-	onUpdate: fk.onUpdate,
 	deferrable: fk.deferrable
 })
 

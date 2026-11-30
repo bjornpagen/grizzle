@@ -329,7 +329,7 @@ export interface Judged {
  * relation, which a write statement's refusal raises; the written relations, whose generated fields a NOT NULL names
  * and whose keys a refusal's DETAIL decodes; and the rosters typing a column
  * of them or a cast value, by declared name, whose code or bits domain such a value meets. A write meets no other constraint and raises no other law: no foreign
- * key cascades beyond what writesOf closes over, a rule's trigger fires only on its own table, and every literal is
+ * key writes a row, a copy write reaches no relation writesOf does not close over, a rule's trigger fires only on its own table, and every literal is
  * judged by its type before it is served.
  */
 export interface Raisable {

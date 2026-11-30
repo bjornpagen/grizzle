@@ -10,12 +10,12 @@
  * - a refill of a family: its owner's ends (its recount), and its members' predecessor copies, accumulators and, along a
  *   tree, copies of their parent's (its redraw).
  *
- * A family's owner axis, a tree's aside, carries a changed column on by its ON UPDATE CASCADE into the member's column it
- * pairs with, and PostgreSQL generates again every field generated from a changed one. A value a family draws from a
+ * A family's owner axis, a tree's aside, carries a changed column on into the member's column it pairs with, which the
+ * statement that changes it writes (write/family/copies.ts), and PostgreSQL generates again every field generated from a changed one. A value a family draws from a
  * column only when its row is written reads such a change: a fold's step or selection, a predecessor copy, a last copy,
  * and a tree node's copy of its parent's. A write's planner draws again the families of the relation it writes for its
  * own changes, and a refill draws its own family again; every other such value is a reader, whose family is refilled.
- * A write may re-place a family member's stored rows, deleting and inserting them again, which no cascade follows: a
+ * A write may re-place a family member's stored rows, deleting and inserting them again, which no copy write follows: a
  * put that moves a member to another group, or that changes what an ordered family reads of it, and a delete of an
  * ordered family's member, which re-places every member after it. Every member's copy of a column a change makes on a
  * relation the stratum re-places, along a family it owns, is a reader too, as is a re-placed counted member's copy of a

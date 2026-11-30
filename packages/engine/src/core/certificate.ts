@@ -21,8 +21,8 @@ import type { Isolation } from "#compiler/core/isolation.ts"
  *   every relation it can read. It takes no fence grizzle serves, so no foreign key check of a relation it writes is
  *   sealed (Writers.direct);
  * - `privileges`: the role holds only INSERT and SELECT, and every relation it writes is insert-only for every role of
- *   every login (Writers.insertOnly): no role holds UPDATE or DELETE on it, no member updates or deletes it, and no
- *   update of a relation it references cascades to it. The insert protocol at READ COMMITTED rests on it: a row DO
+ *   every login (Writers.insertOnly): no role holds UPDATE or DELETE on it, a copy write's grant among them, and no
+ *   member updates or deletes it. The insert protocol at READ COMMITTED rests on it: a row DO
  *   SELECT finds beyond the snapshot never combines with the snapshot's reads into a write no serial order makes only
  *   while no occupant a probe saw can be deleted and replaced (write/insert/protocol.ts storedAbsent and the probe and
  *   ON CONFLICT DO SELECT arms of buildInsert; write/insert/unique.ts RelationUniques, its arbiter and probes);
@@ -60,7 +60,7 @@ import type { Isolation } from "#compiler/core/isolation.ts"
  *   exemption: a reader of one writer call's rows can miss an in-flight SERIALIZABLE writer whose read's writer committed
  *   before the reader began, which no serial order in real time explains, and a statement's read takes no lock a fence
  *   excludes. No role that runs SERIALIZABLE writes a relation the role writes, by a
- *   privilege, a member or a cascade: the installation's guard admits a READ COMMITTED write of a relation only where
+ *   privilege or a member: the installation's guard admits a READ COMMITTED write of a relation only where
  *   every role that writes it runs READ COMMITTED, and refuses any other with 25000 (physical/ddl/isolation.ts
  *   readCommittedRelations), so a role certified past it would have every write refused. And no role that runs
  *   SERIALIZABLE keeps a stored relation the role keeps (facts.ts RelationFacts `upkept`): the judge of each borrows

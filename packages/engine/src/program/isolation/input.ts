@@ -113,33 +113,22 @@ const countedGroups = (
 /**
  * The references of each relation by its declared name: every foreign key it holds, deferrable or not, a native one, a
  * lowered containment's and a PERIOD key's alike, by the relation it references, that relation's columns it references
- * by their texts in the order of its key, a law column by its identifier as the relation's keys name it, and its ON
- * UPDATE action. A PERIOD key's range is left out, which its check reads by overlap, and its action is NO ACTION.
+ * by their texts in the order of its key, a law column by its identifier as the relation's keys name it. A PERIOD key's
+ * range is left out, which its check reads by overlap.
  */
 const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Reference>> =>
 	byRelation(
 		model.natives.flatMap(({ object }): ReadonlyArray<readonly [string, Reference]> => {
-			if (object.kind === "ForeignKey") {
-				const reference: Reference = {
-					relation: object.target.name,
-					fields: object.columns.map(columnKey),
-					columns: object.targetColumns.map(columnKey),
-					onUpdate: object.onUpdate,
-					checked: object.deferrable ? "deferrable" : "immediate"
-				}
-				return [[object.relation.name, reference]]
+			if (object.kind !== "ForeignKey" && object.kind !== "PeriodForeignKey") {
+				return []
 			}
-			if (object.kind === "PeriodForeignKey") {
-				const reference: Reference = {
-					relation: object.target.name,
-					fields: object.columns.map(columnKey),
-					columns: object.targetColumns.map(columnKey),
-					onUpdate: "noAction",
-					checked: object.deferrable ? "deferrable" : "immediate"
-				}
-				return [[object.relation.name, reference]]
+			const reference: Reference = {
+				relation: object.target.name,
+				fields: object.columns.map(columnKey),
+				columns: object.targetColumns.map(columnKey),
+				checked: object.deferrable ? "deferrable" : "immediate"
 			}
-			return []
+			return [[object.relation.name, reference]]
 		})
 	)
 

@@ -1734,8 +1734,6 @@ export type TableConstraint =
 			readonly referencedColumns: NonEmptyReadonlyArray<ForeignKeyColumn>
 			/** Undefined: NOT DEFERRABLE. */
 			readonly deferrable: "INITIALLY DEFERRED" | "INITIALLY IMMEDIATE" | undefined
-			/** ON UPDATE CASCADE, or undefined for NO ACTION, PostgreSQL's default, which prints no clause. */
-			readonly onUpdate: "CASCADE" | undefined
 	  }
 	| { readonly kind: "check"; readonly name: string; readonly predicate: Expr }
 	| {
@@ -2164,7 +2162,7 @@ export interface CreateGuardTrigger {
 
 /**
  * One of an immutable relation's immutability guards (physical/ddl/immutable.ts), whoever writes the table, its owner
- * and a foreign key's ON UPDATE CASCADE among them, by what it fires on (`on`): `rows`, CREATE TRIGGER <name> BEFORE
+ * among them, by what it fires on (`on`): `rows`, CREATE TRIGGER <name> BEFORE
  * UPDATE OR DELETE ON <table> FOR EACH ROW EXECUTE FUNCTION <function>(), for every row an UPDATE or a DELETE of the
  * table finds; `truncate`, CREATE TRIGGER <name> BEFORE TRUNCATE ON <table> FOR EACH STATEMENT EXECUTE FUNCTION
  * <function>(), once a TRUNCATE, which PostgreSQL fires at statement level alone.

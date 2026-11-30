@@ -34,8 +34,10 @@
  * touched group's mutable owner is recounted here: its count the kept count, each end its last member's.
  *
  * The statement deletes the removed and re-placed rows first; every insert and update reads the deletion's count, so
- * PostgreSQL finishes it before any slot it freed is taken again. Immediate foreign keys, and the owner axis's cascade
- * of the copies it carries, act at the statement's end.
+ * PostgreSQL finishes it before any slot it freed is taken again. Immediate foreign keys act at the statement's end. A
+ * family with a settled copy (ir/fill.ts GroupStart `whole`) draws every touched group again from slot 0, each copy at
+ * the group's kept count, and every update of a row whose columns an owner axis carries writes its members' copies in
+ * the same statement (write/family/copies.ts).
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -49,7 +51,7 @@ import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
-import type { FillColumn } from "#compiler/ir/fill.ts"
+import type { FillColumn, GroupStart } from "#compiler/ir/fill.ts"
 import {
 	type ColumnKey,
 	columnKey,
@@ -93,6 +95,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, NameSupply } from "#compiler/sql/naming.ts"
+import { copyWrites, memberCopies } from "#compiler/write/family/copies.ts"
 import {
 	type Hop,
 	type KeyArm,
@@ -106,6 +109,7 @@ import {
 } from "#compiler/write/family/keyset.ts"
 import {
 	type PerGroup,
+	type Read as ScanRead,
 	readAt,
 	type Scanned,
 	scannedValue,
@@ -127,7 +131,6 @@ import {
 	type FamilyWriteSql,
 	groupAggregate,
 	insertedResult,
-	installed,
 	one,
 	ownerReadsOf,
 	type FamilyReturning,
@@ -146,7 +149,7 @@ import {
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
-import { type HeldKey, keyedAmong } from "#compiler/write/probe.ts"
+import { type HeldKey, installed, keyedAmong } from "#compiler/write/probe.ts"
 
 /** A member relation a stratum puts or deletes, with what draws its families again. */
 export interface EditedMember {
@@ -158,11 +161,13 @@ export interface EditedMember {
 	readonly puts: MemberSlot | undefined
 	readonly deletes: MemberSlot | undefined
 	/** Its families, each with the columns its fill layout draws at the member's position in the family, in fill order,
-	 * the member's fields those values read, a put of which draws the family again from the member's slot, and the ways
-	 * the stratum's puts of plain relations reach its members (`RefillWay`), whose groups a refill draws again. */
+	 * where its edits draw its groups (ir/fill.ts GroupStart), the member's fields those values read, a put of which draws
+	 * the family again from the member's slot, and the ways the stratum's puts of plain relations reach its members
+	 * (`RefillWay`), whose groups a refill draws again. */
 	readonly families: NonEmptyReadonlyArray<{
 		readonly family: Family
 		readonly drawn: ReadonlyArray<FillColumn>
+		readonly start: GroupStart
 		readonly inputs: ReadonlyArray<LawField>
 		readonly refills: ReadonlyArray<RefillWay>
 	}>
@@ -311,7 +316,7 @@ const drawnMembers = (
 		reads: read,
 		redrawn: read.flatMap((r) => {
 			const drawn = r.member.families.map((f) =>
-				redraw(w, supply, ctes, r, f.family, f.drawn, f.inputs, at.deferred, rootFacts)
+				redraw(w, supply, ctes, r, f.family, f.drawn, f.start, f.inputs, at.deferred, rootFacts)
 			)
 			/** The seams of the member's families of mutable owners, each group's at its kept count, set by one UPDATE of
 			 * the member's relation. */
@@ -1081,6 +1086,7 @@ const redraw = (
 	read: Read,
 	family: Family,
 	drawnColumns: ReadonlyArray<FillColumn>,
+	start: GroupStart,
 	inputs: ReadonlyArray<LawField>,
 	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>,
 	rootFacts: ReadonlyMap<string, Shaped>
@@ -1216,15 +1222,22 @@ const redraw = (
 		)
 	}
 	const counted = !isSequence(family)
-	const first: Expr = counted
-		? {
-				kind: "least",
-				args: [
-					leastOf((t1) => and([col(t1, touched.removed), lt(col(t1, touched.slot), keptCount())])),
-					leastOf((t1) => not(col(t1, touched.removed)))
-				]
-			}
-		: leastOf(() => lit.bool(true))
+	/** Where each touched group is drawn again from: slot 0 where the family has a settled copy (ir/fill.ts GroupStart
+	 * `whole`), which the edit changes on every member, else its least changed slot. */
+	const first: Expr =
+		start.kind === "whole"
+			? lit.int(0, bigint)
+			: counted
+				? {
+						kind: "least",
+						args: [
+							leastOf((t1) =>
+								and([col(t1, touched.removed), lt(col(t1, touched.slot), keptCount())])
+							),
+							leastOf((t1) => not(col(t1, touched.removed)))
+						]
+					}
+				: leastOf(() => lit.bool(true))
 	const deferredHere = deferralOf(w, supply, member, family, deferred, tGroup)
 	const recounted: Expr =
 		!owner.mutable || isTree(family)
@@ -1306,9 +1319,10 @@ const redraw = (
 	}
 	/**
 	 * An owner's column `to` as the stratum leaves it, read for the member row `m` of the group `g`, which copies it into
-	 * `from`: a refill's root's put field where the put names the owner; else the member's copy as the edit leaves it, a
-	 * way's cascaded value where a refill carries the owner's change from further up its owner axes, and the stored copy,
-	 * the owner's stored column, otherwise.
+	 * `from`: a settled copy's at the group's kept count, its generation over the owner's stored fields (ir/fill.ts
+	 * GroupStart `whole`); a refill's root's put field where the put names the owner; else the member's copy as the edit
+	 * leaves it, a way's carried value where a refill carries the owner's change from further up its owner axes, and the
+	 * stored copy, the owner's stored column, otherwise.
 	 */
 	const ownerColumn = (m: string, g: string, to: NativeColumn, from: ColumnKey): Expr => {
 		const o = supply.relation(internal("redrawn owner"))
@@ -1330,6 +1344,30 @@ const redraw = (
 				[tableAs(w, owner.name, o)],
 				atGroup(o, (field) => w.names.column(owner.name, field))
 			)
+		}
+		if (start.kind === "whole" && start.settled.includes(columnKey(to))) {
+			/** The owner's fields as the stored row holds them, but its count, which the group's kept count is. */
+			const atRow: ScanRead = (key) => {
+				if (key === columnKeyOf(family.count.name)) {
+					return col(g, groups.kept)
+				}
+				const field = owner.fields.find(
+					(f) => columnKeyOf(f.name) === key && f.writing.kind !== "generated"
+				)
+				if (field === undefined) {
+					return undefined
+				}
+				const r = supply.relation(internal("redrawn owner field"))
+				return {
+					kind: "subquery",
+					query: simpleSelect(
+						[target(col(r, w.names.column(owner.name, field.name)))],
+						[tableAs(w, owner.name, r)],
+						atGroup(r, (f) => w.names.column(owner.name, f))
+					)
+				}
+			}
+			return scannedValue(w, owner, atRow, to)
 		}
 		const facts = rootFacts.get(owner.name)
 		const put = facts?.columns.get(columnKey(to))
@@ -1867,6 +1905,7 @@ const writesOf = (
 		const fields = keyFirst(relation)
 		const update = supply.relation(internal("family update"))
 		const returning = updateReturning(w, supply, relation, fields, update)
+		const copied = memberCopies(w, supply, relation, set)
 		ctes.push(
 			cte(update, {
 				kind: "update",
@@ -1894,9 +1933,12 @@ const writesOf = (
 					...(replacing.kind === "sequence" ? [not(replacedAt(a, replacing.scan))] : []),
 					or(changed)
 				]),
-				returning: returning.returning
+				returning: [...returning.returning, ...(copied?.returning ?? [])]
 			})
 		)
+		if (copied !== undefined) {
+			copyWrites(w, supply, ctes, copied.write(update), [], new Set([name]))
+		}
 		out.push({
 			cte: update,
 			columns: returning.columns,

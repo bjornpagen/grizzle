@@ -453,8 +453,7 @@ export const foreignKeySql = (
 			columns,
 			references: target,
 			referencedColumns: columns,
-			deferrable: undefined,
-			onUpdate: undefined
+			deferrable: undefined
 		},
 		notValid: false
 	})

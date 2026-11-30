@@ -87,9 +87,8 @@ export interface LawField extends HeadingColumn {
  * keyGenerated is a generated field its relation's primary key holds, decided once where the theory types the relation
  * (analysis/schema.ts): its `expr` reads caller fields alone, and it is no GENERATED column but one grizzle writes on
  * every insert, its generation's value (the host's fill, or insert/statement.ts requestedValue in a statement), and
- * PostgreSQL proves by a row CHECK `field = expr`. PostgreSQL refuses ON UPDATE CASCADE on a foreign key whose
- * referencing columns hold a GENERATED column, which every family axis over such a key is, so a key the relation is
- * known by is a column every native reads as any other. Its key head is its generation's reads (`keyHeads`).
+ * PostgreSQL proves by a row CHECK `field = expr`, so a key the relation is known by is a column every native reads
+ * as any other. Its key head is its generation's reads (`keyHeads`).
  */
 export type FieldWriting =
 	| { readonly kind: "caller" | "drawn" | "instant" }
@@ -297,8 +296,8 @@ export interface RelationInfo extends StoredRelationOf<"relation">, TableRelatio
 	 * The fields a write changes in place on a row it keeps, in field order, decided once where the checked schema types
 	 * the relation (analysis/schema.ts): a mutable relation's every field outside its primary key, which a put updates;
 	 * an immutable one's accumulated fields where it is a member of a family, no tree, whose owner is mutable, which the
-	 * family's owner axis rewrites ON UPDATE CASCADE as the owner's columns it carries change; and its generated fields that read
-	 * them. Every other field of an immutable relation holds the value its row was inserted with: the premise a unit-local
+	 * owner's writes rewrite as the owner's columns its owner axis carries change (write/family/copies.ts); and its
+	 * generated fields that read them. Every other field of an immutable relation holds the value its row was inserted with: the premise a unit-local
 	 * rule's judge reads the fields it reads under (analysis/theory/unit.ts wholeRule), and what the relation's
 	 * immutability guard holds against every UPDATE, the owner's included (physical/ddl/immutable.ts).
 	 */
@@ -818,9 +817,6 @@ type NativeBody =
 			readonly target: TableRelation
 			readonly targetColumns: NonEmptyReadonlyArray<NativeColumn>
 			readonly deferrable: boolean
-			/** ON UPDATE: cascade on a family's owner axis alone, so a change of an owner column it carries reaches its
-			 * members' copies. */
-			readonly onUpdate: OnUpdate
 	  }
 	| {
 			/**
@@ -887,10 +883,6 @@ type TableCheckOrigin =
  * The scalar fields of a range key, compared for equality before its range: a primary key has one at least, since
  * PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); a candidate key may have none.
  */
-/** What a foreign key does to its referencing rows when their referenced key is updated: ON UPDATE CASCADE carries
- * the change to them, NO ACTION refuses it while any references it. */
-export type OnUpdate = "cascade" | "noAction"
-
 export type RangeKeyScalars =
 	| { readonly kind: "primary"; readonly scalars: NonEmptyReadonlyArray<NativeColumn> }
 	| { readonly kind: "unique"; readonly scalars: ReadonlyArray<NativeColumn> }

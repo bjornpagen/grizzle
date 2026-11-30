@@ -270,7 +270,7 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 ### Deferred foreign keys
 
 a family's key as its proof needs (a counted family's predecessor key, every last-slot
-key, an owner key a cascade feeds); a family's key a refill writes around (the owner key of every family whose
+key); a family's key a refill writes around (the owner key of every family whose
 members a refill can rewrite or whose owner a put or a delete can re-place, and the predecessor key of an ordered
 family or tree and a tree's owner key a refill rewrites); any key on a cycle of the foreign keys that order a write's
 statements, a family's owner key among them, as a containment from an owner into its members closes one; and any

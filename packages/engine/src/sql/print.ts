@@ -1852,10 +1852,9 @@ const printConstraint = (constraint: TableConstraint): string => {
 		case "unique":
 			return `${head} UNIQUE NULLS DISTINCT (${printKeyColumns(constraint.columns)})`
 		case "foreignKey": {
-			const onUpdate = constraint.onUpdate === undefined ? "" : ` ON UPDATE ${constraint.onUpdate}`
 			const deferrable =
 				constraint.deferrable === undefined ? "" : ` DEFERRABLE ${constraint.deferrable}`
-			return `${head} FOREIGN KEY (${printForeignKeyColumns(constraint.columns)}) REFERENCES ${printObjectName(constraint.references)} (${printForeignKeyColumns(constraint.referencedColumns)}) MATCH SIMPLE${onUpdate}${deferrable}`
+			return `${head} FOREIGN KEY (${printForeignKeyColumns(constraint.columns)}) REFERENCES ${printObjectName(constraint.references)} (${printForeignKeyColumns(constraint.referencedColumns)}) MATCH SIMPLE${deferrable}`
 		}
 		case "check":
 			return `${head} ${printCheck(constraint.predicate)}`

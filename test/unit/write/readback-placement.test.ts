@@ -209,15 +209,15 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\t\tconst later = withCascades(writes.slice(position).flat(), frontend)",
-				replacement: "\t\tconst later = withCascades(writes.slice(position + 1).flat(), frontend)",
+				original: "\t\tconst later = copiedInto(hops, writes.slice(position).flat())",
+				replacement: "\t\tconst later = copiedInto(hops, writes.slice(position + 1).flat())",
 				why: "The statement a read-back rides left out of the writes after it: a read-back rides the delta's own statement over state that statement writes."
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\t\tconst later = withCascades(writes.slice(position).flat(), frontend)",
+				original: "\t\tconst later = copiedInto(hops, writes.slice(position).flat())",
 				replacement:
-					"\t\tconst riding = sides[position]?.[0]?.stratum\n\t\tconst later = withCascades(\n\t\t\twrites\n\t\t\t\t.slice(position)\n\t\t\t\t.filter((_, i) => (sides[position + i] ?? []).every((w) => w.stratum === riding))\n\t\t\t\t.flat(),\n\t\t\tfrontend\n\t\t)",
+					"\t\tconst riding = sides[position]?.[0]?.stratum\n\t\tconst later = copiedInto(\n\t\t\thops,\n\t\t\twrites\n\t\t\t\t.slice(position)\n\t\t\t\t.filter((_, i) => (sides[position + i] ?? []).every((w) => w.stratum === riding))\n\t\t\t\t.flat()\n\t\t)",
 				why: "The writes of later strata left out of the writes after the statement a read-back rides."
 			},
 			{

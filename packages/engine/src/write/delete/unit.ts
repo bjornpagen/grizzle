@@ -140,7 +140,6 @@ import {
 	deletedResult,
 	type FamilyReturning,
 	type FamilyWriteSql,
-	installed,
 	slotReader,
 	tableAs,
 	taggedRows
@@ -154,6 +153,7 @@ import {
 } from "#compiler/write/insert/input.ts"
 import { placeReleases } from "#compiler/write/insert/stamp.ts"
 import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
+import { installed } from "#compiler/write/probe.ts"
 
 /** Where a family statement's rows come from, a unit delete's and a claims precheck's of them alike
  * (write/frontend/compile.ts MemberCheck): an enumerated slot's facts; a described source of the write DAG, read inline;

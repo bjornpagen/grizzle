@@ -65,7 +65,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	bodyAt,
 	breaksAt,
-	cascaded,
 	keyIn,
 	madeBy,
 	type Made,
@@ -124,10 +123,11 @@ const heldBy = (place: UnitPlace): NonEmptyReadonlyArray<string> =>
 /**
  * An installation as the borrow rules read it, built once from the IR (borrowInstallation): every relation's facts; the
  * unit each relation that sits in one sits under, a stored relation's by its theory's unit as a stored one's (D11), one
- * map every reader reads membership from; and what roles may make of each relation (Made), by their grants and the
- * updates those grants carry by ON UPDATE CASCADE, and a stored relation's rows as its holders' writers make them, none
- * for a relation no role writes: present, and absent too unless its unit is sealed, whose holders' rows at a key never
- * change once its founding commits, so the upkeep there only ever inserts.
+ * map every reader reads membership from; and what roles may make of each relation (Made), by their grants, a role's
+ * grant of the copies its owner's writes carry into a family's members among them (physical/ddl/roles.ts copyHolds),
+ * and a stored relation's rows as its holders' writers make them, none for a relation no role writes: present, and
+ * absent too unless its unit is sealed, whose holders' rows at a key never change once its founding commits, so the
+ * upkeep there only ever inserts.
  */
 export interface BorrowInstallation {
 	readonly relations: ReadonlyMap<string, RelationFacts>
@@ -166,7 +166,6 @@ export const borrowInstallation = (
 			changed.add(relation)
 		}
 	}
-	const updated = new Set<string>()
 	for (const grants of privileges) {
 		for (const [relation, held] of grants) {
 			for (const p of held) {
@@ -174,14 +173,8 @@ export const borrowInstallation = (
 				if (op !== undefined) {
 					note(relation, op)
 				}
-				if (op === "update") {
-					updated.add(relation)
-				}
 			}
 		}
-	}
-	for (const relation of cascaded(relations, updated)) {
-		note(relation, "update")
 	}
 	for (const relation of stored) {
 		note(relation, "insert")

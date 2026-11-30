@@ -143,7 +143,7 @@ export const atFields = (
 })
 
 /** The installed name of a native column of `relation`. */
-const nativeName = (w: WriteContext, relation: string, column: NativeColumn): string =>
+export const installed = (w: WriteContext, relation: string, column: NativeColumn): string =>
 	column.kind === "field" ? w.names.column(relation, column.field.name) : column.column
 
 /**
@@ -161,7 +161,7 @@ export const atObject = (
 	u.kind === "guarded" && u.reach.kind === "index"
 		? {
 				key: mapNonEmpty(u.reach.columns, (c) => ({
-					column: nativeName(w, relation, c.column),
+					column: installed(w, relation, c.column),
 					value: value(c.field),
 					schema: operatorSchemaOf(w.names, c.field.type)
 				})),
@@ -341,7 +341,7 @@ export const metAtObject = (
 					rows,
 					placed: placedBy(w, relation, u),
 					key: u.reach.columns.map((c) => ({
-						column: nativeName(w, relation, c.column),
+						column: installed(w, relation, c.column),
 						from: column(c.field),
 						schema: operatorSchemaOf(w.names, c.field.type)
 					})),

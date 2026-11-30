@@ -156,7 +156,7 @@ export const costText = (c: Cost): string =>
  * what the backend counts and has not yet reported, its own statements' and the RI queries its foreign keys run in it
  * alike.
  */
-const readCost = (session: ProbeSession, owner: string, member: string) =>
+export const readCost = (session: ProbeSession, owner: string, member: string) =>
 	Effect.map(
 		session.rows(
 			"SELECT (SELECT COALESCE(pg_catalog.sum(pg_catalog.pg_stat_get_xact_blocks_fetched(c.oid)), 0) FROM pg_catalog.pg_class AS c WHERE c.oid IN ($1::pg_catalog.regclass, $2::pg_catalog.regclass) OR c.oid IN (SELECT i.indexrelid FROM pg_catalog.pg_index AS i WHERE i.indrelid IN ($1::pg_catalog.regclass, $2::pg_catalog.regclass)))::text, pg_catalog.pg_stat_get_xact_tuples_updated($1::pg_catalog.regclass)::text, pg_catalog.pg_stat_get_xact_tuples_updated($2::pg_catalog.regclass)::text, pg_catalog.pg_stat_get_xact_tuples_inserted($2::pg_catalog.regclass)::text, (pg_catalog.pg_stat_get_xact_tuples_returned($1::pg_catalog.regclass) + pg_catalog.pg_stat_get_xact_tuples_fetched($1::pg_catalog.regclass) + pg_catalog.pg_stat_get_xact_tuples_returned($2::pg_catalog.regclass) + pg_catalog.pg_stat_get_xact_tuples_fetched($2::pg_catalog.regclass))::text",

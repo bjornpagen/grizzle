@@ -10,6 +10,7 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, type NamedSide } from "#compiler/core/errors.ts"
 import type { EntryName, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
+import { copiedInto } from "#compiler/ir/copies.ts"
 import { headStamped, type Stamped } from "#compiler/ir/instant.ts"
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
@@ -745,30 +746,6 @@ const stepWrites = (step: PlanStep): ReadonlyArray<string> => {
 	}
 }
 
-/** `relations` and every relation a cascading foreign key reaches from them: a statement that changes a referenced key
- * changes the rows referencing it at its end (ON UPDATE CASCADE), whatever relation the statement names. */
-const withCascades = (
-	relations: Iterable<string>,
-	frontend: WriteFrontend
-): ReadonlySet<string> => {
-	const cascades = frontend.laws.natives.flatMap((n) =>
-		n.object.kind === "ForeignKey" && n.object.onUpdate === "cascade"
-			? [{ from: n.object.target.name, to: n.object.relation.name }]
-			: []
-	)
-	const out = new Set(relations)
-	const queue = [...out]
-	for (const relation of queue) {
-		for (const c of cascades) {
-			if (c.from === relation && !out.has(c.to)) {
-				out.add(c.to)
-				queue.push(c.to)
-			}
-		}
-	}
-	return out
-}
-
 /** A statement that runs once and returns its writes' rows, which a read-back may ride: a lone write, a single
  * statement, or a family statement that inserts a stamped nesting's root (write/frontend/compile.ts readableRoots). */
 type Rideable = Extract<PlanStep, { readonly kind: "write" | "single" | "family" }>
@@ -944,7 +921,7 @@ const cancels = (side: DeltaSide, maker: SideWrite, other: SideWrite): boolean =
  *
  * - It rides S, evaluated inside S over S's RETURNING (write/readback/deltas.ts deltaCte), where S makes every side it
  *   names whole, no statement at or after S writes a stored relation it reads as state, directly, through a role's view,
- *   or through a cascading foreign key, S's own writes included (S's snapshot is from before them, and the state after S
+ *   or through a copy write an owner's change carries (ir/copies.ts copiedInto), S's own writes included (S's snapshot is from before them, and the state after S
  *   is the state after the last stratum only where no later statement changes it), and every bound input it reads is
  *   filled before S. A stratum whose order would write a relation such a read-back reads as state after its delta's
  *   relation is ordered again with the delta's relation last where no key orders it (frontend/compile.ts,
@@ -972,6 +949,9 @@ const placeReadBacks = (
 	const sides = strata.map(stepSides)
 	const writes = strata.map(stepWrites)
 	/** The position of each carried bound input's fill (step `bound`), by its parameter. */
+	/** What each owner's change carries into its members' copies, which the statement that changes it writes too
+	 * (ir/copies.ts). */
+	const hops = frontend.laws.copies
 	const filled = new Map(
 		strata.flatMap((step, position) =>
 			step.kind === "bound" ? [[step.input.param, position] as const] : []
@@ -1020,7 +1000,7 @@ const placeReadBacks = (
 	/** Whether the state `read` reads is settled at the statement at `position`, the one it would ride: no statement
 	 * there or after writes a stored relation it reads, and every bound input it reads is filled before it. */
 	const settledAt = (read: ReadBack, position: number): boolean => {
-		const later = withCascades(writes.slice(position).flat(), frontend)
+		const later = copiedInto(hops, writes.slice(position).flat())
 		return (
 			!read.node.meta.reads.some((r) =>
 				storedReads(frontend.schema.world, r).some((s) => later.has(s))

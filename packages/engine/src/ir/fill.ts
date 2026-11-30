@@ -207,17 +207,19 @@ export const familyDrawn = (
 	})
 
 /**
- * Where an append draws a counted family's groups that hold stored members (write/family/additions.ts):
- * - `kept`: from each group's kept count on, past its stored members, which keep every column but the successor ‹s› of
- *   the last of them, which the appended member after it becomes (write/family/written.ts seamUpdate);
- * - `whole`: from slot 0, each stored member drawn again beside the appended ones and updated in place. A value the
- *   family draws (a fold's step or selection, a predecessor copy, or a member column its last axis carries) reads,
- *   through the member's row, a settled copy: a copy along the family's own owner axis of an owner column the family's
- *   own fill writes (`FillWriter` counted), its count or a generated field over it, which an append changes on every
- *   member at once. Such a group is drawn as the host's fill draws a fresh one: its count, then each such owner column
- *   at it (`settled`, by the owner column's key), then every member's copies and the family's values over them.
+ * Where a family's edits draw its counted groups that hold stored members, its appends (write/family/additions.ts) and
+ * its removals (write/family/removals.ts) alike, a fact of the family's fill:
+ * - `kept`: an append from each group's kept count on, past its stored members, which keep every column but the
+ *   successor ‹s› of the last of them, which the appended member after it becomes (write/family/written.ts seamUpdate);
+ *   a removal from each group's least changed slot;
+ * - `whole`: from slot 0, each stored member drawn again and updated in place. The family has a settled copy: a copy
+ *   along its own owner axis of an owner column its own fill writes (`FillWriter` counted), its count or a generated
+ *   field over it, which every edit of a group changes on every member at once. Such a group is drawn as the host's
+ *   fill draws a fresh one: its count, then each such owner column at it (`settled`, by the owner column's key), then
+ *   every member's copies and the family's values over them, so the edit's own statement writes every copy the change
+ *   of the count reaches, and no other write of the statement updates those rows (write/family/copies.ts).
  */
-export type AppendStart =
+export type GroupStart =
 	| { readonly kind: "kept" }
 	| { readonly kind: "whole"; readonly settled: NonEmptyReadonlyArray<ColumnKey> }
 
@@ -244,12 +246,12 @@ const ruleFamily = (rule: FillRule): Family | undefined => {
 }
 
 /**
- * Where an append to `family` draws its groups of `relation`, its member (`AppendStart`), by the fill order: a sequence's
- * and an immutable owner's from their kept counts, a sequence's members being the walk's and an immutable owner's
- * family fixed when its owner is inserted; a mutable owner's counted family whole where a value it draws reads a settled
- * copy.
+ * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: a sequence's and
+ * an immutable owner's from their kept counts, a sequence's members being the walk's, which holds no settled copy, and
+ * an immutable owner's family fixed when its owner is inserted; a mutable owner's counted family whole where it has a
+ * settled copy.
  */
-export const appendStartOf = (fill: FillOrder, relation: string, family: Family): AppendStart => {
+export const groupStartOf = (fill: FillOrder, relation: string, family: Family): GroupStart => {
 	if (isSequence(family) || !family.owner.mutable) {
 		return { kind: "kept" }
 	}
@@ -274,30 +276,14 @@ export const appendStartOf = (fill: FillOrder, relation: string, family: Family)
 		fill.layouts.get(layoutKey(relation, { kind: "member", family })),
 		`the fill layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`
 	).columns
-	const settled = columns.flatMap((c) =>
-		c.rule.kind === "ownerCopy" && own(c.rule) && written.has(columnKey(c.rule.to))
-			? [{ member: columnKey(c.column), owner: columnKey(c.rule.to) }]
-			: []
-	)
-	/** The member's columns that read a settled copy, through any column of its row between. */
-	const reading = new Set(settled.map((x) => x.member))
-	for (let grown = true; grown;) {
-		grown = false
-		for (const c of columns) {
-			const key = columnKey(c.column)
-			if (!reading.has(key) && filledFrom(c.rule, c.reads).some((r) => reading.has(columnKey(r)))) {
-				reading.add(key)
-				grown = true
-			}
-		}
-	}
-	const owners = [...new Set(settled.map((x) => x.owner))]
-	const readsSettled =
-		columns.some(
-			(c) =>
-				(c.rule.kind === "after" || c.rule.kind === "predecessor") &&
-				own(c.rule) &&
-				reading.has(columnKey(c.column))
-		) || family.axes.last.some((p) => reading.has(columnKey(p.to)))
-	return readsSettled && isNonEmpty(owners) ? { kind: "whole", settled: owners } : { kind: "kept" }
+	const settled = [
+		...new Set(
+			columns.flatMap((c) =>
+				c.rule.kind === "ownerCopy" && own(c.rule) && written.has(columnKey(c.rule.to))
+					? [columnKey(c.rule.to)]
+					: []
+			)
+		)
+	]
+	return isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }
 }

@@ -148,16 +148,16 @@ const foldedOf = (spec: FillSpec, f: number): ReadonlyArray<string> =>
 	defined(spec.families[f], `family ${f}`).fold === "none" ? [] : [law]
 
 /**
- * The references of each relation as canonical lines `<target>(<columns>) <action>`, by the specification's names, a
- * law column as `law` (see the header): what each family's foreign keys reference, its owner axis its immutable
- * owner's holding target and its predecessor and last axes its slot and successor, a tree's `end` after them, then its
- * fold's accumulator where it folds.
+ * The references of each relation as canonical lines `<target>(<columns>)`, by the specification's names, a law column
+ * as `law` (see the header): what each family's foreign keys reference, its owner axis its immutable owner's holding
+ * target and its predecessor and last axes its slot and successor, a tree's `end` after them, then its fold's
+ * accumulator where it folds.
  */
 const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<string>> => {
 	const references = new Map<string, Array<string>>()
-	const add = (from: number, to: number, fields: ReadonlyArray<string>, action: string): void => {
+	const add = (from: number, to: number, fields: ReadonlyArray<string>): void => {
 		const held = references.get(relationName(from)) ?? []
-		held.push(`${relationName(to)}(${Arr.join(fields, ",")}) ${action}`)
+		held.push(`${relationName(to)}(${Arr.join(fields, ",")})`)
 		references.set(relationName(from), held)
 	}
 	for (const [f, family] of spec.families.entries()) {
@@ -166,20 +166,20 @@ const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<str
 		const after = foldedOf(spec, f)
 		switch (family.kind) {
 			case "ordered":
-				Arr.forEach(holding, (target) => add(family.member, family.owner, target, "noAction"))
-				add(family.member, family.member, [...group, `i${f}`, law, ...after], "noAction")
-				add(family.owner, family.member, [...group, `i${f}`, law, ...after], "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.owner, target))
+				add(family.member, family.member, [...group, `i${f}`, law, ...after])
+				add(family.owner, family.member, [...group, `i${f}`, law, ...after])
 				break
 			case "counted":
-				Arr.forEach(holding, (target) => add(family.member, family.owner, target, "noAction"))
-				add(family.member, family.member, [...group, law, law, ...after], "noAction")
-				add(family.owner, family.member, [...group, law, law, ...after], "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.owner, target))
+				add(family.member, family.member, [...group, law, law, ...after])
+				add(family.owner, family.member, [...group, law, law, ...after])
 				break
 			case "tree": {
 				const end = [...rootFieldsOf(f), law, `i${f}`, law, "end", ...after]
-				Arr.forEach(holding, (target) => add(family.member, family.member, target, "noAction"))
-				add(family.member, family.member, end, "noAction")
-				add(family.member, family.member, end, "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.member, target))
+				add(family.member, family.member, end)
+				add(family.member, family.member, end)
 				break
 			}
 		}
@@ -319,8 +319,7 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			assertThat(
 				Arr.map(
 					facts.references,
-					(r) =>
-						`${r.relation}(${Arr.join(Arr.map(r.columns, spelledIn(r.relation)), ",")}) ${r.onUpdate}`
+					(r) => `${r.relation}(${Arr.join(Arr.map(r.columns, spelledIn(r.relation)), ",")})`
 				),
 				multisetOf(references.get(name) ?? []),
 				`${name}'s references are every foreign key it holds`

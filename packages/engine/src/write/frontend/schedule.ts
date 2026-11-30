@@ -257,13 +257,11 @@ interface Scheduled {
 
 /**
  * An immediate reference: facts of `from` name facts of `to` at every statement, by the columns `fromColumns` and
- * `toColumns`, each by key (ir/law.ts ColumnKey); `cascade` where an update of the referenced facts carries
- * itself into the referencing ones (ON UPDATE CASCADE), so only a deletion removes what they reference.
+ * `toColumns`, each by key (ir/law.ts ColumnKey).
  */
 export interface ImmediateReference {
 	readonly from: string
 	readonly to: string
-	readonly cascade: boolean
 	readonly fromColumns: ReadonlyArray<string>
 	readonly toColumns: ReadonlyArray<string>
 }
@@ -532,11 +530,11 @@ const orderFamilyWrite = <V extends { readonly follows: Set<V> }>(
 		}
 		const asSource = r.to === a ? effectAt(r.from, r.fromColumns) : undefined
 		if (asSource !== undefined) {
-			order(x, actionEffect(action), y, asSource, r)
+			order(x, actionEffect(action), y, asSource)
 		}
 		const asTarget = r.from === a ? effectAt(r.to, r.toColumns) : undefined
 		if (asTarget !== undefined) {
-			order(y, asTarget, x, actionEffect(action), r)
+			order(y, asTarget, x, actionEffect(action))
 		}
 	}
 }
@@ -593,21 +591,20 @@ const actionEffect = (action: Scheduled): Effect => ({
 })
 
 /**
- * Orders a write `target` of the referenced relation and a write `source` of the referencing one by the reference `r`:
- * the target's additions before the source's, and the source's removals before the target's, a target's update a
- * removal unless `r` cascades it, a source's update a removal of the references it changes.
+ * Orders a write `target` of the referenced relation and a write `source` of the referencing one by their reference:
+ * the target's additions before the source's, and the source's removals before the target's, an update of either a
+ * removal of the references it changes.
  */
 const order = <V extends { readonly follows: Set<V> }>(
 	targetVertex: V,
 	target: Effect,
 	sourceVertex: V,
-	source: Effect,
-	r: ImmediateReference
+	source: Effect
 ): void => {
 	if (target.adds && source.adds) {
 		sourceVertex.follows.add(targetVertex)
 	}
-	const targetRemoves = target.removes || (target.updates && !r.cascade)
+	const targetRemoves = target.removes || target.updates
 	const sourceRemoves = source.removes || source.updates
 	if (targetRemoves && sourceRemoves) {
 		targetVertex.follows.add(sourceVertex)

@@ -12,6 +12,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
+import { changesThrough } from "#compiler/ir/copies.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import type { FillColumn } from "#compiler/ir/fill.ts"
 import {
@@ -73,6 +74,7 @@ import {
 import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
 import {
 	type GroupState,
 	type PerGroup,
@@ -94,7 +96,7 @@ import {
 	type WriteContext,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
-import { bound, probeKey } from "#compiler/write/probe.ts"
+import { bound, installed, probeKey } from "#compiler/write/probe.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
 
 /** An update's rows: each fact after the update and before, a put's update's result. */
@@ -144,10 +146,6 @@ export const fieldsEq = (
 	left: (field: LawField) => Expr,
 	right: (field: LawField) => Expr
 ): Expr => and(mapNonEmpty(fields, (f) => typedEq(f.type, left(f), right(f), w.names)))
-
-/** The installed name of a native column of `relation`. */
-export const installed = (w: WriteContext, relation: string, column: NativeColumn): string =>
-	column.kind === "field" ? w.names.column(relation, column.field.name) : column.column
 
 /** A stored relation's table under an alias. */
 export const tableAs = (w: WriteContext, relation: string, alias: string): FromSource => {
@@ -611,7 +609,10 @@ interface RecountedLast {
  * and removals.ts recountOf): for each recounted family, its count and each end its last member carries set to `value`
  * of the last member's column over the owner's stored one, written at its field's type, on the owner rows `reach`
  * joins under the alias `o` where any of them changes; returning the owner's key, counts and ends (recountFields), a part
- * of the family write's rows of `counts`. `reach` names its sources after the UPDATE and its RETURNING are named.
+ * of the family write's rows of `counts`, and the copies its other families' owner axes carry of a column it changes,
+ * which it writes into their members (write/family/copies.ts); a recounted family's own members' copies of it are its
+ * statement's, which draws such a family's groups whole. `reach` names its sources after the UPDATE and its RETURNING
+ * are named.
  */
 export const recountUpdate = <L extends RecountedLast>(
 	w: WriteContext,
@@ -657,6 +658,13 @@ export const recountUpdate = <L extends RecountedLast>(
 	)
 	const update = supply.relation(internal("family recount"))
 	const returning = updateReturning(w, supply, owner, fields, update)
+	const recounted = new Set(sets.map((a) => a.column))
+	const copied = copyReturning(
+		w,
+		supply,
+		owner,
+		changesThrough(owner, (c) => recounted.has(installed(w, name, c)))
+	)
 	const reached = reach()
 	ctes.push(
 		cte(update, {
@@ -667,9 +675,19 @@ export const recountUpdate = <L extends RecountedLast>(
 			set: assignments(w.generation(name), o, [firstSet, ...restSets]),
 			from: reached.from,
 			where: and([reached.at, or([firstChange, ...restChanges])]),
-			returning: returning.returning
+			returning: [...returning.returning, ...(copied?.returning ?? [])]
 		})
 	)
+	if (copied !== undefined) {
+		copyWrites(
+			w,
+			supply,
+			ctes,
+			copied.write(update),
+			lasts.map((x) => x.family),
+			new Set([name])
+		)
+	}
 	return {
 		cte: update,
 		columns: returning.columns,

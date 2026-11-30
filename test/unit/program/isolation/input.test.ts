@@ -81,10 +81,9 @@ export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuild
 			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
-				original:
-					"\t\t\t\t\tcolumns: object.targetColumns.map(columnKey),\n\t\t\t\t\tonUpdate: object.onUpdate",
+				original: "\t\t\t\tcolumns: object.targetColumns.map(columnKey)",
 				replacement:
-					'\t\t\t\t\tcolumns: object.targetColumns.flatMap((c) => (c.kind === "field" ? [c.field.name] : [])),\n\t\t\t\t\tonUpdate: object.onUpdate',
+					'\t\t\t\tcolumns: object.targetColumns.flatMap((c) => (c.kind === "field" ? [c.field.name] : []))',
 				why: "A foreign key's law columns left out of its referenced columns, so its check by a selected side's or a family slot's key binds no whole key."
 			},
 			{

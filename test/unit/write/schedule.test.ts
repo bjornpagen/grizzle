@@ -80,7 +80,6 @@ export const aStratumsScheduleKeepsAnImmediateForeignKeyIntoARelationItReference
 						{
 							from: nameOf(shape, "C"),
 							to: nameOf(shape, "P"),
-							cascade: false,
 							fromColumns: ["p"],
 							toColumns: ["id"]
 						}

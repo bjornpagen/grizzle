@@ -3,6 +3,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type { Identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
+import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
@@ -277,6 +278,9 @@ export interface WriteContext {
 	/** What an UPDATE of a relation's table meets of its stored generated columns, as the compilation's updater runs it
 	 * (laws/model/generation.ts generations), which every UPDATE's SET list is built against (sql/generation.ts). */
 	readonly generation: (relation: string) => TableGeneration
+	/** The schema's copy hops (write/family/copies.ts CopyHops): what each owner's change carries into its members'
+	 * copies, which the statement that changes it writes. */
+	readonly copies: CopyHops
 	/**
 	 * What every statement the write's transaction may send is bound under where it is emitted (sql/emit.ts Emitting):
 	 * the transaction's advice scope, which mints every alias of every one of them, and the installation's catalog.
@@ -311,6 +315,8 @@ interface WriteContextOptions {
 	readonly share: StatementShare<EmittedSql>
 	readonly level: Isolation
 	readonly generation: (relation: string) => TableGeneration
+	/** The schema's copy hops (WriteContext `copies`). */
+	readonly copies: CopyHops
 	/** The templates of the write's compile (lower/conservative/types.ts WriteLowering). */
 	readonly templates: DagTemplates
 	/** Where its InputSets of the relation parameters its ChangeSet binds to queries read (WriteLowering `bound`). */
@@ -343,6 +349,7 @@ export const writeContext = (
 		text: sentText(options.binding),
 		share: options.share,
 		generation: options.generation,
+		copies: options.copies,
 		binding: options.binding
 	}
 }

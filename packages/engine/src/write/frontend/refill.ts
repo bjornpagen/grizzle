@@ -30,7 +30,7 @@ import { CompileError, type RoleAccess } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Family } from "#compiler/ir/family.ts"
-import { appendStartOf, type FillOrder } from "#compiler/ir/fill.ts"
+import { groupStartOf, type FillOrder } from "#compiler/ir/fill.ts"
 import { columnKey, familyKey, familyNameOf, type RelationInfo } from "#compiler/ir/law.ts"
 
 /** One of a stratum's writes as its refills start from it: its change, where it is, and where a put's rows come from. */
@@ -69,7 +69,7 @@ export interface StratumRefill {
  * rows; an edit of a family's member relation, whose own removals statement redraws its changed rows by `family`; or
  * an append to `family`, whose additions statement recounts the owners whose count and ends its stored members copy
  * along the owner axis, an UPDATE the axis cascades into them (write/family/additions.ts recountOf), and draws the
- * family's groups whole where a value the family draws reads such a copy (ir/fill.ts AppendStart `whole`).
+ * family's groups whole where a value the family draws reads such a copy (ir/fill.ts GroupStart `whole`).
  */
 export type RefillStart =
 	| { readonly kind: "put"; readonly relation: StoredRelationName }
@@ -107,7 +107,7 @@ const sameWay = (a: PlainRefillWay, b: PlainRefillWay): boolean =>
  * relation that redraws a column of its rows a counted or ordered family it owns copies into its members, read there as
  * that copy, the rider of the edit's removals statement; or an append to a counted or ordered family of a mutable owner,
  * whose recount changes a count or an end the family's stored members copy, or a value the family draws over such a
- * copy along its own owner axis, which its appends draw whole (ir/fill.ts AppendStart, by `fill`). None for any other
+ * copy along its own owner axis, which its appends draw whole (ir/fill.ts GroupStart, by `fill`). None for any other
  * path of a member's write, which grizzle refuses (StaleDerivedRead, `edit`).
  */
 const memberWay = (
@@ -137,7 +137,7 @@ const memberWay = (
 		return further.length === 0 &&
 			familyKey(hop.family.id) === familyKey(f.id) &&
 			reader.kind !== "owner" &&
-			appendStartOf(fill, f.member.name, f).kind === "whole"
+			groupStartOf(fill, f.member.name, f).kind === "whole"
 			? recount
 			: undefined
 	}
@@ -174,7 +174,7 @@ const memberWay = (
  *   edits of two relations (StaleDerivedRead, `edits`).
  *
  * `edited` names the relations a write of the stratum edits as a family's members, whose owners' copies a cascade
- * reaches too; `fill` is the schema's fill order, by which an append draws its family's groups (ir/fill.ts AppendStart).
+ * reaches too; `fill` is the schema's fill order, by which an append draws its family's groups (ir/fill.ts GroupStart).
  */
 export const stratumRefill = (
 	fill: FillOrder,

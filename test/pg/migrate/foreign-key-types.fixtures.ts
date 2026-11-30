@@ -153,8 +153,7 @@ export const statementsOf = (
 		columns: [{ column: referenceColumn, period: false }],
 		references: referenced,
 		referencedColumns: [{ column: keyColumn, period: false }],
-		deferrable: undefined,
-		onUpdate: undefined
+		deferrable: undefined
 	}
 	const tables = (keyType: ColumnType, referenceType: ColumnType): ReadonlyArray<SqlStatement> => [
 		{

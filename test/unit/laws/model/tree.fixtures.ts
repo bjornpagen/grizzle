@@ -209,7 +209,6 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 							`${parent0} → start`,
 							...Arr.map(copies, (c) => `${c.from} → ${c.to}`)
 						]),
-						onUpdate: "noAction" as const,
 						deferrable: false
 					}
 				]
@@ -220,7 +219,6 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 						from: "Node",
 						to: "Node",
 						pairs: sortText(["doc → ‹generated doc›", `${parent0} → start`]),
-						onUpdate: "noAction" as const,
 						deferrable: true
 					}
 				]
@@ -236,7 +234,6 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 				"start → end",
 				...(s.fold ? ["‹before 0.0› → ‹after 0.0›"] : [])
 			]),
-			onUpdate: "noAction" as const,
 			deferrable: false
 		},
 		{
@@ -250,7 +247,6 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 				"end → end",
 				...(s.fold ? ["size → ‹after 0.0›"] : [])
 			]),
-			onUpdate: "noAction" as const,
 			deferrable: true
 		}
 	]

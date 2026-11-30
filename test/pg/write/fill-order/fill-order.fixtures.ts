@@ -784,7 +784,7 @@ const ownerPutGeneratedGen: Gen<ClusterCase> = caseOver(
 )
 
 /**
- * A case aimed at an append that draws a stored counted group whole (ir/fill.ts AppendStart `whole`): R0, mutable, owns a
+ * A case aimed at an append that draws a stored counted group whole (ir/fill.ts GroupStart `whole`): R0, mutable, owns a
  * counted family of R1, whose members copy along its owner axis R0's `g`, the greater of its `v` and its count of them,
  * and whose sum fold steps that copy; R1 mutable, holding `g` or not, as drawn. The follow-up appends to a stored R0
  * row's group and half the time puts that row (fill.ts `appendGen`): every member's copy changes with the count, so the

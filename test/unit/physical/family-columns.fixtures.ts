@@ -7,7 +7,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
-import type { NativeOf } from "#compiler/ir/law.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -240,7 +239,6 @@ export type FamilyFeature =
 	| "a drawn law column a query entry writes"
 	| "a generated field"
 	| "a generated field a query entry writes"
-	| "a cascading foreign key"
 	| "a deferred foreign key"
 	| "a decoding view"
 	| "a relation written whole"
@@ -395,16 +393,6 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				fk.deferrable,
 				o.deferrable ? "INITIALLY DEFERRED" : undefined,
 				`${fk.name} defers exactly where its native does`
-			)
-			const action: NativeOf<"ForeignKey">["onUpdate"] =
-				o.kind === "ForeignKey" ? o.onUpdate : "noAction"
-			if (action === "cascade") {
-				k.note("a cascading foreign key")
-			}
-			assert.equal(
-				fk.onUpdate,
-				action === "cascade" ? "CASCADE" : undefined,
-				`${fk.name} cascades exactly where its native does`
 			)
 		}
 	})

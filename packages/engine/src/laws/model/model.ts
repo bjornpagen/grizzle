@@ -70,6 +70,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { blockSize, itemIdBytes, pageHeaderBytes } from "#compiler/core/page.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import type { CellSide } from "#compiler/ir/cells.ts"
+import { type CopyHops, copyHopsOf } from "#compiler/ir/copies.ts"
 import { mergeDags } from "#compiler/ir/dag.ts"
 import { descText, type ExprDesc, mapExprChildren, type QueryDesc } from "#compiler/ir/desc.ts"
 import type { ExistenceConstraint } from "#compiler/ir/evidence.ts"
@@ -470,6 +471,9 @@ export interface LawModel {
 	 * the same identifier.
 	 */
 	readonly families: ReadonlyArray<Family>
+	/** What a change of each owner carries into its families' members' copies (ir/copies.ts CopyHops), decided once from
+	 * the theory's fill order: the statement that changes the owner writes them, under the role's grant of them. */
+	readonly copies: CopyHops
 	/** Each table constraint's and rule trigger's identifier with every law it discharges. */
 	readonly constraints: ReadonlyArray<TableConstraintLaw>
 	/** Every identity the law model mints beyond ownership's: its laws', its natives' and its law columns'. */
@@ -703,8 +707,7 @@ const partsKey = (
 				columnNames(object.columns),
 				object.target.name,
 				columnNames(object.targetColumns),
-				String(object.deferrable),
-				object.onUpdate
+				String(object.deferrable)
 			)
 		case "Domain":
 		case "RosterDomain":
@@ -1340,6 +1343,7 @@ class Specializer {
 			theory: Object.freeze({ ...this.theory, dag: merged.dag, evidence }),
 			natives,
 			families: this.#plannedFamilies(),
+			copies: copyHopsOf(this.theory.fill),
 			constraints,
 			identities: [...this.theory.laws.map((law) => law.named), ...this.#minted],
 			immediate,
@@ -1783,7 +1787,6 @@ class Specializer {
 					target: n.target,
 					targetColumns: mapNonEmpty(n.targetColumns, (c) => this.#column(c)),
 					deferrable: deferrable(n, deferred),
-					onUpdate: n.onUpdate,
 					lawIds
 				}
 			case "PeriodForeignKey":
@@ -2106,8 +2109,8 @@ const specialize = (
  *   (identity.lawColumn) and lowered once over its table's row. The generated UNIQUE a reference needs is over exactly
  *   the target's columns, a constant selection's the target's fields then its selector fields. A generated unique
  *   whose column set is a declared key of the target is that key.
- * - Foreign key deferral: a family axis's is its own (the owner axis deferred where its ON UPDATE CASCADE feeds its
- *   target, a tree's from its plain group with no action and immediate, an ordered predecessor immediate, a counted
+ * - Foreign key deferral: a family axis's is its own (the owner axis's where it carries copies immediate, a tree's from
+ *   its plain group immediate, deferred where a refill writes around it, an ordered predecessor immediate, a counted
  *   predecessor and every last axis deferred), but an owner axis otherwise immediate that lies on a cycle of the
  *   foreign keys that order a write's statements is deferred, since a law's key closes that cycle with it. Any other
  *   foreign key, a PERIOD one included, is deferred exactly when a lawful final-state ChangeSet could break it in

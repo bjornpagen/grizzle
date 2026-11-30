@@ -59,9 +59,10 @@ schema.
   SELECT and INSERT on its table and no UPDATE or DELETE, and a ChangeSet's put or delete of it is refused when it
   compiles. Each closed table carries an immutability guard, a `BEFORE UPDATE` row trigger that refuses an UPDATE
   changing any field but the few grizzle itself rewrites in place (a family member's copy of a mutable owner's column,
-  which the owner axis's ON UPDATE CASCADE carries), whoever runs it, its owner included, with 42501 naming the table.
-  A writer of a closed member of a mutable owner's family holds UPDATE on one hidden column of it alone, the member's
-  successor, which an append sets on the member it follows; no field.
+  which the owner's write rewrites), whoever runs it, its owner included, with 42501 naming the table. A writer of a
+  closed member of a mutable owner's family holds UPDATE on one hidden column of it alone, the member's successor, which
+  an append sets on the member it follows, and a writer of the owner UPDATE on the member's copies of the owner's columns
+  it changes; no other field.
   A migration's data steps on such a table run with the guard dropped and create it again in the same transaction:
   a draft's and the data step you write at its place, over every table the previous version guards and this one keeps,
   and a custom migration's (`generate --custom`) transactional file, over every guard the database holds as it runs. A
@@ -333,7 +334,7 @@ Every field has one writer. An insert or a put takes exactly the fields its call
 **Generated fields.** A term reads its own row and closed relations ([Closed relations](#closed-relations)). `r` holds
 every stored field of the row but the generated ones, a field grizzle draws or accumulates among them: its column holds
 its final value whenever PostgreSQL generates the term, at the row's INSERT or at an UPDATE that writes it, a family's
-recount, refill or cascade among them. So a value read through an accumulated copy of an owner's column, such as a
+recount, refill or copy write among them. So a value read through an accumulated copy of an owner's column, such as a
 text collapsed by its owner's declared type, is one generated field every query reads. Reading a generated field is a
 type error.
 Compiling the schema refuses a term that breaks these rules with `GeneratedRefused` (`readsGenerated`, or `notRowLocal`
@@ -1164,13 +1165,19 @@ before them, whatever the length of the family, each a probe of a key. An edit o
 stored values first ([Transactions and concurrency](errors-and-concurrency.md#transactions-and-concurrency)).
 
 - **A changed owner column reaches its copies.** A put of an owner updates its row in place, and an edit of one of its
-  families its count and ends. A member's copy of a changed column follows by cascade; a member appended in the same
-  ChangeSet takes the new value.
+  families its count and ends. The statement that changes the column writes every stored member's copy of it, one
+  UPDATE of the members at the changed owners' keys through the family's (group, index) index, so it writes at most the
+  members of the owners it changed, and a member that owns a family whose copies read a copy it changed hands the
+  change on in the same statement; no foreign key writes a row. A family whose members copy a column its own edits
+  write, its count or a generated field over it, draws every group an edit touches whole, each member's copy at the new
+  count. A member appended in the same ChangeSet takes the new value. The owner axis that carries copies is a
+  containment of each member's group and copies in its owner, held at commit by the family's row trigger where the
+  owner is open, so a direct UPDATE of the owner that leaves a copy behind is refused there.
 - **A value drawn from a changed column is refilled.** A fold's step or selection, a predecessor or last copy, and a
   tree node's copy of its parent's are drawn when their row is written. A put of a relation no family has as a member
   that changes a column one of them reads, on a stored row, through such a copy, refills that value's family: grizzle
   finds every group the change reaches along the copies that carry it, draws each value there again and rewrites those
-  rows in place, members first, before the change cascades into them, so a fold's CHECK holds at every statement, and
+  rows in place, members first, before the copy write reaches them, so a fold's CHECK holds at every statement, and
   the same ChangeSet may put, delete and append those members too. A family member's own write refills two values only:
   its re-placed rows' copies that its owned families' members hold, and the copy of a count or an end its own family's
   stored members hold, which an append recounts. Any other value a member's put, delete or append reaches, through an
@@ -1181,7 +1188,7 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
   parent's ends and last copy are drawn only when the node is written, so a change that reaches one on a stored tree is
   refused when the ChangeSet compiles (`StaleDerivedRead`, cause `tree`).
 - **A re-placed row is drawn whole.** A put that moves a member to another group or changes what its ordered family
-  reads of it, and a delete of an ordered family's member, delete rows and insert them again, which no cascade
+  reads of it, and a delete of an ordered family's member, delete rows and insert them again, which no copy write
   follows. Every family the re-placed rows own is refilled where its members copy a column the ChangeSet changes
   there, the count among them, and each re-placed row is drawn with its owners' values as the ChangeSet leaves them.
 - **Some axes are checked at commit**, decided once for the schema: the owner axis of every family, a tree among them,
@@ -1189,7 +1196,7 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
   count an append rewrites in place, the family's own row trigger probing the owner at each member written and the
   members at each owner deleted or changed, as a containment into an open relation is ([Rules](#rules)); a tree's owner axis, where its copies are fields and a
   write changes its rows, held the same way, by the tree's own row trigger for its copies and each containment that
-  rides it by its own; the foreign key of an owner axis's copies, where its members a
+  rides it by its own; the foreign key of an owner axis's copies into a closed owner, where its members a
   refill can rewrite or its owner a put or a delete can re-place; and the predecessor axis of every sequence a refill
   rewrites.
 - **A refill is planned in the first stratum**, beside every edit of a family's members; a ChangeSet that needs one
@@ -1197,11 +1204,11 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
   (`StaleDerivedRead`) only where grizzle cannot draw it: a put whose rows a query states; refills that reach a family
   they refill again; a refill of a closed relation's rows or a closed owner's family; a refill of a tree's
   values; a refill of a value that reads what another refill changes; a refill of a value a family member's own write
-  reaches beyond the two it refills; and a refill no statement of its stratum draws: a put's cascade that passes a
+  reaches beyond the two it refills; and a refill no statement of its stratum draws: a put's copy write that passes a
   member the same stratum puts or deletes (cause `passed`), a member's write whose refilled member the same stratum
   puts or deletes (cause `rewritten`), and a member the edits of two relations reach (cause `edits`). Every refill is
   drawn by the write's own statements, in process exactly as in a served file. A role refills only relations it holds
-  whole: the members it rewrites in its `write` list, and every relation the refill's cascade passes among its entries
+  whole: the members it rewrites in its `write` list, and every relation the refill's copy write passes among its entries
   (`OutsideRole`).
 
 ##### A closed owner's family is fixed when the owner is inserted

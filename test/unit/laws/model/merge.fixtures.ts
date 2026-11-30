@@ -176,7 +176,11 @@ export const axisKey = (model: LawModel, axis: AxisKind): NativeOf<"ForeignKey">
 	const [fk, ...more] = Arr.filter(fks, (k) => {
 		switch (axis) {
 			case "owner":
-				return k.relation.name === "Member" && k.target.name === "Owner" && k.onUpdate === "cascade"
+				return (
+					k.relation.name === "Member" &&
+					k.target.name === "Owner" &&
+					k.targetColumns[0].kind === "field"
+				)
 			case "predecessor":
 				return k.relation.name === "Member" && k.target.name === "Member"
 			case "last":

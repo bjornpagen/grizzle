@@ -27,8 +27,7 @@
  * parsed with no query id (plancache.c CreateCachedPlanForQuery over `prosqlbody`, parsenodes.h Query `queryId`
  * read_as(0)). A foreign key's check of an inserted or updated row probes the referenced index and plans no query
  * (ri_triggers.c ri_FastPathCheck), but for a PERIOD key's; a NO ACTION check of a removed or re-keyed referenced row
- * plans two, ri_Check_Pk_Match's and its own, a PERIOD key's one; an ON UPDATE CASCADE one, which fires the referencing
- * table's update.
+ * plans two, ri_Check_Pk_Match's and its own, a PERIOD key's one.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
@@ -737,8 +736,8 @@ const assignedThrough = (
 
 /**
  * The referential actions PostgreSQL fires for foreign key `fk` of the table `child`, each on the table it fires on
- * (see the header): the check of a written referencing row, a PERIOD key's alone, and the NO ACTION check or the ON
- * UPDATE CASCADE of a removed or re-keyed referenced row, each with its queries' identities.
+ * (see the header): the check of a written referencing row, a PERIOD key's alone, and the NO ACTION check of a removed
+ * or re-keyed referenced row, each with its queries' identities.
  */
 const referenceTriggers = (
 	child: string,
@@ -752,29 +751,20 @@ const referenceTriggers = (
 	const sides = [child, fkColumns, parent, pkColumns]
 	const temporal = fk.columns.some((c) => c.period)
 	const fires = fk.deferrable === "INITIALLY DEFERRED" ? "deferred" : "immediate"
-	const plain = (identities: ReadonlyArray<string>, writes: Reach["writes"]): Walked => ({
+	const plain = (identities: ReadonlyArray<string>): Walked => ({
 		identities,
 		raises: [],
-		reach: { calls: new Set(), relations: new Set(), types: new Set(), writes }
+		reach: { calls: new Set(), relations: new Set(), types: new Set(), writes: [] }
 	})
-	const check = plain(temporal ? [identityOf(["ri", "check", ...sides])] : [], [])
+	const check = plain(temporal ? [identityOf(["ri", "check", ...sides])] : [])
 	const noAction = plain(
 		temporal
 			? [identityOf(["ri", "noAction period", ...sides])]
 			: [
 					identityOf(["ri", "pk match", parent, pkColumns]),
 					identityOf(["ri", "noAction", ...sides])
-				],
-		[]
+				]
 	)
-	const [first, ...rest] = fkColumns
-	const cascade =
-		first === undefined
-			? noAction
-			: plain(
-					[identityOf(["ri", "cascade", ...sides])],
-					[{ relation: child, event: { kind: "update", columns: [first, ...rest] } }]
-				)
 	return [
 		{ table: child, trigger: { event: "insert", columns: [], fires, walked: check } },
 		{
@@ -789,20 +779,12 @@ const referenceTriggers = (
 		{ table: parent, trigger: { event: "delete", columns: [], fires, walked: noAction } },
 		{
 			table: parent,
-			trigger:
-				fk.onUpdate === "CASCADE"
-					? {
-							event: "update",
-							columns: assignedThrough(parentShape, pkColumns),
-							fires: "immediate",
-							walked: cascade
-						}
-					: {
-							event: "update",
-							columns: assignedThrough(parentShape, pkColumns),
-							fires,
-							walked: noAction
-						}
+			trigger: {
+				event: "update",
+				columns: assignedThrough(parentShape, pkColumns),
+				fires,
+				walked: noAction
+			}
 		}
 	]
 }

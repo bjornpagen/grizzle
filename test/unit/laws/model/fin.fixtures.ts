@@ -191,9 +191,8 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 		from: string,
 		to: string,
 		pairs: ReadonlyArray<string>,
-		onUpdate: "cascade" | "noAction",
 		deferrable: boolean
-	): ForeignKeyShape => ({ from, to, pairs: sortText(pairs), onUpdate, deferrable })
+	): ForeignKeyShape => ({ from, to, pairs: sortText(pairs), deferrable })
 	const ownerCopies = named("owner", s.owner)
 	return [
 		...(Arr.isArrayNonEmpty(ownerCopies)
@@ -205,7 +204,6 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 							...Arr.map(groupPairs, ({ g, k }) => `${g} → ${k}`),
 							...Arr.map(ownerCopies, (c) => `${c.from} → ${c.to}`)
 						],
-						"cascade",
 						false
 					)
 				]
@@ -214,7 +212,6 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 			"Member",
 			"Owner",
 			Arr.map(holdingPairs, ({ g, k }) => `${g} → ${k}`),
-			"noAction",
 			true
 		),
 		fk(
@@ -226,7 +223,6 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 				`${i} → ‹next›`,
 				...Arr.map(named("pred", s.predecessor), (c) => `${c.from} → ${c.to}`)
 			],
-			"noAction",
 			s.order === "counted"
 		),
 		fk(
@@ -238,7 +234,6 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 				"‹generated n› → ‹next›",
 				...Arr.map(named("last", s.last), (c) => `${c.from} → ${c.to}`)
 			],
-			"noAction",
 			true
 		)
 	]
@@ -328,7 +323,9 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 			axis === "owner"
 				? fk.target.name === "Owner" &&
 					fk.relation.name === "Member" &&
-					(Arr.isReadonlyArrayNonEmpty(s.owner) ? fk.onUpdate === "cascade" : fk.deferrable)
+					(Arr.isReadonlyArrayNonEmpty(s.owner)
+						? fk.targetColumns[0].kind === "field"
+						: fk.deferrable)
 				: axis === "last"
 					? fk.relation.name === "Owner"
 					: fk.relation.name === "Member" && fk.target.name === "Member"

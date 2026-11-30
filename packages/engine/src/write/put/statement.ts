@@ -8,6 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
+import { changesThrough } from "#compiler/ir/copies.ts"
 import { fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
@@ -46,6 +47,7 @@ import {
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
+import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
 	inputGuarantees,
@@ -348,6 +350,26 @@ const sameKeyRefusal = (
 	}
 })
 
+/**
+ * The copies a put of an owner carries into its families' stored members (write/family/copies.ts): the RETURNING its
+ * data-modifying CTE adds for them, over the columns its payload may change, and the copy writes that read it; none
+ * where no owner axis carries a column the put may change.
+ */
+const putCopies = (
+	w: WriteContext,
+	supply: NameSupply,
+	spec: PutSpec
+): ReturnType<typeof copyReturning> =>
+	copyReturning(
+		w,
+		supply,
+		spec.relation,
+		changesThrough(
+			spec.relation,
+			(c) => c.kind === "field" && spec.inPlace.payload.some((f) => f.name === c.field.name)
+		)
+	)
+
 /** INSERT ... ON CONFLICT (pk) DO UPDATE SET payload = EXCLUDED.payload WHERE (t.payload) <> (EXCLUDED.payload). */
 export const buildUpsert = <T extends StatementText>(
 	w: StatementWriting<T>,
@@ -374,6 +396,7 @@ export const buildUpsert = <T extends StatementText>(
 			appendAll(ctes, probe.ctes)
 		}
 		const cU = probe === undefined ? undefined : supply.column(internal("unique marker"))
+		const copied = putCopies(w, supply, spec)
 		const insert: Insert = {
 			kind: "insert",
 			with: undefined,
@@ -414,9 +437,15 @@ export const buildUpsert = <T extends StatementText>(
 					)
 				}
 			},
-			returning: returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column))
+			returning: [
+				...returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column)),
+				...(copied?.returning ?? [])
+			]
 		}
 		ctes.push(cte(r2, insert))
+		if (copied !== undefined) {
+			copyWrites(w, supply, ctes, copied.write(r2), [], new Set([relation.name]))
+		}
 		const columns = factHeading(all)
 		const result: PutResult = {
 			kind: "upsert",
@@ -490,6 +519,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
 		const old = fieldColumns(all, () => supply.column(internal("old column")))
 		const c9 = r4 === undefined ? undefined : supply.column(internal("same-key marker"))
+		const copied = putCopies(w, supply, spec)
 		const update: Update = {
 			kind: "update",
 			table: w.names.relation(relation.name),
@@ -530,11 +560,15 @@ export const buildUpdateFrom = <T extends StatementText>(
 				),
 				...old.pairs.map((p) =>
 					targetAs({ kind: "returning", side: "old", column: column(p.field) }, p.column)
-				)
+				),
+				...(copied?.returning ?? [])
 			],
 			with: undefined
 		}
 		ctes.push(cte(r2, update))
+		if (copied !== undefined) {
+			copyWrites(w, supply, ctes, copied.write(r2), [], new Set([relation.name]))
+		}
 		const text = (alias: string) =>
 			[...fresh.pairs, ...old.pairs].map((p) =>
 				returnedColumn(col(alias, p.column), p.field.type, p.column)

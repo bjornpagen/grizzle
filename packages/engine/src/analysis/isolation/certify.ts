@@ -109,31 +109,6 @@ const writing: ReadonlySet<TablePrivilege> = new Set(["INSERT", "UPDATE", "DELET
 const insertAndSelect: ReadonlySet<TablePrivilege> = new Set(["SELECT", "INSERT"])
 
 /**
- * The relations an update of `updated` reaches: them, and each relation whose foreign key into one of them carries an
- * update to its rows (ON UPDATE CASCADE), again and again.
- */
-export const cascaded = (
-	relations: ReadonlyMap<string, RelationFacts>,
-	updated: ReadonlySet<string>
-): ReadonlySet<string> => {
-	const out = new Set(updated)
-	let grew = true
-	while (grew) {
-		grew = false
-		for (const [relation, facts] of relations) {
-			if (
-				!out.has(relation) &&
-				facts.references.some((r) => r.onUpdate === "cascade" && out.has(r.relation))
-			) {
-				out.add(relation)
-				grew = true
-			}
-		}
-	}
-	return out
-}
-
-/**
  * One role as a round of certification reads it: its facts, and every change member it may be served, its READ
  * COMMITTED form while it is judged, and its SERIALIZABLE form beside it once it is lowered.
  */
@@ -142,27 +117,14 @@ interface Served {
 	readonly members: ReadonlyArray<MemberFacts>
 }
 
-/** The relations a role updates: those it holds UPDATE on and those the members it may be served update. */
-const updatedBy = (served: Served): ReadonlySet<string> =>
-	new Set([
-		...[...served.role.privileges].flatMap(([relation, privileges]) =>
-			privileges.has("UPDATE") ? [relation] : []
-		),
-		...served.members.flatMap((m) =>
-			m.statements.flatMap((s) => s.writes.flatMap((w) => (w.op === "update" ? [w.relation] : [])))
-		)
-	])
-
 /**
  * Each write a role's writes make, in the order they are stated: a write each privilege of a writer it holds permits
- * (`granted`), each write of a member it may be served, then an update of each relation its updates cascade to.
+ * (`granted`), then each write of a member it may be served: a copy its owner's change carries into a family's members
+ * among them, which grizzle's own statement writes (write/family/copies.ts) and the role's grant holds.
  *
  * @yields each write: the relation it writes, its op, and whether a privilege grants it
  */
-const writesOf = function* (
-	relations: ReadonlyMap<string, RelationFacts>,
-	served: Served
-): Generator<{
+const writesOf = function* (served: Served): Generator<{
 	readonly relation: string
 	readonly op: WriteFact["op"]
 	readonly granted: boolean
@@ -181,9 +143,6 @@ const writesOf = function* (
 				yield { relation: w.relation, op: w.op, granted: false }
 			}
 		}
-	}
-	for (const relation of cascaded(relations, updatedBy(served))) {
-		yield { relation, op: "update", granted: false }
 	}
 }
 
@@ -285,7 +244,7 @@ interface LoginWrites {
 
 /**
  * What the installation's roles state of each relation, read once: whether any role writes it, whether any updates or
- * deletes it, and whether any updates it, an update carried by a cascading foreign key among them; the logins whose
+ * deletes it, and whether any updates it, a copy write its owner's update carries among them; the logins whose
  * roles delete it, by a privilege or a member; and whether one login's roles both delete and insert it, so one
  * transaction of that login may delete a row and insert another at its key: a login acts as each of its roles by SET
  * ROLE (physical/ddl/roles.ts), and a direct transaction may change role between its statements; and the relations a
@@ -301,7 +260,7 @@ class Writers {
 	readonly #replacers = new Map<string, Set<string>>()
 	readonly #made = new Map<string, Set<Made>>()
 
-	constructor(relations: ReadonlyMap<string, RelationFacts>, roles: ReadonlyArray<Served>) {
+	constructor(roles: ReadonlyArray<Served>) {
 		const deleted = new Map<string, Set<string>>()
 		const inserted = new Map<string, Set<string>>()
 		for (const served of roles) {
@@ -309,7 +268,7 @@ class Writers {
 				deletes: deleted.getOrInsertComputed(served.role.login, () => new Set()),
 				inserts: inserted.getOrInsertComputed(served.role.login, () => new Set())
 			}
-			for (const w of writesOf(relations, served)) {
+			for (const w of writesOf(served)) {
 				this.#note(w.relation, w.op, login)
 				if (w.granted && served.role.writes.kind === "unknown") {
 					this.#direct.add(w.relation)
@@ -413,7 +372,7 @@ const installationOf = (
 	roles: ReadonlyArray<Served>
 ): Installation => ({
 	relations,
-	writers: new Writers(relations, roles),
+	writers: new Writers(roles),
 	named: new Set([
 		...relations.keys(),
 		...roles.flatMap((served) => [
@@ -1535,10 +1494,9 @@ const checksOf = (at: Installation, member: MemberFacts): ReadonlyArray<Check> =
 		])
 	)
 
-/** The relations a role writes: those it holds a writer's privilege on, those the members it may be served write, and
- * those its updates cascade to. */
-const writtenBy = (at: Installation, served: Served): ReadonlySet<string> => {
-	const out = new Set<string>(cascaded(at.relations, updatedBy(served)))
+/** The relations a role writes: those it holds a writer's privilege on and those the members it may be served write. */
+const writtenBy = (served: Served): ReadonlySet<string> => {
+	const out = new Set<string>()
 	for (const [relation, privileges] of served.role.privileges) {
 		if ([...privileges].some((p) => writing.has(p))) {
 			out.add(relation)
@@ -1592,7 +1550,7 @@ interface RoleView {
 	 * transaction at the units it wrote, reading at the transaction's snapshot.
 	 */
 	readonly upkept: ReadonlySet<string>
-	/** What its writes make of each relation it writes (Made), by a privilege, a member or a cascade. */
+	/** What its writes make of each relation it writes (Made), by a privilege or a member. */
 	readonly made: ReadonlyMap<string, ReadonlySet<Made>>
 	/**
 	 * The relations the probes of its writes read: every relation of every witness of a rule over a query (TriggerLaw)
@@ -1675,10 +1633,10 @@ const pivotCauseOf = (
 	return held === undefined ? undefined : `a law over ${held}, which it writes, is held by triggers`
 }
 
-/** What a role's writes make of each relation it writes (Made): its privileges', its members' and its cascades'. */
-const madeOf = (at: Installation, served: Served): ReadonlyMap<string, ReadonlySet<Made>> => {
+/** What a role's writes make of each relation it writes (Made): its privileges' and its members'. */
+const madeOf = (served: Served): ReadonlyMap<string, ReadonlySet<Made>> => {
 	const out = new Map<string, Set<Made>>()
-	for (const w of writesOf(at.relations, served)) {
+	for (const w of writesOf(served)) {
 		for (const m of madeBy(w.op)) {
 			out.getOrInsertComputed(w.relation, () => new Set()).add(m)
 		}
@@ -1760,8 +1718,8 @@ const roleView = (at: Installation, served: Served): RoleView => {
 			}
 		}
 	}
-	const written = writtenBy(at, served)
-	const made = madeOf(at, served)
+	const written = writtenBy(served)
+	const made = madeOf(served)
 	const probed = new Set(
 		[...made].flatMap(([relation, m]) =>
 			broken(at, relation, m).flatMap((b) =>

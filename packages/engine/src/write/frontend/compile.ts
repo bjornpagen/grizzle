@@ -2831,7 +2831,6 @@ const compile = (
 					{
 						from: n.object.relation.name,
 						to: n.object.target.name,
-						cascade: n.object.onUpdate === "cascade",
 						fromColumns: n.object.columns.map(columnKey),
 						toColumns: n.object.targetColumns.map(columnKey)
 					}

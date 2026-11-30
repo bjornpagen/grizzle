@@ -34,11 +34,13 @@ import {
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
+	holdsColumn,
 	type RoleGrants,
 	type TableHeld,
 	type TablePrivilege,
 	updatesOf
 } from "#compiler/core/privilege.ts"
+import { changesThrough } from "#compiler/ir/copies.ts"
 import { noneWritten } from "#compiler/ir/derived.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
@@ -46,6 +48,7 @@ import type { Family } from "#compiler/ir/family.ts"
 import type {
 	ClosedTheoryRelation,
 	LawField,
+	NativeColumn,
 	RelationInfo,
 	TheoryRelation
 } from "#compiler/ir/law.ts"
@@ -1221,7 +1224,14 @@ const familyGrants = (
 	})
 ]
 
-/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier. */
+/**
+ * The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: its entries'
+ * and its families' grants, then, closed over the chains of owner axes, the copies each owner it updates carries into
+ * a family's members (ir/copies.ts CopyHops), which its update writes in the same statement (write/family/copies.ts):
+ * SELECT of the owner's group key and carried columns, which the update returns, SELECT of the members' group and
+ * copies, which the copy write reaches and compares, and UPDATE of the copies, an immutable member's among them, the
+ * fields it changes in place (ir/law.ts RelationInfo `inPlace`).
+ */
 export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 	const written = roleWrites(world)
 	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
@@ -1252,8 +1262,53 @@ export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 				break
 		}
 	}
+	/** Holds `columns` of `relation` under `privilege`, whether it held any of them not already. */
+	const holdsMore = (
+		relation: string,
+		privilege: TablePrivilege,
+		columns: ReadonlyArray<string>
+	): boolean => {
+		const unheld = columns.filter((c) => !holdsColumn(out.get(relation)?.get(privilege), c))
+		if (!isNonEmpty(unheld)) {
+			return false
+		}
+		hold(relation, privilege, { kind: "columns", columns: new Set(unheld) })
+		return true
+	}
+	for (let grown = true; grown;) {
+		grown = false
+		for (const hops of model.copies.values()) {
+			for (const hop of hops) {
+				const owner = hop.family.owner
+				const updates = out.get(owner.name)?.get("UPDATE")
+				if (updates === undefined) {
+					continue
+				}
+				const changes = changesThrough(owner, (c) => holdsColumn(updates, nativeIdent(c)))
+				const carried = hop.copies.filter((c) => changes(c.to))
+				if (!isNonEmpty(carried)) {
+					continue
+				}
+				const member = hop.family.member.name
+				const copies = carried.map((c) => nativeIdent(c.from))
+				const ownerRead = holdsMore(owner.name, "SELECT", [
+					...hop.family.group.map((g) => g.owner.column),
+					...carried.map((c) => nativeIdent(c.to))
+				])
+				const memberRead = holdsMore(member, "SELECT", [
+					...hop.family.group.map((g) => g.member.column),
+					...copies
+				])
+				const memberWrite = holdsMore(member, "UPDATE", copies)
+				grown = grown || ownerRead || memberRead || memberWrite
+			}
+		}
+	}
 	return out
 }
+
+/** The installed identifier of a native column: a field's column, a law column's own. */
+const nativeIdent = (c: NativeColumn): string => (c.kind === "field" ? c.field.column : c.column)
 
 /**
  * Whether a role holds UPDATE on a column of a relation, as its grants hold it (`roleGrants`): what an UPDATE the role

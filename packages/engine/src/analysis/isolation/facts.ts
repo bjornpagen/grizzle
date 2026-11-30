@@ -8,7 +8,6 @@ import type { Witness } from "#compiler/analysis/theory/query.ts"
 import type { KeySource } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import type { OnUpdate } from "#compiler/ir/law.ts"
 
 /**
  * One relation of the installation: the laws the installation's law model still discharges by deferred constraint
@@ -71,9 +70,9 @@ export type InsertsFact =
 /**
  * One foreign key of a relation: the relation it references, its own columns that reference it, that relation's columns it references by their texts
  * (RelationFacts), a declared key of it, law columns among them where a law's key is, a PERIOD key's range left out,
- * which its check reads by overlap; and what an update of the referenced key does to the rows that reference it:
- * carried to them (ON UPDATE CASCADE, a family's owner axis), or refused while any references it (NO ACTION).
- * PostgreSQL checks it by reads no statement shows: an insert or update of a referencing row reads the referenced row,
+ * which its check reads by overlap. Every one is NO ACTION: an update of a referenced key is refused while any row
+ * references it, and no foreign key writes a referencing row (a family's copies are grizzle's own writes,
+ * write/family/copies.ts). PostgreSQL checks it by reads no statement shows: an insert or update of a referencing row reads the referenced row,
  * and an update or delete of a referenced row reads the rows that reference it.
  */
 export interface Reference {
@@ -81,7 +80,6 @@ export interface Reference {
 	/** The referencing relation's columns, by the same texts, each at the place of the referenced column it holds. */
 	readonly fields: ReadonlyArray<string>
 	readonly columns: ReadonlyArray<string>
-	readonly onUpdate: OnUpdate
 	/**
 	 * When PostgreSQL checks it: `immediate`, at the end of the statement that writes the referencing row, so a row it
 	 * finds was committed before, or written by the call itself, by then; `deferrable`, at COMMIT where a transaction

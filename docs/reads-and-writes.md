@@ -527,7 +527,7 @@ its largest member's bound and loses no entry. The bound counts every statement 
 and every query PostgreSQL plans behind them, which `snapshot.json` records of the installation (`derived.planned`):
 each SPI query and expression of every PL/pgSQL body the call reaches, a trigger's for the event that fires it (the
 rule judge's captures, its parts, the upkeeps of stored relations, the stand-ups and the closures they make), a row
-function's, the queries of each foreign key's NO ACTION check and ON UPDATE CASCADE of a referenced row the call
+function's, the queries of each foreign key's NO ACTION check of a referenced row the call
 removes or re-keys, and a PERIOD key's check of a row it writes (a plain key's probes its index and plans none), and
 one RAISE's options, since the first RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
 is no part of one, a relation read by its alias alone is none of its name. It is an upper bound: it counts every branch

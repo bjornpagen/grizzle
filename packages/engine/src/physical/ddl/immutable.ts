@@ -145,10 +145,10 @@ const rowOf = (
  * in place or deleted (schema/api.ts mutable), and the guard holds it against every UPDATE, every DELETE and every
  * TRUNCATE, whoever runs it.
  *
- * No role holds UPDATE or DELETE on an immutable relation (physical/ddl/roles.ts addWorlds), so a role's write is refused
- * by privilege, 42501. The table's owner, the migration identity, holds every privilege on it, and a direct writer that
- * runs as the owner, or a foreign key's ON UPDATE CASCADE, which PostgreSQL runs as the referencing table's owner, is
- * refused by no privilege. The guard refuses them too: one function per immutable relation,
+ * No role holds UPDATE or DELETE on an immutable relation (physical/ddl/roles.ts addWorlds), but UPDATE of the copies
+ * an owner it updates carries into the relation's rows, its fields that change in place (roles.ts roleGrants), so a
+ * role's other write is refused by privilege, 42501. The table's owner, the migration identity, holds every privilege on it, and a direct writer that
+ * runs as the owner is refused by no privilege. The guard refuses them too: one function per immutable relation,
  *
  *   CREATE OR REPLACE FUNCTION <schema>.<guard of R>() RETURNS trigger ... SECURITY DEFINER AS $$
  *   BEGIN
@@ -175,8 +175,8 @@ const rowOf = (
  * table's two triggers (`guardFirings`, sql/ast.ts CreateImmutableGuardTrigger), `BEFORE UPDATE OR DELETE ... FOR EACH
  * ROW` and `BEFORE TRUNCATE ... FOR EACH STATEMENT`, so a TRUNCATE, a DELETE of a row, and an UPDATE that would change a
  * fixed field of one, is refused before it writes anything, with the error a
- * role's write meets (core/sqlstate.ts insufficientPrivilege), and every other UPDATE, an owner axis's cascade of its
- * count and copies, and a statement that changes no fixed field, runs as before. So a closed relation loses no row but by
+ * role's write meets (core/sqlstate.ts insufficientPrivilege), and every other UPDATE, a copy write of the copies an
+ * owner axis carries (write/family/copies.ts), and a statement that changes no fixed field, runs as before. So a closed relation loses no row but by
  * a migration's data step, which runs with the guard dropped and is judged at its COMMIT (guardBracket): a unit-local
  * rule's judge and a stored relation's upkeep read its relations under this premise (analysis/theory/unit.ts wholeRule,
  * analysis/theory/upkeep.ts): an UPDATE of a fixed field gives a row and loses none, and no served write, nor any

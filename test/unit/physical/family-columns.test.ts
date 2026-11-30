@@ -47,7 +47,7 @@ import {
 } from "#test/unit/physical/family-columns.fixtures.ts"
 
 /** A family's columns and references keep the emission discipline, and drawn law columns, generated fields and foreign key actions follow their natives, whatever roles write them. Its budget is its suite's before it was a property (test/unit/physical/family-columns.test.ts at 4ca3036a): 60 runs and 200 steered cases. */
-export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawColumnsGeneratedFieldsAndForeignKeyActionsFollowTheirNativesWhateverRolesWriteThem =
+export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawColumnsGeneratedFieldsAndForeignKeyDeferralsFollowTheirNativesWhateverRolesWriteThem =
 	propertyOf.explore(familyCaseGen, {
 		needs: {},
 		budget: { floor: 15, steered: 200 },
@@ -56,7 +56,6 @@ export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawCol
 			"a drawn law column a query entry writes",
 			"a generated field",
 			"a generated field a query entry writes",
-			"a cascading foreign key",
 			"a deferred foreign key",
 			"a decoding view",
 			"a relation written whole",
@@ -74,7 +73,7 @@ export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawCol
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/physical/family-columns.test.ts#aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawColumnsGeneratedFieldsAndForeignKeyActionsFollowTheirNativesWhateverRolesWriteThem:-:8.0.1.0.0.0.0.0.0.0.0.0.2.1.0.0.2.0.1.2.0.0.0.0.2.2.0.0"
+					"test/unit/physical/family-columns.test.ts#aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawColumnsGeneratedFieldsAndForeignKeyDeferralsFollowTheirNativesWhateverRolesWriteThem:-:8.0.1.0.0.0.0.0.0.0.0.0.2.1.0.0.2.0.1.2.0.0.0.0.2.2.0.0"
 				),
 				reason:
 					"two trees' relations a clerk writes through query entries, R0 open in its write list and R1 closed in its insert list, each refused by the drawn start its key holds: the refusal names R0Entry, the least by name, where a check of the insert list first named R1Entry (main 38a1b476)",
@@ -82,12 +81,6 @@ export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawCol
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/physical/ddl/tables.ts",
-				original: '\tcascade: "CASCADE",',
-				replacement: "\tcascade: undefined,",
-				why: "No foreign key cascades on update."
-			},
 			{
 				file: "packages/engine/src/schema/entry.ts",
 				original: "\tif (drawnKey !== undefined) {",

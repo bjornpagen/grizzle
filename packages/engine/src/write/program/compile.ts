@@ -18,7 +18,7 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
-import { appendStartOf, familyDrawn } from "#compiler/ir/fill.ts"
+import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
 import { columnKeyOf, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
@@ -565,6 +565,7 @@ const familyProgram = (
 					.map((family) => ({
 						family,
 						drawn: familyDrawn(frontend.laws.theory.fill, relation.name, family),
+						start: groupStartOf(frontend.laws.theory.fill, relation.name, family),
 						inputs: familyInputs(family, relation)
 					}))
 			/** The stratum's refills its family statements draw, by member relation (frontend/refill.ts StratumRefill). */
@@ -728,7 +729,7 @@ const familyProgram = (
 								families: familiesOf(relation).map((f) => ({
 									family: f.family,
 									drawn: f.drawn,
-									start: appendStartOf(frontend.laws.theory.fill, relation.name, f.family),
+									start: f.start,
 									fresh: isSequence(f.family)
 										? ({ kind: "none" } as const)
 										: ({
@@ -2067,6 +2068,7 @@ const compileAt = (
 			share,
 			level: options.level,
 			generation: generations(options.laws, options.world),
+			copies: options.laws.copies,
 			templates,
 			bound: (param) => bound.get(param),
 			binding

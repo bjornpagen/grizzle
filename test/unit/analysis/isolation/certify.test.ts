@@ -234,7 +234,6 @@ export const theIsolationCertifierRunsARoleREADCOMMITTEDExactlyWhenEveryConditio
 				"a fence a READ COMMITTED role relies on",
 				"a fence of a relation no role deletes",
 				"a check of the rows that reference a changed one",
-				"an update carried by a cascading foreign key",
 				...Arr.map(shapes, (s) => `the ${s}` as const),
 				"a fact dropped beside a READ COMMITTED role",
 				"a dropped fact a SERIALIZABLE role's level rests on alone",
@@ -423,17 +422,6 @@ export const theIsolationCertifierRunsARoleREADCOMMITTEDExactlyWhenEveryConditio
 									)
 									if ((w.op === "update" || w.op === "delete") && referencing.length > 0) {
 										k.note("a check of the rows that reference a changed one")
-									}
-									if (
-										w.op === "update" &&
-										Arr.some(referencing, (r) =>
-											Arr.some(
-												r.references,
-												(ref) => ref.relation === w.relation && ref.onUpdate === "cascade"
-											)
-										)
-									) {
-										k.note("an update carried by a cascading foreign key")
 									}
 								}
 							}

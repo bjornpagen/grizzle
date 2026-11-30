@@ -25,12 +25,12 @@
  *   whatever the length of its group, and no member holds its owner's count for a cascade to rewrite.
  *
  * A counted family of a mutable owner whose drawn values read a settled copy, a copy along its own owner axis of an
- * owner column its own fill writes, its count or a generated field over it (ir/fill.ts AppendStart `whole`), draws each
+ * owner column its own fill writes, its count or a generated field over it (ir/fill.ts GroupStart `whole`), draws each
  * group its scan draws whole instead: an append changes that copy on every member, so the scan runs from slot 0 over
  * the group's stored members, at their own slots, and its appended rows after them, each copy at the group's new count
  * as the host's fill draws a fresh group, and the statement updates the stored members in place at every column the
  * family draws beside inserting the appended ones (`wholeRows`, `redrawnUpdate`). Its owner's recount reads the scan's
- * last member as any other's, and the owner axis's cascade finds every member already holding the new values.
+ * last member as any other's, and its copy writes skip the family's own members, which the statement drew already.
  *
  * A counted family's fresh groups are no scan's: a group whose owner the stratum inserts and which holds no stored
  * member, its kept count 0, is the call's whole, which the host drew, its owner's counts and ends and every member's
@@ -73,7 +73,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
-import type { AppendStart, FillColumn } from "#compiler/ir/fill.ts"
+import type { GroupStart, FillColumn } from "#compiler/ir/fill.ts"
 import {
 	type Computed,
 	type Head,
@@ -152,6 +152,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
+import { copyWrites, memberCopies } from "#compiler/write/family/copies.ts"
 import {
 	type Deferring,
 	type DrawIn,
@@ -187,7 +188,6 @@ import {
 	countOver,
 	type FamilyWriteSql,
 	insertedResult,
-	installed,
 	one,
 	type OwnerReads,
 	ownerReadsOf,
@@ -230,11 +230,12 @@ import {
 	atFields,
 	bound,
 	type Equal,
+	type HeldKey,
+	installed,
+	keyedAmong,
 	type MetAccess,
 	metFound,
 	metRowsOf,
-	type HeldKey,
-	keyedAmong,
 	probeGroup,
 	probeKey,
 	storedAt
@@ -399,11 +400,11 @@ export interface AppendedMember {
 	readonly sources: NonEmptyReadonlyArray<RowSource>
 	/** Its families, each drawing the appended rows of the sources it draws (`RowSource`) by the columns its fill layout
 	 * gives it at the member's position in the family, in fill order (ir/fill.ts FillLayout), each group that holds
-	 * stored members from where its fill order starts it (ir/fill.ts AppendStart). */
+	 * stored members from where its fill order starts it (ir/fill.ts GroupStart). */
 	readonly families: ReadonlyArray<{
 		readonly family: Family
 		readonly drawn: ReadonlyArray<FillColumn>
-		readonly start: AppendStart
+		readonly start: GroupStart
 		readonly fresh: FreshGroups
 	}>
 	/** The counted families it owns, in the law model's order, whose counts and ends its rows hold (`ownedColumns`). */
@@ -511,7 +512,7 @@ export const additionsSql = (
 		)
 	/** Each member's scans, one per family, of the union of the sources the family draws. */
 	const scanned: Array<{ readonly family: Family; readonly scan: Scanned }> = []
-	/** The updates in place of the stored members of the groups a family's appends draw whole (ir/fill.ts AppendStart). */
+	/** The updates in place of the stored members of the groups a family's appends draw whole (ir/fill.ts GroupStart). */
 	const redrawn: Array<FamilyReturning> = []
 	/** Each kept family's seam (write/family/written.ts seamUpdate), written after every recount: PostgreSQL runs a
 	 * data-modifying CTE no part reads once the statement's rows are read, after each recount, which takes its owner's
@@ -1338,7 +1339,7 @@ const unionOf = (
 /**
  * The scan of `family` over a member relation's `appended` rows (see the header): the groups they join with their
  * kept counts, their seeds, the appended rows at their slots with their owners' columns, and the scan itself, each a
- * CTE pushed onto `ctes`. Where the family's appends draw its groups whole (`start`, ir/fill.ts AppendStart), each
+ * CTE pushed onto `ctes`. Where the family's appends draw its groups whole (`start`, ir/fill.ts GroupStart), each
  * group's stored members stand before its appended rows at their own slots, drawn from slot 0 (`wholeRows`).
  */
 /**
@@ -1398,7 +1399,7 @@ const appendScan = (
 	ownerShapes: () => ReadonlyArray<Shaped>,
 	stamped: StampedReaders["stamped"],
 	arbiter: Arbiter,
-	start: AppendStart,
+	start: GroupStart,
 	fresh: FreshGroups
 ): Scanned => {
 	/** Each group's state before its drawn members (scan.ts GroupState): its base where the insert arbitrates, its stored
@@ -1907,7 +1908,7 @@ interface AppendedGroups {
 }
 
 /**
- * The rows of a family's draw where its appends draw its groups whole (ir/fill.ts AppendStart `whole`), as `rows` shapes
+ * The rows of a family's draw where its appends draw its groups whole (ir/fill.ts GroupStart `whole`), as `rows` shapes
  * them. In each group the scan draws (`scanDraws`), its stored members at their own slots, read by the probe of the
  * group's members in slot order, then its appended rows at the slots from its kept count on, in key order, as the kept
  * start places them; every row with each column of the member's the appended rows hold, its group's first drawn slot 0
@@ -2150,7 +2151,7 @@ const wholeRows = (
 }
 
 /**
- * The update in place of the stored members of the groups a family's appends draw whole (ir/fill.ts AppendStart
+ * The update in place of the stored members of the groups a family's appends draw whole (ir/fill.ts GroupStart
  * `whole`): each stored row the family's scan drew again, at its key, every column the family draws set to the scan's,
  * where one changes. The scan's appended rows are none of the table's, which the statement's insert writes.
  */
@@ -2182,6 +2183,7 @@ const redrawnUpdate = (
 	const fields = keyFirst(relation)
 	const update = supply.relation(internal("family redraw"))
 	const returning = updateReturning(w, supply, relation, fields, update)
+	const copied = memberCopies(w, supply, relation, set)
 	ctes.push(
 		cte(update, {
 			kind: "update",
@@ -2212,9 +2214,12 @@ const redrawnUpdate = (
 				),
 				or(changed)
 			]),
-			returning: returning.returning
+			returning: [...returning.returning, ...(copied?.returning ?? [])]
 		})
 	)
+	if (copied !== undefined) {
+		copyWrites(w, supply, ctes, copied.write(update), [], new Set([name]))
+	}
 	return {
 		cte: update,
 		columns: returning.columns,

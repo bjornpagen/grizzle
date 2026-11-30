@@ -39,8 +39,8 @@ const coupled = (owned: Owned): ReadonlyMap<string, ReadonlyArray<string>> => {
 /**
  * The relations a write of the ordinary relations `written` changes: they, closed under what a write of one writes of
  * another (`coupled`), a family member's count, ends and accumulators on its owner and an owner's copies its members'
- * owner axis cascades by ON UPDATE CASCADE, however long the chain. No other foreign key cascades, so no write changes
- * any other relation: what a footprint names of its writes, and what a login's compiled writes can raise a law of.
+ * owner axis carries, which the statement that changes the owner writes (write/family/copies.ts), however long the chain.
+ * No foreign key writes a row, so no write changes any other relation: what a footprint names of its writes, and what a login's compiled writes can raise a law of.
  */
 export const writesOf = (base: Owned, written: Iterable<string>): ReadonlySet<string> => {
 	const writes = coupled(base)

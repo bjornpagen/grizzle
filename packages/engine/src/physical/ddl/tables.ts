@@ -360,12 +360,6 @@ const addReference = (
 	)
 }
 
-/** A foreign key's update action as its constraint spells it: CASCADE, or NO ACTION, PostgreSQL's default, by none. */
-const onUpdateOf: Readonly<Record<NativeOf<"ForeignKey">["onUpdate"], "CASCADE" | undefined>> = {
-	cascade: "CASCADE",
-	noAction: undefined
-}
-
 /** Where a native object lives: the identity of its table constraint or index, by the native's key. */
 interface PlacedNatives {
 	/** The constraint objects of keys that can serve index requests: name, relation, method, columns, uniqueness. */
@@ -417,8 +411,7 @@ export interface KeyIndex {
  *   constraint could not name (42703).
  *   The references follow every table as `ALTER TABLE ... ADD CONSTRAINT`: a foreign key `MATCH SIMPLE` into a
  *   non-deferrable key over exactly its referenced columns, immediate or DEFERRABLE INITIALLY DEFERRED as the law model
- *   decides, `ON UPDATE CASCADE` on a family's owner axis, and a PERIOD foreign key, deferred as the law model decides
- *   and never with an action, so cyclic foreign keys need no order between tables.
+ *   decides, and a PERIOD foreign key, deferred as the law model decides, none with an action, so cyclic foreign keys need no order between tables.
  *
  * The deferral rule is the law model's; the names are the law model's and ownership's; this module only spells them.
  * Each column whose type PostgreSQL holds more values of than its host type spells also carries its column CHECK
@@ -922,8 +915,7 @@ const addNatives = (
 						columns: nativeFkColumns(b, o.relation.name, o.columns),
 						references: b.names.relation(o.target.name),
 						referencedColumns: nativeFkColumns(b, o.target.name, o.targetColumns),
-						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined,
-						onUpdate: onUpdateOf[o.onUpdate]
+						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined
 					},
 					o.lawIds,
 					[
@@ -945,8 +937,7 @@ const addNatives = (
 						columns: periodFkColumns(b, o.relation.name, o.columns, o.range),
 						references: b.names.relation(o.target.name),
 						referencedColumns: periodFkColumns(b, o.target.name, o.targetColumns, o.targetRange),
-						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined,
-						onUpdate: undefined
+						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined
 					},
 					o.lawIds,
 					[

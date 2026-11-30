@@ -94,11 +94,10 @@ interface RoleSketch {
 	readonly serializable: ReadonlyArray<ReadonlyArray<StatementSketch>>
 }
 
-/** A foreign key: the relation it references, the referenced key among KEYS, and its update action. */
+/** A foreign key: the relation it references and the referenced key among KEYS. */
 interface ReferenceSketch {
 	readonly relation: number
 	readonly key: number
-	readonly onUpdate: "cascade" | "noAction"
 }
 
 /**
@@ -167,7 +166,6 @@ type Shape =
 	| "refusedCopy"
 	| "deferredCopy"
 	| "lateWriter"
-	| "cascadedWriter"
 	| "sharedWriter"
 	| "protocolSealed"
 	| "protocolUnsealed"
@@ -404,13 +402,7 @@ const roleGen: Gen<RoleSketch> = (s) => ({
 
 const referenceGen: Gen<ReferenceSketch> = (s) => ({
 	relation: s.draw(relationGen),
-	key: s.draw(int(0, KEYS.length - 1)),
-	onUpdate: s.draw(
-		weighted<ReferenceSketch["onUpdate"]>([
-			[3, () => "noAction"],
-			[1, () => "cascade"]
-		])
-	)
+	key: s.draw(int(0, KEYS.length - 1))
 })
 
 const relationSketchGen: Gen<RelationSketch> = (s) => {
@@ -639,7 +631,7 @@ const sealsGen: Gen<Sketch> = (s) => {
 		relations: Arr.makeBy(RELATIONS, (i) => ({
 			...clean(i === b || i === a ? [2] : []),
 			counted: i === c ? [0] : [],
-			references: i === a ? [{ relation: b, key: 2, onUpdate: "noAction" as const }] : []
+			references: i === a ? [{ relation: b, key: 2 }] : []
 		})),
 		roles: [
 			{
@@ -780,9 +772,9 @@ const newlyFencedGen =
 		): StatementSketch => ({ writes, reads, probes: [], cores: [] })
 		const references = (i: number): ReadonlyArray<ReferenceSketch> =>
 			i === b && how === "check"
-				? [{ relation: a, key: 0, onUpdate: "noAction" }]
+				? [{ relation: a, key: 0 }]
 				: i === c
-					? [{ relation: b, key: 0, onUpdate: "noAction" }]
+					? [{ relation: b, key: 0 }]
 					: []
 		return {
 			sketch: {
@@ -908,7 +900,7 @@ const refusedCopy: Sketch = {
 	relations: [
 		clean([0]),
 		clean([0]),
-		{ ...clean([0]), references: [{ relation: 0, key: 0, onUpdate: "noAction" }] },
+		{ ...clean([0]), references: [{ relation: 0, key: 0 }] },
 		clean([])
 	],
 	roles: [
@@ -942,7 +934,7 @@ const deferredCopy: Sketch = {
 	relations: [
 		clean([0]),
 		clean([0]),
-		{ ...clean([0]), references: [{ relation: 1, key: 0, onUpdate: "noAction" }] },
+		{ ...clean([0]), references: [{ relation: 1, key: 0 }] },
 		clean([])
 	],
 	roles: [
@@ -1001,36 +993,6 @@ const lateWriter: Sketch = {
 			serializable: [],
 			privileges: [{ relation: 0, privilege: "INSERT" }],
 			members: [[{ writes: [insertOf(0, [])], reads: [], probes: [], cores: [] }]]
-		}
-	]
-}
-
-/**
- * B's foreign key into A carries A's updates (ON UPDATE CASCADE); r0 holds UPDATE on A and updates it by its one
- * member, so it updates B too; r1 inserts into B, which is then no insert-only relation, and its check of A reads a
- * relation r0 updates.
- */
-const cascadedWriter: Sketch = {
-	relations: [
-		clean([0]),
-		{ ...clean([]), references: [{ relation: 0, key: 0, onUpdate: "cascade" }] },
-		clean([]),
-		clean([])
-	],
-	roles: [
-		{
-			login: 0,
-			privileges: [{ relation: 0, privilege: "UPDATE" }],
-			members: [
-				[{ writes: [{ relation: 0, op: "update", from: [] }], reads: [], probes: [], cores: [] }]
-			],
-			serializable: []
-		},
-		{
-			login: 1,
-			serializable: [],
-			privileges: [{ relation: 1, privilege: "INSERT" }],
-			members: [[{ writes: [insertOf(1, [])], reads: [], probes: [], cores: [] }]]
 		}
 	]
 }
@@ -1581,8 +1543,8 @@ const loweredOf = (other: boolean): Sketch => ({
 const publication: Sketch = {
 	relations: [
 		clean([0]),
-		{ ...clean([0]), references: [{ relation: 0, key: 0, onUpdate: "noAction" }] },
-		{ ...clean([0]), references: [{ relation: 1, key: 0, onUpdate: "noAction" }] },
+		{ ...clean([0]), references: [{ relation: 0, key: 0 }] },
+		{ ...clean([0]), references: [{ relation: 1, key: 0 }] },
 		clean([0])
 	],
 	roles: [
@@ -1637,9 +1599,7 @@ const referencedWriterOf = (s: Source, kind: "held" | "fenced" | "updated"): Ske
 	const login = s.draw(int(0, 1))
 	return {
 		relations: Arr.makeBy(RELATIONS, (i) =>
-			i === b
-				? { ...clean([0]), references: [{ relation: a, key: 0, onUpdate: "noAction" }] }
-				: clean([0])
+			i === b ? { ...clean([0]), references: [{ relation: a, key: 0 }] } : clean([0])
 		),
 		roles: [
 			{
@@ -1676,9 +1636,7 @@ const fencedPublisher = (s: Source): Sketch => {
 	const [a, b, c] = threeOf(s)
 	return {
 		relations: Arr.makeBy(RELATIONS, (i) =>
-			i === b
-				? { ...clean([0]), references: [{ relation: a, key: 0, onUpdate: "noAction" }] }
-				: clean([0])
+			i === b ? { ...clean([0]), references: [{ relation: a, key: 0 }] } : clean([0])
 		),
 		roles: [
 			{
@@ -1724,9 +1682,7 @@ const unfencedPivot = (s: Source): Sketch => {
 	const login = s.draw(int(0, 1))
 	return {
 		relations: Arr.makeBy(RELATIONS, (i) =>
-			i === b
-				? { ...clean([0]), references: [{ relation: a, key: 0, onUpdate: "noAction" }] }
-				: clean([0])
+			i === b ? { ...clean([0]), references: [{ relation: a, key: 0 }] } : clean([0])
 		),
 		roles: [
 			{
@@ -1775,9 +1731,7 @@ const deleterOf = (s: Source, kind: "fenced" | "updated"): Sketch => {
 	const login = s.draw(int(0, 1))
 	return {
 		relations: Arr.makeBy(RELATIONS, (i) =>
-			i === b
-				? { ...clean([0]), references: [{ relation: a, key: 0, onUpdate: "noAction" }] }
-				: clean([0])
+			i === b ? { ...clean([0]), references: [{ relation: a, key: 0 }] } : clean([0])
 		),
 		roles: [
 			{
@@ -1993,7 +1947,7 @@ const monotoneOf = (shape: MonotoneShape): Sketch => {
 			clean([0]),
 			clean([0]),
 			shape === "monotoneWriter"
-				? { ...clean([0]), references: [{ relation: 0, key: 0, onUpdate: "noAction" }] }
+				? { ...clean([0]), references: [{ relation: 0, key: 0 }] }
 				: clean([0])
 		],
 		roles: [writer, ...other]
@@ -2037,8 +1991,6 @@ const shapeSketch = (
 			return deferredCopy
 		case "lateWriter":
 			return lateWriter
-		case "cascadedWriter":
-			return cascadedWriter
 		case "sharedWriter":
 			return sharedWriter
 		case "protocolSealed":
@@ -2138,7 +2090,6 @@ export const caseGen: Gen<Case> = (s) => {
 			[1, () => "refusedCopy"],
 			[1, () => "deferredCopy"],
 			[1, () => "lateWriter"],
-			[1, () => "cascadedWriter"],
 			[1, () => "sharedWriter"],
 			[1, () => "protocolSealed"],
 			[1, () => "protocolUnsealed"],
@@ -2330,7 +2281,6 @@ export const relationsOf = (
 					relation: relationName(ref.relation),
 					fields: keyOf(ref.key),
 					columns: keyOf(ref.key),
-					onUpdate: ref.onUpdate,
 					checked: "immediate" as const
 				})),
 				inserts: insertsOf(r),
@@ -2665,26 +2615,13 @@ export const oracleRound = (sketch: Sketch, lowered: ReadonlySet<number>) => {
 		lowered.has(i) ? [...served(i), ...Arr.getUnsafe(roles, i).serializable] : served(i)
 	const writesOf = (i: number) =>
 		Arr.flatMap(formsOf(i), (statements) => Arr.flatMap(statements, (st) => st.writes))
-	const reach = (from: ReadonlySet<number>): ReadonlySet<number> => {
-		const out = new Set(from)
-		for (let step = 0; step < RELATIONS; step += 1) {
-			for (const [i, r] of relations.entries()) {
-				if (Arr.some(r.references, (ref) => ref.onUpdate === "cascade" && out.has(ref.relation))) {
-					out.add(i)
-				}
-			}
-		}
-		return out
-	}
 	const updatedOf = (i: number): ReadonlySet<number> =>
-		reach(
-			new Set([
-				...Arr.flatMap(Arr.getUnsafe(roles, i).privileges, (p) =>
-					p.privilege === "UPDATE" ? [p.relation] : []
-				),
-				...Arr.flatMap(writesOf(i), (w) => (w.op === "update" ? [w.relation] : []))
-			])
-		)
+		new Set([
+			...Arr.flatMap(Arr.getUnsafe(roles, i).privileges, (p) =>
+				p.privilege === "UPDATE" ? [p.relation] : []
+			),
+			...Arr.flatMap(writesOf(i), (w) => (w.op === "update" ? [w.relation] : []))
+		])
 	const writtenSet = (i: number): ReadonlySet<number> =>
 		new Set([
 			...Arr.flatMap(Arr.getUnsafe(roles, i).privileges, (p) =>
@@ -2718,7 +2655,7 @@ export const oracleRound = (sketch: Sketch, lowered: ReadonlySet<number>) => {
 				updatedOf(i).has(relation)
 		)
 	const updates = (relation: number) => Arr.some(roles, (_, i) => updatedOf(i).has(relation))
-	/** Whether role i's writes, by a privilege, a member or a cascade, make a row of the relation present, or absent:
+	/** Whether role i's writes, by a privilege or a member, make a row of the relation present, or absent:
 	 * an insert present, a delete absent, an update both. */
 	const roleMakes = (i: number, relation: number, made: "present" | "absent") =>
 		Arr.some(
@@ -3302,7 +3239,6 @@ export type IsolationFeature =
 	| "a fence a READ COMMITTED role relies on"
 	| "a fence of a relation no role deletes"
 	| "a check of the rows that reference a changed one"
-	| "an update carried by a cascading foreign key"
 	| `the ${Exclude<Shape, "drawn">}`
 	| "a fact dropped beside a READ COMMITTED role"
 	| "a dropped fact a SERIALIZABLE role's level rests on alone"
@@ -3339,7 +3275,6 @@ export const shapes: ReadonlyArray<Exclude<Shape, "drawn">> = [
 	"refusedCopy",
 	"deferredCopy",
 	"lateWriter",
-	"cascadedWriter",
 	"sharedWriter",
 	"protocolSealed",
 	"protocolUnsealed",
@@ -3462,7 +3397,6 @@ export const counterexampleRoles = (shape: Shape): ReadonlyArray<number> => {
 		case "unionRecursion":
 		case "arbiterPath":
 			return [0, 1]
-		case "cascadedWriter":
 		case "newlyFencedRead":
 			return [1]
 		case "updatedCheck":
@@ -3523,7 +3457,6 @@ export const certifiedRoles = (shape: Shape): ReadonlyArray<number> => {
 		case "listReader":
 		case "deferredCopy":
 		case "lateWriter":
-		case "cascadedWriter":
 		case "sharedWriter":
 		case "protocolSealed":
 		case "protocolUnsealed":

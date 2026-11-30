@@ -104,7 +104,6 @@ export type NativeConstraint = Named &
 				readonly columns: NonEmptyReadonlyArray<ColumnRead>
 				readonly target: string
 				readonly targetColumns: NonEmptyReadonlyArray<ColumnRead>
-				readonly onUpdate: "cascade" | "noAction"
 		  })
 		| (OnTable & {
 				readonly kind: "PeriodForeignKey"
@@ -148,8 +147,7 @@ export interface NativeInstallation {
 /**
  * Why the model does not evaluate an installation: a native kind it has no semantics for, or a constraint PostgreSQL
  * refuses to create: a key that names a column twice (42701); a foreign key whose referenced columns repeat one, differ
- * in number from its own, or are no PRIMARY KEY's or UNIQUE's column set (42830); a cascade into a generated column
- * (42P17).
+ * in number from its own, or are no PRIMARY KEY's or UNIQUE's column set (42830).
  */
 export type Unevaluable =
 	| { readonly kind: "native"; readonly native: NativeKind }
@@ -234,8 +232,7 @@ export const nativeInstallation = (
 							timing: o.deferrable ? "deferred" : "immediate",
 							columns: columnReads(o.columns),
 							target: o.target.name,
-							targetColumns: columnReads(o.targetColumns),
-							onUpdate: o.onUpdate
+							targetColumns: columnReads(o.targetColumns)
 						})
 						return Option.none()
 					case "PeriodForeignKey":
@@ -316,7 +313,7 @@ export const nativeInstallation = (
 			}
 		])
 	)
-	const refused = Arr.findFirst(constraints, (c) => refusalOf(relations, constraints, c))
+	const refused = Arr.findFirst(constraints, (c) => refusalOf(constraints, c))
 	return Option.isSome(refused)
 		? Result.fail(refused.value)
 		: Result.succeed({ relations, constraints })
@@ -358,11 +355,9 @@ const keyColumns = (k: NativeConstraint): ReadonlyArray<ColumnRead> | undefined 
 /**
  * The refusal PostgreSQL gives a constraint's creation, if any: a key naming a column twice (42701); a foreign key whose
  * referenced columns repeat one or differ in number from its own, or that no key of its target holds as its column set
- * (42830); an ON UPDATE CASCADE whose referencing columns include a generated column (42P17). Every key the model reads
- * is NOT DEFERRABLE, which a referenced key must be.
+ * (42830). Every key the model reads is NOT DEFERRABLE, which a referenced key must be.
  */
 const refusalOf = (
-	relations: ReadonlyMap<string, RelationOf>,
 	constraints: ReadonlyArray<NativeConstraint>,
 	c: NativeConstraint
 ): Option.Option<Unevaluable> => {
@@ -385,15 +380,6 @@ const refusalOf = (
 				return refused(
 					"a foreign key's referenced columns repeat one or differ in number from its own"
 				)
-			}
-			const generatedColumns = new Set(
-				Arr.map(relations.get(c.relation)?.generated ?? [], (g) => g.column)
-			)
-			if (
-				c.onUpdate === "cascade" &&
-				Arr.some(c.columns, (col) => col.kind === "law" && generatedColumns.has(col.column))
-			) {
-				return refused("a cascade writes a generated column")
 			}
 			return keyed(c.target, c.targetColumns)
 				? Option.none()
@@ -885,79 +871,22 @@ const matches = (row: NativeRow, match: NativeMatch): boolean =>
 /** A row with the given columns set. */
 const withSet = (row: NativeRow, set: NativeMatch): NativeRow => new Map([...row, ...set])
 
-/** The written column a referencing column is: a field by its name, a drawn column by its identifier. */
-const writtenName = (c: ColumnRead): string => (c.kind === "field" ? c.field : c.column)
-
-/**
- * The state an UPDATE leaves: its rows set, and each update cascaded through every ON UPDATE CASCADE key into the rows
- * that referenced the updated row's old values, and from those rows on.
- */
+/** The state an UPDATE leaves: its rows set. No foreign key writes a row: a family's copies are grizzle's own writes. */
 const updated = (
-	installation: NativeInstallation,
 	state: NativeState,
 	relation: string,
 	where: (row: NativeRow) => boolean,
 	set: (row: NativeRow) => NativeRow
 ): NativeState => {
 	const next = new Map(state)
-	const of = relationOf(installation, relation)
-	const changes: Array<readonly [Generated, Generated]> = []
 	next.set(
 		relation,
-		Arr.map(state.get(relation) ?? [], (row) => {
-			if (!where(row)) {
-				return row
-			}
-			const after = set(row)
-			changes.push([generated(of, row), generated(of, after)])
-			return after
-		})
+		Arr.map(state.get(relation) ?? [], (row) => (where(row) ? set(row) : row))
 	)
-	let cascaded: NativeState = next
-	for (const c of installation.constraints) {
-		if (c.kind !== "ForeignKey" || c.onUpdate !== "cascade" || c.target !== relation) {
-			continue
-		}
-		for (const [before, after] of changes) {
-			const old = keyOf(before, c.targetColumns)
-			const now = keyOf(after, c.targetColumns)
-			if (Option.isNone(old) || (Option.isSome(now) && sameIdentity(now.value, old.value))) {
-				continue
-			}
-			const values = Arr.map(c.targetColumns, (t) => cellOf(after, t))
-			const source = relationOf(installation, c.relation)
-			cascaded = updated(
-				installation,
-				cascaded,
-				c.relation,
-				(row) =>
-					Option.exists(keyOf(generated(source, row), c.columns), (k) =>
-						sameIdentity(k, old.value)
-					),
-				(row) =>
-					withSet(
-						row,
-						new Map(
-							Arr.map(c.columns, (column, i) => {
-								const cell = values[i]
-								if (cell === undefined || cell.kind === "null") {
-									throw new Error(`a cascade of ${c.name} sets a referencing column to NULL`)
-								}
-								return [writtenName(column), cell.value] as const
-							})
-						)
-					)
-			)
-		}
-	}
-	return cascaded
+	return next
 }
 
-const appliedTo = (
-	installation: NativeInstallation,
-	state: NativeState,
-	statement: NativeStatement
-): NativeState => {
+const appliedTo = (state: NativeState, statement: NativeStatement): NativeState => {
 	const current = state.get(statement.relation) ?? []
 	switch (statement.kind) {
 		case "insert": {
@@ -975,7 +904,6 @@ const appliedTo = (
 		}
 		case "update":
 			return updated(
-				installation,
 				state,
 				statement.relation,
 				(row) => matches(row, statement.where),
@@ -985,7 +913,7 @@ const appliedTo = (
 }
 
 /**
- * A transaction from a committed state: each statement applied in order, its cascades within it, the immediate
+ * A transaction from a committed state: each statement applied in order, the immediate
  * constraints checked at its end, and the deferred ones at COMMIT. Its verdict is the first point where a constraint
  * checked there is broken, with every constraint broken there, or the state its statements leave.
  */
@@ -996,7 +924,7 @@ export const transact = (
 ): TransactionVerdict => {
 	let state = before
 	for (const [index, statement] of statements.entries()) {
-		state = appliedTo(installation, state, statement)
+		state = appliedTo(state, statement)
 		const [first, ...rest] = violationsOf(installation, state, ["immediate"])
 		if (first !== undefined) {
 			return { kind: "refused", at: { kind: "statement", index }, violations: [first, ...rest] }

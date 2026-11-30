@@ -498,7 +498,8 @@ const byFieldName = mapInput(compareStrings, (f: LawField) => f.name)
 
 /**
  * The relations some family that is no tree has as its member and a mutable relation as its owner, whose owner axis
- * carries the owner's columns into the member's accumulated fields by ON UPDATE CASCADE (CheckedSchema #inPlace): read
+ * carries the owner's columns into the member's accumulated fields, which the owner's writes write (write/family/copies.ts;
+ * CheckedSchema #inPlace): read
  * once a schema, so each relation's fields read it by name, where each relation scanned every statement of the schema,
  * O(r · s) for r relations and s statements (the compile bench's 120 relations: 71,880 tests where 60 made 17,940).
  */
@@ -1567,7 +1568,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * The fields of `r` a write changes in place on a row it keeps (law.ts RelationInfo `inPlace`), its fields `fields`
 	 * and its primary key's `primary`: of a mutable relation, every field outside its primary key; of an immutable one,
 	 * its accumulated fields where some family that is no tree has it as its member and a mutable relation as its owner,
-	 * whose owner axis carries the owner's columns into them by ON UPDATE CASCADE (laws/model/plan.ts ownerSources), and
+	 * whose owner axis carries the owner's columns into them, which the owner's writes write (write/family/copies.ts), and
 	 * each generated field that reads one of them, which PostgreSQL generates again as they change.
 	 */
 	#inPlace(

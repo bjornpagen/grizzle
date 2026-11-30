@@ -47,7 +47,7 @@ import {
 	fieldTermsOf,
 	termText
 } from "#compiler/ir/desc.ts"
-import { fieldReads, type TypedLiteral } from "#compiler/ir/expr.ts"
+import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type {
 	AxisKind,
 	AxisPair,
@@ -58,7 +58,6 @@ import type {
 } from "#compiler/ir/family.ts"
 import {
 	type ClosedTheoryRelation,
-	columnKey,
 	declaredKeyOf,
 	type Drawn,
 	type FamilyId,
@@ -67,7 +66,6 @@ import {
 	type KeyName,
 	type LawField,
 	type NativeColumn,
-	type OnUpdate,
 	type RelationInfo,
 	sameNativeColumn,
 	scalarKeySet,
@@ -534,7 +532,6 @@ export type NativePlan =
 			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
 			readonly target: RelationInfo
 			readonly targetColumns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly onUpdate: OnUpdate
 			readonly deferral: ForeignKeyDeferral
 			/**
 			 * The laws it discharges, the reported one first, where it is a family axis whose pairs state several (its
@@ -1973,21 +1970,6 @@ class RowConditions {
 
 /** The type of the values a law column holds: its field's. */
 
-/** Whether PostgreSQL generates a column: a generated field, or a law column generated from its row. */
-const isGenerated = (c: PlannedColumn): boolean => {
-	if (c.kind === "field") {
-		return c.field.writing.kind === "generated"
-	}
-	switch (c.column.kind) {
-		case "term":
-		case "constant":
-		case "indexPred":
-			return true
-		case "drawn":
-			return false
-	}
-}
-
 /**
  * One axis of a family as planned: the natives either side reads, and how it is held: natively, by its foreign key and
  * the UNIQUE over its target's columns it references, which states every law its pairs state; or judged, its target
@@ -2198,8 +2180,8 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
  *   the target's, which must be keyed WITHOUT OVERLAPS over exactly its terms: a declared range key, or a key over its
  *   projected side. A target whose ranges may overlap within a key is refused.
  * - A family is its three axes (`#familyPlan`): the owner axis, member to an owner that holds a member, deferred, and
- *   where it carries copies their foreign key beside it, ON UPDATE CASCADE, a tree's from its plain parent with no
- *   action, its root referencing itself; the predecessor axis, each member to the one before it, whose successor ‹s›
+ *   where it carries copies the containment of the copies in their sources (`#ownerCopies`), which grizzle's own writes
+ *   write, a tree's from its plain parent, its root referencing itself; the predecessor axis, each member to the one before it, whose successor ‹s›
  *   it is; and the last axis, the owner to its last member, which no member follows. A containment that rides an axis
  *   has no native of its own: its pairs and its law are on the axis's foreign key. A tree adds its interval laws as CHECKs and its copies as pairs, and a fold its accumulators' CHECK and pins.
  * - A key containing a range field is a pointwise nonoverlap rule: facts may share its scalar fields provided their
@@ -2225,8 +2207,6 @@ export class Recognizer {
 	readonly #foldLaws: ReadonlyMap<string, ReadonlyMap<number, FoldLaw>>
 	/** Each family's plan, built once for every law that reads it. */
 	readonly #planned = new Map<string, FamilyPlan>()
-	/** The columns each relation's owner axes write by ON UPDATE CASCADE, by relation name and column key. */
-	readonly #cascaded: ReadonlyMap<string, ReadonlySet<string>>
 	/** The family axes a refill writes around, deferred whatever else decides them (analysis/theory/refill.ts). */
 	readonly #refill: RefillDeferral
 	/** Each closed relation's sides the containments into it read (closedSidesOf), each built once. */
@@ -2284,14 +2264,6 @@ export class Recognizer {
 		this.#families = new Map(families.map((f) => [familyKey(f.id), f] as const))
 		this.#familyLaws = familyLaws
 		this.#foldLaws = foldLaws
-		const cascaded = new Map<string, Set<string>>()
-		for (const f of families) {
-			const own = cascaded.getOrInsertComputed(f.member.name, () => new Set<string>())
-			for (const c of ownerSources(f)) {
-				own.add(columnKey(c))
-			}
-		}
-		this.#cascaded = cascaded
 		this.#refill = refillDeferral(families)
 		this.#closedSides = closedSidesOf(laws)
 		this.#discharge = discharge
@@ -2636,7 +2608,6 @@ export class Recognizer {
 				columns: reference.columns,
 				target: toRel,
 				targetColumns: reference.targetColumns,
-				onUpdate: "noAction",
 				deferral,
 				laws: undefined,
 				reverse: plannedReverse(
@@ -2840,9 +2811,8 @@ export class Recognizer {
 	 *   field's, or a hidden accumulator's identity;
 	 * - a tree's owner axis copies from its guarded group, (r…, ‹parent₀›) and the copies into its primary key
 	 *   (r…, start) and their sources, so it names each member's parent and no root, which is its axis's base: a root's
-	 *   copies are their starts, by their pins, and its ‹s› its own slot, by the tree's CHECK; with no action:
-	 *   PostgreSQL refuses a cascade over a generated column (42601), and a tree is written whole and rewritten by
-	 *   deletion;
+	 *   copies are their starts, by their pins, and its ‹s› its own slot, by the tree's CHECK: a tree is written whole
+	 *   and rewritten by deletion, its copies drawn with its nodes (`#ownerCopies`);
 	 * - for a tree, the CHECK of T2, the root pin (each root, outside the family, holds `at = 0` and its successor
 	 *   `at`), T3 and T6; its primary key (r…, start) is T1;
 	 * - for each fold, its hidden accumulators and the CHECK of its combine, `after = combine(before, x)` where its step
@@ -2861,38 +2831,6 @@ export class Recognizer {
 		this.#planned.set(key, planned)
 		return planned
 	}
-
-	/**
-	 * Whether an owner axis into `owner` over `targets` is cascade-fed: the owner is mutable, so its rows are updated, and
-	 * one of the target columns is written by an owner axis's ON UPDATE CASCADE, or generated from one. Its foreign
-	 * key is then deferred: RI fires per row event, with no order across a statement's rows.
-	 */
-	cascadeFed(owner: RelationInfo, targets: ReadonlyArray<PlannedColumn>): boolean {
-		if (!owner.mutable) {
-			return false
-		}
-		const cascaded = this.#cascaded.get(owner.name) ?? new Set<string>()
-		const fed = (field: LawField): boolean => cascaded.has(columnKey({ kind: "field", field }))
-		const written = (field: LawField): boolean =>
-			fed(field) || owner.fields.some((f) => fed(f) && readsField(field.writing, f))
-		/** A law column is fed where its term's field or its guard's are; a drawn one is written by its host fill or its
-		 * axis, so it is fed. */
-		const lawFed = (column: LawColumnPlan): boolean => {
-			switch (column.kind) {
-				case "term":
-					return (
-						written(column.term.column) ||
-						column.selection.conjuncts.some((k) => k.reads.some(written))
-					)
-				case "constant":
-					return false
-				case "drawn":
-				case "indexPred":
-					return true
-			}
-		}
-		return targets.some((c) => (c.kind === "field" ? written(c.field) : lawFed(c.column)))
-	}
 }
 
 /** A fold's law with its detail, which names its step side. */
@@ -2900,21 +2838,6 @@ interface FoldLaw {
 	readonly law: TheoryLaw
 	readonly detail: Extract<TheoryLaw["detail"], { readonly kind: "fold" }>
 }
-
-/** Whether a field's writing generates it by an expression that reads `field`. */
-const readsField = (writing: LawField["writing"], field: LawField): boolean =>
-	writing.kind === "generated" && fieldReads([writing.expr]).includes(field.name)
-
-/** The columns a family's owner axis writes on its members by ON UPDATE CASCADE: its group and every carried source,
- * where it carries any; none where it carries none, which is no foreign key of its own, nor for a tree's, which takes
- * no action, since a tree is written whole and rewritten by deletion. */
-const ownerSources = (f: Family): ReadonlyArray<NativeColumn> =>
-	f.shape.kind === "tree" || !isNonEmpty(f.axes.owner)
-		? []
-		: [
-				...f.group.map((g): NativeColumn => ({ kind: "field", field: g.member })),
-				...f.axes.owner.map((p) => p.from)
-			]
 
 /** The row conditions `law` states over a family, one generated CHECK per relation. */
 const conditionsOf = (planned: FamilyPlan, law: LawId): ReadonlyArray<NativePlan> =>
@@ -3047,35 +2970,19 @@ class FamilyPlanner {
 			predecessor: this.#carried("predecessor", f.axes.predecessor, predecessorBase, successors),
 			last: this.#carried("last", f.axes.last, lastSlots, successors)
 		}
-		const ownerTargetColumns = extendNonEmpty(
-			ownerTargets,
-			carried.owner.map((p) => p.to)
-		)
 		const memberGroup = mapNonEmpty(f.group, (g) => fieldColumn(g.member))
 		const keyed = tree === undefined ? memberGroup : group
 		const holding = this.#holdingAxis(group, keyed, ownerKey)
-		/** The owner axis's foreign key where it carries copies, which it alone writes on the members: ON UPDATE CASCADE,
-		 * a tree's with no action. Where it carries none it is no foreign key of its own: the holding reference names
-		 * each member's owner, and a reference into the owner's key would prove nothing it does not. */
+		/** The owner axis where it carries copies, which grizzle's own writes write on the members (write/family/copies.ts):
+		 * the containment of each member's group and copies in its owner's key and their sources (`#ownerCopies`). Where
+		 * it carries none it is no axis of its own: the holding axis names each member's owner, and a reference into the
+		 * owner's key would prove nothing it does not. */
 		const copies = isNonEmpty(carried.owner)
-			? tree === undefined
-				? this.#axis(
-						"owner",
-						carried.owner,
-						{ relation: member, base: group, keyed },
-						{ relation: owner, base: ownerTargets },
-						"cascade",
-						this.#recognizer.refillDeferred("owner", f) ||
-							this.#recognizer.cascadeFed(owner, ownerTargetColumns)
-							? "deferred"
-							: "cycle"
-					)
-				: this.#treeCopies(
-						carried.owner,
-						{ relation: member, base: group, keyed },
-						{ relation: owner, base: ownerTargets },
-						this.#recognizer.refillDeferred("owner", f) ? "deferred" : "immediate"
-					)
+			? this.#ownerCopies(
+					carried.owner,
+					{ relation: member, base: group, keyed },
+					{ relation: owner, base: ownerTargets }
+				)
 			: undefined
 		const axes: FamilyPlan["axes"] = {
 			owner: copies ?? holding,
@@ -3084,7 +2991,6 @@ class FamilyPlanner {
 				carried.predecessor,
 				{ relation: member, base: predecessorBase, keyed: successorKey },
 				{ relation: member, base: successors },
-				"noAction",
 				index.kind === "field" && !this.#recognizer.refillDeferred("predecessor", f)
 					? "immediate"
 					: "deferred"
@@ -3094,7 +3000,6 @@ class FamilyPlanner {
 				carried.last,
 				{ relation: owner, base: lastSlots, keyed: lastBase },
 				{ relation: member, base: successors },
-				"noAction",
 				"deferred"
 			)
 		}
@@ -3176,17 +3081,21 @@ class FamilyPlanner {
 	}
 
 	/**
-	 * A tree's owner axis where it carries copies: each member's root fields and its parent where its start is above 0,
-	 * with each copy it carries, contained in its parent's root fields and start with each copy's source, every column a
-	 * field. Its target is the tree's own relation; where a write changes it (`changingTargetDischarge`), the axis is
-	 * judged, with no foreign key, UNIQUE or law column of its own: the tree's law holds the containment of the pairs it
-	 * states itself, its formers' (`ruleOf`), and each containment that rides the axis is discharged by itself
-	 * (`#containment`), as one that rides no axis is. A copy of a law column, a fold's hidden accumulator, is no field a
-	 * containment of terms states, so such an axis stays its foreign key, as does one into a target no write changes,
-	 * pantry's Node and learning-commons' Outline among them: no action, grizzle drawing the copies itself, deferred
-	 * where a refill writes around it.
+	 * The family's owner axis where it carries copies: each member's group, a tree's root fields and its parent where its
+	 * start is above 0, with each copy it carries, contained in its owner's key, a tree's parent's root fields and start,
+	 * with each copy's source, every column a field. No foreign key writes a copy: a write that changes a source its owner
+	 * axis carries writes its members' copies itself, in the statement that changes it (write/family/copies.ts), and a
+	 * tree's are drawn as its nodes are. Where a write changes its target (`changingTargetDischarge`), a mutable owner, or
+	 * one whose copies its own owner axis rewrites in place, the axis is judged, with no foreign key, UNIQUE or law
+	 * column of its own: the family's law holds the containment of the pairs it states itself, its formers' (`ruleOf`),
+	 * by its row probes, and each containment that rides the axis is discharged by itself (`#containment`), as one that
+	 * rides no axis is. Into a target no write changes it is its foreign key, NO ACTION, deferred where a refill writes
+	 * around it: no row it references is ever updated, so no copy is rewritten (pantry's Node and learning-commons'
+	 * Outline among them). A copy of a law column, a fold's hidden accumulator, is no field a containment of terms states,
+	 * so such an axis stays its foreign key, NO ACTION, which PostgreSQL checks at the end of the statement that changes
+	 * its target, by which the statement's own write of the copies stands.
 	 */
-	#treeCopies(
+	#ownerCopies(
 		pairs: NonEmptyReadonlyArray<CarriedPair>,
 		source: {
 			readonly relation: RelationInfo
@@ -3196,14 +3105,18 @@ class FamilyPlanner {
 		target: {
 			readonly relation: RelationInfo
 			readonly base: NonEmptyReadonlyArray<PlannedColumn>
-		},
-		deferral: ForeignKeyDeferral
+		}
 	): AxisPlan {
 		const f = this.#family
-		const native = (): AxisPlan => this.#axis("owner", pairs, source, target, "noAction", deferral)
-		if (f.shape.kind !== "tree") {
-			defect("a tree's owner copies, planned for a tree")
-		}
+		const owner = this.#owner
+		/** Its foreign key's deferral: deferred where a refill writes around it, a tree's immediate, any other's by the
+		 * cycles of the foreign keys that order a write's statements. */
+		const deferral: ForeignKeyDeferral = this.#recognizer.refillDeferred("owner", f)
+			? "deferred"
+			: f.shape.kind === "tree"
+				? "immediate"
+				: "cycle"
+		const native = (): AxisPlan => this.#axis("owner", pairs, source, target, deferral)
 		const termOf = (field: LawField): ResolvedTerm => ({
 			kind: "field",
 			field: field.name,
@@ -3228,7 +3141,8 @@ class FamilyPlanner {
 			}
 			copied.push({ from: termOf(from), to: termOf(to), laws: p.laws })
 		}
-		const members = this.#members(f.shape.start)
+		const members: ResolvedSelection =
+			f.shape.kind === "tree" ? this.#members(f.shape.start) : { conjuncts: [] }
 		/** The containment of the group and the copies `carried`. */
 		const containmentOf = (carried: ReadonlyArray<(typeof copied)[number]>): ContainmentDetail => {
 			const all = extendNonEmpty(
@@ -3244,8 +3158,8 @@ class FamilyPlanner {
 					selection: members
 				},
 				to: {
-					relation: this.#owner.name,
-					rel: this.#owner,
+					relation: owner.name,
+					rel: owner,
 					terms: mapNonEmpty(all, (p) => p.to),
 					selection: { conjuncts: [] }
 				},
@@ -3332,8 +3246,8 @@ class FamilyPlanner {
 	 * them, so it orders no statement, and its reverse probe reads the index over the group. With the predecessor and
 	 * last axes it bounds every slot below its owner's count: a member of an owner of count 0 names none, and one past a
 	 * positive count meets the last slot's own successor. Its target is never a key WITHOUT OVERLAPS, which no plain
-	 * foreign key may reference (42830), since ‹k⁺› is no field. It is apart from an owner axis that cascades copies: no
-	 * update of an owner ever carries its absent key, a NULL, into its members.
+	 * foreign key may reference (42830), since ‹k⁺› is no field. It is apart from an owner axis that carries copies, whose
+	 * sources are the owner's columns, never its absent key, a NULL.
 	 */
 	#holdingReference(
 		group: NonEmptyReadonlyArray<PlannedColumn>,
@@ -3369,7 +3283,6 @@ class FamilyPlanner {
 				columns: group,
 				target: this.#owner,
 				targetColumns: holding,
-				onUpdate: "noAction",
 				deferral: "deferred",
 				laws: [this.#law.id],
 				reverse: plannedReverse(
@@ -3659,7 +3572,6 @@ class FamilyPlanner {
 			readonly relation: RelationInfo
 			readonly base: NonEmptyReadonlyArray<PlannedColumn>
 		},
-		onUpdate: OnUpdate,
 		deferral: ForeignKeyDeferral
 	): NativeAxis {
 		const columns = extendNonEmpty(
@@ -3670,14 +3582,6 @@ class FamilyPlanner {
 			target.base,
 			pairs.map((p) => p.to)
 		)
-		const generated = columns.find(isGenerated)
-		if (onUpdate === "cascade" && generated !== undefined) {
-			return refuse(
-				"UnsupportedLawFamily",
-				this.#loc,
-				`a family's owner axis over columns the caller or grizzle writes, which its ON UPDATE CASCADE rewrites; the owner axis of ${familyText(this.#shape())} carries ${generated.kind === "field" ? generated.field.name : "a generated law column"}, which PostgreSQL generates and no cascade may write (42601): copy a written field instead`
-			)
-		}
 		if (targetColumns.length > indexMaxKeys) {
 			return refuse(
 				"UnsupportedLawFamily",
@@ -3707,7 +3611,6 @@ class FamilyPlanner {
 				columns,
 				target: target.relation,
 				targetColumns,
-				onUpdate,
 				deferral,
 				laws: [own, ...laws],
 				reverse: plannedReverse(
