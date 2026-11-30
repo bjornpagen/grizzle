@@ -17,6 +17,11 @@ export interface DeleteAnchor {
 	/** The Filters between the member's head and the region, outermost first: each predicate reads its input's heading,
 	 * which is the region's. */
 	readonly filters: ReadonlyArray<NodeOf<"Filter">>
+	/** The region's other occurrences, which the DELETE's USING list reads. */
+	readonly others: ReadonlyArray<Occurrence>
+	/** The names of the variables the occurrence alone binds: no other occurrence gives them a value, so the head and
+	 * the Filters read each from the DELETE's target. */
+	readonly alone: ReadonlySet<string>
 }
 
 type Region = NodeOf<"MatchRegion">
@@ -127,5 +132,11 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	if (others.some((o) => readsAnchor(subtreeReads(o.source)))) {
 		return undefined
 	}
-	return Object.freeze({ region, occurrence, filters: Object.freeze(filters) })
+	return Object.freeze({
+		region,
+		occurrence,
+		filters: Object.freeze(filters),
+		others: Object.freeze(others),
+		alone: aloneNames
+	})
 }

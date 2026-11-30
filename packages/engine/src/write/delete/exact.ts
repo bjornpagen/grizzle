@@ -449,14 +449,8 @@ export const buildAnchoredDelete = <T extends StatementText>(
 		const returned = fieldColumns(keyFirst(relation), () =>
 			supply.column(internal("returned column"))
 		)
-		const { region, occurrence } = anchor
+		const { region, occurrence, others, alone } = anchor
 		const stored = (column: string): Expr => col(r3, w.names.column(relation.name, column))
-		const others = region.occurrences.filter((o) => o.id !== occurrence.id)
-		const elsewhere = new Set(others.flatMap((o) => o.bindings.map((b) => b.var)))
-		/** The variables the occurrence alone binds, by name: no other occurrence gives them a value. */
-		const alone = new Set(
-			occurrence.bindings.flatMap((b) => (elsewhere.has(b.var) ? [] : [b.var.name]))
-		)
 		/** The region without the occurrence: its heading the variables that keep a value. */
 		const rest = {
 			...region,
