@@ -346,11 +346,34 @@ const annotateJoin = (
  * Whether the start identified an occurrence itself: its row's derivation, followed back through what the
  * occurrence's own embedding added, reaches only the start, never a dependency of the region around it.
  */
-const directly = (closure: FactClosure, occurrence: JoinedOccurrence): boolean => {
+const directly = (closure: FactClosure, occurrence: JoinedOccurrence): boolean =>
+	derivation(closure, [{ kind: "column", column: occurrence.row }], (how) => {
+		switch (how.kind) {
+			case "start":
+				return true
+			case "implication":
+				return within(how.implication.origin, occurrence.origin)
+			case "point":
+				return within(how.rule.origin, occurrence.origin)
+		}
+	})
+
+/**
+ * Whether the derivation of `targets` in `closure`, followed back through each step once, is every step `admit` holds
+ * of: a column by the step that learned it; a pinned point by the rule that pinned it, which the closure learned before
+ * anything derived from the point, its span's column among them; and a point of a span known by its value before any
+ * rule pinned it, which has every point known, as its column is. False at the first step `admit` refuses, or a fact
+ * the closure never learned.
+ */
+const derivation = (
+	closure: FactClosure,
+	targets: ReadonlyArray<Fact>,
+	admit: (how: Step) => boolean
+): boolean => {
 	const seen = new Set<string>()
-	const stack: Array<Fact> = [{ kind: "column", column: occurrence.row }]
+	const stack: Array<Fact> = [...targets]
 	for (let fact = stack.pop(); fact !== undefined; fact = stack.pop()) {
-		const column = fact.kind === "column" || closure.columns.has(fact.span)
+		const column = fact.kind === "column" || !closure.points.has(fact.span)
 		const key = fact.kind === "column" ? fact.column : fact.span
 		const name = `${column ? "c" : "p"}${rowAttribute}${key}`
 		if (seen.has(name)) {
@@ -358,25 +381,19 @@ const directly = (closure: FactClosure, occurrence: JoinedOccurrence): boolean =
 		}
 		seen.add(name)
 		const how = column ? closure.columns.get(key) : closure.points.get(key)
-		if (how === undefined) {
+		if (how === undefined || !admit(how)) {
 			return false
 		}
 		switch (how.kind) {
 			case "start":
 				continue
 			case "implication":
-				if (!within(how.implication.origin, occurrence.origin)) {
-					return false
-				}
 				appendAll(stack, [
 					...how.implication.from.map((c): Fact => ({ kind: "column", column: c })),
 					...how.implication.at.map((s): Fact => ({ kind: "point", span: s }))
 				])
 				continue
 			case "point":
-				if (!within(how.rule.origin, occurrence.origin)) {
-					return false
-				}
 				appendAll(
 					stack,
 					how.rule.from.map((c): Fact => ({ kind: "column", column: c }))
@@ -761,44 +778,25 @@ export class Dependencies {
 		this.#explanations += 1
 		const usedImplications = new Map<number, Implication>()
 		const usedPoints = new Map<number, PointRule>()
-		const seen = new Set<string>()
-		const stack: Array<Fact> = [...targets].map((column) => ({ kind: "column", column }))
-		for (let fact = stack.pop(); fact !== undefined; fact = stack.pop()) {
-			/**
-			 * A pinned point is explained by the rule that pinned it, which the closure learned before anything derived from
-			 * the point, its span's column among them. A span known by its value before any rule pinned it has every point
-			 * known, and its point is explained as the column is.
-			 */
-			const column = fact.kind === "column" || !closure.points.has(fact.span)
-			const key = fact.kind === "column" ? fact.column : fact.span
-			const name = `${column ? "c" : "p"}${rowAttribute}${key}`
-			if (seen.has(name)) {
-				continue
-			}
-			seen.add(name)
-			const how = defined(
-				column ? closure.columns.get(key) : closure.points.get(key),
-				"an explained fact is one its closure learned"
-			)
-			switch (how.kind) {
-				case "start":
-					continue
-				case "implication": {
-					usedImplications.set(how.index, how.implication)
-					appendAll(stack, [
-						...how.implication.from.map((c): Fact => ({ kind: "column", column: c })),
-						...how.implication.at.map((s): Fact => ({ kind: "point", span: s }))
-					])
-					continue
+		const learned = derivation(
+			closure,
+			[...targets].map((column): Fact => ({ kind: "column", column })),
+			(how) => {
+				switch (how.kind) {
+					case "start":
+						break
+					case "implication":
+						usedImplications.set(how.index, how.implication)
+						break
+					case "point":
+						usedPoints.set(how.index, how.rule)
+						break
 				}
-				case "point":
-					usedPoints.set(how.index, how.rule)
-					appendAll(
-						stack,
-						how.rule.from.map((c): Fact => ({ kind: "column", column: c }))
-					)
-					continue
+				return true
 			}
+		)
+		if (!learned) {
+			defect("an explained fact is one its closure learned")
 		}
 		return joinJustifications([
 			...[...usedImplications]
