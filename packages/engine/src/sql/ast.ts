@@ -447,6 +447,13 @@ export const overRowsOf = (e: Expr): OverRows | undefined => {
 		: undefined
 }
 
+/** Whether an expression is a call of a VOLATILE function, each evaluation of which may differ. */
+export const isVolatileCall = (e: Expr): boolean =>
+	e.kind === "call" &&
+	(e.fn.kind === "qualified"
+		? e.fn.volatility === "VOLATILE"
+		: builtinFunctions[e.fn.name].volatility === "VOLATILE")
+
 /** Whether an expression is a call of a set-returning function, whose rows its one row's values make (`reach` set). */
 export const returnsSet = (e: Expr): boolean =>
 	e.kind === "call" &&

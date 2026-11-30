@@ -123,8 +123,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: '\t\t\t\t\t"VOLATILE"\n',
-				replacement: '\t\t\t\t\t"STABLE"\n',
+				original: "\t\t\tsimple &&= !isVolatileCall(x)\n",
+				replacement: "\t\t\tsimple &&= true\n",
 				why: "A sub-query of a VOLATILE target flattened: the call evaluated once per reference to its column, never once per row of the sub-query."
 			},
 			{

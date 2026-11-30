@@ -50,7 +50,6 @@ import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import {
 	type AccessTag,
 	type BinaryOperator,
-	builtinFunctions,
 	closedSearchPath,
 	bodyPositionNames,
 	type CreateFunction,
@@ -63,6 +62,7 @@ import {
 	type FromSource,
 	type Insert,
 	isSetQuery,
+	isVolatileCall,
 	isValuesTarget,
 	type JoinStep,
 	type LevelAccess,
@@ -554,12 +554,7 @@ const walkedFacts = (e: Expr): ExprFacts => {
 				columns.push({ table: x.table, column: x.column })
 			}
 			sublinked ||= x.kind === "exists" || x.kind === "subquery" || x.kind === "array"
-			volatile ||=
-				x.kind === "call" &&
-				!x.star &&
-				(x.fn.kind === "qualified"
-					? x.fn.volatility === "VOLATILE"
-					: builtinFunctions[x.fn.name].volatility === "VOLATILE")
+			volatile ||= x.kind === "call" && !x.star && isVolatileCall(x)
 		},
 		fromItem: (item) => {
 			if ("alias" in item && item.alias !== undefined) {

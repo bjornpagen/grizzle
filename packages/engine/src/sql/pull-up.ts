@@ -1,10 +1,10 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
-	builtinFunctions,
 	type Expr,
 	type FromItem,
 	type FromSource,
+	isVolatileCall,
 	type OperandSelect,
 	overRowsOf,
 	type PlBlock,
@@ -156,11 +156,7 @@ const simpleTarget = (e: Expr): boolean => {
 	visitExpr(e, {
 		...inertVisitor,
 		expr: (x) => {
-			if (x.kind === "call") {
-				simple &&=
-					(x.fn.kind === "qualified" ? x.fn.volatility : builtinFunctions[x.fn.name].volatility) !==
-					"VOLATILE"
-			}
+			simple &&= !isVolatileCall(x)
 		}
 	})
 	return simple
