@@ -35,7 +35,12 @@ import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
-import type { Identity, LawColumnStatement, HeldName } from "#compiler/core/identity.ts"
+import {
+	type HeldName,
+	type Identity,
+	identity,
+	type LawColumnStatement
+} from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type CellSide, sideOf } from "#compiler/ir/cells.ts"
@@ -760,19 +765,37 @@ export const primaryKeyPlan = (r: RelationInfo, key: KeyName): PrimaryKeyPlan =>
 }
 
 /**
- * A law's plan: its native objects, and where the law is discharged: on every write, by its natives; for a law that
- * reads closed relations alone, once by PostgreSQL in the migration that installs them, as its violation query over
- * their rows, so it installs nothing; or at every COMMIT by the rule judge (physical/ddl/rules.ts addRules) as `rule`
- * states it, and once by its violation query in the migration that adds it: a rule over a query, or a containment the
- * law model discharges to the rule judge (`ContainmentDischarge`), either installing nothing.
+ * A law's plan, by where it is discharged: for a law that reads closed relations alone, once by PostgreSQL in the
+ * migration that installs them, as its violation query over their rows, so it installs nothing (`migration`); else by
+ * what the installation installs of it (`installed`): its native objects, which hold it at every write, and its rules,
+ * each judged at every COMMIT as it states (PlannedRule) and once by the law's violation query in the migration that
+ * adds it, a rule over a query or a containment the law model discharges to its probes (`ContainmentDischarge`), each
+ * part of the law its own rule, named for the refusals it raises.
  */
-export type LawPlan = {
-	readonly law: TheoryLaw
-	readonly natives: ReadonlyArray<NativePlan>
-} & (
-	| { readonly discharge: "write" | "migration" }
-	| { readonly discharge: "trigger"; readonly rule: QueryRule; readonly holder: RuleHolder }
-)
+export type LawPlan =
+	| {
+			readonly discharge: "migration"
+			readonly law: TheoryLaw
+			readonly natives: readonly []
+			readonly rules: readonly []
+	  }
+	| {
+			readonly discharge: "installed"
+			readonly law: TheoryLaw
+			readonly natives: ReadonlyArray<NativePlan>
+			readonly rules: ReadonlyArray<PlannedRule>
+	  }
+
+/**
+ * One rule of a law's plan, judged at every COMMIT: the rule (analysis/theory/query.ts QueryRule), where it is held
+ * (RuleHolder), and its name, its triggers' on each table it reads and the constraint its refusals name, minted from the
+ * law and the part of the law it judges (identity.lawTrigger).
+ */
+export interface PlannedRule {
+	readonly rule: QueryRule
+	readonly holder: RuleHolder
+	readonly named: Identity<"lawTrigger">
+}
 
 /**
  * Where a law judged at COMMIT is held, each the same probes of the same rule (analysis/theory/query.ts probe), so its
@@ -790,16 +813,28 @@ export type LawPlan = {
  */
 export type RuleHolder = "judge" | "rows"
 
-/** A law that reads closed relations alone, discharged by the migration: no native. */
-const migrationPlan = (law: TheoryLaw): LawPlan => ({ law, natives: [], discharge: "migration" })
-
-/** A law judged at every COMMIT as `rule` states it, held as `holder` says: no native. */
-const judgedPlan = (law: TheoryLaw, rule: QueryRule, holder: RuleHolder): LawPlan => ({
+/** A law that reads closed relations alone, discharged by the migration: no native, no rule. */
+const migrationPlan = (law: TheoryLaw): LawPlan => ({
+	discharge: "migration",
 	law,
 	natives: [],
-	discharge: "trigger",
-	rule,
-	holder
+	rules: []
+})
+
+/** A law held by its native objects `natives` alone. */
+const nativePlan = (law: TheoryLaw, natives: ReadonlyArray<NativePlan>): LawPlan => ({
+	discharge: "installed",
+	law,
+	natives,
+	rules: []
+})
+
+/** A law judged at every COMMIT as `rule` states it, held as `holder` says, the law's one rule: no native. */
+const judgedPlan = (law: TheoryLaw, rule: QueryRule, holder: RuleHolder): LawPlan => ({
+	discharge: "installed",
+	law,
+	natives: [],
+	rules: [{ rule, holder, named: identity.lawTrigger(law.named) }]
 })
 
 /** A containment law's detail. */
@@ -2252,11 +2287,7 @@ export class Recognizer {
 	plan(law: TheoryLaw): LawPlan {
 		const loc = law.loc
 		const d = law.detail
-		const done = (natives: ReadonlyArray<NativePlan>): LawPlan => ({
-			law,
-			natives,
-			discharge: "write"
-		})
+		const done = (natives: ReadonlyArray<NativePlan>): LawPlan => nativePlan(law, natives)
 		switch (d.kind) {
 			case "key":
 				switch (d.rel.kind) {

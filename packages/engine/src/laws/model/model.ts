@@ -119,6 +119,7 @@ import {
 	type LawColumnPlan,
 	type LawPlan,
 	type NativePlan,
+	type PlannedRule,
 	type PlannedColumn,
 	type PlannedSpanKey,
 	type PrimaryKeyPlan,
@@ -1315,9 +1316,9 @@ class Specializer {
 		}
 
 		const rules = plans.flatMap((plan) =>
-			plan.discharge === "trigger" && !plan.law.reads.isDisjointFrom(this.changed)
-				? [this.#ruleTrigger(plan.law, plan.rule, plan.holder)]
-				: []
+			plan.law.reads.isDisjointFrom(this.changed)
+				? []
+				: plan.rules.map((rule) => this.#ruleTrigger(plan.law, rule))
 		)
 		for (const r of rules) {
 			for (const t of r.tables) {
@@ -1461,8 +1462,9 @@ class Specializer {
 	 * ordinary relation it reads, a function of its own. A check's own name is no trigger's: its triggers stand on every table it reads, beside
 	 * each table's own constraints, so its name is unique in no table's namespace.
 	 */
-	#ruleTrigger(law: TheoryLaw, rule: QueryRule, holder: RuleHolder): RuleTrigger {
-		const named = this.#named(identity.lawTrigger(law.named))
+	#ruleTrigger(law: TheoryLaw, planned: PlannedRule): RuleTrigger {
+		const { rule, holder } = planned
+		const named = this.#named(planned.named)
 		const tables = [...law.reads].flatMap((name): ReadonlyArray<RuleTable> => {
 			const relation = this.theory.relations[name]
 			const touched = touches(rule, name, this.#proofs)

@@ -88,10 +88,8 @@ export const aLawOverAStoredDerivationIsJudgedAtEveryWriteOfItsHoldersTheFoundin
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",
-				original:
-					'\t\t\tplan.discharge === "trigger" && !plan.law.reads.isDisjointFrom(this.changed)\n',
-				replacement:
-					'\t\t\tplan.discharge === "trigger" && !plan.law.reads.isDisjointFrom(this.ordinary)\n',
+				original: "\t\t\tplan.law.reads.isDisjointFrom(this.changed)\n",
+				replacement: "\t\t\tplan.law.reads.isDisjointFrom(this.ordinary)\n",
 				why: "A law's trigger is kept only where it reads an ordinary relation, never a stored derivation the writes of one change: a law over stored derivations and closed relations alone is held by nothing, and pantry's MappableBaseType and its sealed package's laws accept the packages that break them."
 			},
 			{
