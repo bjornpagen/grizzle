@@ -86,16 +86,12 @@ export type EndpointSql = "int4" | "int8" | "date"
  * The SQL type of a span's width, the difference of its endpoints, for each SQL type an endpoint has: an exact integer
  * of integer endpoints, which never overflows, and PostgreSQL's integer count of days of dates (date - date).
  */
-export interface SpanWidthSql {
-	readonly int4: "exact integer"
-	readonly int8: "exact integer"
-	readonly date: "int4"
-}
-export const spanWidthSql: SpanWidthSql = Object.freeze({
+export const spanWidthSql = Object.freeze({
 	int4: "exact integer",
 	int8: "exact integer",
 	date: "int4"
-})
+} as const)
+export type SpanWidthSql = typeof spanWidthSql
 /** The float SQL types, which Num.floatBits reads. */
 export type FloatSql = "float4" | "float8"
 
@@ -106,19 +102,7 @@ export type InexactSql = "numeric" | "float4" | "float8"
  * The result of +, -, *, unary minus and abs over each SQL type: integers and money exactly, an exact integer and
  * exact money, which never overflow (scalar/compute/registry.ts Totality exact); numeric and the floats their own.
  */
-export interface ArithmeticSql {
-	readonly int2: "exact integer"
-	readonly int4: "exact integer"
-	readonly int8: "exact integer"
-	readonly numeric: "numeric"
-	readonly float4: "float4"
-	readonly float8: "float8"
-	readonly money: "exact money"
-	readonly "exact integer": "exact integer"
-	readonly "exact money": "exact money"
-}
-
-export const arithmeticSql: ArithmeticSql = Object.freeze({
+export const arithmeticSql = Object.freeze({
 	int2: "exact integer",
 	int4: "exact integer",
 	int8: "exact integer",
@@ -128,25 +112,14 @@ export const arithmeticSql: ArithmeticSql = Object.freeze({
 	money: "exact money",
 	"exact integer": "exact integer",
 	"exact money": "exact money"
-})
+} as const)
+export type ArithmeticSql = typeof arithmeticSql
 
 /**
  * The result of / over each SQL type: integer division truncates over the exact integers, money / money is double
  * precision, numeric and the floats keep theirs.
  */
-export interface QuotientSql {
-	readonly int2: "exact integer"
-	readonly int4: "exact integer"
-	readonly int8: "exact integer"
-	readonly numeric: "numeric"
-	readonly float4: "float4"
-	readonly float8: "float8"
-	readonly money: "float8"
-	readonly "exact integer": "exact integer"
-	readonly "exact money": "float8"
-}
-
-export const quotientSql: QuotientSql = Object.freeze({
+export const quotientSql = Object.freeze({
 	int2: "exact integer",
 	int4: "exact integer",
 	int8: "exact integer",
@@ -156,60 +129,35 @@ export const quotientSql: QuotientSql = Object.freeze({
 	money: "float8",
 	"exact integer": "exact integer",
 	"exact money": "float8"
-})
+} as const)
+export type QuotientSql = typeof quotientSql
 
 /** gcd's and lcm's result: the integers' exact, numeric's numeric. */
-export interface DivisorSql {
-	readonly int2: "exact integer"
-	readonly int4: "exact integer"
-	readonly int8: "exact integer"
-	readonly numeric: "numeric"
-	readonly "exact integer": "exact integer"
-}
-
-export const divisorSql: DivisorSql = Object.freeze({
+export const divisorSql = Object.freeze({
 	int2: "exact integer",
 	int4: "exact integer",
 	int8: "exact integer",
 	numeric: "numeric",
 	"exact integer": "exact integer"
-})
+} as const)
+export type DivisorSql = typeof divisorSql
 
 /** % over each SQL type: an integer's remainder keeps its type, as it fits its divisor's; numeric's numeric. */
-export interface RemainderSql {
-	readonly int2: "int2"
-	readonly int4: "int4"
-	readonly int8: "int8"
-	readonly numeric: "numeric"
-	readonly "exact integer": "exact integer"
-}
-
-export const remainderSql: RemainderSql = Object.freeze({
+export const remainderSql = Object.freeze({
 	int2: "int2",
 	int4: "int4",
 	int8: "int8",
 	numeric: "numeric",
 	"exact integer": "exact integer"
-})
+} as const)
+export type RemainderSql = typeof remainderSql
 
 /**
  * SUM's result type: the integers and numeric give numeric, the floats keep theirs, money and the exact values an exact
  * one (scalar/aggregate.ts). A sum over smallint or integer is numeric, as over bigint: PostgreSQL's own bigint sum of
  * them wraps past 2^63, so grizzle sums them as bigint, exactly.
  */
-export interface SumSql {
-	readonly int2: "numeric"
-	readonly int4: "numeric"
-	readonly int8: "numeric"
-	readonly numeric: "numeric"
-	readonly float4: "float4"
-	readonly float8: "float8"
-	readonly money: "exact money"
-	readonly "exact integer": "exact integer"
-	readonly "exact money": "exact money"
-}
-
-export const sumSql: SumSql = Object.freeze({
+export const sumSql = Object.freeze({
 	int2: "numeric",
 	int4: "numeric",
 	int8: "numeric",
@@ -219,22 +167,13 @@ export const sumSql: SumSql = Object.freeze({
 	money: "exact money",
 	"exact integer": "exact integer",
 	"exact money": "exact money"
-})
+} as const)
+export type SumSql = typeof sumSql
 
 /**
  * AVG's result type: the integer types and numeric give numeric, the floats double precision. There is no AVG(money).
  */
-export interface AvgSql {
-	readonly int2: "numeric"
-	readonly int4: "numeric"
-	readonly int8: "numeric"
-	readonly numeric: "numeric"
-	readonly float4: "float8"
-	readonly float8: "float8"
-	readonly "exact integer": "numeric"
-}
-
-export const avgSql: AvgSql = Object.freeze({
+export const avgSql = Object.freeze({
 	int2: "numeric",
 	int4: "numeric",
 	int8: "numeric",
@@ -242,4 +181,5 @@ export const avgSql: AvgSql = Object.freeze({
 	float4: "float8",
 	float8: "float8",
 	"exact integer": "numeric"
-})
+} as const)
+export type AvgSql = typeof avgSql
