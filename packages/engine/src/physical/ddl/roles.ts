@@ -154,12 +154,11 @@ import { refusalFunction } from "#compiler/write/refusal.ts"
  * once, as PostgreSQL plans a statement it has no values for, and keeps that plan for the session, never planning a
  * call with its values (plancache.c choose_custom_plan). Under the default auto mode a session plans a statement's first
  * five calls with their values and then keeps planning each call whose generic plan its estimate puts above their
- * average: a cold backend paid five plans of a statement and a generic build before it reused one (PERF-COMMIT's metis
- * split at f87b2aaab: the submit's 9.5 MB statement planned in 131 s and 19.9 GB a call, five times, then 72 s for its
- * generic plan; the 880 KB heartbeat five times 0.5 to 1.1 s, then 0.7 s). Every session grizzle opens starts under it,
+ * average: a cold backend paid five plans of a statement and a generic build before it reused one (a 9.5 MB statement
+ * planned in 131 s and 19.9 GB a call, five times, then 72 s for its generic plan; an 880 KB one five times 0.5 to
+ * 1.1 s, then 0.7 s). Every session grizzle opens starts under it,
  * whoever it is: a login's, which stores it beside its other defaults (roleDefaultSettings), and an owner's
- * (ownerStartupOptions). Bjorn approved it in the read-committed cutover (2026-11-23), the one planner setting grizzle
- * pins.
+ * (ownerStartupOptions). It is the one planner setting grizzle pins.
  */
 export const genericPlans = {
 	parameter: "plan_cache_mode",

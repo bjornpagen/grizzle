@@ -776,7 +776,7 @@ const partsOf = (
  *   so it holds delta.added; else each the empty array. A part claims only its own deltas, so a transaction's COMMIT
  *   reads and plans what its parts read of the tables it wrote and nothing of another's: no statement of the judge
  *   names every delta, as its one claim of every side did, the ledger's 466 KB of 932 aggregates planned in 2.2 to 6.1 s
- *   at every new session's first COMMIT (LVC's probe at grizzle 17031b2d);
+ *   at every new session's first COMMIT;
  * - each selection its blocks read of a delta that admits less than the whole delta, made once, from the delta's array,
  *   for every block that reads it (deltas.ts selectionsMade), each a variable of the part's;
  * - each block's calls in their order, each where a selection it takes holds a row, with those selections: over
@@ -939,7 +939,7 @@ const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
  *
  * The side of news is the transaction's net write so that a probe of the facts a row adds never reads that row from its
  * table, where without statistics PostgreSQL prices a read at the key's index the same as one at an index of a strict
- * subset of the key's columns, a qti attribute's (name, package): one row each (selfuncs.c btcostestimate, the unique
+ * subset of the key's columns, an attribute's (name, package): one row each (selfuncs.c btcostestimate, the unique
  * key's one tuple against two default equalities' clamped to one), and the shorter tree wins, reading every row of the
  * subset at every row of the delta. Every function is SECURITY DEFINER under closedSearchPath, every name it reads
  * schema-qualified, EXECUTE revoked from PUBLIC.
@@ -1028,8 +1028,8 @@ export const addRules = (
 	 * (probeGuard): the guard runs first, an existence read to its first row (sql/build.ts whenExists), one seek of its
 	 * relation at each of the delta's units however many of that relation's rows stand there, and the probe, which
 	 * PL/pgSQL plans when it first runs it, only where the guard finds a row, a write whose units hold no row of the
-	 * relation every row of the probe reads planning and running none of it (edullm's first publish of a package: the learner-side rules over the content, 31.5 of the catalog
-	 * part's 43.2 MB and 21 s of its 30 s planning, PUBLISH's census).
+	 * relation every row of the probe reads planning and running none of it (a first publish of a package: the
+	 * learner-side rules over the content, 31.5 of the catalog part's 43.2 MB and 21 s of its 30 s planning).
 	 */
 	const probedBlocks = (
 		rule: RuleTrigger,
@@ -1123,7 +1123,7 @@ export const addRules = (
 		 * holders its region reads a side of (RuleTrigger `tables`, WholeRule `sides`), each a table the constraint map
 		 * names its law by. A closed holder its region reads only where it loses rows, which only a data step does, whose
 		 * bracket's re-check judges the rule whole (physical/ddl/recheck.ts), is none of them, wherever it sorts among the
-		 * holders (pantry's "Data SSML": RequiredSsmlProperty in the closed DataSsmlProperty, which sorts first).
+		 * holders, a closed holder that sorts first among them included.
 		 */
 		const holders = unit.unit.holders.map((h) => h.relation)
 		const holder = headNonEmpty(

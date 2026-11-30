@@ -16,8 +16,8 @@ import { generationColumns } from "#compiler/sql/transform.ts"
  * Tables created whole. A table an installation or a migration creates is one CREATE TABLE that states every column,
  * key, exclusion and CHECK of its own an ALTER TABLE after it would add (InlineSubcommand): its law columns and its own
  * keys and CHECKs are objects of their own (physical/ddl/tables.ts addNatives), each an ALTER TABLE of the table, and
- * each such statement rewrote the empty table and built every index it had again (P5: 57 s of a fresh pantry install's
- * 188 s in 19 such statements on a loaded machine). The installation's script (physical/install/compile.ts, wholeTables)
+ * each such statement rewrote the empty table and built every index it had again (57 s of a fresh install's 188 s in 19
+ * such statements on a loaded machine). The installation's script (physical/install/compile.ts, wholeTables)
  * and a migration's Differ (deploy/diff/diff.ts, wholeTable) create every new table by this one path, so a first
  * migration runs the installation's script statement for statement.
  */

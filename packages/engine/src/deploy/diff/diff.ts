@@ -625,8 +625,8 @@ type Drafting =
  * A table this migration creates, as the visits draft it: its CREATE TABLE, and the subcommands of its Structure
  * alteration a CREATE TABLE states itself (`inline`), in the order the visits draft them, the install order: its law
  * columns, each a column, and its own keys and CHECKs, each a constraint, so PostgreSQL creates the table whole
- * (physical/ddl/whole.ts wholeTable), as the installation's script creates it (wholeTables); 5.7 s of a fresh pantry
- * install's Structure of 7.7 s on postgres@perfphys were those subcommands as one ALTER TABLE after it.
+ * (physical/ddl/whole.ts wholeTable), as the installation's script creates it (wholeTables); 5.7 s of a fresh install's
+ * Structure of 7.7 s were those subcommands as one ALTER TABLE after it.
  */
 interface CreatedTable {
 	readonly create: CreateTable

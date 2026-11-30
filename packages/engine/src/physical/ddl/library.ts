@@ -1310,7 +1310,7 @@ const cp = (ch: string): number => ch.charCodeAt(0)
  * or `Is` and a block of XML Schema's table, which grizzle-text's own tables give, and a count's numerals are compared
  * as written, by their length without leading zeros and then by code point, so no count is too large to compare. It
  * reads no regular expression but the split of the text into its characters, and builds nothing per character but its
- * row: 10,001 code points of groups nested 2,000 deep take 114 ms, and 100,000 code points 2.2 s, on cassowary at a
+ * row: 10,001 code points of groups nested 2,000 deep take 114 ms, and 100,000 code points 2.2 s, on a machine at a
  * load of 700.
  */
 const xsdPatternDefinition = (): LibraryBody => {

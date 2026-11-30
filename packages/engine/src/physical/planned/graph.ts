@@ -139,7 +139,7 @@ export interface PlannedRelation {
 /**
  * The installation's planned queries as data (see the header): every reach its functions, triggers, relations and
  * domains reach, once, by its key (PlannedReachKey); each function by its printed name, each relation a statement may
- * read or write by its printed name, the rule judge's log among them, and each domain by its printed name with the key of what its checks reach. On qti-pie's pantry 6,852 references name 3,988 reaches.
+ * read or write by its printed name, the rule judge's log among them, and each domain by its printed name with the key of what its checks reach.
  */
 export interface PlannedGraph {
 	readonly reaches: Readonly<Record<string, PlannedReach>>

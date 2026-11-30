@@ -595,8 +595,7 @@ export class ObligationGraph {
 	 * Adds an object, created after each of `after`. An identity names one object PostgreSQL installs, so a second object
 	 * of an identity the graph holds is a defect of the additions, never an object: the manifest would hold the identity
 	 * twice, the later statements replacing the earlier, and the drift check would record two proofs of one object,
-	 * which its proofs' key refuses (deploy/ledger/ledger.ts proofsTable; qti's judge, whose every block of a
-	 * containment of one relation's selection in another of it stood twice).
+	 * which its proofs' key refuses (deploy/ledger/ledger.ts proofsTable).
 	 */
 	add<P extends DeployPhase>(
 		spec: ObjectSpec<P>,

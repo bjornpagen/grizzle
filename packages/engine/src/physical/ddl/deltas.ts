@@ -610,7 +610,7 @@ const groupStem = "__group_"
  * the array of each selection that fixes its value, or of the rows of it the selection's other conjuncts admit; every
  * other selection is a pass of its own. So a COMMIT's judge passes over a delta's rows once for each column its
  * selections fix, however many selections fix it, where a pass for each selection read the delta's rows once for each
- * of them, edullm's giant pattern package's Node delta 92 times:
+ * of them, a giant pattern package's Node delta 92 times:
  *
  *   <selection> := (SELECT coalesce(array_agg(ROW(r1.<attribute>, ...)::<row type>), '{}') FROM unnest(<delta>) AS r1
  *     WHERE <conjuncts>);
@@ -991,7 +991,7 @@ const heldRead = (source: FromSource, selections: DeltaSelections): HeldRead | u
  * the core holds no such conjunct of reads every row, from the delta's own variable. Only a read where the WHERE meets
  * every row it delivers takes one, so never a LEFT join's source, whose rows the join completes. A judge's read of a
  * delta of 253,458 nodes whose rule constrains the nodes of one kind read every node, and kept that kind's: 92 statements
- * of the giant pattern package's COMMIT read 23.3 million rows, 23.3 s (edullm's s18 at 39989d602), where each read of
+ * of a giant pattern package's COMMIT read 23.3 million rows, 23.3 s, where each read of
  * its kind reads that kind's rows.
  */
 export const headed = (statement: OperandSelect, selections: DeltaSelections): OperandSelect => {
