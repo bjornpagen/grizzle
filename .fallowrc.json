@@ -1134,8 +1134,11 @@
 				"allow": ["browser-core", "dsl-core", "grizzle-text"]
 			},
 			{
+				// The binding's constant fold (sql/bind.ts foldedConstant) casts and compares constants by PostgreSQL's
+				// semantics, which scalar/ owns alone (scalar/compute/cast.ts foldCast, foldCompare; scalar/values/uuid.ts
+				// uuidIn): a second fold in sql/ would be a second implementation of them.
 				"from": "sql",
-				"allow": ["browser-core", "core", "dsl-core", "sql-printer", "grizzle-text"]
+				"allow": ["browser-core", "core", "dsl-core", "dsl-scalar", "sql-printer", "grizzle-text", "values"]
 			},
 			{
 				"from": "allen",

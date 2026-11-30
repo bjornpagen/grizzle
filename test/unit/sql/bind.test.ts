@@ -547,8 +547,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\tif (name === "numeric") {\n',
-				replacement: '\tif (name === "numeric" && false) {\n',
+				original: '\t\tcase "numeric":\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
+				replacement: '\t\tcase "numeric":\n\t\t\treturn undefined\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
 				why: "A numeric cast left unfolded: the reader's tag, 1::numeric, and each arm's are constants the binding reads no value of, so the tag is pushed into no arm, the arm tagged 2 stays in the derived UNION ALL beside the arm tagged 1, and T is read twice, where PostgreSQL proves the arm tagged 2 empty and plans no read of it."
 			},
 			{

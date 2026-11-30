@@ -152,6 +152,15 @@ import type {
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
+	type FoldedNumber,
+	type FoldTarget,
+	foldCast,
+	foldCompare
+} from "#compiler/scalar/compute/cast.ts"
+import { neg } from "#compiler/scalar/compute/numeric.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
+import { uuidIn } from "#compiler/scalar/values/uuid.ts"
+import {
 	identityHooks,
 	inertVisitor,
 	Transform,
@@ -2868,33 +2877,24 @@ const pushedCore = (
 }
 
 /**
- * A constant the binding folds (`foldedConstant`), by its value as PostgreSQL holds it: an integer of an integer type;
- * a numeric's exact decimal (`Decimal`); a float4's or a float8's finite value (`Float`); a boolean; a text or a UUID by
- * its spelling (`Spelled`); or SQL's NULL.
+ * A constant the binding folds (`foldedConstant`), by its value as PostgreSQL holds it: a number of the numeric family
+ * by its carrier, an integer's, a numeric's or a float's (scalar/compute/cast.ts FoldedNumber, whose casts and
+ * comparisons are PostgreSQL's own); a boolean; a text or a UUID by its spelling (`Spelled`); or SQL's NULL.
  */
-type Folded = bigint | Decimal | Float | boolean | Spelled | null
-
-/** A numeric's exact value, `digits` × 10^−`scale`. */
-interface Decimal {
-	readonly kind: "numeric"
-	readonly digits: bigint
-	readonly scale: number
-}
-
-/** A float4's or a float8's value, finite: a float4's is a float8 that rounds to itself as a float4. */
-interface Float {
-	readonly kind: "float"
-	readonly value: number
-}
+type Folded = FoldedNumber | boolean | Spelled | null
 
 /**
- * A text or a UUID by its literal's text, a UUID's in the one spelling PostgreSQL's uuid_in reads every one of its
- * spellings as (lower case, no hyphen or brace), so two of one kind are equal exactly where their texts are.
+ * A text or a UUID by its literal's text, a UUID's in uuid_out's one spelling of it (scalar/values/uuid.ts uuidIn), so
+ * two of one kind are equal exactly where their texts are.
  */
 interface Spelled {
 	readonly kind: "text" | "uuid"
 	readonly text: string
 }
+
+/** A folded constant's number, where it is one of the numeric family (FoldedNumber). */
+const numberOf = (v: Exclude<Folded, null>): FoldedNumber | undefined =>
+	typeof v === "object" && "carrier" in v ? v : undefined
 
 /** What `foldedConstant` gives an expression whose value a run alone knows, which PostgreSQL folds to no constant. */
 const open: unique symbol = Symbol("open")
@@ -2967,13 +2967,8 @@ const foldedConstant = (e: Expr): Fold => {
 			if (v === open || v === unfoldable || v === null) {
 				return v
 			}
-			return typeof v === "bigint"
-				? -v
-				: typeof v === "object" && v.kind === "numeric"
-					? { ...v, digits: -v.digits }
-					: typeof v === "object" && v.kind === "float"
-						? { kind: "float", value: -v.value }
-						: unfoldable
+			const n = numberOf(v)
+			return n === undefined ? unfoldable : (negated(n) ?? unfoldable)
 		}
 		case "not": {
 			const v = foldedConstant(e.expr)
@@ -3058,24 +3053,20 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
 		case "bool":
 			return type.name === "boolean" ? value.value : unfoldable
 		case "int":
-			return isIntegerType(type.name)
-				? value.value
-				: type.name === "numeric"
-					? { kind: "numeric", digits: value.value, scale: 0 }
-					: (castFolded(value.value, type) ?? unfoldable)
+			return castFolded({ carrier: "int8", value: value.value }, type) ?? unfoldable
 		case "decimal": {
-			const d = decimalOf(value.value)
-			return d === undefined ? unfoldable : (castFolded(d, type) ?? unfoldable)
+			const d = Numeric.fromString(value.value)
+			return d.ok ? (castFolded({ carrier: "numeric", value: d.value }, type) ?? unfoldable) : unfoldable
 		}
 		case "float":
 			return type.name === "double precision" || type.name === "real"
-				? (castFolded({ kind: "float", value: value.value }, type) ?? unfoldable)
+				? (castFolded({ carrier: "float8", value: value.value }, type) ?? unfoldable)
 				: unfoldable
 		case "text":
 			return type.name === "text"
 				? { kind: "text", text: value.value }
 				: type.name === "uuid"
-					? (uuidOf(value.value) ?? unfoldable)
+					? (castFolded({ kind: "text", text: value.value }, type) ?? unfoldable)
 					: unfoldable
 		case "floatSpecial":
 		case "bits":
@@ -3083,188 +3074,87 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
 	}
 }
 
-/** Whether a builtin type is an integer type. */
-const isIntegerType = (name: string): boolean =>
-	name === "smallint" || name === "integer" || name === "bigint"
-
-/** Each integer type's range, as its input and its casts check it. */
-const integerRange = (name: string): readonly [bigint, bigint] =>
-	name === "smallint"
-		? [-(2n ** 15n), 2n ** 15n - 1n]
-		: name === "integer"
-			? [-(2n ** 31n), 2n ** 31n - 1n]
-			: [-(2n ** 63n), 2n ** 63n - 1n]
-
-/** Whether every character of `text` passes `ok`. */
-const everyChar = (text: string, ok: (ch: string) => boolean): boolean => {
-	for (const ch of text) {
-		if (!ok(ch)) {
-			return false
-		}
-	}
-	return true
-}
-
-/** A decimal literal's exact value: an optional sign, digits, and a point with digits after it; none for another form. */
-const decimalOf = (text: string): Decimal | undefined => {
-	const negative = text.startsWith("-")
-	const body = negative || text.startsWith("+") ? text.slice(1) : text
-	const point = body.indexOf(".")
-	const whole = point < 0 ? body : body.slice(0, point)
-	const fraction = point < 0 ? "" : body.slice(point + 1)
-	const digits = `${whole}${fraction}`
-	if (digits.length === 0 || !everyChar(digits, (ch) => ch >= "0" && ch <= "9")) {
-		return undefined
-	}
-	const magnitude = BigInt(digits)
-	return { kind: "numeric", digits: negative ? -magnitude : magnitude, scale: fraction.length }
-}
-
 /**
- * A UUID's text in uuid_in's one spelling (`Spelled`), read by uuid_in's own grammar (uuid.c string_to_uuid): an
- * optional leading `{` closed by a `}` that ends the text, 32 hexadecimal digits read in pairs, a single `-` allowed
- * only after each group of four digits but the last, and nothing else, no space; none for any other spelling, which
- * uuid_in refuses (22P02) and the binding leaves to PostgreSQL to refuse.
+ * The carrier a builtin type of the numeric family folds to (scalar/compute/cast.ts FoldTarget), a numeric's with its
+ * typmod; none for a type of no such carrier.
  */
-const uuidOf = (text: string): Spelled | undefined => {
-	const isHex = (ch: string | undefined): boolean =>
-		ch !== undefined &&
-		((ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F"))
-	const braced = text.startsWith("{")
-	let at = braced ? 1 : 0
-	let hex = ""
-	for (let pair = 0; pair < 16; pair++) {
-		const [a, b] = [text[at], text[at + 1]]
-		if (!isHex(a) || !isHex(b)) {
+const foldTargetOf = (type: Extract<TypeRef, { readonly kind: "builtin" }>): FoldTarget | undefined => {
+	switch (type.name) {
+		case "smallint":
+			return { carrier: "int2" }
+		case "integer":
+			return { carrier: "int4" }
+		case "bigint":
+			return { carrier: "int8" }
+		case "real":
+			return { carrier: "float4" }
+		case "double precision":
+			return { carrier: "float8" }
+		case "numeric":
+			return {
+				carrier: "numeric",
+				typmod:
+					type.precision === undefined
+						? undefined
+						: { precision: type.precision, scale: type.scale ?? 0 }
+			}
+		default:
 			return undefined
-		}
-		hex += `${a ?? ""}${b ?? ""}`
-		at += 2
-		if (text[at] === "-" && pair % 2 === 1 && pair < 15) {
-			at += 1
-		}
 	}
-	if (braced) {
-		if (text[at] !== "}") {
-			return undefined
-		}
-		at += 1
-	}
-	return at === text.length ? { kind: "uuid", text: hex.toLowerCase() } : undefined
-}
-
-/** A decimal's text, as numeric_out spells it: its digits with a point `scale` digits from their end. */
-const decimalText = (d: Decimal): string => {
-	const magnitude = (d.digits < 0n ? -d.digits : d.digits).toString().padStart(d.scale + 1, "0")
-	const whole = magnitude.slice(0, magnitude.length - d.scale)
-	const fraction = magnitude.slice(magnitude.length - d.scale)
-	return `${d.digits < 0n ? "-" : ""}${whole}${d.scale > 0 ? `.${fraction}` : ""}`
-}
-
-/** `d` rounded to `scale` digits after the point, half away from zero, as numeric's rounding and its casts round. */
-const roundedTo = (d: Decimal, scale: number): Decimal => {
-	if (scale >= d.scale) {
-		return { kind: "numeric", digits: d.digits * 10n ** BigInt(scale - d.scale), scale }
-	}
-	const unit = 10n ** BigInt(d.scale - scale)
-	const quotient = d.digits / unit
-	const remainder = d.digits % unit
-	const away = (remainder < 0n ? -remainder : remainder) * 2n >= unit
-	return {
-		kind: "numeric",
-		digits: away ? quotient + (d.digits < 0n ? -1n : 1n) : quotient,
-		scale
-	}
-}
-
-/** A float8 rounded to the nearest integer, half to even, as PostgreSQL's float-to-integer casts round (rint). */
-const rint = (x: number): number => {
-	const floor = Math.floor(x)
-	const diff = x - floor
-	return diff > 0.5 || (diff === 0.5 && floor % 2 !== 0) ? floor + 1 : floor
 }
 
 /**
- * The constant `v` cast to the builtin `type` as PostgreSQL's cast computes it at planning: integers checked against
- * their range, a numeric rounded half away from zero to an integer or to its type's scale and checked against its
- * precision, a float rounded half to even to an integer, an integer or a numeric to a float8 by its nearest double and
- * to a float4 where that rounds once, a text to a UUID by uuid_in; none where the cast fails, as PostgreSQL's fails at
+ * The constant `v` cast to the builtin `type` as PostgreSQL's cast computes it at planning: a number of the numeric
+ * family by the cast scalar/compute/cast.ts foldCast states, a boolean to a boolean, a text to a text, and a text or a
+ * UUID to a UUID by uuid_in (scalar/values/uuid.ts uuidIn); none where the cast fails, as PostgreSQL's fails at
  * planning, or is one the binding does not compute.
  */
-const castFolded = (
-	v: bigint | Decimal | Float | boolean | Spelled,
-	type: TypeRef
-): Exclude<Folded, null> | undefined => {
+const castFolded = (v: Exclude<Folded, null>, type: TypeRef): Exclude<Folded, null> | undefined => {
 	if (type.kind !== "builtin" || type.array) {
 		return undefined
 	}
-	const name = type.name
-	if (isIntegerType(name)) {
-		const [low, high] = integerRange(name)
-		const integer =
-			typeof v === "bigint"
-				? v
-				: typeof v === "object" && v.kind === "numeric"
-					? roundedTo(v, 0).digits
-					: typeof v === "object" && v.kind === "float" && Number.isFinite(v.value)
-						? BigInt(rint(v.value))
-						: undefined
-		return integer !== undefined && integer >= low && integer <= high ? integer : undefined
+	const target = foldTargetOf(type)
+	if (target !== undefined) {
+		const n = numberOf(v)
+		const cast = n === undefined ? undefined : foldCast(n, target)
+		return cast?.ok === true ? cast.value : undefined
 	}
-	if (name === "numeric") {
-		const exact: Decimal | undefined =
-			typeof v === "bigint"
-				? { kind: "numeric", digits: v, scale: 0 }
-				: typeof v === "object" && v.kind === "numeric"
-					? v
-					: undefined
-		if (exact === undefined || type.precision === undefined) {
-			return exact
-		}
-		const scaled = roundedTo(exact, type.scale ?? 0)
-		const magnitude = scaled.digits < 0n ? -scaled.digits : scaled.digits
-		return magnitude < 10n ** BigInt(type.precision) ? scaled : undefined
-	}
-	if (name === "double precision" || name === "real") {
-		const double =
-			typeof v === "bigint"
-				? v >= -(2n ** 53n) && v <= 2n ** 53n
-					? Number(v)
-					: undefined
-				: typeof v === "object" && v.kind === "numeric"
-					? name === "double precision"
-						? Number(decimalText(v))
-						: undefined
-					: typeof v === "object" && v.kind === "float"
-						? v.value
-						: undefined
-		const value = double === undefined ? undefined : name === "real" ? Math.fround(double) : double
-		/**
-		 * A nonzero value that reaches zero underflows, which float8in and float4's check refuse (22003), a nonzero
-		 * subnormal passing: the binding leaves the cast to PostgreSQL to refuse.
-		 */
-		const nonzero =
-			typeof v === "object" && v.kind === "numeric"
-				? v.digits !== 0n
-				: typeof v === "object" && v.kind === "float"
-					? v.value !== 0
-					: v !== 0n
-		return value === undefined || !Number.isFinite(value) || (value === 0 && nonzero)
-			? undefined
-			: { kind: "float", value }
-	}
-	if (name === "boolean") {
+	if (type.name === "boolean") {
 		return typeof v === "boolean" ? v : undefined
 	}
-	if (name === "text") {
-		return typeof v === "object" && v.kind === "text" ? v : undefined
+	if (typeof v !== "object" || !("kind" in v)) {
+		return undefined
 	}
-	if (name === "uuid") {
-		return typeof v === "object" && (v.kind === "uuid" || v.kind === "text")
-			? uuidOf(v.text)
-			: undefined
+	if (type.name === "text") {
+		return v.kind === "text" ? v : undefined
+	}
+	if (type.name === "uuid") {
+		const uuid = uuidIn(v.text)
+		return uuid.ok ? { kind: "uuid", text: uuid.value } : undefined
 	}
 	return undefined
+}
+
+/**
+ * A number negated as its carrier's unary minus computes it: an integer held to its carrier's range (int2um and its
+ * kin raise 22003 past it), a numeric by numeric_uminus, a float exactly; none where PostgreSQL raises.
+ */
+const negated = (n: FoldedNumber): FoldedNumber | undefined => {
+	switch (n.carrier) {
+		case "int2":
+		case "int4":
+		case "int8": {
+			const cast = foldCast({ carrier: n.carrier, value: -n.value }, { carrier: n.carrier })
+			return cast.ok ? cast.value : undefined
+		}
+		case "numeric": {
+			const d = neg(n.value)
+			return d.ok ? { carrier: "numeric", value: d.value } : undefined
+		}
+		case "float4":
+		case "float8":
+			return { carrier: n.carrier, value: -n.value }
+	}
 }
 
 /** The comparisons the binding folds, each by the order it holds between its operands. */
@@ -3291,18 +3181,14 @@ const comparedFold = (l: Fold, r: Fold, op: "=" | "<>" | "<" | "<=" | ">" | ">="
 				? null
 				: (constantsCompare(l, r, op) ?? unfoldable)
 
-/** A number's or a decimal's sign against another's: −1, 0 or 1. */
-const sign = (x: bigint): number => (x < 0n ? -1 : x > 0n ? 1 : 0)
-
 /**
- * Whether two constants stand in the comparison `op`, as PostgreSQL's operator for their types compares them: integers
- * and numerics exactly, an integer read as a numeric beside one; a float beside a float, and beside an integer or a
- * numeric that one cast to float8, as PostgreSQL resolves the mixed comparison; booleans by false before true; texts
- * and UUIDs of one kind by their equality alone (a text's order is its collation's); undefined for any other pair.
+ * Whether two constants stand in the comparison `op`, as PostgreSQL's operator for their types compares them: two
+ * numbers of the numeric family by scalar/compute/cast.ts foldCompare; booleans by false before true; texts and UUIDs of
+ * one kind by their equality alone (a text's order is its collation's); undefined for any other pair.
  */
 const constantsCompare = (
-	l: bigint | Decimal | Float | boolean | Spelled,
-	r: bigint | Decimal | Float | boolean | Spelled,
+	l: Exclude<Folded, null>,
+	r: Exclude<Folded, null>,
 	op: "=" | "<>" | "<" | "<=" | ">" | ">="
 ): boolean | undefined => {
 	const order = constantsOrder(l, r)
@@ -3330,48 +3216,23 @@ const constantsCompare = (
 
 /**
  * How `l` stands against `r` (`constantsCompare`): −1, 0 or 1 where their type orders them, `unordered` for two texts
- * or UUIDs that differ, whose order the binding does not read; undefined for a pair of no common type.
+ * or UUIDs that differ, whose order the binding does not read; undefined for a pair of no common type, or two numbers
+ * PostgreSQL's comparison of raises on.
  */
 const constantsOrder = (
-	l: bigint | Decimal | Float | boolean | Spelled,
-	r: bigint | Decimal | Float | boolean | Spelled
+	l: Exclude<Folded, null>,
+	r: Exclude<Folded, null>
 ): number | "unordered" | undefined => {
 	if (typeof l === "boolean" || typeof r === "boolean") {
 		return typeof l === "boolean" && typeof r === "boolean" ? Number(l) - Number(r) : undefined
 	}
-	const exact = (x: bigint | Decimal | Float | Spelled): Decimal | undefined =>
-		typeof x === "bigint"
-			? { kind: "numeric", digits: x, scale: 0 }
-			: x.kind === "numeric"
-				? x
-				: undefined
-	const le = exact(l)
-	const re = exact(r)
-	if (le !== undefined && re !== undefined) {
-		const scale = Math.max(le.scale, re.scale)
-		return sign(roundedTo(le, scale).digits - roundedTo(re, scale).digits)
+	const ln = numberOf(l)
+	const rn = numberOf(r)
+	if (ln !== undefined || rn !== undefined) {
+		const order = ln === undefined || rn === undefined ? undefined : foldCompare(ln, rn)
+		return order?.ok === true ? order.value : undefined
 	}
-	const float = (x: bigint | Decimal | Float | Spelled): number | undefined => {
-		const cast = typeof x === "object" && x.kind === "float" ? x : castFolded(x, types.double)
-		return typeof cast === "object" && cast.kind === "float" ? cast.value : undefined
-	}
-	if (
-		(typeof l === "object" && l.kind === "float") ||
-		(typeof r === "object" && r.kind === "float")
-	) {
-		const lf = float(l)
-		const rf = float(r)
-		return lf === undefined || rf === undefined ? undefined : Math.sign(lf - rf)
-	}
-	return typeof l === "object" &&
-		typeof r === "object" &&
-		(l.kind === "text" || l.kind === "uuid") &&
-		(r.kind === "text" || r.kind === "uuid") &&
-		l.kind === r.kind
-		? l.text === r.text
-			? 0
-			: "unordered"
-		: undefined
+	return "kind" in l && "kind" in r && l.kind === r.kind ? (l.text === r.text ? 0 : "unordered") : undefined
 }
 
 /**
