@@ -15,6 +15,7 @@ import {
 	policiesQuery,
 	policyDifferences,
 	privilegesParams,
+	privilegesAdvice,
 	privilegesQuery,
 	roleDifferences,
 	type SettingDifference,
@@ -44,6 +45,7 @@ import type {
 	TypeSchema
 } from "#compiler/plan/common.ts"
 import {
+	adviceSettingName,
 	C,
 	CompileError,
 	decoderLoginOf,
@@ -559,7 +561,7 @@ const relationColumns = [
  * and no command moves an index alone). So a description reads its schema's relations by index probes, each
  * relation's row and membership once, never a scan of pg_class.
  */
-const relationsOf = (): C.CatalogCte => {
+const relationArms: NonEmptyReadonlyArray<C.PinnedArm> = (() => {
 	const m = C.namespaceMembers("pg_class", "m")
 	const t = C.namespaceMembers("pg_type", "t")
 	const i = C.from("pg_index", "i")
@@ -568,16 +570,26 @@ const relationsOf = (): C.CatalogCte => {
 		notExtensionMember("pg_class", of.col("oid")),
 		...Arr.map(relationColumns, (column) => of.col(column))
 	]
-	return C.cte(
-		"relation",
-		["own", ...relationColumns],
-		C.union([
+	return [
+		C.pinned(
 			C.catalogCore(row(m), [m.item], undefined),
+			C.plan(["m_member", "m"], [["m", "pg_class_oid_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				row(c),
 				[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],
 				C.eq(t.col("typtype"), C.letter("c"))
 			),
+			C.plan(
+				["t_member", "t", "c"],
+				[
+					["t", "pg_type_oid_index"],
+					["c", "pg_class_oid_index"]
+				]
+			)
+		),
+		C.pinned(
 			C.catalogCore(
 				row(c),
 				[
@@ -588,10 +600,21 @@ const relationsOf = (): C.CatalogCte => {
 					)
 				],
 				undefined
+			),
+			C.plan(
+				["m_member", "m", "i", "c"],
+				[
+					["m", "pg_class_oid_index"],
+					["i", "pg_index_indrelid_index"],
+					["c", "pg_class_oid_index"]
+				]
 			)
-		])
-	)
-}
+		)
+	]
+})()
+
+const relationsOf = (): C.CatalogCte =>
+	C.cte("relation", ["own", ...relationColumns], C.union(Arr.map(relationArms, (arm) => arm.core)))
 
 /**
  * Each fact of a schema's description, four text columns: its key, the identity of the object it describes and of the
@@ -616,7 +639,7 @@ const relationsOf = (): C.CatalogCte => {
  * database's catalogs. A type is one the namespace's dependencies reach, which is never a dependent type: an implicit
  * array and a relation's row type are not described, by construction, a composite type's own among those described.
  */
-const descriptionSelect = (): C.CatalogSelect => {
+const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice: string } => {
 	const n = C.from("pg_namespace", "n")
 	const c = C.fromCte("relation", "c")
 	const a = C.from("pg_attribute", "a")
@@ -781,9 +804,8 @@ const descriptionSelect = (): C.CatalogSelect => {
 		)
 	const relations = c.item
 	const types = C.namespaceMembers("pg_type", "t")
-	return C.withCtes(
-		[C.namespaceMemberCte(schemaRead), relationsOf()],
-		C.union([
+	const arms = C.pinnedUnion(relationArms.length, [
+		C.pinned(
 			C.catalogCore(
 				[
 					C.concat([C.text("schema "), C.catalogCall("quote_ident", [C.param(2, "text")])]),
@@ -794,6 +816,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[n.item],
 				inSchema(n)
 			),
+			C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("relation", [c.col("relname")]),
@@ -835,6 +860,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[relations],
 				c.col("own")
 			),
+			C.plan(["c"], [])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("replica identity", [c.col("relname")]),
@@ -845,6 +873,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[relations],
 				C.and([C.inList(c.col("relkind"), C.letters(["r", "p", "m"])), c.col("own")])
 			),
+			C.plan(["c"], [])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("row security", [c.col("relname")]),
@@ -861,6 +892,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[relations],
 				C.and([C.inList(c.col("relkind"), C.letters(["r", "p"])), c.col("own")])
 			),
+			C.plan(["c"], [])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("column", [c.col("relname"), a.col("attname")]),
@@ -889,6 +923,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 					c.col("own")
 				])
 			),
+			C.plan(["c", "a"], [["a", "pg_attribute_relid_attnum_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("constraint", [c.col("relname"), k.col("conname")]),
@@ -899,6 +936,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.join(relations, k.item, C.eq(k.col("conrelid"), c.col("oid")))],
 				C.and([C.notInList(k.col("contype"), C.letters(["n", "t"])), c.col("own")])
 			),
+			C.plan(["c", "k"], [["k", "pg_constraint_conrelid_contypid_conname_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("domain constraint", [t.col("typname"), k.col("conname")]),
@@ -909,6 +949,15 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.join(types.item, k.item, C.eq(k.col("contypid"), t.col("oid")))],
 				notExtensionMember("pg_type", t.col("oid"))
 			),
+			C.plan(
+				["t_member", "t", "k"],
+				[
+					["t", "pg_type_oid_index"],
+					["k", "pg_constraint_contypid_index"]
+				]
+			)
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("type", [t.col("typname")]),
@@ -935,6 +984,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[types.item],
 				notExtensionMember("pg_type", t.col("oid"))
 			),
+			C.plan(["t_member", "t"], [["t", "pg_type_oid_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					C.concat([
@@ -978,6 +1030,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.namespaceMembers("pg_proc", "p").item],
 				notExtensionMember("pg_proc", p.col("oid"))
 			),
+			C.plan(["p_member", "p"], [["p", "pg_proc_oid_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("trigger", [c.col("relname"), g.col("tgname")]),
@@ -994,6 +1049,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.join(relations, g.item, C.eq(g.col("tgrelid"), c.col("oid")))],
 				C.not(g.col("tgisinternal"))
 			),
+			C.plan(["c", "g"], [["g", "pg_trigger_tgrelid_tgname_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("statistics", [x.col("stxname")]),
@@ -1014,6 +1072,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.namespaceMembers("pg_statistic_ext", "x").item],
 				undefined
 			),
+			C.plan(["x_member", "x"], [["x", "pg_statistic_ext_oid_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("policy", [c.col("relname"), policy.col("polname")]),
@@ -1039,6 +1100,9 @@ const descriptionSelect = (): C.CatalogSelect => {
 				[C.join(relations, policy.item, C.eq(policy.col("polrelid"), c.col("oid")))],
 				undefined
 			),
+			C.plan(["c", "p"], [["p", "pg_policy_polrelid_polname_index"]])
+		),
+		C.pinned(
 			C.catalogCore(
 				[
 					keyOf("rule", [c.col("relname"), rule.col("rulename")]),
@@ -1048,13 +1112,25 @@ const descriptionSelect = (): C.CatalogSelect => {
 				],
 				[C.join(relations, rule.item, C.eq(rule.col("ev_class"), c.col("oid")))],
 				C.and([C.ne(rule.col("rulename"), C.literal("_RETURN", "name")), c.col("own")])
-			)
-		])
-	)
+			),
+			C.plan(["c", "r"], [["r", "pg_rewrite_rel_rulename_index"]])
+		)
+	])
+	return {
+		select: C.withCtes([C.namespaceMemberCte(schemaRead), relationsOf()], arms.select),
+		advice: Arr.join(
+			[
+				C.namespaceMemberAdvice,
+				...Arr.flatMap(relationArms, (arm, ordinal) => C.armAdvice(arm, C.setopLevel(ordinal + 1))),
+				...arms.advice
+			],
+			" "
+		)
+	}
 }
 
 /**
- * A fact of a schema's description (descriptionSelect): its key, the identity of the object it describes, the identity
+ * A fact of a schema's description (descriptionRead): its key, the identity of the object it describes, the identity
  * of the relation it lies in, and its description.
  */
 interface Fact {
@@ -1064,8 +1140,24 @@ interface Fact {
 	readonly description: string
 }
 
+/** The description's statement and the advice it is planned under (descriptionRead). */
+const describing = descriptionRead()
+
+/** The advice every description is planned under (descriptionRead), so no statistics state plans a catalog's scan. */
+export const descriptionAdvice: string = describing.advice
+
+/** The plan advice set to `advice`, local to the drift transaction (advised). */
+const adviseCatalogReads = (advice: string): EmittedText =>
+	emitCatalog(
+		C.query(
+			[C.catalogCall("set_config", [C.text(adviceSettingName), C.text(advice), C.bool(true)])],
+			[],
+			undefined
+		)
+	)
+
 export const descriptions: CatalogQuery<Fact> = {
-	sql: emitCatalog(descriptionSelect()),
+	sql: emitCatalog(describing.select),
 	what: "a fact's key, its object's and its relation's identities, and its description",
 	row: ([key, object, within, description]) =>
 		key === undefined || object === undefined || within === undefined || description === undefined
@@ -1527,6 +1619,17 @@ interface Sending {
 	readonly query: <Row>(query: CatalogQuery<Row>, params: ReadonlyArray<ParamText>) => Slot<Row>
 }
 
+/**
+ * `read`'s statements sent into `flight` under `advice`, the plans a pinned read states (sql/catalog.ts PinnedArm),
+ * then the advice set to none, so no other read of the flight is planned under it.
+ */
+const advised = <A>(flight: Sending, advice: string, read: () => A): A => {
+	flight.command(adviseCatalogReads(advice))
+	const out = read()
+	flight.command(adviseCatalogReads(""))
+	return out
+}
+
 const sending = (): Sending => {
 	const statements: Array<BatchStatement> = []
 	const sent = (statement: BatchStatement): number => statements.push(statement) - 1
@@ -1697,7 +1800,7 @@ const proofEnvironment = (server: ServerEnvironment, installation: InstallationN
 
 /**
  * Whether PostgreSQL describes an object of each kind of manifest identity, every kind decided here, so a new kind is a
- * type error until it is: the objects a fact names (descriptionSelect), which the drift check owns its facts by, proves
+ * type error until it is: the objects a fact names (descriptionRead), which the drift check owns its facts by, proves
  * and replays, a declared function's row type (`type:`, a composite, its relation and its columns) among them; and the
  * kinds with no description (a role, a membership, a grant, the publication, an extension, and a validation's
  * identity, `other`), which the reads beside the descriptions judge.
@@ -1862,8 +1965,8 @@ export const driftCheck = (
 			schema: s,
 			slot: flight.query(quotedIdent, [textParam(s)])
 		}))
-		const installedFacts = Arr.map(schemas, (s) =>
-			flight.query(descriptions, [textParam(s), textParam(s)])
+		const installedFacts = advised(flight, descriptionAdvice, () =>
+			Arr.map(schemas, (s) => flight.query(descriptions, [textParam(s), textParam(s)]))
 		)
 		const installedSources = flight.query(sourcesQuery, [
 			textArrayParam(Arr.dedupe(Arr.map(sources, (r) => r.function.schema)))
@@ -1887,7 +1990,9 @@ export const driftCheck = (
 			expectation: r,
 			attributes: flight.query(attributesQuery, [textParam(r.role)]),
 			settings: flight.query(settingsQuery, [textParam(r.role)]),
-			privileges: flight.query(privilegesQuery, privilegesParams(r)),
+			privileges: advised(flight, privilegesAdvice, () =>
+				flight.query(privilegesQuery, privilegesParams(r))
+			),
 			memberships: flight.query(membershipsQuery, [textParam(r.role)]),
 			members: flight.query(membersQuery, [textParam(r.role), textParam(schema)]),
 			policies: flight.query(policiesQuery, [
@@ -2027,8 +2132,10 @@ export const driftCheck = (
 					const texts = yield* scratchStatements(replayed, scratchOf, installation)
 					const second = sending()
 					const replay = second.replay(texts)
-					const scratchFacts = Arr.map(schemas, (s) =>
-						second.query(descriptions, [textParam(scratchSchema(s)), textParam(s)])
+					const scratchFacts = advised(second, descriptionAdvice, () =>
+						Arr.map(schemas, (s) =>
+							second.query(descriptions, [textParam(scratchSchema(s)), textParam(s)])
+						)
 					)
 					const besides = yield* beside(first)
 					const read = (outcomes: ReadonlyArray<BatchOutcome>) =>

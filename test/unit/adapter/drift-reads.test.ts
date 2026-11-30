@@ -90,8 +90,10 @@ export const aDriftCheckReadsEachJudgedSchemasDescriptionOnceAFlight = property.
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
-				original: "\t\tconst installedFacts = Arr.map(schemas, (s) =>",
-				replacement: "\t\tconst installedFacts = Arr.map([...schemas, ...schemas], (s) =>",
+				original:
+					"\t\t\tArr.map(schemas, (s) => flight.query(descriptions, [textParam(s), textParam(s)]))",
+				replacement:
+					"\t\t\tArr.map([...schemas, ...schemas], (s) => flight.query(descriptions, [textParam(s), textParam(s)]))",
 				why: "A drift check reads each judged schema's installed description twice."
 			}
 		]

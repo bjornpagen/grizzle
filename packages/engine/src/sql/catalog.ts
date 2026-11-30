@@ -500,6 +500,14 @@ export const namespaceMemberCte = (namespaces: CatalogExpr): CatalogCte => {
 	)
 }
 
+/**
+ * The advice of namespaceMemberCte's read: pg_depend by pg_depend_reference_index, keyed by the namespaces' oids,
+ * whatever the statistics say of them (pg_plan_advice README "Relation Identifiers": `<alias>@<level>`, a CTE's level
+ * its name).
+ */
+export const namespaceMemberAdvice =
+	"INDEX_SCAN(d@namespace_member pg_catalog.pg_depend_reference_index)"
+
 /** The rows of `catalog` among the read's namespace members (namespaceMemberCte) under `alias`, each by its oid. */
 export const namespaceMembers = (catalog: NamespacedCatalog, alias: string): CatalogSource => {
 	const m = fromCte("namespace_member", `${alias}_member`)
@@ -1128,3 +1136,73 @@ export const databaseLock: Select = provedSelect(
 	[],
 	undefined
 )
+
+/** A catalog index a pinned read probes (ArmPlan). */
+export type CatalogIndex =
+	| "pg_attribute_relid_attnum_index"
+	| "pg_class_oid_index"
+	| "pg_constraint_conrelid_contypid_conname_index"
+	| "pg_constraint_contypid_index"
+	| "pg_index_indrelid_index"
+	| "pg_namespace_nspname_index"
+	| "pg_policy_polrelid_polname_index"
+	| "pg_proc_oid_index"
+	| "pg_rewrite_rel_rulename_index"
+	| "pg_statistic_ext_oid_index"
+	| "pg_trigger_tgrelid_tgname_index"
+	| "pg_type_oid_index"
+
+/**
+ * The plan of one level of a catalog read, which its advice pins (armAdvice): its items in join order by alias, the
+ * first driving and each after it on the inner side of a plain nested loop, and each catalog it reads by the index
+ * that probes it, keyed by the row before it. A CTE's scan and a function's rows are items no index serves.
+ */
+export interface ArmPlan {
+	readonly order: NonEmptyReadonlyArray<string>
+	readonly probes: ReadonlyArray<readonly [string, CatalogIndex]>
+}
+
+export const plan = (
+	order: NonEmptyReadonlyArray<string>,
+	probes: ReadonlyArray<readonly [string, CatalogIndex]>
+): ArmPlan => ({ order, probes })
+
+/** A level of a catalog read and its plan, stated together, so no level is planned by statistics alone. */
+export interface PinnedArm {
+	readonly core: CatalogCore
+	readonly plan: ArmPlan
+}
+
+export const pinned = (core: CatalogCore, armPlan: ArmPlan): PinnedArm => ({ core, plan: armPlan })
+
+/**
+ * The level of the `n`th arm of the UNIONs a statement plans, from 1: PostgreSQL plans each arm of a UNION apart and
+ * names it `setop_<n>` in planning order, a CTE's arms before the query's (planner.c choose_plan_name).
+ */
+export const setopLevel = (n: number): string => `setop_${String(n)}`
+
+/**
+ * The advice atoms of `arm` at its level `level` (pg_plan_advice README "Relation Identifiers", `<alias>@<level>`):
+ * its join order, a plain nested loop for each item after the first, and each probe's index scan.
+ */
+export const armAdvice = (arm: PinnedArm, level: string): ReadonlyArray<string> => {
+	const at = (alias: string): string => `${alias}@${level}`
+	const [first, ...inner] = arm.plan.order
+	return [
+		...(inner.length === 0 ? [] : [`JOIN_ORDER(${[first, ...inner].map(at).join(" ")})`]),
+		...inner.map((alias) => `NESTED_LOOP_PLAIN(${at(alias)})`),
+		...arm.plan.probes.map(([alias, index]) => `INDEX_SCAN(${at(alias)} pg_catalog.${index})`)
+	]
+}
+
+/**
+ * The UNION of `arms`, planned after the `before` arms of UNIONs the statement plans first (its CTEs'), and their
+ * advice (armAdvice), each arm at its level (setopLevel).
+ */
+export const pinnedUnion = (
+	before: number,
+	arms: NonEmptyReadonlyArray<PinnedArm>
+): { readonly select: CatalogSelect; readonly advice: ReadonlyArray<string> } => ({
+	select: union(mapNonEmpty(arms, (arm) => arm.core)),
+	advice: arms.flatMap((arm, i) => armAdvice(arm, setopLevel(before + i + 1)))
+})

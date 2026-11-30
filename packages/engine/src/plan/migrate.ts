@@ -129,7 +129,12 @@ export { costChosen, emit, emitCatalog, emitCommands, filledText } from "#compil
 export { differenceShown, escaped } from "#compiler/sql/escape.ts"
 export { leadingTokens, lex } from "#compiler/sql/lexer.ts"
 export { emptyNameMap } from "#compiler/sql/naming.ts"
-export { looksLikeLiteralPack, printCommentTarget, printObjectName } from "#compiler/sql/print.ts"
+export {
+	adviceSettingName,
+	looksLikeLiteralPack,
+	printCommentTarget,
+	printObjectName
+} from "#compiler/sql/print.ts"
 export { identityHooks, transformCreateIndex, transformStatement } from "#compiler/sql/transform.ts"
 
 export { literalPackFault } from "#compiler/physical/ddl/literal.ts"

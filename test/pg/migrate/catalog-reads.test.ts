@@ -23,11 +23,13 @@
  *
  * - **Property:** a schema of one unit and of four (catalog-reads.fixtures.ts schemaStatements), then the database
  *   doubled three times by unrelated tables, indexes, views, types, functions and statistics objects, each read's rows
- *   counted after each doubling, its caches warm: the rows it examines after the second and the third are at most
- *   those after the one before.
+ *   counted after each doubling, its caches warm, planned as the drift check plans it (a generic plan under the
+ *   read's advice, adapter/admission/drift.ts advised), its catalogs as the template left them or analyzed after each
+ *   doubling: the rows it examines after the second and the third are at most those after the one before.
  * - **Oracle:** PostgreSQL's per-transaction counts (pg_stat_get_xact_tuples_returned) of each catalog relation.
- * - **Box, exhausted:** each read, the description and the privileges read, over each size.
- * - **Kills:** the functions of a description read by pronamespace; an index's constraint found by conindid alone; the
+ * - **Box, exhausted:** each read, the description and the privileges read, over each size, under each statistics state.
+ * - **Kills:** a description under no advice; the privileges read's members unadvised; the functions of a
+ *   description read by pronamespace; an index's constraint found by conindid alone; the
  *   privileges read's functions by pronamespace.
  * - **Features:** each read over each size.
  */
@@ -78,9 +80,8 @@ export const aDescriptionReachesEveryObjectItsSchemasNamespaceColumnsHold = prop
 			},
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
-				original:
-					'\t\t\tC.catalogCore(\n\t\t\t\trow(c),\n\t\t\t\t[\n\t\t\t\t\tC.join(\n\t\t\t\t\t\tC.join(m.item, i.item, C.eq(i.col("indrelid"), m.col("oid"))),\n\t\t\t\t\t\tc.item,\n\t\t\t\t\t\tC.eq(c.col("oid"), i.col("indexrelid"))\n\t\t\t\t\t)\n\t\t\t\t],\n\t\t\t\tundefined\n\t\t\t)\n',
-				replacement: "",
+				original: '\t\t\t\t\t\tC.eq(c.col("oid"), i.col("indexrelid"))\n',
+				replacement: "\t\t\t\t\t\tC.bool(false)\n",
 				why: "A description reaches no index, so a stray CREATE INDEX is never drift."
 			}
 		]
@@ -97,7 +98,9 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 			({ substrate }, k: Case<WorkFeature>) =>
 			(w) =>
 				Effect.provideServiceEffect(
-					Effect.sync(() => k.note(w.feature)).pipe(Effect.andThen(workOf(w.read, w.units))),
+					Effect.sync(() => k.note(w.feature)).pipe(
+						Effect.andThen(workOf(w.read, w.units, w.statistics))
+					),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
@@ -105,7 +108,7 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 			kind: "postgresql",
 			name: "the backend's per-transaction counts of the rows each pg_catalog relation returned to the read"
 		},
-		box: "the description and the privileges read over a schema of one and of four units, the database doubled three times",
+		box: "the description and the privileges read over a schema of one and of four units, the database doubled three times, its catalogs as grown and analyzed",
 		kept: [],
 		kills: [
 			{
@@ -127,6 +130,19 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 				original: '\tconst f = C.namespaceMembers("pg_proc", "f")',
 				replacement: '\tconst f = C.from("pg_proc", "f")',
 				why: "The privileges read reads its schemas' functions by a scan of pg_proc, every function of the database."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original: "export const descriptionAdvice: string = describing.advice",
+				replacement: 'export const descriptionAdvice: string = ""',
+				why: "A description is planned under no advice, so analyzed catalogs plan its arms by hash joins over scans of pg_constraint and pg_statistic_ext."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/roles.ts",
+				original:
+					'\t[C.namespaceMemberAdvice, ...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],',
+				replacement: '\t[...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],',
+				why: "The privileges read's namespace members are read by any plan, a scan of pg_depend among them."
 			}
 		]
 	}

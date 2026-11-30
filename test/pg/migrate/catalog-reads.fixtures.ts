@@ -2,8 +2,8 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Order, pipe, String as Str } from "effect"
-import { descriptions } from "#adapter/admission/drift.ts"
-import { privilegesQuery } from "#adapter/admission/roles.ts"
+import { descriptionAdvice, descriptions } from "#adapter/admission/drift.ts"
+import { privilegesAdvice, privilegesQuery } from "#adapter/admission/roles.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
@@ -339,13 +339,75 @@ END $grow$`
 /** The read a case counts: the schema's description, or the owner's privileges on it (roles.ts privilegesQuery). */
 type CountedRead = "description" | "privileges"
 
-/** A case of the work counted: a read over a schema of `units` units (schemaStatements), one and four. */
+/**
+ * The statistics a case's catalogs stand under as its database grows: as the template left them, never analyzed since
+ * (`as grown`), or analyzed after each doubling (`analyzed`), as autovacuum leaves a database whose catalogs grew.
+ */
+type Statistics = "as grown" | "analyzed"
+
+/**
+ * A case of the work counted: a read over a schema of `units` units (schemaStatements), one and four, under each
+ * statistics state.
+ */
 export const workCases = [
-	{ read: "description", units: 1, feature: "description of 1 unit" },
-	{ read: "description", units: 4, feature: "description of 4 units" },
-	{ read: "privileges", units: 1, feature: "privileges of 1 unit" },
-	{ read: "privileges", units: 4, feature: "privileges of 4 units" }
-] as const satisfies ReadonlyArray<{ read: CountedRead; units: number; feature: string }>
+	{
+		read: "description",
+		units: 1,
+		statistics: "as grown",
+		feature: "description of 1 unit, as grown"
+	},
+	{
+		read: "description",
+		units: 4,
+		statistics: "as grown",
+		feature: "description of 4 units, as grown"
+	},
+	{
+		read: "privileges",
+		units: 1,
+		statistics: "as grown",
+		feature: "privileges of 1 unit, as grown"
+	},
+	{
+		read: "privileges",
+		units: 4,
+		statistics: "as grown",
+		feature: "privileges of 4 units, as grown"
+	},
+	{
+		read: "description",
+		units: 1,
+		statistics: "analyzed",
+		feature: "description of 1 unit, analyzed"
+	},
+	{
+		read: "description",
+		units: 4,
+		statistics: "analyzed",
+		feature: "description of 4 units, analyzed"
+	},
+	{
+		read: "privileges",
+		units: 1,
+		statistics: "analyzed",
+		feature: "privileges of 1 unit, analyzed"
+	},
+	{
+		read: "privileges",
+		units: 4,
+		statistics: "analyzed",
+		feature: "privileges of 4 units, analyzed"
+	}
+] as const satisfies ReadonlyArray<{
+	read: CountedRead
+	units: number
+	statistics: Statistics
+	feature: string
+}>
+
+/** Every catalog a description or the privileges read reads by a table's oid or a namespace's, analyzed. */
+const analyzeCatalogs =
+	"ANALYZE pg_catalog.pg_class, pg_catalog.pg_depend, pg_catalog.pg_type, pg_catalog.pg_proc, pg_catalog.pg_constraint, pg_catalog.pg_attribute, pg_catalog.pg_index, pg_catalog.pg_statistic_ext, pg_catalog.pg_trigger, pg_catalog.pg_rewrite, pg_catalog.pg_attrdef, pg_catalog.pg_policy, pg_catalog.pg_namespace"
 
 export type WorkFeature = (typeof workCases)[number]["feature"]
 
@@ -376,14 +438,24 @@ const examined = `SELECT pg_catalog.sum(pg_catalog.pg_stat_get_xact_tuples_retur
 /** The statement and parameters of `read` over the schema `s`, the owner `owner`'s privileges for the second. */
 const readOf = (read: CountedRead, s: string, owner: string) =>
 	read === "description"
-		? { sql: descriptions.sql, params: [s, s] }
+		? { sql: descriptions.sql, advice: descriptionAdvice, params: [s, s] }
 		: {
 				sql: privilegesQuery.sql,
+				advice: privilegesAdvice,
 				params: [owner, `{${s}}`, "{}", "{}", "{}", "{}", "{}", "{}", "{}"]
 			}
 
 /**
- * The rows `read` examines over `s`, alone in a transaction of the pinned connection `pinned`, the backend's counts
+ * What the drift check's transaction plans its reads under, local to it: generic plans, as an owner's session starts
+ * (physical/ddl/startup.ts ownerStartupOptions), and the read's advice, $1, as the drift check sets it around the read
+ * (adapter/admission/drift.ts advised).
+ */
+const drifting =
+	"SELECT pg_catalog.set_config('plan_cache_mode', 'force_generic_plan', true), pg_catalog.set_config('pg_plan_advice.advice', $1, true)"
+
+/**
+ * The rows `read` examines over `s`, alone in a transaction of the pinned connection `pinned`, planned as the drift
+ * check plans it (drifting), the backend's counts
  * flushed at the idle before it, so they count the transaction's alone, and its caches warmed by the read run once
  * before, so they count the read's own work: the growth's DDL resets a backend's catalog caches, whose reloading
  * probes catalog indexes a number of times no read decides.
@@ -396,22 +468,27 @@ const rowsExamined = (
 	owner: string
 ) =>
 	Effect.gen(function* () {
-		const { sql, params } = readOf(read, s, owner)
-		yield* pinned.queryValues(sql, params)
+		const { sql, advice, params } = readOf(read, s, owner)
+		const asDriftReads = Effect.gen(function* () {
+			yield* pinned.query("BEGIN", [])
+			yield* pinned.query(drifting, [advice])
+			yield* pinned.queryValues(sql, params)
+		})
+		yield* asDriftReads
+		yield* pinned.query("ROLLBACK", [])
 		yield* pinned.query("SELECT pg_catalog.pg_stat_force_next_flush()", [])
-		yield* pinned.query("BEGIN", [])
-		yield* pinned.queryValues(sql, params)
+		yield* asDriftReads
 		const [row] = yield* pinned.queryValues(examined, [catalogs])
 		yield* pinned.query("ROLLBACK", [])
 		return BigInt(String(defined(defined(row, "a count")[0], "the count")))
 	})
 
 /**
- * One case: a schema of `units` units, then the database doubled three times by objects no schema read holds, the
- * read's examined rows counted after each: never more than at the doubling before, so the read examines its schema's
+ * One case: a schema of `units` units, then the database doubled three times by objects no schema read holds, its
+ * catalogs analyzed after each where `statistics` says so, the read's examined rows counted after each: never more than at the doubling before, so the read examines its schema's
  * own rows and none of the database's others.
  */
-export const workOf = (read: CountedRead, units: number) =>
+export const workOf = (read: CountedRead, units: number, statistics: Statistics) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const s = yield* substrate.schema(freshSchema)
@@ -431,12 +508,15 @@ export const workOf = (read: CountedRead, units: number) =>
 		const counts: Array<bigint> = []
 		for (const [ordinal, times] of doublings.entries()) {
 			yield* pinned.query(grown(times, ordinal), [])
+			if (statistics === "analyzed") {
+				yield* substrate.superuser(analyzeCatalogs)
+			}
 			const count = yield* counted
 			counts.push(count)
 		}
 		assert.deepEqual(
 			Arr.map(counts, String),
 			Arr.map(Arr.sort(counts, Order.flip(Order.BigInt)), String),
-			`${read} of ${String(units)} units: the rows examined at the database doubled, then doubled again, then again, never grow`
+			`${read} of ${String(units)} units, ${statistics}: the rows examined at the database doubled, then doubled again, then again, never grow`
 		)
 	}).pipe(Effect.scoped)

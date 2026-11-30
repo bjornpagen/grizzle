@@ -198,14 +198,16 @@ const judgedMembers = (): C.CatalogCte =>
  * (judgedMembers) with no filter of its own, so the table, column and sequence arms each filter its rows, never a scan
  * of pg_class a filter by kind would let the planner start from.
  */
-const judgedRelations = (): C.CatalogCte => {
+const judgedRelation: C.PinnedArm = (() => {
 	const m = C.namespaceMembers("pg_class", "m")
-	return C.cte(
-		"relation",
-		["oid", "relkind"],
-		C.query([m.col("oid"), m.col("relkind")], [m.item], undefined)
+	return C.pinned(
+		C.catalogCore([m.col("oid"), m.col("relkind")], [m.item], undefined),
+		C.plan(["m_member", "m"], [["m", "pg_class_oid_index"]])
 	)
-}
+})()
+
+const judgedRelations = (): C.CatalogCte =>
+	C.cte("relation", ["oid", "relkind"], C.select(judgedRelation.core))
 
 /** The grantee's oid, read from the privileges read's grantee CTE. */
 const granteeOid = (): C.CatalogExpr => {
@@ -228,7 +230,7 @@ const typesOf = (family: PrivilegeFamily): C.CatalogSource =>
  * objects, and a type is one their dependencies reach, never a dependent one (an implicit array or a relation's row
  * type), which the read does not judge.
  */
-const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
+const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 	const d = C.from("pg_database", "d")
 	const x = C.fromFunction(
 		C.catalogCall("aclexplode", [d.col("datacl")]),
@@ -249,81 +251,114 @@ const heldArms = (): readonly [C.CatalogCore, ...Array<C.CatalogCore>] => {
 	const type = typesOf("type")
 	const fn = typesOf("function")
 	return [
-		C.catalogCore(
-			[C.text("schema"), n.col("oid"), none, schema.col("t")],
-			[C.crossJoin(n.item, schema.item)],
-			C.and([
-				C.or([
-					C.any(n.col("nspname"), C.arrayParam(2, "text")),
-					C.any(n.col("nspname"), C.arrayParam(3, "text"))
-				]),
-				C.catalogCall("has_schema_privilege", [granteeOid(), n.col("oid"), schema.col("t")])
-			])
+		C.pinned(
+			C.catalogCore(
+				[C.text("schema"), n.col("oid"), none, schema.col("t")],
+				[C.crossJoin(n.item, schema.item)],
+				C.and([
+					C.or([
+						C.any(n.col("nspname"), C.arrayParam(2, "text")),
+						C.any(n.col("nspname"), C.arrayParam(3, "text"))
+					]),
+					C.catalogCall("has_schema_privilege", [granteeOid(), n.col("oid"), schema.col("t")])
+				])
+			),
+			C.plan(["n"], [])
 		),
-		C.catalogCore(
-			[C.text("table"), c.col("oid"), none, table.col("t")],
-			[C.crossJoin(c.item, table.item)],
-			C.and([
-				C.inList(c.col("relkind"), privilegedRelations),
-				C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), table.col("t")])
-			])
+		C.pinned(
+			C.catalogCore(
+				[C.text("table"), c.col("oid"), none, table.col("t")],
+				[C.crossJoin(c.item, table.item)],
+				C.and([
+					C.inList(c.col("relkind"), privilegedRelations),
+					C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), table.col("t")])
+				])
+			),
+			C.plan(["c"], [])
 		),
-		C.catalogCore(
-			[C.text("column"), c.col("oid"), C.asText(a.col("attname")), column.col("t")],
-			[
-				C.crossJoin(
-					C.join(
-						c.item,
-						a.item,
-						C.and([
-							C.eq(a.col("attrelid"), c.col("oid")),
-							C.gt(a.col("attnum"), C.literal(0n, "smallint")),
-							C.not(a.col("attisdropped"))
-						])
-					),
-					column.item
-				)
-			],
-			C.and([
-				C.inList(c.col("relkind"), privilegedRelations),
-				C.catalogCall("has_column_privilege", [
-					granteeOid(),
-					c.col("oid"),
-					a.col("attnum"),
-					column.col("t")
-				]),
-				C.not(C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), column.col("t")]))
-			])
+		C.pinned(
+			C.catalogCore(
+				[C.text("column"), c.col("oid"), C.asText(a.col("attname")), column.col("t")],
+				[
+					C.crossJoin(
+						C.join(
+							c.item,
+							a.item,
+							C.and([
+								C.eq(a.col("attrelid"), c.col("oid")),
+								C.gt(a.col("attnum"), C.literal(0n, "smallint")),
+								C.not(a.col("attisdropped"))
+							])
+						),
+						column.item
+					)
+				],
+				C.and([
+					C.inList(c.col("relkind"), privilegedRelations),
+					C.catalogCall("has_column_privilege", [
+						granteeOid(),
+						c.col("oid"),
+						a.col("attnum"),
+						column.col("t")
+					]),
+					C.not(C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), column.col("t")]))
+				])
+			),
+			C.plan(["c", "a", "p"], [["a", "pg_attribute_relid_attnum_index"]])
 		),
-		C.catalogCore(
-			[C.text("sequence"), c.col("oid"), none, sequence.col("t")],
-			[C.crossJoin(c.item, sequence.item)],
-			C.and([
-				C.eq(c.col("relkind"), C.letter("S")),
-				C.catalogCall("has_sequence_privilege", [granteeOid(), c.col("oid"), sequence.col("t")])
-			])
+		C.pinned(
+			C.catalogCore(
+				[C.text("sequence"), c.col("oid"), none, sequence.col("t")],
+				[C.crossJoin(c.item, sequence.item)],
+				C.and([
+					C.eq(c.col("relkind"), C.letter("S")),
+					C.catalogCall("has_sequence_privilege", [granteeOid(), c.col("oid"), sequence.col("t")])
+				])
+			),
+			C.plan(["c"], [])
 		),
-		C.catalogCore(
-			[C.text("type"), t.col("oid"), none, type.col("t")],
-			[C.crossJoin(t.item, type.item)],
-			C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])
+		C.pinned(
+			C.catalogCore(
+				[C.text("type"), t.col("oid"), none, type.col("t")],
+				[C.crossJoin(t.item, type.item)],
+				C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])
+			),
+			C.plan(["t_member", "t", "p"], [["t", "pg_type_oid_index"]])
 		),
-		C.catalogCore(
-			[C.text("function"), f.col("oid"), none, fn.col("t")],
-			[C.crossJoin(f.item, fn.item)],
-			C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])
+		C.pinned(
+			C.catalogCore(
+				[C.text("function"), f.col("oid"), none, fn.col("t")],
+				[C.crossJoin(f.item, fn.item)],
+				C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])
+			),
+			C.plan(["f_member", "f", "p"], [["f", "pg_proc_oid_index"]])
 		),
-		C.catalogCore(
-			[C.text("database"), d.col("oid"), none, C.asText(x.col("privilege_type"))],
-			[C.crossJoin(d.item, x.item)],
-			C.and([
-				C.eq(d.col("oid"), C.currentDatabaseOid()),
-				C.eq(x.col("grantee"), granteeOid()),
-				C.any(C.asText(x.col("privilege_type")), typesArray("database"))
-			])
+		C.pinned(
+			C.catalogCore(
+				[C.text("database"), d.col("oid"), none, C.asText(x.col("privilege_type"))],
+				[C.crossJoin(d.item, x.item)],
+				C.and([
+					C.eq(d.col("oid"), C.currentDatabaseOid()),
+					C.eq(x.col("grantee"), granteeOid()),
+					C.any(C.asText(x.col("privilege_type")), typesArray("database"))
+				])
+			),
+			C.plan(["d"], [])
 		)
 	]
 }
+
+/** The privileges read's held privileges, a UNION the statement plans first, and their advice (heldArms). */
+const heldUnion = C.pinnedUnion(0, heldArms())
+
+/**
+ * The advice the privileges read is planned under (privilegesSelect): its namespace members by the reference index,
+ * its relations each by its oid, and each of its held arms' probes, so no statistics state plans a scan of a catalog.
+ */
+export const privilegesAdvice: string = Arr.join(
+	[C.namespaceMemberAdvice, ...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],
+	" "
+)
 
 /**
  * The relation of an expected privilege `e`, found through the catalog by its schema and name, which needs no USAGE on
@@ -477,7 +512,7 @@ const privilegesSelect = (): C.CatalogSelect => {
 			),
 			judgedMembers(),
 			judgedRelations(),
-			C.cte("held", ["family", "oid", "attname", "privilege"], C.union(heldArms())),
+			C.cte("held", ["family", "oid", "attname", "privilege"], heldUnion.select),
 			C.cte(
 				"expected",
 				["family", "object", "attname", "privilege", "schema", "name"],
