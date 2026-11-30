@@ -44,30 +44,21 @@ export const changeSet = agreement(changeSetAimed, {
 	kept: [
 		{
 			token: ReplayToken(
-				"test/types/changeset/changeset.test.ts#changeSet:-:0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.1.0.1.2.4.2.0.0.0.0.0.4.0.0.0"
+				"test/types/changeset/changeset.test.ts#changeSet:1edfaa7fe5f9ddf8e803e402c3003ff800308002fceefc7400018df40.42:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"a put whose query reads a parameter, applied with none, beside a tree's node inserted at one key twice with different rows: bind judged the key before it read the parameters, so the engine answered invariant-rejected where the types refuse the call (TEST_SEED=3)",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/changeset/changeset.test.ts#changeSet:-:c.0.0.0.0.2.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.1.3.4.1.0.4.0.1.0.0.1.1.0.0"
-			),
-			reason:
-				"a Ledger fact whose money field holds a bare bigint, beside two Budget facts at one key with different cents: normalization judged Budget's key before it admitted Ledger's facts, so the engine answered invariant-rejected where the types refuse the fact (TEST_SEED=34)",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/changeset/changeset.test.ts#changeSet:-:0.2.0.3.3.2.2.3.2.1.1.2.2.1.3.2.2.1.0.2.1.2.0.1.1.2.3.3.2.2.0.2.2.2.2.2.1.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.x.0.0.1.0.0.0.1"
-			),
-			reason:
-				"a delete of Cart, a family's owner, applied by the clerk, whose write list names Cart and not Entry: the delete removes Cart's entries whole, which the engine refuses as outside the role, as the types do, where the generator read the clerk's write list as one that holds the delete, so a delete of Bin and one of Cart applied by the clerk were expected admitted (TEST_SEED=133331041, found over Order, now closed and so never deleted)",
-			since: "2026-11-16"
+				"a put whose query reads a parameter, applied with none: the engine bound it where the types refuse the call (re-derived over 17031b2d's ChangeSet members by the kill that drops hostRows' scalar-parameter refusal; first found beside a tree's node inserted at one key twice with different rows, where bind judged the key before it read the parameters, TEST_SEED=3)",
+			since: "2026-11-30"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/runtime/write/bind.ts",
+			original:
+				"\t\tconst text = paramEncoder(decl.type, decl.name, codes)(value)\n\t\tif (!text.ok) {\n\t\t\treturn Result.err(text.error)\n\t\t}\n",
+			replacement: "\t\tparamEncoder(decl.type, decl.name, codes)(value)\n",
+			why: "hostRows refuses no scalar parameter its encoder refuses, so a put whose query reads a parameter, applied with none, is bound where the types refuse the call; the agreement's program fails."
+		},
 		{
 			file: "packages/engine/src/write/frontend/compile.ts",
 			original: "\t\tif (!writtenOf(name, loc).mutable) {",
