@@ -572,8 +572,10 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
  * inserted owner's key that differs from it is refused on the owner's primary key, and a member whose path's digest is
  * not its owner's on its family's law, two lines at one key on Line's, and two tree nodes at one key on TreeNode's, a
  * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
- * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"). The stratum
- * changes a row where it inserts a fresh document or a tree, or deletes a stored document or tree.
+ * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"),
+ * and so does a tree node equal at every field to the stored node at its key: a tree inserted again as it is stored
+ * changes nothing, and one that differs from it at a node is refused on TreeNode's key. The stratum changes a row where
+ * it inserts a fresh document or a node at a key no stored node holds, or deletes a stored document or tree.
  */
 export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome => {
 	const deletedDocs = Arr.filter([...before.docs.entries()], ([, d]) =>
@@ -615,24 +617,38 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	for (const x of w.treeDelete) {
 		trees.delete(groupKey(x.package, x.path))
 	}
-	/** The trees kept past the deletions and those inserted, whose nodes the stratum's tree statement meets. */
-	const placedTrees: Array<TreeRow> = [...trees.values()]
+	/** Each node's key, its package, the digest of the path it states and its start, and the fields its row holds. */
+	const nodesOf = (t: TreeRow) =>
+		Arr.map(preorder(t), (n) => ({
+			key: `${t.package}\u0000${digestHex(n.node.path)}\u0000${String(n.start)}`,
+			row: `${n.node.path}\u0000${String(n.node.label)}\u0000${String(n.parent)}`
+		}))
+	/** The node rows the stratum's tree statement meets: those of the trees kept past the deletions, by key. */
+	const storedNodes = new Map(
+		Arr.flatMap([...trees.values()], (t) => Arr.map(nodesOf(t), (n) => [n.key, n.row] as const))
+	)
+	/** The keys the stratum's inserts state: two inserted nodes at one key break TreeNode's primary key. */
+	const insertedKeys = new Set<string>()
+	/** Whether an inserted tree writes a row: a node at a key no stored node holds. */
+	let insertedNode = false
+	/** Whether an inserted node breaks TreeNode's primary key. */
+	let treeKey = false
 	for (const t of w.treeInserts) {
 		if (Arr.some(preorder(t), (n) => digestHex(n.node.path) !== digestHex(t.root.path))) {
 			breaches.push("node axis")
 		}
+		for (const n of nodesOf(t)) {
+			const stored = storedNodes.get(n.key)
+			if (insertedKeys.has(n.key) || (stored !== undefined && stored !== n.row)) {
+				treeKey = true
+			} else if (stored === undefined) {
+				insertedNode = true
+			}
+			insertedKeys.add(n.key)
+		}
 		trees.set(groupKey(t.package, t.root.path), t)
-		placedTrees.push(t)
 	}
-	/** Each node's key, its package, the digest of the path it states and its start: a tree's root at another's root, or
-	 * a member off its root's path at a node of the tree its path names, breaks TreeNode's primary key. */
-	const nodeKeys = Arr.flatMap(placedTrees, (t) =>
-		Arr.map(
-			preorder(t),
-			(n) => `${t.package}\u0000${digestHex(n.node.path)}\u0000${String(n.start)}`
-		)
-	)
-	if (new Set(nodeKeys).size !== nodeKeys.length) {
+	if (treeKey) {
 		breaches.push("tree key")
 	}
 	if (Arr.isReadonlyArrayNonEmpty(breaches)) {
@@ -640,7 +656,7 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	}
 	const changed =
 		inserted ||
-		w.treeInserts.length > 0 ||
+		insertedNode ||
 		deletedDocs.length > 0 ||
 		Arr.some(w.treeDelete, (x) => before.trees.has(groupKey(x.package, x.path)))
 	return { kind: "applied", state: { docs, trees }, changed }
