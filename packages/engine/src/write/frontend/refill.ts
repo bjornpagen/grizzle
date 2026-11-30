@@ -27,7 +27,7 @@ import {
 } from "#compiler/analysis/theory/refill.ts"
 import type { StaleCause } from "#compiler/core/causes.ts"
 import { CompileError, type RoleAccess } from "#compiler/core/errors.ts"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { appendStartOf, type FillOrder } from "#compiler/ir/fill.ts"
@@ -37,11 +37,9 @@ import { columnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 export interface StratumWrite {
 	readonly change: WriteChange
 	readonly loc: SourceLoc
-	/** A put's rows: its member slot's facts, or a query's rows, which the host never sees; none for any other write. */
-	readonly rows:
-		| { readonly kind: "slot"; readonly slot: ParamId }
-		| { readonly kind: "query" }
-		| { readonly kind: "none" }
+	/** Where a put's rows come from: its member slot's facts, or a query's rows, which the host never sees; none for any
+	 * other write. */
+	readonly rows: "slot" | "query" | "none"
 }
 
 /** What a role holds of its base, as a refill reads and rewrites it; reality holds everything. */
@@ -196,7 +194,7 @@ export const stratumRefill = (
 			writes.find((w) => w.change === originOf(change)),
 			"the stratum's write a change of its closure starts from"
 		)
-	const queried = (change: Change): boolean => writeOf(change).rows.kind === "query"
+	const queried = (change: Change): boolean => writeOf(change).rows === "query"
 	const stale = (
 		path: {
 			readonly change: Change

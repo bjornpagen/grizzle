@@ -2159,7 +2159,7 @@ const compile = (
 			/** A put's rows: its slot's facts, or a query's rows, through a query member or a query entry's fill. */
 			const putRows: StratumWrite["rows"] =
 				m.op !== "put"
-					? { kind: "none" }
+					? "none"
 					: entry.kind === "entry" ||
 						  members.some(
 								(o) =>
@@ -2167,18 +2167,15 @@ const compile = (
 									o.op === "put" &&
 									o.source.kind === "described"
 						  )
-						? { kind: "query" }
-						: {
-								kind: "slot",
-								slot: writeSlotId(s, { op: "put" }, relation.name)
-							}
+						? "query"
+						: "slot"
 			for (const w of [
 				{ relation, op: m.op, edited: editedBy(families, relation), rows: putRows },
 				...nestedCounted.map((counted) => ({
 					relation: counted,
 					op: m.op,
 					edited: editedBy(families, counted).filter((f) => !isSequence(f)),
-					rows: { kind: "none" } as const
+					rows: "none" as const
 				}))
 			]) {
 				writes.push({
