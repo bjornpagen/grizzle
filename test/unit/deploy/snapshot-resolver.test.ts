@@ -32,8 +32,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import { derivedOf, emptySnapshot, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/deploy/snapshot/served.ts"
-import { accessKeyText } from "#compiler/ir/products.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import {
@@ -114,7 +113,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 						continue
 					}
 					const index = indexNamed(recorded.name.name)
-					const asked = Arr.map(r.keys, (k) => accessKeyText(k.expr))
+					const asked = Arr.map(r.keys, (k) => keyTermText(k.column))
 					const keys = Arr.map(index.keys, keyField)
 					assert.ok(
 						index.relation === r.relation &&

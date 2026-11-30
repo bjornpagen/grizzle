@@ -268,7 +268,7 @@ export const lookupSchema = (s: LookupSketch) => {
 const lookupRequest = (s: LookupSketch): IndexRequest => ({
 	relation: "R",
 	keys: Arr.map(s.fields, (_, i) => ({
-		expr: fieldName(i),
+		column: { kind: "field" as const, field: fieldName(i) },
 		dir: "asc" as const,
 		opclass: defaultOpclass
 	})),

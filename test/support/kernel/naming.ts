@@ -23,6 +23,7 @@ import {
 	ownRole,
 	rostersOf
 } from "#compiler/schema/own.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import type { NativeKind } from "#test/support/native/model.ts"
 
 import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -72,7 +73,6 @@ import {
 } from "#compiler/physical/ddl/domains.ts"
 import { libraryRef } from "#compiler/physical/ddl/library.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
-import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"

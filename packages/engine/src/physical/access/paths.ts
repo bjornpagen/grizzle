@@ -9,8 +9,8 @@ import {
 } from "#compiler/core/order.ts"
 
 import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
-import { type AccessKey, type AccessPath, accessKeyText } from "#compiler/ir/products.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessKey, type AccessPath } from "#compiler/ir/products.ts"
+import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 
 /** The operator class every key of a path takes, by its access method: the column type's default for a B-tree or a
  * GiST index, pgvector's cosine class for an HNSW one, whose schema is the installation's vector extension schema. */
@@ -64,7 +64,7 @@ const requestOpclass = (method: AccessPath["method"], vectorSchema: string): Ind
 export const pathRequest = (p: AccessPath, vectorSchema: string): AccessIndexRequest => ({
 	relation: p.relation,
 	keys: p.keys.map((k) => ({
-		expr: k.field,
+		column: { kind: "field", field: k.field },
 		dir: k.dir,
 		opclass: requestOpclass(p.method, vectorSchema)
 	})),
@@ -82,7 +82,7 @@ export const pathOf = (r: AccessIndexRequest, derived: boolean): AccessPath => (
 	relation: r.relation,
 	derived,
 	method: r.method,
-	keys: r.keys.map((k) => ({ field: accessKeyText(k.expr), dir: k.dir })),
+	keys: r.keys.map((k) => ({ field: keyTermText(k.column), dir: k.dir })),
 	fixed: r.fixed,
 	use: r.use
 })

@@ -41,52 +41,17 @@ import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry } from "#compiler/schema/representability.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
-import type { AccessUse, IndexColumn } from "#compiler/sql/requests.ts"
-
-/**
- * What an index key holds: a column by its arm, a field or a law column; or a text field's suffix key,
- * `chr(1) || reverse(column)` (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through as a
- * range of the key (sql/bind.ts, ir/products.ts AccessKeyTerm), every judged read of a stored text stating the range in
- * place of its suffix test (seekingSuffixes), a key past its request's equalities that only an index holding the same field's
- * suffix key serves. No key holds a column by an image: an index holds a column as itself or not at all (docs/limits.md "Keys
- * and indexes").
- *
- * The suffix key's coordinates are code points: its range is code point order, which comparing two texts collated
- * pg_catalog.pg_c_utf8 is, the one collation grizzle stores a text in (sql/ast.ts Collation), which PostgreSQL defines
- * for the UTF8 encoding alone, so an installation stands only in a UTF8 database; PostgreSQL's reverse() reverses by
- * code points, a multibyte character kept whole; and the leading U+0001 is a sentinel under which every suffix has a
- * least text above its keys, the key's last code point not U+10FFFF raised by one, U+D7FF to U+E000 past the
- * surrogates, which no text holds. The engine drafts a B-tree on a suffix key only where a judged read's plan ranges one
- * (physical/ddl/rules.ts routineRequests), never a workload's, whose statements state no suffix range.
- */
-export type KeyTerm = IndexColumn | { readonly kind: "suffix"; readonly of: IndexColumn }
-
-/** A key of an index, or one a request asks an index for. */
-export interface IndexKey {
-	readonly column: KeyTerm
-	readonly dir: Direction
-	readonly opclass: IndexOpclass
-}
+import {
+	type AccessUse,
+	type IndexColumn,
+	type IndexKey,
+	type KeyTerm,
+	keyTermText
+} from "#compiler/sql/requests.ts"
 
 /** A native object's column as an index names it, by its arm. */
 export const indexColumnOf = (c: NativeColumn): IndexColumn =>
 	c.kind === "field" ? { kind: "field", field: c.field.name } : c
-
-/**
- * A key's text as the plan orders, labels and names its indexes by: a field's name, a law column's identifier, or a
- * suffix key's `suffix(<column>)`. A law column's identifier starts with `__`, and no declared name holds a parenthesis,
- * so the texts of a relation's keys are distinct.
- */
-export const keyTermText = (c: KeyTerm): string => {
-	switch (c.kind) {
-		case "field":
-			return c.field
-		case "law":
-			return c.column
-		case "suffix":
-			return `suffix(${keyTermText(c.of)})`
-	}
-}
 
 /** Whether two keys hold one thing: one field, one law column, or the suffix key of one, which no equality reads. */
 export const sameColumn = (a: KeyTerm, b: KeyTerm): boolean => {
@@ -227,21 +192,10 @@ export function fail(tag: ProseTag, label: string, capability: string): never {
 export const requestLabel = (r: IndexRequest): string =>
 	`${r.role} index request on ${r.relation}(${requestColumns(r).map(keyTermText).join(", ")}) for ${r.use}`
 
-/** The keys a request states, in key order, each column by its arm, an access request's its field, its law column or
- * the field's suffix key (AccessKeyTerm). */
+/** The keys a request states, in key order, each column by its arm: a law's blocks, flattened, or an access request's
+ * own. */
 const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
-	r.role === "lawMaintenance"
-		? lawBlocks(r).flat()
-		: r.keys.map((k): IndexKey => ({
-				column:
-					typeof k.expr === "string"
-						? { kind: "field", field: k.expr }
-						: "law" in k.expr
-							? { kind: "law", column: k.expr.law }
-							: { kind: "suffix", of: { kind: "field", field: k.expr.suffix } },
-				dir: k.dir,
-				opclass: k.opclass
-			}))
+	r.role === "lawMaintenance" ? lawBlocks(r).flat() : r.keys
 
 /** The columns a request's keys name, in key order (statedKeys). */
 const requestColumns = (r: IndexRequest): ReadonlyArray<KeyTerm> =>

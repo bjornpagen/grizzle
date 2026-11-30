@@ -28,7 +28,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
-import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import { servedInstallation } from "#test/support/compiled-served.ts"
 import {
 	canonical,

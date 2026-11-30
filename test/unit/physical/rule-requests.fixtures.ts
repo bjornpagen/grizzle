@@ -3,7 +3,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -19,6 +18,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
 

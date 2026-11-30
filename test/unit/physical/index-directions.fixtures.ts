@@ -4,12 +4,11 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { type Direction, directions, opposite } from "#compiler/core/order.ts"
-import { type KeyTerm, keyTermText } from "#compiler/physical/indexes/coverage.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
 import { Id } from "#test/support/ids.ts"
 
 /** A direction vector over the order's three columns, a, b and id, in that order. */
@@ -43,7 +42,7 @@ type SeekKey = AccessIndexRequest["keys"][number]
 
 /** The field a seek key names: every key of T's requests a field. */
 const fieldOf = (key: SeekKey): string =>
-	defined(typeof key.expr === "string" ? key.expr : undefined, "a seek key of T on a field")
+	defined(key.column.kind === "field" ? key.column.field : undefined, "a seek key of T on a field")
 
 /**
  * A seek request as a B-tree serves it (physical/indexes/coverage.ts orderedPlacements): its first `fixed` keys bound by

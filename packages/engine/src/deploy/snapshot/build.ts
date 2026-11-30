@@ -84,7 +84,6 @@ import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import {
-	accessKeyText,
 	type InstallationManifest,
 	type PhysicalObject,
 	type PhysicalReason,
@@ -108,7 +107,6 @@ import type { ClosedNames, NamedClosed } from "#compiler/physical/ddl/constants.
 import { type TextDomainNames, textDomainNames } from "#compiler/physical/ddl/domains.ts"
 import { isolationFunctionIdent } from "#compiler/physical/ddl/isolation.ts"
 import { definitionMeanings } from "#compiler/physical/derived/meaning.ts"
-import type { KeyTerm } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, namedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -129,7 +127,7 @@ import {
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { ConstantFunctions } from "#compiler/sql/constants.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
 
 /** Entries in the code-unit order of their keys. */
@@ -179,7 +177,7 @@ export const emptySnapshot = (input: {
 const storedRequest = (r: AccessIndexRequest): StoredIndexRequest => ({
 	...r,
 	keys: r.keys.map((k) => ({
-		expr: accessKeyText(k.expr),
+		expr: keyTermText(k.column),
 		dir: k.dir,
 		opclass: indexOpclassText(k.opclass)
 	}))

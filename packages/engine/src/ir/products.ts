@@ -25,12 +25,7 @@ import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import type {
-	AccessIndexRequest,
-	AccessKeyTerm,
-	AccessUse,
-	WorkloadIndexMethod
-} from "#compiler/sql/requests.ts"
+import type { AccessIndexRequest, AccessUse, WorkloadIndexMethod } from "#compiler/sql/requests.ts"
 
 /**
  * Codec contracts ("codec"). Codecs are straight-line closures with no eval.
@@ -429,11 +424,6 @@ export interface ProgramAccess {
 
 /** Each login's workload programs' access, by login name, then by program name. */
 export type WorkloadAccess = Readonly<Record<string, Readonly<Record<string, ProgramAccess>>>>
-
-/** A key's term as a path and a snapshot spell it: its field's name, a law column's identifier, its installed name, or
- * `suffix(<field>)` (coverage.ts keyTermText). */
-export const accessKeyText = (term: AccessKeyTerm): string =>
-	typeof term === "string" ? term : "law" in term ? term.law : `suffix(${term.suffix})`
 
 /** Every index is justified by a law's maintenance or by the workload's access. */
 export type IndexRequest = LawIndexRequest | AccessIndexRequest

@@ -42,6 +42,7 @@ import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import { codebookOfStates } from "#test/support/closed/generate.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -114,7 +115,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					assert.deepEqual(
 						Arr.map(requests, (r) => ({
 							use: r.use,
-							keys: Arr.map(r.keys, (k) => k.expr),
+							keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
 							fixed: r.fixed
 						})),
 						[{ use: "take seek", keys: ["b", "a"], fixed: 1 }],
@@ -149,7 +150,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					assert.deepEqual(
 						{
 							use: request?.use,
-							keys: Arr.map(request?.keys ?? [], (k) => k.expr),
+							keys: Arr.map(request?.keys ?? [], (k) => keyTermText(k.column)),
 							access: access?.kind,
 							row: access?.kind === "row" ? [...access.columns] : []
 						},
@@ -548,7 +549,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\tcase "numeric":\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
-				replacement: '\t\tcase "numeric":\n\t\t\treturn undefined\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
+				replacement:
+					'\t\tcase "numeric":\n\t\t\treturn undefined\n\t\t\treturn {\n\t\t\t\tcarrier: "numeric",',
 				why: "A numeric cast left unfolded: the reader's tag, 1::numeric, and each arm's are constants the binding reads no value of, so the tag is pushed into no arm, the arm tagged 2 stays in the derived UNION ALL beside the arm tagged 1, and T is read twice, where PostgreSQL proves the arm tagged 2 empty and plans no read of it."
 			},
 			{

@@ -295,7 +295,7 @@ const rosterOf = (u: DrawnUnit): RosterState => ({
 /** A lookup unit's request: R's text read in its order from the first, as a page seek reads it. */
 const lookupRequest: IndexRequest = {
 	relation: "R0",
-	keys: [{ expr: "t", dir: "asc", opclass: defaultOpclass }],
+	keys: [{ column: { kind: "field", field: "t" }, dir: "asc", opclass: defaultOpclass }],
 	method: "btree",
 	fixed: 0,
 	role: "access",

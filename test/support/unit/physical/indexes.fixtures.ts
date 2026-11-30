@@ -20,13 +20,12 @@ import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { type NativeColumn } from "#compiler/ir/law.ts"
-import { accessKeyText, type IndexRequest } from "#compiler/ir/products.ts"
-import { keyTermText } from "#compiler/physical/indexes/coverage.ts"
+import { type IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
-import type { AccessIndexRequest, AccessUse } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, type AccessUse, keyTermText } from "#compiler/sql/requests.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -193,7 +192,7 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 			relation: "Event",
 			keys: [
 				{
-					expr: "embedding",
+					column: { kind: "field" as const, field: "embedding" },
 					dir: "asc",
 					opclass: s.cosine ? { kind: "vectorCosine", schema: "vector_ext" } : defaultOpclass
 				}
@@ -214,7 +213,7 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 		seen.add(column)
 		return [
 			{
-				expr: column,
+				column: { kind: "field" as const, field: column },
 				dir: k.desc ? ("desc" as const) : ("asc" as const),
 				opclass: defaultOpclass
 			}
@@ -226,7 +225,7 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 				blocks: blocksOf(
 					nonEmptyKeys(
 						Arr.map(keys, (k) => ({
-							column: fieldColumn(rel, k.expr),
+							column: fieldColumn(rel, k.column.field),
 							dir: "asc" as const,
 							opclass: k.opclass
 						}))
@@ -343,7 +342,11 @@ const plantedGen: Gen<Planted> = weighted<Planted>([
 
 const access = (keys: ReadonlyArray<string>, method: "btree" | "gist"): IndexRequest => ({
 	relation: "Event",
-	keys: Arr.map(keys, (expr) => ({ expr, dir: "asc", opclass: defaultOpclass })),
+	keys: Arr.map(keys, (field) => ({
+		column: { kind: "field" as const, field },
+		dir: "asc" as const,
+		opclass: defaultOpclass
+	})),
 	method,
 	fixed: 0,
 	role: "access",
@@ -392,7 +395,7 @@ export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 					? []
 					: [k.column.kind === "field" ? k.column.field.name : k.column.column]
 			)
-		: Arr.map(Arr.take(r.keys, r.fixed), (k) => accessKeyText(k.expr))
+		: Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))
 
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning(Indexed)
@@ -525,7 +528,7 @@ export const boundBlocks = (r: IndexRequest): ReadonlyArray<ReadonlyArray<string
 						: [k.column.kind === "field" ? k.column.field.name : k.column.column]
 				)
 			)
-		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => accessKeyText(k.expr))]
+		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))]
 
 /** Whether an index's keys lead with each block's columns in turn, each block's in any order among themselves. */
 export const leadsWithBlocks = (
@@ -571,7 +574,7 @@ export const shelfColumnsOf = (
 /** The shelf's equality lookup on b. */
 export const shelfLookup: IndexRequest = {
 	relation: "Shelf",
-	keys: [{ expr: "b", dir: "asc", opclass: defaultOpclass }],
+	keys: [{ column: { kind: "field" as const, field: "b" }, dir: "asc", opclass: defaultOpclass }],
 	method: "btree",
 	fixed: 1,
 	role: "access",
@@ -674,12 +677,12 @@ export const superkeySeekRequest = (seek: SuperkeySeek): IndexRequest => ({
 	relation: seek.relation,
 	keys: [
 		...Arr.map(seek.fixed, (column) => ({
-			expr: column,
+			column: { kind: "field" as const, field: column },
 			dir: "asc" as const,
 			opclass: defaultOpclass
 		})),
 		...Arr.map(seek.ordered, ({ column, desc }) => ({
-			expr: column,
+			column: { kind: "field" as const, field: column },
 			dir: desc ? ("desc" as const) : ("asc" as const),
 			opclass: defaultOpclass
 		}))
@@ -713,8 +716,8 @@ export const returnsOver = (method: PlannedIndex["method"]): boolean =>
 export const unplannedKeyRead: AccessIndexRequest = {
 	relation: "Ledger",
 	keys: [
-		{ expr: "account", dir: "asc", opclass: defaultOpclass },
-		{ expr: "entry", dir: "asc", opclass: defaultOpclass }
+		{ column: { kind: "field" as const, field: "account" }, dir: "asc", opclass: defaultOpclass },
+		{ column: { kind: "field" as const, field: "entry" }, dir: "asc", opclass: defaultOpclass }
 	],
 	method: "btree",
 	fixed: 2,
@@ -725,7 +728,9 @@ export const unplannedKeyRead: AccessIndexRequest = {
 /** A lookup of Ledger by `amount`, which no index of Ledger leads and its key does not bind: served by none. */
 export const unservedRead: AccessIndexRequest = {
 	relation: "Ledger",
-	keys: [{ expr: "amount", dir: "asc", opclass: defaultOpclass }],
+	keys: [
+		{ column: { kind: "field" as const, field: "amount" }, dir: "asc", opclass: defaultOpclass }
+	],
 	method: "btree",
 	fixed: 1,
 	role: "access",
@@ -735,7 +740,9 @@ export const unservedRead: AccessIndexRequest = {
 /** A request over Event no drawn request asks: its key no column of Event's. */
 export const unplannedRequest: AccessIndexRequest = {
 	relation: "Event",
-	keys: [{ expr: "unplanned", dir: "asc", opclass: defaultOpclass }],
+	keys: [
+		{ column: { kind: "field" as const, field: "unplanned" }, dir: "asc", opclass: defaultOpclass }
+	],
 	method: "btree",
 	fixed: 1,
 	role: "access",

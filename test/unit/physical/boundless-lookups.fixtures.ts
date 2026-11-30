@@ -45,7 +45,11 @@ export const boundlessLookup = (
 	use: "equality lookup" | "row equality"
 ): AccessIndexRequest => ({
 	relation: "AccountNote",
-	keys: Arr.map(columns, (expr) => ({ expr, dir: "asc" as const, opclass: defaultOpclass })),
+	keys: Arr.map(columns, (field) => ({
+		column: { kind: "field" as const, field },
+		dir: "asc" as const,
+		opclass: defaultOpclass
+	})),
 	method: "btree",
 	fixed: columns.length,
 	role: "access",

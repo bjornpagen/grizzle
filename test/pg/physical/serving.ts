@@ -44,9 +44,9 @@ import type { Direction } from "#compiler/core/order.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { type LawField } from "#compiler/ir/law.ts"
-import { accessKeyText, type IndexRequest } from "#compiler/ir/products.ts"
+import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
-import { type IndexKey, type IndexSet, servingOf } from "#compiler/physical/indexes/coverage.ts"
+import { type IndexSet, servingOf } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
@@ -64,7 +64,12 @@ import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import type { AccessIndexRequest, AccessUse } from "#compiler/sql/requests.ts"
+import {
+	type AccessIndexRequest,
+	type AccessUse,
+	type IndexKey,
+	keyTermText
+} from "#compiler/sql/requests.ts"
 import {
 	advisedExplain,
 	budgetOfPlan,
@@ -222,7 +227,11 @@ const requestOf = (spec: RequestSpec, at: number, fieldOf: FieldOf): IndexReques
 		case "access":
 			return {
 				relation: spec.relation,
-				keys: Arr.map(spec.keys, (k) => ({ expr: k.field, dir: k.dir, opclass: defaultOpclass })),
+				keys: Arr.map(spec.keys, (k) => ({
+					column: { kind: "field" as const, field: k.field },
+					dir: k.dir,
+					opclass: defaultOpclass
+				})),
 				method: methodOfUse[spec.use],
 				fixed: fixedOfUse(spec.use, spec.keys.length),
 				role: "access",
@@ -424,14 +433,14 @@ const requestKeys = (
 				}
 			})
 		: Arr.map(request.keys, (k) => ({
-				text: accessKeyText(k.expr),
+				text: keyTermText(k.column),
 				column:
-					typeof k.expr === "string"
-						? installation.names.column(request.relation, k.expr)
-						: "law" in k.expr
-							? k.expr.law
+					k.column.kind === "field"
+						? installation.names.column(request.relation, k.column.field)
+						: k.column.kind === "law"
+							? k.column.column
 							: assert.fail(
-									`a probe of the suffix key of ${request.relation}.${k.expr.suffix}, which no population asks`
+									`a probe of the suffix key of ${request.relation}.${keyTermText(k.column.of)}, which no population asks`
 								),
 				dir: k.dir,
 				opclass: k.opclass

@@ -48,6 +48,15 @@ import { nominal } from "#compiler/core/brand.ts"
 import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import {
+	type FoldedNumber,
+	type FoldTarget,
+	foldCast,
+	foldCompare
+} from "#compiler/scalar/compute/cast.ts"
+import { neg } from "#compiler/scalar/compute/numeric.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
+import { uuidIn } from "#compiler/scalar/values/uuid.ts"
+import {
 	type AccessTag,
 	type BinaryOperator,
 	closedSearchPath,
@@ -144,22 +153,13 @@ import {
 	printStatement
 } from "#compiler/sql/print.ts"
 import { simpleQuery } from "#compiler/sql/pull-up.ts"
-import type {
-	AccessIndexRequest,
-	AccessKeyTerm,
-	AccessUse,
-	IndexColumn
+import {
+	type AccessIndexRequest,
+	type AccessUse,
+	holdsKeyOf,
+	type IndexColumn
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
-import {
-	type FoldedNumber,
-	type FoldTarget,
-	foldCast,
-	foldCompare
-} from "#compiler/scalar/compute/cast.ts"
-import { neg } from "#compiler/scalar/compute/numeric.ts"
-import { Numeric } from "#compiler/scalar/values/decimal.ts"
-import { uuidIn } from "#compiler/scalar/values/uuid.ts"
 import {
 	identityHooks,
 	inertVisitor,
@@ -208,10 +208,6 @@ export type BindColumn =
 			readonly holds: Holds
 	  }
 	| { readonly kind: "search"; readonly column: IndexColumn }
-
-/** A column as a request's key names it (AccessKeyTerm): a field by its name, a law column by its identifier. */
-const keyTermOf = (column: IndexColumn): AccessKeyTerm =>
-	column.kind === "field" ? column.field : { law: column.column }
 
 /** A column a B-tree holds (BindColumn). */
 type BTreeColumn = Extract<BindColumn, { readonly holds: Holds }>
@@ -863,7 +859,7 @@ const owedDigests = (table: BindTable, written: string, pool: Array<Expr>): void
 
 /** Whether a set of bound columns holds a unique key of `table` whole, so its read reaches one row at most. */
 const holdsKey = (table: BindTable, bound: ReadonlySet<string>): boolean =>
-	table.keys.some((k) => k.length > 0 && k.every((c) => bound.has(c)))
+	holdsKeyOf(table.keys, (c) => bound.has(c))
 
 /** The request of a read of `table` at `bound`, its installed columns, each a key it binds by equality. */
 const requestOf = (
@@ -877,7 +873,7 @@ const requestOf = (
 		const column = table.columns.get(c)
 		return column === undefined
 			? defect(`a bound column of ${table.relation} a B-tree holds; ${c} is none`)
-			: { expr: keyTermOf(column.column), dir: "asc" as const, opclass: defaultOpclass }
+			: { column: column.column, dir: "asc" as const, opclass: defaultOpclass }
 	}),
 	method: "btree",
 	fixed: bound.length,
@@ -1313,11 +1309,11 @@ const keyedRequest = (
 		}
 		const key = column.column
 		return {
-			expr:
+			column:
 				k.term === "column"
-					? keyTermOf(key)
+					? key
 					: key.kind === "field"
-						? { suffix: key.field }
+						? { kind: "suffix", of: key }
 						: defect(
 								`a suffix key of the law column ${key.column} of ${table.relation}, which no text read ranges`
 							),
@@ -3056,7 +3052,9 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
 			return castFolded({ carrier: "int8", value: value.value }, type) ?? unfoldable
 		case "decimal": {
 			const d = Numeric.fromString(value.value)
-			return d.ok ? (castFolded({ carrier: "numeric", value: d.value }, type) ?? unfoldable) : unfoldable
+			return d.ok
+				? (castFolded({ carrier: "numeric", value: d.value }, type) ?? unfoldable)
+				: unfoldable
 		}
 		case "float":
 			return type.name === "double precision" || type.name === "real"
@@ -3078,7 +3076,9 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
  * The carrier a builtin type of the numeric family folds to (scalar/compute/cast.ts FoldTarget), a numeric's with its
  * typmod; none for a type of no such carrier.
  */
-const foldTargetOf = (type: Extract<TypeRef, { readonly kind: "builtin" }>): FoldTarget | undefined => {
+const foldTargetOf = (
+	type: Extract<TypeRef, { readonly kind: "builtin" }>
+): FoldTarget | undefined => {
 	switch (type.name) {
 		case "smallint":
 			return { carrier: "int2" }
@@ -3232,7 +3232,11 @@ const constantsOrder = (
 		const order = ln === undefined || rn === undefined ? undefined : foldCompare(ln, rn)
 		return order?.ok === true ? order.value : undefined
 	}
-	return "kind" in l && "kind" in r && l.kind === r.kind ? (l.text === r.text ? 0 : "unordered") : undefined
+	return "kind" in l && "kind" in r && l.kind === r.kind
+		? l.text === r.text
+			? 0
+			: "unordered"
+		: undefined
 }
 
 /**

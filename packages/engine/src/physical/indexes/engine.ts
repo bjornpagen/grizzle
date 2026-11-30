@@ -50,11 +50,9 @@ import {
 	type Columns,
 	type Covered,
 	type Holds,
-	type IndexKey,
 	type IndexSet,
 	type IndexedTable,
 	type InstalledIndex,
-	type KeyTerm,
 	type KeyedIndex,
 	type Keys,
 	type IndexPlacement,
@@ -69,7 +67,6 @@ import {
 	keyDatum,
 	keyIdentity,
 	keyOrder,
-	keyTermText,
 	leavingOut,
 	methodOf,
 	orderKeyOf,
@@ -105,7 +102,13 @@ import {
 	tableCol
 } from "#compiler/sql/build.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
-import type { IndexColumn } from "#compiler/sql/requests.ts"
+import {
+	holdsKeyOf,
+	type IndexColumn,
+	type IndexKey,
+	type KeyTerm,
+	keyTermText
+} from "#compiler/sql/requests.ts"
 import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
@@ -742,9 +745,9 @@ const planOver = (
 		const keyed =
 			(relation: string) =>
 			(columns: ReadonlyArray<KeyTerm>): boolean =>
-				installed.some(
-					(k) =>
-						k.relation === relation && k.columns.every((c) => columns.some((x) => sameColumn(x, c)))
+				holdsKeyOf(
+					installed.filter((k) => k.relation === relation).map((k) => k.columns),
+					(c) => columns.some((x) => sameColumn(x, c))
 				)
 		/**
 		 * The stored derived relations' tables: a lookup of one that binds by equality one bytes column alone, of no byte

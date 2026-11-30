@@ -635,7 +635,7 @@ export const declaredKeyOf = <Named extends "primaryKey" | "key" | "derivedKey">
 
 /**
  * The suffix key of a text field (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through
- * (sql/bind.ts, a range of the key; ir/products.ts AccessKeyTerm): a key past its request's equalities, a B-tree's range.
+ * (sql/bind.ts, a range of the key; sql/requests.ts KeyTerm): a key past its request's equalities, a B-tree's range.
  */
 export interface SuffixColumn {
 	readonly kind: "suffix"

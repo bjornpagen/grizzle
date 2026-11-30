@@ -14,12 +14,12 @@ import { type NativeColumn, columnKey, type NativeObject, type NativeOf } from "
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import type { PartRef } from "#compiler/laws/model/plan.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { keyTermText, type IndexKey } from "#compiler/physical/indexes/coverage.ts"
 import { type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis } from "#compiler/physical/install/plan.ts"
 import { compileInstallation, installationOver } from "#compiler/program/install.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	contained,

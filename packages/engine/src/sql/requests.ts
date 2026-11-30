@@ -57,27 +57,15 @@ export type AccessUse = (typeof accessUses)[number]
 export type WorkloadIndexMethod = Exclude<IndexMethod, "hash">
 
 /**
- * What a key of an access request holds: a field, by its name; a law column a law adds to its relation, by its
- * identifier, the arm saying which, as an index names it (physical/ddl/context.ts IndexColumn); or the suffix key of a
- * text field (sql/suffix.ts suffixKeyOf), which a judged read's suffix test reads as a range where its suffix is fixed
- * beside the row (physical/indexes/coverage.ts KeyTerm `suffix`).
- */
-export type AccessKeyTerm = string | { readonly law: ColumnIdent } | { readonly suffix: string }
-
-/**
  * An index the workload's programs and the installation's routines ask for, by the access they make: each key a field
- * or a text field's suffix key (AccessKeyTerm), and its operator class. A program's access reads every row of its
+ * or a text field's suffix key (KeyTerm), and its operator class. A program's access reads every row of its
  * relation, so its request names none. Which programs make it, the snapshot's workload access records, so a program
  * edit that moves no index changes no request. A key carries no collation: every collatable key is
  * pg_catalog.pg_c_utf8, the closed constant of the SQL AST, so the request carries no option for it.
  */
 export interface AccessIndexRequest {
 	readonly relation: string
-	readonly keys: ReadonlyArray<{
-		readonly expr: AccessKeyTerm
-		readonly dir: Direction
-		readonly opclass: IndexOpclass
-	}>
+	readonly keys: ReadonlyArray<IndexKey>
 	readonly method: WorkloadIndexMethod
 	/** How many of its keys, from the first, its lookups bind by equality (AccessPath `fixed`). */
 	readonly fixed: number
@@ -92,3 +80,61 @@ export interface AccessIndexRequest {
 export type IndexColumn =
 	| { readonly kind: "field"; readonly field: string }
 	| { readonly kind: "law"; readonly column: ColumnIdent }
+
+/**
+ * What an index key holds: a column by its arm, a field or a law column; or a text field's suffix key,
+ * `chr(1) || reverse(column)` (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through as a
+ * range of the key (sql/bind.ts), every judged read of a stored text stating the range in
+ * place of its suffix test (sql/suffix.ts seekingSuffixes), a key past its request's equalities that only an index holding the same field's
+ * suffix key serves. No key holds a column by an image: an index holds a column as itself or not at all (docs/limits.md "Keys
+ * and indexes").
+ *
+ * The suffix key's coordinates are code points: its range is code point order, which comparing two texts collated
+ * pg_catalog.pg_c_utf8 is, the one collation grizzle stores a text in (sql/ast.ts Collation), which PostgreSQL defines
+ * for the UTF8 encoding alone, so an installation stands only in a UTF8 database; PostgreSQL's reverse() reverses by
+ * code points, a multibyte character kept whole; and the leading U+0001 is a sentinel under which every suffix has a
+ * least text above its keys, the key's last code point not U+10FFFF raised by one, U+D7FF to U+E000 past the
+ * surrogates, which no text holds. The engine drafts a B-tree on a suffix key only where a judged read's plan ranges one
+ * (physical/ddl/rules.ts routineRequests), never a workload's, whose statements state no suffix range.
+ */
+export type KeyTerm = IndexColumn | { readonly kind: "suffix"; readonly of: IndexColumn }
+
+/** A key of an index, or one a request asks an index for. */
+export interface IndexKey {
+	readonly column: KeyTerm
+	readonly dir: Direction
+	readonly opclass: IndexOpclass
+}
+
+/** A key of an index, or one a request asks an index for: what it holds (KeyTerm), its direction and its operator class. */
+export interface IndexKey {
+	readonly column: KeyTerm
+	readonly dir: Direction
+	readonly opclass: IndexOpclass
+}
+
+/**
+ * A key's text as the plan orders, labels and names its indexes by: a field's name, a law column's identifier, or a
+ * suffix key's `suffix(<column>)`. A law column's identifier starts with `__`, and no declared name holds a parenthesis,
+ * so the texts of a relation's keys are distinct.
+ */
+export const keyTermText = (c: KeyTerm): string => {
+	switch (c.kind) {
+		case "field":
+			return c.field
+		case "law":
+			return c.column
+		case "suffix":
+			return `suffix(${keyTermText(c.of)})`
+	}
+}
+
+/**
+ * Whether equalities binding the columns `bound` admits bind every column of one of `keys`, which finds one row: the
+ * one judgement of a key held whole, a stored read's (sql/bind.ts) and the index engine's (physical/indexes/engine.ts).
+ * A key of no column holds nothing a read binds.
+ */
+export const holdsKeyOf = <C>(
+	keys: ReadonlyArray<ReadonlyArray<C>>,
+	bound: (column: C) => boolean
+): boolean => keys.some((k) => k.length > 0 && k.every(bound))

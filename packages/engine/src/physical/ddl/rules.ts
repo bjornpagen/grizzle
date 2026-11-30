@@ -472,18 +472,22 @@ export const routineRequests = (
 			return []
 		}
 		const keys = request.keys.flatMap((k): ReadonlyArray<LawIndexKey> => {
-			if (typeof k.expr !== "string" && "law" in k.expr) {
-				return [{ column: { kind: "law", column: k.expr.law }, dir: k.dir, opclass: k.opclass }]
+			const term = k.column
+			if (term.kind === "law") {
+				return [{ column: term, dir: k.dir, opclass: k.opclass }]
 			}
-			const name = typeof k.expr === "string" ? k.expr : k.expr.suffix
-			const field = target.fields.find((f) => f.name === name)
+			const of = term.kind === "suffix" ? term.of : term
+			if (of.kind === "law") {
+				return defect(`a suffix key of the law column ${of.column}, which no read ranges`)
+			}
+			const field = target.fields.find((f) => f.name === of.field)
 			if (field === undefined) {
 				return []
 			}
 			const column = { kind: "field", field } as const
 			return [
 				{
-					column: typeof k.expr === "string" ? column : { kind: "suffix", of: column },
+					column: term.kind === "suffix" ? { kind: "suffix", of: column } : column,
 					dir: k.dir,
 					opclass: k.opclass
 				}
