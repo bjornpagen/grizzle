@@ -11,7 +11,7 @@ import type { Needs } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ParamDecl, StatementRole } from "#compiler/ir/products.ts"
 import type { Heading, KeySet, ValidDag } from "#compiler/ir/rel.ts"
-import { baseOf, regexOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, regexOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type ColumnMap,
 	type Env,
@@ -557,7 +557,7 @@ export const factHeading = (fields: ReadonlyArray<LawField>): Heading =>
  * deletion compares a member as against stored facts (`CastInto` "compare"): a value outside a domain matches no fact
  * instead of raising its check. A text base is always built with the text carrier's own capabilities (`scalarAt`), so
  * its unrefined type is exactly the wildcard text. */
-export const unrefined = (t: ScalarType): ScalarType => {
+const unrefined = (t: ScalarType): ScalarType => {
 	const base = baseOf(t)
 	switch (base.carrier) {
 		case "text":
@@ -589,6 +589,18 @@ export const unrefined = (t: ScalarType): ScalarType => {
 		case "variant":
 			return base
 	}
+}
+
+/** Whether casting the column `field` of `heading`, a member's, into the field of `relation` cannot change a value: the
+ * column already has the field's base type and typmod, a contract's or a refinement's domain only checking a value. */
+export const castKeeps = (heading: Heading, relation: RelationInfo, field: string): boolean => {
+	const column = heading.find((c) => c.name === field)
+	const into = relation.heading.find((c) => c.name === field)
+	return (
+		column !== undefined &&
+		into !== undefined &&
+		sameScalarType(unrefined(column.type), unrefined(into.type))
+	)
 }
 
 /** The heading a deletion compares a relation's facts as over `fields`: each field's unrefined type. */

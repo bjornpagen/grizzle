@@ -7,10 +7,9 @@ import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import { keptRowsOf, type NodeOf, type RelNode, regionVarClasses } from "#compiler/ir/rel.ts"
-import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { type CatalogSchema, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import { fixedEqual, type FixedName, fixedNameKey, valueAt } from "#compiler/logical/props.ts"
-import { unrefined } from "#compiler/write/insert/statement.ts"
+import { castKeeps } from "#compiler/write/insert/statement.ts"
 
 /**
  * The value one key field carries at some node: a column of the node, or the value a name holds throughout, a
@@ -252,18 +251,6 @@ const provesKeys = (
 	return answers.of(question(root, values))
 }
 
-/** Whether a member column keeps its value when the statement casts it into the field's type: the same base type and
- * typmod, a contract's or a refinement's domain only checking a value (`keyUniqueByEvidence`). */
-const castKeeps = (node: RelNode, relation: RelationInfo, field: string): boolean => {
-	const column = node.heading.find((c) => c.name === field)
-	const target = relation.heading.find((c) => c.name === field)
-	return (
-		column !== undefined &&
-		target !== undefined &&
-		sameScalarType(unrefined(column.type), unrefined(target.type))
-	)
-}
-
 /** Whether every row of a described member carries the primary key of a stored fact of `relation`, so the put reads
  * only existing keys, over the physical analysis of `schema`'s templates (existingKeysProofOver). The key columns must
  * keep their values under the statement's cast, so the UPDATE's key comparison is the comparison the proof is about.
@@ -305,7 +292,7 @@ export const existingKeysProofOver = (
 	return (node, relation, kept) => {
 		const fields = [...new Set([...keyedBy(node, relation), ...kept])]
 		return (
-			fields.every((f) => castKeeps(node, relation, f)) &&
+			fields.every((f) => castKeeps(node.heading, relation, f)) &&
 			provesKeys(
 				node,
 				relation,

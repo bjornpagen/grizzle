@@ -10,7 +10,7 @@ import { type KeyProof, keyIn } from "#compiler/ir/keys.ts"
 import { type LawField, type RelationInfo, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
 import { always, needing, type Needs } from "#compiler/ir/needs.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
-import { type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import {
 	arraysSource,
@@ -62,6 +62,7 @@ import { type WriteCarrier, carrierField, carrierRead } from "#compiler/write/ca
 import type { FieldColumns } from "#compiler/write/defined.ts"
 import {
 	type InputColumnType,
+	castKeeps,
 	isCarried,
 	keyFirst,
 	type KeyPart,
@@ -70,7 +71,6 @@ import {
 	requestedValue,
 	type Shared,
 	type Sharing,
-	unrefined,
 	type WriteContext,
 	writeValue
 } from "#compiler/write/insert/statement.ts"
@@ -645,18 +645,6 @@ export const keyUniqueByEvidence = (node: RelNode, relation: RelationInfo): KeyU
 		}
 	}
 	return { kind: "unproved" }
-}
-
-/** Whether casting a member column into its field cannot change a value: the column already has the field's base type
- * and typmod, a contract's or a refinement's domain only checking a value. */
-const castKeeps = (heading: Heading, relation: RelationInfo, field: string): boolean => {
-	const column = heading.find((c) => c.name === field)
-	const into = relation.heading.find((c) => c.name === field)
-	return (
-		column !== undefined &&
-		into !== undefined &&
-		sameScalarType(unrefined(column.type), unrefined(into.type))
-	)
 }
 
 /** Whether a described member holds no repeated row, so its read needs no SELECT DISTINCT.
