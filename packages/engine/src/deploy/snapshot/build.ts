@@ -186,7 +186,8 @@ const fillerForm = (
 /** The record of a field drawn as `form` says (SnapshotWriting): a drawn field's, and a previous snapshot's record of a
  * family's index or count, read by the identifier of the law the snapshot states it under (deploy/diff/declared.ts). */
 export const drawnWriting = (form: FillerForm): SnapshotWriting => ({
-	drawn: recordedDigest("drawn", form, everyProperty)
+	kind: "drawn",
+	digest: recordedDigest("drawn", form, everyProperty)
 })
 
 /** How a field is written, as the snapshot records it (SnapshotWriting): a generated field by the digest of the
@@ -202,16 +203,16 @@ const recordedWriting = (
 		case "caller":
 		case "instant":
 		case "place":
-			return w.kind
+			return { kind: w.kind }
 		case "generated":
-			return { generated: recordedDigest("generation", w.desc, withoutSourceLocs) }
 		case "keyGenerated":
-			return { keyGenerated: recordedDigest("generation", w.desc, withoutSourceLocs) }
+			return { kind: w.kind, digest: recordedDigest("generation", w.desc, withoutSourceLocs) }
 		case "drawn":
 			return drawnWriting(fillerForm(field, filler, spell))
 		case "accumulated":
 			return {
-				accumulated: recordedDigest(
+				kind: "accumulated",
+				digest: recordedDigest(
 					"accumulated",
 					{ start: spell.literal(w.start, field), filler: fillerForm(field, filler, spell) },
 					everyProperty
@@ -1187,16 +1188,20 @@ const asLines: Units<CompactLine> = {
 	planned: (entry) => new CompactLine(entry)
 }
 
-const writingForm = (w: SnapshotWriting): FormOf<never> =>
-	typeof w === "string"
-		? w
-		: "generated" in w
-			? { generated: w.generated }
-			: "keyGenerated" in w
-				? { keyGenerated: w.keyGenerated }
-				: "drawn" in w
-					? { drawn: w.drawn }
-					: { accumulated: w.accumulated }
+/** A field's writing as snapshot.json writes it: its kind, and its digest where it has one. */
+const writingForm = (w: SnapshotWriting): FormOf<never> => {
+	switch (w.kind) {
+		case "caller":
+		case "instant":
+		case "place":
+			return { kind: w.kind }
+		case "generated":
+		case "keyGenerated":
+		case "drawn":
+		case "accumulated":
+			return { kind: w.kind, digest: w.digest }
+	}
+}
 
 const fieldForm = (f: SnapshotField): SnapshotForm => ({
 	name: f.name,

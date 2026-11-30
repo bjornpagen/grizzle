@@ -440,7 +440,7 @@ export const installedScope = (
 				Arr.flatMap(Rec.toEntries(snapshot.theory.relations), ([name, r]) =>
 					r.kind === "relation"
 						? Arr.flatMap(r.fields, (f) =>
-								f.writing === "place"
+								f.writing.kind === "place"
 									? [installation.names.head({ kind: "field", relation: name, field: f.name }).name]
 									: []
 							)

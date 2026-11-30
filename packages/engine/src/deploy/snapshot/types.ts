@@ -55,13 +55,33 @@ export interface SnapshotFiles {
  * migration draws the field again; a declaration that only renames what fills it changes nothing (deploy/diff/declared.ts).
  */
 export type SnapshotWriting =
-	| "caller"
-	| "instant"
-	| "place"
-	| { readonly generated: string }
-	| { readonly keyGenerated: string }
-	| { readonly drawn: string }
-	| { readonly accumulated: string }
+	| { readonly kind: "caller" | "instant" | "place" }
+	| {
+			readonly kind: "generated" | "keyGenerated" | "drawn" | "accumulated"
+			readonly digest: string
+	  }
+
+/**
+ * What a field written by each kind is to a migration: whether grizzle draws its values again, so its drop loses
+ * nothing its caller wrote (`drawnAgain`: every kind but a caller's and an instant, which holds the database's clock at
+ * each row's write); whether grizzle writes it from the nested arrays or on the host, by its filler (`filled`: drawn or
+ * accumulated); and whether it is a key generation (ir/law.ts FieldWriting keyGenerated).
+ */
+export const writingFacts: {
+	readonly [K in SnapshotWriting["kind"]]: {
+		readonly drawnAgain: boolean
+		readonly filled: boolean
+		readonly keyGeneration: boolean
+	}
+} = {
+	caller: { drawnAgain: false, filled: false, keyGeneration: false },
+	instant: { drawnAgain: false, filled: false, keyGeneration: false },
+	place: { drawnAgain: true, filled: false, keyGeneration: false },
+	generated: { drawnAgain: true, filled: false, keyGeneration: false },
+	keyGenerated: { drawnAgain: true, filled: false, keyGeneration: true },
+	drawn: { drawnAgain: true, filled: true, keyGeneration: false },
+	accumulated: { drawnAgain: true, filled: true, keyGeneration: false }
+}
 
 /** A field of a stored relation as the snapshot records it: its installed column, the digest of its canonical
  * ScalarType (which is its identity) with every roster named by its name alone, and how it is written. A roster's

@@ -733,7 +733,7 @@ const insertOf = (
 ): string => {
 	const stored = snapshot.theory.relations[relation]
 	assert.ok(stored?.kind === "relation", `${relation} is a stored relation of the snapshot`)
-	const fields = Arr.filter(stored.fields, (x) => x.writing === "caller")
+	const fields = Arr.filter(stored.fields, (x) => x.writing.kind === "caller")
 	const literals = Arr.map(fields, (x) => {
 		const literal = values[x.name]
 		assert.ok(literal !== undefined, `a value for ${relation}.${x.name}`)

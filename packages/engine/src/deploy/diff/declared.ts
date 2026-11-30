@@ -55,12 +55,13 @@ import {
 	transformRecorded,
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
-import type {
-	DeploySnapshot,
-	SnapshotContent,
-	SnapshotLogin,
-	SnapshotRelation,
-	SnapshotWriting
+import {
+	type DeploySnapshot,
+	type SnapshotContent,
+	type SnapshotLogin,
+	type SnapshotRelation,
+	type SnapshotWriting,
+	writingFacts
 } from "#compiler/deploy/snapshot/types.ts"
 import { rosterCodec } from "#compiler/ir/codes.ts"
 import type { SideDesc } from "#compiler/ir/desc.ts"
@@ -205,8 +206,7 @@ const heldAlike = (
 /** Whether grizzle draws a field's values again, so its drop loses nothing its caller wrote: a generated, drawn or
  * accumulated field. A caller's field holds the caller's values, and an instant the database's clock at each row's
  * write. */
-const drawnAgain = (writing: SnapshotWriting): boolean =>
-	writing !== "caller" && writing !== "instant"
+const drawnAgain = (writing: SnapshotWriting): boolean => writingFacts[writing.kind].drawnAgain
 
 /** A login a snapshot records, under its record's name. */
 interface HeldLogin {
@@ -695,8 +695,7 @@ const previousNames = (
 }
 
 /** Whether a field is grizzle's to write, drawn or accumulated, by its filler (snapshot/types.ts SnapshotWriting). */
-const drawnBy = (w: SnapshotWriting): boolean =>
-	typeof w === "object" && ("drawn" in w || "accumulated" in w)
+const drawnBy = (w: SnapshotWriting): boolean => writingFacts[w.kind].filled
 
 /**
  * The place the target draws `field` of `relation` in as a sequence's own order: an ordered family's or a tree's index,
