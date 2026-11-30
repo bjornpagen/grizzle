@@ -380,7 +380,7 @@ const runningAfter = (
 export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpec): Scan => {
 	const name = supply.relation(internal("family scan"))
 	const rows = spec.rows
-	const drawnKeys = new Set(spec.drawn.map((c) => columnKey(c.column)))
+	const drawnKeys = drawnKeysOf(spec)
 	const carried = [...rows.columns].filter(([key]) => !drawnKeys.has(key))
 	const group = mapNonEmpty(spec.family.group, () => supply.column(internal("scan group")))
 	const slot = supply.column(internal("scan slot"))
@@ -568,8 +568,9 @@ const columnOf = (
 	c: FillColumn
 ): Built => {
 	const waits = new Set<ColumnKey>()
+	const drawnKeys = drawnKeysOf(spec)
 	const holding = (key: ColumnKey): Expr | undefined => {
-		if (drawnKeysOf(spec).has(key) && !drawn.has(key)) {
+		if (drawnKeys.has(key) && !drawn.has(key)) {
 			waits.add(key)
 		}
 		const scanned = layout.scanned.get(key)
@@ -599,7 +600,7 @@ const columnOf = (
 	const value = ownValue(
 		spec.member,
 		(key) => {
-			if (drawnKeysOf(spec).has(key)) {
+			if (drawnKeys.has(key)) {
 				return holding(key)
 			}
 			const column = layout.own.get(key)
