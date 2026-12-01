@@ -32,7 +32,9 @@
  * where a bare type name resolves to the installation's row type or domain, and the generator draws a steered case
  * under that path, its B taking such a name, while the pairing is pending. It requires, under that path, a relation
  * named text too, whose row type `<schema>.text` is the name of the type every row is read back as (rowsSql), so the
- * reads of (b) meet it on every run, not only when the rotating stream draws text among the catalog's names.
+ * reads of (b) meet it on every run, not only when the rotating stream draws text among the catalog's names. And it
+ * requires a relation aliased onto its own table, B naming it anew under a name that converts to that table, and so
+ * naming its key anew, which Structure's check of a containment over the key reads through (aliasedKeyDrawGen).
  *
  * Every verdict is PostgreSQL's: its refusal of a statement, its catalog of both installations, and its reading of the
  * rows. The features are the rename kinds a path made by successor, the intents it made, what the draft declared, the
@@ -63,19 +65,23 @@ import {
 } from "#test/support/pg/migrate-gen/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** A renamed path on the grizzle-first path over a catalog type's name, and over text's: what renamedPaths requires. */
+/**
+ * A renamed path on the grizzle-first path over a catalog type's name, and over text's, and one that aliases a relation
+ * onto its own table: what renamedPaths requires.
+ */
 const renamedSituations: ReadonlyArray<Reached<Feature>> = [
 	["grizzle-first path", "catalog-type name"],
-	["grizzle-first path", "a relation named text"]
+	["grizzle-first path", "a relation named text"],
+	"a relation aliased onto its table"
 ] as const
 
 /** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
 export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: renamedSituations,
-	/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, or over
-	 * text's, on the grizzle-first path while it is pending (paths.fixtures.ts renamedCaseSteered), so its steered phase
-	 * is one case per situation, derived. */
+	/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, over
+	 * text's, on the grizzle-first path, or the stated path of a relation aliased onto its table, while it is pending
+	 * (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case per situation, derived. */
 	budget: { floor: 1, steered: renamedSituations.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
@@ -143,6 +149,12 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 			since: "2026-11-21"
 		},
 		{
+			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.8.0.0.0.0.0.0"),
+			reason:
+				"an aliased relation's key named anew, read by Structure's check of the containment over it before Publish attached it under that name: an internal compiler error of the draft (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46)",
+			since: "2026-12-01"
+		},
+		{
 			token: ReplayToken(
 				"test/pg/migrate/paths.test.ts#renamedPaths:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2ge.0.0.0.0.1.0.0.0.0.0"
 			),
@@ -152,6 +164,12 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/diff/diff.ts",
+			original: "\t\tconst index = old?.name === c.name ? this.swapName(t, c.name) : c.name\n",
+			replacement: "\t\tconst index = old !== undefined ? this.swapName(t, c.name) : c.name\n",
+			why: "A key the target names anew on a table it keeps (an aliased relation's) is built under a temporary and attached under its name only in Publish, so Structure's check of the containment over it reads through a key that does not stand yet: the draft is refused as an internal compiler error (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46)."
+		},
 		{
 			file: "test/support/pg/migrate-gen/support.ts",
 			original: 'const asText = printType(builtinType("text"))',

@@ -20,6 +20,8 @@ import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { PropertyFailed } from "#test/support/oracle/runner.ts"
 import {
+	aliasedKeyDrawGen,
+	aliasesOntoItsTable,
 	carryChain,
 	catalogRenamedDrawGen,
 	directVersion,
@@ -68,6 +70,7 @@ export type Feature =
 	| AmbientFeature
 	| "catalog-type name"
 	| "a relation named text"
+	| "a relation aliased onto its table"
 
 const failed = (report: string) => Effect.fail(new PropertyFailed({ report: report }))
 
@@ -136,6 +139,9 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				for (const feature of ambientFeatures(ambient)) {
 					notes.pair(feature, "a relation named text")
 				}
+			}
+			if (aliasesOntoItsTable(p)) {
+				notes.note("a relation aliased onto its table")
 			}
 			noteRenames(notes, p)
 			notes.note(p.choose ? "the path's renames declared" : "every removal declared a drop")
@@ -225,22 +231,25 @@ interface RenamedCase {
 }
 
 /**
- * A renamed path's case under its steering: the path pathDrawGen draws, or, while the steering leaves a relation named
- * text pending, one whose B renames a relation to it, or, while it leaves a catalog-type name pending, one whose B takes
- * one; and the ambient session, its path the installation-first one while the steering leaves that path's pairing
- * with a catalog type's name or with a relation named text pending. Both are the sketch, so a kept case runs them as
- * drawn.
+ * A renamed path's case under its steering: the path pathDrawGen draws, or, while the steering leaves a relation aliased
+ * onto its table pending, the stated path whose B does so under a data step (aliasedKeyDrawGen), or, while it leaves a
+ * relation named text pending, one whose B renames a relation to it, or, while it leaves a catalog-type name pending,
+ * one whose B takes one; and the ambient session, its path the installation-first one while the steering leaves that
+ * path's pairing with a catalog type's name or with a relation named text pending. Both are the sketch, so a kept case
+ * runs them as drawn.
  */
 export const renamedCaseSteered: Steered<RenamedCase, Feature>["under"] =
 	(steering) => (source) => {
 		const names = (feature: Feature): boolean =>
 			Option.exists(steering, (pending) => pending.names(feature))
 		const draw = source.draw(
-			names("a relation named text")
-				? textRenamedDrawGen
-				: names("catalog-type name")
-					? catalogRenamedDrawGen
-					: pathDrawGen
+			names("a relation aliased onto its table")
+				? aliasedKeyDrawGen
+				: names("a relation named text")
+					? textRenamedDrawGen
+					: names("catalog-type name")
+						? catalogRenamedDrawGen
+						: pathDrawGen
 		)
 		const ambient = source.draw(ambientSessionGen)
 		return {

@@ -3205,6 +3205,86 @@ export const resolveLegalIntents = (
 	sketch: IntentSketch & { readonly kind: "legal" }
 ): RenamedPath => statedRenamed(legalIntentPath(sketch).path)
 
+/** R0 keyed by a, mutable, under the name `name`, its fields `fields`. */
+const mutableR0 = (name: string, fields: ReadonlyArray<string>): GenRelation =>
+	statedRelation(
+		name,
+		Arr.map(fields, (f) => ({ name: f, type: int4Type })),
+		["a"],
+		true
+	)
+
+/** R1 keyed by a, which R0's key, under `r0`, contains. */
+const containedR1 = (r0: GenRelation): GenSchema => ({
+	...statedSchema([r0, ints("R1", ["a"], ["a"])], []),
+	containments: [containedIn("R1", "a", r0.name, "a")]
+})
+
+/**
+ * B aliases R0 as R0_, a name converting to R0's own table, which it keeps, so B names R0's key anew, and adds R0_ a
+ * field; C names it R0 again beside another. R1 is contained in R0's key, and B's Structure checks the containment, a
+ * data step reading R0_ through the target's key: built under a temporary and attached under its name in Publish, the
+ * key stood only after the check, an internal compiler error of the draft (TC18's rotating case 171, seed 0xe4c6cd46).
+ */
+const aliasedKeyUnderDataStep: StatedRenamedPath = plantedRename(
+	{
+		a: containedR1(mutableR0("R0", ["a"])),
+		b: containedR1(mutableR0("R0_", ["a", "b"])),
+		c: containedR1(mutableR0("R0", ["a", "b", "c"]))
+	},
+	{ R0: [one(1n), one(2n)], R1: [one(1n)] },
+	{
+		a: statedOrigins(
+			[
+				["R0", "R0"],
+				["R1", "R1"]
+			],
+			[
+				["R0.a", "R0.a"],
+				["R1.a", "R1.a"]
+			]
+		),
+		b: statedOrigins(
+			[
+				["R0_", "R0"],
+				["R1", "R1"]
+			],
+			[
+				["R0_.a", "R0.a"],
+				["R0_.b", "R0.b"],
+				["R1.a", "R1.a"]
+			]
+		),
+		c: statedOrigins(
+			[
+				["R0", "R0"],
+				["R1", "R1"]
+			],
+			[
+				["R0.a", "R0.a"],
+				["R0.b", "R0.b"],
+				["R0.c", "R0.c"],
+				["R1.a", "R1.a"]
+			]
+		)
+	},
+	false,
+	{ toB: ["alias"], toC: [] }
+)
+
+/** The stated path of an aliased relation's key read by a data step of the migration that names it anew. */
+export const aliasedKeyDrawGen: Gen<RenamedDraw> = constant({
+	kind: "stated",
+	path: aliasedKeyUnderDataStep
+})
+
+/** Whether a path's B names a relation anew under a name converting to its own table, which it keeps. */
+export const aliasesOntoItsTable = (p: RenamedPath): boolean =>
+	Arr.some(p.path.b.schema.relations, (r) => {
+		const was = p.origins.b.relations.get(r.name)
+		return was !== undefined && was !== r.name && converted(was) === converted(r.name)
+	})
+
 /**
  * The renamed paths the generated paths found once, each stated by value (StatedRenamedPath): the findings a suite's
  * space draws through statedRenamedDrawGen, so each is a case the space makes and a kept case's token names it.
@@ -3217,7 +3297,8 @@ const statedRenamedPaths = [
 	renamedWithRetype,
 	statisticsOverRetyped,
 	statisticsOfRenamedRelation,
-	payloadRostersRenamed
+	payloadRostersRenamed,
+	aliasedKeyUnderDataStep
 ] as const
 
 /** A finding of the generated renamed paths, drawn as its stated path: the arm a suite draws its kept findings by. */

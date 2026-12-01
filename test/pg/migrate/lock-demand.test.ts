@@ -227,6 +227,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 3's indexes declares R1's dependency of b on d: its restore reads each column's number by a query over pg_attribute, pg_class and pg_namespace, the three kept locked with their seven indexes, which the count left out and the names probe read after BEGIN had hidden, so the file held 18 locks past the 11 its meta stated (LOCKS-P3, seed 88888)",
 			since: "2026-11-26"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0.0.0.0.1.0.0.2.1.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"B aliases R0 as R0_, which keeps R0's table and names its key anew, beside an added field: Structure checks R1's containment in R0_ through the new key, which the draft built under a temporary and attached under its name only in Publish, an internal compiler error of the draft (TC18, rotating seed 0xe4c6cd46)",
+			since: "2026-12-01"
 		}
 	],
 	kills: [

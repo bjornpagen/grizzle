@@ -3224,7 +3224,13 @@ class Differ {
 	 * the backfill has drawn every value they read (backfill.ts).
 	 *
 	 * A table holds one primary key: one the target names anew on a table it keeps (an aliased relation's) follows the
-	 * removed one (Fate swapped), which it replaces in the same ALTER TABLE, the old dropped before the new is added. */
+	 * removed one (Fate swapped), which it replaces in the same ALTER TABLE, the old dropped before the new is added.
+	 *
+	 * A key's index is built under the key's own name wherever no index of the previous installation holds that name,
+	 * a new key's and a renamed key's alike, and under a temporary (swapName) only where the key it replaces holds it:
+	 * so a data step of Structure that reads through the target's key finds that key's build by its name and the
+	 * drafter moves it before the step (render/advise.ts indexesBeforeReaders), where a build under a temporary left the
+	 * key's name standing only from Publish's attach, after every data step that reads through it. */
 	ownConstraint(
 		v: Installed & { readonly kind: "primaryKey" | "unique" | "check" },
 		arrival: Arrival
@@ -3287,7 +3293,7 @@ class Differ {
 			])
 			return
 		}
-		const index = replace ? this.swapName(t, c.name) : c.name
+		const index = old?.name === c.name ? this.swapName(t, c.name) : c.name
 		this.buildConcurrently({
 			kind: "createIndex",
 			name: index,
