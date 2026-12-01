@@ -2,7 +2,7 @@
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { defineConfig } from "#adapter/config/define.ts"
 import {
 	assembledSchema,
@@ -84,7 +84,7 @@ export const heapConfig = (c: HeapCase) => {
 		installations: () => Promise.resolve({ schemas: [base], logins: logins }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
-		connection: () => offlineOwner
+		connection: Effect.succeed(offlineOwner)
 	})
 }
 

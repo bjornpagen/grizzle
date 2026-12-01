@@ -7,7 +7,7 @@ export { Array as Arr } from "effect"
 export type { Brand, Option } from "effect"
 export { defineConfig } from "#adapter/config/define.ts"
 export { roleNameOf } from "#adapter/served/served.ts"
-export type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+export type { GrizzleConfig } from "#adapter/types/config.ts"
 export type { DbOf } from "#adapter/types/db.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export {

@@ -3,9 +3,10 @@ import type { GrizzleConfig } from "#adapter/types/config.ts"
 
 /**
  * The configurations defineConfig typed, by identity. The command line reads only these: a configuration is always
- * `export default defineConfig({ ... })`, so an Effect password, whose requirements and error channel exist only in its
- * type, is always one defineConfig's signature typed as an Effect of a Redacted, failing with CredentialError, with no
- * requirement.
+ * `export default defineConfig({ ... })`, so its connection and its password, whose requirements and error channels
+ * exist only in their types, are always ones defineConfig's signature typed: the connection an Effect requiring at
+ * most FileSystem and Path, and the password a function of a role returning an Effect of a Redacted, failing with
+ * CredentialError, with no requirement.
  */
 const defined = new WeakMap<object, GrizzleConfig>()
 

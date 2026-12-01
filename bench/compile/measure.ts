@@ -184,7 +184,7 @@ const offline: DbConnection = {
 		servername: "localhost"
 	},
 	database: "offline",
-	password: Redacted.make("offline")
+	password: () => Effect.succeed(Redacted.make("offline"))
 }
 
 const owner: MigrationConnectionConfig = { ...offline, role: "bench_owner" }
@@ -213,7 +213,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 		installations: () => Promise.resolve({ schemas: [made.base], logins: [made.web] }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
-		connection: () => owner
+		connection: Effect.succeed(owner)
 	})
 	const load: ConfigLoader = (at) => Effect.succeed({ file: at, value: config, closure: () => [] })
 	const generate = yield* command("generate", ["generate", file, "--name", "init"], dir, load)

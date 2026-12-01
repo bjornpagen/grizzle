@@ -334,15 +334,15 @@ const twinOf = (
 			}),
 			() => Effect.orDie(grizzle(bin, "uninstall", env))
 		)
-		const connection = (role: string) => ({
-			...connectionTo(cluster, database.name, passwordOf(cluster, role)),
+		const connection = {
+			...connectionTo(cluster, database.name, (role) => Effect.succeed(passwordOf(cluster, role))),
 			rolePrefix
-		})
+		}
 		const layers = yield* stepOf(
 			"building the login's layers",
 			Layer.build(
-				gRuntime.DbLayer.make({ ...connection(server), login, pool }).pipe(
-					Layer.provide(gRuntime.LiveSource.layer({ ...connection(decoder), login }))
+				gRuntime.DbLayer.make({ ...connection, login, pool }).pipe(
+					Layer.provide(gRuntime.LiveSource.layer({ ...connection, login }))
 				)
 			)
 		)

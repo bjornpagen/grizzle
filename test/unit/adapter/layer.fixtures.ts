@@ -45,7 +45,7 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  * config no connection can use fails the layer before any connection.
  *
  * Over drawn configs of both transports (over the network: tricky hosts, never a path, servernames, databases and
- * passwords, a Redacted or an Effect password, a CA as one PEM text or a list; over a Unix socket: tricky absolute
+ * passwords, the password a function of the role, a CA as one PEM text or a list; over a Unix socket: tricky absolute
  * directories and no password; pool bounds across their ranges, their ends included; a verify or none) for a login
  * whose roles read no context, a valid one builds its layer, which opens no session until a Db is opened on it. The
  * same config with one fault injected, each a refusal the typed DbConfig already rules out but a JavaScript caller can
@@ -149,8 +149,8 @@ const PlainServed = compiledServed(Plain)
 export const ClaimingServed = compiledServed(Claiming)
 
 /**
- * A valid config: every rule parseConnection states holds; over the network the password a Redacted or an Effect
- * yielding one, over a Unix socket none, `password` then the mark a fault injects beside the socket.
+ * A valid config: every rule parseConnection states holds; over the network the password a function of the role
+ * returning an Effect yielding a Redacted, over a Unix socket none, `password` then the mark a fault injects beside the socket.
  */
 interface Drawn<C extends DbConfigShape<typeof Plain> = DbConfigShape<typeof Plain>> {
 	readonly config: C
@@ -166,7 +166,6 @@ const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Pla
 	const database = source.draw(textGen)
 	/** Marked, so a refusal quoting it cannot be mistaken for one that spells a setting's name alike. */
 	const password = `pw-${source.draw(textGen)}`
-	const lazy = source.draw(boolean)
 	const ca = source.draw(
 		oneOf<string | ReadonlyArray<string>>([
 			map(textGen, pem),
@@ -194,7 +193,7 @@ const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Pla
 			database,
 			pool: { max },
 			login: PlainServed,
-			password: lazy ? Effect.succeed(Redacted.make(password)) : Redacted.make(password),
+			password: () => Effect.succeed(Redacted.make(password)),
 			...(verify ? { verify: () => Effect.succeed({}) } : {})
 		}
 	}
@@ -493,8 +492,17 @@ const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm>
 		? [
 				[
 					"refused DbConfig.password",
-					map(element<unknown>(["plain text", undefined, 42, { value: "x" }, null]), (password) =>
-						fault(setting("password"), "top", { password })
+					map(
+						element<unknown>([
+							"plain text",
+							undefined,
+							42,
+							{ value: "x" },
+							null,
+							Redacted.make("x"),
+							Effect.succeed(Redacted.make("x"))
+						]),
+						(password) => fault(setting("password"), "top", { password })
 					)
 				] as const
 			]

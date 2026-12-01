@@ -417,6 +417,12 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/config.ts",
+				original: "\tif (!Effect.isEffect(connectionSetting)) {",
+				replacement: '\tif (typeof connectionSetting !== "function") {',
+				why: "The configuration's connection is read as a function to call, so an Effect, the one form a connection takes, is refused as no connection (R60); the property fails."
+			},
+			{
+				file: "packages/grizzle/src/cli/config.ts",
 				original: "\tif (!Predicate.isObject(value)) {",
 				replacement: "\tif (false) {",
 				why: 'Operator mutant (boolean-return) at packages/grizzle/src/cli/config.ts:141 in isObject: `typeof v === "object" && v !== null && !Arr.isArray(v)` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6). Restated where the configuration reads Predicate.isObject (lane UNIFY7).'

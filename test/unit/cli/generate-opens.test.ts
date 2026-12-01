@@ -66,7 +66,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 								Promise.resolve({ schemas: [pairs.schema], logins: [pairs.login] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
-							connection: () => offlineOwner
+							connection: Effect.succeed(offlineOwner)
 						}),
 						file
 					),

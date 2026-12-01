@@ -183,7 +183,7 @@ export const coveredWhereMigrated = (install: InstallSpec, c: Case<Feature>) =>
 						installations: () => Promise.resolve({ schemas: [built.made.base], logins: logins }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
-						connection: () => offlineOwner
+						connection: Effect.succeed(offlineOwner)
 					}),
 					file
 				),

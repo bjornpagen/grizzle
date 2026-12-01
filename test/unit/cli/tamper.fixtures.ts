@@ -280,7 +280,7 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "SchemaEntryRefused":
 		case "LoginEntryRefused":
 		case "ConnectionRefused":
-		case "ConnectionThrew":
+		case "ConnectionFailed":
 		case "ConnectionEnvironmentRefused":
 		case "TreeUnread":
 		case "FolderExists":

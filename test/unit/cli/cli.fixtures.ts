@@ -22,7 +22,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { CommandLine, GenerateMode } from "#cli/args.ts"
 import {
 	type ArgumentsRefused,
@@ -1092,15 +1092,16 @@ const inserted = (
  */
 export const valueOf = (
 	s: ConfigSketch
-): { readonly value: unknown; readonly connection: () => MigrationConnectionConfig } => {
+): { readonly value: unknown; readonly connection: GrizzleConfig["connection"] } => {
 	const values = Arr.map(s.schemas, built)
 	const at = (i: number) => defined(values[i], "a configured schema")
 	const prefixed = Option.match(prefixOf(s), {
 		onNone: () => offlineOwner,
 		onSome: (rolePrefix) => ({ ...offlineOwner, rolePrefix })
 	})
-	const connection = (): MigrationConnectionConfig =>
+	const connection = Effect.succeed<MigrationConnectionConfig>(
 		s.broken ? { ...prefixed, transport: { ...prefixed.transport, port: 70000 } } : prefixed
+	)
 	const schemas = Arr.map(values, (v) => v.schema)
 	const logins = [
 		...Arr.map(s.logins, (i) => at(i).server),

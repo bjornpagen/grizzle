@@ -1099,7 +1099,7 @@ export const tappedSession = (
 						driver: pgDriver,
 						transport: tap.transport,
 						database: options.database,
-						password: options.password
+						password: () => Effect.succeed(options.password)
 					},
 					options.role
 				),

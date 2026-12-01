@@ -172,7 +172,7 @@ export default g.defineConfig({
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
-	connection: () => ({
+	connection: Effect.succeed({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -184,9 +184,10 @@ export default g.defineConfig({
 		},
 		database: "app",
 		role: "app_owner",
-		password: Config.Redacted("MIGRATION_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		)
+		password: () =>
+			Config.Redacted("MIGRATION_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			)
 	})
 })
 ```
@@ -203,7 +204,8 @@ export const logins = [Web] as const
 `generate`, `check` and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read only the
 committed migrations directory, so they load no schema. Keep the config file free of static imports of your schemas:
 `./certs.ts` exports your database's CA bundle as a string, and imports nothing of the schemas. Only `grizzle migrate`,
-`grizzle drift`, `grizzle roles` and `grizzle uninstall` call `connection`, so `generate` and `check` run in CI with
+`grizzle drift`, `grizzle roles` and `grizzle uninstall` run `connection`, an Effect run under the command line's
+`FileSystem` and `Path`, so `generate` and `check` run in CI with
 no database in reach.
 
 The migrations directory holds a directory for exactly the configured installations. To remove an installation, run
@@ -276,9 +278,10 @@ const web = ManagedRuntime.make(
 	gRuntime.DbLayer.make({
 		...connection,
 		login: WebServed,
-		password: Config.Redacted("WEB_DB_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		),
+		password: () =>
+			Config.Redacted("WEB_DB_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			),
 		pool: { max: 10 },
 		verify: (token) =>
 			Effect.tryPromise({
@@ -909,27 +912,31 @@ roles. Split trust by login: whoever holds the web login's password can act as a
 export const Indexer = g.login(Blog, "indexer", [g.role(Blog, "crawler", g.wholeEntriesOf(Blog))])
 ```
 
-The password is a `Redacted`, or an Effect that yields one for each new connection, so rotated credentials and RDS IAM
-tokens need no restart:
+The password is a function of the PostgreSQL role grizzle signs in as, returning an Effect that yields a `Redacted`,
+called for each new connection: rotated credentials need no restart, and a credential that depends on the role, an
+RDS IAM token signed per user or a password held per role, needs no connection per login, so one connection value
+serves every login of an installation and its decoder login. A password the same for every role ignores its
+argument:
 
 ```ts
 import IndexerServed from "./migrations/blog/served/indexer.ts"
 
-/** The indexer signs a fresh RDS IAM token for every connection it opens. */
+/** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({
 	...connection,
 	login: IndexerServed,
 	pool: { max: 2 },
-	password: Effect.tryPromise({
-		try: () =>
-			new Signer({
-				hostname: "db.internal",
-				port: 5432,
-				region: "us-east-1",
-				username: gRuntime.roleNameOf(IndexerServed, connection)
-			}).getAuthToken(),
-		catch: (cause) => new g.CredentialError({ cause })
-	}).pipe(Effect.map(Redacted.make))
+	password: (role) =>
+		Effect.tryPromise({
+			try: () =>
+				new Signer({
+					hostname: "db.internal",
+					port: 5432,
+					region: "us-east-1",
+					username: role
+				}).getAuthToken(),
+			catch: (cause) => new g.CredentialError({ cause })
+		}).pipe(Effect.map(Redacted.make))
 })
 ```
 

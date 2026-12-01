@@ -98,7 +98,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
-				connection: () => offlineOwner
+				connection: Effect.succeed(offlineOwner)
 			})
 			const ws = yield* fs.makeTempDirectoryScoped({ directory: dir, prefix: "guarded-" })
 			const [generated, generate] = yield* counts.sites(

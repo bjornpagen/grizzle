@@ -941,7 +941,7 @@ export const generatedDrafting = (
 							installations: () => Promise.resolve(installations),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
-							connection: () => offlineOwner
+							connection: Effect.succeed(offlineOwner)
 						}),
 						generatedConfig
 					)

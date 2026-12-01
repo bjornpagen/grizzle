@@ -202,7 +202,7 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 					installations: () => Promise.resolve({ schemas: [S], logins: [app] }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
-					connection: () => offlineOwner
+					connection: Effect.succeed(offlineOwner)
 				}),
 				file
 			),

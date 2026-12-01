@@ -133,6 +133,12 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					'\t\t\treturn keys.includes("password")\n\t\t\t\t? Result.fail(faultAt(where, "password", { kind: "socketPassword" }))\n\t\t\t\t: Result.succeed(transport)',
 				replacement: "\t\t\treturn Result.succeed(transport)",
 				why: "A password beside a Unix socket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: "\tPredicate.isFunction(given) ? Option.some(given) : Option.none()",
+				replacement: "\tOption.some(given)",
+				why: "A password that is no function of the role, a constant Redacted or Effect among them, is admitted, so the credential stage calls what cannot be called, and a connection grizzle signs in as another role would sign in with one role's credential (R29)."
 			}
 		]
 	})

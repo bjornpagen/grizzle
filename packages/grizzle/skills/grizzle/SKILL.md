@@ -32,7 +32,7 @@ export default g.defineConfig({
 	/** Required: the bytes of the longest role prefix an installation is under, 0 where none is (a test harness states its own). */
 	rolePrefixBytes: 0,
 	/** Required: where grizzle migrate and grizzle drift connect, as the role that owns the schemas, built only when they run. */
-	connection: () => ({
+	connection: Effect.succeed({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -44,9 +44,10 @@ export default g.defineConfig({
 		},
 		database: "app",
 		role: "app_owner",
-		password: Config.Redacted("MIGRATION_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		)
+		password: () =>
+			Config.Redacted("MIGRATION_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			)
 	})
 })
 ```
@@ -202,8 +203,9 @@ export default g.defineConfig({
   when the owner is closed.
 - `connection` is the migration role's: `driver` (the pg module), `transport` (`kind: "sslRequest"`, `host`, `port`,
   `open`, which returns a new socket, `ca` and `servername`; TLS is always verify-full, the server certificate chaining
-  to `ca` and naming `servername`), `database`, `role`, `password` (a Redacted, or an Effect yielding one, evaluated for
-  each connection attempt: an RDS IAM token, a secret manager's lookup). grizzle bounds no connection attempt: it
+  to `ca` and naming `servername`), `database`, `role`, `password` (a function of the role grizzle signs in as,
+  returning an Effect yielding a Redacted, called for each connection attempt: an RDS IAM token signed for that role, a
+  secret manager's lookup; `() => Effect.succeed(p)` where it is the same for every role). grizzle bounds no connection attempt: it
   waits for the server's answer or the operating system's failure. README "Logins, connecting and RDS IAM" shows the RDS IAM password with `@aws-sdk/rds-signer`.
 - On the database's own machine, `transport` may be the server's Unix socket instead: `{ kind: "unixSocket",
   directory, port }`, the socket file `<directory>/.s.PGSQL.<port>` (`unix_socket_directories`, `port`). It takes no
@@ -211,8 +213,9 @@ export default g.defineConfig({
   offers over no Unix socket, and the kernel names the calling operating-system account, which `pg_hba.conf`
   authenticates (`local <database> <role> peer map=<map>`, the account mapped to the role in `pg_ident.conf`). A
   server that asks for a password there is refused, `PasswordAsked`; nothing is sent.
-- Never write a credential into the config file: read it where the config runs, as the password Effect does.
-- `connection` is a function: only `migrate` and `drift` call it, so `generate`, `check` and `names` read no cluster
+- Never write a credential into the config file: read it where the config runs, as the password function does.
+- `connection` is an Effect, run under the command line's `FileSystem` and `Path` (read a CA file through them), its
+  failure or defect refused as `ConnectionFailed`: only `migrate`, `drift`, `roles` and `uninstall` run it, so `generate`, `check` and `names` read no cluster
   setting and no CA file, and `check` runs in CI where no cluster is reachable. `migrate` and `drift` refuse a process environment that
   sets `PGREPLICATION`, which node-postgres would send at their session's startup, at the stage environment. Every
   session grizzle opens, a login's and the migration identity's, plans generically (`plan_cache_mode` at
@@ -745,16 +748,18 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   import * as gRuntime from "@bjornpagen/grizzle/runtime"
   import WebServed from "./migrations/blog/served/web.ts"
 
-  export const WebLayer = gRuntime.DbLayer.make({ ...connection, login: WebServed, password, pool, verify })
+  export const WebLayer = gRuntime.DbLayer.make({ ...connection, login: WebServed, pool, verify })
   const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
   const feed = yield* db.workload.memberFeed.once({ params: {}, facts: {} })
   ```
 
-  `connection` is the config's connection without its `role` and its password, which are the migration role's
-  (`DbLayer.make` refuses a `role` as an unknown setting): `driver: pgDriver` (`import pgDriver from "pg"`), the
+  `connection` is the config's connection without its `role`, which is the migration role's (`DbLayer.make` refuses
+  a `role` as an unknown setting): `driver: pgDriver` (`import pgDriver from "pg"`), the
   `transport` (`{ kind: "sslRequest", host, port, open: () => new net.Socket(), ca, servername }`, always
   verify-full, or `{ kind: "unixSocket", directory, port }` on the database's machine) and the `database`.
-  `password` is the login's own, none over a Unix socket, and `pool` is `{ max }`:
+  Its `password` is the installation's one function of the role, which grizzle calls with the login's role
+  (`roleNameOf(WebServed, connection)`), none over a Unix socket, so every login of the installation spreads the same
+  value; `pool` is `{ max }`:
   each session is kept open once opened, for the layer's life, never closed for being idle.
   grizzle states no number of its own: a `Db` call waits for a session until it gets one or is interrupted, a
   connection attempt for the server's answer or the operating system's failure, and an interrupted statement ends once
@@ -767,7 +772,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   generate`. `roleNameOf(WebServed, connection)` is the login's PostgreSQL role, the file's stem under the connection's
   `rolePrefix`. `WebServed.decoder` is the installation's decoder login the file names, typed by the login: a
   `DecoderLogin` where its type proves it serves a read, so `roleNameOf(WebServed.decoder, connection)` is the role
-  `LiveSource.layer` logs in as, whose password is the layer's, with no narrowing; `{ kind: "none" }` where it proves it
+  `LiveSource.layer` logs in as, its password the connection's function called with that role, with no narrowing; `{ kind: "none" }` where it proves it
   serves none; either, narrowed by `kind`, where its type cannot tell (`AnyLogin`). Read the file through `served`,
   never as JSON, whose encoding is grizzle's own. `Db.open` contacts nothing and
   checks nothing of the database: grizzle assumes it is the one the snapshot was migrated to, and the request's first
@@ -986,10 +991,11 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   login, `__live_<digest>`, and a role set aside while logins are renamed, `__aside_<digest>`, fit under it. Drafted SQL names each role as psql's variable
   `:"<stem>"` and the current database as `:"DBNAME"`, which `migrate` fills; write a role the same way in a data step. The migration that adds a login creates its role; the operator
   gives it a password, or, for an RDS IAM login, `GRANT rds_iam TO <role> WITH INHERIT TRUE, SET FALSE`, and the IAM
-  signer's user name is `roleNameOf(login, connection)`. grizzle never sets either. The migration that gives the
+  signer's user name is the role the password function is called with, `roleNameOf(login, connection)`. grizzle
+  never sets either. The migration that gives the
   installation its live source, once a login serves a read, creates its decoder login, which a reading login's served
   file names, `roleNameOf(served.decoder, connection)`; the operator gives it a password too, the one
-  `LiveSource.layer` takes. Never find it by scanning `pg_roles`. A login holds only USAGE on the
+  the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
   schema, SELECT on the ledger and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
   everything else it does as one of its roles, one per transaction. The drift check takes a membership beyond the
   login's roles as no drift only with SET FALSE and no ADMIN, and only while the login's effective privileges on the

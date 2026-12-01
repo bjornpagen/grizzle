@@ -235,7 +235,7 @@ const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 					driver: pgDriver,
 					transport: transportOf.sslRequest.value,
 					database: "work",
-					password: Redacted.make("secret"),
+					password: () => Effect.succeed(Redacted.make("secret")),
 					pool
 				}
 			: { driver: pgDriver, transport: transportOf.unixSocket.value, database: "work", pool }

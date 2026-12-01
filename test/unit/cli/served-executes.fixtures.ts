@@ -269,7 +269,7 @@ export const servedRoles = (c: Case) =>
 					installations: () => Promise.resolve({ schemas: [Base], logins: [loginOf(c.roles)] }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
-					connection: () => offlineOwner
+					connection: Effect.succeed(offlineOwner)
 				}),
 				file
 			),

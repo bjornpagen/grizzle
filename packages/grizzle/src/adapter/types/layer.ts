@@ -90,12 +90,14 @@ export interface UnixSocketTransport {
 }
 
 /**
- * A connection's password: a Redacted, or an Effect evaluated for each connection attempt, so a rotating credential
- * needs no restart.
+ * A connection's password, a function of the PostgreSQL role grizzle signs in as: grizzle chooses the role (a login's
+ * `<rolePrefix>__<login>`, roleNameOf, its installation's decoder login's, or the migration role), and calls it with
+ * that role's name for each connection attempt, then runs the Effect it returns, so one connection serves every login
+ * of an installation, a credential signed per role (an RDS IAM token) or held per role needs no connection per login,
+ * and a rotating one needs no restart. A password the same for every role ignores its argument:
+ * `() => Effect.succeed(password)`.
  */
-export type ConnectionPassword =
-	| Redacted.Redacted
-	| Effect.Effect<Redacted.Redacted, CredentialError>
+export type ConnectionPassword = (role: string) => Effect.Effect<Redacted.Redacted, CredentialError>
 
 /**
  * Where a connection goes and how it authenticates, which a DbLayer's config and the migration connection share: the

@@ -231,7 +231,7 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
-				connection: () => unreachable
+				connection: Effect.succeed(unreachable)
 			})
 			const ws = yield* fs.makeTempDirectoryScoped({ directory: dir, prefix: "startup-" })
 			const command = (name: "check" | "migrate" | "drift") =>

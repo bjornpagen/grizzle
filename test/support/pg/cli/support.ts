@@ -170,7 +170,7 @@ export const offlineConnection: SslRequestConnection = {
 		servername: pgPin.host
 	},
 	database: "offline",
-	password: Redacted.make(offlinePassword)
+	password: () => Effect.succeed(Redacted.make(offlinePassword))
 }
 
 /** The migration identity's connection to no cluster, for a configuration no test migrates with. */
@@ -189,15 +189,15 @@ const credentialsOf = (
 	as: ConnectionAs
 ): { readonly role: string; readonly password: ConnectionPassword } => {
 	if (as.kind === "role") {
-		return { role: as.role, password: Redacted.make(as.password) }
+		return { role: as.role, password: () => Effect.succeed(Redacted.make(as.password)) }
 	}
 	switch (as.password) {
 		case "wrong":
-			return { role: pgCluster.owner, password: Redacted.make(wrongPassword) }
+			return { role: pgCluster.owner, password: () => Effect.succeed(Redacted.make(wrongPassword)) }
 		case "effect":
-			return { role: pgCluster.owner, password: Effect.sync(() => cluster.password) }
+			return { role: pgCluster.owner, password: () => Effect.sync(() => cluster.password) }
 		case "owner":
-			return { role: pgCluster.owner, password: cluster.password }
+			return { role: pgCluster.owner, password: () => Effect.succeed(cluster.password) }
 	}
 }
 
@@ -224,7 +224,7 @@ export const connectionOf = (
  */
 export const configOf = (
 	spec: ConfigSpec,
-	connection: () => MigrationConnectionConfig
+	connection: GrizzleConfig["connection"]
 ): GrizzleConfig => {
 	const built = Arr.map(spec.schemas, (s) =>
 		s.fixture === "ledger" ? ledger(s.name) : shop(s.name, s.version, s.workload)
@@ -308,12 +308,12 @@ export const specConfig = (
 		const spec = trustedJson<ConfigSpec>(text)
 		switch (spec.connection.kind) {
 			case "offline":
-				return configOf(spec, () => offlineOwner)
+				return configOf(spec, Effect.succeed(offlineOwner))
 			case "member": {
 				const member = spec.connection
 				const reached = yield* memberAt(member.port)
 				const cluster = budgeted(reached, connectionBudget(commandConnections))
-				return configOf(spec, () => connectionOf(cluster, member))
+				return configOf(spec, Effect.succeed(connectionOf(cluster, member)))
 			}
 		}
 	})

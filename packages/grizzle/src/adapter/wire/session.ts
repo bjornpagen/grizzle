@@ -27,8 +27,8 @@
  *     account from the socket itself (peer authentication), and the client reaches whatever listens at the socket
  *     file, which only an account that may write its directory can put there. pg is told `ssl: false`, so PGSSLMODE
  *     never turns TLS on for it.
- * - Password. Over the network, a Redacted, or an Effect evaluated once per connection attempt, under the services of
- *   the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
+ * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
+ *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
  *   client holds those services only until its connection is set up, so one the server never asked for a password
  *   keeps no lease's context. Its CredentialError fails the attempt at the stage credential, as the failure's reason; a
@@ -359,7 +359,7 @@ const messageRefusals: ReadonlyMap<string, () => ConnectRefusal> = new Map<
 ])
 
 /**
- * The password Effect of an attempt died or was interrupted: a defect of the operation that opened the session, never
+ * The password function of an attempt threw, or its Effect died or was interrupted: a defect of the operation that opened the session, never
  * a connection failure. The password function rejects with it, so the attempt's end can tell it from pg's failures.
  */
 class PasswordDefect extends Data.TaggedError("PasswordDefect")<{ readonly defect: unknown }> {}
@@ -444,32 +444,32 @@ export interface AttemptServices {
 /**
  * The password of one connection attempt: a function pg calls when the server asks for one. pg is never given a text,
  * which it would read as unset when empty, falling back to PGPASSWORD and then to a password file; a function it calls,
- * whatever it yields. Over the network it yields the Redacted or runs the Effect under the services `current` holds
- * then (networkPassword); over a Unix socket, where a connection carries no password, it rejects with PasswordAsked,
+ * whatever it yields. Over the network it runs the password the configured function gives for the session's role,
+ * under the services `current` holds then (networkPassword); over a Unix socket, where a connection carries no password, it rejects with PasswordAsked,
  * which fails the attempt with nothing sent.
  */
 const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promise<string>) => {
 	const transport = spec.transport
 	switch (transport.kind) {
 		case "sslRequest":
-			return networkPassword(transport.password, services)
+			return networkPassword(transport.password, spec.role, services)
 		case "unixSocket":
 			return () => Promise.reject(new PasswordAsked())
 	}
 }
 
 /**
- * A network connection's password function (passwordOf): the Redacted, or the Effect run under the services `current`
- * holds when pg calls it. A typed failure rejects with the CredentialError, which fails the attempt at the credential
- * stage; a defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
+ * A network connection's password function (passwordOf): the configured function called with `role`, the role the
+ * session signs in as, and the Effect it returns run under the services `current` holds when pg calls it. A typed
+ * failure rejects with the CredentialError, which fails the attempt at the credential stage; a throw of the function, a
+ * defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
  */
 const networkPassword = (
 	configured: ParsedSslRequest["password"],
+	role: string,
 	services: AttemptServices
 ): (() => Promise<string>) => {
-	const secret: Effect.Effect<Redacted.Redacted, CredentialError> = Redacted.isRedacted(configured)
-		? Effect.succeed(configured)
-		: configured
+	const secret = Effect.suspend(() => configured(role))
 	return () =>
 		Effect.runPromiseWith(services.current)(
 			secret.pipe(

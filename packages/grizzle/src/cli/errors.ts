@@ -397,7 +397,7 @@ const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
 
 /**
  * A setting no configuration has (`unknown`), one whose value is not of its kind (`malformed`), or the connection
- * not given as a function (`unconnected`).
+ * not given as an Effect (`unconnected`).
  */
 type SettingFault =
 	| { readonly kind: "unknown"; readonly setting: string }
@@ -415,7 +415,7 @@ export class SettingRefused extends Data.TaggedError("SettingRefused")<{
 			case "malformed":
 				return malformedSettingText[fault.setting]
 			case "unconnected":
-				return "connection must be a function returning where grizzle migrate and grizzle drift connect, as the role that owns the schemas"
+				return "connection must be an Effect yielding where grizzle migrate and grizzle drift connect, as the role that owns the schemas"
 		}
 	}
 }
@@ -530,14 +530,15 @@ export class ConnectionRefused extends Data.TaggedError(
 }
 
 /**
- * The configuration's `connection` threw instead of returning where `grizzle migrate` and `grizzle drift` connect:
- * `thrown` is what it threw, its cause held Redacted, and the refusal states its name and message (Thrown).
+ * The configuration's `connection` Effect failed or died instead of yielding where `grizzle migrate` and `grizzle
+ * drift` connect: `thrown` is its failure or its defect, its cause held Redacted, and the refusal states its name and
+ * message (Thrown).
  */
-export class ConnectionThrew extends Data.TaggedError("ConnectionThrew")<{
+export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `connection threw ${saidText(this.thrown.said)}; it must return where grizzle migrate and grizzle drift connect`
+		return `connection failed with ${saidText(this.thrown.said)}; it must yield where grizzle migrate and grizzle drift connect`
 	}
 }
 
@@ -919,7 +920,7 @@ type CliReason =
 	| SchemaEntryRefused
 	| LoginEntryRefused
 	| ConnectionRefused
-	| ConnectionThrew
+	| ConnectionFailed
 	| ConnectionEnvironmentRefused
 	| TreeRefused
 	| AbandonedInstallation
@@ -954,7 +955,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	SchemaEntryRefused: "config",
 	LoginEntryRefused: "config",
 	ConnectionRefused: "config",
-	ConnectionThrew: "config",
+	ConnectionFailed: "config",
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
 	AbandonedInstallation: "filesystem",

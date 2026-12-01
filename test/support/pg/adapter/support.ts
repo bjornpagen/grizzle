@@ -1,7 +1,6 @@
-import { Array as Arr, Effect, Redacted, type Scope } from "effect"
-import type { CredentialError } from "#adapter/errors/credential.ts"
+import { Array as Arr, Effect, type Scope } from "effect"
 import type { BatchRefused } from "#adapter/errors/failures.ts"
-import type { PoolBounds, SslRequestTransport } from "#adapter/types/layer.ts"
+import type { ConnectionPassword, PoolBounds, SslRequestTransport } from "#adapter/types/layer.ts"
 import { type ApartFailure, oneShotStatement } from "#adapter/wire/batch.ts"
 import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
@@ -59,13 +58,13 @@ export const substrateLogin = (
 	})
 export interface PoolOptions {
 	/**
-	 * What the pool's sessions send as their password: the credentials' own, or another (a rotating Effect, a wrong one).
+	 * What the pool's sessions send as their password: the credentials' own, or another function of the role (a rotating one, a wrong one).
 	 */
 	readonly password:
 		| { readonly kind: "credentials" }
 		| {
 				readonly kind: "given"
-				readonly password: Redacted.Redacted | Effect.Effect<Redacted.Redacted, CredentialError>
+				readonly password: ConnectionPassword
 		  }
 	readonly pool: PoolBounds
 	/**

@@ -3,7 +3,7 @@
  * directory EOCG_GRIZZLE_MIGRATIONS names (a twin's scratch directory), and installed by `grizzle migrate` into the
  * database EOCG_GRIZZLE_DATABASE names under the role prefix EOCG_GRIZZLE_ROLE_PREFIX, as the cluster's owner,
  * EOCG_GRIZZLE_ROLE, reached on EOCG_GRIZZLE_PORT with the CA EOCG_GRIZZLE_CA and the password EOCG_GRIZZLE_PASSWORD.
- * `grizzle generate` never calls the connection, so it reads none of the connection's variables, and `grizzle migrate`
+ * `grizzle generate` never runs the connection, so it reads none of the connection's variables, and `grizzle migrate`
  * and `grizzle uninstall` never import the installations (installations.ts).
  */
 import net from "node:net"
@@ -23,21 +23,29 @@ export default g.defineConfig({
 	 * @formatConstant `gz_` (3, test/support/runner.ts) + `c_` (2) + 16 + `_` (1) + 16 = 38 bytes
 	 */
 	rolePrefixBytes: 38,
-	connection: () => ({
-		driver: pg,
-		transport: {
-			kind: "sslRequest",
-			host: serverName,
-			port: Effect.runSync(Config.Port("EOCG_GRIZZLE_PORT")),
-			open: () => new net.Socket(),
-			ca: Effect.runSync(Config.String("EOCG_GRIZZLE_CA")),
-			servername: serverName
-		},
-		database: Effect.runSync(Config.String("EOCG_GRIZZLE_DATABASE")),
-		role: Effect.runSync(Config.String("EOCG_GRIZZLE_ROLE")),
-		rolePrefix: Effect.runSync(Config.String("EOCG_GRIZZLE_ROLE_PREFIX")),
-		password: Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		)
+	connection: Effect.gen(function* () {
+		const port = yield* Config.Port("EOCG_GRIZZLE_PORT")
+		const ca = yield* Config.String("EOCG_GRIZZLE_CA")
+		const database = yield* Config.String("EOCG_GRIZZLE_DATABASE")
+		const role = yield* Config.String("EOCG_GRIZZLE_ROLE")
+		const rolePrefix = yield* Config.String("EOCG_GRIZZLE_ROLE_PREFIX")
+		return {
+			driver: pg,
+			transport: {
+				kind: "sslRequest",
+				host: serverName,
+				port,
+				open: () => new net.Socket(),
+				ca,
+				servername: serverName
+			},
+			database,
+			role,
+			rolePrefix,
+			password: () =>
+				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
+					Effect.mapError((cause) => new g.CredentialError({ cause }))
+				)
+		} as const
 	})
 })

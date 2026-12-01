@@ -259,7 +259,7 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  *   from `least`;
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
  *   certificates;
- * - `password`: a Redacted or an Effect yielding one;
+ * - `password`: a function of the role a connection signs in as, returning an Effect yielding a Redacted;
  * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
  *   snapshot.json, as an import of it yields;
  * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `attester`: a function, since
@@ -339,7 +339,7 @@ const ruleText = (rule: SettingRule): string => {
 		case "readableCertificates":
 			return "must be PEM certificate text TLS reads as certificates"
 		case "password":
-			return "must be a Redacted or an Effect yielding one, evaluated for each connection attempt"
+			return "must be a function of the role a connection signs in as, returning an Effect yielding a Redacted, called for each connection attempt"
 		case "servedLogin":
 			return "must be a served login, its served module's or compileServed's"
 		case "builtLogin":

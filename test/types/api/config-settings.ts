@@ -21,7 +21,7 @@ const valueOf: { readonly [S in Setting]: string } = {
 	installations: "() => Promise.resolve({ schemas: [Root] as const, logins: [] })",
 	migrations: '"migrations"',
 	rolePrefixBytes: "0",
-	connection: "() => connection"
+	connection: "connection"
 }
 
 /** A setting no configuration has, and its value: the setting the deleted domains were declared under. */
@@ -63,7 +63,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/config-
 const configHeader: ReadonlyArray<string> = [
 	'export const Item = relation("Item", { id: int4 }, ["id"])',
 	'export const Root = schema("Root", [Item], [])',
-	"export declare const connection: MigrationConnectionConfig",
+	'export declare const connection: GrizzleConfig["connection"]',
 	""
 ]
 

@@ -9,7 +9,7 @@ import {
 	String as Str
 } from "effect"
 import { definedConfig } from "#adapter/config/define.ts"
-import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { GrizzleConfig } from "#adapter/types/config.ts"
 import {
 	type CliError,
 	ConfigReadsGenerated,
@@ -44,12 +44,12 @@ import { parseRolePrefixBound, type RolePrefixBound } from "#compiler/plan/migra
  *   none is (core/identity.ts RolePrefixBound). A login or role whose PostgreSQL role would pass PostgreSQL's 63 bytes
  *   under a prefix of that length (core/identity.ts longestRoleBytes) is refused by name, its role, its bytes and the
  *   limit, before any command writes anything; and the connection's `rolePrefix` is held to it (connection.ts).
- * - `connection`: where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect
- *   (connection.ts). It is kept as given and checked only by them: generate, check and names never read it, and the
- *   configuration refuses only its absence.
+ * - `connection`: the Effect that yields where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle
+ *   uninstall` connect (connection.ts). It is kept as given and run only by them: generate, check and names never run
+ *   it, and the configuration refuses only its absence.
  *
- * A plain object is refused with the fix, to wrap it in defineConfig: an Effect password's requirements and error
- * channel exist only in its type, which defineConfig's signature checks. Every setting is required and nothing else is
+ * A plain object is refused with the fix, to wrap it in defineConfig: the connection's and its password's requirements
+ * and error channels exist only in their types, which defineConfig's signature checks. Every setting is required and nothing else is
  * configurable: an unknown key is refused, so a misspelt one is never ignored. The default export is checked here
  * before any command runs, and nothing of its installations is imported: only generate, check and draft-key import and
  * read them (installations.ts).
@@ -81,10 +81,10 @@ export interface ResolvedConfig {
 	 */
 	readonly installations: () => Promise<unknown>
 	/**
-	 * The configuration's connection as given, a function only `grizzle migrate`, `grizzle drift`, `grizzle roles` and
-	 * `grizzle uninstall` call, and check what it returns (connection.ts).
+	 * The configuration's connection as given, an Effect only `grizzle migrate`, `grizzle drift`, `grizzle roles` and
+	 * `grizzle uninstall` run, and check what it yields (connection.ts).
 	 */
-	readonly connection: () => MigrationConnectionConfig
+	readonly connection: GrizzleConfig["connection"]
 }
 
 /** Refuses a setting of a configuration `value` that no configuration has. */
@@ -137,7 +137,7 @@ const resolveConfigWith = (
 	if (rolePrefixBytes === undefined) {
 		return malformedSetting("rolePrefixBytes")
 	}
-	if (typeof connectionSetting !== "function") {
+	if (!Effect.isEffect(connectionSetting)) {
 		return Result.fail(cliError(new SettingRefused({ fault: { kind: "unconnected" } })))
 	}
 	const migrations = path.resolve(directory, migrationsSetting)

@@ -97,7 +97,7 @@ export default g.defineConfig({
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
-	connection: () => ({
+	connection: Effect.succeed({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -109,9 +109,10 @@ export default g.defineConfig({
 		},
 		database: "app",
 		role: "app_owner",
-		password: Config.Redacted("MIGRATION_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		)
+		password: () =>
+			Config.Redacted("MIGRATION_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			)
 	})
 })
 

@@ -131,7 +131,7 @@ const main = Effect.gen(function* () {
 		/** node-postgres, as an application imports it beside grizzle, read once the measured imports are done. */
 		const pg = yield* Effect.promise(() => import("pg"))
 		const login = runtime.served<ColdLogin>(file, "server")
-		const password: Redacted.Redacted = Redacted.make(target.password)
+		const password = Redacted.make(target.password)
 		const connection = {
 			driver: pg.default,
 			transport: {
@@ -152,15 +152,14 @@ const main = Effect.gen(function* () {
 		const layer = Layer.provide(
 			runtime.DbLayer.make({
 				...connection,
-				password,
+				password: () => Effect.succeed(password),
 				pool: { max: 1 },
 				login
 			}),
 			runtime.LiveSource.layer({
 				...connection,
-				password: Effect.die(
-					new Error("the cold probe reads by once, so its live source asks no decoder")
-				),
+				password: () =>
+					Effect.die(new Error("the cold probe reads by once, so its live source asks no decoder")),
 				login
 			})
 		)

@@ -88,15 +88,14 @@ export { shop }
 
 /** The configuration file every project holds: the schema module's shop and login, never connecting. */
 const configText = `import * as g from "@bjornpagen/grizzle"
+import { Effect } from "effect"
 import { server, shop } from "./${schemaModule}"
 
 export default g.defineConfig({
 	installations: () => Promise.resolve({ schemas: [shop], logins: [server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
-	connection: () => {
-		throw new Error("generate never connects")
-	}
+	connection: Effect.die(new Error("generate never connects"))
 })
 `
 

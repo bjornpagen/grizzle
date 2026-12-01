@@ -255,7 +255,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 				installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
-				connection: () => offlineOwner
+				connection: Effect.succeed(offlineOwner)
 			})
 			const ran = yield* cliOver(dir, config, ["generate", configName])
 			assert.equal(ran.code, 0, `grizzle generate: ${ran.stderr}`)

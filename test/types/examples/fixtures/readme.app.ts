@@ -52,9 +52,10 @@ const web = ManagedRuntime.make(
 	gRuntime.DbLayer.make({
 		...connection,
 		login: WebServed,
-		password: Config.Redacted("WEB_DB_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		),
+		password: () =>
+			Config.Redacted("WEB_DB_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			),
 		pool: { max: 10 },
 		verify: (token) =>
 			Effect.tryPromise({
@@ -113,21 +114,22 @@ export const calls = (workspace: string) =>
 		return [...first, ...next]
 	})
 
-/** The indexer signs a fresh RDS IAM token for every connection it opens. */
+/** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({
 	...connection,
 	login: IndexerServed,
 	pool: { max: 2 },
-	password: Effect.tryPromise({
-		try: () =>
-			new Signer({
-				hostname: "db.internal",
-				port: 5432,
-				region: "us-east-1",
-				username: gRuntime.roleNameOf(IndexerServed, connection)
-			}).getAuthToken(),
-		catch: (cause) => new g.CredentialError({ cause })
-	}).pipe(Effect.map(Redacted.make))
+	password: (role) =>
+		Effect.tryPromise({
+			try: () =>
+				new Signer({
+					hostname: "db.internal",
+					port: 5432,
+					region: "us-east-1",
+					username: role
+				}).getAuthToken(),
+			catch: (cause) => new g.CredentialError({ cause })
+		}).pipe(Effect.map(Redacted.make))
 })
 
 /** A job on the database's machine signs in over its Unix socket, as the account it runs as. */

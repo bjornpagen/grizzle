@@ -3,7 +3,7 @@
  *
  * - Agreement: a connection drawn with tricky parts (reserved and non-ASCII characters in the role, password, database,
  *   host, servername and socket directory, the host never a path, IPv6 hosts, ports across their range, a CA as one
- *   text or a list, a password Redacted or an Effect, or a Unix socket's directory, an absolute path, and no password)
+ *   text or a list, the password a function of the role, or a Unix socket's directory, an absolute path, and no password)
  *   resolves to exactly the drawn role and connection, its CA the bundle TLS is handed: the parse of the connection
  *   (adapter/connection/config.ts, whose faults test/unit/adapter/layer.test.ts injects through DbLayer.make) plus the
  *   role and the password kept as given, and the driver as the three classes it reads off the given module once (its
@@ -11,10 +11,11 @@
  * - The role, the one setting a migration connection adds: one that is not a nonempty string, or none, is refused at
  *   stage config as a ConnectionRefused whose setting is `["connection", "role"]` and whose rule is a nonempty string
  *   (SettingFault), and no refusal holds the password.
- * - A connection function that throws (an Error, an application's tagged error holding the password Redacted, a value
- *   that is no Error, an Error whose message throws when read), each holding the password, is refused at stage config
- *   as ConnectionThrew, which holds exactly what was thrown, Redacted, and states of it exactly an Error's name and
+ * - A connection Effect that dies, its code throwing (an Error, an application's tagged error holding the password Redacted, a
+ *   value that is no Error, an Error whose message throws when read), each holding the password, is refused at stage
+ *   config as ConnectionFailed, which holds exactly its failure or defect, Redacted, and states of it exactly an Error's name and
  *   message, nothing of a value that is no Error, and an unreadable message as unreadable: so it states no password.
+ * - A connection Effect that reads its CA through the command line's FileSystem resolves to the CA it read.
  * - The process environment, the one node-postgres reads: drawn with `PGOPTIONS` and `PGREPLICATION` each absent, empty
  *   or at a text, a migration's is refused at stage environment exactly when one holds a text, with a
  *   ConnectionEnvironmentRefused naming the first of them and quoting no value, since an owner's session sets no
@@ -30,10 +31,10 @@ import { assert, lacksText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec, Redacted } from "effect"
+import { Array as Arr, Effect, FileSystem, Record as Rec, Redacted } from "effect"
 import { startupVariableNames } from "#adapter/connection/environment.ts"
 import { ConnectionEnvironmentRefused } from "#adapter/errors/failures.ts"
-import { calledConnection, ownerEnvironment, resolveConnection } from "#cli/connection.ts"
+import { ownerEnvironment, resolveConnection, runConnection } from "#cli/connection.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
 import {
 	processEnvironment,
@@ -60,7 +61,8 @@ import {
 	thrownCase,
 	type ThrownKind,
 	thrownKinds,
-	typedOf
+	typedOf,
+	typedReading
 } from "#test/unit/cli/connection.fixtures.ts"
 
 /**
@@ -130,14 +132,29 @@ export const theConfigurationsConnectionGeneratedRefusesARoleThatIsNoNonemptyStr
 		]
 	})
 
+/** The command line's FileSystem as a test gives it: `files` read by path, every other operation unsupported. */
+const withFiles =
+	(files: Readonly<Record<string, string>>) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+		Effect.provideService(
+			effect,
+			FileSystem.FileSystem,
+			FileSystem.makeNoop({
+				readFileString: (path) =>
+					Rec.has(files, path)
+						? Effect.succeed(files[path] ?? "")
+						: Effect.die(new Error(`no file ${path}`))
+			})
+		)
+
 /**
- * The configuration's connection, generated refuses a connection that throws at stage config, holding what it threw,
- * stating an Error's message and never the password.
+ * The configuration's connection, generated refuses a connection Effect that dies at stage config, holding
+ * its failure or defect, stating an Error's message and never the password.
  *
  * Budget: its suite's count before the conversion (unit/cli/connection-threw: 100 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtStageConfigHoldingWhatItThrewStatingAnErrorsMessageAndNeverThePassword =
+export const theConfigurationsConnectionGeneratedRefusesAConnectionThatFailsOrDiesAtStageConfigHoldingItsCauseStatingAnErrorsMessageAndNeverThePassword =
 	property.explore(
 		(source) =>
 			[source.draw(element(thrownKinds)), source.draw(textPart), source.draw(drawnGen)] as const,
@@ -147,19 +164,17 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 			check:
 				(_, c: Case<ThrownKind>) =>
 				([kind, said, d]) =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
 						c.note(kind)
 						const thrown = thrownCase(kind, said, d.password)
-						const refused = refusedAt(
-							calledConnection(() => {
-								throw thrown.value
-							}),
-							"stage",
-							"config"
-						)
+						const connect = Effect.sync(() => {
+							throw thrown.value
+						}).pipe(Effect.as(typedOf(d)))
+						const result = yield* Effect.result(connect.pipe(runConnection, withFiles({})))
+						const refused = refusedAt(result, "stage", "config")
 						const reason = refused.reason
-						if (reason._tag !== "ConnectionThrew") {
-							return assert.fail(`a ConnectionThrew, not ${reason._tag}`)
+						if (reason._tag !== "ConnectionFailed") {
+							return assert.fail(`a ConnectionFailed, not ${reason._tag}`)
 						}
 						assert.ok(
 							Redacted.isRedacted(reason.thrown.cause),
@@ -167,7 +182,7 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 						)
 						assert.ok(
 							Redacted.value(reason.thrown.cause) === thrown.value,
-							"the refusal holds exactly what was thrown"
+							"the refusal holds exactly what the connection failed or died with"
 						)
 						assert.deepEqual(
 							reason.thrown.said,
@@ -177,7 +192,7 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 					}),
 			oracle: {
 				kind: "specification",
-				name: "what a refusal states of a thrown value (cli/errors.ts Said), and the value itself"
+				name: "what a refusal states of a failure or defect (cli/errors.ts Said), and the value itself"
 			},
 			budget: { floor: 25, steered: 0 },
 			kept: [],
@@ -187,10 +202,58 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 					original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
 					replacement: '\tError.isError(value) && "_tag" in value',
 					why: 'Operator mutant (conjunct) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `Error.isError(value) && "_tag" in value`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				},
+				{
+					file: "packages/grizzle/src/cli/connection.ts",
+					original: "\t\t\tCause.hasInterruptsOnly(cause)\n\t\t\t\t? Effect.interrupt",
+					replacement: "\t\t\t!Cause.hasInterruptsOnly(cause)\n\t\t\t\t? Effect.failCause(cause)",
+					why: "A connection Effect's failure or defect is not refused as ConnectionFailed but passes through as the command's own defect, holding what the application failed with unredacted (R60)."
 				}
 			]
 		}
 	)
+
+/**
+ * The configuration's connection, generated, read as an Effect that reads its CA through the command line's
+ * FileSystem, resolves to exactly the CA it read: the connection runs under the services the command line gives it.
+ */
+export const theConfigurationsConnectionReadsItsCaThroughTheCommandLinesFileSystem =
+	property.explore((source) => [source.draw(drawnGen), source.draw(textPart)] as const, {
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			([d, name]) =>
+				Effect.gen(function* () {
+					const path = `/certs/${name}.pem`
+					const ca = `-----BEGIN CERTIFICATE-----\nMIIB${name.length}\n-----END CERTIFICATE-----\n`
+					const connect = Effect.gen(function* () {
+						const fs = yield* FileSystem.FileSystem
+						const read = yield* Effect.orDie(fs.readFileString(path))
+						return typedReading(d, read)
+					})
+					const resolved = yield* connect.pipe(runConnection, withFiles({ [path]: ca }))
+					assert.deepEqual(
+						resolved.transport.kind === "sslRequest" ? resolved.transport.ca : [ca],
+						[ca],
+						"the CA the connection read through the FileSystem"
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the CA text the test's FileSystem holds at the read path"
+		},
+		budget: { floor: 10, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/connection.ts",
+				original: "\tconnect.pipe(",
+				replacement: '\tEffect.die(new Error("the connection is called as a function")).pipe(',
+				why: "The connection is not run as the Effect the configuration gives, under the command line's services, so the CA it reads never reaches the parse (R60); the property fails."
+			}
+		]
+	})
 
 /**
  * The migration's process environment, generated refuses at stage environment exactly the environments that set

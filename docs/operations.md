@@ -37,7 +37,7 @@ export default g.defineConfig({
 	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
-	connection: () => ({
+	connection: Effect.succeed({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -49,9 +49,10 @@ export default g.defineConfig({
 		},
 		database: "app",
 		role: "app_owner",
-		password: Config.Redacted("MIGRATION_PASSWORD").pipe(
-			Effect.mapError((cause) => new g.CredentialError({ cause }))
-		)
+		password: () =>
+			Config.Redacted("MIGRATION_PASSWORD").pipe(
+				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			)
 	})
 })
 ```
@@ -75,10 +76,11 @@ Every setting is required, and nothing else is configurable:
   63 bytes under a prefix that long, naming the role, its bytes and the limit, before anything is written, so
   `generate` never drafts a role `migrate` would cut short; and every command that connects refuses a connection whose
   `rolePrefix` is longer.
-- **`connection`**: a function returning where `migrate`, `drift`, `roles` and `uninstall` connect, as the
-  role that owns the schemas. Only they call it, so `generate`, `check` and `names` read no cluster setting and no CA file, and
-  run in CI where no cluster is reachable. Its password is a `Redacted` or an Effect evaluated for each connection
-  attempt; over the server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none. Its
+- **`connection`**: an Effect yielding where `migrate`, `drift`, `roles` and `uninstall` connect, as the
+  role that owns the schemas, run under the command line's `FileSystem` and `Path`, so it reads a CA file as any Effect
+  does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
+  no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
+  role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none. Its
   `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two
   installations on one cluster" below.
 
@@ -520,8 +522,9 @@ continue from the pause until the guest sets its wall clock), and then the first
 `commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. grizzle depends on
 no platform's package.
 
-**RDS with IAM authentication.** The password is an Effect that signs a token for each connection attempt;
-`@aws-sdk/rds-signer` signs locally, without a network call, for the user `roleNameOf(EtlServed, connection)` names. Grant that role
+**RDS with IAM authentication.** The password is a function of the role grizzle signs in as, returning an Effect
+that signs a token for that role at each connection attempt; `@aws-sdk/rds-signer` signs locally, without a network
+call, so one installation connection serves every login and the decoder login alike. Grant each login role
 `rds_iam` with `GRANT rds_iam TO <role> WITH INHERIT TRUE, SET FALSE`. `grizzle drift` judges what a login can do, not
 how its memberships are spelled: a membership beyond the login's roles is no drift when it carries SET FALSE and no
 ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger).
@@ -537,16 +540,17 @@ export const RdsEtlLayer = gRuntime.DbLayer.make({
 	...connection,
 	login: EtlServed,
 	pool: { max: 2 },
-	password: Effect.tryPromise({
-		try: () =>
-			new Signer({
-				hostname: "db.internal",
-				port: 5432,
-				region: "us-east-1",
-				username: gRuntime.roleNameOf(EtlServed, connection)
-			}).getAuthToken(),
-		catch: (cause) => new g.CredentialError({ cause })
-	}).pipe(Effect.map(Redacted.make))
+	password: (role) =>
+		Effect.tryPromise({
+			try: () =>
+				new Signer({
+					hostname: "db.internal",
+					port: 5432,
+					region: "us-east-1",
+					username: role
+				}).getAuthToken(),
+			catch: (cause) => new g.CredentialError({ cause })
+		}).pipe(Effect.map(Redacted.make))
 })
 ```
 

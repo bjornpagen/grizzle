@@ -118,7 +118,7 @@ export const compilerAreas: Arr.NonEmptyReadonlyArray<string> = [
 /**
  * The bin of the checkout at `checkout` run over `argv` as probedBin runs it, in a directory holding a configuration
  * file, grizzle.config.ts, over an empty migrations directory, whose installations are a module that throws as it loads
- * and whose connection throws: what it loaded, as probedBin reads it, and whether it loaded the installations module.
+ * and whose connection dies: what it loaded, as probedBin reads it, and whether it loaded the installations module.
  */
 export const probedDeploy = (checkout: string, argv: ReadonlyArray<string>) =>
 	Effect.scoped(
@@ -135,13 +135,12 @@ export const probedDeploy = (checkout: string, argv: ReadonlyArray<string>) =>
 				Arr.join(
 					[
 						`import * as g from ${jsonText(`${checkout}/packages/grizzle/src/index.ts`)}`,
+						`import { Effect } from ${jsonText(`${checkout}/packages/grizzle/node_modules/effect/dist/index.js`)}`,
 						"export default g.defineConfig({",
 						`\tinstallations: () => import("./${installationsFile}"),`,
 						'\tmigrations: "migrations",',
 						"\trolePrefixBytes: 0,",
-						"\tconnection: () => {",
-						'\t\tthrow new Error("the probe connects nowhere")',
-						"\t}",
+						'\tconnection: Effect.die(new Error("the probe connects nowhere"))',
 						"})",
 						""
 					],

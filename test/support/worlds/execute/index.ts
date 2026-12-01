@@ -24,7 +24,13 @@ import { OpenError } from "#adapter/errors/execution.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { compileServed, type ServedRefusal } from "#adapter/public/compile.ts"
 import { served } from "#adapter/served/served.ts"
-import type { DbLayerOf, DbLayerService, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
+import type {
+	ConnectionPassword,
+	DbLayerOf,
+	DbLayerService,
+	ServedLogin,
+	ServedRole
+} from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -53,12 +59,7 @@ import {
 	installationOf,
 	parsedSchemaName
 } from "#test/support/kernel/naming.ts"
-import {
-	type DecoderCredential,
-	decodersIn,
-	type SourcedLayer,
-	servedSourcedLayer
-} from "#test/support/live-layer.ts"
+import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
@@ -598,7 +599,7 @@ export const draftedWorld = (install: InstallSpec, name: string) =>
 const worldOver = (
 	plan: WorldPlan,
 	installed: Installed,
-	decoderOf: DecoderCredential,
+	decoderOf: ConnectionPassword,
 	poolSize: Option.Option<number>
 ) =>
 	Effect.gen(function* () {

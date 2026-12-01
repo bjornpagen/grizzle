@@ -981,7 +981,7 @@ const configOf = (m: Model) => {
 			}),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
-		connection: () => offlineOwner
+		connection: Effect.succeed(offlineOwner)
 	})
 }
 

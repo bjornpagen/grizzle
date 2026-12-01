@@ -1,14 +1,15 @@
-import { Effect, Option, Result } from "effect"
+import { Cause, Effect, Option, Result } from "effect"
+import type { FileSystem, Path } from "effect"
 import { parseConnection, roleSettings } from "#adapter/connection/config.ts"
 import { startupVariableSet } from "#adapter/connection/environment.ts"
 import { ConnectionEnvironmentRefused } from "#adapter/errors/failures.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
-import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { ResolvedConfig } from "#cli/config.ts"
 import {
 	type CliError,
+	ConnectionFailed,
 	ConnectionRefused,
-	ConnectionThrew,
 	cliError,
 	thrownOf
 } from "#cli/errors.ts"
@@ -47,19 +48,21 @@ export const ownerEnvironment: Effect.Effect<void, CliError> = Effect.flatMap(
 )
 
 /**
- * The connection the configuration's `connection` function returns, called once, then parsed (resolveConnection): a
- * function that throws is refused as ConnectionThrew, which holds what it threw, its cause Redacted, and states its name
- * and message (errors.ts Thrown), so an application's own refusal reaches the person running the command.
+ * The connection the configuration's `connection` Effect yields, run once under the command line's FileSystem and
+ * Path, then parsed (resolveConnection): an Effect that fails or dies is refused as ConnectionFailed, which holds its
+ * failure or its defect, its cause Redacted, and states its name and message (errors.ts Thrown), so an application's
+ * own refusal reaches the person running the command. An interruption stays one, so SIGINT ends the command.
  */
-export const calledConnection = (
-	connect: () => MigrationConnectionConfig
-): Result.Result<MigrationConnection, CliError> =>
-	Result.flatMap(
-		Result.try({
-			try: connect,
-			catch: (thrown) => cliError(new ConnectionThrew({ thrown: thrownOf(thrown) }))
-		}),
-		resolveConnection
+export const runConnection = (
+	connect: GrizzleConfig["connection"]
+): Effect.Effect<MigrationConnection, CliError, FileSystem.FileSystem | Path.Path> =>
+	connect.pipe(
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.fail(cliError(new ConnectionFailed({ thrown: thrownOf(Cause.squash(cause)) })))
+		),
+		Effect.flatMap((typed) => Effect.fromResult(resolveConnection(typed)))
 	)
 
 /**
@@ -87,18 +90,15 @@ const withinBound = (
 
 /**
  * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect: the configuration's
- * connection, called once here, the one place a command calls it, in a process environment that sends no startup
+ * connection, run once here, the one place a command runs it, in a process environment that sends no startup
  * variable (ownerEnvironment), under a role prefix within the configuration's rolePrefixBytes (withinBound).
  */
 export const migrationConnection = (
 	config: ResolvedConfig
-): Effect.Effect<MigrationConnection, CliError> =>
-	Effect.andThen(
-		ownerEnvironment,
-		Effect.fromResult(
-			Result.flatMap(
-				calledConnection(() => config.connection()),
-				(connection) => withinBound(connection, config.rolePrefixBytes)
-			)
+): Effect.Effect<MigrationConnection, CliError, FileSystem.FileSystem | Path.Path> =>
+	ownerEnvironment.pipe(
+		Effect.andThen(runConnection(config.connection)),
+		Effect.flatMap((connection) =>
+			Effect.fromResult(withinBound(connection, config.rolePrefixBytes))
 		)
 	)

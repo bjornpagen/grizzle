@@ -71,7 +71,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 						installations: () => Promise.resolve({ schemas: [gridSchema], logins: [] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
-						connection: () => offlineOwner
+						connection: Effect.succeed(offlineOwner)
 					})
 					const owned = owning(gridSchema)
 					const ws = yield* workspace("literal-pack")

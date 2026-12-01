@@ -102,8 +102,8 @@ const hostGen: Gen<string> = oneOf<string>([
 ])
 
 /**
- * A drawn connection's transport: over the network, with its host, servername, CA and password, the password a
- * Redacted or an Effect yielding one; or over a Unix socket, its directory an absolute path of tricky text, with no
+ * A drawn connection's transport: over the network, with its host, servername and CA, signing in with the drawn
+ * password, a function of the role; or over a Unix socket, its directory an absolute path of tricky text, with no
  * password.
  */
 type DrawnTransport =
@@ -113,7 +113,6 @@ type DrawnTransport =
 			readonly port: number
 			readonly servername: string
 			readonly ca: "one" | "list"
-			readonly passwordForm: "redacted" | "effect"
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
 
@@ -137,8 +136,7 @@ const transportGen: Gen<DrawnTransport> = oneOf<DrawnTransport>([
 		host: source.draw(hostGen),
 		port: source.draw(portGen),
 		servername: source.draw(oneOf([hostGen, textPart])),
-		ca: source.draw(element(["one", "list"])),
-		passwordForm: source.draw(element(["redacted", "effect"]))
+		ca: source.draw(element(["one", "list"]))
 	}),
 	(source) => ({
 		kind: "unixSocket",
@@ -161,7 +159,17 @@ const open = (): net.Socket => new net.Socket()
  * The configuration's connection of a drawn one: over the network its password one object a resolved connection keeps;
  * over a Unix socket none.
  */
-export const typedOf = (d: Drawn): MigrationConnectionConfig => {
+export const typedOf = (d: Drawn): MigrationConnectionConfig =>
+	typedReading(
+		d,
+		d.transport.kind === "sslRequest" && d.transport.ca === "list" ? [caText, caText] : caText
+	)
+
+/** The configuration's connection of a drawn one, over the network verifying against `ca`. */
+export const typedReading = (
+	d: Drawn,
+	ca: string | ReadonlyArray<string>
+): MigrationConnectionConfig => {
 	const target = { driver: pgDriver, database: d.database, role: d.role }
 	const t = d.transport
 	switch (t.kind) {
@@ -173,13 +181,10 @@ export const typedOf = (d: Drawn): MigrationConnectionConfig => {
 					host: t.host,
 					port: t.port,
 					open,
-					ca: t.ca === "one" ? caText : [caText, caText],
+					ca,
 					servername: t.servername
 				},
-				password:
-					t.passwordForm === "redacted"
-						? Redacted.make(d.password)
-						: Effect.sync(() => Redacted.make(d.password))
+				password: () => Effect.sync(() => Redacted.make(d.password))
 			}
 		case "unixSocket":
 			return {
@@ -275,7 +280,6 @@ const givenTransport = (t: MigrationConnectionConfig["transport"]): TransportFie
 export const connectionFeatures = [
 	"an IPv6 host",
 	"a role outside ASCII",
-	"a password Effect",
 	"a CA list",
 	"the highest port",
 	"a Unix socket"
@@ -290,7 +294,6 @@ export const notes = (d: Drawn): ReadonlyArray<ConnectionFeature> => {
 		[
 			["an IPv6 host", t.kind === "sslRequest" && Arr.some(ipv6Hosts, (h) => h === t.host)],
 			["a role outside ASCII", Arr.some(Str.split(d.role, ""), (unit) => unit > "\u007f")],
-			["a password Effect", t.kind === "sslRequest" && t.passwordForm === "effect"],
 			["a CA list", t.kind === "sslRequest" && t.ca === "list"],
 			["the highest port", t.port === 65535],
 			["a Unix socket", t.kind === "unixSocket"]
@@ -368,7 +371,7 @@ export const roleRefusal = (
 	lacksText(reported(refused), password, "the refusal holds the password")
 }
 
-/** What a connection function throws, each holding the password, as an application's code may. */
+/** What a connection Effect fails or dies with, each holding the password, as an application's code may. */
 export const thrownKinds = [
 	"an Error",
 	"a tagged error",
@@ -378,7 +381,7 @@ export const thrownKinds = [
 
 export type ThrownKind = (typeof thrownKinds)[number]
 
-/** An application's own refusal, as Effect.runSync throws a failed Effect's error: its message, the password Redacted. */
+/** An application's own refusal, a failed Effect's error: its message, the password Redacted. */
 class SettingMissing extends Data.TaggedError("SettingMissing")<{
 	readonly said: string
 	readonly password: Redacted.Redacted
@@ -388,7 +391,7 @@ class SettingMissing extends Data.TaggedError("SettingMissing")<{
 	}
 }
 
-/** What a connection function of `kind` throws, saying `said` and holding `password`, and what a refusal states of it. */
+/** What a connection Effect of `kind` fails or dies with, saying `said` and holding `password`, and what a refusal states of it. */
 interface ThrownCase {
 	readonly value: unknown
 	readonly said: Said

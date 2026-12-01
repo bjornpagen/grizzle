@@ -1,11 +1,9 @@
 import { createSecureContext, type SecureContext } from "node:tls"
 import * as Arr from "effect/Array"
 import * as Brand from "effect/Brand"
-import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Rec from "effect/Record"
-import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Str from "effect/String"
 import { readHost } from "#adapter/engine.ts"
@@ -276,16 +274,11 @@ const unknownKey = (
 	)
 
 /**
- * The password a block gives, read off its typed value so an Effect keeps the channels its type states: a Redacted
- * whose value is text, or an Effect; none for anything else a JavaScript caller passes.
+ * The password a block gives, read off its typed value so the function keeps the channels its type states: a function,
+ * which the credential stage calls with the role it signs in as; none for anything else a JavaScript caller passes.
  */
-const givenPassword = (given: DbConnection["password"]): Option.Option<ConnectionPassword> => {
-	if (Redacted.isRedacted(given)) {
-		const text: unknown = Redacted.value(given)
-		return typeof text === "string" ? Option.some(given) : Option.none()
-	}
-	return Effect.isEffect(given) ? Option.some(given) : Option.none()
-}
+const givenPassword = (given: DbConnection["password"]): Option.Option<ConnectionPassword> =>
+	Predicate.isFunction(given) ? Option.some(given) : Option.none()
 
 /** `text` as PEM certificate text: a text of more than whitespace; none for anything else. */
 const pemTextOf = (text: unknown): Option.Option<PemText> =>
@@ -502,8 +495,8 @@ export const parseConnection = <E>(
 	}
 	/**
 	 * The caller's block, read once at the boundary (core/host.ts readCaller): each own setting once. The password, read
-	 * off the typed block so an Effect keeps the channels its type states, is recognized by its library's own guard, a
-	 * Redacted of text or an Effect, and kept opaque: the credential stage reveals or runs it. The driver's three
+	 * off the typed block so the function keeps the channels its type states, is recognized as a function and kept
+	 * opaque: the credential stage calls it with its role and runs what it returns. The driver's three
 	 * classes are read off the typed block, once each, and so is the transport, whose own read copies its settings but
 	 * the caller's `open` (readTransport). Every other setting is plain data, copied as the read finds it, and every
 	 * later read is of the copy, never of the caller's block.

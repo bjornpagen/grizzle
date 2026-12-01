@@ -225,7 +225,7 @@ export const compiled = (c: Case, clocked: boolean) =>
 					installations: () => Promise.resolve({ schemas: [Box], logins: [app] }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
-					connection: () => offlineOwner
+					connection: Effect.succeed(offlineOwner)
 				}),
 				file
 			),

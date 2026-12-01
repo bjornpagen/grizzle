@@ -142,8 +142,9 @@ export const configurations = property.explore(aimed(configGen, refusalAims), {
 							if (sketch.executor === "in process") {
 								const config = yield* resolvedConfig(
 									defineConfig(
-										configOf({ schemas: specs, connection }, () =>
-											connectionOf(substrate.cluster, connection)
+										configOf(
+											{ schemas: specs, connection },
+											Effect.succeed(connectionOf(substrate.cluster, connection))
 										)
 									),
 									`${ws}/${configName}`

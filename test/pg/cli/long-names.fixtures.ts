@@ -170,8 +170,9 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				installations: () => Promise.resolve({ schemas: [world.schema], logins: [world.login] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
-				connection: () =>
+				connection: Effect.succeed(
 					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
+				)
 			})
 			const run = (command: string) => cliOver(dir, config, [command, configName])
 			if (n.past) {

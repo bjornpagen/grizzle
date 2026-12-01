@@ -85,7 +85,7 @@ export const config = defineConfig({
 	installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
-	connection: () => offlineOwner
+	connection: Effect.succeed(offlineOwner)
 })
 
 /** The derived facts snapshot.json records, by member, the closed facts by relation. */

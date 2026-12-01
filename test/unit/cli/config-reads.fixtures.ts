@@ -86,6 +86,7 @@ export const App = g.login(Book, "app", [Writer], {
 export const declaredFee = fee
 `,
 	[configName]: `import * as g from "@bjornpagen/grizzle"
+import { Effect } from "effect"
 import { App } from "./logins.ts"
 import { Book } from "./schema.ts"
 
@@ -93,9 +94,7 @@ export default g.defineConfig({
 	installations: () => Promise.resolve({ schemas: [Book], logins: [App] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
-	connection: () => {
-		throw new Error("grizzle generate connects to nothing")
-	}
+	connection: Effect.die(new Error("grizzle generate connects to nothing"))
 })
 `
 })

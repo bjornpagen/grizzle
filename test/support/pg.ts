@@ -19,10 +19,10 @@ import {
 } from "effect"
 import pgDriver, { Client, DatabaseError } from "pg"
 import { type ParsedConnection, parseConnection, roleSettings } from "#adapter/connection/config.ts"
-import type { CredentialError } from "#adapter/errors/credential.ts"
 import { BatchRefused } from "#adapter/errors/failures.ts"
 import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type {
+	ConnectionPassword,
 	DbConnection,
 	PoolBounds,
 	SslRequestConnection,
@@ -56,7 +56,7 @@ import { servedSession } from "#compiler/program/session.ts"
  * ~/.pgpass for it, as it would for an empty text given as the password itself. A server that asks for a password
  * refuses it.
  */
-export const noPassword: Redacted.Redacted = Redacted.make("")
+export const noPassword: ConnectionPassword = () => Effect.succeed(Redacted.make(""))
 
 /**
  * The fields of a PostgreSQL ErrorResponse that tests assert on: `code` is the SQLSTATE; the fields PostgreSQL may omit
@@ -725,17 +725,18 @@ const clusterTransport = (cluster: BudgetedCluster): SslRequestTransport =>
 
 /**
  * A connection to the local cluster's `database` as a plain Node caller writes one, on grizzle's public path: the pg
- * module as the caller imports it as the driver, the cluster's transport and `password`.
+ * module as the caller imports it as the driver, the cluster's transport and `password`, a function of the role signed
+ * in as, or one role's password, the same whatever role it is called with.
  */
 export const clusterConnection = (
 	cluster: BudgetedCluster,
 	database: string,
-	password: Redacted.Redacted | Effect.Effect<Redacted.Redacted, CredentialError>
+	password: Redacted.Redacted | ConnectionPassword
 ): SslRequestConnection => ({
 	driver: pgDriver,
 	transport: clusterTransport(cluster),
 	database,
-	password
+	password: Redacted.isRedacted(password) ? () => Effect.succeed(password) : password
 })
 
 /**

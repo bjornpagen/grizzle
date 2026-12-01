@@ -35,11 +35,11 @@ export const serverName = "localhost"
  */
 export const unboundedMillis = 2_147_483_647
 
-/** A connection to `database` on the cluster as grizzle takes one, signing in with `password`. */
+/** A connection to `database` on the cluster as grizzle takes one, signing in with `password`, a function of the role. */
 export const connectionTo = (
 	cluster: Cluster,
 	database: string,
-	password: Redacted.Redacted
+	password: gRuntime.ConnectionPassword
 ): gRuntime.SslRequestConnection => ({
 	driver: pg,
 	transport: {

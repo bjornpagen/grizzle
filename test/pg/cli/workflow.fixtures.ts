@@ -40,13 +40,14 @@ import type { CallError } from "#compiler/live/index.ts"
 
 import { assert, defined, lacksText } from "@bjornpagen/testing/assert"
 import { readLedger } from "#adapter/migrate/apply.ts"
+import type { ConnectionPassword } from "#adapter/types/layer.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { oneOf } from "#test/support/calls.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
-import { type DecoderCredential, decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
+import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.ts"
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
@@ -758,7 +759,7 @@ const runOpen = (r: Workspace, model: Model) =>
 		const servedV1 = yield* servedAt(schemaDir(r), v1.server)
 		/** Opened as the reader of that schema value, through its login's served file generate wrote, and read. */
 		/** The read, its layer given the installation's live source, whose decoder is issued in the read's own scope. */
-		const readIn = (decoderOf: DecoderCredential): Effect.Effect<unknown, OpenError | CallError> =>
+		const readIn = (decoderOf: ConnectionPassword): Effect.Effect<unknown, OpenError | CallError> =>
 			generated.version === 2
 				? withLayer(
 						Effect.scoped(

@@ -98,8 +98,9 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 						installations: () => Promise.resolve({ schemas: [w.schema], logins: [w.desk] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
-						connection: () =>
+						connection: Effect.succeed(
 							connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
+						)
 					})
 					const run = (command: string) => cliOver(ws, config, [command, configName])
 					const fresh = yield* Effect.forEach(["generate", "migrate", "drift"], (command) =>

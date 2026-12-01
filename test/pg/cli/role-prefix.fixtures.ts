@@ -97,7 +97,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 					migrations: "migrations",
 					rolePrefixBytes,
-					connection: () => ({
+					connection: Effect.succeed({
 						...connectionOf(substrate.cluster, ownerOn(substrate.cluster, i.database)),
 						...named(i)
 					})

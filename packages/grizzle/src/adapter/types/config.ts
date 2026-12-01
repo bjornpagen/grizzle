@@ -1,3 +1,4 @@
+import type { Config, Effect, FileSystem, Path, PlatformError } from "effect"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
 
@@ -53,8 +54,9 @@ export interface Installations {
  * configuration: it holds exactly the configured installations, so removing one is deleting its directory (and
  * uninstalling it), not editing the configuration alone.
  *
- * The connection is the application's to build, from whatever its deploy provides, when a command that connects asks
- * for it: a password Effect (an RDS IAM token, a secret manager's lookup) is evaluated for each connection attempt.
+ * The connection is the application's to build, an Effect a command that connects runs, under the command line's
+ * FileSystem and Path, so it reads a CA file or a secret as any Effect does; its password is a function of the role
+ * signed in as, called for each connection attempt (an RDS IAM token, a secret manager's lookup).
  *
  * The default export of a configuration file.
  */
@@ -74,8 +76,14 @@ export interface GrizzleConfig {
 	readonly rolePrefixBytes: number
 	/**
 	 * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect, and under which role
-	 * prefix (its `rolePrefix`), built when one of them runs: generate, check and names never
-	 * call it, so they read no cluster setting and no CA file, and run where no cluster is reachable.
+	 * prefix (its `rolePrefix`): an Effect each of them runs once, under the command line's FileSystem, Path and
+	 * ConfigProvider, failing as they fail (a CA file not read, a setting not set), its failure or defect refused as
+	 * ConnectionFailed. generate, check and names never run it, so they read no cluster setting and no CA file, and run
+	 * where no cluster is reachable.
 	 */
-	readonly connection: () => MigrationConnectionConfig
+	readonly connection: Effect.Effect<
+		MigrationConnectionConfig,
+		Config.ConfigError | PlatformError.PlatformError,
+		FileSystem.FileSystem | Path.Path
+	>
 }

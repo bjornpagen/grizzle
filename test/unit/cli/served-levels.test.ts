@@ -87,7 +87,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
-							connection: () => offlineOwner
+							connection: Effect.succeed(offlineOwner)
 						}),
 						file
 					),

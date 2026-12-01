@@ -2,7 +2,6 @@ import { Effect, Layer, type Redacted, Ref, Scope } from "effect"
 import { CredentialError } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { DbLayer, LiveSource } from "#adapter/public/layer.ts"
-import { roleNameOf } from "#adapter/served/served.ts"
 import type {
 	ConnectionPassword,
 	DbConfigShape,
@@ -33,12 +32,11 @@ export type SourcedLayer<L> = Layer.Layer<
 	Exclude<LiveOf<L>, LiveSourceService<LoginBase<L>>>
 >
 
-/** An installation's decoder login's credential by its role, issued once for the installation. */
-export type DecoderCredential = (role: string) => Effect.Effect<Redacted.Redacted, CredentialError>
-
 /** The decoder credential of a file that holds no live source: never asked for, and the defect of asking. */
-const noDecoder = (name: string): Effect.Effect<Redacted.Redacted> =>
-	Effect.die(new Error(`login ${name}'s installation holds no live source, so no decoder`))
+const noDecoder =
+	(name: string): ConnectionPassword =>
+	() =>
+		Effect.die(new Error(`login ${name}'s installation holds no live source, so no decoder`))
 
 /**
  * DbLayer.make of `config`, given the LiveSource.layer of its login over its own connection as the decoder login,
@@ -79,7 +77,7 @@ export const sourcedDbLayer = <const L extends AnyLogin>(
 		config,
 		decoder.kind === "none"
 			? noDecoder(config.login.name)
-			: Effect.sync(() => installed.decoder().password)
+			: () => Effect.sync(() => installed.decoder().password)
 	)
 }
 
@@ -91,7 +89,7 @@ export const sourcedDbLayer = <const L extends AnyLogin>(
 export const decodersIn = (
 	substrate: SubstrateShape,
 	scope: Scope.Scope
-): Effect.Effect<DecoderCredential> =>
+): Effect.Effect<ConnectionPassword> =>
 	Effect.map(
 		Ref.make<ReadonlyMap<string, Redacted.Redacted>>(new Map()),
 		(issued) => (role) =>
@@ -111,31 +109,23 @@ export const decodersIn = (
 
 /**
  * The DbLayer of `config`'s login, given the live source of the installation its served file names: its decoder login,
- * the served login's `decoder`, whose role roleNameOf names under the config's role prefix as an operator names it,
- * its credential `decoderOf`'s, asked for only when the source first connects; a login that serves no read names no
+ * the served login's `decoder`, its credential `decoderOf`'s for the role grizzle signs it in as, asked for only when
+ * the source first connects; a login that serves no read names no
  * decoder, and its source never asks.
  */
 export const servedSourcedLayer = <const L extends AnyLogin>(
-	decoderOf: DecoderCredential,
+	decoderOf: ConnectionPassword,
 	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> }
 ): SourcedLayer<L> => {
 	const decoder: ServedDecoder = config.login.decoder
-	return sourced(
-		config,
-		decoder.kind === "none"
-			? noDecoder(config.login.name)
-			: Effect.flatMap(
-					Effect.sync(() => roleNameOf(decoder, config)),
-					decoderOf
-				)
-	)
+	return sourced(config, decoder.kind === "none" ? noDecoder(config.login.name) : decoderOf)
 }
 
 /**
  * The decoders of a layer built offline, by a unit test that never connects: its live source never asks a decoder's
  * credential, and asking is the defect.
  */
-export const offlineDecoders: DecoderCredential = () =>
+export const offlineDecoders: ConnectionPassword = () =>
 	Effect.die(
 		new Error("a layer built offline connects nothing, so its live source asks no decoder")
 	)

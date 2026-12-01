@@ -86,7 +86,7 @@ const configuredOf = (
 					installations: () => Promise.resolve({ schemas: [Base], logins: [app] }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
-					connection: () => offlineOwner
+					connection: Effect.succeed(offlineOwner)
 				}),
 				file
 			),
