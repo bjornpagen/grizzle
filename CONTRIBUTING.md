@@ -272,8 +272,8 @@ holds this section to, member by member:
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
   runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads
   and digests by one code:
-  1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename` and `--drop` in order, as
-     generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
+  1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in
+     order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
   2. the configuration: the configuration file's bytes, and every module its import loads but grizzle's and a
      package's, each by its path from the configuration file's directory and its bytes;
   3. the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package
