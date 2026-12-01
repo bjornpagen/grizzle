@@ -2,7 +2,7 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed, element, type Gen } from "@bjornpagen/testing/gen"
+import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Need, Case, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
@@ -38,15 +38,7 @@ import {
 } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf } from "#test/support/kernel/naming.ts"
 import { type HostFact, type HostValue, violations } from "#test/support/laws/model.ts"
-import {
-	type Explored,
-	exploredGen,
-	finBoxGen,
-	type Pair,
-	type PairKind,
-	unbrokenOf,
-	type Variant
-} from "#test/support/native/generate.ts"
+import { finBoxGen, type Pair, type PairKind, type Variant } from "#test/support/native/generate.ts"
 import {
 	immediateReferences,
 	type NativeConstraint,
@@ -481,21 +473,6 @@ export const holdsEverySide = (rule: Rule, state: State): boolean =>
 export const PAIRED_KINDS: ReadonlyArray<RuleKind> = Arr.filter(
 	RULE_KINDS,
 	(kind) => kind !== "natural fields"
-)
-
-/**
- * The explored schemas, aimed: a case whose turn aims at a paired kind accepted, or accepted with a row on every side,
- * is drawn as a schema of that rule alone over a state no variant breaks (unbrokenOf), where a lawful state of it is
- * drawn; a schema of up to three rules, each state broken by its swarm's variants, rarely is.
- */
-export const exploredSpace: Aimed<Explored, ExploredFeature> = aimed(
-	exploredGen,
-	Arr.flatMap(PAIRED_KINDS, (kind) =>
-		Arr.map(
-			["accepted", "accepted with a row on every side"] as const,
-			(accepted) => [[kind, accepted], unbrokenOf(kind)] as const
-		)
-	)
 )
 
 /** The relations of the fin lemma's lowering in today's language: an owner counting its family's rows. */
@@ -1148,6 +1125,7 @@ export type PairFeature =
 	| "two laws over selections of one relation"
 	| "a comparison stated in both orientations"
 	| "a law of a pair refused alone"
+	| "a selected closure's member at slot 0, its pred undefined"
 
 /** The oracle of the pair suite: the canonical form read off the drawn selections, and the laws' meaning. */
 export const PAIR_ORACLE: Oracle = {
@@ -1207,6 +1185,16 @@ export const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 		}
 	}
 	c.note(p.kind)
+	const closure =
+		p.on === "items" && p.first.rule === "a closure under pred over a selected side"
+			? p.first
+			: undefined
+	if (
+		closure !== undefined &&
+		Arr.some(p.state["Item"] ?? [], (row) => row["at"] === 0 && phiHolds(closure.phi, row))
+	) {
+		c.note("a selected closure's member at slot 0, its pred undefined")
+	}
 	switch (p.stated) {
 		case "apart":
 			if (apart.length > 0) {

@@ -623,18 +623,6 @@ export const exploredGen: Gen<Explored> = (source) => {
 	return source.draw(exploredOver(rules, source.draw(swarm(VARIANTS))))
 }
 
-/** The swarm that turns no variant on: a state built toward its laws that nothing breaks. */
-const UNBROKEN: Swarm<Variant> = {}
-
-/**
- * A schema of one drawn rule of `kind`, and a state built toward its laws that no variant breaks: where a lawful state
- * of that kind is drawn, which a schema of several rules, any of them broken, rarely is.
- */
-export const unbrokenOf =
-	(kind: RuleKind): Gen<Explored> =>
-	(source) =>
-		source.draw(exploredOver([source.draw(ruleGen(kind))], UNBROKEN))
-
 /**
  * A selection restated without changing what it means: each comparison written the other way round under its mirror
  * operator, a literal first where it stood second and second where it stood first; each IN list reversed, its first
