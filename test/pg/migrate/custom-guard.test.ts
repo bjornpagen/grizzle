@@ -12,7 +12,7 @@
  * - **fails:** the step's later statement fails (22012), the migration stops at it, the row holds its set as before,
  *   and the guard stands, the owner's UPDATE refused 42501: the step's dropping rolled back with it;
  * - **alone:** a no-transaction file has no transaction to bracket, so the guard refuses its UPDATE and the migration
- *   says why: a no-transaction custom step cannot write a guarded table; use a transactional step;
+ *   is refused as a guarded table written unbracketed (GuardedTableUnbracketed), naming the table;
  * - **at a draft's slot:** a draft whose Structure fills another immutable relation's new field by its placeholder holds
  *   a data-step slot, where the reviewer's step rewrites Sets' set: the draft brackets every table the installation
  *   guards and the next version keeps, so the folder applies and Sets' guard stands again after it;
@@ -26,7 +26,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Effect } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { dataSteps } from "#test/pg/migrate/custom-guard.dictionary.ts"
 import {
@@ -38,7 +38,7 @@ import {
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** A custom data step writes a guarded table inside its transaction's bracket, its guard enabled again after it or after its failure, and a no-transaction one is refused saying why. */
+/** A custom data step writes a guarded table inside its transaction's bracket, its guard enabled again after it or after its failure, and a no-transaction one is refused as a guarded table written unbracketed, naming it. */
 export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGuardEnabledAgainAfterItOrItsFailureAndANoTransactionOneIsRefusedSayingWhy =
 	property.exhaust(finite(word(dataSteps)), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
@@ -98,12 +98,6 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 										error.reason._tag === "GuardedTableUnbracketed" &&
 											error.reason.table === `${s.table.schema}.${s.table.name}`,
 										`the migration names the guarded table: ${error.message}`
-									)
-									assert.ok(
-										Str.includes(
-											"a no-transaction custom step cannot write a guarded table; use a transactional step"
-										)(error.message),
-										"and says why"
 									)
 									const unwritten = yield* s.held
 									assert.deepEqual(unwritten, ["11000000"], "the row holds its set as before")

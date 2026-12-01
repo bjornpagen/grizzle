@@ -34,6 +34,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
@@ -46,8 +47,10 @@ import {
 	declaredFor,
 	domainsOf,
 	type Feature,
-	isParamDomain,
-	ofParam,
+	fieldDomain,
+	type Param,
+	paramDomainsOf,
+	paramOf,
 	required
 } from "#test/pg/migrate/param-domains.fixtures.ts"
 import { generatedDraft } from "#test/support/install-migrate.ts"
@@ -125,8 +128,9 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 						[],
 						"the draft alters no domain"
 					)
-					const before = domainsOf(first.snapshot.manifest.objects)
-					const after = domainsOf(installation.manifest.objects)
+					const before = paramDomainsOf(first.snapshot.manifest.objects)
+					const after = paramDomainsOf(installation.manifest.objects)
+					const codeDomain = fieldDomain(first.plan.installation, "Coded", "code")
 					const created = new Set(
 						Arr.flatMap(statements, (s) =>
 							s.kind === "createDomain" ? [printObjectName(s.name)] : []
@@ -137,20 +141,22 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 							s.kind === "drop" && s.object === "DOMAIN" ? [printObjectName(s.name)] : []
 						)
 					)
+					assertThat(
+						Arr.map([...after.values()], (d) => paramOf(d, codeDomain)),
+						setOf<Param>(["code", "slug"]),
+						"the target installs one pattern domain for each of the program's two pattern parameters"
+					)
 					for (const name of after.keys()) {
-						if (isParamDomain(name) && !before.has(name)) {
+						if (!before.has(name)) {
 							assert.ok(created.has(name), `the draft creates ${name}`)
 						}
 					}
 					for (const name of before.keys()) {
-						if (isParamDomain(name) && !after.has(name)) {
+						if (!after.has(name)) {
 							assert.ok(dropped.has(name), `the draft drops ${name}`)
 						}
 					}
 					for (const [name, d] of after) {
-						if (!isParamDomain(name)) {
-							continue
-						}
 						assert.ok(d.constraints.length === 0, `${name} holds no CHECK of its own`)
 						const base = d.base.kind === "named" ? d.base.name : ""
 						const stored = Arr.some(installation.manifest.objects, (o) =>
@@ -161,14 +167,13 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 									Arr.some(st.columns, (c) => c.type.kind === "named" && c.type.name === base)
 							)
 						)
-						if (ofParam("slug")(name)) {
+						if (paramOf(d, codeDomain) === "slug") {
 							k.note(
 								stored
 									? "a parameter's text domain a stored field comes to hold"
 									: "a parameter's text domain no stored field holds"
 							)
-						}
-						if (ofParam("code")(name)) {
+						} else {
 							k.note(
 								stored
 									? "a text domain under a parameter that stays stored"
@@ -176,7 +181,10 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 							)
 						}
 					}
-					const checked = Arr.filter([...after.values()], (d) => d.constraints.length > 0)
+					const checked = Arr.filter(
+						[...domainsOf(installation.manifest.objects).values()],
+						(d) => d.constraints.length > 0
+					)
 					for (const [i, d] of checked.entries()) {
 						const twin = Arr.findFirst(Arr.drop(checked, i + 1), (e) =>
 							canonicalEquals(bodyOf(d), bodyOf(e))

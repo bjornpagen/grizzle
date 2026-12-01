@@ -16,7 +16,7 @@ import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
 import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
@@ -469,6 +469,8 @@ export interface HistoryOptions extends DraftOptions {
  */
 export interface DraftedVersion {
 	readonly plan: RealInstallPlan
+	/** The migration the version's draft drafts, its steps by slot, before the folder renders it. */
+	readonly migration: MigrationPlan
 	readonly planned: VersionPlanner
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot
@@ -539,6 +541,7 @@ export const draftVersion = (
 		const reviewed = review(g, { losses: "written", value: reviewValue(options.review) })
 		return {
 			plan,
+			migration: g.plan,
 			planned: (fresh) => fromEngine(plannedUnder(identity.schema(parsedSchemaName(fresh)))),
 			folder: {
 				name: g.folder.name,

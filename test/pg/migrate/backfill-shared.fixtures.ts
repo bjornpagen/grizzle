@@ -1,15 +1,16 @@
 /** What the properties of backfill-shared.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Gen, int, shuffled, type Steered } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { draftedStatements, slotFile } from "#compiler/deploy/diff/plan.ts"
 import { drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { counted, fin, on, relation, schema } from "#compiler/public/schema.ts"
-import { joined } from "#test/support/chunked.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -192,13 +193,12 @@ export const sharedCase = (c: SharedCase, notes: Case<Feature>) =>
 				)
 			})
 			const { table, column } = namesOf(state.declared)
-			const structure = Arr.flatMap(m.folders, (folder, at) =>
-				at === 1 ? Arr.filter(folder.files, (f) => Str.endsWith("-structure.sql")(f.name)) : []
-			)
-			const memberUpdates = Arr.flatMap(structure, (f) =>
-				Arr.filter(Str.split(joined(f.text), "\n"), (line) =>
-					Str.startsWith(`UPDATE ${table("Member")} AS`)(line)
-				)
+			const second = defined(m.migrations[1], "the second version's migration")
+			const memberUpdates = Arr.filter(
+				Arr.flatMap(second.steps, (s) =>
+					slotFile[s.slot].phase === "structure" ? draftedStatements(s.draft) : []
+				),
+				(st) => st.kind === "update" && printObjectName(st.table) === table("Member")
 			)
 			if (memberUpdates.length !== 1) {
 				return yield* failed(

@@ -30,6 +30,7 @@
  * meets refusals at commit, a refusal at commit through each, so the search itself shows a real COMMIT never decides
  * otherwise than the checked end.
  */
+import { defined } from "@bjornpagen/testing/assert"
 import { runProgram } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -43,6 +44,7 @@ import {
 	rowJustPastCount,
 	rowOfEmptyOwner,
 	settledOn,
+	stateSituations,
 	type StateFeature,
 	statesGen,
 	storedOfSketch,
@@ -60,39 +62,17 @@ import {
 import { type Families, storedOf, theorem } from "#test/support/families/theorem.ts"
 import { type SqlError } from "#test/support/pg.ts"
 import { Disagreed, familySeatIn, judgedFamily } from "#test/support/pg/fin/family.ts"
-import { endGen, endedBy, refusedAtCommitBy } from "#test/support/pg/fin/installed.ts"
+import { endedBy, refusedAtCommitBy } from "#test/support/pg/fin/installed.ts"
 import { emptyStored } from "#test/support/pg/substrate/fin.ts"
 import { type TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * Its search budget: the fewest cases a run spends at which every kill it declares is killed and every situation it
- * requires reached. A kill's trial runs the witnesses alone, its kept cases, its floor stream of ⌈runs / 4⌉ cases and its
- * steered phase while a situation is unreached, all fixed by the property's identity and its floor, so runs within one
- * floor draw the same witnesses, and a run adds `runs` rotating cases.
- *
- * @limitKind measured
- * @owner grizzle's test/pg/fin/lemmas.test.ts
- * @unit independent cases (runs) and steered cases
- * @scope one run of commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf
- * @evidence `~/.cache/grizzle/CULL-FIN-tools/measure.sh r<runs> <runs> 200 <files>` over test/pg/fin's counted,
- *   lemmas, fold, plans and counted-set at runs 1, 4, 8, 16 and 32, the steered cases capped at 200, each a
- *   `toolchain-test run` of the files that ran the kills of every property it passed; uncommitted logs
- *   ~/.cache/grizzle/CULL-FIN-tools/measure-r{1,4,8,16,32}.log
- * @observed 2026-11-23 03:50 to 04:26 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load 200 to 520 from other lanes;
- *   PostgreSQL 19.0 (scripts/pg/pin.env) as the lane's in-memory family; Node 26.13.1; grizzle f87b2aaab with lane
- *   CULL-FIN's cull of test/pg/fin; TEST_SEED=2219874524
- * @workload the property with its two kills, within dropped and covers dropped
- * @result steered cases to reach every required situation: 64 at a floor of one case (runs 1, 4), 64 at two (runs 8), 16
- *   at four (runs 16), 16 at eight (runs 32); both kills killed at every budget, no failure
- * @decision a floor of four spends the fewest, 33 cases a run at runs 13, the fewest runs with that floor, against 66 at a
- *   floor of one (runs 1), 71 at two (runs 5) and 53 at eight (runs 29); the steered cap the 16 it needs. Floors of
- *   three, five, six and seven are unmeasured; the exhaustive box ran 14,300 cases (f1bf91a2f)
- * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
- *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
+ * Its search budget: its floor as the toolchain's cutover set it; its steered phase one case per situation, derived,
+ * every situation aimed at by a state that reaches it (lemmas.fixtures.ts stateAims), where its measured cap was 16.
+ * The rotating stream runs to its bound and decides no situation.
  */
-const statesBudget = { floor: 4, steered: 16 } as const
+const statesBudget = { floor: 4, steered: stateSituations.length } as const
 
 /**
  * Commit exactly the drawn states the families theorem holds of, through grizzle's seat of each shape, each case on a
@@ -103,29 +83,13 @@ export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.
 		ordered: Substrate.fresh(lemmaFamilies.ordered),
 		counted: Substrate.fresh(lemmaFamilies.counted)
 	},
-	situations: [
-		"a case ended by COMMIT",
-		"a case ended by SET CONSTRAINTS and ROLLBACK",
-		"a case refused at a real COMMIT",
-		"a case refused at its checked commit",
-		"ordered committed",
-		"ordered refused key",
-		"ordered refused holding",
-		"ordered refused last",
-		"ordered refused closure",
-		"counted committed",
-		"counted refused key",
-		"counted refused holding",
-		"counted refused last",
-		"a row just past a positive count",
-		"a row of an owner of count 0"
-	] satisfies ReadonlyArray<Reached<StateFeature>>,
+	situations: stateSituations satisfies ReadonlyArray<Reached<StateFeature>>,
 	check:
 		({ ordered, counted }, c: Case<StateFeature>) =>
 		(sketch) =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const end = c.draw(endGen)
+					const end = sketch.end
 					const takes = [
 						["ordered", yield* ordered],
 						["counted", yield* counted]
@@ -185,9 +149,9 @@ export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.
 		},
 		{
 			file: "packages/engine/src/laws/model/plan.ts",
-			original: "\t\t\t\tselection: this.#holding()",
-			replacement: "\t\t\t\tselection: { conjuncts: [] }",
-			why: "Within dropped at an empty owner: the owner axis references every owner's key, its count above 0 or not, so a row of an owner of count 0 at slot 0, which no closure and no last slot reaches, commits, and a state the families theorem fails is committed."
+			original: "\t\tconst holds = this.#holding()\n",
+			replacement: "\t\tconst holds = { conjuncts: [] }\n",
+			why: "Within dropped at an empty owner: the holding axis, which the family's rule judges by its probes since its owner is mutable (laws/model/plan.ts #holdingAxis), takes every owner, its count above 0 or not, so a row of an owner of count 0 at slot 0, which no closure and no last slot reaches, commits, and a state the families theorem fails is committed."
 		},
 		{
 			file: "packages/engine/src/laws/model/plan.ts",
@@ -203,7 +167,8 @@ export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.
  * Refuse exactly the steps of random programs of family mutations the model refuses, where it refuses them, and commit
  * the rest to the model's families, each case on a clone of its own of its program's shape.
  *
- * Its pre-conversion budget: runs 200, coverage cases 400 (test/pg/fin/lemmas.test.ts at edabdcc5f).
+ * Every situation is aimed at by a program that reaches it (lemmas.fixtures.ts programAims), so its steered phase is
+ * one case per situation, derived, where its measured cap was 400; the rotating stream runs to its bound.
  */
 export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRest =
 	property.explore(programs, {
@@ -219,18 +184,22 @@ export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRes
 					const f = yield* familySeatIn(p.shape, taken, `programs ${p.shape}`)
 					yield* Effect.provideService(
 						Effect.gen(function* () {
+							/** The steps judged so far, which index the end each takes (EndedProgram ends). */
+							let judged = 0
 							const step = (
 								form: Form,
 								statements: ReadonlyArray<MutationStatement>,
 								before: Families
 							): Effect.Effect<void, SqlError | TransactionRolledBack | Disagreed> =>
 								Effect.gen(function* () {
+									const end = defined(p.ends[judged], "the end of a program's step")
+									judged += 1
 									const j = yield* judgedFamily(
 										f,
 										{ kind: "replaced", before: storedOf(before) },
 										statements,
 										settledOf(run(p.shape, before, statements)),
-										c.draw(endGen)
+										end
 									)
 									c.note(`${p.shape} ${form} ${j.committed ? "committed" : "refused"}`)
 									c.note(endedBy(j.end))
@@ -252,7 +221,7 @@ export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRes
 			),
 		oracle: lemmaOracle,
 		show: Formatter.format,
-		budget: { floor: 50, steered: 400 },
+		budget: { floor: 50, steered: programSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -265,9 +234,9 @@ export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRes
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\t\t\tselection: this.#holding()",
-				replacement: "\t\t\t\tselection: { conjuncts: [] }",
-				why: "Within dropped at an empty owner: the owner axis references every owner's key, its count above 0 or not, so a count lowered to 0 over its one row commits, and a state the families theorem fails is committed."
+				original: "\t\tconst holds = this.#holding()\n",
+				replacement: "\t\tconst holds = { conjuncts: [] }\n",
+				why: "Within dropped at an empty owner: the holding axis, which the family's rule judges by its probes since its owner is mutable (laws/model/plan.ts #holdingAxis), takes every owner, its count above 0 or not, so a count lowered to 0 over its one row commits, and a state the families theorem fails is committed."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",

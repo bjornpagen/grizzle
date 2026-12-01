@@ -34,25 +34,21 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { planGen, type RenameFeature, renamesCase } from "#test/pg/migrate/renames.fixtures.ts"
+import {
+	planSpace,
+	type RenameFeature,
+	renameSituations,
+	renamesCase
+} from "#test/pg/migrate/renames.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Declared renames through grizzle's migrations on PostgreSQL 19 a declared rename keeps the table, the column and the code it renames, with every stored value, and a declared drop leaves exactly the fields that stand. */
-export const renames = property.explore(planGen, {
+export const renames = property.explore(planSpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a relation renamed",
-		"a field renamed",
-		"a field of a renamed relation renamed",
-		"a field dropped",
-		"a handle renamed",
-		"a stored code under its renamed handle",
-		"a handle removed",
-		"a served roster with a hole",
-		"two relations"
-	] satisfies ReadonlyArray<Reached<RenameFeature>>,
-	/** Its pre-conversion budget: runs 4, coverage cases 16 (renames.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 16 },
+	situations: renameSituations satisfies ReadonlyArray<Reached<RenameFeature>>,
+	/** Every situation is aimed at by a plan constructed to reach it (renames.fixtures.ts renameAims), so its steered
+	 * phase is one case per situation, derived. */
+	budget: { floor: 1, steered: renameSituations.length },
 	check:
 		({ substrate }, c: Case<RenameFeature>) =>
 		(value) =>

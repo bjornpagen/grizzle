@@ -1,7 +1,16 @@
 /** What the properties of renames.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, int, option } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int,
+	option
+} from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
@@ -57,11 +66,11 @@ interface Plan {
 /** Kind's handles before the migration: each one's code is its index. */
 const handles: readonly [string, ...Array<string>] = ["h0", "h1", "h2"]
 
-/** A relation whose rows hold Kind's codes among `stored` alone. */
+/** A relation whose rows hold Kind's codes among `stored` alone, its first field `first` where one is given. */
 const relationGen =
-	(stored: Arr.NonEmptyReadonlyArray<number>): Gen<RelationPlan> =>
+	(stored: Arr.NonEmptyReadonlyArray<number>, first: Option.Option<FieldPlan>): Gen<RelationPlan> =>
 	(source) => {
-		const fields = source.draw(
+		const [drawn, ...more] = source.draw(
 			array(
 				(inner): FieldPlan => ({
 					kind: inner.draw(element(["int4", "code"] as const)),
@@ -70,6 +79,7 @@ const relationGen =
 				{ min: 1, max: 3 }
 			)
 		)
+		const fields = [Option.getOrElse(first, () => defined(drawn, "a relation's field")), ...more]
 		return {
 			renamed: source.draw(boolean),
 			fields,
@@ -91,19 +101,103 @@ const kindCodes = nonEmpty(
 	"Kind's codes"
 )
 
-export const planGen: Gen<Plan> = (source) => {
-	const removed = source.draw(option(element(kindCodes)))
-	const kept = nonEmpty(
+/** Kind's codes the next version keeps when it removes `removed`: the codes a stored row may hold. */
+const storedCodes = (removed: Option.Option<number>): Arr.NonEmptyReadonlyArray<number> =>
+	nonEmpty(
 		Arr.filter(kindCodes, (k) => !Option.contains(removed, k)),
 		"the codes the next version keeps"
 	)
-	const [first, ...rest] = source.draw(array(relationGen(kept), { min: 1, max: 2 }))
-	return {
-		relations: [defined(first, "a relation"), ...rest],
-		handle: source.draw(option(element(kept))),
-		removed
+
+/**
+ * A plan drawn with its removed handle drawn from `removed` and its first relation's first field `first` where one is
+ * given: then one or two relations, whose rows hold only the codes the next version keeps, and the handle it renames,
+ * one it keeps.
+ */
+const planOf =
+	(removed: Gen<Option.Option<number>>, first: Option.Option<FieldPlan>): Gen<Plan> =>
+	(source) => {
+		const drawnRemoved = source.draw(removed)
+		const kept = storedCodes(drawnRemoved)
+		const [head, ...rest] = source.draw(array(relationGen(kept, first), { min: 1, max: 2 }))
+		return {
+			relations: [defined(head, "a relation"), ...rest],
+			handle: source.draw(option(element(kept))),
+			removed: drawnRemoved
+		}
+	}
+
+const planGen = planOf(option(element(kindCodes)), Option.none())
+
+/** A plan whose first relation's first field is `field`, the next version removing `removed`. */
+const withField = (field: FieldPlan, removed: Option.Option<number>): Gen<Plan> =>
+	planOf(constant(removed), Option.some(field))
+
+/** `plan` with its first relation's first row holding `code` in its first field, a kept code field. */
+const holding =
+	(plan: Gen<Plan>, code: number): Gen<Plan> =>
+	(source) => {
+		const p = source.draw(plan)
+		const [r, ...rest] = p.relations
+		const [row, ...rows] = r.rows
+		const [, ...values] = defined(row, "a relation's first row")
+		return { ...p, relations: [{ ...r, rows: [[code, ...values], ...rows] }, ...rest] }
+	}
+
+/** `plan` with its first relation renamed. */
+const renamedFirst =
+	(plan: Gen<Plan>): Gen<Plan> =>
+	(source) => {
+		const p = source.draw(plan)
+		const [r, ...rest] = p.relations
+		return { ...p, relations: [{ ...r, renamed: true }, ...rest] }
+	}
+
+const codeKept: FieldPlan = { kind: "code", fate: "kept" }
+
+/**
+ * Each feature with the plans that reach it, notesOf computing what each case reaches: a drawn plan with its first
+ * relation renamed; its first field an integer renamed, of a renamed relation too, or dropped; the handle h0 renamed,
+ * none removed;
+ * h1 renamed and stored in a kept code field; h0 removed, which no stored row holds; h0 removed and the code of h2,
+ * past its hole, stored in a kept code field; and two relations.
+ */
+const renameAims: { readonly [F in RenameFeature]: Gen<Plan> } = {
+	"a relation renamed": renamedFirst(planGen),
+	"a field renamed": withField({ kind: "int4", fate: "renamed" }, Option.none()),
+	"a field of a renamed relation renamed": renamedFirst(
+		withField({ kind: "int4", fate: "renamed" }, Option.none())
+	),
+	"a field dropped": withField({ kind: "int4", fate: "dropped" }, Option.none()),
+	"a handle renamed": (source) => ({
+		...source.draw(planOf(constant(Option.none()), Option.none())),
+		handle: Option.some(0)
+	}),
+	"a stored code under its renamed handle": (source) => ({
+		...source.draw(holding(withField(codeKept, Option.none()), 1)),
+		handle: Option.some(1)
+	}),
+	"a handle removed": planOf(constant(Option.some(0)), Option.none()),
+	"a served roster with a hole": holding(withField(codeKept, Option.some(0)), 2),
+	"two relations": (source) => {
+		const p = source.draw(planGen)
+		return {
+			...p,
+			relations: [p.relations[0], source.draw(relationGen(storedCodes(p.removed), Option.none()))]
+		}
 	}
 }
+
+/** The features every case requires, each aimed at by a plan that reaches it (renameAims). */
+export const renameSituations: Arr.NonEmptyReadonlyArray<RenameFeature> = nonEmpty(
+	Rec.keys(renameAims),
+	"the rename situations"
+)
+
+/** A plan: drawn whole, and while a feature is pending a plan constructed to reach it (renameAims). */
+export const planSpace = aimed(
+	planGen,
+	Arr.map(renameSituations, (feature) => [feature, renameAims[feature]] as const)
+)
 
 /** A relation's name before the migration and after it. */
 const relationName = (i: number, after: boolean, r: RelationPlan): string =>

@@ -46,10 +46,20 @@ export type LedgerAt = "absent" | "installed"
 const ledgerSteps = (ledger: LedgerAt): number => (ledger === "installed" ? 1 : 0)
 
 /**
- * The steps of a drift check: the catalog's reads of whether the ledger and the proofs exist, then its transaction's
- * two flights, the rows of the ledger and the proofs that exist apart in front of the first.
+ * The phases of a drift check (adapter/migrate/apply.ts readDrift, driftAlongside), each made of the answers of the one
+ * before it, so none can ride another's round trip, and each one flight, its statements pipelined: the catalog's reads
+ * of whether the ledger and the proofs exist; the transaction's reads of the installed catalog, with the rows of the
+ * ledger and the proofs the first phase found standing sent apart in front of them; and the replay of what no proof
+ * proves, which those reads decide, with the transaction's ROLLBACK.
  */
-const driftSteps = 3
+const driftPhases = [
+	"whether the ledger and the proofs exist",
+	"the installed catalog, the standing ledger's and proofs' rows apart in front",
+	"the replay the reads decide, and ROLLBACK"
+] as const
+
+/** The steps of a drift check: one round trip per phase (driftPhases), the law of a chain of dependent flights. */
+const driftSteps = driftPhases.length
 
 /** The steps an apply ran, as its report says: the survey step, its ledger's rows where the ledger stood before it,
  * each applied folder's files (a transactional file one flight; a no-transaction file one for its folder row, recorded

@@ -7,7 +7,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import {
@@ -72,6 +72,8 @@ type AnyVersion = Version | DescribedVersion
 interface Migrated extends Installed {
 	/** A raw session of the migration identity, which owns the schema, for SQL a test runs as the owner. */
 	readonly owner: RawSession
+	/** The migration each version's draft drafts, in the history's order, beside its folder. */
+	readonly migrations: Arr.NonEmptyReadonlyArray<MigrationPlan>
 	/** Applies the folders applied so far again, nothing pending: the runner's drift check of the catalog alone. */
 	readonly reapply: Effect.Effect<SchemaApplyReport, MigrateError>
 	/** `$S` replaced by the quoted schema, run as the owner. */
@@ -350,6 +352,7 @@ export const migrated = (options: MigrateOptions) =>
 		const result: Migrated = {
 			...installed,
 			owner: session,
+			migrations: Arr.map(steps, (step) => step.migration),
 			reapply: Effect.suspend(() => apply(migrator, { snapshot, folders: history }, noFurther)),
 			sql: (text) => Effect.asVoid(session.query(Str.replaceAll("$S", quoted)(text), []))
 		}
@@ -365,6 +368,8 @@ type MigratedDraft = Pick<MigrateOptions, "label" | "first" | "later" | "apply" 
  */
 interface MigratedStep {
 	readonly plan: RealInstallPlan
+	/** The migration the version's draft drafts, its steps by slot. */
+	readonly migration: MigrationPlan
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
@@ -404,10 +409,13 @@ const migratedHistory = (
 								)),
 								served: new Map()
 							}
-						: yield* generatedDraft(
-								{ schema: v.schema, logins: v.logins, declarations: options.declared(step) },
-								at,
-								options.apply
+						: yield* Effect.map(
+								generatedDraft(
+									{ schema: v.schema, logins: v.logins, declarations: options.declared(step) },
+									at,
+									options.apply
+								),
+								(g) => ({ ...g, migration: g.generated.plan })
 							)
 				steps.push(drafted)
 				previous = fromSnapshot(drafted.snapshot)

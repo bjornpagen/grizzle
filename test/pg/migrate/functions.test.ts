@@ -44,6 +44,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { type DriftMismatch, mismatchLine } from "#adapter/admission/drift.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { innerIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	callOf,
@@ -160,8 +161,24 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 							declaredSignatures(second, rowTypeNamed(contents)),
 							"every declared function's signature, as PostgreSQL holds it, is its declared one: whether it returns a set, its result's type and each argument's, a heading's row type the one PostgreSQL holds of the heading's attributes, the attributes of a field of rows an array of the row type its heading holds"
 						)
+						const drafted = Arr.flatMap(
+							defined(m.migrations[1], "the second version's migration").steps,
+							(s) => draftedStatements(s.draft)
+						)
+						const dropped = new Set(
+							Arr.flatMap(drafted, (st) =>
+								st.kind === "dropFunction" && st.name.schema === schemaName ? [st.name.name] : []
+							)
+						)
+						const created = new Set(
+							Arr.flatMap(drafted, (st) =>
+								st.kind === "createDeclaredFunction" && st.name.schema === schemaName
+									? [st.name.name]
+									: []
+							)
+						)
 						assert.deepEqual(
-							touched(fatesIn(Arr.get(m.folders, 1), schemaName, declaredNames(c.first))),
+							touched(fatesIn({ dropped, created }, declaredNames(c.first))),
 							touched(fatesOf(c)),
 							"the second version's migration drops, creates and replaces exactly the functions whose signature or definition it changes"
 						)

@@ -49,7 +49,8 @@ import {
 	nodeDigested,
 	pastEntry,
 	rowSet,
-	sketchGen,
+	digestSituations,
+	digestSpace,
 	treeFact,
 	treeId,
 	treeRows
@@ -83,20 +84,9 @@ const dueOf = (
  * pins.
  */
 export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBTreeEntryAndPostgreSQLRefusesEveryJunkRunningTextByTheFoldsAxesOrPins =
-	property.explore(sketchGen, {
+	property.explore(digestSpace, {
 		needs: { digests: Substrate.fresh(digestsTemplate) },
-		situations: [
-			"a running text past the B-tree entry",
-			"an owner's end past the B-tree entry",
-			"a tree node's string value past the B-tree entry",
-			"an unstepped node",
-			"an empty family",
-			"none",
-			"a member's running texts off its predecessor's",
-			"a first member's before off the empty text",
-			"an owner's end off its last member's after",
-			"an empty owner's end off the empty text"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: digestSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ digests }, cx: Case<Feature>) =>
 			(sketch) =>
@@ -332,7 +322,9 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 			kind: "second-implementation",
 			name: "the README's concat fold of each sequence with node:crypto's SHA-256 of each text, and PostgreSQL's verdict on each direct copy"
 		},
-		budget: { floor: 2, steered: 24 },
+		/** Every situation is aimed at by a sketch that reaches it (fold-digests.fixtures.ts digestAims), so its steered
+		 * phase is one case per situation, derived. */
+		budget: { floor: 2, steered: digestSituations.length },
 		kept: [],
 		kills: [
 			{

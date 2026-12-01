@@ -1,7 +1,7 @@
 /** What the property of fold.test.ts reads: its space, models and seat. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Option } from "effect"
 import {
@@ -19,7 +19,7 @@ import {
 	type FoldSpec,
 	type FoldVerdict
 } from "#test/support/pg/fin/folds.ts"
-import { type EndFeature, seatTemplate } from "#test/support/pg/fin/installed.ts"
+import { type End, type EndFeature, endGen, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** A single junk accumulator of a family (the header's kinds), at a slot and a plane where it names one. */
@@ -65,10 +65,12 @@ export const axisOf = (junk: Junk, n: number): JunkAxis => {
 	}
 }
 
-/** A case: a family of owner 0, its members' value indices into the domain, and one junk or none. */
+/** A case: a family of owner 0, its members' value indices into the domain, one junk or none, and how its transaction
+ * ends (installed.ts End), drawn last, where its check drew it on the case's tape. */
 interface Sketch {
 	readonly values: ReadonlyArray<number>
 	readonly junk: Junk
+	readonly end: End
 }
 
 /** Families of up to four members are written lawful; families of up to three also with every single junk. */
@@ -91,18 +93,145 @@ const junksOf = (n: number, planes: number): ReadonlyArray<Junk> => [
 	...upTo(n, (slot): Junk => ({ kind: "a junk step", slot }))
 ]
 
-export const sketchGen =
-	(planes: number): Gen<Sketch> =>
+/**
+ * A sketch of `sizes`' members, each a value of the domain, its junk drawn among `junks` of its size, and its end drawn
+ * from `ends`: what every case of the fold draws, drawn whole (sketchGen) or aimed (foldAims).
+ */
+const sketchOf =
+	(
+		sizes: Arr.NonEmptyReadonlyArray<number>,
+		junks: (n: number) => Arr.NonEmptyReadonlyArray<Junk>,
+		ends: Gen<End>
+	): Gen<Sketch> =>
 	(source) => {
-		const n = source.draw(element(nonEmpty(upTo(box.lawful + 1, (i) => i))))
+		const n = source.draw(element(sizes))
 		const values = Arr.map(
 			upTo(n, (i) => i),
 			() => source.draw(element([0, 1, 2, 3, 4] as const))
 		)
-		const junks: Arr.NonEmptyReadonlyArray<Junk> =
-			n <= box.junked ? [{ kind: "none" }, ...junksOf(n, planes)] : [{ kind: "none" }]
-		return { values, junk: source.draw(element(junks)) }
+		const junk = source.draw(element(junks(n)))
+		return { values, junk, end: source.draw(ends) }
 	}
+
+/** Every size the box writes lawful, and those it also writes with every single junk. */
+const lawfulSizes = nonEmpty(upTo(box.lawful + 1, (i) => i))
+const junkedSizes = nonEmpty(upTo(box.junked, (i) => i + 1))
+
+const sketchGen = (planes: number): Gen<Sketch> =>
+	sketchOf(
+		lawfulSizes,
+		(n) => (n <= box.junked ? [{ kind: "none" }, ...junksOf(n, planes)] : [{ kind: "none" }]),
+		endGen
+	)
+
+const lawful = (): Arr.NonEmptyReadonlyArray<Junk> => [{ kind: "none" }]
+
+/** The junk ends of a family of `planes` planes, each refused by the last axis at commit where the family has members. */
+const junkEnds = (planes: number): Arr.NonEmptyReadonlyArray<Junk> =>
+	nonEmpty(upTo(planes, (plane): Junk => ({ kind: "a junk end", plane })))
+
+/**
+ * Each situation with the sketches that reach it, by the junk the model places on each axis (fold.ts foldPredicted):
+ * a lawful family under each end; a junk end of a family with members, refused by the last axis at commit, under
+ * each end; and each junk axis the search requires on a family of the sizes that hold it.
+ */
+const foldAims = (
+	label: FoldLabel,
+	planes: number
+): ReadonlyArray<readonly [FoldFeature, Gen<Sketch>]> => {
+	const past = nonEmpty(upTo(box.junked - 1, (i) => i + 2))
+	return [
+		["a case ended by COMMIT", sketchOf(lawfulSizes, lawful, constant("commit"))],
+		[
+			"a case ended by SET CONSTRAINTS and ROLLBACK",
+			sketchOf(lawfulSizes, lawful, constant("checked"))
+		],
+		[
+			"a case refused at a real COMMIT",
+			sketchOf(junkedSizes, () => junkEnds(planes), constant("commit"))
+		],
+		[
+			"a case refused at its checked commit",
+			sketchOf(junkedSizes, () => junkEnds(planes), constant("checked"))
+		],
+		[`${label} lawful committed`, sketchOf(lawfulSizes, lawful, endGen)],
+		[
+			`${label} a junk seed refused first slot`,
+			sketchOf(junkedSizes, () => [{ kind: "a junk seed" }], endGen)
+		],
+		[
+			`${label} a junk end of an empty family refused empty family`,
+			sketchOf([0], () => junkEnds(planes), endGen)
+		],
+		[
+			`${label} a junk after refused combine`,
+			sketchOf(
+				junkedSizes,
+				(n) =>
+					nonEmpty(
+						Arr.flatMap(
+							upTo(n, (i) => i),
+							(slot) => upTo(planes, (plane): Junk => ({ kind: "a junk after", slot, plane }))
+						)
+					),
+				endGen
+			)
+		],
+		[
+			`${label} a junk before past the first slot refused combine`,
+			sketchOf(
+				past,
+				(n) =>
+					nonEmpty(
+						Arr.flatMap(
+							Arr.drop(
+								upTo(n, (i) => i),
+								1
+							),
+							(slot) => upTo(planes, (plane): Junk => ({ kind: "a junk before", slot, plane }))
+						)
+					),
+				endGen
+			)
+		],
+		[
+			`${label} a junk end refused last axis`,
+			sketchOf(junkedSizes, () => junkEnds(planes), endGen)
+		],
+		[
+			`${label} a junk step at the first slot refused first slot`,
+			sketchOf(junkedSizes, () => [{ kind: "a junk step", slot: 0 }], endGen)
+		],
+		[
+			`${label} a junk step past the first slot refused predecessor axis`,
+			sketchOf(
+				past,
+				(n) =>
+					nonEmpty(
+						Arr.map(
+							Arr.drop(
+								upTo(n, (i) => i),
+								1
+							),
+							(slot): Junk => ({ kind: "a junk step", slot })
+						)
+					),
+				endGen
+			)
+		]
+	]
+}
+
+/** The situations the fold's search requires, each aimed at by sketches constructed to reach it (foldAims). */
+export const foldSituations = (
+	label: FoldLabel,
+	planes: number
+): Arr.NonEmptyReadonlyArray<FoldFeature> =>
+	nonEmpty(Arr.map(foldAims(label, planes), ([feature]) => feature))
+
+/** The fold's sketches: drawn whole, and while a situation is pending one constructed to reach it (foldAims). */
+export const foldSpace = (label: FoldLabel, planes: number) =>
+	aimed(sketchGen(planes), foldAims(label, planes))
 
 /** A plane list with one plane replaced. */
 const replacedPlane = (planes: Planes, plane: number, value: bigint): Planes =>

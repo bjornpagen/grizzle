@@ -79,12 +79,12 @@ import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { type GraphIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
 import {
-	caseGen,
 	editStatement,
-	handEdits,
 	madeEdit,
 	type ProofFeature,
 	proofRowsOf,
+	proofSituations,
+	proofSpace,
 	proofsHeld,
 	type ReadLaw,
 	readLaws,
@@ -111,15 +111,12 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { type SetChange, setChanges, setsSchema } from "#test/support/unit/deploy/schemas.ts"
 
 /** The drift check replays what no proof proves, and holds every proven object to its stored description. */
-export const driftProofs = property.explore(caseGen, {
+export const driftProofs = property.explore(proofSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"the first version",
-		"a version over another",
-		"nothing changed",
-		...Arr.map(handEdits, (edit) => `hand edit: ${edit}` as const)
-	] satisfies ReadonlyArray<Reached<ProofFeature>>,
-	budget: { floor: 2, steered: 24 },
+	situations: proofSituations satisfies ReadonlyArray<Reached<ProofFeature>>,
+	/** Every situation is aimed at by a case constructed to reach it (drift-proofs.fixtures.ts proofAims), so its
+	 * steered phase is one case per situation, derived. */
+	budget: { floor: 2, steered: proofSituations.length },
 	check:
 		({ caseSubstrate }, c: Case<ProofFeature>) =>
 		(x) =>
@@ -200,7 +197,7 @@ export const driftProofs = property.explore(caseGen, {
 	},
 	kept: [
 		{
-			token: ReplayToken("test/pg/migrate/drift-proofs.test.ts#driftProofs:50.4:1.1.0"),
+			token: ReplayToken("test/pg/migrate/drift-proofs.test.ts#driftProofs:-:1.1.0"),
 			reason:
 				"The shop's second version, its first index dropped by hand: Task's index over the law column of its automatic tasks' ids, which the foreign key of Task's automatic tasks into AutomaticTask references from, was created after Task's table alone, so the drift check replayed Task's CREATE TABLE and the index without the ALTER TABLE ... ADD COLUMN of the column it names and could not build the snapshot beside it (42703); the index is created after the law columns it names (physical/ddl/context.ts BuiltTarget `after`). Reached once AutomaticTask's containment in Task's automatic tasks, Task mutable, is the rule judge's, so no UNIQUE over that column serves the foreign key's reverse probes in the index's place (FKJUDGE at fb5b7843)",
 			since: "2026-11-28"

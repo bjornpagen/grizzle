@@ -1,9 +1,13 @@
 /** What the property of data-step-recheck.test.ts reads: the schema each case installs, its data step and its oracle. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
+import { identity } from "#compiler/core/identity.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { draftedStatements, slotFile, type Step as PlanStep } from "#compiler/deploy/diff/plan.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
@@ -21,11 +25,11 @@ import {
 } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
-import { joined } from "#test/support/chunked.ts"
-import { type Version } from "#test/support/install-migrate.ts"
-import { customDataStep, noDeclarations } from "#test/support/migrate/kit.ts"
-import { holdsDataStepSlot, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
-import { draftNext, installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
+import { generatedDraft, type Version } from "#test/support/install-migrate.ts"
+import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
+import { writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
+import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -281,43 +285,53 @@ export const recheckCase = (step: Step) =>
 			)
 		const draftWith = (change: Exclude<Change, "first">, statements: ReadonlyArray<string>) =>
 			Effect.gen(function* () {
-				const next = yield* draftNext(
-					m,
-					m.snapshot,
-					versionOf(m.declared, change),
-					m.folders.length + 1,
-					noDeclarations
+				const next = yield* Effect.orDie(
+					generatedDraft(
+						{ ...versionOf(m.declared, change), declarations: noDeclarations },
+						{
+							installation: identity.schema(parsedSchemaName(m.declared)),
+							previous: fromSnapshot(m.snapshot),
+							step: m.folders.length
+						},
+						{ kind: "values", value: () => "'0'" }
+					)
 				)
 				const expected = draftedOf[change]
-				const structure = Arr.findFirst(next.folder.files, holdsDataStepSlot).pipe(
-					Option.map((f) => joined(f.text)),
-					Option.getOrElse(() => "")
-				)
-				const validate = Arr.join(
-					Arr.map(
-						Arr.filter(next.folder.files, (f) => Str.includes("validate")(f.name)),
-						(f) => joined(f.text)
-					),
-					"\n"
-				)
-				const checked = (name: string, text: string) =>
-					Str.includes(`-- The full violation query of law ${lawOf(name)}.`)(text)
-				assert.equal(structure !== "", expected.slot, "the draft's Structure holds a data step")
+				const steps = next.generated.plan.steps
+				/** The steps of the draft in `phase`'s file, each with the statements it runs. */
+				const inPhase = (phase: "structure" | "validate") =>
+					Arr.filter(steps, (s) => slotFile[s.slot].phase === phase)
+				const structure = inPhase("structure")
+				const statementsOf = (within: ReadonlyArray<PlanStep>) =>
+					Arr.flatMap(within, (s) => draftedStatements(s.draft))
+				/** The laws whose full violation query the steps of `within` run. */
+				const checkedLaws = (within: ReadonlyArray<PlanStep>): ReadonlySet<LawId> =>
+					new Set(Arr.flatMap(within, (s) => (s.draft.kind === "violation" ? [s.draft.law] : [])))
 				assert.equal(
-					Str.includes("MERGE INTO")(structure),
+					Arr.some(statementsOf(structure), (st) => st.kind === "setConstraintsImmediate"),
+					expected.slot,
+					"the draft's Structure holds a data step, after its SET CONSTRAINTS ALL IMMEDIATE"
+				)
+				assert.equal(
+					Arr.some(
+						statementsOf(structure),
+						(st) => st.kind === "merge" && printObjectName(st.table) === table("Toys")
+					),
 					expected.refills,
 					"the draft refills Toys exactly where a step a reviewer writes may move its rows"
 				)
-				assert.deepEqual(
+				const rechecked = checkedLaws(structure)
+				const validated = checkedLaws(inPhase("validate"))
+				assertThat(
 					Arr.filter(["Childless_none", "Capped_within", "Marked_low"], (name) =>
-						checked(name, structure)
+						rechecked.has(lawOf(name))
 					),
-					[...expected.checks],
+					setOf(expected.checks),
 					"the draft's Structure re-checks exactly the rules its steps' writes meet"
 				)
 				for (const name of expected.checks) {
 					assert.ok(
-						!checked(name, validate),
+						!validated.has(lawOf(name)),
 						`${name}, re-checked in Structure, is checked in Validate no more`
 					)
 				}

@@ -33,9 +33,10 @@ import {
 	familyOf,
 	type FoldFeature,
 	foldSeat,
+	foldSituations,
+	foldSpace,
 	ORACLE,
 	SPEC,
-	sketchGen,
 	storedOf
 } from "#test/pg/fin/fold.fixtures.ts"
 import { grizzleFold } from "#test/support/families/fold.ts"
@@ -50,37 +51,18 @@ import {
 	judgedFold,
 	nothingAround
 } from "#test/support/pg/fin/folds.ts"
-import { endedBy, endGen, refusedAtCommitBy, seatIn } from "#test/support/pg/fin/installed.ts"
+import { endedBy, refusedAtCommitBy, seatIn } from "#test/support/pg/fin/installed.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
+/** The situations its search requires, each aimed at by sketches constructed to reach it (fold.fixtures.ts foldAims). */
+const situations = foldSituations(SPEC.label, SPEC.planes.length)
+
 /**
- * Its search budget: the fewest cases a run spends at which every kill it declares is killed and every situation it
- * requires reached. A kill's trial runs the witnesses alone, its kept cases, its floor stream of ⌈runs / 4⌉ cases and its
- * steered phase while a situation is unreached, all fixed by the property's identity and its floor, so runs within one
- * floor draw the same witnesses, and a run adds `runs` rotating cases.
- *
- * @limitKind measured
- * @owner grizzle's test/pg/fin/fold.test.ts
- * @unit independent cases (runs) and steered cases
- * @scope one run of foldsThroughGrizzlesLoweringCommitTheReferenceFoldAndRefuseEverySingleJunkAccumulator
- * @evidence `~/.cache/grizzle/CULL-FIN-tools/measure.sh r<runs> <runs> 200 <files>` over test/pg/fin's counted,
- *   lemmas, fold, plans and counted-set at runs 1, 4, 8, 16 and 32, the steered cases capped at 200, each a
- *   `toolchain-test run` of the files that ran the kills of every property it passed; uncommitted logs
- *   ~/.cache/grizzle/CULL-FIN-tools/measure-r{1,4,8,16,32}.log
- * @observed 2026-11-23 03:50 to 04:26 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load 200 to 520 from other lanes;
- *   PostgreSQL 19.0 (scripts/pg/pin.env) as the lane's in-memory family; Node 26.13.1; grizzle f87b2aaab with lane
- *   CULL-FIN's cull of test/pg/fin; TEST_SEED=2219874524
- * @workload the property with its two kills, the first slot's pin and the empty family's pin left out
- * @result steered cases to reach every required situation: 128 at a floor of one case (runs 1, 4), 128 at two (runs 8),
- *   80 at four (runs 16), 80 at eight (runs 32); both kills killed at every budget, no failure
- * @decision a floor of four spends the fewest, 97 cases a run at runs 13, the fewest runs with that floor, against 130 at a
- *   floor of one (runs 1), 135 at two (runs 5) and 117 at eight (runs 29); the steered cap the 80 it needs. Floors of
- *   three, five, six and seven are unmeasured; the exhaustive box ran 4,766 cases (f1bf91a2f)
- * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
- *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
+ * Its search budget: its floor as the toolchain's cutover set it; its steered phase one case per situation, derived,
+ * every situation aimed at by a sketch that reaches it (foldAims), where its measured cap was 80. The rotating stream
+ * runs to its bound and decides no situation.
  */
-const foldBudget = { floor: 4, steered: 80 } as const
+const foldBudget = { floor: 4, steered: situations.length } as const
 
 /**
  * Folds through grizzle's lowering on PostgreSQL 19 commit the reference fold of a family of at most four members over
@@ -88,22 +70,9 @@ const foldBudget = { floor: 4, steered: 80 } as const
  * of the int4 sum's schema.
  */
 export const foldsThroughGrizzlesLoweringCommitTheReferenceFoldAndRefuseEverySingleJunkAccumulator =
-	property.explore(sketchGen(SPEC.planes.length), {
+	property.explore(foldSpace(SPEC.label, SPEC.planes.length), {
 		needs: { fold: Substrate.fresh(foldSeat) },
-		situations: [
-			"a case ended by COMMIT",
-			"a case ended by SET CONSTRAINTS and ROLLBACK",
-			"a case refused at a real COMMIT",
-			"a case refused at its checked commit",
-			"sum of int4 lawful committed",
-			"sum of int4 a junk seed refused first slot",
-			"sum of int4 a junk end of an empty family refused empty family",
-			"sum of int4 a junk after refused combine",
-			"sum of int4 a junk before past the first slot refused combine",
-			"sum of int4 a junk end refused last axis",
-			"sum of int4 a junk step at the first slot refused first slot",
-			"sum of int4 a junk step past the first slot refused predecessor axis"
-		] satisfies ReadonlyArray<Reached<FoldFeature>>,
+		situations: situations satisfies ReadonlyArray<Reached<FoldFeature>>,
 		check:
 			({ fold }, c: Case<FoldFeature>) =>
 			(sketch) =>
@@ -130,7 +99,7 @@ export const foldsThroughGrizzlesLoweringCommitTheReferenceFoldAndRefuseEverySin
 										})
 									}
 								}
-								const end = c.draw(endGen)
+								const end = sketch.end
 								const j = yield* judgedFold(
 									grizzle,
 									emptyFold,

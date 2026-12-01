@@ -1,7 +1,7 @@
 /** What the properties of drift-proofs.test.ts read: its spaces, models and helpers. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftMismatch, ProofRow } from "#adapter/admission/drift.ts"
 import type { BatchFailure, InputTooLarge, ServerError } from "#adapter/errors/failures.ts"
@@ -38,7 +38,7 @@ export const versions = [
  * A hand edit of an object no migration changed, made outside any migration once its proof stands: a column added to a
  * table, an index dropped, a CHECK constraint dropped, or a trigger disabled.
  */
-export const handEdits = [
+const handEdits = [
 	"a column added",
 	"an index dropped",
 	"a check dropped",
@@ -50,13 +50,13 @@ export type HandEdit = (typeof handEdits)[number]
  * A case: a history of the shop's first `versions` versions, then `edit` of the `k`-th object its last version holds of
  * the edit, a version that holds one (`editable`).
  */
-export interface ProofCase {
+interface ProofCase {
 	readonly versions: number
 	readonly edit: HandEdit
 	readonly k: number
 }
 
-export const caseGen: Gen<ProofCase> = (source) => {
+const caseGen: Gen<ProofCase> = (source) => {
 	const [edit, held] = source.draw(element(editable))
 	return { versions: source.draw(element(held)), edit, k: source.draw(int(0, 999)) }
 }
@@ -66,6 +66,49 @@ export type ProofFeature =
 	| "a version over another"
 	| "nothing changed"
 	| `hand edit: ${HandEdit}`
+
+/** A case of `edit` over a history of one of the versions `held` admits, drawn among them. */
+const editCase =
+	(
+		edit: HandEdit,
+		held: (versions: Arr.NonEmptyReadonlyArray<number>) => ReadonlyArray<number>
+	): Gen<ProofCase> =>
+	(source) => {
+		const versions = nonEmpty(
+			held(
+				defined(
+					Arr.findFirst(editable, ([e]) => e === edit).pipe(Option.getOrUndefined),
+					`the versions holding an object of ${edit}`
+				)[1]
+			),
+			`a history of the shop holding an object of ${edit}`
+		)
+		return { versions: source.draw(element(versions)), edit, k: source.draw(int(0, 999)) }
+	}
+
+/**
+ * Each feature with the cases that reach it: every case migrates its first version and finds nothing changed after
+ * each version's migrate; a case of a history of two versions or more migrates a version over another, a hand edit's
+ * own case over a history that holds an object of it. The steered phase reaches each by construction.
+ */
+const proofAims: ReadonlyArray<readonly [ProofFeature, Gen<ProofCase>]> = [
+	["the first version", caseGen],
+	["a version over another", editCase("a column added", (held) => Arr.filter(held, (n) => n > 1))],
+	["nothing changed", caseGen],
+	...Arr.map(
+		handEdits,
+		(edit) => [`hand edit: ${edit}` as const, editCase(edit, (held) => held)] as const
+	)
+]
+
+/** The features every case requires, each aimed at (proofAims). */
+export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = nonEmpty(
+	Arr.map(proofAims, ([feature]) => feature),
+	"the proof situations"
+)
+
+/** A case: drawn, and while a feature is pending one constructed to reach it (proofAims). */
+export const proofSpace = aimed(caseGen, proofAims)
 
 /** The proofs' rows as the drift check reads them, by the proofs' rows statement on the migration session. */
 export const proofRowsOf = (

@@ -1,7 +1,7 @@
 /** What the properties of counted.test.ts read: its spaces, models and helpers. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { AnySchema } from "#compiler/public/schema.ts"
 import { type FoldStatement } from "#test/support/families/fold.ts"
@@ -38,7 +38,7 @@ import {
 	type Standing,
 	sumCountedOf
 } from "#test/support/pg/fin/folds.ts"
-import { type EndFeature, seatTemplate } from "#test/support/pg/fin/installed.ts"
+import { type End, type EndFeature, endGen, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /**
@@ -57,29 +57,128 @@ const SENDINGS: Readonly<Record<Standing, Arr.NonEmptyReadonlyArray<Sending>>> =
 
 const STANDINGS: Arr.NonEmptyReadonlyArray<Standing> = ["mutable", "immutable"]
 
+/** A case: a family of one to four members by their values' indices, the slot whose member it removes, the standing of
+ * its relations, how it sends the removal, and how its transaction ends (installed.ts End), drawn last, where its check
+ * drew it on the case's tape. */
 interface Sketch {
 	readonly values: Arr.NonEmptyReadonlyArray<number>
 	readonly at: number
 	readonly standing: Standing
 	readonly sending: Sending
+	readonly end: End
 }
 
-export const sketchGen: Gen<Sketch> = (source) => {
-	const n = source.draw(int(1, 4))
-	const values = nonEmpty(
-		Arr.map(
-			upTo(n, (i) => i + 1),
-			() => source.draw(element([0, 1, 2, 3, 4] as const))
-		)
-	)
-	const standing = source.draw(element(STANDINGS))
-	return {
-		values,
-		at: source.draw(int(0, n - 1)),
-		standing,
-		sending: source.draw(element(SENDINGS[standing]))
-	}
+/** How a sketch is drawn: its family's sizes, the slot it removes of a family of `n`, its standing and its sending, and
+ * its end; each drawn where the drawn space draws it (sketchGen), fixed where an aim fixes it (countedAims). */
+interface SketchDraw {
+	readonly sizes: Gen<number>
+	readonly at: (n: number) => Gen<number>
+	readonly standing: Gen<Standing>
+	readonly sending: (standing: Standing) => Gen<Sending>
+	readonly end: Gen<End>
 }
+
+const sketchOf =
+	(how: SketchDraw): Gen<Sketch> =>
+	(source) => {
+		const n = source.draw(how.sizes)
+		const values = nonEmpty(
+			Arr.map(
+				upTo(n, (i) => i + 1),
+				() => source.draw(element([0, 1, 2, 3, 4] as const))
+			)
+		)
+		const standing = source.draw(how.standing)
+		return {
+			values,
+			at: source.draw(how.at(n)),
+			standing,
+			sending: source.draw(how.sending(standing)),
+			end: source.draw(how.end)
+		}
+	}
+
+const drawn: SketchDraw = {
+	sizes: int(1, 4),
+	at: (n) => int(0, n - 1),
+	standing: element(STANDINGS),
+	sending: (standing) => element(SENDINGS[standing]),
+	end: endGen
+}
+
+const sketchGen = sketchOf(drawn)
+
+/** The slot a sketch at `position` removes of a family of `n`, and the sizes that hold one. */
+const placed: { readonly [P in Position]: Pick<SketchDraw, "sizes" | "at"> } = {
+	"the last slot": { sizes: int(1, 4), at: (n) => constant(n - 1) },
+	"a slot before the last": { sizes: int(2, 4), at: (n) => int(0, n - 2) }
+}
+
+/**
+ * Each situation with the sketches that reach it: each end, and each removal the search requires, at its position,
+ * standing and sending, whose verdict the fold's model and the immutable guard fix (the header).
+ */
+const countedAims = (l: FoldLabel): ReadonlyArray<readonly [CountedFeature, Gen<Sketch>]> => {
+	const at = (position: Position, standing: Standing, sending: Sending): Gen<Sketch> =>
+		sketchOf({
+			...drawn,
+			...placed[position],
+			standing: constant(standing),
+			sending: () => constant(sending)
+		})
+	return [
+		["a case ended by COMMIT", sketchOf({ ...drawn, end: constant("commit") })],
+		[
+			"a case ended by SET CONSTRAINTS and ROLLBACK",
+			sketchOf({ ...drawn, end: constant("checked") })
+		],
+		[`${l} the last slot prescribed committed`, at("the last slot", "mutable", "prescribed")],
+		[
+			`${l} a slot before the last prescribed committed`,
+			at("a slot before the last", "mutable", "prescribed")
+		],
+		[
+			`${l} a slot before the last move first refused key`,
+			at("a slot before the last", "mutable", "move first")
+		],
+		[
+			`${l} a slot before the last count first committed`,
+			at("a slot before the last", "mutable", "count first")
+		],
+		[`${l} the last slot count first committed`, at("the last slot", "mutable", "count first")],
+		[
+			`${l} a slot before the last closure immediate refused predecessor axis`,
+			at("a slot before the last", "mutable", "closure immediate")
+		],
+		[
+			`${l} the last slot closure immediate committed`,
+			at("the last slot", "mutable", "closure immediate")
+		],
+		[
+			`${l} immutable the last slot prescribed refused immutable guard`,
+			at("the last slot", "immutable", "prescribed")
+		],
+		[
+			`${l} immutable a slot before the last prescribed refused immutable guard`,
+			at("a slot before the last", "immutable", "prescribed")
+		],
+		[
+			`${l} immutable the last slot rewritten whole committed`,
+			at("the last slot", "immutable", "rewritten whole")
+		],
+		[
+			`${l} immutable a slot before the last rewritten whole committed`,
+			at("a slot before the last", "immutable", "rewritten whole")
+		]
+	]
+}
+
+/** The situations a counted spec's search requires, each aimed at by sketches constructed to reach it (countedAims). */
+export const countedSituations = (l: FoldLabel): Arr.NonEmptyReadonlyArray<CountedFeature> =>
+	nonEmpty(Arr.map(countedAims(l), ([feature]) => feature))
+
+/** A counted spec's sketches: drawn whole, and while a situation is pending one constructed to reach it (countedAims). */
+export const countedSpace = (l: FoldLabel) => aimed(sketchGen, countedAims(l))
 
 /** A plan's statements in a sending: the prescribed order, or with its first update or its count moved first. */
 export const sent = (

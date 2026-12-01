@@ -1,13 +1,16 @@
 /** What the property of functions.test.ts reads: its space, the schemas a case installs, and the facts it reads back. */
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { nonEmpty } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import type { FolderTexts } from "#adapter/migrate/input.ts"
-import type {
-	DeclaredLanguage,
-	FunctionNullInput,
-	FunctionVolatility
+import {
+	type DeclaredLanguage,
+	declaredLanguages,
+	type FunctionNullInput,
+	functionNullInputs,
+	type FunctionVolatility,
+	functionVolatilities
 } from "#compiler/core/function.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
@@ -22,7 +25,6 @@ import {
 	wholeEntriesOf,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
-import { joined } from "#test/support/chunked.ts"
 import {
 	bodyParts,
 	bodyText,
@@ -30,7 +32,9 @@ import {
 	type Declarations,
 	declarationsGen,
 	drawnFunctions,
+	type FunctionName,
 	type FunctionSketch,
+	type HeadingSketch,
 	headingKey,
 	helperName,
 	helperOf,
@@ -132,12 +136,6 @@ const drawnCaseGen: Gen<FunctionCase> = (source) => ({
 	plant: source.draw(element(functionPlants))
 })
 
-/** A drawn case whose second version removes its first function. */
-const removedGen: Gen<FunctionCase> = (source) => ({
-	...source.draw(drawnCaseGen),
-	change: "a function removed"
-})
-
 /**
  * A drawn case whose second version changes its first heading, which its first version's two functions hold so: grade
  * takes rows of it, and drawOf, which takes and returns a value, calls grade, so its body builds rows of the heading
@@ -176,15 +174,248 @@ const calleeHeadingGen: Gen<FunctionCase> = (source) => {
 	}
 }
 
+/** A function sketch of `name`: of no argument, returning an integer, immutable, called on NULL input, PL/pgSQL, plainly
+ * spelled, calling nothing and naming no heading, but as `over` says. */
+const sketchOf = (
+	name: FunctionName,
+	over: Partial<Omit<FunctionSketch, "name">>
+): FunctionSketch => ({
+	name,
+	args: [],
+	returns: { kind: "value", type: "integer" },
+	volatility: "immutable",
+	nullInput: "called",
+	language: "plpgsql",
+	spelling: "plain",
+	callsHelper: false,
+	callees: [],
+	names: [],
+	...over
+})
+
+/** A drawn case whose first version declares `functions` over the headings `headings` makes of it. */
+const declaring =
+	(
+		functions: (drawn: FunctionCase) => NonEmptyReadonlyArray<FunctionSketch>,
+		headings: (drawn: FunctionCase) => NonEmptyReadonlyArray<HeadingSketch>
+	): Gen<FunctionCase> =>
+	(source) => {
+		const drawn = source.draw(drawnCaseGen)
+		return {
+			...drawn,
+			first: {
+				...drawn.first,
+				headings: headings(drawn),
+				functions: functions(drawn)
+			}
+		}
+	}
+
+/** A drawn case's own headings. */
+const drawnHeadings = (drawn: FunctionCase): NonEmptyReadonlyArray<HeadingSketch> =>
+	drawn.first.headings
+
+/** A drawn case with its first version's first function as `change` makes it. */
+const firstChanged =
+	(change: (f: FunctionSketch) => FunctionSketch): Gen<FunctionCase> =>
+	(source) => {
+		const drawn = source.draw(drawnCaseGen)
+		const [f, ...rest] = drawn.first.functions
+		return {
+			...drawn,
+			first: { ...drawn.first, functions: f === undefined ? [] : [change(f), ...rest] }
+		}
+	}
+
+/** A case of `space` under `over`. */
+const under =
+	(space: Gen<FunctionCase>, over: Partial<Omit<FunctionCase, "first">>): Gen<FunctionCase> =>
+	(source) => ({ ...source.draw(space), ...over })
+
+/** A drawn case under `over`. */
+const drawnWith = (over: Partial<Omit<FunctionCase, "first">>): Gen<FunctionCase> =>
+	under(drawnCaseGen, over)
+
+/** The change that makes each fate of a drawn function: a function added (to a version that declares no `credit`, the
+ * one it adds), its body or its signature changed, it removed, or nothing. */
+const fateAims: { readonly [F in Fate]: Gen<FunctionCase> } = {
+	created: under(
+		declaring(() => [sketchOf("grade", {})], drawnHeadings),
+		{ change: "a function added" }
+	),
+	replaced: drawnWith({ change: "a body" }),
+	recreated: drawnWith({ change: "a signature" }),
+	dropped: drawnWith({ change: "a function removed" }),
+	untouched: drawnWith({ change: "none" })
+}
+
+/** Rows of the first heading, an argument's or a result's type. */
+const rowsOfFirst: TypeSketch = { kind: "rows", heading: 0 }
+
+/** A heading over the drawn first one holding `kind`, rows or one row, of it: a case's second heading. */
+const holdingFirst =
+	(kind: "rows" | "row") =>
+	(drawn: FunctionCase): NonEmptyReadonlyArray<HeadingSketch> => [
+		drawn.first.headings[0],
+		{ fields: [["kind", { kind, heading: 0 }]] }
+	]
+
 /**
- * A case's space: drawn whole, and aimed while pending at the two situations a drawn case seldom reaches, a second
- * version that removes a function (removedGen) and a changed heading a body names through a callee alone
- * (calleeHeadingGen), each drawn so it is reached.
+ * Each feature with a case constructed to reach it, as reached reads it: a change, a plant, a level or a helper's
+ * place drawn otherwise; a first function's spelling, language, volatility or null input; each fate by the change that
+ * makes it (a function added to one that declares no `credit`, the first removed, its signature or body changed, or
+ * nothing); and each composite of signatures, headings and calls by the functions that hold it.
  */
-export const functionCaseSpace: Aimed<FunctionCase, FunctionFeature> = aimed(drawnCaseGen, [
-	["a change: a function removed", removedGen],
-	["a body naming a changed heading it takes no rows of", calleeHeadingGen]
-])
+const functionAims: ReadonlyArray<readonly [FunctionFeature, Gen<FunctionCase>]> = [
+	...mapNonEmpty(
+		changes,
+		(change) => [`a change: ${change}` as const, drawnWith({ change })] as const
+	),
+	...Arr.map(
+		functionPlants,
+		(plant) => [`a plant: ${plant}` as const, drawnWith({ plant })] as const
+	),
+	...Arr.map(
+		spellings,
+		(spelling) =>
+			[`a body ${spelling}` as const, firstChanged((f) => ({ ...f, spelling }))] as const
+	),
+	...Arr.map(
+		fates,
+		(fate) => [`a function ${fate} by the second version` as const, fateAims[fate]] as const
+	),
+	["a plpgsql body", firstChanged((f) => ({ ...f, language: "plpgsql" }))],
+	["a sql body", declaring(() => [sketchOf("grade", { language: "sql" })], drawnHeadings)],
+	...Arr.map(
+		declaredLanguages,
+		(language) =>
+			[
+				`a ${language} body naming a row type` as const,
+				declaring(
+					() => [
+						sketchOf("grade", {
+							args: [{ name: "program", type: rowsOfFirst }],
+							names: [0],
+							language
+						})
+					],
+					drawnHeadings
+				)
+			] as const
+	),
+	...Arr.map(
+		functionVolatilities,
+		(volatility) =>
+			[`a ${volatility} function` as const, firstChanged((f) => ({ ...f, volatility }))] as const
+	),
+	...Arr.map(
+		functionNullInputs,
+		(nullInput) =>
+			[`a ${nullInput} function` as const, firstChanged((f) => ({ ...f, nullInput }))] as const
+	),
+	[
+		"an argument of rows",
+		declaring(
+			() => [sketchOf("grade", { args: [{ name: "program", type: rowsOfFirst }] })],
+			drawnHeadings
+		)
+	],
+	[
+		"a result of rows",
+		declaring(() => [sketchOf("grade", { returns: rowsOfFirst })], drawnHeadings)
+	],
+	["a result of a value", declaring(() => [sketchOf("grade", {})], drawnHeadings)],
+	[
+		"an argument of one row",
+		declaring(
+			() => [sketchOf("grade", { args: [{ name: "program", type: { kind: "row", heading: 0 } }] })],
+			drawnHeadings
+		)
+	],
+	[
+		"a PL/pgSQL result of one row",
+		declaring(() => [sketchOf("grade", { returns: { kind: "row", heading: 0 } })], drawnHeadings)
+	],
+	[
+		"a heading field of rows",
+		declaring(
+			() => [sketchOf("grade", { args: [{ name: "program", type: { kind: "row", heading: 1 } }] })],
+			holdingFirst("rows")
+		)
+	],
+	[
+		"a heading field of one row",
+		declaring(
+			() => [sketchOf("grade", { args: [{ name: "program", type: { kind: "row", heading: 1 } }] })],
+			holdingFirst("row")
+		)
+	],
+	[
+		"a call passing a nested composite",
+		declaring(
+			() => [
+				sketchOf("grade", { args: [{ name: "program", type: { kind: "row", heading: 1 } }] }),
+				sketchOf("drawOf", { callees: ["grade"] })
+			],
+			holdingFirst("rows")
+		)
+	],
+	["a helper call", firstChanged((f) => ({ ...f, callsHelper: true }))],
+	[
+		"a call of a drawn function with a composite",
+		declaring(
+			() => [
+				sketchOf("grade", { args: [{ name: "program", type: rowsOfFirst }] }),
+				sketchOf("drawOf", { callees: ["grade"] })
+			],
+			drawnHeadings
+		)
+	],
+	[
+		"a body naming a callee's row type alone",
+		declaring(
+			() => [
+				sketchOf("grade", { args: [{ name: "program", type: rowsOfFirst }] }),
+				sketchOf("drawOf", { callees: ["grade"], names: [0] })
+			],
+			drawnHeadings
+		)
+	],
+	["a body naming a changed heading it takes no rows of", calleeHeadingGen],
+	["functions at an extension", drawnWith({ level: "extension" })],
+	[
+		"a row type shared by two functions",
+		declaring(
+			() => [
+				sketchOf("grade", { args: [{ name: "program", type: rowsOfFirst }] }),
+				sketchOf("drawOf", { args: [{ name: "program", type: rowsOfFirst }] })
+			],
+			drawnHeadings
+		)
+	],
+	["a table read refused", drawnCaseGen],
+	[
+		"an SQL caller declared before its callee",
+		(source) => {
+			const c = source.draw(
+				declaring(() => [sketchOf("grade", { language: "sql", callsHelper: true })], drawnHeadings)
+			)
+			return { ...c, first: { ...c.first, helperFirst: false } }
+		}
+	]
+]
+
+/** Every feature the property requires, each aimed at by a case constructed to reach it (functionAims). */
+export const features: NonEmptyReadonlyArray<FunctionFeature> = nonEmpty(
+	Arr.map(functionAims, ([feature]) => feature),
+	"the function features"
+)
+
+/** A case's space: drawn whole, and while a feature is pending a case constructed to reach it (functionAims). */
+export const functionCaseSpace: Aimed<FunctionCase, FunctionFeature> = aimed(
+	drawnCaseGen,
+	functionAims
+)
 
 /** The function the second version adds, which no first version declares. */
 const added: FunctionSketch = {
@@ -383,33 +614,15 @@ export const fatesOf = (c: FunctionCase): ReadonlyMap<string, Fate> => {
 }
 
 /**
- * What a migration folder does to each function of `schemaName` it names, by the function's name: its statements, the
- * DDL a person reviews, each `DROP FUNCTION` and `CREATE OR REPLACE FUNCTION` of a function of the schema read off the
- * line it begins; a function dropped and created is recreated, one created alone created or replaced, which the
- * folder's text tells apart by what the snapshot held, so `knew` names the functions the version before declared.
+ * What a migration does to each function it names, by the function's name, from the functions of the schema its drafted
+ * steps drop (DROP FUNCTION) and create (a declared function's CREATE OR REPLACE FUNCTION), `named`; a function dropped and created is recreated, one created alone created or replaced, which
+ * the migration tells apart by what the snapshot held, so `knew` names the functions the version before declared.
  */
 export const fatesIn = (
-	folder: Option.Option<FolderTexts>,
-	schemaName: string,
+	named: { readonly dropped: ReadonlySet<string>; readonly created: ReadonlySet<string> },
 	knew: ReadonlySet<string>
 ): ReadonlyMap<string, Fate> => {
-	const lines = Arr.flatMap(Option.toArray(folder), (f) =>
-		Arr.flatMap(f.files, (file) => Str.split(joined(file.text), "\n"))
-	)
-	const named = (statement: string): ReadonlyArray<string> =>
-		Arr.flatMap(lines, (line) => {
-			const head = `${statement} ${quoteIdent(schemaName)}.`
-			if (!Str.startsWith(head)(line)) {
-				return []
-			}
-			const rest = Str.slice(head.length)(line)
-			return Option.match(Str.indexOf('"(')(rest), {
-				onNone: () => [],
-				onSome: (end) => (Str.startsWith('"')(rest) && end > 0 ? [Str.slice(1, end)(rest)] : [])
-			})
-		})
-	const dropped = new Set(named("DROP FUNCTION"))
-	const created = new Set(named("CREATE OR REPLACE FUNCTION"))
+	const { dropped, created } = named
 	return new Map(
 		Arr.map(Arr.dedupe([...dropped, ...created]), (name): readonly [string, Fate] => [
 			name,
@@ -536,39 +749,6 @@ export const reached = (c: FunctionCase): ReadonlyArray<FunctionFeature> => {
 	]
 	return Arr.dedupe(features)
 }
-
-/** Every feature the property requires. */
-export const features: NonEmptyReadonlyArray<FunctionFeature> = [
-	...mapNonEmpty(changes, (c): FunctionFeature => `a change: ${c}`),
-	...Arr.map(functionPlants, (p): FunctionFeature => `a plant: ${p}`),
-	...Arr.map(spellings, (s): FunctionFeature => `a body ${s}`),
-	...Arr.map(fates, (f): FunctionFeature => `a function ${f} by the second version`),
-	"a plpgsql body",
-	"a sql body",
-	"a plpgsql body naming a row type",
-	"a sql body naming a row type",
-	"a immutable function",
-	"a stable function",
-	"a volatile function",
-	"a called function",
-	"a strict function",
-	"an argument of rows",
-	"a result of rows",
-	"a result of a value",
-	"an argument of one row",
-	"a PL/pgSQL result of one row",
-	"a heading field of rows",
-	"a heading field of one row",
-	"a call passing a nested composite",
-	"a helper call",
-	"a call of a drawn function with a composite",
-	"a body naming a callee's row type alone",
-	"a body naming a changed heading it takes no rows of",
-	"functions at an extension",
-	"a row type shared by two functions",
-	"a table read refused",
-	"an SQL caller declared before its callee"
-]
 
 /** The order of a function's name and its digest by its name. */
 const byName = Order.mapInput(Str.Order, (pair: readonly [string, string]) => pair[0])

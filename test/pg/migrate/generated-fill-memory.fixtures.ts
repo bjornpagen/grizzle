@@ -4,6 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { draftedStatements, slotFile } from "#compiler/deploy/diff/plan.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import {
 	accumulated,
@@ -13,6 +14,8 @@ import {
 	int4
 } from "#compiler/public/fields.ts"
 import { counted, fin, fold, Monoid, on, relation, schema } from "#compiler/public/schema.ts"
+import type { Update } from "#compiler/sql/ast.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -97,8 +100,8 @@ const noValue = (placeholder: Placeholder): string => {
 export interface Held {
 	readonly members: number
 	readonly bytes: number
-	/** The fold's backfill's UPDATE of Member, as the folder holds it. */
-	readonly update: string
+	/** The fold's backfill's UPDATE of Member, as the third version's migration drafts it. */
+	readonly update: Update
 }
 
 /**
@@ -119,7 +122,7 @@ export const heldAt = (owners: number) =>
 			yield* substrate.superuser(
 				`CREATE FUNCTION ${probe}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$ BEGIN INSERT INTO ${probed} (bytes) SELECT max(total_bytes) FROM pg_catalog.pg_backend_memory_contexts WHERE name = 'ExecutorState'; RETURN NULL; END $$`
 			)
-			const state = { declared: "", update: "" }
+			const state = { declared: "" }
 			const edit = (version: number, file: { readonly name: string; readonly text: string }) => {
 				if (version !== 2 || !Str.endsWith("-structure.sql")(file.name)) {
 					return file.text
@@ -131,7 +134,6 @@ export const heldAt = (owners: number) =>
 					).pipe(Option.getOrUndefined),
 					"the third version's Structure file holds the fold's backfill UPDATE of Member"
 				)
-				state.update = update
 				const trigger = `CREATE TRIGGER fill_probe AFTER UPDATE ON ${table("Member")} FOR EACH STATEMENT EXECUTE FUNCTION ${probe}();\n\n`
 				const drop = `;\n\nDROP TRIGGER fill_probe ON ${table("Member")};`
 				const [head, ...tail] = Str.split(`${update};`)(file.text)
@@ -142,7 +144,7 @@ export const heldAt = (owners: number) =>
 				}
 				return Arr.join([head, trigger, update, drop, ...tail], "")
 			}
-			yield* migrated({
+			const m = yield* migrated({
 				label: "generated_fill",
 				schemaName: { kind: "unique" },
 				first: (name) => {
@@ -182,10 +184,25 @@ export const heldAt = (owners: number) =>
 					`the fold's backfill UPDATE of Member ends once, and its probe reads ${bytes.length} times`
 				)
 			}
+			const { table } = namesOf(state.declared)
+			const third = defined(m.migrations[2], "the third version's migration")
+			const updates = Arr.flatMap(third.steps, (step) =>
+				slotFile[step.slot].phase === "structure"
+					? Arr.flatMap(draftedStatements(step.draft), (st) =>
+							st.kind === "update" && printObjectName(st.table) === table("Member") ? [st] : []
+						)
+					: []
+			)
+			const [update, ...others] = updates
+			if (update === undefined || others.length > 0) {
+				throw new Error(
+					`the third version's Structure drafts the fold's backfill UPDATE of Member once, not ${updates.length} times`
+				)
+			}
 			return {
 				members: owners,
 				bytes: Number(Arr.getUnsafe(first, 0)),
-				update: state.update
+				update
 			} satisfies Held
 		})
 	)

@@ -1,5 +1,7 @@
 /** What the properties of fold-digests.test.ts read: its spaces, models and helpers. */
+import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -178,7 +180,7 @@ export type Junk =
 	| { readonly kind: "an empty owner's end off the empty text" }
 
 /** A case: documents of lines, trees of nodes, and the direct writer's copy of one document. */
-export interface Sketch {
+interface Sketch {
 	readonly docs: ReadonlyArray<ReadonlyArray<string>>
 	readonly trees: ReadonlyArray<TreeNode>
 	readonly copied: { readonly doc: number; readonly junk: Junk }
@@ -231,7 +233,7 @@ const junkGen =
 		return element(kinds)(source)
 	}
 
-export const sketchGen: Gen<Sketch> = (source) => {
+const sketchGen: Gen<Sketch> = (source) => {
 	const docs = array(array(pieceGen, { min: 0, max: 4 }), { min: 1, max: 3 })(source)
 	const doc = int(0, docs.length - 1)(source)
 	return {
@@ -240,6 +242,95 @@ export const sketchGen: Gen<Sketch> = (source) => {
 		copied: { doc, junk: junkGen(Arr.getUnsafe(docs, doc))(source) }
 	}
 }
+
+/** A piece past PostgreSQL's B-tree entry as itself: a thousand to `longest` code points of four UTF-8 bytes each. */
+const pastPiece: Gen<string> = (source) => Str.repeat(int(1000, longest)(source))("𝄞")
+
+/** A drawn sketch with the document `pieces` draws after its own, whose copy carries the junk `junk` draws of them. */
+const copying =
+	(
+		pieces: Gen<ReadonlyArray<string>>,
+		junk: (pieces: ReadonlyArray<string>) => Gen<Junk>
+	): Gen<Sketch> =>
+	(source) => {
+		const drawn = sketchGen(source)
+		const added = pieces(source)
+		return {
+			...drawn,
+			docs: [...drawn.docs, added],
+			copied: { doc: drawn.docs.length, junk: junk(added)(source) }
+		}
+	}
+
+/** A drawn sketch with the tree `root` draws after its own. */
+const growing =
+	(root: Gen<TreeNode>): Gen<Sketch> =>
+	(source) => {
+		const drawn = sketchGen(source)
+		return { ...drawn, trees: [...drawn.trees, root(source)] }
+	}
+
+const piecesOf = (min: number): Gen<ReadonlyArray<string>> => array(pieceGen, { min, max: 4 })
+
+/**
+ * Each feature with the sketches that reach it, a drawn sketch beside a document or a tree that holds it: a document
+ * of one piece past the B-tree entry, whose running text and end are past it; a tree of one node past it; an unstepped
+ * node; an empty document; and the copy of a document of the pieces each junk needs, carrying that junk.
+ */
+const digestAims: ReadonlyArray<readonly [Feature, Gen<Sketch>]> = [
+	[
+		"a running text past the B-tree entry",
+		copying(
+			(source) => [pastPiece(source)],
+			() => constant({ kind: "none" })
+		)
+	],
+	[
+		"an owner's end past the B-tree entry",
+		copying(
+			(source) => [pastPiece(source)],
+			() => constant({ kind: "none" })
+		)
+	],
+	[
+		"a tree node's string value past the B-tree entry",
+		growing((source) => ({ piece: pastPiece(source), stepped: true, children: [] }))
+	],
+	[
+		"an unstepped node",
+		growing((source) => ({ piece: pieceGen(source), stepped: false, children: [] }))
+	],
+	["an empty family", copying(constant([]), () => constant({ kind: "none" }))],
+	["none", copying(piecesOf(0), () => constant({ kind: "none" }))],
+	[
+		"a member's running texts off its predecessor's",
+		copying(piecesOf(2), (pieces) => (source) => ({
+			kind: "a member's running texts off its predecessor's",
+			slot: int(1, pieces.length - 1)(source)
+		}))
+	],
+	[
+		"a first member's before off the empty text",
+		copying(piecesOf(1), () => constant({ kind: "a first member's before off the empty text" }))
+	],
+	[
+		"an owner's end off its last member's after",
+		copying(piecesOf(1), () => constant({ kind: "an owner's end off its last member's after" }))
+	],
+	[
+		"an empty owner's end off the empty text",
+		copying(constant([]), () => constant({ kind: "an empty owner's end off the empty text" }))
+	]
+]
+
+/** The features the search requires, each aimed at by sketches that reach it (digestAims). */
+export const digestSituations: Arr.NonEmptyReadonlyArray<Feature> = nonEmpty(
+	Arr.map(digestAims, ([feature]) => feature),
+	"the digest situations"
+)
+
+/** The sketches: drawn whole, and while a feature is pending one constructed to reach it (digestAims). */
+export const digestSpace = aimed(sketchGen, digestAims)
 
 /** A document's id: the case's documents in order. */
 export const docId = (i: number) => uuidOf(i + 1)
