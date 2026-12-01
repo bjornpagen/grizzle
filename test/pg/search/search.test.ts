@@ -33,11 +33,13 @@ import {
 	byKey,
 	Catalog,
 	lessonReads,
+	type MatchFeature,
 	markerReadBound,
 	populationFacts,
 	rankText,
 	referenceDocuments,
 	referenceMatching,
+	referencePlainMatching,
 	referencePlainNotes,
 	referenceRanked,
 	type Scaled,
@@ -52,50 +54,48 @@ import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
-/** What a match's case reached. */
-type MatchFeature =
-	| "a query some lessons match"
-	| "a query no lesson matches"
-	| "a take cut short of its matches"
-	| "a plain query some note matches"
+/** Whether a printed tsvector weights a position A: a position's digits followed by its weight's letter. */
+const weightsA = (document: string): boolean => {
+	const chars = Arr.fromIterable(document)
+	return Arr.some(chars, (ch, i) => {
+		const before = chars[i - 1] ?? ""
+		return ch === "A" && before >= "0" && before <= "9"
+	})
+}
+
+const matchSituations = [
+	"a query some lessons match",
+	"a query no lesson matches",
+	"a take cut short of its matches",
+	"a plain query some note matches",
+	"a websearch query whose matches a plain parse reads otherwise",
+	"a match whose rank and cover density differ",
+	"a stored document weighting its title's lexemes A"
+] as const satisfies ReadonlyArray<Reached<MatchFeature>>
 
 /**
  * A match and its ranks are what PostgreSQL's own parse of the stored texts answers, its take that set best first, and every stored document the text PostgreSQL's parse prints.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/search/search.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/search/search.test.ts` at its budget before,
- *   `{ runs: 24, steered: 48 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the
- *   red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path
- *   in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its 3 kills went red on case 0 of its floor stream, case 5 of its floor stream and case 0 of its floor
- *   stream, in the order it declares them
- * @decision the least runs whose floor stream, a quarter of them rounded up, holds its first 6 cases: 21; no headroom:
- *   a kill its witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 21, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (search.fixtures.ts
+ *   searchCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations, where it was 48. Each kill's witness is a situation's case, each noted only where PostgreSQL's own
+ *   reference says the kill's answer differs: a websearch query whose matches a plain parse reads otherwise; a match
+ *   whose ts_rank and ts_rank_cd differ; and a stored document weighting its title's lexemes A, which every part
+ *   weighted D prints otherwise
  */
 export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersItsTakeThatSetBestFirstAndEveryStoredDocumentTheTextPostgreSQLsParsePrints =
 	property.explore(searchCaseGen, {
 		needs: { fixture: Substrate.fresh(searchTemplate) },
-		situations: [
-			"a query some lessons match",
-			"a query no lesson matches",
-			"a take cut short of its matches",
-			"a plain query some note matches"
-		] satisfies ReadonlyArray<Reached<MatchFeature>>,
-		budget: { runs: 21, steered: 48 },
+		situations: matchSituations,
+		budget: { runs: 21, steered: matchSituations.length },
 		check:
 			({ fixture }, k: Case<MatchFeature>) =>
 			(c: SearchCase) =>
@@ -119,6 +119,9 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 									parsed,
 									"each stored document is the text PostgreSQL's parse of its title and summary prints"
 								)
+								if (Arr.some(parsed, (row) => weightsA(row[1] ?? ""))) {
+									k.note("a stored document weighting its title's lexemes A")
+								}
 								for (const probe of c.probes) {
 									const at = `${Formatter.format(c.population)} at ${Formatter.format(probe)}`
 									const params = { q: probe.websearch, subject: probe.subject, grade: probe.grade }
@@ -138,6 +141,22 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 									k.note(
 										expected.length > 0 ? "a query some lessons match" : "a query no lesson matches"
 									)
+									if (Arr.some(expected, (row) => row[1] !== row[2])) {
+										k.note("a match whose rank and cover density differ")
+									}
+									const plainly = yield* referencePlainMatching(reference, o.installed, probe)
+									if (
+										Arr.join(
+											Arr.map(plainly, (row) => row[0] ?? ""),
+											","
+										) !==
+										Arr.join(
+											Arr.map(expected, (row) => row[0] ?? ""),
+											","
+										)
+									) {
+										k.note("a websearch query whose matches a plain parse reads otherwise")
+									}
 									const best = yield* db.workload.ranked.once({
 										params: { ...params, take: probe.take },
 										facts: {}
@@ -202,39 +221,31 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 		]
 	})
 
+const scaleSituations = [
+	"a match at scale served by the GIN index"
+] as const satisfies ReadonlyArray<Reached<"a match at scale served by the GIN index">>
+
 /**
  * At scale, a match of a marker word few lessons hold reads Lesson through the GIN index, with no sequential scan, and touches buffers in proportion to its matches.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/search/search.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/search/search.test.ts` at its budget before,
- *   `{ runs: 4, steered: 4 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
- *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
- *   run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its kept case, its floor, its steered phase and its
+ *   rotating stream
+ * @derivation runs 1, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: every case reaches its one situation, which its check notes once the plan's laws hold, so the floor
+ *   reaches it and no steered case runs, where it was 4. Each kill's witness is every case's and the kept case's, a
+ *   match of a marker few lessons hold, which the binding then reads through the B-tree its subject earns, asking no
+ *   GIN index
  */
 export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINIndexWithNoSequentialScanAndTouchesBuffersInProportionToItsMatches =
 	property.explore(scaledGen, {
 		needs: { fixture: Substrate.fresh(searchTemplate) },
-		situations: ["a match at scale served by the GIN index"] satisfies ReadonlyArray<
-			Reached<"a match at scale served by the GIN index">
-		>,
-		budget: { runs: 1, steered: 4 },
+		situations: scaleSituations,
+		budget: { runs: 1, steered: scaleSituations.length },
 		check:
 			({ fixture }, k: Case<"a match at scale served by the GIN index">) =>
 			(c: Scaled) =>

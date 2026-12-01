@@ -2,7 +2,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
@@ -242,13 +242,84 @@ export interface SearchCase {
 	readonly probes: Arr.NonEmptyReadonlyArray<Probe>
 }
 
-export const searchCaseGen: Gen<SearchCase> = (s) => ({
+const drawnCase: Gen<SearchCase> = (s) => ({
 	population: {
 		lessons: s.draw(array(lessonGen, { min: 0, max: 40 })),
 		notes: s.draw(array(textOf(0, 6), { min: 0, max: 20 }))
 	},
 	probes: [s.draw(probeGen), ...s.draw(array(probeGen, { min: 0, max: 5 }))]
 })
+
+/** What a match's case reaches. */
+export type MatchFeature =
+	| "a query some lessons match"
+	| "a query no lesson matches"
+	| "a take cut short of its matches"
+	| "a plain query some note matches"
+	| "a websearch query whose matches a plain parse reads otherwise"
+	| "a match whose rank and cover density differ"
+	| "a stored document weighting its title's lexemes A"
+
+/** A lesson of subject 0 and grade 0, titled `title`, of no summary. */
+const titled = (title: string): DrawnLesson => ({ subject: 0, grade: 0, title, summary: "" })
+
+/**
+ * A drawn case whose lessons begin with `lessons` and its notes with `notes`, probed once, at subject 0 up to grade 12,
+ * by `websearch`, `plain` and `take`: so its matches are those the lessons it begins with make, among its own.
+ */
+const probedWith = (
+	lessons: ReadonlyArray<DrawnLesson>,
+	notes: ReadonlyArray<string>,
+	probe: Omit<Probe, "subject" | "grade">
+): Gen<SearchCase> =>
+	map(drawnCase, (c) => ({
+		population: {
+			lessons: [...lessons, ...c.population.lessons],
+			notes: [...notes, ...c.population.notes]
+		},
+		probes: [{ ...probe, subject: 0, grade: 12 }]
+	}))
+
+/** A probe of no note's word and a take of the most. */
+const quiet = { plain: "zymurgy", take: 8 } as const
+
+/**
+ * A drawn case, aimed at each situation by one made to reach it: a lesson titled "graph" probed by "graph", which it
+ * matches, whose title english weights A, and whose ts_rank and ts_rank_cd differ; a probe of a marker no lesson
+ * holds; two lessons titled "graph" probed with a take of 1; a note "graph" probed plainly by "graph"; and lessons
+ * titled "graph" and "cat" probed by "graph or cat", which websearch reads as either and plainto_tsquery as both.
+ */
+export const searchCaseGen = aimed<SearchCase, MatchFeature>(drawnCase, [
+	[
+		"a query some lessons match",
+		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
+	],
+	["a query no lesson matches", probedWith([], [], { ...quiet, websearch: "zymurgy" })],
+	[
+		"a take cut short of its matches",
+		probedWith([titled("graph"), titled("graphs")], [], {
+			plain: "zymurgy",
+			take: 1,
+			websearch: "graph"
+		})
+	],
+	[
+		"a plain query some note matches",
+		probedWith([], ["graph"], { websearch: "zymurgy", plain: "graph", take: 8 })
+	],
+	[
+		"a websearch query whose matches a plain parse reads otherwise",
+		probedWith([titled("graph"), titled("cat")], [], { ...quiet, websearch: "graph or cat" })
+	],
+	[
+		"a match whose rank and cover density differ",
+		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
+	],
+	[
+		"a stored document weighting its title's lexemes A",
+		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
+	]
+])
 
 /** A population's facts: each lesson and note by its position. */
 export const populationFacts = (p: Population): FactSet => ({
@@ -322,6 +393,27 @@ export const referenceMatching = (session: RawSession, installed: Installed, pro
 	return Effect.map(
 		session.values(
 			`SELECT l.${n.column(Lesson, "lesson")}::text, pg_catalog.ts_rank(${doc}, ${q})::float8::text, pg_catalog.ts_rank_cd(${doc}, ${q})::float8::text
+			 FROM ${n.table(Lesson)} AS l
+			 WHERE ${doc} @@ ${q} AND l.${n.column(Lesson, "subject")} = $2::int4 AND l.${n.column(Lesson, "grade")} <= $3::int4
+			 ORDER BY l.${n.column(Lesson, "lesson")}`,
+			[probe.websearch, probe.subject, probe.grade]
+		),
+		textRows
+	)
+}
+
+/**
+ * The lessons a plain parse of a probe's websearch text matches, PostgreSQL's plainto_tsquery of it under english over
+ * the stored texts and the subject and grade filters, in key order: what `matching` answers where it reads a websearch
+ * query as a plain one.
+ */
+export const referencePlainMatching = (session: RawSession, installed: Installed, probe: Probe) => {
+	const n = namesOf(installed)
+	const doc = lessonDocument(installed)
+	const q = `pg_catalog.plainto_tsquery('pg_catalog.english'::pg_catalog.regconfig, $1::text)`
+	return Effect.map(
+		session.values(
+			`SELECT l.${n.column(Lesson, "lesson")}::text
 			 FROM ${n.table(Lesson)} AS l
 			 WHERE ${doc} @@ ${q} AND l.${n.column(Lesson, "subject")} = $2::int4 AND l.${n.column(Lesson, "grade")} <= $3::int4
 			 ORDER BY l.${n.column(Lesson, "lesson")}`,

@@ -1,7 +1,7 @@
 /** What the property of hybrid.test.ts reads: its schema, its hybrid query and the record over it, populations and references. */
 
-import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect } from "effect"
+import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
 import { Distance, Num, Search, Type } from "#compiler/public/compute.ts"
@@ -345,7 +345,7 @@ const drawnGen =
 		}
 	})
 
-export const hybridCaseGen: Gen<HybridCase> = (s) => {
+const drawnCase: Gen<HybridCase> = (s) => {
 	const population = s.draw(
 		weighted<Population>([
 			[3, drawnGen(int(1600, mostLessons))],
@@ -367,8 +367,23 @@ export const hybridCaseGen: Gen<HybridCase> = (s) => {
 export const vectorOf = (n: number) =>
 	Vector.make(Float32Array.from(unitVector(generator(n))), dimensions)
 
+/** One lesson of a catalog: its position, its route, its texts and its embedding. */
+type LessonFact = Readonly<{
+	lesson: number
+	subject: number
+	grade: number
+	app: number
+	intervention: (typeof Intervention.handles)[number]
+	title: string
+	summary: string
+	embedding: Vector
+}>
+
 /** A catalog's facts: each lesson by its position, its route, texts and embedding drawn from the catalog's number. */
-const catalogFacts = (c: CatalogSpec): FactSet => {
+const catalogFacts = (c: CatalogSpec): FactSet => ({ Lesson: catalogLessons(c) })
+
+/** A catalog's lessons (catalogFacts), each by its position, drawn from the catalog's number. */
+const catalogLessons = (c: CatalogSpec): ReadonlyArray<LessonFact> => {
 	const next = generator(c.draw)
 	const pick = (count: number): number => Math.floor(next() * count)
 	const words = (least: number, most: number): string =>
@@ -376,19 +391,200 @@ const catalogFacts = (c: CatalogSpec): FactSet => {
 			Array.from({ length: least + pick(most - least + 1) }, () => wordAt(next())),
 			" "
 		)
-	return {
-		Lesson: Array.from({ length: c.lessons }, (_, lesson) => ({
-			lesson,
-			subject: pick(c.subjects),
-			grade: pick(13),
-			app: pick(c.apps),
-			intervention: Intervention.handles[pick(Intervention.handles.length)] ?? "both",
-			title: words(1, 4),
-			summary: words(0, 8),
-			embedding: Vector.make(Float32Array.from(unitVector(next)), dimensions)
-		}))
+	return Array.from({ length: c.lessons }, (_, lesson) => ({
+		lesson,
+		subject: pick(c.subjects),
+		grade: pick(13),
+		app: pick(c.apps),
+		intervention: Intervention.handles[pick(Intervention.handles.length)] ?? "both",
+		title: words(1, 4),
+		summary: words(0, 8),
+		embedding: Vector.make(Float32Array.from(unitVector(next)), dimensions)
+	}))
+}
+
+/** The route of a probe: its filters, beside its vector, its text and its take. */
+type Route = Pick<Probe, "subject" | "grade" | "app" | "intervention">
+
+/** Whether `route` admits `l`: its subject, its app, a grade at most the route's, its intervention or both. */
+const admits = (route: Route, l: LessonFact): boolean =>
+	l.subject === route.subject &&
+	l.grade <= route.grade &&
+	l.app === route.app &&
+	(l.intervention === route.intervention || l.intervention === "both")
+
+/** Every route of a catalog at grade `grade`: each subject, app and intervention. */
+const routesAt = (c: CatalogSpec, grade: number): ReadonlyArray<Route> =>
+	Arr.flatMap(
+		Array.from({ length: c.subjects }, (_, subject) => subject),
+		(subject) =>
+			Arr.flatMap(
+				Array.from({ length: c.apps }, (_, app) => app),
+				(app) =>
+					Arr.map(Intervention.handles, (intervention) => ({ subject, grade, app, intervention }))
+			)
+	)
+
+/**
+ * The route at grade 12 that admits the most of a catalog's lessons: of at least 1,600 lessons over at most two
+ * subjects and two apps, one subject and app holds at least 400, and of those one intervention's route, which admits
+ * its own and both's, at least two thirds, past the arm's bound.
+ */
+const widestRoute = (c: CatalogSpec): Route => {
+	const lessons = catalogLessons(c)
+	let best: { readonly route: Route; readonly admitted: number } | undefined
+	for (const route of routesAt(c, 12)) {
+		const admitted = Arr.filter(lessons, (l) => admits(route, l)).length
+		if (best === undefined || admitted > best.admitted) {
+			best = { route, admitted }
+		}
+	}
+	return Option.getOrThrowWith(
+		Option.fromUndefinedOr(best?.route),
+		() => new Error("a route of a catalog")
+	)
+}
+
+/**
+ * A route of the seeded catalog admitting more lessons than the arm's bound and fewer than a hundredth of the catalog:
+ * the first, by grade from 0 and then subject and app, of those whose intervention is both alone, about 420 of 2^16.
+ */
+const narrowSeededRoute = (): Route => {
+	const lessons = catalogLessons(seededCatalog)
+	const narrow = Arr.findFirst(
+		Arr.flatMap(Arr.range(0, 12), (grade) =>
+			Arr.filter(routesAt(seededCatalog, grade), (route) => route.intervention === "both")
+		),
+		(route) => {
+			const admitted = Arr.filter(lessons, (l) => admits(route, l)).length
+			return admitted > armTake && admitted * 100 < seededCatalog.lessons
+		}
+	)
+	return Option.getOrThrowWith(narrow, () => new Error("a narrow route of the seeded catalog"))
+}
+
+/** The words a websearch query matches a lesson by: no stop word, none english parses into parts. */
+const matchingWords: ReadonlySet<string> = new Set([
+	"fraction",
+	"fractions",
+	"fractional",
+	"add",
+	"adding",
+	"addition",
+	"graph",
+	"graphs",
+	"Graphing"
+])
+
+/**
+ * A small catalog of at most the arm's bound and a lesson of it holding a word a query matches it by: the first, from
+ * `draw` on, whose lessons hold one, so its first such lesson's route admits at most the arm's bound and each arm holds
+ * every lesson it admits and matches.
+ */
+const matchedCatalog = (lessons: number, draw: number, subjects: number, apps: number) => {
+	for (let at = draw; ; at++) {
+		const catalog: CatalogSpec = { lessons, subjects, apps, draw: at }
+		for (const l of catalogLessons(catalog)) {
+			const word = Arr.findFirst(Str.split(`${l.title} ${l.summary}`, " "), (w) =>
+				matchingWords.has(w)
+			)
+			if (Option.isSome(word)) {
+				return { catalog, lesson: l, word: word.value }
+			}
+		}
 	}
 }
+
+/** What a hybrid case reaches. */
+export type HybridFeature =
+	| "a route some lessons pass"
+	| "a route no lesson passes"
+	| "a nearest arm filled beside the range filter"
+	| "a lesson both arms hold"
+	| "a take that cuts the fusion short"
+	| "a nearest arm served by the HNSW index"
+	| "a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog"
+
+/** A case of `population` and one probe of it, its route `route` and its take `take` draws, the rest drawn. */
+const probing =
+	(population: Population, route: (c: CatalogSpec) => Route, take: Gen<number>): Gen<HybridCase> =>
+	(s) => {
+		const catalog = catalogOf(population)
+		const probe = s.draw(probeGen(catalog.subjects, catalog.apps))
+		return { population, probes: [{ ...probe, ...route(catalog), take: s.draw(take) }] }
+	}
+
+/** A probe's take, drawn as probeGen draws it. */
+const drawnTake: Gen<number> = int(1, 2 * armTake)
+
+/** A drawn catalog of 1,600 to 2,400 lessons, a case's own. */
+const largeDrawn: Gen<Population> = drawnGen(int(1600, mostLessons))
+
+/** A case of a drawn catalog and one probe of it, its route `route` and its take `take` draws. */
+const overLarge =
+	(route: (c: CatalogSpec) => Route, take: Gen<number>): Gen<HybridCase> =>
+	(s) =>
+		s.draw(probing(s.draw(largeDrawn), route, take))
+
+/**
+ * A drawn case, aimed at each situation by a case constructed to reach it: a large drawn catalog probed at its first
+ * lesson's route; at a subject past its subjects; at its widest route, which admits more than the arm's bound
+ * (widestRoute), whole and with a take of 1; a small catalog probed at a lesson's route by a word it holds
+ * (matchedCatalog); and the seeded catalog probed at a narrow route (narrowSeededRoute).
+ */
+export const hybridCaseGen = aimed<HybridCase, HybridFeature>(drawnCase, [
+	[
+		"a route some lessons pass",
+		overLarge((c) => {
+			const first = Option.getOrThrowWith(Arr.head(catalogLessons(c)), () => new Error("a lesson"))
+			return {
+				subject: first.subject,
+				grade: first.grade,
+				app: first.app,
+				intervention: first.intervention
+			}
+		}, drawnTake)
+	],
+	[
+		"a route no lesson passes",
+		overLarge((c) => ({ subject: c.subjects, grade: 12, app: 0, intervention: "both" }), drawnTake)
+	],
+	["a nearest arm filled beside the range filter", overLarge(widestRoute, drawnTake)],
+	[
+		"a lesson both arms hold",
+		(s) => {
+			const { catalog, lesson, word } = matchedCatalog(
+				s.draw(int(1, armTake)),
+				s.draw(int(0, 2 ** 31 - 1)),
+				s.draw(int(1, 2)),
+				s.draw(int(1, 2))
+			)
+			const probe = s.draw(probeGen(catalog.subjects, catalog.apps))
+			return {
+				population: { kind: "drawn", catalog },
+				probes: [
+					{
+						...probe,
+						q: word,
+						subject: lesson.subject,
+						grade: lesson.grade,
+						app: lesson.app,
+						intervention: lesson.intervention
+					}
+				]
+			}
+		}
+	],
+	["a take that cuts the fusion short", overLarge(widestRoute, constant(1))],
+	[
+		"a nearest arm served by the HNSW index",
+		probing({ kind: "seeded" }, narrowSeededRoute, drawnTake)
+	],
+	[
+		"a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog",
+		probing({ kind: "seeded" }, narrowSeededRoute, drawnTake)
+	]
+])
 
 /**
  * The facts a case loads into its own clone: its drawn catalog's, or none over the seeded catalog, which its clone
