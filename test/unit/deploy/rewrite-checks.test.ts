@@ -10,8 +10,9 @@
  *
  * The schema: T1's documents, each of a tier, with an amount `x` and `g`, generated, its tier's cap in the closed Cap;
  * T2's signed texts with `h`, generated, whether the text starts with a minus; O's counted members M, their amounts
- * summed into O's `total`. At level 1: Capped over `g`, Plain over `x`, Unsigned over `h` and Bounded over `total`,
- * each a rule over a query of its own derived relation, and XsView over T1, stored, T1 and T2 in a unit of the document.
+ * summed into O's `total`, and `kept`, generated, its total where at least 0. At level 1: Capped over `g`, Plain over
+ * `x`, Unsigned over `h`, Bounded over `total` and Kept over `kept`, each a rule over a query of its own derived
+ * relation, and XsView over T1, stored, T1 and T2 in a unit of the document.
  *
  * Property: the first version's draft, from no installation, checks every rule and creates every stored table; the second's,
  * which changes nothing, a cap of Cap, `h`'s generation or the field O's fold sums, checks again exactly the rules over
@@ -21,11 +22,11 @@
  * Oracle: a specification read off the schema's own reads. The box, exhausted: every change.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Effect } from "effect"
 import {
 	type Change,
 	changeGen,
@@ -70,24 +71,16 @@ export const aMigrationThatRewritesAColumnChecksAgainExactlyTheRulesOverIt = pro
 		check: (_, c: Case<Feature>) => (change) =>
 			Effect.sync(() => {
 				const { first, second } = drafted(change)
-				assert.deepEqual(
-					Arr.sort(first.checked, Order.String),
-					Arr.sort(laws, Order.String),
-					"the first draft checks every rule it adds"
-				)
-				assert.deepEqual(
-					Arr.sort(first.created, Order.String),
-					Arr.sort(views, Order.String),
-					"the first draft creates every stored table"
-				)
-				assert.deepEqual(
-					Arr.sort(second.checked, Order.String),
-					Arr.sort(checkedBy(change), Order.String),
+				unorderedEqual(first.checked, laws, "the first draft checks every rule it adds")
+				unorderedEqual(first.created, views, "the first draft creates every stored table")
+				unorderedEqual(
+					second.checked,
+					checkedBy(change),
 					`${change}: the second draft checks again exactly the rules over a column it rewrites`
 				)
-				assert.deepEqual(
-					Arr.sort(second.created, Order.String),
-					Arr.sort(recreatedBy(change), Order.String),
+				unorderedEqual(
+					second.created,
+					recreatedBy(change),
 					`${change}: the second draft creates again exactly the stored tables above a table it rewrites`
 				)
 				c.note(featureOf(change))
@@ -117,7 +110,7 @@ export const aMigrationThatRewritesAColumnChecksAgainExactlyTheRulesOverIt = pro
 				original: '\t\tcase "redefined":\n\t\tcase "revalued":\n\t\t\treturn true',
 				replacement:
 					'\t\tcase "redefined":\n\t\t\treturn true\n\t\tcase "revalued":\n\t\t\treturn false',
-				why: "A column the backfill draws again reads as kept, so O's totals drawn again over another field leave Bounded unchecked."
+				why: "A column computed again over a column the backfill draws again reads as kept, so O's `kept`, computed again over the totals drawn again over another field, leaves Kept unchecked: Bounded, over `total` itself, is the backfill's own re-check's."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",

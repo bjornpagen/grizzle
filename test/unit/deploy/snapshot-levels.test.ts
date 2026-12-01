@@ -14,11 +14,11 @@
  * and its codes; and nothing of a snapshot.json that records no format, or another, is served.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { parseSnapshot, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import {
@@ -179,13 +179,15 @@ export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNot
 				const stated = (s: AnySchema) =>
 					Arr.map(installationOf(s).laws.theory.laws, (law) => law.id)
 				const below = stated(root)
-				assert.deepEqual(
-					Arr.map(state.levels, (l) => Arr.map(l.laws, (law): string => law.law)),
-					Arr.map([below, Arr.filter(stated(level), (id) => !below.includes(id))], (ids) =>
-						Arr.sort(ids, Order.String)
-					),
-					"each level records the laws its schema alone states that the level below it does not"
-				)
+				const levels = [below, Arr.filter(stated(level), (id) => !below.includes(id))]
+				assert.equal(state.levels.length, levels.length, "the state records the root and its level")
+				for (const [l, ids] of Arr.zip(state.levels, levels)) {
+					unorderedEqual(
+						Arr.map(l.laws, (law): string => law.law),
+						ids,
+						"each level records the laws its schema alone states that the level below it does not"
+					)
+				}
 				for (const feature of leveledFeatures(c)) {
 					k.note(feature)
 				}

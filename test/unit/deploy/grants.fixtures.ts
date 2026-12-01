@@ -1,9 +1,9 @@
 /** What the properties of grants.test.ts read: its space of two versions of a schema's role worlds, and its judge, a
  * model of the privileges PostgreSQL holds. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { alterationStatement, type Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
@@ -413,9 +413,9 @@ export const judge = (t: Turn): void => {
 	const after = freshOf(t.after)
 	const migration = statementsOf(installationOf(t.after), before.snapshot, declaredOf(t))
 	const result = run(before.held, migration.statements)
-	assert.deepEqual(
-		Arr.sort([...result.held], Order.String),
-		Arr.sort([...after.held], Order.String),
+	unorderedEqual(
+		[...result.held],
+		[...after.held],
 		"the migration ends at the privileges the second version holds installed from nothing"
 	)
 	assert.deepEqual(result.idle, [], "the migration runs no GRANT or REVOKE that changes nothing")

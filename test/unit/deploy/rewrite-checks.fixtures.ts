@@ -5,7 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	closedId,
@@ -36,11 +36,13 @@ import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/
 /**
  * A rule over a query of the schema, each over a column no other reads: Capped, Gs' `g`, T1's generated cap of its
  * tier; Plain, Xs' `x`, T1's caller field; Unsigned, Hs' `h`, T2's generated sign of its text; Bounded, Totals' `total`,
- * O's sum of its members' amounts. Each derived relation a rule reads is live, so the rule is judged over a query: Gs,
- * Xs and Hs deliver no document, so their heads hide the unit (analysis/derived/storage.ts), and Totals reads O, in no
- * unit.
+ * O's sum of its members' amounts; Kept, Kepts' `kept`, O's generated copy of a total of at least 0, which the backfill
+ * computes again on each row it draws `total` again on (diff.ts generatedOver, a revalued column) and which the
+ * backfill's own re-check reads nothing of, as it reads Bounded. Each derived relation a rule reads is live, so the rule
+ * is judged over a query: Gs, Xs and Hs deliver no document, so their heads hide the unit
+ * (analysis/derived/storage.ts), and Totals and Kepts read O, in no unit.
  */
-export const laws = ["Capped", "Plain", "Unsigned", "Bounded"] as const
+export const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept"] as const
 export type Law = (typeof laws)[number]
 
 /**
@@ -54,7 +56,7 @@ export type View = (typeof views)[number]
 /**
  * What the second version changes: nothing; a cap of the closed Cap, which T1's `g` reads by C.at (`cap`); T2's `h`
  * generation, the sign it tests for (`generation`); or the field O's fold sums (`fold`), so the backfill draws every
- * `total` again.
+ * `total` again, and PostgreSQL computes every `kept` again over it.
  */
 const changes = ["none", "cap", "generation", "fold"] as const
 export type Change = (typeof changes)[number]
@@ -74,7 +76,7 @@ export const checkedBy = (change: Change): ReadonlyArray<Law> => {
 		case "generation":
 			return ["Unsigned"]
 		case "fold":
-			return ["Bounded"]
+			return ["Bounded", "Kept"]
 	}
 }
 
@@ -98,8 +100,9 @@ const Signed = str.bytes(4, str.regex("^[-+]?[0-9]$", "u"))
 /**
  * The schema at `version`: T1, each document's tier and amount `x`, and `g`, generated, the cap Cap holds for its tier;
  * T2, each document's signed text `s` and `h`, generated, whether `s` starts with a minus; O, each owner's counted
- * members M and `total`, the sum of their `x`; T1 and T2 in the unit Document, keyed by the document; and over them,
- * at level 1, Gs, Xs, Hs and Totals, each the column of its rule, Capped, Plain, Unsigned and Bounded, each live, and
+ * members M, `total`, the sum of their `x`, and `kept`, generated, its total where at least 0; T1 and T2 in the unit
+ * Document, keyed by the document; and over them, at level 1, Gs, Xs, Hs, Totals and Kepts, each the column of its rule,
+ * Capped, Plain, Unsigned, Bounded and Kept, each live, and
  * XsView, stored. The second version holds the case's change: Cap's high cap 30 where it was 20, `h` testing for a plus, or the
  * fold summing `y`.
  */
@@ -123,7 +126,12 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 	const T2 = relation.generated("T2", { doc: int4, s: Signed }, ["doc"], (r) => ({
 		h: generated(bool, Text.startsWith(r.s, changed("generation") ? "+" : "-"))
 	}))
-	const O = relation("O", { id: int4, n: drawn(natural), total: accumulated(int8, 0n) }, ["id"])
+	const O = relation.generated(
+		"O",
+		{ id: int4, n: drawn(natural), total: accumulated(int8, 0n) },
+		["id"],
+		(r) => ({ kept: generated(int8, Logic.cond(Logic.ge(r.total, 0n), r.total, 0n)) })
+	)
 	const M = relation("M", { member: int4, o: int4, x: int8, y: int8 }, ["member"])
 	const members = counted(on(M, "o"), fin(O, "n"))
 	const Base = schema(
@@ -169,15 +177,23 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 			return r.match(O, { id, total }).find({ id, total })
 		})
 	)
+	const Kepts = derived(
+		"Kepts",
+		query(Base).rule((r) => {
+			const { id, kept } = v(O, "o")
+			return r.match(O, { id, kept }).find({ id, kept })
+		})
+	)
 	return schema.extend(
 		[Base],
 		"rewrite_checks_1",
-		[Gs, Xs, Hs, Totals, derived("XsView", xs)],
+		[Gs, Xs, Hs, Totals, Kepts, derived("XsView", xs)],
 		[
 			check("Capped", Gs, (d) => d.le(d.g, 25)),
 			check("Plain", Xs, (d) => d.ge(d.x, 0)),
 			check("Unsigned", Hs, (d) => d.eq(d.h, false)),
-			check("Bounded", Totals, (d) => d.le(d.total, 1000n))
+			check("Bounded", Totals, (d) => d.le(d.total, 1000n)),
+			check("Kept", Kepts, (d) => d.le(d.kept, 1000n))
 		]
 	)
 }

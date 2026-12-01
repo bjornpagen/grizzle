@@ -16,10 +16,10 @@
  * feature: which forms the population reaches is the gate's own required features, as above. Features of the
  * configuration properties: a closure under the acyclic configuration.
  */
-import { assert, defined, lacks } from "@bjornpagen/testing/assert"
+import { assert, defined, lacks, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, family, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record } from "effect"
+import { Array as Arr, Effect, Record } from "effect"
 import { NodeId } from "#compiler/core/ids.ts"
 import { literalProblem } from "#compiler/ir/expr.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
@@ -57,10 +57,7 @@ export const generatedQueryCasesAreValidDescriptionFactsUnderTheLawsANormalizedV
 				assert.deepEqual(c.query.dag.roots, [c.query.dag.roots[0]])
 				const root = c.query.dag.roots[0]
 				assert.equal(root.id, NodeId("n#0"))
-				assert.deepEqual(
-					Arr.sort(Record.keys(c.query.params), Order.String),
-					Arr.sort(root.meta.paramDeps, Order.String)
-				)
+				unorderedEqual(Record.keys(c.query.params), root.meta.paramDeps)
 				for (const p of Record.values(c.query.params)) {
 					holds(
 						p.kind === "scalar"

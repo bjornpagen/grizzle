@@ -1,7 +1,7 @@
 /** What the properties of project.test.ts read: its spaces, models and helpers. */
 
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	accepted,
 	type Answer,
@@ -1211,10 +1211,7 @@ const confirmFolder = (
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const entries = yield* fs.readDirectory(dir)
-		assert.deepEqual(
-			Arr.sort(entries, Order.String),
-			Arr.sort([metaFileName, ...Arr.map(expected.files, (f) => f.name)], Order.String)
-		)
+		unorderedEqual(entries, [metaFileName, ...Arr.map(expected.files, (f) => f.name)])
 		const metaText = yield* fs.readFileString(`${dir}/${metaFileName}`)
 		assert.equal(metaText, joined(expected.metaText))
 		for (const f of expected.files) {
@@ -1391,15 +1388,9 @@ const runCheck = (r: Workspace, m: Model) =>
 			Arr.map(expected, sorted),
 			"each schema's findings"
 		)
-		assert.deepEqual(
-			Arr.sort(
-				Arr.map(strays, (c) => Arr.join([c.schema, ...Arr.map(c.findings, (f) => f.kind)], " ")),
-				Order.String
-			),
-			Arr.sort(
-				Arr.map(m.leftovers, (l) => `${identOf(l.name)} strayInstallation`),
-				Order.String
-			),
+		unorderedEqual(
+			Arr.map(strays, (c) => Arr.join([c.schema, ...Arr.map(c.findings, (f) => f.kind)], " ")),
+			Arr.map(m.leftovers, (l) => `${identOf(l.name)} strayInstallation`),
 			"each leftover directory found once"
 		)
 		const markerLines = yield* Effect.forEach(m.schemas, (s) =>

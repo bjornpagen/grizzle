@@ -1,9 +1,9 @@
 /** What the properties of bits.test.ts read: its spaces, models and helpers. */
 
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { builtExpr, OpId, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -97,7 +97,7 @@ const evaluated = (root: ScalarExpr): unknown => {
 
 const handlesOf = (value: unknown): ReadonlyArray<string> =>
 	value instanceof Set
-		? Arr.sort(Arr.map([...value], String), Order.String)
+		? Arr.map([...value], String)
 		: assert.fail(`a set, not ${Formatter.format(value)}`)
 
 export const agrees = ({ a, b }: Pair, c: Case<Situation>) =>
@@ -106,21 +106,21 @@ export const agrees = ({ a, b }: Pair, c: Case<Situation>) =>
 		const y = literal(b, "b")
 		const ma = codesOf(a)
 		const mb = codesOf(b)
-		const sorted = (codes: Iterable<number>): ReadonlyArray<string> =>
-			Arr.sort(Arr.map([...codes], handleOf), Order.String)
-		assert.deepEqual(
+		const handles = (codes: Iterable<number>): ReadonlyArray<string> =>
+			Arr.map([...new Set(codes)], handleOf)
+		unorderedEqual(
 			handlesOf(evaluated(opNode("bitor", [x, y], set, "union"))),
-			sorted(new Set([...ma, ...mb])),
+			handles(new Set([...ma, ...mb])),
 			"union"
 		)
-		assert.deepEqual(
+		unorderedEqual(
 			handlesOf(evaluated(opNode("bitand", [x, y], set, "intersection"))),
-			sorted(Arr.filter([...ma], (k) => mb.has(k))),
+			handles(Arr.filter([...ma], (k) => mb.has(k))),
 			"intersection"
 		)
-		assert.deepEqual(
+		unorderedEqual(
 			handlesOf(evaluated(opNode("difference:bits", [x, y], set, "difference"))),
-			sorted(Arr.filter([...ma], (k) => !mb.has(k))),
+			handles(Arr.filter([...ma], (k) => !mb.has(k))),
 			"difference"
 		)
 		assert.equal(
@@ -151,18 +151,18 @@ export const agrees = ({ a, b }: Pair, c: Case<Situation>) =>
 				},
 				ExprId(`h${k}`)
 			)
-			assert.deepEqual(
+			unorderedEqual(
 				handlesOf(
 					evaluated(
 						opNode("set_bit(bit,integer,integer)", [literal(0, "empty"), handle], set, "singleton")
 					)
 				),
-				sorted([k]),
+				handles([k]),
 				`the singleton of code ${k}`
 			)
-			assert.deepEqual(
+			unorderedEqual(
 				handlesOf(evaluated(opNode("set_bit(bit,integer,integer)", [x, handle], set, "adjoin"))),
-				sorted(new Set([...ma, k])),
+				handles(new Set([...ma, k])),
 				`a with code ${k} added`
 			)
 		}

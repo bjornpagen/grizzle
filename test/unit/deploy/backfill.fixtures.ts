@@ -1,7 +1,7 @@
 /** What the properties of backfill.test.ts read: its spaces, models and helpers. */
 
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	array,
 	int as between,
@@ -1972,18 +1972,12 @@ export const judgeJoined = (j: Joined): void => {
 	]) {
 		greatest.set(u, Math.max(greatest.get(u) ?? at, at))
 	}
-	assert.deepEqual(
-		Arr.sort(
-			Arr.map(
-				defined(state.tables.get(head.name), "the unit's head table").rows,
-				(row) => `${intCell(row, user)} ${intCell(row, "__instant")}`
-			),
-			Order.String
+	unorderedEqual(
+		Arr.map(
+			defined(state.tables.get(head.name), "the unit's head table").rows,
+			(row) => `${intCell(row, user)} ${intCell(row, "__instant")}`
 		),
-		Arr.sort(
-			Arr.map([...greatest], ([u, at]) => `${u} ${at}`),
-			Order.String
-		),
+		Arr.map([...greatest], ([u, at]) => `${u} ${at}`),
 		"the unit's head stands at each user's greatest instant, of its visits and its sign-ins alike"
 	)
 	assertFresh(m, state)
@@ -2332,8 +2326,8 @@ export const judgeBackfill = (b: Backfill): void => {
 		case "place":
 			return judgePlaces(b.stored, b.attempts)
 		case "place over a level":
-			assert.deepEqual(
-				Arr.sort(placedLevelUpdates(), Order.String),
+			unorderedEqual(
+				placedLevelUpdates(),
 				["placed.attempt", "placed.session", "placed.value"],
 				"each of the level's tables the backfill draws on is written by one UPDATE in the level's schema"
 			)

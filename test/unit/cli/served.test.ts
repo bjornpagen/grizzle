@@ -1,6 +1,6 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { check } from "#cli/check.ts"
 /**
  * A login's served file is held to its workload's compile, byte for byte: `grizzle generate` writes
@@ -30,7 +30,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 
 import { servedDirectory, servedPath } from "#compiler/served/forms.ts"
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, containsText, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { succeeded } from "#test/support/assert.ts"
 import { cliOver, configName, resolvedConfig, workspace } from "#test/support/pg/cli/support.ts"
 
@@ -122,16 +122,17 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					const regenerated = yield* cliOver(ws, config, ["generate", configName])
 					assert.equal(regenerated.code, 0, regenerated.stderr)
 					for (const e of expected) {
-						assert.ok(
-							Str.includes(e.file)(regenerated.stdout),
+						containsText(
+							regenerated.stdout,
+							e.file,
 							`generate names the file it writes or removes: ${regenerated.stdout}`
 						)
 					}
 					const after = yield* fs.readDirectory(`${ws}/${schemaDir}`)
-					assert.deepEqual(Arr.sort(after, Order.String), entries, "generate drafts no folder")
+					unorderedEqual(after, entries, "generate drafts no folder")
 					const served = yield* fs.readDirectory(`${ws}/${schemaDir}/${servedDirectory}`)
-					assert.deepEqual(
-						Arr.sort(served, Order.String),
+					unorderedEqual(
+						served,
 						[`${login}.json`],
 						"the served directory holds the login's file alone"
 					)

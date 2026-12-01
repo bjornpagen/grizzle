@@ -18,10 +18,10 @@
  * of the spellings the schema holds of it, by code unit, whatever order they are held in.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { compareStrings } from "#compiler/core/order.ts"
 import { installedSpellings } from "#compiler/ir/pattern.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
@@ -217,13 +217,9 @@ export const anInstallationSpellsEachLanguageByItsHistoryElseItsLeastSpellingWha
 			Effect.sync(() => {
 				const installed = installedSpellings(drawn.history, drawn.held)
 				const reordered = installedSpellings(drawn.history, drawn.reordered)
-				const byLanguage = Order.mapInput(
-					Order.String,
-					([language]: readonly [string, string]) => language
-				)
-				assert.deepEqual(
-					Arr.sort([...reordered.table], byLanguage),
-					Arr.sort([...installed.table], byLanguage),
+				unorderedEqual(
+					[...reordered.table],
+					[...installed.table],
 					"the spellings are one whatever order they are held in"
 				)
 				/** Each language the held spellings spell, by its key: two drawn languages may be one, as `$` and the

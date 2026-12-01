@@ -26,10 +26,12 @@ export const memberSpec: RoleSpec = Option.getOrThrowWith(
  * Grizzle's own typed contexts for the member role, built from its public role value through the engine, as Db.open
  * builds them: no PostgreSQL, so claimsOf is driven on the host alone.
  */
+/** The member role's public value, built through the engine as an application builds it. */
+const memberRole = (await Effect.runPromise(Effect.orDie(buildInstall(docsInstall, docsBase.name))))
+	.roles["member"]
+
 export const memberContexts: ReadonlyArray<TypedContext> = (() => {
-	const role = Effect.runSync(Effect.orDie(buildInstall(docsInstall, docsBase.name))).roles[
-		"member"
-	]
+	const role = memberRole
 	const input = parseSchemaInput(role)
 	if (!input.ok || input.value.kind !== "role") {
 		throw new Error("the member role did not parse as a role")

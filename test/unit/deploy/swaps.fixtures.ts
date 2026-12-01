@@ -1,9 +1,9 @@
 /** What the properties of swaps.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Gen, map, shuffled } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Option, Order, Record } from "effect"
+import { Array as Arr, Option, Record } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
@@ -190,9 +190,9 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	 * in Structure, never built under a swap name or concurrently. */
 	const r = draftTo(value, "retyped")
 	const changed = new Set(keysOver(r.after.statements, retyped))
-	assert.deepEqual(
-		Arr.sort([...changed], Order.String),
-		Arr.sort([...keysOver(r.before.statements, retyped)], Order.String),
+	unorderedEqual(
+		[...changed],
+		[...keysOver(r.before.statements, retyped)],
 		"a key over the retyped field keeps its name"
 	)
 	const structure = Arr.flatMap(draftFiles(r.g), (file) =>

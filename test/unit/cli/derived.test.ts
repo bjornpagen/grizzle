@@ -1,7 +1,7 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { parseSnapshot } from "#adapter/boundary/snapshot.ts"
 import { check } from "#cli/check.ts"
 /**
@@ -27,7 +27,7 @@ import { check } from "#cli/check.ts"
  */
 import { silentPhases } from "#compiler/core/phase.ts"
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
@@ -94,7 +94,7 @@ export const derivedRuntimeFactsCheckRefusesStaleDerivedFactsAndGenerateWritesSn
 					const regenerated = yield* cliOver(ws, config, ["generate", configName])
 					assert.equal(regenerated.code, 0, regenerated.stderr)
 					const after = yield* fs.readDirectory(`${ws}/${schemaDir}`)
-					assert.deepEqual(Arr.sort(after, Order.String), entries, "generate drafts no folder")
+					unorderedEqual(after, entries, "generate drafts no folder")
 					const rewritten = yield* fs.readFileString(file)
 					assert.equal(rewritten, snapshot, "snapshot.json is the draft's again")
 					const kept = yield* fs.readFileString(`${ws}/${schemaDir}/${manifestFileName}`)

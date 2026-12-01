@@ -1,7 +1,7 @@
 /** What the properties of copy-diff.test.ts read: its space of one change to a family's or a tree's copies and
  * generated fields, and its judge. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { aimed, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec, Result, String as Str } from "effect"
 import {
@@ -791,18 +791,18 @@ const judgedAtTheRoot = (c: CopyCase): void => {
 	const unexpected = (x: string): boolean =>
 		!differ.has(x) && !readsAny(x, touched.columns, [first, second])
 	const differ = differing(first, second)
-	assert.deepEqual(
-		sorted(Arr.filter([...touched.columns], (x) => fields.has(x))),
-		sorted(expected),
+	unorderedEqual(
+		Arr.filter([...touched.columns], (x) => fields.has(x)),
+		[...expected],
 		"the migration touches exactly the fields the change replaces or gives other values"
 	)
-	assert.deepEqual(
-		sorted(Arr.filter([...touched.columns], (x) => !fields.has(x) && unexpected(x))),
+	unorderedEqual(
+		Arr.filter([...touched.columns], (x) => !fields.has(x) && unexpected(x)),
 		[],
 		"every column grizzle adds beside the fields that the migration touches is held otherwise or generated over a touched column"
 	)
-	assert.deepEqual(
-		sorted(Arr.filter([...touched.objects], unexpected)),
+	unorderedEqual(
+		Arr.filter([...touched.objects], unexpected),
 		[],
 		"every constraint and index the migration drops or creates is held otherwise or reads a touched column"
 	)

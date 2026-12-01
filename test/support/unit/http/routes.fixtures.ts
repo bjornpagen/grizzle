@@ -190,30 +190,43 @@ export const sketchGen =
 	]
 
 /**
- * The probes of a case aimed at a call with no bearer token (see the header): its drawn ones, then a call naming its
- * wire, with no Authorization header, of a route whose role reads a context, drawn among them, where the login serves
- * one.
+ * The probes of a case aimed at a situation: its drawn ones, then a call naming its wire, authorized as `authorization`
+ * says, of a route drawn among those `aimed` holds of, where the login serves one.
  */
-export const noBearerProbesGen =
-	(routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+const aimedProbesGen =
+	(
+		routes: ReadonlyArray<FileRoute>,
+		aimed: (route: FileRoute) => boolean,
+		authorization: Authorization
+	): Gen<ReadonlyArray<Probe>> =>
 	(source) => {
 		const drawnProbes = source.draw(probesGen(routes.length))
 		return Arr.match(
-			Arr.flatMap(routes, (r, place) => (r.readsContext ? [place] : [])),
+			Arr.flatMap(routes, (r, place) => (aimed(r) ? [place] : [])),
 			{
 				onEmpty: () => drawnProbes,
 				onNonEmpty: (places): ReadonlyArray<Probe> => [
 					...drawnProbes,
-					{
-						kind: "route",
-						route: source.draw(element(places)),
-						wire: "named",
-						authorization: "none"
-					}
+					{ kind: "route", route: source.draw(element(places)), wire: "named", authorization }
 				]
 			}
 		)
 	}
+
+/**
+ * The probes of a case aimed at a call with no bearer token (see the header): its drawn ones, then a call naming its
+ * wire, with no Authorization header, of a route whose role reads a context, drawn among them, where the login serves
+ * one.
+ */
+export const noBearerProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+	aimedProbesGen(routes, (r) => r.readsContext, "none")
+
+/**
+ * The probes of a case aimed at a paged member (see the header): its drawn ones, then a call naming its wire, with a
+ * bearer token, of a paged member's route, drawn among them, where the login serves one.
+ */
+export const pagedProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+	aimedProbesGen(routes, (r) => r.kind === "paged", "bearer")
 
 /** What every route's request line starts with: its method and the space after it. */
 const routeMethod = "POST "

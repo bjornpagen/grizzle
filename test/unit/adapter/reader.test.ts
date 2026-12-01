@@ -1,7 +1,7 @@
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Exit, Option, Result } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
 import { hostParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
@@ -227,11 +227,9 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 						Arr.map(row, (value) => String(value)),
 						" "
 					)
-				const projectedKeys = (names: ReadonlyArray<ColumnName>) =>
-					Arr.sort(
-						new Set(Arr.map(facts, (fact) => keyOf(Arr.map(names, (name) => fact[name])))),
-						Order.String
-					)
+				const projectedKeys = (names: ReadonlyArray<ColumnName>) => [
+					...new Set(Arr.map(facts, (fact) => keyOf(Arr.map(names, (name) => fact[name]))))
+				]
 				for (const [names, columns] of [
 					[heading, declaredColumns],
 					[otherNames, otherColumns]
@@ -242,11 +240,10 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 					const rows = Arr.map(defined(literals[0], "a column's array"), (_, row) =>
 						keyOf(Arr.map(literals, (column) => column[row]))
 					)
-					assert.equal(new Set(rows).size, rows.length, "no row twice")
-					assert.deepEqual(
-						Arr.sort(rows, Order.String),
+					unorderedEqual(
+						rows,
 						projectedKeys(names),
-						"the distinct facts over the slot's columns"
+						"the distinct facts over the slot's columns, each once"
 					)
 				}
 				const distinct = projectedKeys(heading)

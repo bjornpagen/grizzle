@@ -35,7 +35,7 @@
  *   holds no grants and no views of it and no served file of it can run; den's derived requests composed by such a
  *   login were refused as a malformed snapshot.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -268,24 +268,15 @@ export const aRolesIsolationLevelIsDecidedOnceFromTheStatementsItsWritesSendEver
 				}
 				const logins: ReadonlyArray<AnyLogin> = [app, ...psql]
 				for (const l of logins) {
-					assert.deepEqual(
-						Arr.sort(
-							Rec.keys(defined(servedLogins.get(l.name), `the served login ${l.name}`).roles),
-							Str.Order
-						),
-						Arr.sort(Rec.keys(l.roles), Str.Order),
+					unorderedEqual(
+						Rec.keys(defined(servedLogins.get(l.name), `the served login ${l.name}`).roles),
+						Rec.keys(l.roles),
 						`login ${l.name}: its served login holds a token for each of its roles`
 					)
 				}
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(served.certification, (r) => `${r.login}.${r.role}`),
-						Str.Order
-					),
-					Arr.sort(
-						Arr.flatMap(logins, (l) => Arr.map(Rec.keys(l.roles), (r) => `${l.name}.${r}`)),
-						Str.Order
-					),
+				unorderedEqual(
+					Arr.map(served.certification, (r) => `${r.login}.${r.role}`),
+					Arr.flatMap(logins, (l) => Arr.map(Rec.keys(l.roles), (r) => `${l.name}.${r}`)),
 					"a certificate for each role of each login"
 				)
 			}),

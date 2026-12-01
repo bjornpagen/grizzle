@@ -9,11 +9,11 @@
  * that very instance; and the file read back writes as the same text again.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, containsText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { rangeOp } from "#compiler/ir/expr.ts"
 import { rangeCarriers } from "#compiler/ir/scalar.ts"
 import { servedFile, servedText } from "#compiler/served/json.ts"
@@ -40,10 +40,10 @@ export const aRangeOverloadInAServedFileReadsBackAsItsOneInstanceWhichTheRegistr
 					const op = rangeOp(code, carrier)
 					const tag = `~op:${code}:${carrier}`
 					const text = succeeded(servedText(fileHolding(op)), "the file's text")
-					assert.ok(Str.includes(`"${tag}"`)(joined(text)), `the overload writes as ${tag}`)
+					containsText(joined(text), `"${tag}"`, `the overload writes as ${tag}`)
 
 					const read = succeeded(servedFile(jsonOf(text)), "the file read back")
-					assert.ok(probeOf(read) === op, `${tag} reads back as the overload's one instance`)
+					assert.equal(probeOf(read), op, `${tag} reads back as the overload's one instance`)
 					assert.equal(
 						joined(succeeded(servedText(read), "the file read back, written again")),
 						joined(text),

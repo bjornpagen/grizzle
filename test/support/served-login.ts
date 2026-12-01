@@ -322,14 +322,21 @@ export const liveLoginGen =
 		]
 	}
 
+/** A role as drawn, every read it pages read whole: a login whose paged members only its aim gives it. */
+export const unpaged = (role: RoleShape): RoleShape => ({
+	...role,
+	reads: Arr.map(role.reads, (read) => ({ ...read, paged: false }))
+})
+
 /**
  * The roles of a login aimed at a paged member (unit/http/routes.test.ts): its first role reads every ordered query of
- * the case paged, beside the other reads loginGen draws for it; every other role as loginGen draws it.
+ * the case paged, beside the other reads loginGen draws for it, read whole; every other role as loginGen draws it, its
+ * reads whole. Its paged members are the aim's alone, so a witness that reaches one reaches it through the aim.
  */
 export const pagedLoginGen =
 	(drawn: DrawnSchema): Gen<Arr.NonEmptyReadonlyArray<RoleShape>> =>
 	(source) => {
-		const [first, ...rest] = source.draw(loginGen(drawn))
+		const [first, ...rest] = Arr.map(source.draw(loginGen(drawn)), unpaged)
 		const ordered = Arr.flatMap(drawn.case.reads, (read, place): ReadonlyArray<ReadShape> =>
 			read.kind === "query" && read.query.delivery.kind === "ordered"
 				? [{ place, query: read.query, paged: true }]

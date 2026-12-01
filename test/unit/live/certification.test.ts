@@ -33,11 +33,11 @@
  * COMMITTED role writes, no read kept, a read kept.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { subset } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	caseGen,
 	draftOf,
@@ -81,12 +81,9 @@ export const aRolesCertificateIsTheSameWithTheLiveSourceOfAnyReadsAsWithNoneForT
 				)
 				assert.deepEqual([...without.live], [], "a draft with no read plans no live table")
 				if (c.fixture.kind === "sitting") {
-					assert.deepEqual(
-						Arr.sort([...withTriggers.live], Order.String),
-						Arr.sort(
-							Arr.dedupe(Arr.map(c.sitting, (read) => sittingFootprint[read])),
-							Order.String
-						),
+					unorderedEqual(
+						[...withTriggers.live],
+						Arr.dedupe(Arr.map(c.sitting, (read) => sittingFootprint[read])),
 						"the sitting shape's draft with reads plans exactly the relations its reads match"
 					)
 				}

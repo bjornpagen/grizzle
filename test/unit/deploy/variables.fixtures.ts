@@ -1,6 +1,6 @@
 /** What the properties of variables.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	type Aimed,
 	aimed,
@@ -13,7 +13,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
 import {
 	conversionOf,
@@ -247,25 +247,18 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 					"filled under the space, each role variable is its role and the database's its name"
 				)
 			}
-			const created = Arr.sort(
+			unorderedEqual(
 				Arr.flatMap(statements, (s) => {
 					const m = createdRole.exec(s)
 					return m?.[1] === undefined ? [] : [m[1]]
 				}),
-				Order.String
-			)
-			assert.deepEqual(
-				created,
-				Arr.sort(
-					[
-						...Arr.map(
-							[shop.server, shop.reader, shop.writer],
-							(w) => `:${quoteIdent(roleNameOf(w, {}))}`
-						),
-						`:${quoteIdent(identifierOf(identity.liveSource(conversionOf(d.schema))))}`
-					],
-					Order.String
-				),
+				[
+					...Arr.map(
+						[shop.server, shop.reader, shop.writer],
+						(w) => `:${quoteIdent(roleNameOf(w, {}))}`
+					),
+					`:${quoteIdent(identifierOf(identity.liveSource(conversionOf(d.schema))))}`
+				],
 				"every CREATE ROLE names a stem of the login or its roles, or the decoder login, by its variable"
 			)
 			const probe = resolveVariables(`SELECT :${quoteIdent(d.variable)}`, {

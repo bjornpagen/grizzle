@@ -1,6 +1,6 @@
 /** What the properties of served.test.ts read: its spaces, models and helpers. */
 
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, containsText, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	aimed,
 	array,
@@ -406,8 +406,9 @@ export const baseNeed = {
 		const base = yield* workspace("served-base")
 		const drafted = yield* cliOver(base, config, ["generate", configName, "--name", "init"])
 		assert.equal(drafted.code, 0, drafted.stderr)
-		assert.ok(
-			Str.includes(`${schemaDir}/${servedPath(login)}`)(drafted.stdout),
+		containsText(
+			drafted.stdout,
+			`${schemaDir}/${servedPath(login)}`,
 			`generate names the served file it writes: ${drafted.stdout}`
 		)
 		const passed = yield* cliOver(base, config, ["check", configName])
@@ -427,8 +428,9 @@ export const baseNeed = {
 		)
 		const firstDraft = yield* firstDraftSql(fs, `${base}/${schemaDir}`)
 		for (const domain of domains) {
-			assert.ok(
-				Str.includes(domain)(firstDraft),
+			containsText(
+				firstDraft,
+				domain,
 				`the first draft creates the parameter's pattern domain ${domain}`
 			)
 		}

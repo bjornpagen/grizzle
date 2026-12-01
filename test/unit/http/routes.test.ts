@@ -24,17 +24,20 @@
  * route, and the streams the suite's label fixes held none, so a witness whose turn aims at it draws a sketch whose
  * case is constructed to (aimed, `no bearer`): its login's first role holds the query entry wherever a field may carry
  * a claim (served-login.ts liveLoginGen), and after its drawn probes it calls a route of a role reading a context,
- * naming the route's wire, with no Authorization header. A paged member's route is in about one drawn case in five, so a
- * witness whose turn aims at it draws a case every read of which is ordered (oracle/public/generate.ts
- * orderedCaseSketchGen), and its login's first role reads each of them paged (served-login.ts pagedLoginGen), rather
- * than leave the situation to the tape: its fixed floor witnesses missed it once bbf0a29d drew a law level's order.
+ * naming the route's wire, with no Authorization header. A paged member's route is its aim's alone: every other case
+ * reads each of its queries whole (served-login.ts unpaged), and a witness whose turn aims at a paged member draws a
+ * case every read of which is ordered (oracle/public/generate.ts orderedCaseSketchGen), its login's first role reading
+ * each of them paged (served-login.ts pagedLoginGen), and after its drawn probes it calls a paged member's route,
+ * naming the route's wire, with a bearer token (routes.fixtures.ts pagedProbesGen), so a paged route is reached through
+ * the aim by construction, never left to the tape, whose fixed floor witnesses missed it once bbf0a29d drew a law
+ * level's order.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Result as Answered, Array as Arr, Effect, Formatter, Order } from "effect"
+import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
 import { served } from "#adapter/public/layer.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { httpHandler, httpRoutes } from "#http/index.ts"
@@ -49,7 +52,8 @@ import {
 	drawnSchema,
 	liveLoginGen,
 	loginGen,
-	pagedLoginGen
+	pagedLoginGen,
+	unpaged
 } from "#test/support/served-login.ts"
 import {
 	answered,
@@ -58,6 +62,7 @@ import {
 	heartbeatGen,
 	noBearer,
 	noBearerProbesGen,
+	pagedProbesGen,
 	pagedRoute,
 	probeRequest,
 	probesGen,
@@ -102,13 +107,13 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 					Effect.gen(function* () {
 						const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
 						const aimedAtNoBearer = probing === "no bearer"
-						const shapes = notes.draw(
-							(probing === "no bearer"
-								? liveLoginGen
-								: probing === "paged"
-									? pagedLoginGen
-									: loginGen)(schema)
-						)
+						const shapes =
+							probing === "paged"
+								? notes.draw(pagedLoginGen(schema))
+								: Arr.map(
+										notes.draw((probing === "no bearer" ? liveLoginGen : loginGen)(schema)),
+										unpaged
+									)
 						const compiled = yield* Effect.result(
 							compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
 						)
@@ -123,16 +128,20 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						const lines = new Set(Arr.map(routes, (r) => r.line))
 						const listed = httpRoutes([login])
 						assert.ok(Answered.isSuccess(listed), `one login's routes are distinct\n${printed()}`)
-						assert.deepEqual(
-							Arr.sort([...listed.success.keys()], Order.String),
-							Arr.sort([...lines], Order.String),
+						unorderedEqual(
+							[...listed.success.keys()],
+							[...lines],
 							`the routes are exactly the served members\n${printed()}`
 						)
 						if (!Arr.isReadonlyArrayNonEmpty(routes)) {
 							return
 						}
 						const probes = notes.draw(
-							aimedAtNoBearer ? noBearerProbesGen(routes) : probesGen(routes.length)
+							aimedAtNoBearer
+								? noBearerProbesGen(routes)
+								: probing === "paged"
+									? pagedProbesGen(routes)
+									: probesGen(routes.length)
 						)
 						yield* Effect.gen(function* () {
 							const handler = yield* httpHandler({

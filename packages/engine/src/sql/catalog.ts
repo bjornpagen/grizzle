@@ -520,8 +520,8 @@ export const namespaceMemberCte = (namespaces: CatalogExpr): CatalogCte => {
 
 /**
  * The advice of namespaceMemberCte's read: pg_depend by pg_depend_reference_index, keyed by the namespaces' oids,
- * whatever the statistics say of them (pg_plan_advice README "Relation Identifiers": `<alias>@<level>`, a CTE's level
- * its name).
+ * whatever the statistics say of them (contrib/pg_plan_advice/README, its section "Relation Identifiers":
+ * `<alias>@<level>`, a CTE's level its name).
  */
 export const namespaceMemberAdvice =
 	"INDEX_SCAN(d@namespace_member pg_catalog.pg_depend_reference_index)"
@@ -1365,10 +1365,10 @@ const coreSublinks = (core: CatalogCore): ReadonlyArray<PinnedScalar> => [
 ]
 
 /**
- * The advice atoms of `arm` at its level `level` (pg_plan_advice README "Relation Identifiers", `<alias>@<level>`):
- * its join order, a plain nested loop for each item after the first, and each probe's index scan; then each pinned
- * scalar read's it holds, at its own level, and theirs in turn (pinnedScalar), so every level of the arm is planned
- * as its plan states, none by the catalogs' statistics.
+ * The advice atoms of `arm` at its level `level` (contrib/pg_plan_advice/README, its section "Relation Identifiers",
+ * `<alias>@<level>`): its join order, a plain nested loop for each item after the first, and each probe's index scan;
+ * then each pinned scalar read's it holds, at its own level, and theirs in turn (pinnedScalar), so every level of the
+ * arm is planned as its plan states, none by the catalogs' statistics.
  */
 export const armAdvice = (arm: PinnedArm, level: string): ReadonlyArray<string> => {
 	const at = (alias: string): string => `${alias}@${level}`

@@ -12,11 +12,11 @@ import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 
 import { gateOwner, ownerDirectories } from "#bench/harness/rules.ts"
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { catalogIds } from "#test/unit/bench/harness.dictionary.ts"
 import {
 	gatesNeed,
@@ -106,9 +106,9 @@ export const theGateCatalogGivesEveryCatalogGateExactlyOneBenchFileInItsOwnersDi
 								Arr.contains(ownerDirectories[gateOwner(id)], path.dirname(d.file)),
 								`${d.file} covers ${id}`
 							)
-							assert.deepEqual(
-								Arr.sort(Rec.keys(d.gate.options(true)), Order.String),
-								Arr.sort(Rec.keys(d.gate.options(false)), Order.String),
+							unorderedEqual(
+								Rec.keys(d.gate.options(true)),
+								Rec.keys(d.gate.options(false)),
 								d.file
 							)
 						}

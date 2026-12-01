@@ -26,11 +26,11 @@
  * - **Features:** a replay of an object alone, and one that creates a set's bits domain a table's cast names.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { proofDigests, replayedOver } from "#compiler/deploy/admission/proof.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -146,9 +146,9 @@ export const proofDigestsChangeExactlyWhereAProofNoLongerCoversAnObject = proper
 						before.get(ident) === digest ? [] : [ident]
 					)
 				)
-				assert.deepEqual(
-					Arr.sort([...moved], Order.String),
-					Arr.sort([...specifiedTainted(proven, now)], Order.String),
+				unorderedEqual(
+					[...moved],
+					[...specifiedTainted(proven, now)],
 					"the digests that moved are exactly the objects a proof no longer covers"
 				)
 				const objects = succeeded(manifestStatements(now)).objects

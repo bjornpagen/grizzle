@@ -15,10 +15,10 @@
  * - Liveness: a clocked read is served as an instant read, with no footprint, and the snapshot's live plan holds a
  *   relation exactly where a read served live reads it.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, containsText, defined, lacksText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Effect, Record as Rec, String as Str } from "effect"
+import { Effect, Record as Rec } from "effect"
 import { joined } from "#test/support/chunked.ts"
 import {
 	caseGen,
@@ -75,17 +75,21 @@ export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNow
 						`role ${name}: its certificate clocked is its certificate with the call's now`
 					)
 				}
-				assert.ok(
-					Str.includes("transaction_timestamp")(joined(clocked.text)) &&
-						!Str.includes("statement_timestamp")(joined(clocked.text)) &&
-						!Str.includes("clock_timestamp")(joined(clocked.text)),
-					"the clocked file reads the clock by transaction_timestamp() alone"
+				containsText(
+					joined(clocked.text),
+					"transaction_timestamp",
+					"the clocked file reads the clock by transaction_timestamp()"
 				)
-				assert.ok(
-					!Str.includes("transaction_timestamp")(joined(plain.text)),
-
-					"the plain file reads no clock"
-				)
+				for (const clock of ["statement_timestamp", "clock_timestamp"]) {
+					lacksText(joined(clocked.text), clock, `the clocked file reads no ${clock}()`)
+				}
+				for (const clock of ["transaction_timestamp", "statement_timestamp", "clock_timestamp"]) {
+					lacksText(
+						joined(plain.text),
+						clock,
+						`the plain file reads no clock, ${clock}() among them`
+					)
+				}
 				const members = membersOf(clocked.file)
 				for (const name of c.reads) {
 					const member = defined(members.get(name), `the served member ${name}`)

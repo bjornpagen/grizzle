@@ -1,10 +1,10 @@
 /** What the properties of check.test.ts read: its spaces, models and helpers. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { boolean, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Cause, Effect, FileSystem, Option, Order, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, FileSystem, Option, String as Str } from "effect"
 import { decodeMeta } from "#adapter/boundary/meta.ts"
 import type { refusalText } from "#cli/refusals.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -249,10 +249,7 @@ export const fsNeed = {
 		])
 		assert.equal(custom.code, 0, custom.stderr)
 		const committed = yield* fs.readDirectory(`${base}/${schemaDir}`)
-		assert.deepEqual(
-			Arr.sort(committed, Order.String),
-			Arr.sort([init, seed, ...besideFolders], Order.String)
-		)
+		unorderedEqual(committed, [init, seed, ...besideFolders])
 		const files = yield* fs.readDirectory(`${base}/${schemaDir}/${init}`)
 		const layout: Layout = {
 			setup: phaseFile(files, "setup"),

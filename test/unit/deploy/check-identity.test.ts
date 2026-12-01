@@ -28,13 +28,14 @@
  * a unit of its own, each rule probed.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 import { sqlText, writeDoBlock } from "#compiler/sql/print.ts"
@@ -63,23 +64,26 @@ export const oneSchemaInstalledInTwoPostgreSQLSchemasChecksEachLawUnderOneIdenti
 			Effect.sync(() => {
 				const left = checksIn(shape, "check_identity_left")
 				const right = checksIn(shape, "check_identity_right")
-				const pairs = Arr.zip(
-					[...left.migrations, ...left.rules],
-					[...right.migrations, ...right.rules]
+				const identities = (checks: LawChecks) =>
+					Arr.map([...checks.migrations, ...checks.rules], (check) => ({
+						law: check.law,
+						digest: check.digest
+					}))
+				unorderedEqual(
+					Arr.map(identities(left), (check) => lawOf(check.law)),
+					laws,
+					"each installation checks the schema's six laws, each once"
 				)
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(pairs, ([l]) => lawOf(l.law)),
-						Order.String
-					),
-					Arr.sort(laws, Order.String),
-					"each installation checks the schema's six laws"
+				unorderedEqual(
+					identities(left),
+					identities(right),
+					"each law checks under one identity in both installations"
 				)
-				for (const [l, r] of pairs) {
-					assert.equal(l.law, r.law, "the two installations check their laws in one order")
-					assert.equal(l.digest, r.digest, `${lawOf(l.law)}: one identity in both installations`)
-				}
-				for (const [l, r] of Arr.zip(left.rules, right.rules)) {
+				for (const l of left.rules) {
+					const r = defined(
+						Arr.findFirst(right.rules, (rule) => rule.law === l.law).pipe(Option.getOrUndefined),
+						`${lawOf(l.law)}: the right installation checks the rule`
+					)
 					assert.notEqual(
 						checkText(l.law, l.query),
 						checkText(r.law, r.query),
@@ -129,15 +133,11 @@ export const aChangeOfALawsMeaningChecksThatLawAgainAndNoOther = property.exhaus
 		check: (_, c: Case<Feature>) => (shape) =>
 			Effect.sync(() => {
 				const { first, second } = drafted(shape)
-				assert.deepEqual(
-					Arr.sort(first, Order.String),
-					Arr.sort(laws, Order.String),
-					"the first draft checks every law it adds"
-				)
-				assert.deepEqual(
-					Arr.sort(second, Order.String),
-					Arr.sort(changedBy(shape.change), Order.String),
-					`${shape.change}: the second draft checks again exactly the laws it changes`
+				unorderedEqual(first, laws, "the first draft checks every law it adds, each once")
+				unorderedEqual(
+					second,
+					changedBy(shape.change),
+					`${shape.change}: the second draft checks again exactly the laws it changes, each once`
 				)
 				c.note(featureOf(shape.change))
 			}),

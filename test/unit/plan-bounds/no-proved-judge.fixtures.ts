@@ -13,8 +13,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Record as Rec } from "effect"
-import { countColumn } from "#compiler/physical/ddl/deltas.ts"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -25,7 +24,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { capturedDeltasOf, type JudgeStatement } from "#test/support/judge.ts"
+import { capturedDeltaOf, type JudgeStatement } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The parent: whether it is mutable inside the unit. */
@@ -147,27 +146,35 @@ export const installationOf = (s: LawShape): Installation => {
 type Side = "news" | "olds"
 
 /**
- * The deltas of each relation the law reads, by its name and side, from the relation's capture (support/judge.ts): its
- * news counts each image it holds (deltas.ts countColumn), its olds do not; a side the capture writes no delta of is
- * none, as a closed relation's olds are.
+ * The deltas of each relation the law reads, by its name and side, from the relation's capture (support/judge.ts
+ * capturedDeltaOf): its news the delta of the rows it adds, its olds of the rows it removes; a side the capture writes no
+ * delta of is none, as a closed relation's olds are.
  */
 export const deltasOf = (
 	installation: Installation,
 	s: LawShape
 ): ReadonlyMap<string, ReadonlyMap<Side, string>> =>
 	new Map(
-		Arr.map(lawRelations(s), ({ name }) => {
-			const captured = capturedDeltasOf(installation, name)
-			return [
-				name,
-				new Map(
-					Arr.map(
-						captured,
-						(d) => [d.columns.includes(countColumn) ? "news" : "olds", d.name] as const
+		Arr.map(
+			lawRelations(s),
+			({ name }) =>
+				[
+					name,
+					new Map(
+						Arr.flatMap(
+							[
+								["news", "added"],
+								["olds", "removed"]
+							] as const,
+							([side, captured]) =>
+								Option.match(capturedDeltaOf(installation, name, captured), {
+									onNone: () => [],
+									onSome: (d) => [[side, d.name] as const]
+								})
+						)
 					)
-				)
-			] as const
-		})
+				] as const
+		)
 	)
 
 /**

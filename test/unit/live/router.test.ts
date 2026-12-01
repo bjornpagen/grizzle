@@ -15,7 +15,7 @@
  * under several keys a key reaches.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -94,17 +94,14 @@ export const theLiveRouterAKeyReachesExactlyTheSubscriptionsItMatchesAndDeregist
 								(d) => d.name
 							)
 						)
-						assert.deepEqual(
-							Arr.sort([...reached], Order.Number),
-							Arr.sort([...expected], Order.Number),
+						unorderedEqual(
+							[...reached],
+							[...expected],
 							"the key reaches exactly the subscriptions it matches"
 						)
-						assert.deepEqual(
-							Arr.sort([...index.keys()], Order.String),
-							Arr.sort(
-								[...new Set(Arr.flatMap(registered, (d) => Arr.map(d.keys, (key) => key.table)))],
-								Order.String
-							),
+						unorderedEqual(
+							[...index.keys()],
+							[...new Set(Arr.flatMap(registered, (d) => Arr.map(d.keys, (key) => key.table)))],
 							"the index holds a table exactly when a registered subscription holds a key of it"
 						)
 						for (const d of registered) {

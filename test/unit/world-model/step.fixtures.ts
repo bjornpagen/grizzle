@@ -326,21 +326,23 @@ export const recordOnlyChange: { readonly from: InstallSpec; readonly to: Instal
  * worlds model, every law of it native, does not model. The base's installs keep its relations' mutability, so the laws
  * native over the base are native over each.
  */
-const addedNative: ReadonlyArray<LawSpec> = Arr.filter(
-	nativeLaws(docsBase),
-	(law) =>
-		!takenIdentity(docsBase, law) &&
-		!Arr.some(
-			compile(
-				Effect.runSync(
-					Effect.orDie(
-						baseBuild({ ...docsInstall, base: { ...docsBase, laws: [...docsBase.laws, law] } })
+const addedNative: ReadonlyArray<LawSpec> = await Effect.runPromise(
+	Effect.orDie(
+		Effect.map(
+			Effect.forEach(
+				Arr.filter(nativeLaws(docsBase), (law) => !takenIdentity(docsBase, law)),
+				(law) =>
+					Effect.map(
+						baseBuild({ ...docsInstall, base: { ...docsBase, laws: [...docsBase.laws, law] } }),
+						(built) => [law, built.base] as const
 					)
-				).base,
-				asDrafted
-			).laws.rules,
-			(r) => r.rule.kind === "whole"
+			),
+			(built) =>
+				Arr.flatMap(built, ([law, base]) =>
+					Arr.some(compile(base, asDrafted).laws.rules, (r) => r.rule.kind === "whole") ? [] : [law]
+				)
 		)
+	)
 )
 
 /** A migration from one installation over the docs base: to another of its installations, or with one native law added. */

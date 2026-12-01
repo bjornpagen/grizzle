@@ -1,7 +1,7 @@
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { check } from "#cli/check.ts"
 import { formatOf } from "#compiler/core/format.ts"
@@ -155,7 +155,7 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 					const regenerated = yield* cliOver(ws, config, ["generate", configName])
 					assert.equal(regenerated.code, 0, regenerated.stderr)
 					const after = yield* fs.readDirectory(`${ws}/${schemaDir}`)
-					assert.deepEqual(Arr.sort(after, Order.String), entries, "generate drafts no folder")
+					unorderedEqual(after, entries, "generate drafts no folder")
 					const rewritten = yield* fs.readFileString(manifestFile)
 					assert.equal(rewritten, manifest, "manifest.json is the draft's again")
 					const standing = yield* fs.readFileString(snapshotFile)
@@ -196,8 +196,8 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			{
 				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: `\tdigest(\`manifest-\${formatOf.snapshot}\`, value, everyProperty)`,
-				replacement: '\tdigest("manifest-8", value, everyProperty)',
-				why: "The seal ignoring the record's shape: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."
+				replacement: `\tdigest(\`manifest-\${formatOf.snapshot.slice(0, formatOf.snapshot.indexOf(":"))}\`, value, everyProperty)`,
+				why: "The seal ignoring the record's shape, its domain this format's number alone: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",

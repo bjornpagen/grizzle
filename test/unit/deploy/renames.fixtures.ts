@@ -1,16 +1,8 @@
 /** What the properties of renames.test.ts read: its spaces, models and helpers. */
 
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
-import {
-	Array as Arr,
-	Formatter,
-	Option,
-	Order,
-	Record as Rec,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str } from "effect"
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { alterationStatement, type Declarations, type Step } from "#compiler/deploy/diff/plan.ts"
@@ -702,12 +694,11 @@ const judgeTrack = (
 	const target = targetOf(t)
 	switch (t.dimension) {
 		case "relation": {
-			const relations = Arr.sort(Rec.keys(snapshot.theory.relations), Order.String)
 			const doc = Arr.some(tracksOf(box), (x) => x.dimension === "login") ? ["Doc"] : []
 			const root = box.level === "above" ? ["Assignment", "Question"] : []
-			assert.deepEqual(
-				relations,
-				Arr.sort([...Arr.map(target, upper), ...doc, ...root], Order.String),
+			unorderedEqual(
+				Rec.keys(snapshot.theory.relations),
+				[...Arr.map(target, upper), ...doc, ...root],
 				`${at}: the snapshot holds the target's relations`
 			)
 			for (const op of t.operations) {
@@ -745,14 +736,9 @@ const judgeTrack = (
 		}
 		case "field": {
 			const p = snapshot.theory.relations["P"]
-			assert.deepEqual(
-				p?.kind === "relation"
-					? Arr.sort(
-							Arr.map(p.fields, (x) => x.name),
-							Order.String
-						)
-					: [],
-				Arr.sort(["id", ...target], Order.String),
+			unorderedEqual<string>(
+				p?.kind === "relation" ? Arr.map(p.fields, (x) => x.name) : [],
+				["id", ...target],
 				`${at}: the snapshot holds the target's fields`
 			)
 			return
@@ -777,9 +763,9 @@ const judgeTrack = (
 			return
 		}
 		case "login": {
-			assert.deepEqual(
-				Arr.sort(Rec.keys(snapshot.logins), Order.String),
-				Arr.sort(target, Order.String),
+			unorderedEqual(
+				Rec.keys(snapshot.logins),
+				target,
 				`${at}: the snapshot holds the target's logins`
 			)
 			const renames = declaredRenames(t)

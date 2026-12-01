@@ -1,7 +1,7 @@
 /** What the properties of rosters.test.ts read: its spaces, models and helpers. */
 
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	type Gen,
 	int,
@@ -12,7 +12,7 @@ import {
 	uniqueArray,
 	uniqueKeys
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Formatter, Record as Rec, String as Str } from "effect"
 import { type DeclaredName, handleMaxBytes } from "#compiler/core/identity.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
@@ -136,12 +136,9 @@ export const roundTrip = (
 	const back = succeeded(servedFile(jsonOf(text)), "the file read back")
 	const written = rosterCodebook(rosters)
 	const read = rosterCodebook(back.rosters)
-	assert.deepEqual(
-		Arr.sort([...back.rosters.keys()], Order.String),
-		Arr.sort(
-			Arr.map(rosters, ([name]) => name),
-			Order.String
-		),
+	unorderedEqual(
+		[...back.rosters.keys()],
+		Arr.map(rosters, ([name]) => name),
 		`the file reads back every roster it holds and no other\n${printed}`
 	)
 	for (const [name, codes] of rosters) {

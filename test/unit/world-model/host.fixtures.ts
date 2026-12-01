@@ -677,7 +677,7 @@ export const worldGen: Gen<Omit<HostCase, "shape">> = (source) => ({
 })
 
 /** The documents base built as an application builds it, and the values its rules match. */
-const docsBuilt = Effect.runSync(Effect.orDie(buildBase(docsBase, "docs")))
+const docsBuilt = await Effect.runPromise(Effect.orDie(buildBase(docsBase, "docs")))
 
 export const docsSources = sourcesOf(docsBuilt)
 

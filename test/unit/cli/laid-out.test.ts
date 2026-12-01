@@ -24,19 +24,10 @@
 
 import { chunksOf, chunkUnits, joinedParts, partsOf } from "@bjornpagen/grizzle-text/chunks"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, codePoint, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import {
-	Array as Arr,
-	Effect,
-	FileSystem,
-	Option,
-	Order,
-	Path,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Path, Result, String as Str } from "effect"
 import {
 	commitFolder,
 	commitSnapshotFiles,
@@ -288,15 +279,12 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 					const expectedEntries = (name: string, t: string) =>
 						Arr.map(laidOut(name, text(t), x.bound), (e) => e.entry)
 					const onDisk = yield* fs.readDirectory(folderPath)
-					assert.deepEqual(
-						Arr.sort(onDisk, Order.String),
-						Arr.sort(
-							[
-								...expectedEntries(metaFileName, x.meta),
-								...Arr.flatMap(x.sql, (t, i) => expectedEntries(defined(files[i]).name, t))
-							],
-							Order.String
-						),
+					unorderedEqual(
+						onDisk,
+						[
+							...expectedEntries(metaFileName, x.meta),
+							...Arr.flatMap(x.sql, (t, i) => expectedEntries(defined(files[i]).name, t))
+						],
 						"the folder holds the entries laidOut names"
 					)
 					for (const entry of onDisk) {
@@ -304,12 +292,9 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						assert.ok(Number(bytes) <= x.bound, `${entry} holds ${bytes} bytes, past ${x.bound}`)
 					}
 					const top = yield* fs.readDirectory(directory)
-					assert.deepEqual(
-						Arr.sort(top, Order.String),
-						Arr.sort(
-							[folder.name, snapshotFileName, ...expectedEntries(manifestFileName, second)],
-							Order.String
-						),
+					unorderedEqual(
+						top,
+						[folder.name, snapshotFileName, ...expectedEntries(manifestFileName, second)],
 						"the schema's directory holds the second manifest's entries alone"
 					)
 					for (const entry of Arr.filter(top, (e) => e !== snapshotFileName && e !== folder.name)) {
