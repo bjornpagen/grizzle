@@ -118,9 +118,17 @@ const shopDraft = (name: string) =>
 		noPlaceholders
 	)
 
+/** The label of each lookup (lookups), the roster the property's features name. */
+type LookupLabel =
+	| "a stored field's pattern"
+	| "a parameter's own pattern"
+	| "a bigint domain"
+	| "a numeric domain"
+	| "a relation parameter's field"
+
 /** One lookup: its query, the parameter it binds, and how a drawn value is bound to it. */
 export interface Lookup {
-	readonly label: string
+	readonly label: LookupLabel
 	readonly query: unknown
 	readonly param: string
 	readonly bind: (value: unknown) => Readonly<Record<string, unknown>>
@@ -190,7 +198,7 @@ export const caseGen: Gen<Case> = (source) => {
 	return { lookup, values: source.draw(array(lookup.values, { min: 1, max: 12 })) }
 }
 
-export type DifferentialFeature = `${string} refused alike` | `${string} admitted alike`
+export type DifferentialFeature = `${LookupLabel} refused alike` | `${LookupLabel} admitted alike`
 
 /** The type the old check judged a lookup's value by: the scalar parameter's, or the relation parameter's field's. */
 export const judgedType = (template: OracleTemplate, lookup: Lookup) => {

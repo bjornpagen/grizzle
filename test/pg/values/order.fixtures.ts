@@ -19,6 +19,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { closedIdTypeOf, scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
+	type CarrierLabel,
 	cases as codecCases,
 	kindRosterCodes,
 	setupIn
@@ -85,9 +86,12 @@ const bytesGen: Gen<Uint8Array> = (source) =>
 		)
 	)
 
+/** The label of each case (orderCases): every carrier the codec round trip sends, and four of this suite's own. */
+export type OrderLabel = CarrierLabel | "date" | "daterange" | "bytea" | "unordered closed id"
+
 /** A carrier's case: its label, its type, and its values as a caller writes them. */
 interface OrderCase {
-	readonly label: string
+	readonly label: OrderLabel
 	readonly type: ScalarType
 	readonly values: Gen<unknown>
 	/**
@@ -128,7 +132,7 @@ export const orderCaseOf = (label: string): OrderCase =>
 
 /** A carrier, by its case's label, and a batch of its values. */
 interface Batch {
-	readonly label: string
+	readonly label: OrderLabel
 	readonly values: ReadonlyArray<unknown>
 }
 
@@ -138,7 +142,7 @@ export const batchGen: Gen<Batch> = (source) => {
 }
 
 /** A carrier a case ordered, by its label. */
-export type OrderFeature = `orders ${string}`
+export type OrderFeature = `orders ${OrderLabel}`
 
 /** The codec's spec of a case's type, under the cases' codebook, whose closed ids rank by their codes. */
 export const codecSpecOf = (type: ScalarType): CarrierSpec => carrierSpecOf(type, orderCodes)

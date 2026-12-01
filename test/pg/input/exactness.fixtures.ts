@@ -13,7 +13,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { bigint, double, float, uuid } from "@bjornpagen/testing/values"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { resultTextCasts } from "#compiler/codec/scalar.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
@@ -30,9 +30,38 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { decimalGen } from "#test/support/unit/values/support.ts"
 
+/**
+ * The numeric(p, s) columns the property sends values of, each by its label, its precision and its scale beside it
+ * (numericColumn holds the label to them).
+ */
+const numericShapes = {
+	"numeric(5, 2)": [5, 2],
+	"numeric(3, 0)": [3, 0],
+	"numeric(10, 4)": [10, 4],
+	"numeric(4, -2)": [4, -2],
+	"numeric(2, 3)": [2, 3],
+	"numeric(38, 12)": [38, 12]
+} as const satisfies Readonly<Record<string, readonly [number, number]>>
+
+type NumericLabel = keyof typeof numericShapes
+
+/** The label of each column type (columns), the roster the property's features name. */
+type ColumnLabel =
+	| NumericLabel
+	| "real"
+	| "double precision"
+	| "money"
+	| "smallint"
+	| "integer"
+	| "bigint"
+	| "uuid"
+	| "date"
+	| "text"
+	| "boolean"
+
 /** One column type the property sends values of: its label, its type, its PostgreSQL spelling and its values. */
 interface Column {
-	readonly label: string
+	readonly label: ColumnLabel
 	readonly type: ScalarType
 	readonly sql: string
 	readonly values: Gen<unknown>
@@ -43,10 +72,16 @@ interface Column {
  * JavaScript number or text, but numeric(p, 0)'s host value a bigint since 4da9792ba, an integer type's, from the edges
  * of its precision and past them, beside a Numeric, a number and a text, none of which it admits.
  */
-const numericColumn = (precision: number, scale: number): Column => {
+const numericColumn = (label: NumericLabel): Column => {
+	const [precision, scale] = numericShapes[label]
+	if (`numeric(${precision}, ${scale})` !== label) {
+		throw new Error(
+			`the column ${label} is labelled apart from its precision ${precision} and scale ${scale}`
+		)
+	}
 	const edge = 10n ** BigInt(precision)
 	return {
-		label: `numeric(${precision}, ${scale})`,
+		label,
 		type: scalarOf({ kind: "numeric", precision, scale }, {}),
 		sql: `numeric(${precision},${scale})`,
 		values:
@@ -82,13 +117,8 @@ const anyReal: Gen<number> = oneOf([
 	])
 ])
 
-export const columns: Arr.NonEmptyReadonlyArray<Column> = [
-	numericColumn(5, 2),
-	numericColumn(3, 0),
-	numericColumn(10, 4),
-	numericColumn(4, -2),
-	numericColumn(2, 3),
-	numericColumn(38, 12),
+/** The column types of no typmod, each spelled as PostgreSQL names it. */
+const plainColumns: Arr.NonEmptyReadonlyArray<Column> = [
 	{ label: "real", type: plainType("float4"), sql: "real", values: anyReal },
 	{
 		label: "double precision",
@@ -175,6 +205,11 @@ export const columns: Arr.NonEmptyReadonlyArray<Column> = [
 	}
 ]
 
+export const columns: Arr.NonEmptyReadonlyArray<Column> = Arr.appendAll(
+	Arr.map(Rec.keys(numericShapes), numericColumn),
+	plainColumns
+)
+
 /** One case: a column and the values it sends, each with its position. */
 interface Case {
 	readonly column: Column
@@ -187,8 +222,8 @@ export const caseGen: Gen<Case> = (source) => {
 }
 
 export type ExactFeature =
-	| `${string} stored exactly`
-	| `${string} refused`
+	| `${ColumnLabel} stored exactly`
+	| `${ColumnLabel} refused`
 	| "numeric past its scale refused"
 	| "real no binary32 value refused"
 

@@ -47,7 +47,8 @@ import {
 	orderCaseOf,
 	orderCases,
 	orderCodes,
-	orderedBy
+	orderedBy,
+	type OrderLabel
 } from "#test/pg/values/order.fixtures.ts"
 import { type AnyResult, succeeded } from "#test/support/assert.ts"
 import { Id, idKey } from "#test/support/ids.ts"
@@ -66,7 +67,7 @@ const fieldKinds = ["caller", "drawn", "accumulated", "generated", "slot"] as co
 type FieldKind = (typeof fieldKinds)[number]
 
 /** What a case reached: a carrier whose values it gave a text, by its label, or a kind of field it read one through. */
-export type TextFeature = `texts ${string}` | `reads ${FieldKind}`
+export type TextFeature = `texts ${OrderLabel}` | `reads ${FieldKind}`
 
 /**
  * What a case reads its values' texts by: a function of the value alone, a CodecFault for a value it does not admit, a

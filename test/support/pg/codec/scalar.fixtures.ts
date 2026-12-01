@@ -59,7 +59,12 @@ export const kindHandles = ["Manual", "Automatic", "Ünïcode"] as const
  * bytes of hex digits, its padding 0, so the widths that fill their last byte and those that pad it are told apart, and
  * a digit holding only its last code is the digit 1.
  */
-export const setWidths: Arr.NonEmptyReadonlyArray<number> = Arr.range(1, 9)
+export const setWidths = [
+	1, 2, 3, 4, 5, 6, 7, 8, 9
+] as const satisfies Arr.NonEmptyReadonlyArray<number>
+
+/** A set's width, one of setWidths. */
+type SetWidth = (typeof setWidths)[number]
 
 /** The handles of the roster of a set of `width` codes. */
 export const setHandles = (width: number): Arr.NonEmptyReadonlyArray<string> =>
@@ -260,8 +265,32 @@ const vectorGen = (dims: number) => {
 /** A batch of values a case sends in one statement. */
 const batchOf = <A>(values: Gen<A>): Gen<ReadonlyArray<A>> => array(values, { min: 1, max: 100 })
 
+/** The label of each carrier the round trip sends (cases), the roster its features name. */
+export type CarrierLabel =
+	| "int2"
+	| "int4"
+	| "int8"
+	| "numeric"
+	| "numeric(7,2)"
+	| "numeric(1,0)"
+	| "numeric(1000,0)"
+	| "float4"
+	| "float8"
+	| "money"
+	| "bool"
+	| "uuid"
+	| "text"
+	| "closed id"
+	| "set"
+	| `set over ${SetWidth} codes`
+	| "int4range"
+	| "int8range"
+	| "vector(3)"
+	| "vector(16)"
+	| "domain Cents"
+
 interface Case {
-	readonly label: string
+	readonly label: CarrierLabel
 	readonly type: ScalarType
 	readonly values: Gen<unknown>
 }
@@ -317,7 +346,7 @@ export const caseOf = (label: string): Case =>
  * parameter sends.
  */
 interface RoundTrip {
-	readonly label: string
+	readonly label: CarrierLabel
 	readonly batch: ReadonlyArray<unknown>
 	readonly cast: unknown
 }
@@ -328,7 +357,7 @@ export const roundTripGen: Gen<RoundTrip> = (source) => {
 }
 
 /** A carrier a round trip reached, by its label. */
-export type RoundTripFeature = `round-trips ${string}`
+export type RoundTripFeature = `round-trips ${CarrierLabel}`
 
 /**
  * Whether two host values are one value, compared by their structure and never through grizzle's encoder, whose texts
@@ -556,7 +585,7 @@ const settingNames = ["DateStyle", "IntervalStyle", "extra_float_digits", "bytea
  * a value of every setting, so a setting a writer leaves alone is its session's own value, one of those drawn.
  */
 interface RoutableCase {
-	readonly label: string
+	readonly label: CarrierLabel
 	readonly batch: ReadonlyArray<unknown>
 	readonly settings: ReadonlyArray<readonly [(typeof settingNames)[number], string]>
 }
@@ -571,4 +600,4 @@ export const routableGen: Gen<RoutableCase> = (source) => {
 }
 
 /** A routable carrier a case reached, by its round trip's label. */
-export type RoutableFeature = `routes ${string}`
+export type RoutableFeature = `routes ${CarrierLabel}`

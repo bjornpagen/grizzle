@@ -69,14 +69,41 @@ type Spelling =
 	| { readonly kind: "negative zero" }
 
 /** An operand of a case: its value, bound as a literal, how the case's expression spells it, and its class. */
+/** The names of the carriers' boundary classes (boundaries), each of some carrier's. */
+type BoundaryName =
+	| "min"
+	| "min + 1"
+	| "minus one"
+	| "zero"
+	| "one"
+	| "two"
+	| "max - 1"
+	| "max"
+	| "half"
+	| "tiny"
+	| "largest"
+	| "int4 half"
+	| "int8 half"
+	| "NaN"
+	| "least"
+	| "minus least"
+	| "2^63"
+	| "Infinity"
+	| "-Infinity"
+	| "one cent"
+	| "minus one cent"
+
+/** The class an operand is of: a carrier's boundary, a float's -0, or "drawn" for a generated operand. */
+type OperandClass = BoundaryName | "-0" | "drawn"
+
 interface Operand {
 	readonly value: LiteralDesc
 	readonly spelling: Spelling
 	/** The boundary class the operand is of, or "drawn" for a generated operand. */
-	readonly boundary: string
+	readonly boundary: OperandClass
 }
 
-const plainOperand = (value: LiteralDesc, boundary: string): Operand => ({
+const plainOperand = (value: LiteralDesc, boundary: OperandClass): Operand => ({
 	value,
 	spelling: { kind: "plain" },
 	boundary
@@ -84,7 +111,7 @@ const plainOperand = (value: LiteralDesc, boundary: string): Operand => ({
 
 /** One named value class of a carrier's boundary: a value whose neighbourhood an operation treats apart. */
 interface Boundary {
-	readonly name: string
+	readonly name: BoundaryName
 	readonly value: LiteralDesc
 }
 
@@ -175,12 +202,12 @@ const signedZero = (c: Gate): boolean => c === "float8" || c === "float4"
 const boundaryOperands = (c: Gate): ReadonlyArray<Operand> => [
 	...Arr.map(boundaries[c], (b) => plainOperand(b.value, b.name)),
 	...(signedZero(c)
-		? [{ value: 0, spelling: { kind: "negative zero" } as const, boundary: "-0" }]
+		? [{ value: 0, spelling: { kind: "negative zero" }, boundary: "-0" } satisfies Operand]
 		: [])
 ]
 
 /** The names of a carrier's boundary classes, a float's -0 among them. */
-const classNames = (c: Gate): Arr.NonEmptyReadonlyArray<string> =>
+const classNames = (c: Gate): Arr.NonEmptyReadonlyArray<Exclude<OperandClass, "drawn">> =>
 	Arr.appendAll(
 		Arr.map(boundaries[c], (b) => b.name),
 		signedZero(c) ? ["-0"] : []
@@ -194,7 +221,7 @@ const maxPaddedScale = 1000
  * below half a unit of the slot's last place is the zero a refusal sees; padded by `digits` fraction digits past that
  * value's least scale; NaN as it is.
  */
-const numericOperand = (given: Numeric, digits: number, boundary: string): Operand => {
+const numericOperand = (given: Numeric, digits: number, boundary: OperandClass): Operand => {
 	const value = succeeded(normalizeNumeric(given, numericTypmodOf(fields.numeric.scalar)))
 	const p = value.parts
 	if (digits === 0 || p.kind !== "finite") {
@@ -567,13 +594,40 @@ type CatalogueCase =
 	| { readonly kind: "width bucket"; readonly operands: NumericOperands; readonly walk: number }
 	| { readonly kind: "fractional lcm"; readonly pairs: ReadonlyArray<readonly [string, string]> }
 
-const operationLabel = (op: OpName, c: Gate): string => `${op}/${c}`
+/**
+ * Each gate carrier's type as typeLabel prints it, the source a cast's label names it by: held to typeLabel at load, so
+ * a label never names a type apart from the one its case casts from.
+ */
+const gateTypeLabels = {
+	int2: "smallint",
+	int4: "integer",
+	int8: "bigint",
+	numeric: "numeric(1000,20)",
+	float8: "double precision",
+	float4: "real",
+	money: "money"
+} as const satisfies { readonly [C in Gate]: string }
 
-const castLabel = (c: Gate, target: CastTarget): string =>
-	`cast:${typeLabel(fields[c].scalar)}->${target}`
+for (const c of Rec.keys(gateTypeLabels)) {
+	if (typeLabel(fields[c].scalar) !== gateTypeLabels[c]) {
+		throw new Error(`${c} is ${typeLabel(fields[c].scalar)}, not ${gateTypeLabels[c]}`)
+	}
+}
+
+/** The label of a catalogue entry: its operation at its carrier, a cast by its source and target, or one of numeric's own. */
+type EntryLabel =
+	| `${OpName}/${Gate}`
+	| `cast:${(typeof gateTypeLabels)[Gate]}->${CastTarget}`
+	| "widthBucket/numeric"
+	| "lcm/numeric"
+
+const operationLabel = (op: OpName, c: Gate): EntryLabel => `${op}/${c}`
+
+const castLabel = (c: Gate, target: CastTarget): EntryLabel =>
+	`cast:${gateTypeLabels[c]}->${target}`
 
 /** The label of a case's every expression: its operation, at its carrier. */
-export const labelOf = (k: CatalogueCase): string => {
+export const labelOf = (k: CatalogueCase): EntryLabel => {
 	switch (k.kind) {
 		case "operation":
 			return operationLabel(k.op, k.operands.carrier)
@@ -592,7 +646,11 @@ const admitted = (build: () => unknown): boolean => catchCompileError(build).ok
 /** What one case of an entry is: a case PostgreSQL runs, or a refusal at compilation with its precondition. */
 type Built =
 	| { readonly kind: "case"; readonly evalCase: EvalCase }
-	| { readonly kind: "refused"; readonly label: string; readonly precondition: PreconditionKind }
+	| {
+			readonly kind: "refused"
+			readonly label: EntryLabel
+			readonly precondition: PreconditionKind
+	  }
 
 /** The precondition a compilation refusal names, or a defect: a case refuses only for a partial operation. */
 const refusalOf = (label: string, error: CompileError): PreconditionKind => {
@@ -605,7 +663,7 @@ const refusalOf = (label: string, error: CompileError): PreconditionKind => {
 /** The case `label` names, numbered `ord` among the cases of its build. */
 const makeCase = (
 	ord: number,
-	label: string,
+	label: EntryLabel,
 	expr: OpenExpr,
 	bindings: Readonly<Record<string, LeafBinding>>,
 	predicate: boolean
@@ -643,16 +701,16 @@ const gateCarriers: ReadonlyArray<Gate> = [
 const operandNames = ["a", "b", "c"] as const
 
 /** An entry agreeing with PostgreSQL on a value. */
-type ValueSituation = `${string} value`
+type ValueSituation = `${EntryLabel} value`
 
 /** An entry met at one of its carrier's boundary classes: `<entry> @ <class>`. */
-type BoundarySituation = `${string} @ ${string}`
+type BoundarySituation = `${EntryLabel} @ ${Exclude<OperandClass, "drawn">}`
 
 /** What a spelled operand reached: an entry that read a padded numeric or a float -0 and agreed on a value. */
-type SpelledSituation = `padded ${string}` | `negative zero ${string}`
+type SpelledSituation = `padded ${EntryLabel}` | `negative zero ${EntryLabel}`
 
 /** An entry the host declined by design, whose value PostgreSQL alone computed. */
-type DeclinedSituation = `${string} declined by the host`
+type DeclinedSituation = `${EntryLabel} declined by the host`
 
 /**
  * What a case reached: its entry agreeing on a value, or declined by the host by design; its entry at each boundary
@@ -668,7 +726,7 @@ export type CatalogueFeature =
 	| "lcm/numeric past its operands' integer digits"
 
 /** The spelled situations of an entry over operands of carrier `c`: a numeric read padded, a float read at -0. */
-const spelledOf = (label: string, c: Gate): ReadonlyArray<SpelledSituation> => {
+const spelledOf = (label: EntryLabel, c: Gate): ReadonlyArray<SpelledSituation> => {
 	switch (c) {
 		case "numeric":
 			return [`padded ${label}`]
@@ -687,7 +745,7 @@ const spelledOf = (label: string, c: Gate): ReadonlyArray<SpelledSituation> => {
  * The situations a case of the entry `label` over operands of carrier `c` must reach: declined by the host, for an
  * entry the oracle declines for every value (declinedForEveryValue: a float's pow, evaluation "database"); otherwise agreeing on a value, at each class of the carrier, and through each spelling.
  */
-const situationsOf = (label: string, c: Gate): Arr.NonEmptyReadonlyArray<CatalogueFeature> =>
+const situationsOf = (label: EntryLabel, c: Gate): Arr.NonEmptyReadonlyArray<CatalogueFeature> =>
 	declinedForEveryValue.has(label)
 		? [`${label} declined by the host`]
 		: [
@@ -772,6 +830,8 @@ export const casePerEntry = catalogue.length
 
 /** A case, the spelling of the operands its expression reads, and their boundary classes. */
 interface ReadCase {
+	/** Its entry's label (labelOf), which every situation it reaches names. */
+	readonly label: EntryLabel
 	readonly built: Built
 	readonly spelling: Spelling["kind"]
 	readonly read: ReadonlyArray<Operand>
@@ -882,6 +942,7 @@ const formsOf = (k: CatalogueCase): ReadonlyArray<Formed> => {
 export const buildCases = (k: CatalogueCase): ReadonlyArray<ReadCase> => {
 	const label = labelOf(k)
 	return Arr.map(formsOf(k), (form, ord) => ({
+		label,
 		built: makeCase(ord, label, form.expr, form.bindings, form.predicate),
 		spelling: spellingOf(form.read),
 		read: form.read
@@ -945,13 +1006,16 @@ export const reached = (
 	agreed: ReadonlyMap<ReadCase, boolean>
 ): ReadonlyArray<CatalogueFeature> =>
 	Arr.flatMap(cases, (k): ReadonlyArray<CatalogueFeature> => {
-		const label = k.built.kind === "case" ? k.built.evalCase.label : k.built.label
+		const label = k.label
 		const ok =
 			k.built.kind === "case" ? agreed.get(k) === true : justified(k.built.precondition, k.read)
 		if (!ok) {
 			return []
 		}
-		const atBoundary = Arr.map(k.read, (o): BoundarySituation => `${label} @ ${o.boundary}`)
+		/** Each operand's class, a drawn operand none: its class is no situation. */
+		const atBoundary = Arr.flatMap(k.read, (o): ReadonlyArray<BoundarySituation> =>
+			o.boundary === "drawn" ? [] : [`${label} @ ${o.boundary}`]
+		)
 		const valueReach: ReadonlyArray<CatalogueFeature> =
 			k.built.kind !== "case"
 				? []

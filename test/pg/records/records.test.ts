@@ -22,6 +22,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	itemFacts,
 	levelsOf,
+	literalKindOf,
 	type RecordsFeature,
 	recordsCaseGen,
 	recordsSituations
@@ -73,10 +74,10 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 									c.note(`stores ${column}`)
 								}
 								if (cell.kind === "find" && cell.literal !== undefined) {
-									c.note(`writes a ${typeof cell.literal} literal`)
+									c.note(`writes a ${literalKindOf(cell.literal)} literal`)
 								}
 								if (cell.kind === "union") {
-									c.note(`stores a union's ${typeof cell.literals[0]} literals`)
+									c.note(`stores a union's ${literalKindOf(cell.literals[0])} literals`)
 								}
 								if (cell.kind === "sum") {
 									c.note("stores a computed numeric")

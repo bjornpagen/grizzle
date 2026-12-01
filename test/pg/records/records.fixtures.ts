@@ -4,7 +4,7 @@
  * the space of its queries.
  */
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { recordsBuilder } from "#compiler/program/records.ts"
 import { Bit, Numeric, Money, Vector } from "#compiler/public/fields.ts"
 import { natural } from "#compiler/public/fields.ts"
@@ -22,11 +22,28 @@ import {
 } from "#test/support/unit/program/records.fixtures.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
+/**
+ * The kinds of head literal a case writes, as JavaScript's typeof names each of `literals` and `heldPairs`: a text, a
+ * number, a bigint, a boolean, and an object, a Numeric's or a Money's.
+ */
+const literalKinds = ["string", "number", "bigint", "boolean", "object"] as const
+
+type LiteralKind = (typeof literalKinds)[number]
+
+/** The kind of a head literal (literalKinds), a defect for a value no literal of a case is. */
+export const literalKindOf = (value: unknown): LiteralKind => {
+	const kind = typeof value
+	return Option.getOrThrowWith(
+		Arr.findFirst(literalKinds, (k) => k === kind),
+		() => new Error(`a head literal of no kind a case draws: ${kind}`)
+	)
+}
+
 /** Each column a case's queries store, and each kind of head literal they write again. */
 export type RecordsFeature =
 	| `stores ${(typeof itemColumns)[number]}`
-	| `writes a ${string} literal`
-	| `stores a union's ${string} literals`
+	| `writes a ${LiteralKind} literal`
+	| `stores a union's ${LiteralKind} literals`
 	| "stores a computed numeric"
 
 /**
