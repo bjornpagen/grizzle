@@ -199,7 +199,11 @@ const queryPrintedOnce = (query: OperandSelect): OperandSelect => {
  * since scope is the lowering's meaning and an escape a flatten happened to remove is still the lowering's defect,
  * visible the day its sub-query is not flattenable; the printed statement to assertPrintedOnce and assertPulledUp,
  * inlining and the flatten keeping every name in its scope. A PL/pgSQL function is its printed form (printedFunction),
- * made once.
+ * made once. A statement every step left as it is, a printed one bound again among them (sql/bind.ts, which binds the
+ * printed form, then sql/print.ts commandsOf, which prints the bound one), is held to both invariants by those steps
+ * themselves: each query's CTEs were counted and none chosen (queryPrintedOnce, dmlPrintedOnce), and each core's FROM
+ * list read and no sub-query flattened (sql/pull-up.ts pullUpHooks), over the same statement, its facts and its
+ * clauses, which is all either assertion reads; so they are read again only of a statement the printer changed.
  */
 export const printedOnce = (statement: SqlStatement): SqlStatement => {
 	if (statement.kind === "createFunction" && statement.language === "plpgsql") {
@@ -212,8 +216,10 @@ export const printedOnce = (statement: SqlStatement): SqlStatement => {
 	assertScoped(statement)
 	const nested = transformStatement(statement, { ...identityHooks, select: queryPrintedOnce })
 	const printed = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)
-	assertPrintedOnce(printed)
-	assertPulledUp(printed)
+	if (printed !== statement) {
+		assertPrintedOnce(printed)
+		assertPulledUp(printed)
+	}
 	printedStatements.set(statement, printed)
 	return printed
 }
@@ -302,15 +308,18 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 /**
  * A PL/pgSQL block as it is printed, a function's body (printedFunction) or a DO statement's (sql/print.ts
  * writeDoBlock), a migration's violation and zone checks among them: every query of it printed once
- * (queryPrintedOnce), then pulled up (sql/pull-up.ts pulledUpBlock), held to both invariants. The one route every
- * block is printed by, so no block's query is printed past either.
+ * (queryPrintedOnce), then pulled up (sql/pull-up.ts pulledUpBlock), held to both invariants, by those steps where
+ * they left it as it is (printedOnce). The one route every block is printed by, so no block's query is printed past
+ * either.
  */
 export const printedBlock = (block: PlBlock): PlBlock => {
 	const printed = pulledUpBlock(
 		new Transform({ ...identityHooks, select: queryPrintedOnce }).plBlock(block)
 	)
-	assertBlockPrintedOnce(printed)
-	assertBlockPulledUp(printed)
+	if (printed !== block) {
+		assertBlockPrintedOnce(printed)
+		assertBlockPulledUp(printed)
+	}
 	return printed
 }
 

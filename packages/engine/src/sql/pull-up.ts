@@ -82,29 +82,6 @@ interface Pinned {
 /** The alias a FROM source declares, if it declares one. */
 const aliasOf = (source: FromSource): string | undefined => source.alias
 
-/** What `walk`, a walk of one statement or one function body by the hooks it is given, pins (`Pinned`). */
-const pinnedBy = (walk: (hooks: AstHooks) => unknown): Pinned => {
-	const aliases = new Set<string>()
-	const declared = new Set<string>()
-	walk({
-		...identityHooks,
-		fromSource: (source) => {
-			if (source.kind === "met") {
-				aliases.add(source.rows)
-			}
-			const alias = aliasOf(source)
-			if (alias !== undefined) {
-				if (declared.has(alias)) {
-					aliases.add(alias)
-				}
-				declared.add(alias)
-			}
-			return source
-		}
-	})
-	return { aliases }
-}
-
 /**
  * The clauses of the query each core is the body of, by that core: its ORDER BY's expressions, its LIMIT and its
  * OFFSET, which read the core's FROM list as its targets do and which a flatten substitutes as it substitutes them
@@ -122,14 +99,35 @@ const queryClauses = (q: OperandSelect): ReadonlyArray<Expr> => [
 	...(q.offset === undefined ? [] : [q.offset])
 ]
 
+/** What a flatten reads of a whole statement or function body beside each core: what it pins, and each query's clauses. */
+interface Facts {
+	readonly pinned: Pinned
+	readonly clauses: Clauses
+}
+
 /**
- * What `walk`, a walk of one statement or one function body by the hooks it is given, finds of each query's clauses
- * (`Clauses`).
+ * What `walk`, a walk of one statement or one function body by the hooks it is given, finds of it (`Facts`), in one walk:
+ * each alias a met source names as its rows or two FROM items declare (`Pinned`), and each query's clauses (`Clauses`).
  */
-const clausesBy = (walk: (hooks: AstHooks) => unknown): Clauses => {
+const factsBy = (walk: (hooks: AstHooks) => unknown): Facts => {
+	const aliases = new Set<string>()
+	const declared = new Set<string>()
 	const clauses = new Map<SelectCore, ReadonlyArray<Expr>>()
 	walk({
 		...identityHooks,
+		fromSource: (source) => {
+			if (source.kind === "met") {
+				aliases.add(source.rows)
+			}
+			const alias = aliasOf(source)
+			if (alias !== undefined) {
+				if (declared.has(alias)) {
+					aliases.add(alias)
+				}
+				declared.add(alias)
+			}
+			return source
+		},
 		select: (query, original) => {
 			if (original.body.kind === "core") {
 				clauses.set(original.body, [
@@ -140,7 +138,7 @@ const clausesBy = (walk: (hooks: AstHooks) => unknown): Clauses => {
 			return query
 		}
 	})
-	return clauses
+	return { pinned: { aliases }, clauses }
 }
 
 /**
@@ -468,7 +466,7 @@ const flattenedFully = (
  * its query's clauses (`Clauses`, keyed by the core as the statement holds it), and a query whose body is a flattened
  * core reading its ORDER BY, LIMIT and OFFSET through the same substitutions, in order.
  */
-const pullUpHooks = (pinned: Pinned, clauses: Clauses): AstHooks => {
+const pullUpHooks = ({ pinned, clauses }: Facts): AstHooks => {
 	const substituted = new WeakMap<SelectCore, ReadonlyArray<Substitution>>()
 	return {
 		...identityHooks,
@@ -499,20 +497,20 @@ const pullUpHooks = (pinned: Pinned, clauses: Clauses): AstHooks => {
 /** A statement printed pulled up (the module header). */
 export const pulledUpStatement = (statement: SqlStatement): SqlStatement => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).statement(statement)
-	return new Transform(pullUpHooks(pinnedBy(walk), clausesBy(walk))).statement(statement)
+	return new Transform(pullUpHooks(factsBy(walk))).statement(statement)
 }
 
 /** A PL/pgSQL function's body printed pulled up (the module header). */
 export const pulledUpBlock = (body: PlBlock): PlBlock => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).plBlock(body)
-	return new Transform(pullUpHooks(pinnedBy(walk), clausesBy(walk))).plBlock(body)
+	return new Transform(pullUpHooks(factsBy(walk))).plBlock(body)
 }
 
 /**
  * The hooks that refuse a flattenable sub-query a walk meets (assertPulledUp), each core's references counted with its
  * query's clauses as the flatten counts them.
  */
-const refusingHooks = (pinned: Pinned, clauses: Clauses): AstHooks => ({
+const refusingHooks = ({ pinned, clauses }: Facts): AstHooks => ({
 	...identityHooks,
 	core: (core, original) => {
 		const references = referencesIn(core, clauses.get(original) ?? [])
@@ -537,11 +535,11 @@ const refusingHooks = (pinned: Pinned, clauses: Clauses): AstHooks => ({
  */
 export const assertPulledUp = (statement: SqlStatement): void => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).statement(statement)
-	new Transform(refusingHooks(pinnedBy(walk), clausesBy(walk))).statement(statement)
+	new Transform(refusingHooks(factsBy(walk))).statement(statement)
 }
 
 /** assertPulledUp of a PL/pgSQL block, a function's body or a DO statement's (sql/print-once.ts printedBlock). */
 export const assertBlockPulledUp = (block: PlBlock): void => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).plBlock(block)
-	new Transform(refusingHooks(pinnedBy(walk), clausesBy(walk))).plBlock(block)
+	new Transform(refusingHooks(factsBy(walk))).plBlock(block)
 }

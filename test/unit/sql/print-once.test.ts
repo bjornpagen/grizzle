@@ -13,6 +13,12 @@
  * the invariant read off the shape.
  *
  * Features: a CTE printed in place, a chain of them, and each reason a CTE read once stays one or is read twice.
+ *
+ * Budget: a printed statement printed again under another identity, as the binding hands back the printed form it binds
+ * (sql/bind.ts bindStatement, then sql/print.ts commandsOf), is left as it is by every step, which is itself the proof
+ * of both invariants, so neither assertion walks it again and the pull-up reads its facts in one walk (sql/pull-up.ts
+ * factsBy): V8's call counts (test/support/kernel/calls.ts). On metis's suite generate at 7235ddbb printedOnce allocated
+ * 17.4 GiB of its 193, its two assertions 5.4 of them, mostly over bound statements printed again.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -21,6 +27,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { assertPrintedOnce, printedOnce } from "#compiler/sql/print-once.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { assertScoped } from "#compiler/sql/scope.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	featuresOf,
 	inPlace,
@@ -116,3 +123,62 @@ export const everyCteAStatementReadsOnceIsPrintedInPlaceExactlyWherePostgreSQLWo
 			}
 		]
 	})
+
+/** What printing a printed statement again calls: each assertion, and the pull-up's walk of a statement's facts. */
+const reprintSites = {
+	assertPrintedOnce: { file: "packages/engine/src/sql/print-once.ts", name: "assertPrintedOnce" },
+	assertPulledUp: { file: "packages/engine/src/sql/pull-up.ts", name: "assertPulledUp" },
+	factsBy: { file: "packages/engine/src/sql/pull-up.ts", name: "factsBy" }
+} as const
+
+/** A printed statement printed again, as another value of the same text, is its own printed form, walked once. */
+export const aPrintedStatementPrintedAgainIsHeldToNeitherInvariantASecondTime = property.explore(
+	statementGen,
+	{
+		needs: {},
+		situations: printOnceFeatures,
+		check: (_, k: Case<PrintOnceFeature>) => (shape: StatementShape) =>
+			Effect.gen(function* () {
+				for (const feature of featuresOf(shape)) {
+					k.note(feature)
+				}
+				const printed = printedOnce(statementOf(shape))
+				const again = structuredClone(printed)
+				const [reprinted, counts] = yield* callCounts(
+					Effect.sync(() => printedOnce(again)),
+					reprintSites
+				)
+				assert.equal(
+					reprinted,
+					again,
+					`${Formatter.format(shape)}: a printed statement printed again is itself`
+				)
+				assert.deepEqual(
+					counts,
+					{ assertPrintedOnce: 0, assertPulledUp: 0, factsBy: 1 },
+					`${Formatter.format(shape)}: printed again, held to neither invariant again, its facts walked once`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the printer's fixed point: a statement every step leaves as it is is the proof of both invariants"
+		},
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/print-once.ts",
+				original: "\tif (printed !== statement) {\n\t\tassertPrintedOnce(printed)\n",
+				replacement: "\tif (printed === printed) {\n\t\tassertPrintedOnce(printed)\n",
+				why: "Every bound statement held to both invariants again by four more walks of it, though every step left it as it is: 5.4 GiB of metis's suite generate."
+			},
+			{
+				file: "packages/engine/src/sql/pull-up.ts",
+				original: "\treturn new Transform(pullUpHooks(factsBy(walk))).statement(statement)\n",
+				replacement:
+					"\tconst pinned = factsBy(walk)\n\treturn new Transform(pullUpHooks({ ...pinned, clauses: factsBy(walk).clauses })).statement(statement)\n",
+				why: "A statement's pins and its queries' clauses read by a walk each, two walks where one finds both."
+			}
+		]
+	}
+)
