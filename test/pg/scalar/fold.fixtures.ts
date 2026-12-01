@@ -313,7 +313,7 @@ export const foldCaseGen: Gen<FoldCase> = (source) => ({
 })
 
 /** A double's text that float8in reads as exactly it: JavaScript's shortest round trip, -0 with its sign. */
-const doubleText = (x: number): string => (Object.is(x, -0) ? "-0" : String(x))
+const float8Text = (x: number): string => (Object.is(x, -0) ? "-0" : String(x))
 
 /** A carrier's SQL type. */
 const sqlType = (target: FoldTarget): string => {
@@ -348,9 +348,9 @@ const constantSql = (v: FoldedNumber): string => {
 		case "numeric":
 			return `'${v.value.toString()}'::numeric`
 		case "float8":
-			return `'${doubleText(v.value)}'::double precision`
+			return `'${float8Text(v.value)}'::double precision`
 		case "float4":
-			return `'${doubleText(v.value)}'::double precision::real`
+			return `'${float8Text(v.value)}'::double precision::real`
 	}
 }
 
