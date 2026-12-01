@@ -499,6 +499,11 @@ export interface LawModel {
 	 * installed constant, and installs nothing.
 	 */
 	readonly migrationLaws: ReadonlyArray<LawId>
+	/**
+	 * The keys over projected sides another key of their relation implies (laws/model/plan.ts impliedKeysOf): each
+	 * discharged by the implying key's UNIQUE, which refuses every state that breaks it, and placing no object of its own.
+	 */
+	readonly impliedKeys: ReadonlySet<LawId>
 	/** The rules over queries, in law order, with the triggers that discharge them at every COMMIT. */
 	readonly rules: ReadonlyArray<RuleTrigger>
 	/** Each ordinary relation by name, with its primary key and the unique objects its natives install (uniques.ts
@@ -556,6 +561,7 @@ export const undischargedLaws = (model: LawModel): ReadonlyArray<LawId> => {
 	const discharged = new Set<LawId>([
 		...model.natives.flatMap((n) => n.object.lawIds),
 		...model.migrationLaws,
+		...model.impliedKeys,
 		...model.rules.map((r) => r.law.id)
 	])
 	return [...model.theory.primaryKeys.map((pk) => pk.law), ...model.theory.laws].flatMap((law) =>
@@ -1356,6 +1362,7 @@ class Specializer {
 			existence: existenceConstraints(evidence.containments),
 			catalog: theoryIndex(evidence.keys, this.theory.relations),
 			migrationLaws: plans.flatMap((plan) => (plan.discharge === "migration" ? [plan.law.id] : [])),
+			impliedKeys: this.recognizer.impliedKeys,
 			rules,
 			relations: relationLaws(keyed, natives),
 			checked: this.checked,

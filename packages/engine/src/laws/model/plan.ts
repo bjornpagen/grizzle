@@ -2282,6 +2282,11 @@ export class Recognizer {
 	readonly #projectedKeys: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>
 	/** The keys over projected sides another key implies (`impliedKeysOf`), each emitting no UNIQUE. */
 	readonly #impliedKeys: ReadonlySet<LawId>
+
+	/** The keys over projected sides another key implies (`impliedKeysOf`), each discharged by its implying key's UNIQUE. */
+	get impliedKeys(): ReadonlySet<LawId> {
+		return this.#impliedKeys
+	}
 	readonly #relations: Readonly<Record<string, TheoryRelation>>
 	/** The same relations by name, as a containment's discharge reads them (`containmentDischarge`). */
 	readonly #relationMap: ReadonlyMap<string, TheoryRelation>

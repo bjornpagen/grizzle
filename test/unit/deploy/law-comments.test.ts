@@ -1,12 +1,12 @@
 /**
  * The COMMENT ON a law's installed object reads the law as its author wrote it (core/identity.ts displayOf, analysis/
- * theory/spelling.ts, the law column's display): `key T(id where Logic.gt(u, 1))`, where it spelled each conjunct of the side's
+ * theory/spelling.ts, the law column's display): `key T(code where Logic.gt(u, 1))`, where it spelled each conjunct of the side's
  * selection as its canonical JSON. A declared rename of a field the selection reads restates the comment, so the draft
  * comments the law's object, as the rename names it, with the field's new name and never leaves the old one.
  *
  * - **Property:** over drawn row predicates of T's integer field and its flag (a comparison of each operator, a range,
  *   a negation, a disjunction), keyed over the side they select: the installation from nothing comments the key's
- *   constraint with `key T(id where …)`, the predicate as the shape's own printer writes it over u; the draft renaming u to v,
+ *   constraint with `key T(code where …)`, a key over a field no other key of T holds, so the key installs its own object,, the predicate as the shape's own printer writes it over u; the draft renaming u to v,
  *   declared, comments that object, as the rename names it, with the predicate written over v, and no statement of
  *   the draft comments anything with u.
  * - **Oracle:** second-implementation: the shape's own printer of the builder calls it made.
@@ -179,7 +179,7 @@ const P = closed.relation("P", { h: closedId(H) }, ["h"], [{ h: "a" }])
  * integer field named u.
  */
 const overU = (shape: Shape) => {
-	const T = relation("T", { id: Id, u: int4, flag: bool, h: closedId(H) }, ["id"])
+	const T = relation("T", { id: Id, code: int4, u: int4, flag: bool, h: closedId(H) }, ["id"])
 	const side = () =>
 		select(T, (t) =>
 			built(shape, t.u, t.flag, {
@@ -191,13 +191,13 @@ const overU = (shape: Shape) => {
 	return schema(
 		"Commented",
 		[H, P, T],
-		[key(on(side(), "id")), contained(on(side(), "h"), on(P, "h"))]
+		[key(on(side(), "code")), contained(on(side(), "h"), on(P, "h"))]
 	)
 }
 
 /** The same schema with u renamed v. */
 const overV = (shape: Shape) => {
-	const T = relation("T", { id: Id, v: int4, flag: bool, h: closedId(H) }, ["id"])
+	const T = relation("T", { id: Id, code: int4, v: int4, flag: bool, h: closedId(H) }, ["id"])
 	const side = () =>
 		select(T, (t) =>
 			built(shape, t.v, t.flag, {
@@ -209,7 +209,7 @@ const overV = (shape: Shape) => {
 	return schema(
 		"Commented",
 		[H, P, T],
-		[key(on(side(), "id")), contained(on(side(), "h"), on(P, "h"))]
+		[key(on(side(), "code")), contained(on(side(), "h"), on(P, "h"))]
 	)
 }
 
@@ -253,7 +253,7 @@ const lawComments = (
 /** The texts the two laws' comments may read, as sets of one text each, over the integer field named `n`. */
 const commentsOver = (shape: Shape, n: string): ReadonlyArray<ReadonlyArray<string>> =>
 	Arr.map(written(shape, n), (w) =>
-		Arr.sort([`key T(id where ${w})`, `check of T for law T(h) where ${w} in P(h)`], Order.String)
+		Arr.sort([`key T(code where ${w})`, `check of T for law T(h) where ${w} in P(h)`], Order.String)
 	)
 
 /** The texts of `comments`, sorted. */
