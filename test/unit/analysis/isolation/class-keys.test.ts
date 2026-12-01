@@ -128,7 +128,8 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 			probes: [],
 			cores: [],
 			uses: [],
-			ctes: []
+			ctes: [],
+			stashes: false
 		}
 	]
 })

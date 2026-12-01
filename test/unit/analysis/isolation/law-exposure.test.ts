@@ -282,7 +282,8 @@ const statement = (
 	probes: [],
 	cores: [],
 	uses: [],
-	ctes: []
+	ctes: [],
+	stashes: false
 })
 
 /** The judged member's statements: `claim`'s insert of Claim and its Holds, or `retire`'s deletions. */

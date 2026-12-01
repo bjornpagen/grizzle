@@ -187,7 +187,8 @@ const memberOf = (c: Case): MemberFacts => ({
 			probes: [],
 			cores: [],
 			uses: [],
-			ctes: []
+			ctes: [],
+			stashes: false
 		}
 	]
 })

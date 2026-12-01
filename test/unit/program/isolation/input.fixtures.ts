@@ -194,7 +194,8 @@ const nothing: StatementFacts = {
 	probes: [],
 	cores: [],
 	uses: [],
-	ctes: []
+	ctes: [],
+	stashes: false
 }
 
 export const run = (c: Case, note: (feature: Feature) => void) =>

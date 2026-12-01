@@ -97,9 +97,10 @@ export const anInsertsProposedColumnCarriesTheStoredFieldItsSourceCarries = prop
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\treturn statement.columnBindings(s.source.query, s.columns, ctes)\n",
+				original:
+					"\t\treturn statement.columnBindings(s.source.query, s.columns, ctes, new Map())\n",
 				replacement:
-					'\t\treturn new Map([...statement.columnBindings(s.source.query, s.columns, ctes)].filter(([, by]) => by.kind !== "column"))\n',
+					'\t\treturn new Map([...statement.columnBindings(s.source.query, s.columns, ctes, new Map())].filter(([, by]) => by.kind !== "column"))\n',
 				why: "An INSERT's proposed column carries no stored row's field, as before GREEN5: the arbitration of r.c_id binds the proposed c_id; the property fails."
 			}
 		]

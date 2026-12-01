@@ -2,7 +2,8 @@
  * The borrow rules (analysis/isolation/borrows.ts memberBorrows) over drawn members: one member of one or two
  * statements, each reading up to two of L, M and F, positively, negated, counted or as an arbitration, its fields k and
  * n bound to the call's parameters :k or :n, to a column no binding names, or to nothing, and writing one of them by an
- * insert, an update or a delete, its rows joined with its statement's first read or not; L and M sit in the unit
+ * insert, an update or a delete, its rows joined with its statement's first read or not, and setting a setting a later
+ * statement may read or not; a statement that does neither is an observation, whose reads need no borrow; L and M sit in the unit
  * Learner at k or in no unit, F in none; and each relation's grants are none, SELECT and INSERT, or every privilege.
  *
  * Oracle: the rules restated over the drawn shape (borrows.fixtures.ts expectedOf), apart from the code: exactly its
@@ -98,8 +99,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a law's occurrence only a whole rule's unit holds",
 				"a law's occurrence in an open unit a present row shows at its key",
 				"a point read of a row an earlier statement's arbitration fixed",
-				"a one-statement flight that writes nothing",
-				"a flight of two statements that writes nothing, faulted",
+				"a flight that decides nothing",
+				"an observation beside a decision, its reads unborrowed",
+				"a statement that writes nothing but stashes, its reads borrowed",
 				"a point read at a key an arbitration of a statement inserting nothing there read",
 				"a sealed unit's row a write outside it reads at its own field's key"
 			] satisfies ReadonlyArray<BorrowFeature>,
@@ -128,14 +130,35 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			kept: [
 				{
 					token: ReplayToken(
-						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:0.0.1.2.2.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.1.0.0.0.0.0"
+						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:0.0.1.2.2.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0"
 					),
 					reason:
 						"rotating seed 0x50a7f1e9, case 39: a write joined with the fact its own statement first reads, no statement reading one before it",
 					since: "2026-11-24"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:2.0.0.0.0.0.0.0.0.1.1.0.0.0.1.0.1.0.0.2.1.0.1.0.0"
+					),
+					reason:
+						"rotating seed 0x04756e95, case 3: a sealed Learner's tied row a write of M outside the unit reads at its own field's key, held by the founding's rows, which the sealed check at the written key alone decides (its kill's one witness once observations drew a stash per statement)",
+					since: "2026-12-01"
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\t\treturn s !== undefined && decides(s)\n",
+					replacement: "\t\treturn s !== undefined\n",
+					why: "An observation's reads borrowed as a decision's: a statement that writes nothing and stashes nothing, beside one that writes, faults at its unbound reads (edullm's decideStage: its read-back of the items' modes and controls at the packages the learner's sessions name, refused as binding no key of unit Package)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original:
+						"const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
+					replacement: "const decides = (s: StatementFacts): boolean => s.writes.length > 0\n",
+					why: "A statement that writes nothing decides nothing even where it sets a setting a later statement reads: its reads, which that statement's write depends on, go unborrowed."
+				},
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",
 					original:
@@ -205,13 +228,6 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 						'\t\t(law.held.kind === "unit" && at.units.get(o.relation)?.unit === law.held.unit) || sameUnit(o)\n',
 					replacement: "\t\tsameUnit(o)\n",
 					why: "A whole rule's occurrence in the unit that holds it, which the write borrows exclusively at the written row's key, faulted as though another call could make it true unseen: every unit-local containment of a learner's rows refused."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\tif (more.length === 0 && only.writes.length === 0) {\n",
-					replacement:
-						"\tif (only.writes.length === 0 && more.every((s) => s.writes.length === 0)) {\n",
-					why: "A read-only flight of several statements taken as needing no borrow, as one statement does: each statement reads a snapshot of its own at READ COMMITTED, so the flight is no serial call, and its unborrowed reads, faults, pass (edullm's learning-commons loader.loads and reader.loads are one-statement flights; a two-statement one keeps its faults)."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

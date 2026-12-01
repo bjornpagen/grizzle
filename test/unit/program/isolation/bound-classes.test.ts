@@ -14,8 +14,8 @@
  * Oracle: the specification. Every member of a class holds one value: t.c_a's class holds o.x and $1, so t's field `a`
  * is bound to :a, the value the call holds once, whatever the order, never to o.x, one per row; t.c_id's holds d.v,
  * whose query carries $2 through its own WITH as through none, through its WHERE's class of its column, or, in each
- * arm of its UNION, through the equality every row of a lateral read holds with the source it is joined to
- * (yieldedEqualities), so `id` is bound to :b; and the read is of one group for the call.
+ * arm of its UNION, through a lateral read's equality with the source to its left it is joined to
+ * (extract.ts enclosingBinding, namedAfter), so `id` is bound to :b; and the read is of one group for the call.
  *
  * Features: each carrier, each first equality, each row form.
  */
@@ -83,9 +83,16 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\t\t...sources.flatMap(({ source }) => yieldedEqualities(source, this.slotOf))\n",
-				replacement: "",
-				why: "A derived table's rows hold no equality its own conditions state with what stands outside it: d's second arm's lateral read of R at u.c_id = q.y carries u.c_id out, a stored row's column, so the UNION's v carries no binding and t's id is bound to d.v, one per row, not to :b (den's chainRequestChainRun: ChainRequestedWith's arbitration at `root` from a UNION whose second arm reads it LATERAL at the relation parameter's root, refused as binding no key of DenRoot)."
+					"\t\t\t\t\tcarriedBinding(e, named, this.slotOf) ?? enclosingBinding(e, named, scope)\n",
+				replacement: "\t\t\t\t\tcarriedBinding(e, named, this.slotOf)\n",
+				why: "A query's column carries nothing a source outside its core binds: d's second arm's lateral read of R at u.c_id = q.y delivers a stored row's column, so the UNION's v carries no binding and t's id is bound to d.v, one per row, not to :b (den's chainRequestChainRun: ChainRequestedWith's arbitration at `root` from a UNION whose second arm reads it LATERAL at the relation parameter's root, refused as binding no key of DenRoot)."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\tconst [alias, n] = namedIn(source, ctes, statement, new Map([...scope, ...named]))\n",
+				replacement: "\t\tconst [alias, n] = namedIn(source, ctes, statement, scope)\n",
+				why: "A LATERAL source sees none of the sources before it: the arm's lateral read of R cannot name q, the derived table carrying $2 to its left, so it carries nothing and t's id is bound to d.v, one per row."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
@@ -96,9 +103,10 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\tconst targets = this.#targetBindings(q.body, queryCtes(q.with, ctes))\n",
+				original:
+					"\t\tconst targets = this.#targetBindings(q.body, queryCtes(q.with, ctes), scope)\n",
 				replacement:
-					"\t\tconst targets = q.with === undefined ? this.#targetBindings(q.body, ctes) : undefined\n",
+					"\t\tconst targets = q.with === undefined ? this.#targetBindings(q.body, ctes, scope) : undefined\n",
 				why: "A query with a WITH of its own carries no binding in any column, a bare placeholder included: d.v carries nothing where d reads its own WITH's CTE, so t's id is bound to d.v, one per row (qti-pie's ledger at hub trunk ae1c5a38: 14 key faults under unit Learner, each a read joined on a derived table whose query has its own WITH)."
 			},
 			{

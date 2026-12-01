@@ -140,7 +140,8 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 			probes: [],
 			cores: [],
 			uses: [],
-			ctes: []
+			ctes: [],
+			stashes: false
 		}
 	]
 })

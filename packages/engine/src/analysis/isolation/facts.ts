@@ -426,6 +426,9 @@ export interface CteFacts extends BodyFacts<number | "site"> {
 export interface StatementFacts extends BodyFacts<number | undefined> {
 	readonly writes: ReadonlyArray<WriteFact>
 	readonly ctes: ReadonlyArray<CteFacts>
+	/** Whether it sets a setting a later statement of its member may read (program/isolation/extract.ts
+	 * Statement.stash), the one way its rows reach a later statement. */
+	readonly stashes: boolean
 }
 
 /** One change member of a role, by its name, with its statements in flight order: a change sends one at least. */

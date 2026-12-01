@@ -341,6 +341,7 @@ type FieldAt =
  * never reached the one that holds the key.
  */
 const fieldAts = (
+	installation: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
@@ -353,6 +354,9 @@ const fieldAts = (
 		for (const stored of at) {
 			const lookup = storedRead(reach, body, stored)
 			if (lookup === undefined || visited.has(lookup.read)) {
+				if (lookup !== undefined && seen.has(lookup.read)) {
+					cutShort(installation)
+				}
 				continue
 			}
 			visited.add(lookup.read)
@@ -403,7 +407,7 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	return fieldAts(reach, reads, by, new Set()).some((field) => {
+	return fieldAts(at, reach, reads, by, new Set()).some((field) => {
 		if (field.kind === "source") {
 			return field.source.kind !== "input"
 		}
@@ -497,7 +501,7 @@ const keyValue = (
 	seen: ReadonlySet<ReadFact>,
 	unit: string | undefined
 ): KeySource | FoundKey | undefined => {
-	for (const field of fieldAts(reach, reads, by, seen)) {
+	for (const field of fieldAts(at, reach, reads, by, seen)) {
 		if (field.kind === "source") {
 			return field.source
 		}
@@ -571,7 +575,7 @@ const keyAt = (
 ): KeyBinding => {
 	const fields = mapNonEmpty(place.fields, (f, i) => {
 		const by = bys[i]
-		const ats = by === undefined ? [] : fieldAts(reach, site.reads, by, new Set([site.read]))
+		const ats = by === undefined ? [] : fieldAts(at, reach, site.reads, by, new Set([site.read]))
 		return { ...f, ats, at: ats.find((a) => a.kind !== "lookup") ?? ats[0] }
 	})
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
@@ -683,7 +687,7 @@ const lookupSite = (
 		return found.site === undefined ? undefined : { ...found.site, columns }
 	}
 	if (seen.has(lookup.read)) {
-		memo.closed += 1
+		cutShort(at)
 		return undefined
 	}
 	const closed = memo.closed
@@ -697,7 +701,8 @@ const lookupSite = (
 /**
  * Each lookup's site, by the installation and the read (lookupSite), found once: a site found is a chain of lookups
  * each at a key the call holds, whatever chain reached it, so it holds wherever the read is looked up again; no site is
- * kept only where its search cut no search short at a lookup on its own path (`closed`, the searches so cut, counted),
+ * kept only where its search cut no search short at a read on its own path (`closed`, the searches so cut, counted,
+ * cutShort),
  * so it reached every lookup it could, and none is found again. So each read's site is searched once, where a search
  * of each path to it searched again every lookup its key's classes reach, exponential in the reads a class joins.
  */
@@ -705,6 +710,18 @@ const lookupSites = new WeakMap<
 	BorrowInstallation,
 	{ readonly sites: WeakMap<ReadFact, { readonly site: LookupSite | undefined }>; closed: number }
 >()
+
+/**
+ * Counts a search cut short at a read on its own path (lookupSites `closed`): a lookup it reaches again, or a stored
+ * binding's read a chain of bindings reaches again (fieldAts), whose chain the search so leaves unexplored, so no
+ * search that cut one keeps what it found, since a search reaching that read by another path may find more.
+ */
+const cutShort = (at: BorrowInstallation): void => {
+	const memo = lookupSites.get(at)
+	if (memo !== undefined) {
+		memo.closed += 1
+	}
+}
 
 /** A lookup's site (lookupSite), searched: see there. */
 const siteOfLookup = (
@@ -776,15 +793,23 @@ const immutableFact = (p: PlacedRead): boolean =>
 	p.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")
 
 /**
+ * Whether a statement decides anything of its call, an observation where it does not: it writes, its laws judging
+ * what it writes, or it sets a setting a later statement may read (StatementFacts `stashes`). An observation feeds no
+ * write, no law and no later statement: its rows leave the call as one statement read them, at one snapshot with the
+ * call's own writes, a consistent answer whatever another call does, so its reads need no borrow (edullm's decideStage:
+ * its read-back of the learner's items' modes and controls, at the packages its sessions name). A refusal it raises
+ * only rolls the call back, which keeps every law. Once anything reads its rows it decides again, and every borrow
+ * rule applies to its reads.
+ */
+const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes
+
+/**
  * One member's proof under the borrow rules (the module's doc), over its facts and the installation's. Total: every
- * site is a borrow, needs none, or is a fault. A flight of one statement that writes nothing needs no borrow and has no
- * fault: one statement reads one snapshot, so the call is serial at it, and no write of the call depends on what it
- * read. A flight of several statements that writes nothing still needs its borrows: each statement reads a snapshot
- * of its own at READ COMMITTED, so what one reads another may see changed, which no serial order of the call explains.
+ * site is a borrow, needs none, or is a fault. The reads of a statement that decides nothing (decides) need no borrow,
+ * and a member none of whose statements decides anything needs none at all.
  */
 export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): MemberBorrows => {
-	const [only, ...more] = member.statements
-	if (more.length === 0 && only.writes.length === 0) {
+	if (!member.statements.some(decides)) {
 		return { borrows: [], faults: [] }
 	}
 	const view = sealView(at)
@@ -797,11 +822,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			? { kind: "own" }
 			: factSeal(at, reach, view, read, reads)
 	}
-	const { placed, fed } = readsUnder(
-		{ seal: placementSeal, group: factGroup(reach) },
-		at.relations,
-		member
-	)
+	const read = readsUnder({ seal: placementSeal, group: factGroup(reach) }, at.relations, member)
+	const fed = read.fed
+	const placed = read.placed.filter((p) => {
+		const s = member.statements[p.statement]
+		return s !== undefined && decides(s)
+	})
 	const faults: Array<BorrowFault> = []
 	const gathered = new Map<string, Gathered>()
 	/** The bound sites each write of a unit's relation keys its written rows at, by the write. */

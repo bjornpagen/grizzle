@@ -81,8 +81,9 @@ export const aColumnWhoseClassHoldsOnlyStoredColumnsIsBoundToEachOfThem = proper
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\t\t\t: { kind: "class", members: [one, two, ...more] }\n',
-				replacement: "\t\t\t\t: one\n",
+				original:
+					'\t\treturn two === undefined ? one : { kind: "class", members: [one, two, ...more] }\n',
+				replacement: "\t\treturn one\n",
 				why: "A class is bound to its anchor alone, as before GREEN4: each read's a names one other read; the property fails."
 			}
 		]

@@ -975,6 +975,8 @@ type Fixed =
 			readonly text: string
 			/** Whether it is a value the call holds by itself (KeySource), never an own source's column. */
 			readonly source: boolean
+			/** One value for the call, or one per row of the own source whose column it is. */
+			readonly rows: "one" | "many"
 	  }
 	| {
 			/** A UNION's arms' values the call holds by itself, each once, by text (facts.ts Binding `union`). */
@@ -985,7 +987,7 @@ type Fixed =
 
 /** A value's text as what it fixes, the call's by itself (KeySource). */
 const held = (text: string | undefined): Fixed | undefined =>
-	text === undefined ? undefined : { kind: "call", text, source: true }
+	text === undefined ? undefined : { kind: "call", text, source: true, rows: "one" }
 
 /** A union's text, as bindingText spells it. */
 const unionText = (members: ReadonlyArray<string>): string => `union [${Arr.join(members, ", ")}]`
@@ -1002,6 +1004,16 @@ const tableColumn = (rel: Rel, form: TableForm, column: Column): Fixed | undefin
 }
 
 /**
+ * What an enclosing core's own source carries in its column, as a query reads it correlated (extract.ts
+ * enclosingBinding): its value the call or its own rows hold, the column itself where it carries none, nothing for a
+ * stored row's column.
+ */
+type Outer = (alias: string) => Fixed | undefined
+
+/** A query no enclosing core's source reaches. */
+const noOuter: Outer = () => undefined
+
+/**
  * What a drawn query's OWN_COLUMN carries (Fixed): a core's target, a plain or HAVING core's constant 1, a GROUP BY
  * core's column, carrying a value the call holds once, a fixed or one-row own source's, or a table source's column, or
  * equated with one through any chain of its WHERE's and its inner joins' equalities, the WHERE's first in their order,
@@ -1013,9 +1025,10 @@ const fixedOfQuery = (
 	q: QuerySpec,
 	path: string,
 	scope: ReadonlyArray<string>,
-	env: Env
+	env: Env,
+	outer: Outer
 ): Fixed | undefined => {
-	const fixed = Arr.map(q.cores, (c, k) => fixedOfCore(c, `${path}c${k}`, scope, env))
+	const fixed = Arr.map(q.cores, (c, k) => fixedOfCore(c, `${path}c${k}`, scope, env, outer))
 	const [first, ...rest] = fixed
 	if (rest.length === 0) {
 		return first
@@ -1052,7 +1065,8 @@ const fixedOfCore = (
 	c: CoreSpec,
 	path: string,
 	scope: ReadonlyArray<string>,
-	env: Env
+	env: Env,
+	outer: Outer
 ): Fixed | undefined => {
 	if (c.aggregate.kind === "none" || c.aggregate.kind === "having") {
 		return held(constantText(ONE))
@@ -1067,7 +1081,7 @@ const fixedOfCore = (
 	const heldAt = (alias: string, column: string): Fixed | undefined => {
 		const source = Arr.findFirst(sources, (t) => t.alias === alias).pipe(Option.getOrUndefined)
 		if (source === undefined) {
-			return undefined
+			return column === OWN_COLUMN && scope.includes(alias) ? outer(alias) : undefined
 		}
 		switch (source.kind) {
 			case "table": {
@@ -1082,13 +1096,15 @@ const fixedOfCore = (
 			}
 			case "derived":
 				return column === OWN_COLUMN
-					? (fixedOfQuery(source.query, `${alias}q`, scope, env) ??
+					? (fixedOfQuery(source.query, `${alias}q`, scope, env, outer) ??
 							(oneRow(source.query)
-								? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false }
+								? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false, rows: "one" }
 								: undefined))
 					: undefined
 			case "cte":
-				return column === OWN_COLUMN ? fixedOfQuery(source.query, source.path, [], []) : undefined
+				return column === OWN_COLUMN
+					? fixedOfQuery(source.query, source.path, [], [], noOuter)
+					: undefined
 			case "plain":
 				return source.own === "context" && column === OWN_COLUMN ? held(CONTEXT_TEXT) : undefined
 			case "probe":
@@ -1134,7 +1150,11 @@ const fixedOfCore = (
 	const equalities = [...where, ...Arr.flatten(ons)]
 	const nameOf = (side: Side) =>
 		side.kind === "column" ? `${side.alias}|${side.column}` : undefined
-	const once = equalityClosure(equalities, nameOf, (side) => fixedOf(side)?.kind === "call")
+	const once = equalityClosure(equalities, nameOf, (side) => {
+		const f = fixedOf(side)
+		return f?.kind === "call" && f.rows === "one"
+	})
+	const carried = equalityClosure(equalities, nameOf, (side) => fixedOf(side)?.kind === "call")
 	const learned = equalityClosure(equalities, nameOf, (side) => fixedOf(side) !== undefined)
 	const [first] = sources
 	const target: Side = {
@@ -1143,7 +1163,7 @@ const fixedOfCore = (
 		column: first.kind === "table" ? "c_a" : OWN_COLUMN
 	}
 	const name = `${target.alias}|${target.column}`
-	const anchor = once(name) ?? learned(name)
+	const anchor = once(name) ?? carried(name) ?? learned(name)
 	const direct = fixedOf(target)
 	const anchored = anchor === undefined ? undefined : fixedOf(anchor)
 	return (
@@ -1942,6 +1962,9 @@ type Binds =
 			/** Whether the call holds it by itself (extract.ts heldByCall): a placeholder's, the context's claim, a
 			 * constant, or what an own source's query fixes; never an own source's column itself. */
 			readonly held: boolean
+			/** Whether it names the value (extract.ts bindingsOf `naming`): any but an own source's column that carries
+			 * no binding, which a class binds only where it holds nothing else. */
+			readonly names: boolean
 	  }
 	| { readonly kind: "stored"; readonly text: string | undefined; readonly rows: "stored" }
 
@@ -1981,6 +2004,27 @@ class Expect {
 
 	/** Every context's fact placed so far, by its alias, whose one column binds by the context's claim (CONTEXT_TEXT). */
 	readonly contexts = new Set<string>()
+
+	/**
+	 * What an enclosing core's own source `alias` carries in its column as a query it encloses reads it correlated
+	 * (Outer): what its query fixes, but a stored row's column; the context's claim; else the column itself, one value or
+	 * one per row as the source's rows are.
+	 */
+	enclosing(alias: string): Fixed | undefined {
+		const carried = this.fixedOwn.get(alias)
+		if (carried !== undefined) {
+			return carried.kind === "stored" ? undefined : carried
+		}
+		if (this.contexts.has(alias)) {
+			return held(CONTEXT_TEXT)
+		}
+		return {
+			kind: "call",
+			text: `${alias}.${OWN_COLUMN}`,
+			source: false,
+			rows: this.oneRows.has(alias) ? "one" : "many"
+		}
+	}
 	/** Every direct or renaming table placed so far, by its alias, with its relation and form. */
 	readonly tablesAt = new Map<string, { readonly rel: Rel; readonly form: "direct" | "plain" }>()
 	/** Each direct or plain table's read placed so far, by its alias: its equalities as it reads them and its table's
@@ -2027,7 +2071,13 @@ class Expect {
 			return { kind: "stored", text: carried.text, rows: "stored" }
 		}
 		if (carried?.kind === "union") {
-			return { kind: "call", text: unionText(carried.members), rows: "many", held: true }
+			return {
+				kind: "call",
+				text: unionText(carried.members),
+				rows: "many",
+				held: true,
+				names: true
+			}
 		}
 		const fixed =
 			o.kind === "own"
@@ -2040,8 +2090,9 @@ class Expect {
 			return {
 				kind: "call",
 				text: fixed,
-				rows: "one",
-				held: carried?.kind === "call" ? carried.source : true
+				rows: carried?.kind === "call" ? carried.rows : "one",
+				held: carried?.kind === "call" ? carried.source : true,
+				names: carried?.kind === "call" ? carried.source : true
 			}
 		}
 		const text = otherText(o)
@@ -2057,7 +2108,8 @@ class Expect {
 				(o.kind === "own" && this.oneRows.has(o.alias))
 					? "one"
 					: "many",
-			held: o.kind === "param" || o.kind === "literal"
+			held: o.kind === "param" || o.kind === "literal",
+			names: o.kind === "param" || o.kind === "literal"
 		}
 	}
 	/** Each read's key with its base mode and the count of probes above it, and each probe's gated writes. */
@@ -2145,14 +2197,20 @@ class Expect {
 	): { readonly other: ModelOther | undefined; readonly at: Binds } | undefined {
 		const nameOf = (t: Term): string | undefined =>
 			t.kind === "mine" ? `mine|${t.column}` : t.name
-		const once = equalityClosure(pairs, nameOf, (t) => {
+		const naming = (t: Term): boolean => {
 			const b = this.termBinds(t)
-			return b?.kind === "call" && b.rows === "one"
-		})
-		const carried = equalityClosure(pairs, nameOf, (t) => this.termBinds(t)?.kind === "call")
-		const learned = equalityClosure(pairs, nameOf, (t) => this.termBinds(t) !== undefined)
+			return b?.kind === "call" && b.names
+		}
+		const once = equalityClosure(
+			pairs,
+			nameOf,
+			(t) => naming(t) && this.termBinds(t)?.rows === "one"
+		)
+		const carried = equalityClosure(pairs, nameOf, naming)
+		const learned = equalityClosure(pairs, nameOf, (t) => this.termBinds(t)?.kind === "stored")
+		const owned = equalityClosure(pairs, nameOf, (t) => this.termBinds(t)?.kind === "call")
 		const name = `mine|${column}`
-		const anchor = once(name) ?? carried(name) ?? learned(name)
+		const anchor = once(name) ?? carried(name) ?? learned(name) ?? owned(name)
 		const at = anchor === undefined ? undefined : this.termBinds(anchor)
 		if (anchor === undefined || at === undefined) {
 			return undefined
@@ -2371,9 +2429,9 @@ class Expect {
 			}
 			const fixed =
 				s.kind === "derived"
-					? fixedOfQuery(s.query, `${s.alias}q`, place.scope, env)
+					? fixedOfQuery(s.query, `${s.alias}q`, place.scope, env, (a) => this.enclosing(a))
 					: s.kind === "cte"
-						? fixedOfQuery(s.query, s.path, [], [])
+						? fixedOfQuery(s.query, s.path, [], [], noOuter)
 						: undefined
 			if (fixed !== undefined) {
 				this.fixedOwn.set(s.alias, fixed)
@@ -2435,10 +2493,16 @@ class Expect {
 				from: { alias: table.alias, column },
 				binds:
 					fixed !== undefined
-						? { kind: "call", text: fixed, rows: "one", held: true }
+						? { kind: "call", text: fixed, rows: "one", held: true, names: true }
 						: stored?.kind === "stored"
 							? { kind: "stored", text: stored.text, rows: "stored" }
-							: { kind: "call", text: `${table.alias}.${column}`, rows: "many", held: false }
+							: {
+									kind: "call",
+									text: `${table.alias}.${column}`,
+									rows: "many",
+									held: false,
+									names: false
+								}
 			}
 		}
 		/**
@@ -2742,9 +2806,9 @@ class Expect {
 					 * constant its VALUES row states c_id by where it states no placeholder. */
 					const carried =
 						proposal !== undefined
-							? fixedOfQuery(proposal.query, `${path}i`, [], [proposal.cte])
+							? fixedOfQuery(proposal.query, `${path}i`, [], [proposal.cte], noOuter)
 							: d.source !== undefined
-								? fixedOfQuery(d.source, `${path}i`, [], env)
+								? fixedOfQuery(d.source, `${path}i`, [], env, noOuter)
 								: d.params
 									? undefined
 									: held(constantText(ONE))
@@ -2868,7 +2932,7 @@ class Expect {
 				if (oneRow(d.using)) {
 					this.oneRows.add(source)
 				}
-				const fixed = fixedOfQuery(d.using, source, [], env)
+				const fixed = fixedOfQuery(d.using, source, [], env, noOuter)
 				if (fixed !== undefined) {
 					this.fixedOwn.set(source, fixed)
 				}

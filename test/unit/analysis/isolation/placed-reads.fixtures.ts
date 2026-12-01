@@ -203,7 +203,8 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
 			...Arr.map(reads, (_, read): CoreSource => ({ kind: "read", read }))
 		]),
 		uses,
-		ctes
+		ctes,
+		stashes: false
 	}
 }
 
@@ -217,7 +218,8 @@ const closing: StatementFacts = {
 	probes: [],
 	cores: [],
 	uses: [],
-	ctes: []
+	ctes: [],
+	stashes: false
 }
 
 /** The case's member: one statement per drawn statement, in flight order, then the closing insert. */
@@ -247,7 +249,8 @@ export const expansionOf = (d: Drawn): MemberFacts => ({
 				probes: [],
 				cores: coresOf(Arr.map(reads, (_, read): CoreSource => ({ kind: "read", read }))),
 				uses: [],
-				ctes: []
+				ctes: [],
+				stashes: false
 			}
 		}),
 		closing

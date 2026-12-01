@@ -140,7 +140,8 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 			probes: [],
 			cores: [],
 			uses: [],
-			ctes: []
+			ctes: [],
+			stashes: false
 		}
 	]
 })

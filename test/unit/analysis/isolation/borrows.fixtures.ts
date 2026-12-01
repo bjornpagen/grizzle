@@ -46,7 +46,12 @@ interface DrawnWrite {
 interface DrawnStatement {
 	readonly reads: ReadonlyArray<DrawnRead>
 	readonly write: DrawnWrite | undefined
+	/** Whether it sets a setting a later statement may read (StatementFacts `stashes`). */
+	readonly stashes: boolean
 }
+
+/** Whether a drawn statement decides anything of its call: it writes or it stashes a setting; an observation else. */
+const decides = (s: DrawnStatement): boolean => s.write !== undefined || s.stashes
 
 /**
  * The law a case holds over L and M, if any: none; L ⊆ M, whose one witness is a row of L present and its row of M
@@ -100,7 +105,7 @@ const writeGen: Gen<DrawnWrite> = (s) => ({
 
 const statementGen: Gen<DrawnStatement> = (s) => {
 	const reads = Array.from({ length: s.draw(int(0, 2)) }, () => s.draw(readGen))
-	return { reads, write: s.draw(boolean) ? s.draw(writeGen) : undefined }
+	return { reads, write: s.draw(boolean) ? s.draw(writeGen) : undefined, stashes: false }
 }
 
 const grantGen: Gen<ReadonlySet<TablePrivilege>> = (s) =>
@@ -121,7 +126,7 @@ export const drawnGen: Gen<Drawn> = (s) => {
 		},
 		sealed: s.draw(boolean),
 		references: s.draw(element(["none", "aligned", "crossed"] as const)),
-		statements: [first, ...rest]
+		statements: Arr.map([first, ...rest] as const, (st) => ({ ...st, stashes: s.draw(boolean) }))
 	}
 }
 
@@ -237,7 +242,8 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 	probes: [],
 	cores: [],
 	uses: [],
-	ctes: []
+	ctes: [],
+	stashes: s.stashes
 })
 
 export const memberOf = (d: Drawn): MemberFacts => ({
@@ -286,8 +292,9 @@ export type BorrowFeature =
 	| "a law's occurrence only a whole rule's unit holds"
 	| "a law's occurrence in an open unit a present row shows at its key"
 	| "a point read of a row an earlier statement's arbitration fixed"
-	| "a one-statement flight that writes nothing"
-	| "a flight of two statements that writes nothing, faulted"
+	| "a flight that decides nothing"
+	| "an observation beside a decision, its reads unborrowed"
+	| "a statement that writes nothing but stashes, its reads borrowed"
 	| "a point read at a key an arbitration of a statement inserting nothing there read"
 	| "a sealed unit's row a write outside it reads at its own field's key"
 
@@ -308,12 +315,11 @@ const groupText = (r: DrawnRead): string =>
  * one; any other read is unborrowed.
  */
 export const expectedOf = (d: Drawn): Expected => {
-	const [only, ...more] = d.statements
-	if (more.length === 0 && only.write === undefined) {
+	if (!Arr.some(d.statements, decides)) {
 		return {
 			faults: new Set(),
 			borrows: [],
-			features: new Set(["a one-statement flight that writes nothing"])
+			features: new Set(["a flight that decides nothing"])
 		}
 	}
 	const faults = new Set<string>()
@@ -386,7 +392,7 @@ export const expectedOf = (d: Drawn): Expected => {
 		!arbitrated(r, statement)
 	const firsts = new Map<string, number>()
 	for (const [statement, s] of d.statements.entries()) {
-		for (const r of s.reads) {
+		for (const r of decides(s) ? s.reads : []) {
 			if (fact(r, statement) && !firsts.has(groupText(r))) {
 				firsts.set(groupText(r), statement)
 			}
@@ -480,7 +486,13 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("a law's occurrence its borrows hold")
 			}
 		}
-		for (const r of s.reads) {
+		if (!decides(s) && s.reads.length > 0) {
+			features.add("an observation beside a decision, its reads unborrowed")
+		}
+		if (s.write === undefined && s.stashes && s.reads.length > 0) {
+			features.add("a statement that writes nothing but stashes, its reads borrowed")
+		}
+		for (const r of decides(s) ? s.reads : []) {
 			const site = `${statement}|${r.rel}`
 			if (pointOutside(r) && !arbitrated(r, statement) && Arr.some(unfixed, atRow(r, statement))) {
 				features.add(
@@ -518,9 +530,6 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("an unborrowed read")
 			}
 		}
-	}
-	if (Arr.every(d.statements, (s) => s.write === undefined) && faults.size > 0) {
-		features.add("a flight of two statements that writes nothing, faulted")
 	}
 	return {
 		faults,
@@ -634,10 +643,14 @@ export const gateGen: Gen<Drawn> = (s) => {
 		sealed: false,
 		references: "none",
 		statements: together
-			? [{ reads: [fact, arbiter], write }]
+			? [{ reads: [fact, arbiter], write, stashes: false }]
 			: [
-					{ reads: s.draw(boolean) ? [fact] : [], write: s.draw(boolean) ? write : undefined },
-					{ reads: [arbiter, fact], write }
+					{
+						reads: s.draw(boolean) ? [fact] : [],
+						write: s.draw(boolean) ? write : undefined,
+						stashes: s.draw(boolean)
+					},
+					{ reads: [arbiter, fact], write, stashes: false }
 				]
 	}
 }
@@ -657,7 +670,13 @@ export const checkGen: Gen<Drawn> = (s) => {
 		law: { shape: "none", tied: false, held: "probed" },
 		sealed: s.draw(boolean),
 		references: s.draw(element(["aligned", "crossed"] as const)),
-		statements: [{ reads: [arbiter], write: { rel: "M", op: "insert", joined: s.draw(boolean) } }]
+		statements: [
+			{
+				reads: [arbiter],
+				write: { rel: "M", op: "insert", joined: s.draw(boolean) },
+				stashes: false
+			}
+		]
 	}
 }
 
@@ -684,7 +703,8 @@ export const lawGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel, mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel, op: "insert", joined: false }
+				write: { rel, op: "insert", joined: false },
+				stashes: false
 			}
 		]
 	}
@@ -707,7 +727,8 @@ export const shownGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel: "M", op: "insert", joined: false }
+				write: { rel: "M", op: "insert", joined: false },
+				stashes: false
 			}
 		]
 	}
@@ -728,13 +749,15 @@ export const arbitratedGen: Gen<Drawn> = (s) => ({
 	statements: [
 		{
 			reads: [{ rel: "F", mode: "arbiter", k: ":k", n: undefined }],
-			write: { rel: s.draw(element(["F", "M"] as const)), op: "insert", joined: false }
+			write: { rel: s.draw(element(["F", "M"] as const)), op: "insert", joined: false },
+			stashes: false
 		},
 		{
 			reads: [
 				{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }
 			],
-			write: { rel: "M", op: "insert", joined: s.draw(boolean) }
+			write: { rel: "M", op: "insert", joined: s.draw(boolean) },
+			stashes: false
 		}
 	]
 })
@@ -756,7 +779,8 @@ export const acrossGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: "row.c", n: ":n" }],
-				write: s.draw(boolean) ? { rel: "F", op: "insert", joined: false } : undefined
+				write: s.draw(boolean) ? { rel: "F", op: "insert", joined: false } : undefined,
+				stashes: s.draw(boolean)
 			}
 		]
 	}
@@ -779,7 +803,8 @@ export const sealedGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel: "M", op: "insert", joined: false }
+				write: { rel: "M", op: "insert", joined: false },
+				stashes: false
 			}
 		]
 	}
