@@ -9,7 +9,7 @@
 
 import { ReplayToken } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import {
 	printRangeCase,
 	referenceRows,
@@ -31,7 +31,7 @@ import {
 	featureOf,
 	oracleBudget,
 	rowsAs,
-	runArtifact,
+	mainRun,
 	sameRowSet,
 	oracleRanges
 } from "#test/pg/ranges/allen/oracle.fixtures.ts"
@@ -92,15 +92,15 @@ export const generatedRangeQueriesAgainstTheReferenceAgreeWithTheReferenceInBoth
 					}
 					const problems: Array<string> = []
 					for (const artifact of ["optimized", "conservative"] as const) {
-						const spec = template[artifact][0]
-						if (spec === undefined || template[artifact].length !== 1) {
-							return [`${artifact}: one statement`]
+						const main = yield* mainRun(db, template, artifact, rangeQueryParams(sc))
+						if (Result.isFailure(main)) {
+							return [main.failure]
 						}
+						const { spec, rows } = main.success
 						if (regex("\\b(lower|upper)\\(").test(spec.sql)) {
 							problems.push(`${artifact}: lower() or upper()`)
 						}
-						const [rows] = yield* runArtifact(db, template, artifact, rangeQueryParams(sc))
-						const got = rowsAs(spec, rows ?? [], columns)
+						const got = rowsAs(spec, rows, columns)
 						if (got.repeats > 0) {
 							problems.push(`${artifact}: ${got.repeats} repeated rows`)
 						}

@@ -15,12 +15,12 @@
  */
 
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import {
 	compileRangeDesc,
 	oracleRanges,
+	mainRun,
 	rowsAs,
-	runArtifact,
 	sameRowSet
 } from "#test/pg/ranges/allen/oracle.fixtures.ts"
 import {
@@ -64,13 +64,13 @@ export const aRangeFromItsEndsAgreesWithTheReferenceInBothArtifactsOverEveryEndp
 				const columns = endsQueryHeading(ec.query)
 				const problems: Array<string> = []
 				for (const artifact of ["optimized", "conservative"] as const) {
-					const spec = template[artifact][0]
-					if (spec === undefined || template[artifact].length !== 1) {
-						problems.push(`${artifact}: one statement`)
+					const main = yield* mainRun(held.session, template, artifact, endsQueryParams(ec))
+					if (Result.isFailure(main)) {
+						problems.push(main.failure)
 						continue
 					}
-					const [rows] = yield* runArtifact(held.session, template, artifact, endsQueryParams(ec))
-					const got = rowsAs(spec, rows ?? [], columns)
+					const { spec, rows } = main.success
+					const got = rowsAs(spec, rows, columns)
 					if (got.repeats > 0) {
 						problems.push(`${artifact}: ${got.repeats} repeated rows`)
 					}

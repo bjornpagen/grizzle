@@ -3,7 +3,7 @@
 import { aimed } from "@bjornpagen/testing/gen"
 import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
 import type { Budget } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option, Order, Result } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
@@ -170,24 +170,42 @@ export const compileRangeDesc = (
 type RawRows = ReadonlyArray<ReadonlyArray<string>>
 
 /**
- * Runs one artifact's statements on `session` in order and returns each statement's raw text rows. A range schema holds
- * no roster, so the codebook its queries compile under is empty, and a relation parameter's input is normalized under
- * that one (a roster-typed parameter would be a defect here, never a silently miscoded one).
+ * Runs one artifact's statements on `session` in order and returns its main statement's spec and raw text rows: the
+ * statement whose role is the read's answer (ir/products.ts StatementRole "main"), whichever others the artifact holds
+ * beside it, or what the artifact holds instead of one. A range schema holds no roster, so the codebook its queries
+ * compile under is empty, and a relation parameter's input is normalized under that one (a roster-typed parameter would
+ * be a defect here, never a silently miscoded one).
  */
-export const runArtifact = (
+export const mainRun = (
 	session: Pick<RawSession, "values">,
 	template: OracleTemplate,
 	artifact: "optimized" | "conservative",
 	params: Readonly<Record<string, unknown>>
-): Effect.Effect<ReadonlyArray<RawRows>, SqlError> =>
+): Effect.Effect<
+	Result.Result<{ readonly spec: StatementSpec; readonly rows: RawRows }, string>,
+	SqlError
+> =>
 	Effect.gen(function* () {
-		const out: Array<RawRows> = []
-		const declared = { params: template.params, codes: emptyCodebook }
-		for (const spec of template[artifact]) {
-			const rows = yield* session.values(spec.sql, paramTexts(spec, params, declared))
-			out.push(Arr.map(rows, (row) => Arr.map(row, (v) => String(v))))
+		const statements = template[artifact]
+		const mains = Arr.filter(statements, (spec) => spec.role === "main")
+		const [main] = mains
+		if (main === undefined || mains.length !== 1) {
+			return Result.fail(
+				`${artifact}: one main statement, where it holds ${String(mains.length)} among ${Arr.join(
+					Arr.map(statements, (spec) => spec.role),
+					", "
+				)}`
+			)
 		}
-		return out
+		const declared = { params: template.params, codes: emptyCodebook }
+		let delivered: RawRows = []
+		for (const spec of statements) {
+			const rows = yield* session.values(spec.sql, paramTexts(spec, params, declared))
+			if (spec === main) {
+				delivered = Arr.map(rows, (row) => Arr.map(row, (v) => String(v)))
+			}
+		}
+		return Result.succeed({ spec: main, rows: delivered })
 	})
 
 /**
