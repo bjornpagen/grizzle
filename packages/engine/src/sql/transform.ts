@@ -1880,19 +1880,24 @@ export const inertVisitor: AstVisitor = {
 
 type Step = () => void
 
-/** The child steps of one node, run in the order of the node's keys. */
+/**
+ * The child steps of one node, run in the order of the node's keys: each key the node holds, by a walk of its own keys
+ * (for...in, Object.keys's order over a plain record), runs the step stated for it, the last stated where two are. The walk
+ * builds no array of the keys and no index of the steps, a node holding a handful of each.
+ */
 const inKeyOrder = (
-	keys: ReadonlyArray<string>,
+	node: object,
 	steps: ReadonlyArray<readonly [string, Step | undefined]>
 ): undefined => {
-	const byKey = new Map<string, Step>()
-	for (const [key, step] of steps) {
-		if (step !== undefined) {
-			byKey.set(key, step)
+	for (const key in node) {
+		for (let at = steps.length - 1; at >= 0; at--) {
+			const entry = steps[at]
+			const step = entry?.[0] === key ? entry[1] : undefined
+			if (step !== undefined) {
+				step()
+				break
+			}
 		}
-	}
-	for (const key of keys) {
-		byKey.get(key)?.()
 	}
 }
 
@@ -1933,7 +1938,7 @@ class Visit {
 	}
 
 	select(s: OperandSelect): undefined {
-		inKeyOrder(Object.keys(s), [
+		inKeyOrder(s, [
 			[
 				"with",
 				maybe(s.with, (w) => {
@@ -1969,7 +1974,7 @@ class Visit {
 
 	with(w: With): undefined {
 		this.#v.with(w)
-		inKeyOrder(Object.keys(w), [
+		inKeyOrder(w, [
 			[
 				"ctes",
 				each(w.ctes, (c) => {
@@ -1980,7 +1985,7 @@ class Visit {
 	}
 
 	cte(c: Cte): undefined {
-		inKeyOrder(Object.keys(c), [
+		inKeyOrder(c, [
 			[
 				"query",
 				() => {
@@ -2023,7 +2028,7 @@ class Visit {
 			}
 			case "setOp":
 				this.#v.setOp(b)
-				inKeyOrder(Object.keys(b), [
+				inKeyOrder(b, [
 					[
 						"arms",
 						each(b.arms, (arm) => {
@@ -2041,13 +2046,13 @@ class Visit {
 
 	core(c: SelectCore): undefined {
 		const distinct = c.distinct
-		inKeyOrder(Object.keys(c), [
+		inKeyOrder(c, [
 			[
 				"distinct",
 				typeof distinct === "boolean"
 					? undefined
 					: () => {
-							inKeyOrder(Object.keys(distinct), [
+							inKeyOrder(distinct, [
 								[
 									"on",
 									each(distinct.on, (e) => {
@@ -2081,7 +2086,7 @@ class Visit {
 	}
 
 	target(t: Target): undefined {
-		inKeyOrder(Object.keys(t), [
+		inKeyOrder(t, [
 			[
 				"expr",
 				() => {
@@ -2093,7 +2098,7 @@ class Visit {
 
 	orderItems(items: ReadonlyArray<OrderItem>): undefined {
 		for (const o of items) {
-			inKeyOrder(Object.keys(o), [
+			inKeyOrder(o, [
 				[
 					"expr",
 					() => {
@@ -2106,7 +2111,6 @@ class Visit {
 
 	fromItem(item: FromItem): undefined {
 		this.#v.fromItem(item)
-		const keys = Object.keys(item)
 		switch (item.kind) {
 			case "table":
 			case "cte":
@@ -2116,7 +2120,7 @@ class Visit {
 				return
 			case "read": {
 				const access = item.access
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"access",
 						() => {
@@ -2165,7 +2169,7 @@ class Visit {
 			case "arrays": {
 				const source = item.source
 				if (source.kind === "carried") {
-					inKeyOrder(keys, [
+					inKeyOrder(item, [
 						[
 							"source",
 							each(source.columns, (c) => {
@@ -2177,7 +2181,7 @@ class Visit {
 				return
 			}
 			case "probe": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"by",
 						() => {
@@ -2194,7 +2198,7 @@ class Visit {
 				return
 			}
 			case "met": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"filter",
 						each(item.filter, (e) => {
@@ -2207,7 +2211,7 @@ class Visit {
 			case "metRows":
 				return
 			case "derived": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"query",
 						() => {
@@ -2218,7 +2222,7 @@ class Visit {
 				return
 			}
 			case "function": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"call",
 						() => {
@@ -2229,7 +2233,7 @@ class Visit {
 				return
 			}
 			case "values": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"rows",
 						each(item.rows, (row) => {
@@ -2242,7 +2246,7 @@ class Visit {
 				return
 			}
 			case "joins": {
-				inKeyOrder(keys, [
+				inKeyOrder(item, [
 					[
 						"first",
 						() => {
@@ -2252,7 +2256,7 @@ class Visit {
 					[
 						"steps",
 						each(item.steps, (step) => {
-							inKeyOrder(Object.keys(step), [
+							inKeyOrder(step, [
 								[
 									"source",
 									() => {
@@ -2284,7 +2288,6 @@ class Visit {
 
 	expr(e: Expr): undefined {
 		this.#v.expr(e)
-		const keys = Object.keys(e)
 		switch (e.kind) {
 			case "cast":
 			case "access":
@@ -2294,7 +2297,7 @@ class Visit {
 			case "isTrue":
 			case "complement":
 			case "lowerAscii": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"expr",
 						() => {
@@ -2305,7 +2308,7 @@ class Visit {
 				return
 			}
 			case "nullif": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"expr",
 						() => {
@@ -2322,7 +2325,7 @@ class Visit {
 				return
 			}
 			case "subscript": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"array",
 						() => {
@@ -2339,7 +2342,7 @@ class Visit {
 				return
 			}
 			case "attribute": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"record",
 						() => {
@@ -2350,7 +2353,7 @@ class Visit {
 				return
 			}
 			case "binary": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"left",
 						() => {
@@ -2367,7 +2370,7 @@ class Visit {
 				return
 			}
 			case "equalsAny": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"array",
 						() => {
@@ -2388,11 +2391,11 @@ class Visit {
 			case "greatest":
 			case "least":
 			case "coalesce": {
-				inKeyOrder(keys, [["args", this.exprs(e.args)]])
+				inKeyOrder(e, [["args", this.exprs(e.args)]])
 				return
 			}
 			case "between": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"expr",
 						() => {
@@ -2415,7 +2418,7 @@ class Visit {
 				return
 			}
 			case "inList": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"expr",
 						() => {
@@ -2429,7 +2432,7 @@ class Visit {
 			case "exists":
 			case "subquery":
 			case "array": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"query",
 						() => {
@@ -2440,11 +2443,11 @@ class Visit {
 				return
 			}
 			case "row": {
-				inKeyOrder(keys, [["items", this.exprs(e.items)]])
+				inKeyOrder(e, [["items", this.exprs(e.items)]])
 				return
 			}
 			case "case": {
-				inKeyOrder(keys, [
+				inKeyOrder(e, [
 					[
 						"operand",
 						maybe(e.operand, (x) => {
@@ -2454,7 +2457,7 @@ class Visit {
 					[
 						"whens",
 						each(e.whens, (w) => {
-							inKeyOrder(Object.keys(w), [
+							inKeyOrder(w, [
 								[
 									"when",
 									() => {
@@ -2480,7 +2483,7 @@ class Visit {
 				return
 			}
 			case "call": {
-				this.call(e, keys)
+				this.call(e)
 				return
 			}
 			case "clock": {
@@ -2508,8 +2511,8 @@ class Visit {
 		}
 	}
 
-	call(c: FunctionCall, keys: ReadonlyArray<string>): undefined {
-		inKeyOrder(keys, [
+	call(c: FunctionCall): undefined {
+		inKeyOrder(c, [
 			["args", this.exprs(c.args)],
 			...(c.star
 				? [
@@ -2544,7 +2547,7 @@ class Visit {
 	}
 
 	window(w: WindowSpec): undefined {
-		inKeyOrder(Object.keys(w), [
+		inKeyOrder(w, [
 			["partitionBy", this.exprs(w.partitionBy)],
 			[
 				"orderBy",
@@ -2563,7 +2566,7 @@ class Visit {
 
 	assignments(list: ReadonlyArray<Assignment>): Step {
 		return each(list, (a) => {
-			inKeyOrder(Object.keys(a), [
+			inKeyOrder(a, [
 				[
 					"value",
 					() => {
@@ -2582,7 +2585,7 @@ class Visit {
 
 	probeColumns(list: ReadonlyArray<ProbeColumn>): undefined {
 		each(list, (c) => {
-			inKeyOrder(Object.keys(c), [
+			inKeyOrder(c, [
 				[
 					"value",
 					() => {
@@ -2594,12 +2597,11 @@ class Visit {
 	}
 
 	conflictAction(a: ConflictAction): undefined {
-		const keys = Object.keys(a)
 		switch (a.kind) {
 			case "doNothing":
 				return
 			case "doSelect": {
-				inKeyOrder(keys, [
+				inKeyOrder(a, [
 					[
 						"where",
 						maybe(a.where, (e) => {
@@ -2610,7 +2612,7 @@ class Visit {
 				return
 			}
 			case "doUpdate": {
-				inKeyOrder(keys, [
+				inKeyOrder(a, [
 					["set", this.assignments(a.set)],
 					[
 						"where",
@@ -2626,7 +2628,7 @@ class Visit {
 
 	insert(i: Insert): undefined {
 		const source = i.source
-		inKeyOrder(Object.keys(i), [
+		inKeyOrder(i, [
 			[
 				"with",
 				maybe(i.with, (w) => {
@@ -2637,7 +2639,7 @@ class Visit {
 				"source",
 				() => {
 					if (source.kind === "query") {
-						inKeyOrder(Object.keys(source), [
+						inKeyOrder(source, [
 							[
 								"query",
 								() => {
@@ -2646,7 +2648,7 @@ class Visit {
 							]
 						])
 					} else {
-						inKeyOrder(Object.keys(source), [
+						inKeyOrder(source, [
 							[
 								"rows",
 								each(source.rows, (row) => {
@@ -2660,7 +2662,7 @@ class Visit {
 			[
 				"onConflict",
 				maybe(i.onConflict, (c) => {
-					inKeyOrder(Object.keys(c), [
+					inKeyOrder(c, [
 						[
 							"action",
 							() => {
@@ -2675,7 +2677,7 @@ class Visit {
 	}
 
 	update(u: Update): undefined {
-		inKeyOrder(Object.keys(u), [
+		inKeyOrder(u, [
 			[
 				"with",
 				maybe(u.with, (w) => {
@@ -2695,7 +2697,7 @@ class Visit {
 	}
 
 	delete(d: Delete): undefined {
-		inKeyOrder(Object.keys(d), [
+		inKeyOrder(d, [
 			[
 				"with",
 				maybe(d.with, (w) => {
@@ -2715,7 +2717,7 @@ class Visit {
 
 	mergeWhen(w: MergeWhen): undefined {
 		const action = w.action
-		inKeyOrder(Object.keys(w), [
+		inKeyOrder(w, [
 			[
 				"condition",
 				maybe(w.condition, (e) => {
@@ -2726,9 +2728,9 @@ class Visit {
 				"action",
 				() => {
 					if (action.kind === "update") {
-						inKeyOrder(Object.keys(action), [["set", this.assignments(action.set)]])
+						inKeyOrder(action, [["set", this.assignments(action.set)]])
 					} else if (action.kind === "insert") {
-						inKeyOrder(Object.keys(action), [["row", this.assignments(action.row)]])
+						inKeyOrder(action, [["row", this.assignments(action.row)]])
 					}
 				}
 			]
@@ -2736,7 +2738,7 @@ class Visit {
 	}
 
 	merge(m: Merge): undefined {
-		inKeyOrder(Object.keys(m), [
+		inKeyOrder(m, [
 			[
 				"with",
 				maybe(m.with, (w) => {
