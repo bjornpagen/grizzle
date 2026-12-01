@@ -191,8 +191,14 @@ export const namedScopesARulesTwoScopesOfTwoNamesCompileOneRelationsAndAFieldOfA
 					return assert.fail("a DuplicateIdentity of a scope")
 				}
 				assert.equal(reason.duplicate.name, name)
-				const later = defined(readSite(reason.at.site), "the later call's site")
-				const earlier = defined(readSite(reason.duplicate.earlier.site), "the earlier call's site")
+				const later = defined(
+					readSite(reason.at.site, import.meta.dirname),
+					"the later call's site"
+				)
+				const earlier = defined(
+					readSite(reason.duplicate.earlier.site, import.meta.dirname),
+					"the earlier call's site"
+				)
 				assert.equal(later.file, earlier.file, "both calls are the rule's")
 				assert.ok(
 					later.line > earlier.line,

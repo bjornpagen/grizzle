@@ -1,6 +1,7 @@
 /** What the properties of fingerprint.test.ts read: its spaces, models and helpers. */
 
 import { getHeapStatistics } from "node:v8"
+import { defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -16,7 +17,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record, String as Str } from "effect"
 import { maxStringLength, type Path } from "#compiler/core/canonical.ts"
-import { type SourceLoc, sitedLoc } from "#compiler/core/loc.ts"
+import { projectPath, type SourceLoc, sitedLoc } from "#compiler/core/loc.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { messageChunk, Sha256Messages, sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -41,7 +42,12 @@ export const located = (loc: {
 	readonly label: string
 	readonly path: Path
 	readonly line: number
-}) => sitedLoc(loc.label, loc.path, { file: "schema.ts", line: loc.line, column: 3 })
+}) =>
+	sitedLoc(loc.label, loc.path, {
+		file: defined(projectPath(undefined, "schema.ts"), "a ProjectPath"),
+		line: loc.line,
+		column: 3
+	})
 
 /** Content as a description holds it: records of leaves, each record located by a drawn SourceLoc under "loc". */
 const contentGen: Gen<{

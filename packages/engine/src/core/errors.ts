@@ -52,7 +52,14 @@ import {
 } from "#compiler/core/format.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
-import { formatLoc, formatPath, prefixedLoc, sitedLoc, type SourceLoc } from "#compiler/core/loc.ts"
+import {
+	formatLoc,
+	formatPath,
+	prefixedLoc,
+	type Site,
+	sitedLoc,
+	type SourceLoc
+} from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 
 /**
@@ -1181,6 +1188,22 @@ const located = (reason: CompileReason): Located =>
 		: reason._tag === "UnrepresentableKey"
 			? { kind: "keys", reason }
 			: { kind: "sourced", reason }
+
+/**
+ * Where a refusal was built, which the shell shows a person beside its text (core/loc.ts siteText): its location's
+ * site, a refusal of keys' first key's; none for a refusal inside an artifact, located by a path in the file.
+ */
+export const refusalSite = (error: CompileError): Site => {
+	const at = located(error.reason)
+	switch (at.kind) {
+		case "artifact":
+			return undefined
+		case "keys":
+			return at.reason.keys[0].at.site
+		case "sourced":
+			return at.reason.at.site
+	}
+}
 
 /**
  * The text a CompileError prints: its reason's tag, where it refused and its sentence, and a collision's other location;

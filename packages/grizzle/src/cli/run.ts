@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Effect, Exit, type FileSystem, Path, Result } from "effect"
+import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
 import {
 	type MigrateError,
@@ -180,7 +180,13 @@ const program = Effect.fn("program")(function* (
 	)
 })
 
-/** The command a command line runs, over the configuration file it names, its phases reported to `phases`. */
+/**
+ * The command a command line runs, over the configuration file it names, its phases reported to `phases`: the file by
+ * its real path, every symbolic link resolved, as the runtime names the modules its import loads, so its directory, the
+ * project root, is the one every path from it is read against (core/loc.ts projectPath): a module of its closure in a
+ * draft's key, and the call site the shell shows beside a builder's refusal. A file that does not exist keeps the path
+ * the command line names, which the load refuses.
+ */
 const commandRan = Effect.fn("commandRan")(function* (
 	line: Extract<CommandLine, { readonly kind: "run" }>,
 	cwd: string,
@@ -188,14 +194,17 @@ const commandRan = Effect.fn("commandRan")(function* (
 	load: ConfigLoader,
 	phases: Phases
 ): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
+	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
+	const named = path.resolve(cwd, line.config)
+	const file = yield* Effect.orElseSucceed(fs.realPath(named), () => named)
 	const { loaded, config } = yield* phasedEffect(
 		phases,
 		{ name: "config", of: [] },
-		Effect.flatMap(load(path.resolve(cwd, line.config)), (file) =>
-			Effect.flatMap(resolveConfig(file.value, file.file), (resolved) =>
-				Effect.map(Effect.fromResult(readsNothingGenerated(file, resolved, path)), (held) => ({
-					loaded: file,
+		Effect.flatMap(load(file), (imported) =>
+			Effect.flatMap(resolveConfig(imported.value, imported.file), (resolved) =>
+				Effect.map(Effect.fromResult(readsNothingGenerated(imported, resolved, path)), (held) => ({
+					loaded: imported,
 					config: held
 				}))
 			)

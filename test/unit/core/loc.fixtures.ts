@@ -1,6 +1,7 @@
 /** What the properties of loc.test.ts read: its spaces, models and helpers. */
 
 import { compileFunction } from "node:vm"
+import { defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	codePoint,
@@ -14,7 +15,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
-import { Option, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
+import { captureLoc, type ProjectSite, projectPath } from "#compiler/core/loc.ts"
 
 export type FileKind =
 	| "a file URL"
@@ -44,6 +46,9 @@ const userKinds = [
 	"an HTTP URL"
 ] as const satisfies ReadonlyArray<FileKind>
 
+/** A name of a directory or a file: a lowercase letter, then up to seven letters, digits and underscores. */
+const nameGen: Gen<string> = matching(regex("^[a-z][a-z0-9_]{0,7}$"))
+
 /** A file of one of `kinds`, its name drawn. */
 const fileOf =
 	(
@@ -51,7 +56,7 @@ const fileOf =
 	): Gen<{ readonly kind: FileKind; readonly file: string }> =>
 	(source) => {
 		const kind = source.draw(element(kinds))
-		return { kind, file: spelled[kind](source.draw(matching(regex("^[a-z][a-z0-9_]{0,7}$")))) }
+		return { kind, file: spelled[kind](source.draw(nameGen)) }
 	}
 
 const fileGen = fileOf([...userKinds, "the library", "the shell", "the runtime"])
@@ -189,13 +194,31 @@ export type Spelling =
 	| "an extra key"
 	| "a bad path segment"
 	| "a bad site"
+	| "an absolute site"
 	| "no record"
+
+/** A file by its path from a project root, as ProjectPath spells one: up to two `..` first, then one to three names. */
+const projectFileGen: Gen<string> = (source) =>
+	Arr.join(
+		[
+			...Array.from({ length: source.draw(int(0, 2)) }, () => ".."),
+			...source.draw(array(nameGen, { min: 1, max: 3 }))
+		],
+		"/"
+	)
+
+/** A call site as a location holds it (ProjectSite): a file by its path from the project root, a line and a column. */
+const projectSiteGen: Gen<ProjectSite> = (source) => ({
+	file: defined(projectPath(undefined, source.draw(projectFileGen)), "a drawn ProjectPath"),
+	line: source.draw(int(0, 2 ** 31 - 1)),
+	column: source.draw(int(0, 2 ** 31 - 1))
+})
 
 /** A SourceLoc's parts: a label, a path and a site. */
 interface Parts {
 	readonly label: string
 	readonly path: ReadonlyArray<string | number>
-	readonly site: { readonly file: string; readonly line: number; readonly column: number }
+	readonly site: ProjectSite
 }
 
 const partsGen: Gen<Parts> = (source) => ({
@@ -206,11 +229,7 @@ const partsGen: Gen<Parts> = (source) => ({
 			max: 3
 		})
 	),
-	site: {
-		file: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
-		line: source.draw(int(0, 2 ** 31 - 1)),
-		column: source.draw(int(0, 2 ** 31 - 1))
-	}
+	site: source.draw(projectSiteGen)
 })
 
 /** A SourceLoc's parts and the spelling they are written in. */
@@ -224,6 +243,7 @@ export const structureGen: Gen<readonly [Parts, Spelling]> = (source) =>
 				"an extra key",
 				"a bad path segment",
 				"a bad site",
+				"an absolute site",
 				"no record"
 			])
 		)
@@ -234,21 +254,87 @@ export const withinGen: Gen<{
 	readonly label: string
 	readonly path: ReadonlyArray<string | number>
 	readonly prefix: ReadonlyArray<string | number>
-	readonly site:
-		| { readonly file: string; readonly line: number; readonly column: number }
-		| undefined
+	readonly site: ProjectSite | undefined
 }> = (source) => ({
 	label: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
 	path: source.draw(array(pathSegment, { min: 0, max: 3 })),
 	prefix: source.draw(array(pathSegment, { min: 0, max: 3 })),
-	site: source.draw(
-		map(
-			option((source) => ({
-				file: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
-				line: source.draw(int(0, 2 ** 31 - 1)),
-				column: source.draw(int(0, 2 ** 31 - 1))
-			})),
-			Option.getOrUndefined
-		)
-	)
+	site: source.draw(map(option(projectSiteGen), Option.getOrUndefined))
 })
+
+/** How the runtime spells a module's file in a stack: a `file:` URL, as an ES module's, or a path. */
+export type Placement = "a file URL" | "a path"
+
+/**
+ * One project checked out under two directories: each checkout's directory (`bases`, absolute, in capitals, which no
+ * drawn name holds, so a text naming one is found), the project root's segments under it, the segments of a module's
+ * file under it, under the project root or beside it, how the runtime spells that file, and the location the module
+ * builds there: its label, its path and the line its body is compiled after.
+ */
+export interface Checkouts {
+	readonly bases: readonly [string, string]
+	readonly project: ReadonlyArray<string>
+	readonly file: ReadonlyArray<string>
+	readonly placement: Placement
+	readonly label: string
+	readonly path: ReadonlyArray<string | number>
+	readonly lineOffset: number
+}
+
+/** A checkout's directory: `/<top>` and up to two drawn names under it. */
+const baseUnder =
+	(top: string): Gen<string> =>
+	(source) =>
+		Arr.join(["", top, ...source.draw(array(nameGen, { min: 0, max: 2 }))], "/")
+
+/** A module's file name: a drawn name and `.ts`, which no directory's name ends in. */
+const moduleNameGen: Gen<string> = map(nameGen, (name) => `${name}.ts`)
+
+/** A module's file beside the project root: under the root's first `k` segments, then a sibling, never under the root. */
+const besideGen =
+	(project: Arr.NonEmptyReadonlyArray<string>): Gen<ReadonlyArray<string>> =>
+	(source) => [
+		...project.slice(0, source.draw(int(0, project.length - 1))),
+		"SIBLING",
+		...source.draw(array(nameGen, { min: 0, max: 1 })),
+		source.draw(moduleNameGen)
+	]
+
+/** A module's file under the project root. */
+const underGen =
+	(project: ReadonlyArray<string>): Gen<ReadonlyArray<string>> =>
+	(source) => [
+		...project,
+		...source.draw(array(nameGen, { min: 0, max: 2 })),
+		source.draw(moduleNameGen)
+	]
+
+export const checkoutsGen: Gen<Checkouts> = (source) => {
+	const project = source.draw(array(nameGen, { min: 0, max: 2 }))
+	const [first] = project
+	const beside = first !== undefined && source.draw(element([false, true]))
+	return {
+		bases: [source.draw(baseUnder("CHECKOUT-A")), source.draw(baseUnder("CHECKOUT-B"))],
+		project,
+		file: source.draw(beside ? besideGen([first, ...project.slice(1)]) : underGen(project)),
+		placement: source.draw(element<Placement>(["a file URL", "a path"])),
+		label: source.draw(nameGen),
+		path: source.draw(array(nameGen, { min: 0, max: 2 })),
+		lineOffset: source.draw(int(0, 9_999))
+	}
+}
+
+/** Whether the checkouts' module lies beside the project root, not under it. */
+export const besideRoot = (c: Checkouts): boolean =>
+	!Arr.every(c.project, (segment, i) => c.file[i] === segment)
+
+/** The location the checkouts' module builds when its file is `file`: captureLoc called from a body compiled there. */
+export const placedModule = (c: Checkouts, file: string): unknown =>
+	Reflect.apply(
+		compileFunction("return capture(label, path)", ["capture", "label", "path"], {
+			filename: c.placement === "a file URL" ? `file://${file}` : file,
+			lineOffset: c.lineOffset
+		}),
+		undefined,
+		[captureLoc, c.label, c.path]
+	)

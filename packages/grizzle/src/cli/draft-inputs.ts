@@ -14,7 +14,7 @@ import {
 import type { DraftRequest } from "#cli/args.ts"
 import { type CliError, cliError, DraftInputUnread } from "#cli/errors.ts"
 import { visibleEntries } from "#cli/files.ts"
-import { sha256Hex } from "#compiler/plan/common.ts"
+import { defect, type ProjectPath, projectPath, sha256Hex } from "#compiler/plan/common.ts"
 import { namedSpelling } from "#compiler/plan/migration.ts"
 
 /**
@@ -100,6 +100,22 @@ export const isVisibleUnder = (directory: string, path: string): boolean =>
 			Str.split(Str.slice(directory.length + 1)(path), "/"),
 			(part) => part !== "" && !Str.startsWith(".")(part)
 		))
+
+/**
+ * A module of the configuration's closure as the key names it: its path from the configuration file's directory, the
+ * project root (core/loc.ts projectPath), both real paths, as the runtime names a module it loads and the command line
+ * resolves the configuration file (run.ts commandRan), so one module at two checkouts' paths is one input. Every module
+ * of the closure is a file's (main.ts configAt records `file:` URLs alone), so each names one.
+ */
+const moduleLabel = (directory: string, module: string): ProjectPath => {
+	const label = projectPath(directory, module)
+	if (label === undefined) {
+		return defect(
+			`a configuration's module is a file's, by its path from the project root: ${module}`
+		)
+	}
+	return label
+}
 
 const encoder = new TextEncoder()
 
@@ -215,7 +231,7 @@ export const draftInputs = {
 					(m) => m !== context.config && !isGrizzleFile(context.grizzle, m) && !isPackageFile(m)
 				)
 				const modules = yield* Effect.forEach(own, (m) =>
-					Effect.map(fs.readFile(m), (bytes) => ({ label: path.relative(directory, m), bytes }))
+					Effect.map(fs.readFile(m), (bytes) => ({ label: moduleLabel(directory, m), bytes }))
 				)
 				return [
 					{ label: "configuration file", bytes: yield* fs.readFile(context.config) },

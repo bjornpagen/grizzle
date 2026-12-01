@@ -22,7 +22,7 @@ import {
 	unrepresentableKeys,
 	within
 } from "#compiler/core/errors.ts"
-import { isCapturedStack, isSourceLoc, readSite, SourceLoc } from "#compiler/core/loc.ts"
+import { isCapturedStack, isSourceLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { compareQuoted, type TextsId, textsId, wellFormed } from "#compiler/core/text.ts"
@@ -165,10 +165,11 @@ export type Path = ReadonlyArray<string | number>
 export type OmitRule = (key: string, value: unknown) => boolean
 
 /**
- * A record's member as the canonical form reads it: a stack a builder captured (core/loc.ts CapturedStack) as the call
- * site it names, which is how a location's site is written, and every other value as it is.
+ * A record's member as the canonical form reads it: a stack a builder captured (core/loc.ts CapturedStack) as none, so
+ * a location is written, compared and digested without its call site, which names where a checkout stands, and every
+ * other value as it is.
  */
-const memberOf = (value: unknown): unknown => (isCapturedStack(value) ? readSite(value) : value)
+const memberOf = (value: unknown): unknown => (isCapturedStack(value) ? undefined : value)
 
 export interface EncodeOptions {
 	readonly omit: OmitRule

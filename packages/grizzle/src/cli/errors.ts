@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Formatter, Redacted, Result } from "effect"
+import { Array as Arr, Data, Formatter, Option, Redacted, Result, String as Str } from "effect"
 import { readHost } from "#adapter/engine.ts"
 import {
 	type ConnectionEnvironmentRefused,
@@ -7,7 +7,13 @@ import {
 } from "#adapter/errors/failures.ts"
 import type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
-import type { CompileError, RecordedFormat } from "#compiler/plan/common.ts"
+import {
+	type CompileError,
+	type RecordedFormat,
+	refusalSite,
+	type Site,
+	siteText
+} from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
 	formatRefusal,
@@ -79,12 +85,12 @@ declare const thrownBrand: unique symbol
 
 /**
  * What a refusal states of a thrown value, as values (saidOf): a CompileError a builder threw by its message (its reason,
- * location and sentence); any other Error by its name and message; an Error whose name or message throws when read, or
+ * location and sentence) and where it was built, its call site unread (core/errors.ts refusalSite); any other Error by its name and message; an Error whose name or message throws when read, or
  * is no text, as unreadable; and a value that is no Error by nothing of its content, which is data, not a message, and
  * may hold a credential. A Redacted value an Error's message interpolates reads as its own rendering, `<redacted>`.
  */
 export type Said =
-	| { readonly kind: "compileError"; readonly message: string }
+	| { readonly kind: "compileError"; readonly message: string; readonly site: Site }
 	| { readonly kind: "error"; readonly name: string; readonly message: string }
 	| { readonly kind: "unreadable" }
 	| { readonly kind: "noError" }
@@ -112,7 +118,9 @@ const unreadable: Said = { kind: "unreadable" }
 const saidOf = (thrown: unknown): Said => {
 	if (isCompileError(thrown)) {
 		const message: unknown = thrown.message
-		return typeof message === "string" ? { kind: "compileError", message } : unreadable
+		return typeof message === "string"
+			? { kind: "compileError", message, site: refusalSite(thrown) }
+			: unreadable
 	}
 	if (Error.isError(thrown)) {
 		const name: unknown = thrown.name
@@ -148,6 +156,23 @@ export const thrownOf = (thrown: unknown): Thrown =>
 		cause: Redacted.make(thrown),
 		said: Result.merge(readHost(unreadable, () => Result.succeed(saidOf(thrown))))
 	})
+
+/** The directory of an absolute file: the path before its last `/`. */
+const directoryOf = (file: string): string =>
+	Str.slice(
+		0,
+		Option.getOrElse(Str.lastIndexOf("/")(file), () => 0)
+	)(file)
+
+/**
+ * A Said as the refusal of the configuration file `file` states it to a person: as saidText, and a CompileError's call
+ * site beside it, its file by its path from the project root, the file's directory (siteText), where the builder that
+ * refused was called. The site is the shell's alone: nothing grizzle records names one (core/loc.ts formatLoc).
+ */
+const saidAt = (said: Said, file: string): string => {
+	const site = said.kind === "compileError" ? siteText(said.site, directoryOf(file)) : undefined
+	return site === undefined ? saidText(said) : `${saidText(said)} (${site})`
+}
 
 /** A configured schema as a refusal names it: its declared name, with its PostgreSQL schema when the two differ. */
 type SchemaNames = { readonly declared: string; readonly ident: string }
@@ -289,7 +314,7 @@ export class ConfigUnloaded extends Data.TaggedError("ConfigUnloaded")<{
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `${this.file} failed to load: ${saidText(this.thrown.said)}`
+		return `${this.file} failed to load: ${saidAt(this.thrown.said, this.file)}`
 	}
 }
 
@@ -302,7 +327,7 @@ export class InstallationsUnloaded extends Data.TaggedError("InstallationsUnload
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `the installations of ${this.file} failed to load: ${saidText(this.thrown.said)}`
+		return `the installations of ${this.file} failed to load: ${saidAt(this.thrown.said, this.file)}`
 	}
 }
 

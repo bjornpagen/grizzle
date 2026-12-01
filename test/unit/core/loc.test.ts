@@ -15,9 +15,14 @@
  *   (SourceLoc, sitedLoc) against the parser, and each named malformation.
  * - Relocation: a refusal moved inside a value has its path prefixed, and keeps its label, site and reason. Oracle: the
  *   location built with the prefixed path.
+ * - Checkouts: one module at one path in a project, checked out under two directories, builds locations whose every
+ *   text grizzle records (the location's, a refusal's message, its canonical encoding) and the site the shell shows a
+ *   person are one under both checkouts' roots, the site's file by its path from the project root, no absolute path. Oracle: Node's path.relative of the root and
+ *   the module's file, a second implementation of projectPath.
  *
  * Features: each engine's form and each kind of file, a line of no site; the caller's own call, through the library, a
- * user frame the library calls; each spelling of a SourceLoc and each malformation; a site and no site.
+ * user frame the library calls; each spelling of a SourceLoc and each malformation; a site and no site; a module
+ * under the project root, one beside it, a file URL and a path.
  *
  * A file as a stack names it: a user's, or the library's (its engine's or its shell's) or the runtime's, which a
  * user-facing location skips.
@@ -26,10 +31,13 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Path, String as Str } from "effect"
+import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import { malformedDescription, within } from "#compiler/core/errors.ts"
 import {
 	captureLoc,
+	formatLoc,
+	isCapturedStack,
 	isLibraryFrame,
 	isSourceLoc,
 	parseFrame,
@@ -38,12 +46,18 @@ import {
 	readSite,
 	SourceLoc,
 	sitedLoc,
-	siteFromStack
+	siteFromStack,
+	siteText
 } from "#compiler/core/loc.ts"
 import {
 	callLine,
 	captureGen,
+	besideRoot,
+	type Checkouts,
+	checkoutsGen,
 	compiled,
+	type Placement,
+	placedModule,
 	type FileKind,
 	type Form,
 	linesGen,
@@ -169,7 +183,11 @@ export const callSiteCaptureLocatesADeclarationAtTheLineOfItsInnermostCallerOuts
 						path
 					])
 					const loc = defined(parseSourceLoc(captured), "the captured location")
-					const site = defined(readSite(loc.site), "the captured site")
+					const stack = isCapturedStack(loc.site) ? loc.site.stack : undefined
+					const site = defined(
+						stack === undefined ? undefined : siteFromStack(stack),
+						"the captured site, as the runtime names its file"
+					)
 					assert.deepEqual(
 						{ label: loc.label, path: loc.path, file: site.file, line: site.line },
 						{ label, path, file: expected.at.file, line: callLine(expected) }
@@ -197,6 +215,7 @@ export const sourceLocIsRecognizedByItsExactStructure = property.explore(structu
 		"an extra key",
 		"a bad path segment",
 		"a bad site",
+		"an absolute site",
 		"no record"
 	] satisfies ReadonlyArray<Reached<Spelling>>,
 	check:
@@ -220,6 +239,16 @@ export const sourceLocIsRecognizedByItsExactStructure = property.explore(structu
 					case "a bad site":
 						assert.equal(isSourceLoc({ path, label, site: { file: site.file } }), false)
 						return
+					case "an absolute site":
+						assert.equal(
+							isSourceLoc({ path, label, site: { ...site, file: `/${site.file}` } }),
+							false
+						)
+						assert.equal(
+							isSourceLoc({ path, label, site: { ...site, file: `file:///${site.file}` } }),
+							false
+						)
+						return
 					case "no record":
 						assert.equal(isSourceLoc(label), false)
 						assert.equal(isSourceLoc(null), false)
@@ -237,6 +266,12 @@ export const sourceLocIsRecognizedByItsExactStructure = property.explore(structu
 			original: '\t\tif (key !== "path" && key !== "label" && key !== "site") {',
 			replacement: '\t\tif (key !== "path" && key !== "label" && key !== "site" && false) {',
 			why: "a record with a key beyond a location's read as one; the structure property fails."
+		},
+		{
+			file: "packages/engine/src/core/loc.ts",
+			original: "\t\tprojectPath(undefined, file) === file &&\n",
+			replacement: "",
+			why: "a site spelled in JSON with an absolute file read as a location's, so a description carries a checkout's absolute path into what grizzle writes; the structure property fails."
 		}
 	]
 })
@@ -268,6 +303,99 @@ export const sourceLocRelocatesARefusalInsideAValueByPrefixingItsPathKeepingItsL
 				original: "\tpath: [...path, ...loc.path],",
 				replacement: "\tpath: [...loc.path, ...path],",
 				why: "a relocation's prefix appended after the path; the relocation property fails."
+			}
+		]
+	})
+
+/**
+ * What a checkout's location writes, its project root `root`: its text, a refusal's message at it and its canonical
+ * encoding, which grizzle records; and its site as the shell shows it to a person, read against the root.
+ */
+const writtenAt = (root: string, loc: unknown) => {
+	const at = defined(parseSourceLoc(loc), "the captured location")
+	const encoded = encode({ loc: at }, everyProperty)
+	assert.ok(encoded.ok, "the location encodes")
+	return {
+		site: readSite(at.site, root),
+		texts: [
+			formatLoc(at),
+			malformedDescription(at, "a planted refusal").message,
+			encoded.value,
+			defined(siteText(at.site, root), "the site a person reads")
+		]
+	}
+}
+
+/** The checkouts' situations: where the module stands against the project root, and how the runtime spells its file. */
+type Standing = "a module under the project root" | "a module beside the project root" | Placement
+
+/**
+ * One module at one path in a project, checked out under two directories, writes one text of each location it builds,
+ * its file by its path from the project root, and no absolute path: a refusal recorded in a snapshot, a served file or a
+ * migration is the same bytes wherever the project's checkout stands.
+ */
+export const oneModuleCheckedOutUnderTwoDirectoriesWritesOneTextOfEachLocationItsFileByItsPathFromTheProjectRoot =
+	property.explore(checkoutsGen, {
+		needs: {},
+		budget: { floor: 50, steered: 200 },
+		situations: [
+			"a module under the project root",
+			"a module beside the project root",
+			"a file URL",
+			"a path"
+		] satisfies ReadonlyArray<Reached<Standing>>,
+		check: (_, c: Case<Standing>) => (checkouts: Checkouts) =>
+			Effect.gen(function* () {
+				const path = yield* Path.Path
+				c.note(
+					besideRoot(checkouts)
+						? "a module beside the project root"
+						: "a module under the project root"
+				)
+				c.note(checkouts.placement)
+				const writtenUnder = (base: string) => {
+					const root = `${base}/${Arr.join(checkouts.project, "/")}`
+					const file = `${base}/${Arr.join(checkouts.file, "/")}`
+					const written = writtenAt(root, placedModule(checkouts, file))
+					const rendered: string = defined(written.site, "the module's site").file
+					assert.equal(rendered, path.relative(root, file))
+					for (const text of written.texts) {
+						assert.ok(!Str.includes(base)(text), `${text} names no checkout's directory`)
+					}
+					return written
+				}
+				const [first, second] = checkouts.bases
+				assert.deepEqual(
+					writtenUnder(second),
+					writtenUnder(first),
+					"the two checkouts write one text of each"
+				)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "Node's path.relative of the project root and the module's file"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/loc.ts",
+				original: "\tprojected(relative)\n\treturn relative\n",
+				replacement: "\tprojected(path)\n\treturn path\n",
+				why: "a location's file rendered absolute, as before PATHREL: a refusal recorded in qti-pie's ledger snapshot.json named its checkout's directory (runs/<UTC>-qti-pie/packages/ledger/src/operands.ts), so one source generated other snapshots at other paths; the checkouts property fails."
+			},
+			{
+				file: "packages/engine/src/core/loc.ts",
+				original: '\tconst up = Array.from({ length: from.length - shared }, () => "..")\n',
+				replacement: "\tconst up: ReadonlyArray<string> = []\n",
+				why: "a module beside the project root named as if under it, its `..` dropped; the checkouts property fails against path.posix.relative."
+			},
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original:
+					"const memberOf = (value: unknown): unknown => (isCapturedStack(value) ? undefined : value)",
+				replacement:
+					"const memberOf = (value: unknown): unknown => (isCapturedStack(value) ? value.stack : value)",
+				why: "a location encoded with the stack its builder captured, whose frames name the checkout's directory, so a description's canonical text and every digest of it differ from one checkout to another; the checkouts property fails."
 			}
 		]
 	})

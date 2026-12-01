@@ -84,8 +84,8 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 		kills: [
 			{
 				file: "packages/engine/src/core/loc.ts",
-				original: `\tconst head = path === "" ? loc.label : \`\${loc.label} at \${path}\``,
-				replacement: `\tconst head = path === "" ? \`\${loc.label} at \${path}\` : loc.label`,
+				original: `\treturn path === "" ? loc.label : \`\${loc.label} at \${path}\``,
+				replacement: `\treturn path === "" ? \`\${loc.label} at \${path}\` : loc.label`,
 				why: `Operator mutant (arm-swap) at packages/engine/src/core/loc.ts:146 in formatLoc: \`path === "" ? loc.label : \`\${loc.label} at \${path}\`\` becomes \`path === "" ? \`\${loc.label} at \${path}\` : loc.label\`; the property fails (lane CATCH, grizzle 0baff5d6).`
 			}
 		]

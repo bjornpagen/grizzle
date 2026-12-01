@@ -1,10 +1,10 @@
 import { Array as Arr, Record as Rec } from "effect"
-import { isCapturedStack, readSite } from "#compiler/core/loc.ts"
+import { isCapturedStack } from "#compiler/core/loc.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 
 /**
- * A value with every stack a builder captured (core/loc.ts CapturedStack) as the call site it reads to, which is what a
- * location's site is once it crosses a boundary as data: plain records and arrays copied, each record in its own key
+ * A value with every stack a builder captured (core/loc.ts CapturedStack) as none, which is what a location's site is
+ * once it crosses a boundary as data, since the canonical form writes no call site (core/canonical.ts memberOf): plain records and arrays copied, each record in its own key
  * order, and every other value kept. A live description so compares with one decoded from a plain copy of it. The
  * walk is iterative, so a description of any depth copies.
  */
@@ -21,7 +21,7 @@ export const sitesRead = (value: unknown): unknown => {
 	for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
 		const [part, put] = at
 		if (isCapturedStack(part)) {
-			put(readSite(part))
+			put(undefined)
 		} else if (Arr.isArray(part)) {
 			const items: Array<unknown> = []
 			put(items)
