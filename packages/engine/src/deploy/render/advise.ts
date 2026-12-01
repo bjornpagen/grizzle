@@ -25,7 +25,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { Draft, MigrationPlan, Step, Swap } from "#compiler/deploy/diff/plan.ts"
 import type { StandingIndexes } from "#compiler/deploy/locks/demand.ts"
-import type { DraftFile } from "#compiler/deploy/phases/files.ts"
+import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { noAdvice, transactionAdvice } from "#compiler/sql/advice.ts"
@@ -112,15 +112,48 @@ const requestsOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<AccessInd
 		scannedItems(level).flatMap((item) => (item.scan.kind === "index" ? [item.scan.index] : []))
 	)
 
-/**
- * The indexes a draft's data step reads through, as the installation resolves its reads bound whole (see the header):
- * none for a draft of no data step.
- */
-const readThrough = (draft: Draft, reading: StepReading): ReadonlyArray<ObjectName> => {
-	const plans: Array<ReadPlan<AccessIndexRequest>> = []
-	boundDraft(draft, new AdviceScope(), reading, (plan) => plans.push(plan))
-	return plans.flatMap(requestsOf).map((r) => reading.installation.resolve(r).name)
+/** A draft bound once (boundSteps): as its file writes it, and the plans its binding handed on, in their order. */
+interface BoundStep {
+	readonly bound: BoundDraft
+	readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>
 }
+
+/** Each draft of a plan bound once (boundSteps), by the draft. */
+export type BoundSteps = ReadonlyMap<Draft, BoundStep>
+
+/**
+ * Each draft of `plan` bound once as `reading` reads it (see the header), under the one advice scope of its file, the
+ * file's drafts in their order (deploy/phases/files.ts planFiles): what both the drafter's rule for the indexes
+ * (indexesBeforeReaders) and the files' advice (advisedFiles) read, where each bound every data step again, the rule
+ * under a scope of the step's own. A move of the rule takes an index's build alone, never a data step, and no draft but
+ * a data step mints from its file's scope, so each data step stands in the file of the same slots, after the same data
+ * steps, in the plan the rule returns.
+ */
+export const boundSteps = (plan: MigrationPlan, reading: StepReading): BoundSteps => {
+	const out = new Map<Draft, BoundStep>()
+	for (const file of planFiles(plan)) {
+		const scope = new AdviceScope()
+		for (const draft of file.drafts) {
+			const plans: Array<ReadPlan<AccessIndexRequest>> = []
+			const bound = boundDraft(draft, scope, reading, (p) => plans.push(p))
+			out.set(draft, { bound, plans })
+		}
+	}
+	return out
+}
+
+/**
+ * The indexes a draft's data step reads through, as the installation resolves its reads bound whole (see the header),
+ * as `bound` bound it: none for a draft of no data step.
+ */
+const readThrough = (
+	draft: Draft,
+	reading: StepReading,
+	bound: BoundSteps
+): ReadonlyArray<ObjectName> =>
+	(bound.get(draft)?.plans ?? [])
+		.flatMap(requestsOf)
+		.map((r) => reading.installation.resolve(r).name)
 
 /** The index `draft` creates, by schema and name: its CREATE INDEX's, of a table of its schema; none for any other. */
 const createdIndex = (draft: Draft): ObjectName | undefined =>
@@ -151,7 +184,8 @@ const dropsIndexIfExists = (draft: Draft, index: ObjectName): boolean =>
  */
 export const indexesBeforeReaders = (
 	plan: MigrationPlan,
-	installation: Installation
+	installation: Installation,
+	bound: BoundSteps
 ): MigrationPlan => {
 	const { steps } = plan
 	const reading = stepReading(installation, plan.swaps)
@@ -185,7 +219,7 @@ export const indexesBeforeReaders = (
 		if (moved.has(at)) {
 			return
 		}
-		for (const index of readThrough(reader.draft, reading)) {
+		for (const index of readThrough(reader.draft, reading, bound)) {
 			const later = buildAfter(index, at)
 			if (later === undefined) {
 				continue
@@ -220,7 +254,8 @@ export const indexesBeforeReaders = (
 export const advisedFiles = (
 	files: ReadonlyArray<DraftFile>,
 	reading: StepReading,
-	standing: StandingIndexes
+	standing: StandingIndexes,
+	bound: BoundSteps
 ): ReadonlyArray<AdvisedFile> => {
 	const { installation } = reading
 	return files.map((file) => {
@@ -249,9 +284,13 @@ export const advisedFiles = (
 			}
 		}
 		const drafts = file.drafts.map((draft): BoundDraft => {
-			const bound = boundDraft(draft, scope, reading, planned)
+			const step = bound.get(draft)
+			const written = step === undefined ? boundDraft(draft, scope, reading, planned) : step.bound
+			for (const plan of step?.plans ?? []) {
+				planned(plan)
+			}
 			standing.ran(draft)
-			return bound
+			return written
 		})
 		return {
 			file,

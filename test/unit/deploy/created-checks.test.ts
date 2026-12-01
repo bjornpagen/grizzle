@@ -14,6 +14,11 @@
  * ones.
  *
  * Features: checks over held tables; no check over created tables.
+ *
+ * Budget: the same drafts bind each data step once, the rules' checks among them (deploy/render/advise.ts boundSteps):
+ * the drafter's rule for the indexes a step reads through and the files' advice both read that one binding, where the
+ * rule bound each step again under a scope of its own (metis's suite installation: 10 s of its draft's 86). Oracle:
+ * the draft's counted bindings (sql/bind.ts bindStatement and bindBlock) against the data steps its files write bound.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -63,3 +68,32 @@ export const aMigrationCompilesARulesCheckOnlyWhereATableItStartsFromMayHoldARow
 		]
 	}
 )
+
+/**
+ * A draft binds each data step once: its bindings are as many as the data steps its files write bound, the rules'
+ * checks over held tables among them.
+ *
+ * Budget: every shape of the box, each second draft counted once.
+ */
+export const aDraftBindsEachDataStepOnce = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [],
+	check: () => (shape) =>
+		Effect.gen(function* () {
+			const at = yield* secondDraft(shape)
+			assert.equal(at.bindings, at.bound, "each data step bound once")
+		}),
+	oracle: { kind: "specification", name: "the counted bindings of the draft's data steps" },
+	box: "one to three derived relations over T, each with a probed containment of S, check or key, over tables created by the first version or by the second",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/deploy/render/advise.ts",
+			original:
+				"\t(bound.get(draft)?.plans ?? []).flatMap(requestsOf).map((r) => installation.resolve(r).name)\n",
+			replacement:
+				"\t((plans: Array<ReadPlan<AccessIndexRequest>>) => {\n\t\tboundDraft(draft, new AdviceScope(), installation, (plan) => {\n\t\t\tplans.push(plan)\n\t\t})\n\t\treturn plans\n\t})([])\n\t\t.flatMap(requestsOf)\n\t\t.map((r) => installation.resolve(r).name)\n",
+			why: "The drafter's rule for the indexes binds each data step again under a scope of its own, beside the files' advice's binding of it: every step bound twice, 10 s of metis's suite installation's draft."
+		}
+	]
+})

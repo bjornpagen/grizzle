@@ -23,6 +23,7 @@ import { planFiles } from "#compiler/deploy/phases/files.ts"
 import {
 	type AdvisedFile,
 	advisedFiles,
+	boundSteps,
 	indexesBeforeReaders,
 	stepReading
 } from "#compiler/deploy/render/advise.ts"
@@ -220,25 +221,26 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		 * gives objects of another kind set aside. */
 		const applied = applyDeclarations(previous, state, installation, input.declared, temporaries)
 		const asides = asidesOf(applied.previous, state.manifest.objects, temporaries)
+		const diffed = unwrap(
+			diff({
+				previous: setAside(applied.previous, asides),
+				target: state,
+				installation,
+				checks,
+				renames: applied.statements,
+				asides,
+				temporaries,
+				abandoned: input.abandoned,
+				rosters,
+				written: declaredWrites(state, installation, input.declared)
+			})
+		)
+		/** Each draft of the diff's plan bound once (render/advise.ts boundSteps), which both the index rule and the
+		 * files' advice read. */
+		const bound = boundSteps(diffed, stepReading(installation, diffed.swaps))
 		/** The diff's plan, each index a data step reads through created before it (render/advise.ts
 		 * indexesBeforeReaders): the plan every file and the snapshot are drafted from. */
-		const plan = indexesBeforeReaders(
-			unwrap(
-				diff({
-					previous: setAside(applied.previous, asides),
-					target: state,
-					installation,
-					checks,
-					renames: applied.statements,
-					asides,
-					temporaries,
-					abandoned: input.abandoned,
-					rosters,
-					written: declaredWrites(state, installation, input.declared)
-				})
-			),
-			installation
-		)
+		const plan = indexesBeforeReaders(diffed, installation, bound)
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */
@@ -261,7 +263,8 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 							new StandingIndexes(
 								previous,
 								state.manifest.objects.flatMap((o) => o.ddl)
-							)
+							),
+							bound
 						)
 					: [],
 			rendering: {

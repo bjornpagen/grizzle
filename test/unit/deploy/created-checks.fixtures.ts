@@ -168,10 +168,18 @@ const firstOf = (shape: Shape) =>
 /** The module whose judged statements the second draft's compiles count: the judge's (physical/ddl/rules.ts). */
 const counted = "packages/engine/src/physical/ddl/rules.ts"
 
+/** The module whose bindings of a data step the second draft's bindings count: the binder's (sql/bind.ts). */
+const binder = "packages/engine/src/sql/bind.ts"
+
+/** The binder's entries of a data step (deploy/render/advise.ts boundDraft): a statement's and a law's check's. */
+const bindingEntries = [" bindStatement", " bindBlock"]
+
 /**
  * The second version's draft from the first's snapshot, its installation compiled before the count: the laws it checks
  * over every row (its plan's violation steps) and the judged statements its draft compiles (rules.ts judgedStatement,
- * kernel/calls.ts everyCallCount), each a rule's check compiled where the draft first reads it.
+ * kernel/calls.ts everyCallCount), each a rule's check compiled where the draft first reads it; and the data steps its
+ * files write bound (render/advise.ts BoundDraft `step` and `violation`) beside the bindings its draft made of them
+ * (sql/bind.ts bindStatement and bindBlock).
  */
 export const secondDraft = (shape: Shape) =>
 	Effect.gen(function* () {
@@ -196,7 +204,7 @@ export const secondDraft = (shape: Shape) =>
 					})
 				)
 			),
-			(file) => file === counted
+			(file) => file === counted || file === binder
 		)
 		const compiles = Arr.reduce(
 			Arr.filter([...counts], ([k]) => Str.endsWith(" judgedStatement")(k)),
@@ -206,5 +214,13 @@ export const secondDraft = (shape: Shape) =>
 		const checked = Arr.flatMap(planFiles(drafted.plan), (file) =>
 			Arr.flatMap(file.drafts, (d) => (d.kind === "violation" ? [d.law] : []))
 		)
-		return { checked: checked.length, compiles }
+		const bindings = Arr.reduce(
+			Arr.filter([...counts], ([k]) => bindingEntries.some((entry) => Str.endsWith(entry)(k))),
+			0,
+			(n, [, k]) => n + k
+		)
+		const bound = Arr.flatMap(drafted.files, (f) =>
+			Arr.filter(f.drafts, (d) => d.kind === "step" || d.kind === "violation")
+		).length
+		return { checked: checked.length, compiles, bindings, bound }
 	})
