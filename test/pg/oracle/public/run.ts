@@ -1683,9 +1683,10 @@ interface Members {
 
 /**
  * Whether grizzle's refusal `e` of a case's installation is the one the case states: an UnrepresentableKey whose every
- * key no B-tree entry holds, a text of no byte bound or an entry past BTMaxItemSize, where one of the case's paged reads
- * asks a page seek no B-tree entry holds (seek.ts seekUnrepresentable, over this oracle's own keyed prefix of its order,
- * never the compiler's cut).
+ * key no B-tree entry holds, a text of no byte bound (unboundedText, or undigestedText where the read binds it by
+ * equality and the schema declares no digest of it, which no generated schema does) or an entry past BTMaxItemSize,
+ * where one of the case's paged reads asks a page seek no B-tree entry holds (seek.ts seekUnrepresentable, over this
+ * oracle's own keyed prefix of its order, never the compiler's cut).
  */
 const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
 	isCompileError(e) &&
@@ -1694,6 +1695,7 @@ const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
 		e.reason.keys,
 		(k) =>
 			k.fault.kind === "unboundedText" ||
+			(k.fault.kind === "undigestedText" && k.fault.digest === undefined) ||
 			k.fault.kind === "orderedColumns" ||
 			k.fault.kind === "btreeEntry"
 	) &&
@@ -1774,7 +1776,11 @@ export const runCase = (
 				note("a page seek refused for its keyed prefix")
 				return
 			}
-			return yield* unready("the schema did not install")(installation.failure)
+			return yield* unready(
+				seekUnrepresentable(c)
+					? "grizzle refused the installation, whose page seek the oracle predicts refused, but not as the refusal it predicts"
+					: "grizzle refused an installation the oracle predicts it admits"
+			)(installation.failure)
 		}
 		const done = installation.success.installed
 		const value = built.installedAs(done.schema)
