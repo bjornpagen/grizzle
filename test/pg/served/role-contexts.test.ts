@@ -160,14 +160,6 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 				original: "\tconst claim = context.claim\n",
 				replacement: "\tconst claim: string | undefined = undefined\n",
 				why: "every context is read from the token's top level, so Acting reads the student's own sub: an act records the student, and a token without an act claim records one too."
-			},
-			{
-				file: "packages/grizzle/src/adapter/served/login.ts",
-				original:
-					'\tconst contexts = world.kind === "role" ? Rec.values(world.role.contexts) : []\n',
-				replacement:
-					'\tconst contexts = world.kind === "role" ? Rec.values(world.role.contexts).slice(1) : []\n',
-				why: "the served role drops its first declared context, Acting, from what its Db decodes: an act claim records nothing."
 			}
 		]
 	})

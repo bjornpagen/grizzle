@@ -9,7 +9,6 @@ import { type LoadedChange, type LoadedMember, loadServed } from "#adapter/serve
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { range, int4, int8 } from "#compiler/public/fields.ts"
@@ -88,7 +87,7 @@ export const Seat = relation("Seat", { id: int4, holder: int4 }, ["id"])
  * (races.test.ts lawsOf). */
 const codeKey = key(on(Code, "code"))
 const refItem = contained(on(Ref, "item"), on(Item, "id"))
-/** Badge's candidate key: the unique object beside its arbiter that two certified READ COMMITTED inserts race at. */
+/** Badge's candidate key: the unique object beside its arbiter that two READ COMMITTED inserts race at. */
 export const badgeCode = key(on(Badge, "code"))
 
 const shared = { Item, Note, Code, Room, Ref, Zed } as const
@@ -182,10 +181,10 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  * its first six relations, each writing every one of them: `app`, which the grizzle writers open through Db.open and
  * a DbLayer of the served login `server` exactly as an application does (the rig's `servedWriter`), its workload's
  * `noop`, the empty ChangeSet, a writer's first call, and `direct`, which raw pinned sessions take on through the login
- * `psql` to play the concurrent direct SQL writer. Both are certified SERIALIZABLE, and every table they write keeps its
- * guard. A third role of `server`, `inserter`, holds only Badge and Gate and inserts only (`insert`), its one change
+ * `psql` to play the concurrent direct SQL writer. Both write READ COMMITTED, a grizzle writer under its unit borrows.
+ * A third role of `server`, `inserter`, holds only Badge and Gate and inserts only (`insert`), its one change
  * `addBadges`; a fourth, `claimer`, holds only Claim, Seat and Gate and inserts only, its one change `claimSeat`; no
- * other role writes any of them, so generate certifies both READ COMMITTED and none of those tables keeps a guard.
+ * other role writes any of them.
  * Every table, column and law a schedule names comes from the installation (`names`).
  *
  * The relations, each the shape of a put target or a transient reason:
@@ -194,7 +193,8 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  *   member;
  * - Code: `mutable`, keyed by id, with the candidate key code: a unique object beside the arbiter (UnseenOccupant), and
  *   a put split by it, the rows that move a code taking the pair (write/put/choose.ts uniqueSplit);
- * - Room: `mutable`, a range key (room, during): WITHOUT OVERLAPS (RangeKeyChange), a put that stays the pair;
+ * - Room: `mutable`, a range key (room, during) WITHOUT OVERLAPS, an exclusion constraint an insertion's probe of the
+ *   rows it withholds gates (UnseenOccupant), and a put that stays the pair;
  * - Ref: closed, its facts inserted, never changed or deleted, whose foreign key into Item is deferred (Item holds a
  *   payload, so it is no pure set): a law at COMMIT beside the writes, and an UPDATE no role holds (42501);
  * - Zed: a `mutable` pure set, the blocker: an apply whose later stratum inserts a Zed fact a direct writer holds waits
@@ -202,7 +202,7 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  *   transaction; and a put of it is the pair for a pure set;
  * - Badge: immutable, keyed by id, with the candidate key code (badgeCode): what two `inserter` calls race at;
  * - Gate: immutable, keyed by id, the `inserter`'s and the `claimer`'s blocker: the owner's SHARE lock on it holds a call
- *   that inserts a Gate fact after its other rows, while writing nothing itself, so each role stays certified;
+ *   that inserts a Gate fact after its other rows, while writing nothing itself;
  * - Claim and Seat: immutable, keyed by id, each raced (race): what two `claimer` calls race at, each in a statement of
  *   its own, so a call can win one and meet the other.
  *
@@ -329,10 +329,10 @@ const changesOf = (members: ReadonlyArray<LoadedMember>): ReadonlyMap<string, Ro
 
 /**
  * `programs` compiled into members of `role`'s workload of the login `server` under the snapshot the installation
- * reached, as an application's test compiles them (adapter/served/compile.ts snapshotCompiled), which projects every
- * role's writes at SERIALIZABLE, since no certificate covers programs outside the committed workload, and loaded as a
- * layer loads its file: each ChangeSet's loaded change, which a writer runs over its served Db's context, and its put
- * choices, read from the compile that made the file. A ChangeSet the compile refuses is its ServedRefusal.
+ * reached, as an application's test compiles them (adapter/served/compile.ts snapshotCompiled), which proves every
+ * role's writes under the borrows the snapshot records, and loaded as a layer loads its file: each ChangeSet's loaded
+ * change, which a writer runs over its served Db's context, and its put choices, read from the compile that made the
+ * file. A ChangeSet the compile refuses is its ServedRefusal.
  */
 export const servedChanges = (
 	o: Opened,
@@ -364,18 +364,12 @@ export const servedChanges = (
 		}
 	})
 
-/**
- * `role`'s changes as the rig's served file holds them, projected by generate at the level it certified the role, and
- * that level: what every writer of the role runs, and the level each of its calls begins at.
- */
+/** `role`'s changes as the rig's served file holds them: what every writer of the role runs. */
 export const committedChanges = (
 	o: Opened,
 	role: ServerWriter
-): Effect.Effect<
-	{ readonly isolation: Isolation; readonly changes: ReadonlyMap<string, RoleChange> },
-	OpenError
-> =>
+): Effect.Effect<ReadonlyMap<string, RoleChange>, OpenError> =>
 	Effect.map(Effect.fromResult(loadServed(o.rig.served.file, o.rig.served.name)), (loaded) => {
 		const served = roleNamed(loaded.roles, (r) => r.name, role)
-		return { isolation: served.isolation, changes: changesOf(served.members) }
+		return changesOf(served.members)
 	})

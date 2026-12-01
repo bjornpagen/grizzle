@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { type AdmittedQuery, admitQuery } from "#compiler/check/index.ts"
 import {
@@ -89,7 +89,14 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { FrontendOptions } from "#compiler/write/frontend/compile.ts"
-import type { CompiledWrite, CompileWriteOptions } from "#compiler/write/program/compile.ts"
+import type {
+	CompiledWrite,
+	CompileWriteOptions,
+	LockPlan
+} from "#compiler/write/program/compile.ts"
+import { writePrivileges } from "#compiler/core/certificate.ts"
+import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { readArrayLiteral } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -392,12 +399,33 @@ const templateOver = (
  * The options a write compiles under over `artifacts`, as the workload planner builds them (program/write-world.ts
  * writeOptionsOf): the world they are the artifacts of, reality or a role's, its installed names written and read and
  * the catalog they serve, every context's fact held, the derived relations' keys, its clocked readings the
- * transaction's, at SERIALIZABLE (write/program/compile.ts CompileWriteOptions).
+ * transaction's, its flight proved over an installation every relation of which some role may write by every privilege
+ * (writeLocks) (write/program/compile.ts CompileWriteOptions).
  */
 export const writeOver = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
 	...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
-	level: "serializable"
+	locks: writeLocks(artifacts)
 })
+
+/**
+ * The lock plan a test's write compiles under over `artifacts` (write/program/compile.ts LockPlan): the borrow facts of
+ * an installation every stored relation of which some role may insert, update and delete (program/isolation/borrows.ts
+ * installedBorrows), the most any installation's roles may write, so a write proves every borrow any installation of
+ * its schema would make it take, and its facts read back by the artifacts' names (member-facts.ts extractNames).
+ */
+export const writeLocks = (artifacts: SchemaArtifacts): LockPlan => {
+	const names = extractNames(artifacts)
+	if (!names.ok) {
+		throw new Error(`the names of the artifacts' installation: ${names.error.message}`)
+	}
+	const writes = Arr.flatMap(Rec.values(artifacts.owned.relations), (r) =>
+		r.kind === "relation" ? [{ relation: r.name, privileges: writePrivileges }] : []
+	)
+	return {
+		installation: installedBorrows(artifacts, writes),
+		facts: (artifact) => compiledFacts("(a test's write)", artifact, names.value)
+	}
+}
 
 /**
  * Logins' workloads planned the way the generator plans them, over `schema`, against its artifacts under the test's
@@ -600,6 +628,7 @@ export const paramValues = (
 			case "nestedRows":
 			case "admission":
 			case "page":
+			case "rank":
 				throw new Error(
 					`a query statement's placeholder is a declared parameter, not a ${slot.kind} placeholder`
 				)

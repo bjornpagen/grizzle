@@ -67,8 +67,6 @@ const collectItems = (items: ReadonlyArray<FromItem>, into: Map<string, FromSour
 			case "table":
 			case "read":
 			case "probe":
-			case "met":
-			case "metRows":
 			case "enclosing":
 			case "transition":
 			case "derived":
@@ -162,6 +160,7 @@ const parameterOf = (slot: ConservativeParamSlot): ReadonlyArray<readonly [numbe
 			return supplied(slot.admits)
 		case "member":
 		case "nestedRows":
+		case "rank":
 		case "page":
 			return []
 	}
@@ -335,8 +334,7 @@ export class Tracer {
 						: "unproved"
 				]
 			}
-			case "probe":
-			case "met": {
+			case "probe": {
 				const driven = item.columns.find((c) => c.as === column)
 				const stored =
 					driven === undefined
@@ -348,8 +346,6 @@ export class Tracer {
 						: "unproved"
 				]
 			}
-			case "metRows":
-				return ["unproved"]
 			case "derived": {
 				const position = selectColumns(item.query).indexOf(column)
 				return position < 0 ? ["unproved"] : this.select(item.query, position, scope, claim)

@@ -21,7 +21,6 @@ import * as ts from "typescript/ast"
  * - world-claims-session: the ledger's `set_config` of a Db transaction's role and claims made for the session instead
  *   of the transaction;
  * - world-context-field: a context source's claims read at the wrong key, each field read at its context's name;
- * - world-isolation-guard: the below-SERIALIZABLE refusal dropped from the isolation guard's body;
  * - world-reads-flip: a catalogue overload that reads its operands' display scale declared to read values only, so its
  *   operands reach PostgreSQL without trim_scale, or a float or money aggregate's exact lowering declared native, so
  *   it accumulates in its argument's type;
@@ -41,7 +40,6 @@ const worldOperators = [
 	"world-membership",
 	"world-claims-session",
 	"world-context-field",
-	"world-isolation-guard",
 	"world-reads-flip",
 	"world-precondition-drop"
 ] as const
@@ -333,24 +331,6 @@ const worldProperty = (site: WorldSite, p: ts.PropertyAssignment): void => {
 	}
 }
 
-/** world-isolation-guard: the refusal dropped from an array of statements. */
-const guardElement = (site: WorldSite, list: ts.ArrayLiteralExpression): void => {
-	for (const [k, e] of list.elements.entries()) {
-		if (ts.isIdentifier(e) && e.text === "refuseBelowSerializable") {
-			const rest = Arr.remove(list.elements, k)
-			site.add(
-				"world-isolation-guard",
-				list.getStart(site.source),
-				list.end,
-				`[${Arr.join(
-					Arr.map(rest, (r) => textOf(site, r)),
-					", "
-				)}]`
-			)
-		}
-	}
-}
-
 /**
  * world-reads-flip: a catalogue overload's "displayScale" reading, an argument of its builder, declared "value"; an
  * aggregate overload's exactSum or exactMean lowering declared native.
@@ -479,9 +459,6 @@ const visitWorld: (site: WorldSite, node: ts.Node) => void = (site, node) => {
 	}
 	if (ts.isObjectLiteralExpression(node)) {
 		worldObject(site, node)
-	}
-	if (ts.isArrayLiteralExpression(node)) {
-		guardElement(site, node)
 	}
 	if (ts.isPropertyAssignment(node)) {
 		worldProperty(site, node)

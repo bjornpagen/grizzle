@@ -900,9 +900,9 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	}
 	/**
 	 * A placeholder's text: a declared parameter's (`encodeDeclared`), and an admission's, the declared parameter's it
-	 * admits; the array at its part of a member slot's facts in `rows`, which its own encoder writes; or the array of one
-	 * column of a stratum's nested rows of a relation, in their sent layout, its source's as the write built it once
-	 * (`sourceOf`).
+	 * admits; a lock kind's rank, written where its write was loaded; the array at its part of a member slot's facts in
+	 * `rows`, which its own encoder writes; or the array of one column of a stratum's nested rows of a relation, in their
+	 * sent layout, its source's as the write built it once (`sourceOf`).
 	 */
 	const encodeSlot = (
 		slot: WriteSlot,
@@ -914,6 +914,8 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 				return encodeDeclared(slot)
 			case "admission":
 				return encodeDeclared(slot.admits)
+			case "rank":
+				return Result.ok(slot.text)
 			case "member":
 				return slot.encode(rows.slot(slot.slot), slot.part)
 			case "nestedRows":
@@ -1169,6 +1171,7 @@ const insertsOnly = (step: OwnStep): boolean => {
 		case "carrier":
 		case "check":
 		case "familyWrite":
+		case "borrow":
 			return false
 	}
 }
@@ -1233,6 +1236,7 @@ const partOf = (step: OwnStep): ExecutionPart => {
 		case "check":
 		case "single":
 		case "familyWrite":
+		case "borrow":
 			return "statement"
 	}
 }

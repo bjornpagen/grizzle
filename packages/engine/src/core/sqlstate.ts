@@ -101,14 +101,11 @@ export const sqlstates = {
 	 * within it.
 	 */
 	numericValueOutOfRange: brand("22003"),
-	/** The isolation guard's refusal of a write in a transaction below SERIALIZABLE (physical/ddl/isolation.ts). */
-	invalidTransactionState: brand("25000"),
 	/**
 	 * A statement a world role's privileges or row security do not allow: a TRUNCATE, an UPDATE of an immutable
 	 * relation, or a row its policy refuses.
 	 */
 	insufficientPrivilege: brand("42501"),
-	serializationFailure: brand("40001"),
 	/** PostgreSQL's internal_error: a write statement's defect, a row its INSERT's arbitration met at no object it
 	 * classifies (write/refusal.ts ArmRefusal `defect`), which no classifier reads as a refusal. */
 	internalError: brand("XX000"),

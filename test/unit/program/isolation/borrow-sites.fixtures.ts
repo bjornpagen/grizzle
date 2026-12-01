@@ -1,21 +1,13 @@
 /**
- * What borrow-sites.test.ts reads: its logins, compiled for READ COMMITTED as generate compiles them, and each named
- * member's proof under the borrow rules over the installation the IR alone gives (program/isolation/borrows.ts
- * borrowInstallationOf).
+ * What borrow-sites.test.ts reads: its logins, compiled as generate compiles them, and each named member's proof under
+ * the borrow rules over the installation of its login's writes (program/isolation/borrows.ts installedBorrows).
  */
 
-import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import {
-	type BorrowFault,
-	type MemberBorrows,
-	memberBorrows
-} from "#compiler/analysis/isolation/borrows.ts"
-import type { Borrow } from "#compiler/core/certificate.ts"
-import { silentPhases } from "#compiler/core/phase.ts"
-import { borrowInstallationOf } from "#compiler/program/isolation/borrows.ts"
-import { readCommittedChanges, variantsEntries } from "#compiler/program/workload/change.ts"
+import { type MemberBorrows, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
+import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -32,7 +24,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { changeLogin } from "#test/support/change-login.ts"
+import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /**
  * A case: a learner's answer in a sitting, its session a row of the learner's unit (keyed by child first) or a fact
@@ -299,21 +291,20 @@ const provedOf = (c: Case) => {
 
 /**
  * The case's member's proof under the borrow rules, one for each variant its flight sends, over the installation its
- * login's IR gives: its login compiled as generate compiles it (changeLogin, readCommittedChanges), and the facts each
+ * login's writes give: its login compiled as generate compiles it (changeLogin, compiledMembers), and the facts each
  * variant's compile extracted.
  */
 export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 	const proved = provedOf(c)
 	const compiled = changeLogin(proved.value)
-	const installation = succeeded(
-		borrowInstallationOf(compiled.artifacts, [compiled]),
-		"the installation's borrow facts"
+	const installation = installedBorrows(
+		compiled.artifacts,
+		succeeded(installationWrites(compiled.artifacts, [compiled]), "the login's writes")
 	)
-	const roles = succeeded(readCommittedChanges(compiled, silentPhases), "the login's changes")
-	const role = defined(roles.get(proved.role), `role ${proved.role}`)
-	const variants = defined(role.changes.members.get(proved.member), `member ${proved.member}`)
-	return Arr.flatMap(variantsEntries(variants), (entry) =>
-		Arr.map(entry.facts, (facts) => memberBorrows(facts, installation))
+	return Arr.flatMap(compiledMembers(compiled), (m) =>
+		m.role === proved.role && m.member === proved.member
+			? Arr.map(m.facts, (facts) => memberBorrows(facts, installation))
+			: []
 	)
 }
 

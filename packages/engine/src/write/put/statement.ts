@@ -6,7 +6,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { StoredRelationName } from "#compiler/core/ids.ts"
+import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
 import { fieldNames, type LawField } from "#compiler/ir/law.ts"
@@ -78,7 +78,7 @@ import {
 	writtenFields,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
-import { buildProbe, ownRefusal, probeArms } from "#compiler/write/insert/unique.ts"
+import { buildProbe, ownRefusal, probeArms, unseenAt } from "#compiler/write/insert/unique.ts"
 import { joinedAtKey } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
@@ -93,6 +93,14 @@ export type PutResult =
 			/** The complete fact, positions 0 to fields.length - 1, key first. */
 			readonly fields: ReadonlyArray<string>
 			readonly key: KeySet
+			/**
+			 * The unique and exclusion objects at which a 23505 or 23P01 the statement raises is an unseen occupant
+			 * (insert/statement.ts InsertResult `unseen`, insert/unique.ts unseenAt): its arbiter, whose DO UPDATE meets
+			 * every row at the key, and every object its insert arm probes under its snapshot, and each one they subsume. Its
+			 * DO UPDATE sets no field a unique object besides the arbiter reads (put/choose.ts movingFields: a put that would
+			 * is split), so an updated row meets no object the probe does not gate.
+			 */
+			readonly unseen: ReadonlyArray<ConstraintName>
 	  }
 	| {
 			readonly kind: "update"
@@ -389,8 +397,7 @@ export const buildUpsert = <T extends StatementText>(
 			checks: spec.relation.uniques.checks,
 			input: r1,
 			inputs: head.inputs,
-			rows: "set",
-			occupants: "probed"
+			rows: "set"
 		})
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
@@ -453,7 +460,8 @@ export const buildUpsert = <T extends StatementText>(
 			relation: relation.name,
 			columns,
 			fields: fieldNames(all),
-			key: fieldNames(pk)
+			key: fieldNames(pk),
+			unseen: unseenAt(spec.relation.uniques, "gated")
 		}
 		const returning: Returning = {
 			cte: r2,

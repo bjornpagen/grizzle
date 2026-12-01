@@ -52,7 +52,7 @@ import type { BuiltSchema, SchemaInput } from "#compiler/program/input.ts"
 import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
 import type { DeclaredEntries } from "#compiler/schema/declared-entries.ts"
-import { type Owned, type OwnedRole, own } from "#compiler/schema/own.ts"
+import { type Owned, own } from "#compiler/schema/own.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched.ts"
 
@@ -132,7 +132,8 @@ export type ArtifactsWorld =
 	| { readonly kind: "reality" }
 	| {
 			readonly kind: "role"
-			readonly role: OwnedRole
+			/** The role as its installation names it (physical/ddl/names.ts NamedRole), its owned role its `owned`. */
+			readonly named: NamedRole
 			readonly checked: CheckedSchema<RoleWorld>
 			readonly names: WorldNames
 			readonly views: ReadonlyArray<WorldView>
@@ -298,7 +299,7 @@ export const roleArtifacts = <S extends ParamSource>(
 	const artifacts: SchemaArtifacts<S> = {
 		...base,
 		reads: reads.value,
-		world: { kind: "role", role, checked: read.value.checked, names, views: views.value },
+		world: { kind: "role", named, checked: read.value.checked, names, views: views.value },
 		catalog: servedCatalog(
 			base.catalog.law,
 			views.value.map((v) => v.binding)
@@ -404,7 +405,7 @@ const readsWhole = (world: ArtifactsWorld): ((relation: string) => boolean) => {
 		return () => true
 	}
 	const whole = new Set<string>(
-		[...world.role.writes.values()].flatMap((w) => (w.kind === "whole" ? [w.relation.name] : []))
+		[...world.named.owned.writes.values()].flatMap((w) => (w.kind === "whole" ? [w.relation.name] : []))
 	)
 	return (relation) => whole.has(relation)
 }

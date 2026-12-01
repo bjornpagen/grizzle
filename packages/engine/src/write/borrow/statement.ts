@@ -17,14 +17,15 @@
  * and the function walks them in it, so the locks are taken in id order whatever plan the statement runs by, and two
  * calls never wait on each other in a cycle. Every key is evaluated at the statement's snapshot, before any of its
  * locks: a key the call learns by reading is read again by the statements after it, at a snapshot that follows every
- * lock, so the certifier admits only a source that reads alike at both, sealed, or held by a lock an earlier borrow
+ * lock, so the borrow rules admit only a source that reads alike at both, sealed, or held by a lock an earlier borrow
  * statement of the flight took, every one of whose kinds ranks below every kind this one takes (core/certificate.ts
  * KeySite). The flight that sends it carries COMMIT in the same pipeline, so no lock is held across a round trip of the
  * host. Its one row, or none, carries nothing to decode.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
-import type { Expr, FromItem, Select, SetOperand } from "#compiler/sql/ast.ts"
+import { always } from "#compiler/ir/needs.ts"
+import type { EmittedSql, Expr, FromItem, Select, SetOperand } from "#compiler/sql/ast.ts"
 import {
 	call,
 	cast,
@@ -44,6 +45,13 @@ import {
 import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import { type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
+import {
+	type BorrowResult,
+	buildStatement,
+	ownBuild,
+	type StatementWriting,
+	type WriteStatement
+} from "#compiler/write/insert/statement.ts"
 
 /**
  * One borrow as its arm of the borrow statement takes it: whether exclusive, and what it locks, a lock kind
@@ -153,3 +161,24 @@ export const borrowQuery = (
 		)
 	)
 }
+
+/**
+ * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's rank its
+ * placeholder (lower/conservative/context.ts lockRank): `arms` lowers them inside the statement, whose names and
+ * placeholders they take.
+ */
+export const buildBorrow = (
+	w: StatementWriting<EmittedSql>,
+	arms: () => NonEmptyReadonlyArray<BorrowArm>
+): WriteStatement<BorrowResult> =>
+	buildStatement(w, ownBuild, (supply) => ({
+		ast: borrowQuery(
+			w.names.schema,
+			arms(),
+			(lock) => w.cx.lockRank(lock, "the borrow statement"),
+			supply
+		),
+		role: "call",
+		result: { kind: "borrow" },
+		needs: always
+	}))

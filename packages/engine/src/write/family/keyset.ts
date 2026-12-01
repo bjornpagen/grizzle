@@ -6,8 +6,7 @@
  * axis's index on the member leads with (laws/model/plan.ts). A hop names its access path and the value of each field
  * the path binds; the equalities are built here, from the path, so no read built of hops is a condition over every
  * stored row. Such a condition, an OR of EXISTS over the held rows, plans as no semi-join but a sequential scan: a
- * whole-table read per call and a relation SIRead lock, which fails overlapping SERIALIZABLE writers of the relation
- * with 40001.
+ * whole-table read per call, its cost the relation's size rather than the rows the call writes.
  *
  * Keysets relate to each other by one GROUP BY over their keys, each tagged by its keyset (`keysetWhere`,
  * `flaggedRows`), never by a join of two: a CTE holds no statistics, so PostgreSQL estimates it at a row and may pair

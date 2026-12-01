@@ -170,12 +170,15 @@ export const snapshotArms: BoundaryArms<SnapshotRef> = {
 	wild: []
 }
 
-/** The isolation levels a direct writer begins at: SERIALIZABLE, or any level below it. */
+/**
+ * The isolation levels a direct writer begins at: READ COMMITTED, the level a direct writer of grizzle tables runs, or
+ * any other level PostgreSQL gives.
+ */
 export const isolationArms: BoundaryArms<Isolation> = {
-	live: constant<Isolation>("serializable"),
+	live: constant<Isolation>("read committed"),
 	stale: [],
 	wild: Arr.map(
-		["repeatable read", "read committed", "read uncommitted"] as const,
+		["serializable", "repeatable read", "read uncommitted"] as const,
 		(level): Variant<Isolation> => ({
 			invalid: `isolation:${level}`,
 			gen: constant<Isolation>(level)

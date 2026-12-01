@@ -3,8 +3,7 @@
  * test's own: a model table of rows keyed by id, each in a group, which reads registered on the registry watch whole
  * or by one group, and a drawn history of commits, each a batch of row changes applied to the model and delivered to
  * the registry as the keys a leader sends for it: the keyed key of each changed row's group before and after, or the
- * table's key where it fails closed. A read's run reads the model as it stands when it runs, and a run SERIALIZABLE
- * refuses is drawn in front of any pull.
+ * table's key where it fails closed. A read's run reads the model as it stands when it runs.
  *
  * - Routing is exact: after each commit a subscription is marked exactly when some commit since its last run delivered
  *   a key that reaches it. Oracle: the keys' match over the subscription's own (unit/live/router's rule).
@@ -13,16 +12,15 @@
  *   rows of its group then, ends with `ready`, removes only keys it held and upserts only rows that differ; no batch
  *   comes where the model's rows equal the value it holds. Oracle: the model, a second implementation.
  * - What a subscription holds is bounded by its value: after any number of commits, one pull answers one batch and
- *   leaves it clean, and every refused run is run again at once, so the runs queued in front of a pull are all taken;
- *   a turn of a subscription whose value the commits left as it was sends nothing and leaves it clean. Oracle: the
- *   count of the model's commits and refused runs.
+ *   leaves it clean; a turn of a subscription whose value the commits left as it was sends nothing and leaves it clean. Oracle: the
+ *   count of the model's commits.
  *
  * - A read ends at its token's expiry: under a test clock, a stream pulled before its Db's `exp` sends each change
  *   first, then, once the clock reaches the instant, the error `tokenExpired` and `end`, a run in flight then
  *   interrupted; one pulled at or past it ends at once. Oracle: the expiry instant.
  *
  * Features: a keyed subscription reached, a table-wide one reached, a commit reaching no subscription, a fail-closed
- * table key, a pull after several commits, a refused run run again, a batch removing a row, and a marked subscription
+ * table key, a pull after several commits, a batch removing a row, and a marked subscription
  * whose value the commits left as it was; for expiry, a change sent before it and none.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -33,7 +31,7 @@ import { Array as Arr, Clock, Duration, Effect, Fiber, Option, Stream } from "ef
 import { TestClock } from "effect/testing"
 import type { ChangeSink, ChangeSource } from "#adapter/live/source.ts"
 import { makeSubscriptions } from "#adapter/live/subscriptions.ts"
-import { callError, fold, formOf, type ListEvent } from "#compiler/live/index.ts"
+import { fold, formOf, type ListEvent } from "#compiler/live/index.ts"
 import {
 	answer,
 	applied,
@@ -74,10 +72,7 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 								changes: t.draw(array(changeGen, { min: 0, max: 3 })),
 								wide: t.draw(int(0, 4)) === 0
 							},
-							pulls: Arr.map(reaches, () => ({
-								pull: t.draw(boolean),
-								refused: t.draw(int(0, 4)) === 0 ? t.draw(int(1, 2)) : 0
-							}))
+							pulls: Arr.map(reaches, () => ({ pull: t.draw(boolean) }))
 						}),
 						{ min: 1, max: 6 }
 					)
@@ -92,7 +87,6 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 				"a commit reaching no subscription",
 				"a fail-closed table key",
 				"a pull after several commits",
-				"a refused run run again",
 				"a batch removing a row",
 				"a marked subscription whose value stayed"
 			] satisfies ReadonlyArray<Reached<Feature>>,
@@ -115,27 +109,13 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 							const registry = yield* makeSubscriptions(source)
 							const subscriptions = yield* Effect.forEach(reaches, (reach) =>
 								Effect.gen(function* () {
-									const refusals = { queued: 0 }
-									const read = Stream.suspend(() => {
-										if (refusals.queued > 0) {
-											refusals.queued -= 1
-											return Stream.fromIterable<ListEvent<Row>>([
-												{ _tag: "reset", key: ["id"] },
-												{
-													_tag: "error",
-													error: callError("transient", {
-														message: "40001",
-														reason: "SerializationFailure"
-													})
-												}
-											])
-										}
-										return Stream.fromIterable<ListEvent<Row>>([
+									const read = Stream.suspend(() =>
+										Stream.fromIterable<ListEvent<Row>>([
 											{ _tag: "reset", key: ["id"] },
 											...upsertsOf(readOf(model, reach)),
 											{ _tag: "ready" }
 										])
-									})
+									)
 									const live = yield* registry.register({
 										read,
 										answer,
@@ -155,7 +135,6 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 										reach,
 										live,
 										pull,
-										refusals,
 										holding: { value: initial.value, marked: false, commits: 0 }
 									}
 								})
@@ -225,10 +204,6 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 									if (subscription.holding.commits > 1) {
 										c.note("a pull after several commits")
 									}
-									if (plan.refused > 0) {
-										c.note("a refused run run again")
-									}
-									subscription.refusals.queued = plan.refused
 									const batch = yield* subscription.pull
 									assert.equal(Arr.lastNonEmpty(batch)._tag, "ready", "a batch ends with ready")
 									const before = subscription.holding.value
@@ -248,7 +223,6 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 										expected,
 										"a batch folds to the model's rows"
 									)
-									assert.equal(subscription.refusals.queued, 0, "every refused run is run again")
 									const left = yield* subscription.live.state
 									assert.equal(left, "clean", "one pull leaves the subscription clean")
 									subscription.holding.value = after.value

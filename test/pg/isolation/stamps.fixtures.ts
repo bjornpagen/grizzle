@@ -12,7 +12,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Fiber, Option, Record as Rec, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { domain, instant, natural, place, int4 } from "#compiler/public/fields.ts"
@@ -122,7 +121,7 @@ const stampShape = (name: string) => {
 
 /**
  * The stamp shape installed once per member as `grizzle generate` drafts and serves it (race.ts shapeTemplate): the
- * writer at the level generate certifies it at, READ COMMITTED.
+ * writer served READ COMMITTED.
  */
 export const generatedShape = shapeTemplate(import.meta, "stamps", stampShape)
 
@@ -249,7 +248,6 @@ export type StampFeature =
 	| "children of a clock no unit holds sharing a field"
 	| "a later-begun call stamped first"
 	| "a later-begun call stamped first at another clock or child of its unit"
-	| "a SERIALIZABLE call refused at an advanced head"
 
 /**
  * The key of the head a call stamps: its kid's, Kid's scope, for an Event or a Mark, every clock and child of the unit
@@ -316,7 +314,7 @@ interface RaceRows {
 	readonly slots: ReadonlyArray<Stamped>
 }
 
-/** What a race shows at one level: each session's run, the order its sessions committed in, the problems the run met on
+/** What a race shows: each session's run, the order its sessions committed in, the problems the run met on
  * the way, and the rows it left. */
 export interface RaceRun extends RaceRows {
 	readonly runs: ReadonlyArray<Run>
@@ -328,8 +326,8 @@ export interface RaceRun extends RaceRows {
 const noRows: RaceRows = { events: [], marks: [], ticks: [], slots: [] }
 
 /**
- * Runs `race` over `s` (StampRace): every session begins as the writer's served writes do, at the level generate
- * certifies it at (race.ts writeBegin), and reads its clock; each in `starts`' order sends its call's statements on a fiber of its own, while every session before it holds its transaction open:
+ * Runs `race` over `s` (StampRace): every session begins as the writer's served writes do, READ COMMITTED (race.ts
+ * writeBegin), and reads its clock; each in `starts`' order sends its call's statements on a fiber of its own, while every session before it holds its transaction open:
  * one whose head's key an open session before it stamped (keyOf) must wait on a lock (the problem otherwise is that it
  * stamped through), and any other must finish without waiting on one (the problem otherwise is that it waited on a call
  * of another key), each read by polling its backend's lock wait (substrate/barrier.ts lockWaitOf) against its fiber's
@@ -371,7 +369,7 @@ export const runRace = (s: InstalledShape, race: StampRace) =>
 			)
 			const clocks: Array<bigint> = []
 			for (const [i] of sessions.entries()) {
-				yield* actorOf(i).perform(writeBegin(s, "writer"))
+				yield* actorOf(i).perform(writeBegin(s))
 				const read = yield* actorOf(i).perform({ _tag: "Sql", sql: clockSql })
 				clocks.push(BigInt(defined(onlyText(read), `session s${i}'s clock`)))
 			}
@@ -491,30 +489,17 @@ export const runRace = (s: InstalledShape, race: StampRace) =>
  * What a race's run should have left, by the serial run of its committed calls in the order they committed, each
  * call's stamp at its head's key (keyOf) the greater of its clock reading and one past the stamp before it there,
  * whichever clock and child of the key's scope stamped it, the first at a key its clock; its place one past the place
- * before it in its group, from 0; and each call's own fate at `level`. So a scope's instants rise in commit order across
- * every clock and child it holds. At READ COMMITTED every call succeeds. At SERIALIZABLE a call whose key a call stamped
- * before it, which then committed, is refused with 40001, a call that stamps after a head its snapshot did not see, and
- * every other call succeeds. The problems are every difference: a refused or a succeeded call against its fate, and each
- * relation's rows against the model, as sets of (child, stamp, session).
+ * before it in its group, from 0; and every call succeeds. So a scope's instants rise in commit order across every
+ * clock and child it holds. The problems are every difference: a refused call, and each relation's rows against the
+ * model, as sets of (child, stamp, session).
  */
-export const problemsOf = (
-	race: StampRace,
-	run: RaceRun,
-	level: Isolation
-): ReadonlyArray<string> => {
+export const problemsOf = (race: StampRace, run: RaceRun): ReadonlyArray<string> => {
 	const fates = Arr.flatMap(race.calls, (call, i) => {
 		const own = defined(run.runs[i], `s${i}'s run`)
 		const failure = failureOf(own.outcomes)
-		const advanced = Arr.some(
-			holdersOf(race, i),
-			(j) => sameKey(callOf(race, j), call) && Arr.contains(run.commits, j)
-		)
-		const expected = level === "serializable" && advanced ? "40001" : undefined
-		return failure === expected
+		return failure === undefined
 			? []
-			: [
-					`s${i} at ${callText(call)}: ${failure ?? "succeeded"}, where ${expected ?? "success"} was due`
-				]
+			: [`s${i} at ${callText(call)}: ${failure}, where success was due`]
 	})
 	const model: Record<keyof RaceRows, Array<Stamped>> = {
 		events: [],
@@ -573,12 +558,8 @@ export const problemsOf = (
 	]
 }
 
-/** The features a race reached at `level`, by its run there. */
-export const featuresOf = (
-	race: StampRace,
-	run: RaceRun,
-	level: Isolation
-): ReadonlyArray<StampFeature> => {
+/** The features a race reached, by its run. */
+export const featuresOf = (race: StampRace, run: RaceRun): ReadonlyArray<StampFeature> => {
 	const committed = (i: number) => Arr.contains(run.commits, i)
 	const holders = (i: number) =>
 		Arr.filter(holdersOf(race, i), (j) => sameKey(callOf(race, j), callOf(race, i)))
@@ -631,9 +612,6 @@ export const featuresOf = (
 			: []),
 		...(Arr.some(waiters, (i) => Arr.some(holders(i), (j) => laterFirst(i, j) && elsewhere(i, j)))
 			? ["a later-begun call stamped first at another clock or child of its unit" as const]
-			: []),
-		...(level === "serializable" && Arr.some(run.runs, (r) => failureOf(r.outcomes) === "40001")
-			? ["a SERIALIZABLE call refused at an advanced head" as const]
 			: [])
 	]
 }

@@ -1,11 +1,11 @@
 /**
- * What the isolation certifier reads of an installation (certify.ts): plain facts, drawn from the representation by
- * those who own it (each role's grant plan, the law model's discharge of each relation's laws, each compiled change
- * member's statements), so the certifier reads no compiled artifact and a search can draw the facts themselves.
+ * What the borrow rules read of an installation (borrows.ts): plain facts, drawn from the representation by those who
+ * own it (each role's grant plan, the law model's discharge of each relation's laws, each compiled change member's
+ * statements), so the rules read no compiled artifact and a search can draw the facts themselves.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Witness } from "#compiler/analysis/theory/query.ts"
-import type { KeySource } from "#compiler/core/certificate.ts"
+import type { KeySource, ReadMode } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
@@ -26,10 +26,45 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
 export interface RelationFacts {
 	readonly triggerLaws: ReadonlyArray<TriggerLaw>
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
+	/**
+	 * Each range key's scalar columns (a WITHOUT OVERLAPS key's, primary or candidate), by their texts as `keys` names
+	 * them: the exclusion constraint compares them by equality and its range by overlap, so an arbitration binding them
+	 * whole is decided by that constraint (23P01), though no read by them is a point read.
+	 */
+	readonly exclusions: ReadonlyArray<ReadonlyArray<string>>
+	/**
+	 * Each law column PostgreSQL generates from one field of the row (GeneratedColumn): a selected side's guarded
+	 * term, `CASE WHEN φ THEN f END`, or the field itself.
+	 */
+	readonly generated: ReadonlyArray<GeneratedColumn>
 	readonly countedGroups: ReadonlyArray<ReadonlyArray<string>>
+	/** Each family the relation is the member of, by its owner and group (FamilyGroup). */
+	readonly families: ReadonlyArray<FamilyGroup>
 	readonly references: ReadonlyArray<Reference>
 	readonly inserts: InsertsFact
 	readonly upkept: ReadonlyArray<string>
+}
+
+/**
+ * A family a relation is the member of: its owner relation, and its group, each member field with the owner field it
+ * holds, in the group's order. Every write of a member, an append, a removal or a move, writes its owner at its group,
+ * whose count (and ends, and accumulators) the family keeps on the owner (write/family), so a write of a member at a
+ * group writes the owner's row there.
+ */
+export interface FamilyGroup {
+	readonly owner: string
+	readonly group: NonEmptyReadonlyArray<{ readonly field: string; readonly owner: string }>
+}
+
+/**
+ * A law column generated from a field `field` of its row (ir/law.ts LawColumnValue `generated` over a field term), by
+ * its identifier (`column`): `CASE WHEN φ THEN field END` under a guard φ, or the field itself under none. Where it
+ * holds a value, the row's field holds that value; it holds none (NULL) only where φ fails, and no term of the
+ * language is NULL, so a read that binds the column to a value the call holds binds the field to it too.
+ */
+export interface GeneratedColumn {
+	readonly column: string
+	readonly field: string
 }
 
 /**
@@ -59,12 +94,15 @@ export type LawHolding =
 
 /**
  * What an insertion meets at a stored row (ir/law.ts Inserts): `repeatable`, an exact repeat at every field it states
- * or a refusal, so once its statement commits every key it stated holds the row it proposed; or `race`, at `key`, its
- * primary key's fields, any row, so only the arbitration at that key fixes the row there, and the row at another key
- * it stated may be another call's or none.
+ * or a refusal, so once its statement commits every key it stated holds the row it proposed; `overlapping`, the same
+ * at a primary key holding a range, which meets every stored row whose range overlaps the request's at the key's
+ * scalar fields, and which only a read under the relation's unit borrowed at the key tells apart (write/insert/
+ * protocol.ts buildInsert); or `race`, at `key`, its primary key's fields, any row, so only the arbitration at that key
+ * fixes the row there, and the row at another key it stated may be another call's or none.
  */
 export type InsertsFact =
 	| { readonly kind: "repeatable" }
+	| { readonly kind: "overlapping" }
 	| { readonly kind: "race"; readonly key: NonEmptyReadonlyArray<string> }
 
 /**
@@ -104,6 +142,12 @@ export interface ReadAt {
 export interface WriteFact {
 	readonly relation: string
 	readonly op: "insert" | "update" | "delete"
+	/**
+	 * What finds the rows it writes: `arbiter`, its statement's arbitration of the relation, an INSERT's rows and the
+	 * rows its ON CONFLICT DO UPDATE updates, which are the rows that arbitration met; `reads`, the statement's other
+	 * reads of the relation, an UPDATE's, a DELETE's and a MERGE's.
+	 */
+	readonly keyedBy: "arbiter" | "reads"
 	readonly from: ReadonlyArray<ReadAt>
 }
 
@@ -115,9 +159,9 @@ export interface WriteFact {
  *   them does, and `arbiter` where it is the arbitration of a relation the statement writes (an EXISTS or NOT EXISTS
  *   probe of it, an INSERT's ON CONFLICT, one per object an ON CONFLICT with no target arbitrates, or a MERGE's NOT
  *   MATCHED), which PostgreSQL's unique check decides whatever the call read when its group binds a whole declared key,
- *   or the read of the row such an arbitration met by DO NOTHING under a transaction snapshot, for a row the INSERT
- *   proposed and did not insert, which is committed and visible to its statement, since DO NOTHING raises 40001 on a
- *   conflicting row its snapshot cannot see;
+ *   or the read, by a later statement of the call, of the row such an arbitration met by DO NOTHING, for a row the
+ *   INSERT proposed and did not insert, which is committed once the INSERT returns, since it waits for a conflicting
+ *   writer in progress, so every later statement's snapshot sees it;
  * - `own`: whether the read can see only rows the call's own earlier statements wrote;
  * - `group`: the group it binds (ReadGroup), or none where it reads the relation otherwise;
  * - `probes`: the probes it stands beneath, outermost first, by their places in its statement's `probes`;
@@ -126,8 +170,6 @@ export interface WriteFact {
  * A read of a derived relation is the reads of the stored relations its definition reads, each in the mode it has
  * there composed with the outer one.
  */
-/** How a read reaches its statement (ReadFact `mode`). */
-export type ReadMode = "positive" | "negated" | "counted" | "arbiter"
 
 export interface ReadFact {
 	readonly relation: string
@@ -184,7 +226,14 @@ export type SiteCore = number | "site" | undefined
  */
 export type Binding =
 	| KeySource
-	| { readonly kind: "constant"; readonly spelled: string }
+	| {
+			/**
+			 * A column of a UNION or UNION ALL every arm of which carries a binding the call holds by itself: each row holds
+			 * one of `members`, two or more, each once, in their texts' order (bindingText).
+			 */
+			readonly kind: "union"
+			readonly members: NonEmptyReadonlyArray<KeySource>
+	  }
 	| {
 			readonly kind: "own"
 			readonly alias: string
@@ -233,6 +282,7 @@ export const bindingRows = (b: Binding): "one" | "many" | "stored" => {
 			return b.rows
 		case "input":
 		case "proposed":
+		case "union":
 			return "many"
 		case "stored":
 			return "stored"
@@ -258,6 +308,8 @@ export const bindingText = (b: Binding): string => {
 			return `${b.alias}.${b.column}`
 		case "proposed":
 			return `excluded.${b.column}`
+		case "union":
+			return `union [${b.members.map(bindingText).join(", ")}]`
 		case "stored":
 			return `read ${[...b.uses.map((u) => `use ${u}`), b.read].join(" ")}.${b.field}`
 	}
@@ -339,23 +391,10 @@ export interface MemberFacts {
 }
 
 /**
- * A change member of a role with no READ COMMITTED form: its name, and the relation a write of it has none for, an
- * insert of complete facts into a range primary key, whose exclusion constraint arbitrates by ON CONFLICT DO NOTHING
- * alone, so no statement of the insert tells a requested fact it met from one it made (core/errors.ts
- * NoReadCommittedForm). Its role runs SERIALIZABLE from the first round, by the condition `form` (certify.ts).
- */
-export interface Unformed {
-	readonly member: string
-	readonly relation: string
-}
-
-/**
- * What a role writes, as its facts know it: `served`, by its change members, whose facts in the form served at READ
- * COMMITTED are every statement a call of them sends (none for a role whose members have no READ COMMITTED form, whose
- * facts are its lowering's, certify.ts Candidate); or `unknown`, where it has no change member, so it writes, if at all,
- * by direct SQL alone, which grizzle never sees. A fact grizzle cannot know is no fact that is absent: unknown writes
- * are not writes of nothing, but any transaction its privileges permit, which the certifier bounds (certify.ts
- * writtenFacts). Its grants are a fact grizzle knows, which PostgreSQL holds a direct transaction to as it holds a
+ * What a role writes, as its facts know it: `served`, by its change members, whose facts, compiled at READ COMMITTED,
+ * are every statement a call of them sends; or `unknown`, where it has no change member, so it writes, if at all, by
+ * direct SQL alone, which grizzle never sees. A fact grizzle cannot know is no fact that is absent: unknown writes are
+ * not writes of nothing, but any transaction its privileges permit. Its grants are a fact grizzle knows, which PostgreSQL holds a direct transaction to as it holds a
  * member: `readable`, by declared name, is every relation a statement of the role can read (physical/ddl/roles.ts
  * readableRelations), and a read of any other is refused with 42501 before its plan reads a row.
  */
@@ -365,12 +404,8 @@ export type RoleWrites =
 
 /**
  * One role of one login: the privileges its grant plan holds, by relation, and what it writes (RoleWrites), its change
- * members in the form served at READ COMMITTED, the one certification judges it by. Its SERIALIZABLE form is no fact of it: certification
- * takes it once the role runs SERIALIZABLE, as its lowering (certify.ts Candidate), and judges the others by it beside
- * these. Its read members run SERIALIZABLE READ ONLY whatever its verdict, DEFERRABLE where declared so, so no fact of
- * theirs is read: a read writes nothing, so it is never a pivot, and of a dangerous structure through it, PostgreSQL's
- * SSI refuses one whose pivot and later writer are SERIALIZABLE (a deferrable read by retaking an unsafe snapshot), and
- * conditions `laws` and `pivot` refuse one through a READ COMMITTED writer, which SSI never tracks.
+ * members compiled at READ COMMITTED. Its read members state no fact: a read writes nothing, and each runs as one
+ * statement READ COMMITTED READ ONLY, one snapshot.
  */
 export interface RoleFacts {
 	readonly login: string
@@ -382,7 +417,7 @@ export interface RoleFacts {
 /**
  * Every relation's facts by name, and every role of every login over the installation's base: built whole by
  * isolationInput (input.ts) from the compiled installation and logins, so no relation a role reads or writes and no
- * change member lacks its fact; a relation the certifier finds no fact of is a reason, never a pass.
+ * change member lacks its fact; a relation the borrow rules find no fact of is a fault (`facts`), never a pass.
  */
 export interface IsolationInput {
 	readonly relations: ReadonlyMap<string, RelationFacts>

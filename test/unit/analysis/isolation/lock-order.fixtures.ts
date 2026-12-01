@@ -2,8 +2,14 @@
 
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import { lockName, type MemberAt, type OrderEdge } from "#compiler/analysis/isolation/borrows.ts"
-import type { Borrow, BorrowLock, KeySite } from "#compiler/core/certificate.ts"
+import { lockName } from "#compiler/analysis/isolation/borrows.ts"
+import type {
+	Borrow,
+	BorrowLock,
+	KeySite,
+	MemberAt,
+	OrderEdge
+} from "#compiler/core/certificate.ts"
 
 /** The box's locks: three units and one relation's series lock. */
 const LOCKS: Arr.NonEmptyReadonlyArray<BorrowLock> = [

@@ -553,6 +553,12 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 		],
 		kills: [
 			{
+				file: "packages/engine/src/write/program/compile.ts",
+				original: "\t\t\tconst desc = world.role.contexts[context]\n",
+				replacement: "\t\t\tconst desc = undefined\n",
+				why: "A key the borrows read from a context finds no heading: the scope's precheck binds its unit at the session's claim, which no context of the write's own DAG reads, and generate dies installing the claims-scoped role."
+			},
+			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: '\t\tu !== member.uniques.arbiter || key.kind === "own"\n',
 				replacement: "\t\ttrue\n",

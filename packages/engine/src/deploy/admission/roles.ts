@@ -76,7 +76,7 @@ export interface ExpectedPolicy {
  *   exactly (every ALTER ROLE <role> SET the manifest holds: a login's defaults, its search_path pin among them, a
  *   theory role's none), none for it in this database alone (ALTER ROLE ... IN DATABASE ... SET, which takes
  *   precedence over its own at login); the database's own defaults are its owner's, none of them grizzle's (it sets no
- *   database default, physical/ddl/isolation.ts). grizzle never issues a session-level SET.
+ *   database default). grizzle never issues a session-level SET.
  * - Privileges, as PostgreSQL itself judges them: what the role may do to each object of the judged schemas
  *   (judgedSchemas: the installed schema, every schema of views and every role's), and to each other schema the
  *   snapshot grants on, through its own grants, PUBLIC's and every

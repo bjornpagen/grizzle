@@ -8,6 +8,8 @@ import type {
 	ParsedRole,
 	RoleDesc
 } from "#compiler/plan/common.ts"
+import type { BorrowInstallation, ExtractNames } from "#compiler/plan/change.ts"
+import type { LockOrder } from "#compiler/plan/migration.ts"
 import type {
 	CompiledTemplate,
 	ExecutionRequest,
@@ -64,6 +66,25 @@ export interface RoleContext {
 	 * the role is advised by (engine sql/advice.ts transactionAdvice).
 	 */
 	readonly resolve: IndexResolver
+	/**
+	 * What a ChangeSet compiled through the role now, a test's that no workload serves, is proved, borrowed and ranked
+	 * by (RoleBorrows): the installation's borrow facts and lock order its login's compile read, and the role's names
+	 * its facts are read back by.
+	 */
+	readonly borrows: RoleBorrows
+}
+
+/**
+ * How a role's writes are proved and ranked at READ COMMITTED: the installation's borrow facts (engine
+ * analysis/isolation/borrows.ts BorrowInstallation), its lock order (core/certificate.ts LockOrder), and the role's
+ * names, which a write's facts are read back by (program/isolation/extract.ts ExtractNames).
+ */
+export interface RoleBorrows {
+	/** The declared name of the role's login, which a refusal of a write compiled through the role names. */
+	readonly login: string
+	readonly installation: BorrowInstallation
+	readonly order: LockOrder
+	readonly names: ExtractNames
 }
 
 /** A query's template compiled for one request, with the artifacts it was compiled against, which its page reads. */

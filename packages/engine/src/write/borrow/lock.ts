@@ -3,7 +3,7 @@
  * unit's name and its key's values name, `lockId`, the one spelling every lock grizzle takes reads: a call's borrow
  * statement (write/borrow/statement.ts), a judge's borrows at COMMIT, and a series' lock, a unit of no key.
  *
- * Its id is the unit kind's rank in its top byte, the certifier's (core/certificate.ts), and the first 56 bits of the
+ * Its id is the unit kind's rank in its top byte, certification's (core/certificate.ts LockOrder), and the first 56 bits of the
  * SHA-256 of the canonical text of the unit's name and its key's images below it, so a call that takes its locks in
  * id order takes every kind of a lower rank first, whatever the keys. The text is each part in turn, its length in
  * characters, a colon and the part, so no two lists of parts spell one text. A key value's image is its text under
@@ -52,7 +52,7 @@ const lengthPrefixed = (part: Expr): Expr =>
 
 /**
  * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, under the rank `rank`, the
- * position the certifier gives the unit's kind (core/certificate.ts LockOrder), which its statement binds (see the
+ * position certification gives the unit's kind (core/certificate.ts LockOrder), which its statement binds (see the
  * module's header): `(rank << 56) | ('x' || encode(substring(sha256(
  * convert_to(<text>, 'UTF8')) from 1 for 7), 'hex'))::bit(56)::int8`. A series' lock is its relation's name with no key.
  */

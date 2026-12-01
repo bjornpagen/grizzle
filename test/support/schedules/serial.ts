@@ -69,7 +69,10 @@ export type SessionEnd<A> =
 	  }
 	| { readonly kind: "answered"; readonly retried: Retried<A> }
 
-/** The SQLSTATEs of PostgreSQL's transient failures: a serialization failure and a deadlock. */
+/**
+ * The SQLSTATEs of PostgreSQL's transient failures of a direct transaction: a serialization failure, which only one
+ * begun REPEATABLE READ or SERIALIZABLE meets, and a deadlock.
+ */
 type TransientCode = "40001" | "40P01"
 
 /** A run the serial reference explained: how each session ended, and the serial order that explains it. */
@@ -214,13 +217,14 @@ const overlapping = (ranges: Interleaving["ranges"], session: string): boolean =
  * state, one after another in an order that respects real time, must show what the run showed: each direct
  * transaction's outcomes statement by statement (its rows, or its SQLSTATE on its constraint), each grizzle call's
  * answer, and the state the run left. A transaction is placed when it took effect or failed for a reason of its own: a
- * direct transaction that committed or failed with anything but a transient failure, and every grizzle call, which
- * its caller calls until it answers. A direct transaction that ended by its ROLLBACK as written took no effect and is
- * placed nowhere, and one PostgreSQL aborted as a serialization failure or a deadlock is no outcome of its own: it
- * must have overlapped another session, as every refusal a grizzle call met must, since a transient failure always
- * has a concurrent cause. Run alone, a transaction never meets a transient failure but one the cluster's own SSI
- * bookkeeping gives it, so it is run again until it ends otherwise, as the race's every order is: the reference is
- * the race's serializability, judged against the system itself running one transaction at a time.
+ * direct transaction that committed or failed with anything but a transient failure, and every grizzle call, which its
+ * caller calls until it answers. A direct transaction that ended by its ROLLBACK as written took no effect and is
+ * placed nowhere, and one PostgreSQL aborted as a serialization failure or a deadlock is no outcome of its own: it must
+ * have overlapped another session, as every refusal a grizzle call met must, since a transient failure always has a
+ * concurrent cause. Run alone, a transaction meets no transient failure but a serialization failure the cluster's own
+ * SSI bookkeeping gives a direct SERIALIZABLE one, so it is run again until it ends otherwise, as the race's every
+ * order is: the reference is the race's serializability, judged against the system itself running one transaction at a
+ * time.
  *
  * Each order's serial run is made once per race, when a run first needs it, and kept in the race's table of them;
  * `noteRun` sees every run the reference explained.

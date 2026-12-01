@@ -4,7 +4,7 @@ import { boolean, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { context, login, relation, role, schema } from "#compiler/public/schema.ts"
+import { context, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
@@ -16,9 +16,10 @@ export const Seat = relation("Seat", { id: int4, team: int4, holder: Subject }, 
 /** The relation a held call inserts last, which the owner's SHARE lock holds it at. */
 export const Gate = relation("Gate", { n: int4 }, ["n"])
 
-/** The schema, the role `holder`, which inserts its subject's seats and Gate, and its two logins. */
+/** The schema, with a unit at each seat's id, the role `holder`, which inserts its subject's seats and Gate, and its
+ * two logins. */
 export const seats = (name: string) => {
-	const base = schema(name, [Seat, Gate], [])
+	const base = schema(name, [Seat, Gate], [unit("SeatAt", { id: int4 })])
 	const Session = context("Session", { sub: Subject })
 	const mine = query(base).rule((r) => {
 		const { id, team, holder } = v(Seat, "seat")
@@ -80,9 +81,9 @@ export const raceGen: Gen<Race> = (source) => ({
 })
 
 export type RaceFeature =
-	| "an outside seat committed past the snapshot: 40001, then refused on the key's law"
-	| "an own seat committed past the snapshot: 40001, then met as an exact repeat"
-	| "an own seat at another team committed past the snapshot: 40001, then refused on the key's law"
+	| "an outside seat committed at the borrowed id: refused on the key's law"
+	| "an own seat committed at the borrowed id: met as an exact repeat"
+	| "an own seat at another team committed at the borrowed id: refused on the key's law"
 	| "a free id, inserted without waiting"
 
 /** A seat a call reads back, as a plain record. */

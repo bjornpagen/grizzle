@@ -20,8 +20,9 @@
  *   flattens, so every bound column is an index condition, never a join filter (CARRY-THE-PLAN finding 5);
  * - a whole read (`read`, `whole`): no binding, or one of columns of few values alone, a roster's share of the rows;
  * - a write's target bound by another item of its statement: read at the tuple id a probe of it at that binding found
- *   (`tid`), sound where its relation is insert-only or every writer of it runs SERIALIZABLE, which the certifier's
- *   law of tid targets holds (analysis/isolation/certify.ts).
+ *   (`tid`), sound where its relation is insert-only or the transaction holds the unit its rows sit under exclusively
+ *   (a unit delete's, write/delete/unit.ts; an upkeep's, under the judge's borrows), so no other transaction moves the
+ *   row between the probe and the write.
  * Every other item of a level (a derived table, a CTE's scan, a function's, arrays' or VALUES rows) is planned apart
  * under its alias: a derived table PostgreSQL would pull up is fenced (OFFSET 0), each conjunct of its reader that reads
  * it beside values its place fixes, and that its query takes, pushed into it first, which binds its reads where it
@@ -1954,10 +1955,7 @@ const levelJoins = (
 	const classes = levelClasses(innerClauses, items)
 	/** Each entry's lateral reads: the entries before it it reads in its source. */
 	const reads: ReadonlyArray<ReadonlySet<number>> = bound.map((b, at) => {
-		const read = placesOf([
-			...namedBy((t) => t.source(b.source)).keys(),
-			...(b.source.kind === "met" ? [b.source.rows] : [])
-		])
+		const read = placesOf(namedBy((t) => t.source(b.source)).keys())
 		return new Set([...read].filter((p) => p < at))
 	})
 	const linked: ReadonlyArray<Set<number>> = bound.map(() => new Set<number>())
@@ -4223,39 +4221,6 @@ class Binder {
 			}
 			case "probe":
 				return this.statedProbe(source, here, alias, step())
-			case "met":
-				return this.statedMet(source, here, alias, step())
-			case "metRows": {
-				const cteOf = (name: string) =>
-					here.ctes.get(name) ?? defect(`a CTE ${name} a WITH in reach binds, which met rows read`)
-				const marked = this.#alias(source.marked)
-				const sides = this.#alias(source.sides)
-				const scan = this.#alias(source.scan)
-				const returned = this.#alias(source.returned)
-				this.#levels.push({
-					kind: "joins",
-					name: { kind: "named", name: marked },
-					problem: { kind: "item", item: { alias: sides, scan: { kind: "rows" } } },
-					appended: [
-						{ alias: scan, scan: { kind: "rows" } },
-						{ alias: returned, scan: { kind: "rows" } }
-					]
-				})
-				const read = rows(
-					{
-						...source,
-						insert: cteOf(source.insert),
-						proposed: cteOf(source.proposed),
-						scan,
-						returned,
-						sides,
-						marked,
-						alias
-					},
-					"set"
-				)
-				return { ...read, item: { alias: marked, scan: { kind: "rows" } } }
-			}
 			case "read":
 				return defect("a read source the lowering stated, which the binding alone makes")
 			case "enclosing":
@@ -4396,39 +4361,6 @@ class Binder {
 				...source,
 				inner,
 				by: bound,
-				filter: source.filter.map((f) => this.expr(f, inside(here))),
-				alias
-			},
-			step,
-			item: { alias, scan: { kind: "rows" } },
-			method: "nestedLoop",
-			appended: []
-		}
-	}
-
-	/** A met row's stored row the lowering stated (`#driven`), at its key of the met rows in scope. */
-	statedMet(
-		source: Extract<FromSource, { readonly kind: "met" }>,
-		here: Env,
-		alias: Alias,
-		step: Step
-	): BoundEntry {
-		const { inner, inside } = this.#driven(
-			source.table,
-			source.inner,
-			source.key.map((k) => k.column),
-			{ kind: "key" },
-			source.columns.map((c) => c.read),
-			alias
-		)
-		const rows =
-			here.relations.get(source.rows)?.alias ??
-			defect(`the met rows ${source.rows} a met row reads in scope`)
-		return {
-			source: {
-				...source,
-				inner,
-				rows,
 				filter: source.filter.map((f) => this.expr(f, inside(here))),
 				alias
 			},

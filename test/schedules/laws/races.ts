@@ -1,14 +1,14 @@
 /**
  * The generated law races of a family (raceSuite), on PostgreSQL 19: every interleaving of a drawn race over a
  * schema of the family's box, from a drawn lawful state, is a history the history oracle passes
- * (test/support/history/interleave.ts lawExploration). No law is broken in the committed state, every planted writer
- * below SERIALIZABLE meets its refusal and commits nothing, every abort has a concurrent cause, and some serial order
+ * (test/support/history/interleave.ts lawExploration). No law is broken in the committed state, every abort has a
+ * concurrent cause, and some serial order
  * respecting real time explains every outcome, refusals with their laws and witnesses included.
  *
  * Oracle: the specification, the host model of the family's laws (test/support/laws/model.ts) as a serial reference.
  * Timing is a drawn input: a race of few moves runs every order, a longer one a PCT schedule drawn on the case's tape.
- * Features: each population's required situations (its threats, writers, put forms, planted writers below
- * SERIALIZABLE, its write skew), each paired with its mode. The test of each family runs this suite.
+ * Features: each population's required situations (its threats, writers, put forms, its write skew), each paired with
+ * its mode. The test of each family runs this suite.
  */
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
@@ -59,20 +59,8 @@ import {
 	resolveStep,
 	stepFeatures
 } from "#test/support/laws/support.ts"
-import type { BelowSerializable } from "#test/support/substrate/session.ts"
 
-import {
-	type Below,
-	type BelowFeature,
-	belowFeaturesOf,
-	belowForms
-} from "#test/support/history/refused.ts"
-import {
-	type BelowChoice,
-	belowChoiceGen,
-	type HistoryEnv,
-	immediacyGen
-} from "#test/support/history/run.ts"
+import { type HistoryEnv, immediacyGen } from "#test/support/history/run.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
 import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
@@ -89,8 +77,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 /**
  * The threats a transaction draws, and the writers' features: each writer kind, immediate constraints, each form of a
- * direct writer's put at a fact's key (the SQL put its relation admits, or a replacement), and each choice of a planted
- * writer below SERIALIZABLE. Each list has a swarm of its own.
+ * direct writer's put at a fact's key (the SQL put its relation admits, or a replacement). Each list has a swarm of its
+ * own.
  */
 const threatKinds = [
 	"replace anchor",
@@ -105,23 +93,13 @@ const threatKinds = [
 ] as const
 type ThreatKind = (typeof threatKinds)[number]
 
-const writerFeatures = [
-	"grizzle",
-	"direct",
-	"below",
-	"immediate",
-	"put",
-	"replacement",
-	...belowForms,
-	"read only",
-	"read first"
-] as const
+const writerFeatures = ["grizzle", "direct", "immediate", "put", "replacement"] as const
 type WriterFeature = (typeof writerFeatures)[number]
 
 /** A transaction's writer as its swarm chose it, before the race's free actors settle it (raceOf). */
-type WriterChoice = "grizzle" | "direct" | "below"
+type WriterChoice = "grizzle" | "direct"
 
-const writerChoices = ["grizzle", "direct", "below"] as const
+const writerChoices = ["grizzle", "direct"] as const
 
 /** How a direct writer writes a fact it rewrites at its key, as its swarm chose: the SQL put, or a replacement. */
 type PutForm = "put" | "replacement"
@@ -139,8 +117,8 @@ interface ThreatSketch {
 }
 
 /**
- * A transaction as its sketch states it: its writer, what it makes immediate when it runs direct, its threats, and its
- * level and statement when it runs below SERIALIZABLE, all as the writer swarm chose them, and the swarm the property
+ * A transaction as its sketch states it: its writer, what it makes immediate when it runs direct, and its threats, all
+ * as the writer swarm chose them, and the swarm the property
  * draws its threats' kinds under. Every field is drawn whatever the writer, since the race's free actors may settle
  * another.
  */
@@ -148,7 +126,6 @@ interface TxnSketch {
 	readonly writer: WriterChoice
 	readonly immediacy: Immediacy
 	readonly threats: ReadonlyArray<ThreatSketch>
-	readonly below: BelowChoice
 	readonly threatSwarm: Swarm<ThreatKind>
 }
 
@@ -180,8 +157,7 @@ const txnSketchGen =
 	(source) => ({
 		writer: source.draw(swarmChoice(writers, writerChoices)),
 		immediacy: source.draw(immediacyGen(writers)),
-		threats: source.draw(array(threatSketchGen(writers), { min: 1, max: 2 })),
-		below: source.draw(belowChoiceGen(writers))
+		threats: source.draw(array(threatSketchGen(writers), { min: 1, max: 2 }))
 	})
 
 /**
@@ -688,7 +664,7 @@ const threatOps = (
 	}
 }
 
-/** The writers a race's transactions run as, the grizzle ones first; a planted writer plays a direct actor. */
+/** The writers a race's transactions run as, the grizzle ones first. */
 const grizzleActors = ["g", "h"] as const
 const directActors = ["a", "b", "c"] as const
 
@@ -696,7 +672,7 @@ const directActors = ["a", "b", "c"] as const
  * What a race's threats make of its anchor's facts by construction, read from the host model: a source moved out of
  * the anchor's group, a fact taken out of its law's selection, one transaction's deletion beside another's insertion
  * at one key of the anchor's relation or the source's, and the first two transactions each lawful alone from the
- * initial state and refused after the other in either order, a write skew SSI must break.
+ * initial state and refused after the other in either order, a write skew the judge must break.
  */
 type RaceShape =
 	| "moved out of the anchor's group"
@@ -709,7 +685,7 @@ interface Resolved {
 	readonly law: LawId
 	readonly initial: HostState
 	readonly txns: ReadonlyArray<LawTxn>
-	/** The threats each transaction applies; a planted writer's applies none. */
+	/** The threats each transaction applies. */
 	readonly threats: ReadonlyArray<ReadonlyArray<ThreatKind>>
 	/** The threats that apply to the initial state, in the order the threat swarm chooses among them. */
 	readonly applicable: Arr.NonEmptyReadonlyArray<ThreatKind>
@@ -796,22 +772,6 @@ const seededRace = (
 	return { t, standing, applicable: applicableThreats(env, t, standing) }
 }
 
-/** The fact a planted writer's statement names: the first fact its first threat writes, or the anchor. */
-const belowTarget = (
-	t: Threatened,
-	standing: Standing,
-	w: Written | undefined
-): { readonly relation: string; readonly fact: HostFact } => {
-	if (w?.kind === "rewrite") {
-		return { relation: w.relation, fact: w.next }
-	}
-	const [op] = w?.ops ?? []
-	const [fact] = op?.facts ?? []
-	return op === undefined || fact === undefined
-		? { relation: t.anchor.relation, fact: standing.anchor }
-		: { relation: op.relation, fact }
-}
-
 /**
  * The shapes one applied threat gives (RaceShape): a source moved away when no source stands elsewhere, and a rewrite
  * whose fact its side selected and its new payload does not.
@@ -841,7 +801,7 @@ const writeSkew = (
 	one: LawTxn | undefined,
 	two: LawTxn | undefined
 ): boolean => {
-	if (one === undefined || two === undefined || one.kind === "below" || two.kind === "below") {
+	if (one === undefined || two === undefined) {
 		return false
 	}
 	const first = expectFor(one.kind, env.host, initial, one.ops)
@@ -854,11 +814,8 @@ const writeSkew = (
 	)
 }
 
-/** The relations and keys a transaction deletes at, or inserts or puts at; a planted writer's none. */
+/** The relations and keys a transaction deletes at, or inserts or puts at. */
 const keysAt = (env: RaceModel, x: LawTxn, deletes: boolean): ReadonlyArray<string> => {
-	if (x.kind === "below") {
-		return []
-	}
 	const ops = Arr.filter(x.ops, (o) => (o.kind === "delete") === deletes)
 	return Arr.flatMap(ops, (o) =>
 		Arr.map(o.facts, (f) => `${o.relation} ${projection(f, relationOf(env.host, o.relation).key)}`)
@@ -935,16 +892,6 @@ const raceOf = (
 			throw new Error("a race has at most three transactions")
 		}
 		directs++
-		if (kind === "below") {
-			threats.push([])
-			const target = belowTarget(t, standing, writings[0]?.written)
-			const choice = x.below
-			const below: Below =
-				choice.kind === "read only"
-					? { kind: "read only", level: choice.level, relation: target.relation }
-					: { kind: "write", level: choice.level, form: choice.form, ...target, read: choice.read }
-			return { kind: "below", session: direct, writer: direct, below, after: undefined }
-		}
 		applied()
 		const done = Arr.map(writings, (w) => writtenBy(env, "direct", w.written, w.form))
 		const replacements = Arr.flatMap(done, (w) => w.replacements)
@@ -991,17 +938,6 @@ const resolveRaceGen =
 const zeros: ReadonlyArray<number> = [0, 0, 0, 0, 0, 0]
 
 /**
- * A planted transaction's statement below SERIALIZABLE, as the full writer swarm's first choices make it: an insertion
- * at the lowest level, reading first. A transaction that runs another writer never reads it.
- */
-const plantedBelow: BelowChoice = {
-	kind: "write",
-	level: "read uncommitted",
-	form: "insert",
-	read: true
-}
-
-/**
  * A planted transaction as `writer`: one threat, in `form`, drawing a fact by `values`, its kind drawn under
  * `threatSwarm`, making every constraint immediate.
  */
@@ -1014,7 +950,6 @@ const plantedTxn = (
 	writer,
 	immediacy: "every constraint",
 	threats: [{ pick: 0, form, values }],
-	below: plantedBelow,
 	threatSwarm
 })
 
@@ -1286,7 +1221,7 @@ const runsPerTest = 30
  * What a race case notes: each threat it draws (and the first two transactions' threats as a pair), each shape its
  * threats give, a direct replacement, a step issued between a replacement's deletion and its insertion, a lock wait, a
  * deadlock PostgreSQL broke (and one broken while another session could move), the strategy, every recorded outcome
- * and abort cause, each planted writer's case, and the writer mix it ran, each transaction by its kind (a law or a variant is an identity, never a feature).
+ * and abort cause, and the writer mix it ran, each transaction by its kind (a law or a variant is an identity, never a feature).
  */
 type RaceFeature =
 	| `threat: ${ThreatKind}`
@@ -1300,16 +1235,11 @@ type RaceFeature =
 	| "pct"
 	| `${WriterKind} ${(Outcome | GrizzleSettled)["kind"]}`
 	| `aborted: ${DirectAbort["kind"]}`
-	| BelowFeature
 	| `mix: ${TxnMix} vs ${TxnMix}`
 	| Mode
 
-/** What one transaction of a race is: grizzle's write, a direct one (its constraints deferred or immediate), or below SERIALIZABLE. */
-type TxnMix =
-	| "grizzle"
-	| "direct"
-	| `direct, ${Exclude<Immediacy, "deferred">} immediate`
-	| `below at ${BelowSerializable}`
+/** What one transaction of a race is: grizzle's write, or a direct one (its constraints deferred or immediate). */
+type TxnMix = "grizzle" | "direct" | `direct, ${Exclude<Immediacy, "deferred">} immediate`
 
 /** A transaction's place in the writer mix. */
 const txnMix = (x: LawTxn): TxnMix =>
@@ -1317,14 +1247,12 @@ const txnMix = (x: LawTxn): TxnMix =>
 		? x.immediate === "deferred"
 			? "direct"
 			: `direct, ${x.immediate} immediate`
-		: x.kind === "below"
-			? `below at ${x.below.level}`
-			: "grizzle"
+		: "grizzle"
 
 /**
  * What every race suite's population must reach: every threat, a source moved out of the anchor's group, a lock wait,
  * both kinds of writer accepted, a deletion beside an insertion at one key for the anchor and for a source, a direct
- * replacement with another writer's step inside its window, and a planted writer refused by the guard.
+ * replacement with another writer's step inside its window.
  */
 const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	...Arr.map(threatKinds, (k) => `threat: ${k}` as const),
@@ -1335,21 +1263,18 @@ const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"a deletion beside an insertion at the anchor's key",
 	"a deletion beside an insertion at a source's key",
 	"replacement",
-	"inside a replacement's window",
-	"refused by the guard"
+	"inside a replacement's window"
 ]
 
 /**
- * What a population over closed relations alone must reach: its insertions and a planted writer refused by the guard.
- * Its facts are inserted, never changed or deleted, so no threat moves, replaces or deletes one, no replacement opens a
+ * What a population over closed relations alone must reach: its insertions. Its facts are inserted, never changed or deleted, so no threat moves, replaces or deletes one, no replacement opens a
  * window, and from a lawful seed whose anchor is stored an insertion meets no lock and changes nothing a writer's
  * acceptance needs.
  */
 const closedSituations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"threat: insert source",
 	"threat: insert anchor",
-	"threat: reinsert source",
-	"refused by the guard"
+	"threat: reinsert source"
 ]
 
 /** What a population must reach by its mode: every situation where a relation is open, its insertions where none is. */
@@ -1400,11 +1325,6 @@ const runRace = <P>(
 		}
 		if (race.replacing.size > 0) {
 			c.note("replacement")
-		}
-		for (const x of race.txns) {
-			if (x.kind === "below") {
-				c.noteAll(belowFeaturesOf(env.host, x.below))
-			}
 		}
 		const [first, second] = race.threats
 		for (const a of defined(first, "a race's first transaction")) {
@@ -1470,8 +1390,8 @@ const runRace = <P>(
 /**
  * Generated law races: two or three transactions that threaten one law at one anchor, explored in every order the
  * database lets them take, or under a PCT schedule when there are too many, and judged by the history oracle. Every
- * writer runs SERIALIZABLE, so PostgreSQL's SSI orders every write and every law's reads; a writer below SERIALIZABLE
- * is a planted case, refused at its write.
+ * writer runs READ COMMITTED: a grizzle writer's flight takes the borrows its proof names, and every writer's laws are
+ * judged at COMMIT under the judge's locks.
  *
  * A race is drawn per case from a family's own vocabulary of threats: it picks one of the
  * schema's laws, an anchor of it in a lawful initial state (a target fact of a containment or a coverage), and for each
@@ -1500,10 +1420,8 @@ const runRace = <P>(
  * every transaction has operations and every race has its two or three transactions.
  *
  * Each transaction runs as a grizzle writer (`g` or `h`), a direct psql writer (setting its constraints IMMEDIATE after
- * its last statement or not, and applying each put as the SQL put its relation admits or as a replacement), or a
- * planted psql writer below SERIALIZABLE that runs one write of a drawn form on the relation its first threat writes,
- * all drawn by the case's swarm. Every interleaving is a history: every planted writer refused at its write and
- * committing nothing, no law violated, every abort a concurrency failure, and serial orders respecting real time
+ * its last statement or not, and applying each put as the SQL put its relation admits or as a replacement), drawn by
+ * the case's swarm. Every interleaving is a history: no law violated, every abort a concurrency failure, and serial orders respecting real time
  * explaining every outcome, each refusal naming a law violated at its place. Which writer is refused or aborted, the
  * lock waits, the deadlock victim and the lock order are never asserted: they are the database's.
  *

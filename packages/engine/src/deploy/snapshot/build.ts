@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { BorrowLock } from "#compiler/core/certificate.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import {
 	canonicalEquals,
@@ -24,7 +25,7 @@ import {
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
-import { declaredAlike, identifierOf, type HeldName } from "#compiler/core/identity.ts"
+import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SchemaFingerprint as toSchemaFingerprint } from "#compiler/core/ids.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
@@ -105,11 +106,10 @@ import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
 import { type LivePlan, type LiveSource, noLive } from "#compiler/live/notify.ts"
 import type { ClosedNames, NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import { type TextDomainNames, textDomainNames } from "#compiler/physical/ddl/domains.ts"
-import { isolationFunctionIdent } from "#compiler/physical/ddl/isolation.ts"
 import { definitionMeanings } from "#compiler/physical/derived/meaning.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
-import { namedEdges, namedIdent } from "#compiler/physical/obligations/graph.ts"
+import { namedEdges, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	type PlannedGraph,
 	type PlannedReach,
@@ -814,7 +814,6 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 			case "table":
 			case "constant":
 			case "domain":
-			case "isolationTrigger":
 			case "immutableTrigger":
 			case "lawTrigger":
 			case "refusalFunction":
@@ -823,7 +822,6 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 			case "headStamp":
 			case "founding":
 			case "ruleLog":
-			case "isolationFunction":
 			case "snapshotGuard":
 			case "ruleJudge":
 			case "lawFunction":
@@ -904,8 +902,8 @@ const indexesCreatedBy = (
  * each closed relation's constants as readers address them, the installation's plan's, the foreign key graph's
  * cycles, its law model's, which planned them from every law, every table it installs with its
  * indexes (snapshotTablesOf), its live source, the types its plan casts its served parameters to
- * (InstallPlan.installedParams), its indexes as coverage reads them (Installation `indexSet`), and each role's certified
- * level (Installation `certification`). */
+ * (InstallPlan.installedParams), its indexes as coverage reads them (Installation `indexSet`), and its lock order and
+ * what its roles may write (Installation `borrows`). */
 export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	...derivedFacts(
 		installation.closed,
@@ -920,7 +918,8 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	proved: provedOf(installation),
 	planned: plannedGraph(installation.statements),
 	indexSet: installation.indexSet,
-	certification: installation.certification
+	borrows: installation.borrows,
+	roles: installation.worlds.flatMap((w) => w.roles.map((r) => ({ login: w.name, role: r.name })))
 })
 
 /**
@@ -1038,8 +1037,8 @@ export const derivedFacts = (
 })
 
 /** The target snapshot's content, built from the compiled installation of the current schema and workload, with the
- * bookkeeping tables' objects added to its manifest (deploy/ledger/ledger.ts bookkeepingTables): each table and its
- * SERIALIZABLE guard trigger in Setup, after the guard's function, the migrations ledger first, then the drift check's
+ * bookkeeping tables' objects added to its manifest (deploy/ledger/ledger.ts bookkeepingTables): each table in Setup,
+ * after the digest domain its digest columns name, the migrations ledger first, then the drift check's
  * proofs; every login's SELECT on the ledger in Publish, and the ledger among the tables of the live source's
  * publication (ledgerPublished), where the installation holds one. */
 export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
@@ -1047,12 +1046,10 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 		const { installation } = input
 		const schema = installation.names.schema
 		const objects: Array<ManifestObject> = []
-		/** Each bookkeeping table and its guard follow the isolation function the guard runs, so the first Setup file
-		 * creates the function before them. */
-		const bookkeeping = mapNonEmpty(bookkeepingTables, (b) => ({
-			object: b.object(schema),
-			guard: b.guard(schema)
-		}))
+		/** Each bookkeeping table follows the installation's digest domain, which its digest columns name, so the first
+		 * Setup file creates it after the domain (deploy/ledger/ledger.ts digestColumn). */
+		const bookkeeping = mapNonEmpty(bookkeepingTables, (b) => b.object(schema))
+		const digestDomain = qualifiedIdent("domain", schema, identifierOf(identity.digestDomain()))
 		const [ledger] = bookkeeping
 		/** The objects this adds to the installation's or rewrites, whose named edges it adds (`edges`). */
 		const added: Array<ManifestObject> = []
@@ -1064,12 +1061,15 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			} else {
 				objects.push(o)
 			}
-			if (o.kind === "isolationFunction") {
+			if (o.ident === digestDomain) {
 				for (const b of bookkeeping) {
-					objects.push(b.object, b.guard)
-					added.push(b.object, b.guard)
+					objects.push(b)
+					added.push(b)
 				}
 			}
+		}
+		if (!objects.includes(ledger)) {
+			defect("an installation's manifest creates its digest domain, which the bookkeeping tables follow")
 		}
 		const privileges = ledgerPrivilegesObject(schema, installationLogins(installation))
 		if (privileges !== undefined) {
@@ -1078,17 +1078,13 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 		}
 		/** The installation's edges, in its order (by the identities its objects' names were minted from), with every
 		 * object its statements name (physical/obligations/graph.ts namedEdges); then the bookkeeping tables'; then each
-		 * object this adds or rewrites (the bookkeeping tables, their guards, the ledger's privileges, the publication)
-		 * names, each edge once: the ledger's privileges after the ledger. */
+		 * object this adds or rewrites (the bookkeeping tables, the ledger's privileges, the publication) names, each edge
+		 * once: the ledger's privileges after the ledger. */
 		const stated = [
 			...installation.manifest.edges,
-			...bookkeeping.flatMap((b) => [
-				{ from: namedIdent("schema", schema), to: b.object.ident },
-				{ from: isolationFunctionIdent(schema), to: b.guard.ident },
-				{ from: b.object.ident, to: b.guard.ident }
-			]),
+			...bookkeeping.map((b) => ({ from: digestDomain, to: b.ident })),
 			...installation.manifest.objects.flatMap((o) =>
-				o.kind === "publication" ? [{ from: ledger.object.ident, to: o.ident }] : []
+				o.kind === "publication" ? [{ from: ledger.ident, to: o.ident }] : []
 			)
 		]
 		const edgeKey = (e: { readonly from: string; readonly to: string }): string =>
@@ -1570,11 +1566,14 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 			])
 		)
 	},
-	certification: d.certification.map((c) => ({
-		login: c.login,
-		role: c.role,
-		certificate: { level: c.certificate.level }
-	})),
+	borrows: {
+		order: d.borrows.order.map(
+			(l): BorrowLock =>
+				l.kind === "unit" ? { kind: "unit", unit: l.unit } : { kind: "series", relation: l.relation }
+		),
+		writes: d.borrows.writes.map((w) => ({ relation: w.relation, privileges: [...w.privileges] }))
+	},
+	roles: d.roles.map((r) => ({ login: r.login, role: r.role })),
 	proved: Object.fromEntries(
 		Object.entries(d.proved).map(([law, relations]) => [
 			law,

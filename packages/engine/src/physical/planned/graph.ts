@@ -476,11 +476,11 @@ interface TableShape {
 /** A trigger the installation or a stand-up creates, before its function's body is walked for its events. */
 interface TriggerShape {
 	/**
-	 * Which of grizzle's triggers it is: a rule capture (sql/ast.ts CreateTransitionTrigger), an isolation guard
-	 * (CreateGuardTrigger), an immutability guard (CreateImmutableGuardTrigger), all fired at the end of their statement;
+	 * Which of grizzle's triggers it is: a rule capture (sql/ast.ts CreateTransitionTrigger) or an immutability guard
+	 * (CreateImmutableGuardTrigger), both fired at the end of their statement;
 	 * or a constraint trigger (CreateConstraintTrigger), the rule judge's arm's among them, deferred to COMMIT.
 	 */
-	readonly kind: "capture" | "guard" | "immutable" | "constraint"
+	readonly kind: "capture" | "immutable" | "constraint"
 	readonly table: string
 	readonly events: ReadonlyArray<{
 		readonly event: PlannedEventKind
@@ -493,7 +493,6 @@ interface TriggerShape {
 const firesOf = (kind: TriggerShape["kind"]): PlannedTrigger["fires"] => {
 	switch (kind) {
 		case "capture":
-		case "guard":
 		case "immutable":
 			return "immediate"
 		case "constraint":
@@ -508,17 +507,6 @@ interface WalkedTrigger {
 	readonly fires: PlannedTrigger["fires"]
 	readonly walked: Walked
 }
-
-/** Every event a statement trigger on any write fires on: the isolation guard's (sql/ast.ts CreateGuardTrigger). */
-const everyEvent: ReadonlyArray<{
-	readonly event: PlannedEventKind
-	readonly columns: ReadonlyArray<string>
-}> = [
-	{ event: "insert", columns: [] },
-	{ event: "update", columns: [] },
-	{ event: "delete", columns: [] },
-	{ event: "truncate", columns: [] }
-]
 
 /**
  * The installation's tables, domains, views, policies, triggers and functions as the graph reads them off its
@@ -647,14 +635,6 @@ class Indexed {
 					function: s.function
 				})
 				return
-			case "createGuardTrigger":
-				this.triggers.push({
-					kind: "guard",
-					table: printObjectName(s.table),
-					events: everyEvent,
-					function: s.function
-				})
-				return
 			case "createImmutableGuardTrigger":
 				this.triggers.push({
 					kind: "immutable",
@@ -707,8 +687,7 @@ class Indexed {
 			case "createExtension":
 			case "lockTable":
 			case "comment":
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
 			case "setConstraintsImmediate":

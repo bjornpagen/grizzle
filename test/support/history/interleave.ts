@@ -1,10 +1,8 @@
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, type Scope } from "effect"
 import { checkHistory, type History, type Recorded } from "#test/support/history/check.ts"
 import type { GrizzleWriter } from "#test/support/history/families.ts"
 import type { Immediacy } from "#test/support/history/model.ts"
-import { type Below, belowDeparture, readSql, writeSql } from "#test/support/history/refused.ts"
 import {
-	belowSpelling,
 	classifyDirect,
 	directClassifier,
 	type GrizzleRun,
@@ -23,7 +21,6 @@ import {
 import type { SqlError } from "#test/support/pg.ts"
 import { type Actors, openActors } from "#test/support/schedules/actors.ts"
 import {
-	type ActionStep,
 	allowed,
 	type Exploration,
 	type Footprint,
@@ -36,7 +33,7 @@ import {
 	type Txn,
 	type TxnResult
 } from "#test/support/schedules/interleave.ts"
-import { beginSerializableAction } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import type { PsqlProcessError, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -48,8 +45,8 @@ export type { GrizzleWriter }
 export type DirectWriter = "a" | "b" | "c"
 
 /**
- * One transaction of an exploration: a grizzle writer's apply, a direct writer's SERIALIZABLE transaction, or a
- * planted writer's below SERIALIZABLE. `writer` names the writer whose transactions run in order on one connection,
+ * One transaction of an exploration: a grizzle writer's apply, or a direct writer's READ COMMITTED transaction.
+ * `writer` names the writer whose transactions run in order on one connection,
  * its session's actor; `after` is the session of that writer's previous transaction, which must finish first.
  */
 export type LawTxn = (
@@ -65,7 +62,6 @@ export type LawTxn = (
 			readonly immediate: Immediacy
 			readonly ops: ReadonlyArray<HostOp>
 	  }
-	| { readonly kind: "below"; readonly writer: DirectWriter; readonly below: Below }
 ) & {
 	readonly session: string
 	readonly after: string | undefined
@@ -116,36 +112,6 @@ const reach = (host: HostSchema, relations: ReadonlyArray<string>): Footprint =>
 const immediateSql = (immediate: Immediacy): ReadonlyArray<string> =>
 	immediate === "deferred" ? [] : ["SET CONSTRAINTS ALL IMMEDIATE"]
 
-/** A planted writer's actions as written: its BEGIN below SERIALIZABLE, its read, its write, and its COMMIT. */
-const belowSteps = (env: HistoryEnv, b: Below): ReadonlyArray<ActionStep> => {
-	const footprint = reach(env.host, [b.relation])
-	const spelling = belowSpelling(env)
-	const action = (label: string, a: ActionStep["action"]): ActionStep => ({
-		label,
-		action: a,
-		footprint
-	})
-	const begin = action(`BEGIN ISOLATION LEVEL ${Str.toUpperCase(b.level)}`, {
-		_tag: "BeginBelow",
-		level: b.level
-	})
-	const readStep = (sql: string) => action(sql, { _tag: "Sql", sql })
-	const commit = action("COMMIT", { _tag: "Commit" })
-	switch (b.kind) {
-		case "read only":
-			return [begin, readStep(readSql(spelling, b.relation)), commit]
-		case "write": {
-			const write = writeSql(spelling, env.host, b)
-			return [
-				begin,
-				...(b.read ? [readStep(readSql(spelling, b.relation))] : []),
-				action(write, { _tag: "Sql", sql: write }),
-				commit
-			]
-		}
-	}
-}
-
 /** The explorer's transactions of `txns`, and the grizzle runs they record. */
 const txnsOf = (
 	env: HistoryEnv,
@@ -179,7 +145,7 @@ const txnsOf = (
 				return {
 					session: t.session,
 					kind: "direct",
-					begin: beginSerializableAction,
+					begin: beginReadCommittedAction,
 					steps: [
 						...Arr.map(writeSteps(env, t.ops), (w) =>
 							interleaveStep(w.sql, reach(env.host, [w.relation]))
@@ -197,18 +163,15 @@ const txnsOf = (
 					end: "commit",
 					after
 				}
-			case "below":
-				return { session: t.session, kind: "scripted", steps: belowSteps(env, t.below), after }
 		}
 	})
 
 /**
- * What one transaction of an interleaving adds to its history: its record, nothing (a planted writer that met its case's
- * refusal and committed nothing), or why it departs from what its writer can do.
+ * What one transaction of an interleaving adds to its history: its record, or why it departs from what its writer can
+ * do.
  */
 type Entry =
 	| { readonly kind: "recorded"; readonly recorded: Recorded }
-	| { readonly kind: "planted" }
 	| { readonly kind: "departs"; readonly why: string }
 
 interface Head {
@@ -226,14 +189,6 @@ const entryOf = (
 	seen: ReadonlyMap<string, GrizzleRun>
 ): Effect.Effect<Entry> => {
 	switch (t.kind) {
-		case "below": {
-			const why = belowDeparture(env.host, env.rig.installed.schema, t.below, result.outcomes)
-			return Effect.succeed(
-				why === undefined
-					? { kind: "planted" }
-					: { kind: "departs", why: `${t.session}, planted: ${why}` }
-			)
-		}
 		case "grizzle": {
 			const run = seen.get(t.session)
 			return Effect.succeed(
@@ -289,8 +244,8 @@ const directEntry = (
 }
 
 /**
- * The history an interleaving of `txns` from `initial` made, read back as the owner, or why a planted writer's run
- * departs from its case.
+ * The history an interleaving of `txns` from `initial` made, read back as the owner, or why a transaction's run departs
+ * from what its writer can do.
  */
 const historyOf = (
 	env: HistoryEnv,
@@ -313,9 +268,7 @@ const historyOf = (
 			if (entry.kind === "departs") {
 				return entry.why
 			}
-			if (entry.kind === "recorded") {
-				recorded.push(entry.recorded)
-			}
+			recorded.push(entry.recorded)
 		}
 		return { host: env.host, initial, recorded, committed }
 	})
@@ -324,14 +277,12 @@ const historyOf = (
  * Interleavings of law-family transactions, judged by the history oracle.
  *
  * A test names transactions as host operations, each on a writer: a psql direct writer, whose steps are its statements
- * (writeSteps) and its COMMIT in one SERIALIZABLE transaction; a grizzle writer, whose one step is the db.apply of
- * their ChangeSet; or a planted psql writer below SERIALIZABLE, whose steps are its BEGIN at its level, its read, its
- * write and its COMMIT, as written. One writer's transactions run in order on one connection, each starting once the
+ * (writeSteps) and its COMMIT in one READ COMMITTED transaction; or a grizzle writer, whose one step is the db.apply of
+ * their ChangeSet. One writer's transactions run in order on one connection, each starting once the
  * one before it finished. The explorer runs them in the orders its strategy chooses, from the initial state each time,
  * and each interleaving is a history: its committed state is read back and checked as a generated history's is, so the
- * model of allowed outcomes is the host's, not a table written per test. An interleaving passes when every planted
- * writer met its case's refusal and committed nothing, no law is violated, every abort has a concurrent cause, and
- * serial orders respecting the interleaving's real-time order explain every outcome, refusals and their laws and
+ * model of allowed outcomes is the host's, not a table written per test. An interleaving passes when no law is
+ * violated, every abort has a concurrent cause, and serial orders respecting the interleaving's real-time order explain every outcome, refusals and their laws and
  * witnesses included.
  *
  * A direct transaction marked immediate sets every constraint IMMEDIATE after its last statement, as a step of its own:

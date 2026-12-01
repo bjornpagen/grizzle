@@ -3,7 +3,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Predicate, Result } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import {
-	excludesNothing,
+	nothingImmediate,
 	type Frame,
 	oneShotStatement,
 	readFrame,
@@ -176,7 +176,7 @@ export const runCase = (x: AdviceCase) =>
 				const frame: Frame =
 					x.path === "read"
 						? readFrame(prologue, noAdvice)
-						: writeFrame(prologue, "serializable", excludesNothing, noAdvice)
+						: writeFrame(prologue, nothingImmediate, noAdvice)
 				const statement = oneShotStatement(
 					testSql(
 						x.path === "read"

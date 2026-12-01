@@ -10,7 +10,7 @@ import type {
 	ServedRole,
 	ServedRoles
 } from "#adapter/types/layer.ts"
-import type { AnyLogin, AnyRole, Isolation } from "#compiler/plan/common.ts"
+import type { AnyLogin, AnyRole } from "#compiler/plan/common.ts"
 import {
 	builtMark,
 	CompileError,
@@ -44,19 +44,13 @@ import type { ServedLive } from "#compiler/plan/serve.ts"
  * servedFile), which rebuilds every value JSON cannot hold and takes every other member as it is: no code reads the
  * file's JSON form but that reader. A value that reader refuses, one no `grizzle generate` wrote or one of another
  * format, is thrown as its CompileError (MalformedArtifact, ArtifactFormat), as every public builder throws its refusal.
- * The login holds the file read, whose roles' names are each a token Db.open takes, each with the level generate
- * certified its writes at, whose login's PostgreSQL role names its credential (roleNameOf), and whose live source names
+ * The login holds the file read, whose roles' names are each a token Db.open takes, whose login's PostgreSQL role names its credential (roleNameOf), and whose live source names
  * the installation's decoder login; DbLayer.make loads the rest from it, once, when the layer is built.
  */
 
-/** The token of the role `role` of the served login `login` over the base `base`, its writes begun at `isolation`. */
-const servedRole = <R, P>(
-	base: string,
-	login: string,
-	role: string,
-	isolation: Isolation
-): ServedRole<R, P> =>
-	Object.freeze({ ...builtMark, kind: "servedRole", base, login, role, isolation })
+/** The token of the role `role` of the served login `login` over the base `base`. */
+const servedRole = <R, P>(base: string, login: string, role: string): ServedRole<R, P> =>
+	Object.freeze({ ...builtMark, kind: "servedRole", base, login, role })
 
 /** The decoder of a served login that serves no read. */
 const noDecoder: ServedDecoder = Object.freeze({ kind: "none" })
@@ -105,7 +99,7 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 	const roles: Record<string, ServedRole<unknown, unknown>> = {}
 	const names = Arr.map(read.roles, (role) => role.name)
 	for (const role of read.roles) {
-		roles[role.name] = servedRole(read.base, name, role.name, role.isolation)
+		roles[role.name] = servedRole(read.base, name, role.name)
 	}
 	Object.freeze(roles)
 	if (!isServedRoles<L>(roles, names)) {

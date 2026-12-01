@@ -20,8 +20,7 @@ export type ChangeVariants =
  * One program of a login's workloads, compiled once by the layer for one role: a query or ordered query, read for its
  * rows, its parameters a clocked member binds bound to the database's clock; an ordered query that pages (paged), with
  * its page template; a key, whose lookup query reads by the key's values, each read called as its Description says
- * (engine program/workload/value.ts readCalled), its level generate's to infer (engine core/isolation.ts
- * ReadIsolation): live, or answered
+ * (engine program/workload/value.ts readCalled), each one statement READ COMMITTED READ ONLY: live, or answered
  * at its call's instant alone, as an answered(...) or a clocked member is; or a ChangeSet, compiled for each set of its
  * fill contexts that may hold a fact, since a write into a query entry compiles for the contexts the Db's claims hold
  * (write/frontend/entry.ts).

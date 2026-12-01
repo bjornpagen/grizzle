@@ -1,24 +1,27 @@
 /**
  * What fills each placeholder of a statement under the installation's codes: a declared parameter's text codec or array
- * encoder, a write's member slot's array encoder, a stratum's nested rows' column, or a page fill. A lowered statement
+ * encoder, a write's member slot's array encoder, a stratum's nested rows' column, a lock kind's rank, or a page fill. A lowered statement
  * holds its placeholders as data (lower/conservative/types.ts ConservativeParamSlot); a template's spec and a loaded
  * write (runtime/write/flight.ts) hold them with these encoders.
  */
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	memberArray,
 	normalArray,
 	positionalColumns,
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
-import { paramEncoder } from "#compiler/codec/scalar.ts"
+import { countParam, paramEncoder } from "#compiler/codec/scalar.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeclaredSlot, ParamSlot, WriteSlot } from "#compiler/ir/products.ts"
 import type {
 	ArrayPart,
 	DeclaredValue,
+	LockRank,
 	MemberParamSlot,
 	PageParamSlot,
 	PageStatementSlot,
+	RankParamSlot,
 	ServedSlot,
 	SlotColumn,
 	WriteParamSlot
@@ -89,13 +92,35 @@ const pageSlotOf = (slot: PageParamSlot): Extract<ParamSlot, { readonly kind: "p
 	fill: slot.fill
 })
 
-/** What fills a write statement's placeholder under the installation's codes: a declared parameter's or a member
- * slot's, with its encoder, a column of a stratum's nested rows, which the binding encodes, or the admission's, the
- * declared parameter's it admits. */
+/**
+ * What fills a lock kind's rank placeholder: the rank `ranks` gives its kind, written once as an int8's text.
+ * Certification ranks every kind a write borrows, so a kind it does not rank is a defect.
+ */
+const rankSlotOf = (
+	slot: RankParamSlot,
+	ranks: ReadonlyArray<LockRank>
+): Extract<WriteSlot, { readonly kind: "rank" }> => {
+	const lock = slot.lock
+	const ranked = defined(
+		ranks.find((r) =>
+			r.lock.kind === "unit"
+				? lock.kind === "unit" && r.lock.unit === lock.unit
+				: lock.kind === "series" && r.lock.relation === lock.relation
+		),
+		"the rank of every lock kind a write borrows"
+	)
+	return { kind: "rank", text: countParam(ranked.rank) }
+}
+
+/** What fills a write statement's placeholder under the installation's codes and the write's lock ranks: a declared
+ * parameter's or a member slot's, with its encoder, a column of a stratum's nested rows, which the binding encodes, the
+ * admission's, the declared parameter's it admits, or a lock kind's rank. */
 export const writeSlotOf =
-	(codes: Codebook) =>
+	(codes: Codebook, ranks: ReadonlyArray<LockRank>) =>
 	(slot: ServedSlot<WriteParamSlot>): WriteSlot => {
 		switch (slot.kind) {
+			case "rank":
+				return rankSlotOf(slot, ranks)
 			case "member":
 				return memberSlotOf(slot, codes)
 			case "nestedRows":

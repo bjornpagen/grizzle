@@ -267,8 +267,8 @@ export interface Domain {
 
 /**
  * A function of the schema: the schema's functions its body calls, which pin them, and what it returns when it is a
- * constant the model computes: a constant's RETURN expression, or a pack's codes. A PL/pgSQL function (a refusal,
- * advance or isolation function) is opaque.
+ * constant the model computes: a constant's RETURN expression, or a pack's codes. A PL/pgSQL function (a refusal or
+ * advance function) is opaque.
  */
 export interface Function {
 	readonly body:
@@ -2552,8 +2552,6 @@ class Model {
 			case "values":
 			case "context":
 			case "probe":
-			case "met":
-			case "metRows":
 				return unevaluable(`a FROM source of kind ${source.kind}`)
 		}
 	}
@@ -2624,8 +2622,6 @@ class Model {
 			case "values":
 			case "context":
 			case "probe":
-			case "met":
-			case "metRows":
 				return unevaluable(`a FROM source of kind ${source.kind}`)
 		}
 	}
@@ -3755,7 +3751,6 @@ class Model {
 					this.#relation(t)
 				}
 				return
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createTransitionTrigger":
 				if (this.#ours(s.table)) {
@@ -4134,8 +4129,7 @@ class Model {
 			case "delete":
 			case "merge":
 			case "stubConstant":
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
 				throw new Error(`the model of a migration's DDL has no ${s.kind} statement`)

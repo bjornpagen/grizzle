@@ -20,7 +20,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 
 /**
  * The live world's direct SQL writer: a session of the role's login that has taken on the role, as the README's direct
- * writer is, writing each commit of a history in one SERIALIZABLE transaction of statements built as typed ASTs over the
+ * writer is, writing each commit of a history in one READ COMMITTED transaction of statements built as typed ASTs over the
  * installation's tables (test/support/oracle/install/model.ts OracleTable) and emitted, never written.
  */
 
@@ -148,16 +148,12 @@ export const fenceStatement = (plan: InstallPlan, id: number): string =>
 export const commitStatements = (plan: InstallPlan, commit: LiveCommit): ReadonlyArray<string> =>
 	Arr.flatMap(writesOf(commit), (write) => writeStatements(plan, write))
 
-/** Whether a failure is one PostgreSQL asks a SERIALIZABLE transaction to run again for: 40001 or 40P01. */
-const transient = (error: unknown): boolean => {
-	const code = pgErrorFields(error)?.code
-	return code === "40001" || code === "40P01"
-}
+/** Whether a failure is one PostgreSQL asks a READ COMMITTED transaction to run again for: a deadlock's victim, 40P01. */
+const transient = (error: unknown): boolean => pgErrorFields(error)?.code === "40P01"
 
 /**
- * Commits `statements` in one SERIALIZABLE transaction of `session`, run again from its BEGIN, as an application runs
- * a transaction again, while PostgreSQL refuses it as transient: a re-run of a subscription beside it may be its
- * serialization's other side. Any other failure fails the case. The transaction commits once, so the history's
+ * Commits `statements` in one READ COMMITTED transaction of `session`, run again from its BEGIN, as an application runs
+ * a transaction again, while PostgreSQL makes it a deadlock's victim. Any other failure fails the case. The transaction commits once, so the history's
  * commits are exactly its commits, in order.
  */
 export const commitDirectly = (

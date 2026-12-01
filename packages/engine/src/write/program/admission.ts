@@ -111,6 +111,7 @@ const widenedStep = (step: OwnStep, needs: Needs): OwnStep => {
 		case "carrier":
 		case "single":
 		case "familyWrite":
+		case "borrow":
 			return step
 	}
 }

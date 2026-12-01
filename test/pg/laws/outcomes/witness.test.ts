@@ -156,14 +156,7 @@ export const statementTimeNativeViolationsAreRaisedUnderTheirLawsConstraintAndAS
 				since: "2026-11-22"
 			}
 		],
-		kills: [
-			{
-				file: "packages/engine/src/write/probe.ts",
-				original: "\t\t() => withinRow(w.cx, u, (f) => col(rows, column(f)))",
-				replacement: "\t\t() => []",
-				why: "A met row at SERIALIZABLE is classed at a guarded key wherever a stored row inside its guards agrees with it at the key's fields, its own guards unread: a member who is no captain, refused by the email key, is classed at the captain key, which comes first, and the served write names the captain key's law."
-			}
-		]
+		kills: []
 	})
 
 /**

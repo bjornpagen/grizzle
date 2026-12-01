@@ -2,11 +2,10 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
-import { type ReasonAt, reasonsOf, type RoleCertificate } from "#compiler/core/certificate.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { clockedMember, workload } from "#compiler/program/workload/value.ts"
@@ -28,6 +27,7 @@ import { servedFile } from "#compiler/served/json.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
@@ -168,36 +168,15 @@ export const caseGen: Gen<Case> = (source) => {
 }
 
 export type Feature =
-	| "a role certified READ COMMITTED"
-	| "a role certified SERIALIZABLE for its own statements"
+	| "a member that borrows a lock"
+	| "a member that borrows none"
+	| "a member the borrow rules refuse"
 	| "the reclaim, clocked"
 	| "a key bound to the reading"
 	| "a range read of what is due"
 	| "a whole key read by the reading"
 	| "a clocked read of a relation no live read reads"
 	| "a clocked read beside a live read of its relation"
-
-/** A certificate as the comparison reads it: its level, and each reason's condition, member and relation, in order. */
-/** A reason's place as the line spells it: its member and its relation, `-` for each it names none of. */
-const placeOf = (at: ReasonAt): string => {
-	switch (at.kind) {
-		case "role":
-			return "-:-"
-		case "relation":
-			return `-:${at.relation}`
-		case "member":
-		case "statement":
-			return `${at.member}:${at.relation}`
-	}
-}
-
-const certified = (certificate: RoleCertificate): string =>
-	certificate.level === "readCommitted"
-		? "readCommitted"
-		: `serializable ${Arr.join(
-				Arr.map(reasonsOf(certificate.why), (r) => `${r.condition}:${placeOf(r.at)}`),
-				" "
-			)}`
 
 const file = `${repoRoot}app/grizzle.config.ts`
 
@@ -219,13 +198,27 @@ const programsOf = (c: Case, clocked: boolean): Readonly<Record<string, unknown>
 	)
 }
 
-/** One compile of a case's programs: each role's certificate, its served file, and the snapshot's live tables. */
+/**
+ * One compile of a case's programs: each change member's proof, its borrows and its faults, by its name
+ * (test/support/change-login.ts compiledMembers); and the draft generate makes of them, its served file and the
+ * snapshot's live tables, or none where generate refuses a member (BorrowRefused), the refusal as text.
+ */
 export const compiled = (c: Case, clocked: boolean) =>
 	Effect.gen(function* () {
 		const worker = role(Box, "worker", wholeEntriesOf(Box), {
 			insert: ["Step", "Claim", "Stamp", "Wanted"]
 		})
 		const app = login(Box, "app", [worker], { workload: [workload(Box, programsOf(c, clocked))] })
+		const proofs = Rec.fromEntries(
+			Arr.map(
+				compiledMembers(changeLogin(app)),
+				(m) =>
+					[
+						m.member,
+						{ borrows: m.entry.compiled.locks.borrows, faults: m.entry.compiled.locks.faults }
+					] as const
+			)
+		)
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
@@ -240,13 +233,24 @@ export const compiled = (c: Case, clocked: boolean) =>
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const schemaCompiled = yield* Effect.fromResult(compileSchema(configured))
-		const draft = yield* draftSchema(
-			schemaCompiled,
-			emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-			[],
-			noDeclarations,
-			silentPhases
+		const drafted = yield* Effect.result(
+			draftSchema(
+				schemaCompiled,
+				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+				[],
+				noDeclarations,
+				silentPhases
+			)
 		)
+		if (Result.isFailure(drafted)) {
+			const reason = drafted.failure.reason
+			assert.ok(
+				reason._tag === "DraftRefused" && reason.error.reason._tag === "BorrowRefused",
+				`the draft is served or refused by the borrow rules, not ${drafted.failure.message}`
+			)
+			return { proofs, draft: { kind: "refused", message: drafted.failure.message } } as const
+		}
+		const draft = drafted.success
 		const served = draft.served
 		assert.ok(served.kind === "logins", "a schema with a login plans its logins")
 		const entries = yield* eachServedFile(
@@ -261,17 +265,18 @@ export const compiled = (c: Case, clocked: boolean) =>
 			"the served file of login app"
 		)
 		return {
-			certificates: Rec.fromEntries(
-				Arr.map(served.certification, (i) => [i.role, certified(i.certificate)] as const)
-			),
-			text: entry.text,
-			file: succeeded(servedFile(jsonOf(entry.text)), "the served file"),
-			live: new Set(
-				draft.snapshot.live.kind === "reads"
-					? Arr.map(draft.snapshot.live.tables, (t) => t.relation)
-					: []
-			)
-		}
+			proofs,
+			draft: {
+				kind: "served",
+				text: entry.text,
+				file: succeeded(servedFile(jsonOf(entry.text)), "the served file"),
+				live: new Set(
+					draft.snapshot.live.kind === "reads"
+						? Arr.map(draft.snapshot.live.tables, (t) => t.relation)
+						: []
+				)
+			}
+		} as const
 	})
 
 /** The members of the served file's one role, by name. */

@@ -31,15 +31,19 @@ export const RangeOwner = relation(
 	["id", "during"]
 )
 
+/** A member of a range-keyed owner's counted family, keyed by its owner's id first, so it sits in its owner's unit. */
 export const RangeMember = relation(
 	"RangeMember",
-	{ member: int4, g: int4, gd: range(int4), x: int4 },
-	["member"]
+	{ id: int4, member: int4, gd: range(int4), x: int4 },
+	["id", "member"]
 )
 
-const rangeFamily = counted(on(RangeMember, "g", "gd"), fin(RangeOwner, "n"))
+const rangeFamily = counted(on(RangeMember, "id", "gd"), fin(RangeOwner, "n"))
 
-/** The int4 sum over a counted family whose owner is keyed by an id and a range WITHOUT OVERLAPS, both mutable. */
+/**
+ * The int4 sum over a counted family whose owner is keyed by an id and a range WITHOUT OVERLAPS, both mutable, an owner
+ * and its members under the unit of their id.
+ */
 export const RangeEdited = schema(
 	"fin_range_edits",
 	[RangeOwner, RangeMember],
@@ -48,13 +52,12 @@ export const RangeEdited = schema(
 		fold(
 			rangeFamily,
 			Monoid.sum,
-			on(RangeMember, "g", "gd", "x"),
+			on(RangeMember, "id", "gd", "x"),
 			on(RangeOwner, "id", "during", "end")
 		),
 		mutable(RangeOwner),
 		mutable(RangeMember),
-		unit("Ranged", { id: int4 }),
-		unit("Counted", { member: int4 })
+		unit("Ranged", { id: int4 })
 	]
 )
 

@@ -2,8 +2,10 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
+import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { catchRefusal, KeyLedger, unwrap } from "#compiler/core/canonical.ts"
+import type { InstalledWrite, LockOrder } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import {
@@ -13,8 +15,8 @@ import {
 	identifierOf
 } from "#compiler/core/identity.ts"
 import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { LawModel } from "#compiler/laws/model/model.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
@@ -44,11 +46,10 @@ import {
 } from "#compiler/physical/ddl/domains.ts"
 import { addFunctions } from "#compiler/physical/ddl/functions.ts"
 import { addImmutableGuards } from "#compiler/physical/ddl/immutable.ts"
-import { readCommittedRelations } from "#compiler/physical/ddl/isolation.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import { addDataStepRecheck, type DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
-import { addWorlds, grantedPrivileges, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
+import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
 import { addRules, type EveryRowCheck, routineRequests } from "#compiler/physical/ddl/rules.ts"
 import { addSeals } from "#compiler/physical/ddl/seal.ts"
 import { addStamps } from "#compiler/physical/ddl/stamps.ts"
@@ -66,7 +67,6 @@ import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref
 import { commentsOf } from "#compiler/physical/install/comments.ts"
 import type {
 	InstallExtension,
-	LoginFence,
 	RoleOfLogin,
 	ServedProgram
 } from "#compiler/physical/install/extension.ts"
@@ -155,9 +155,11 @@ export interface Installation extends InstallPlan {
 	/** Every identity the installation named an object by, ownership's, the law model's and the installer's, each as
 	 * often as it was minted: the census its comments passed. */
 	readonly identities: ReadonlyArray<Identity<IdentityKind>>
-	/** Each role of each login with its certificate, in login then role order: the level its writes begin at, and what
-	 * each table's guard trigger is installed by (physical/ddl/isolation.ts readCommittedRelations). */
-	readonly certification: ReadonlyArray<CertifiedRole>
+	/**
+	 * The installation's lock order and what every role may write (InstalledBorrows), which the snapshot records, so a
+	 * served compile of one login from it alone proves and ranks its writes as generate did.
+	 */
+	readonly borrows: InstalledBorrows
 	/** The live plan its extensions state, one (liveOf), whose footprint tables its live source publishes. */
 	readonly live: LivePlan
 	/**
@@ -184,13 +186,33 @@ export interface Installation extends InstallPlan {
 	readonly recheck: DataStepRecheck | undefined
 }
 
-/** A role's certificate as an installation holds it: its login, its name, and its level, the one fact of a certificate
- * (analysis/isolation/certify.ts RoleIsolation) the installation and its readers read. */
-export interface CertifiedRole {
-	readonly login: string
-	readonly role: string
-	readonly certificate: { readonly level: Isolation }
+/**
+ * An installation's borrow facts: the one order every call takes its locks in, its judge's among them
+ * (analysis/isolation/borrows.ts installationOrder), over the served writes' borrows its extensions state
+ * (InstallExtension `borrows`), and what every role may write (InstalledWrite).
+ */
+export interface InstalledBorrows {
+	readonly order: LockOrder
+	readonly writes: ReadonlyArray<InstalledWrite>
 }
+
+/**
+ * The borrows the extensions state of the installation's served writes (InstallExtension `borrows`, the served
+ * workload's alone), ordered with the judge's locks (installationOrder): an installation with no served workload orders
+ * its judge's locks alone.
+ */
+const borrowsOf = (
+	model: LawModel,
+	extensions: ReadonlyArray<InstallExtension>
+): InstalledBorrows => ({
+	order: unwrap(
+		installationOrder(
+			model,
+			extensions.flatMap((e) => e.borrows.members)
+		)
+	),
+	writes: extensions.flatMap((e) => e.borrows.writes)
+})
 
 /** Each role of the plan's logins, in login then role order. */
 const installedRoles = (plan: InstallPlan): ReadonlyArray<RoleOfLogin> =>
@@ -215,53 +237,6 @@ const statedOnce = <R extends RoleOfLogin>(
 		}
 	}
 	return stated
-}
-
-/**
- * The fences the extensions state, each login's once, of a login the plan installs: one stated twice, or of a login the
- * plan does not install, is a defect of the caller that compiled the workload over other logins than the
- * installation's.
- */
-const fencedOnce = (
-	plan: InstallPlan,
-	stated: ReadonlyArray<LoginFence>
-): ReadonlyArray<LoginFence> => {
-	for (const f of stated) {
-		if (
-			stated.filter((g) => g.login === f.login).length > 1 ||
-			!plan.logins.some(({ login }) => login.name === f.login)
-		) {
-			defect(`one fence statement of login ${f.login}, a login it installs`)
-		}
-	}
-	return stated
-}
-
-/**
- * Each role of the plan's logins at the level its certificate states, in login then role order: the certificate the
- * served workload's extension states for it (physical/access/extension.ts servedWorkloadExtension), which certified it
- * over every login's change members (program/isolation/certification.ts), or SERIALIZABLE where no extension states
- * one, as an installation with no served workload holds its roles, so their tables keep their guards. Each is stated
- * once, of a role the plan installs (statedOnce).
- */
-const certificationOf = (
-	plan: InstallPlan,
-	extensions: ReadonlyArray<InstallExtension>
-): ReadonlyArray<CertifiedRole> => {
-	const installed = installedRoles(plan)
-	const stated = statedOnce(
-		installed,
-		extensions.flatMap((e) => e.certifies),
-		"certificate"
-	)
-	return installed.map((r): CertifiedRole => ({
-		...r,
-		certificate: {
-			level:
-				stated.find((c) => c.login === r.login && c.role === r.role)?.certificate.level ??
-				"serializable"
-		}
-	}))
 }
 
 /**
@@ -436,12 +411,7 @@ export const installationOfPlan = (
 ): Result.Result<Installation, CompileError> =>
 	catchRefusal((): Installation => {
 		const { owned, model, planned } = basis
-		const certification = certificationOf(plan, options.extensions)
-		const levelOf = (login: string, role: string) =>
-			defined(
-				certification.find((c) => c.login === login && c.role === role),
-				`the certificate of role ${role} of login ${login}`
-			).certificate.level
+		const borrows = borrowsOf(model, options.extensions)
 		const b = new InstallBuilder({
 			owned,
 			checked: plan.checked,
@@ -450,14 +420,7 @@ export const installationOfPlan = (
 			settings,
 			library: plan.library,
 			keys,
-			readCommitted: readCommittedRelations(
-				plan.logins.flatMap(({ login, roles }) =>
-					roles.map(({ checked }) => ({
-						level: levelOf(login.name, checked.world.role.name),
-						privileges: grantedPrivileges(model, checked)
-					}))
-				)
-			)
+			order: borrows.order
 		})
 		const rosters = addRosters(b)
 		const variants = addVariants(b)
@@ -508,10 +471,6 @@ export const installationOfPlan = (
 				"carrier statement"
 			),
 			{ calls: options.extensions.flatMap((e) => e.calls), declared },
-			fencedOnce(
-				plan,
-				options.extensions.flatMap((e) => e.fences)
-			),
 			options.extensions.flatMap((e) => e.worldViews)
 		)
 		addLiveSource(b, live)
@@ -650,7 +609,7 @@ export const installationOfPlan = (
 			})),
 			worlds: worlds.worlds,
 			identities,
-			certification,
+			borrows,
 			live,
 			ruleChecks: rules.checks,
 			programAccess,

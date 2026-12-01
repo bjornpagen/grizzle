@@ -1,6 +1,6 @@
 import { Array as Arr, Duration, Effect, Fiber, Schedule } from "effect"
 import type { TransientReason } from "#adapter/errors/failures.ts"
-import { transientFailureOf } from "#adapter/outcomes/index.ts"
+import { deadlockRefusal } from "#adapter/errors/execution.ts"
 import { elapsed, type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	type FailedOutcome,
@@ -11,7 +11,6 @@ import {
 import type { Observed } from "#bench/harness/phases.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { UniqueAbort } from "#compiler/runtime/write/steps.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 
@@ -26,14 +25,13 @@ import { nothingReported, serverError } from "#test/support/server-error.ts"
  * with exponential backoff, while the attempt ended in a transient failure. A hand-written baseline and a
  * grizzle writer retry alike:
  * - a grizzle attempt is transient when it failed with TransientFailure, whose reason it reports;
- * - a hand-written attempt is transient when its SQLSTATE and constraint are one grizzle's own classification reads
- *   as a TransientFailure (packages/grizzle/src/adapter/outcomes transientFailureOf): 40001, 40P01, and a unique violation at a
- *   statement on a constraint the operation names in `uniqueAborts`.
+ * - a hand-written attempt is transient when its SQLSTATE is one grizzle's own classification reads as a
+ *   TransientFailure (packages/grizzle/src/adapter/errors/execution.ts deadlockRefusal): a deadlock's 40P01.
  * Any other failure ends the operation, and so does the last attempt the policy allows; the last outcome stands,
  * never an error, because a load tallies outcomes. Each discarded attempt is kept whole (its reason and, when the
  * server raised one, where it failed, at which statement, its SQLSTATE and constraint) with, when the gate supplies a
  * classifier, the gate's own label for it, so a gate can split retries the SQLSTATE does not tell apart (the queue's
- * item collision against seat collision, both 40001).
+ * item collision against seat collision).
  *
  * Lock waits are sampled from pg_stat_activity on an observer session while the load runs: each sample counts the
  * workers' backends whose wait event type is Lock. Sampling is an estimate; lockWaitSessionMs is the sum over samples
@@ -81,27 +79,21 @@ export const backoffOf = (policy: RetryPolicy): Schedule.Schedule<Duration.Durat
 	Schedule.exponential(Duration.millis(policy.baseMs))
 
 export interface RetryOptions {
-	/** The unique violations that are transient at the statement that raised them, by constraint. */
-	readonly uniqueAborts: ReadonlyArray<UniqueAbort>
 	/** The gate's label for a discarded attempt, tallied beside its reason; undefined leaves it unlabelled. */
 	readonly label: (failed: FailedOutcome) => string | undefined
 }
 
 /**
  * The transient reason of a hand-written attempt's failed outcome, by grizzle's own classification, or undefined when
- * it is none. A unique violation is transient only at the statement that raised it, as in the runtime.
+ * it is none.
  */
-const outcomeTransientReason = (
-	failed: FailedOutcome,
-	uniqueAborts: ReadonlyArray<UniqueAbort>
-): TransientReason | undefined =>
-	transientFailureOf(
+const outcomeTransientReason = (failed: FailedOutcome): TransientReason | undefined =>
+	deadlockRefusal(
 		serverError({
 			...nothingReported,
 			sqlstate: failed.sqlstate,
 			constraint: failed.constraint.kind === "named" ? failed.constraint.name : undefined
-		}),
-		failed.at === "statement" ? uniqueAborts : []
+		})
 	)?.reason
 
 /** A hand-written attempt's outcome as the harness sees it (see the head of this file). */
@@ -109,7 +101,7 @@ export const sqlAttempted = (outcome: Outcome, options: RetryOptions): Attempted
 	if (outcome.kind !== "failed") {
 		return { outcome, transient: undefined }
 	}
-	const reason = outcomeTransientReason(outcome, options.uniqueAborts)
+	const reason = outcomeTransientReason(outcome)
 	return {
 		outcome,
 		transient:

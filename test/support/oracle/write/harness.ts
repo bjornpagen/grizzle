@@ -21,7 +21,7 @@ import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/a
 import type { CompiledWrite } from "#compiler/write/program/compile.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 import type { AmbientFeature } from "#test/support/ambient.ts"
-import { inputArtifacts, testCompile } from "#test/support/compile.ts"
+import { inputArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import { messageOf } from "#test/support/message.ts"
 import type { AppliedOutcome, Fact, OracleState } from "#test/support/oracle/addwins.ts"
@@ -1095,8 +1095,8 @@ export interface Ran {
  *
  * Then the case is read a second time, by the three invariance relations: its facts stored otherwise through a fresh
  * reset, each relation's facts in another order and one value in its next spelling (../gen/restorage.ts, written by
- * the owner's SERIALIZABLE reset as a direct writer), and the side db.apply runs applied again under the complement of
- * the case's planner settings (../perturb.ts complementOf). The facts are the same, so it must give the oracle's
+ * the owner's READ COMMITTED reset as a direct writer), and the side db.apply runs applied again under the complement
+ * of the case's planner settings (../perturb.ts complementOf). The facts are the same, so it must give the oracle's
  * outcome again and agree exactly with its first reading. The conservative realization is the oracle's baseline, not
  * an answer an application receives, so only db.apply's side is read again.
  *
@@ -1145,8 +1145,8 @@ export type OfflineCompile = (changes: unknown) => EngineResult.Result<unknown, 
 /**
  * The run's writer over its declared schema `built`, the role the run's login serves (run.ts installTarget), compiling a
  * ChangeSet as a served compile compiles it, over the role's artifacts as a fresh installation's (test/support/compile.ts
- * inputArtifacts), at SERIALIZABLE, the level its compile states (adapter/served/forms.ts writeEntry), for no context:
- * what settles a case's read-backs before its run is installed (`settledCase`).
+ * inputArtifacts), at READ COMMITTED, the level every write begins at (engine served/forms.ts ServedSession), for no
+ * context: what settles a case's read-backs before its run is installed (`settledCase`).
  */
 export const offlineCompile = (built: WBuiltSchema): OfflineCompile => {
 	const writer = role(
@@ -1163,7 +1163,7 @@ export const offlineCompile = (built: WBuiltSchema): OfflineCompile => {
 	return (changes) =>
 		EngineResult.flatMap(prepared, ({ input, artifacts }) =>
 			EngineResult.flatMap(parsedChange(input, changes), (change) =>
-				compileParsed(artifacts, change, new Set(), "serializable", noClock, transactionClock)
+				compileParsed(artifacts, change, new Set(), writeLocks(artifacts), noClock, transactionClock)
 			)
 		)
 }

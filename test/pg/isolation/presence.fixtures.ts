@@ -11,8 +11,7 @@ import {
 	type Steered,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Fiber, Option, Order, Record as Rec } from "effect"
-import type { Isolation } from "#compiler/core/isolation.ts"
+import { Array as Arr, Effect, Fiber, Option, Order, Record as Rec, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Range, Type } from "#compiler/public/compute.ts"
 import { domain, natural, range, int4, int8 } from "#compiler/public/fields.ts"
@@ -22,7 +21,6 @@ import { clocked, workload } from "#compiler/public/workload.ts"
 import {
 	callStatements,
 	type InstalledShape,
-	servedLevel,
 	shapeTemplate,
 	writeBegin
 } from "#test/pg/isolation/support/race.ts"
@@ -57,10 +55,11 @@ const Presence = relation("Presence", { child: LearnerId, stage: natural, during
 const stretch = 3_000_000n
 
 /**
- * The presence shape under the name `name`: the role `learner`, whose one member `beacon` records the call's reading
- * of the database's clock at the child and stage its parameters name, as README's beacon does: one put of the window
- * from the earliest start to the latest end of the reading, [now, now + 1 µs), and every window of the stage within
- * 3 s of it, served clocked in microseconds.
+ * The presence shape under the name `name`: the role `learner`, whose member `beacon` records the call's reading of the
+ * database's clock at the child and stage its parameters name, as README's beacon does: one put of the window from the
+ * earliest start to the latest end of the reading, [now, now + 1 µs), and every window of the stage within 3 s of it,
+ * served clocked in microseconds; and whose member `mark` inserts the window its parameters state at the child and
+ * stage they name, an insertion into the range key, an exact repeat of a stored window its no-change.
  */
 const presenceShape = (name: string) => {
 	const base = schema(name, [Presence], [unit("Learner", { child: LearnerId }), mutable(Presence)])
@@ -117,12 +116,25 @@ const presenceShape = (name: string) => {
 				.find({ child, stage, during: r.range(start, end) })
 		})
 	)
+	const mark = ChangeSet.empty(learner).insert(
+		learner.relations.Presence,
+		query(learner).rule((r) =>
+			r.find({
+				child: r.param("child", LearnerId),
+				stage: r.param("stage", natural),
+				during: r.range(r.param("start", Moment), r.param("end", Moment))
+			})
+		)
+	)
 	return {
 		schema: base,
 		roles: { learner },
 		login: login(base, "app", [learner], {
 			workload: [
-				workload(learner, { beacon: clocked(beacon, { now: "micros" }, { now: readingKey }) })
+				workload(learner, {
+					beacon: clocked(beacon, { now: "micros" }, { now: readingKey }),
+					mark
+				})
 			]
 		})
 	}
@@ -130,8 +142,7 @@ const presenceShape = (name: string) => {
 
 /**
  * The presence shape installed once per member as `grizzle generate` drafts and serves it (race.ts shapeTemplate): the
- * learner at the level generate certifies it at, SERIALIZABLE, the level its put runs at (write/schedule/plan.ts
- * readCommittedLack).
+ * learner's writes READ COMMITTED, each borrowing the unit Learner exclusively at its child.
  */
 export const generatedShape = shapeTemplate(import.meta, "presence", presenceShape)
 
@@ -167,8 +178,13 @@ const storedGen: Gen<ReadonlyArray<Placement>> = (s) => [
 	...s.draw(element([[], ["ahead"], ["far"]] as const))
 ]
 
-/** One call of a race: the child it beacons at, stage 0, and how its session ends once its put is through. */
+/** The window a mark states, 20 s after the race's instant, more than 3 s from every window and reading of the race. */
+const marked: Placed = { from: 20000, to: 20500 }
+
+/** One call of a race: the member it calls, a beacon or a mark of the window `marked`, the child it writes at, stage 0,
+ * and how its session ends once its write is through. */
 export interface PresenceCall {
+	readonly member: "beacon" | "mark"
 	readonly child: number
 	readonly ends: "commit" | "rollback"
 }
@@ -186,8 +202,15 @@ export interface PresenceRace {
 	readonly ends: ReadonlyArray<number>
 }
 
-/** A call at one of two children, drawn toward the first, so calls meet at one child often. */
+/** A call at one of two children, drawn toward the first, so calls meet at one child often, a beacon more often than a
+ * mark. */
 const callGen: Gen<PresenceCall> = (s) => ({
+	member: s.draw(
+		weighted([
+			[3, constant<PresenceCall["member"]>("beacon")],
+			[1, constant<PresenceCall["member"]>("mark")]
+		])
+	),
 	child: s.draw(
 		weighted([
 			[3, constant(0)],
@@ -215,17 +238,18 @@ const presenceRaces: Gen<PresenceRace> = (s) => {
 }
 
 /**
- * The races that reach what a drawn one seldom does: two calls at child 0 between its `recent` and `ahead` windows,
- * the second begun putting first, which bridges them, both committing, beside a call at child 1 with no window, which
- * opens one; and two calls at child 0 past its `past` window, the first rolling back. Each ends in a drawn order.
+ * The races that reach what a drawn one seldom does: two beacons at child 0 between its `recent` and `ahead` windows,
+ * the second begun putting first, which bridges them, both committing, beside a beacon at child 1 with no window,
+ * which opens one; two beacons at child 0 past its `past` window, the first rolling back; and two marks of one window
+ * at child 1, both committing, the later one's an exact repeat of the earlier's. Each ends in a drawn order.
  */
 const aimedRaces: ReadonlyArray<Gen<PresenceRace>> = [
 	(s) => ({
 		stored: { "0": ["long", "recent", "ahead"], "1": [] },
 		calls: [
-			{ child: 0, ends: "commit" },
-			{ child: 0, ends: "commit" },
-			{ child: 1, ends: "commit" }
+			{ member: "beacon", child: 0, ends: "commit" },
+			{ member: "beacon", child: 0, ends: "commit" },
+			{ member: "beacon", child: 1, ends: "commit" }
 		],
 		starts: [1, 0, 2],
 		ends: s.draw(shuffled([0, 1, 2], { min: 3, max: 3 }))
@@ -233,11 +257,21 @@ const aimedRaces: ReadonlyArray<Gen<PresenceRace>> = [
 	(s) => ({
 		stored: { "0": ["past"], "1": ["far"] },
 		calls: [
-			{ child: 0, ends: "rollback" },
-			{ child: 0, ends: "commit" },
-			{ child: 1, ends: "commit" }
+			{ member: "beacon", child: 0, ends: "rollback" },
+			{ member: "beacon", child: 0, ends: "commit" },
+			{ member: "beacon", child: 1, ends: "commit" }
 		],
 		starts: [0, 1, 2],
+		ends: s.draw(shuffled([0, 1, 2], { min: 3, max: 3 }))
+	}),
+	(s) => ({
+		stored: { "0": [], "1": [] },
+		calls: [
+			{ member: "mark", child: 1, ends: "commit" },
+			{ member: "mark", child: 1, ends: "commit" },
+			{ member: "beacon", child: 0, ends: "commit" }
+		],
+		starts: s.draw(shuffled([0, 1, 2], { min: 3, max: 3 })),
 		ends: s.draw(shuffled([0, 1, 2], { min: 3, max: 3 }))
 	})
 ]
@@ -256,7 +290,8 @@ export type PresenceFeature =
 	| "calls at one child at once"
 	| "children apart at once"
 	| "a call rolled back"
-	| "a SERIALIZABLE call refused"
+	| "a mark inserted"
+	| "an exact repeat counted as met"
 
 /** Call `i` of a race. */
 const callOf = (race: PresenceRace, i: number): PresenceCall => defined(race.calls[i], `call ${i}`)
@@ -293,12 +328,14 @@ interface Window {
 	readonly to: bigint
 }
 
-/** What a race shows at one level: the race's instant, each call's reading and its outcomes, the order its sessions
- * committed in, the problems the run met on the way, and the windows it left. */
+/** What a race shows: the race's instant, each call's reading and its outcomes, each mark's rows its INSERT inserted
+ * (none for a beacon), the order its sessions committed in, the problems the run met on the way, and the windows it
+ * left. */
 export interface RaceRun {
 	readonly at: bigint
 	readonly readings: ReadonlyArray<bigint>
 	readonly outcomes: ReadonlyArray<ReadonlyArray<ScheduleOutcome>>
+	readonly inserted: ReadonlyArray<number | undefined>
 	readonly commits: ReadonlyArray<number>
 	readonly problems: ReadonlyArray<string>
 	readonly windows: ReadonlyArray<Window>
@@ -319,8 +356,8 @@ const storedWindows = (race: PresenceRace, at: bigint): ReadonlyArray<Window> =>
 
 /**
  * Runs `race` over `s` (PresenceRace): the observer reads the database's clock, the race's instant, and stores each
- * child's windows at it; every session begins as the learner's served writes do, at the level generate certifies it at
- * (race.ts writeBegin), and reads its clock, its call's reading; each in
+ * child's windows at it; every session begins as the learner's served writes do, READ COMMITTED (race.ts writeBegin),
+ * and reads its clock, its call's reading; each in
  * `starts`' order sends its call's statements on a fiber of its own, while every session before it holds its
  * transaction open, and a call at a child no open session before it beacons must finish without waiting on a lock (the
  * problem otherwise is that it waited on a call of another child), read by polling its backend's lock wait
@@ -331,7 +368,6 @@ const storedWindows = (race: PresenceRace, at: bigint): ReadonlyArray<Window> =>
 export const runRace = (s: InstalledShape, race: PresenceRace) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const level = servedLevel(s, "learner")
 			const substrate = yield* Substrate
 			const env = yield* exploreEnv(substrate)
 			const instant = yield* env.observer.queryValues(clockSql("clock_timestamp"), [])
@@ -359,18 +395,25 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 				)
 			)
 			const actorOf = (i: number): DirectActor => defined(actors[`s${i}`], `session s${i}`)
+			const mark = windowAt(0, at, marked)
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
 				callStatements(s, {
 					kind: "change",
 					session: `s${i}`,
 					role: "learner",
-					member: "beacon",
-					input: { kind: "params", params: { child: c.child, stage: 0n } }
+					member: c.member,
+					input: {
+						kind: "params",
+						params:
+							c.member === "beacon"
+								? { child: c.child, stage: 0n }
+								: { child: c.child, stage: 0n, start: mark.from, end: mark.to }
+					}
 				})
 			)
 			const readings: Array<bigint> = []
 			for (const [i] of sessions.entries()) {
-				yield* actorOf(i).perform(writeBegin(s, "learner"))
+				yield* actorOf(i).perform(writeBegin(s))
 				const read = yield* actorOf(i).perform({
 					_tag: "Sql",
 					sql: clockSql("transaction_timestamp")
@@ -412,7 +455,15 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 					yield* Effect.yieldNow
 				}
 				if (problems.length > 0) {
-					return { at, readings, outcomes: [], commits: [], problems, windows: [] }
+					return {
+						at,
+						readings,
+						outcomes: [],
+						inserted: [],
+						commits: [],
+						problems,
+						windows: []
+					}
 				}
 			}
 			const outcomes = new Map<number, ReadonlyArray<ScheduleOutcome>>()
@@ -440,7 +491,7 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 				)
 				if (commit && ended._tag === "Ok") {
 					commits.push(through)
-				} else if (commit && !(level === "serializable" && failureOf([ended]) === "40001")) {
+				} else if (commit) {
 					problems.push(`s${through}'s COMMIT failed: ${failureOf([ended]) ?? ended._tag}`)
 				}
 			}
@@ -449,10 +500,23 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 				`SELECT ${t.column(Presence, "child")}::text, pg_catalog.lower(${t.column(Presence, "during")})::text, pg_catalog.upper(${t.column(Presence, "during")})::text FROM ${t.table(Presence)} WHERE ${t.column(Presence, "stage")} = 0`,
 				[]
 			)
+			const ran = Arr.map(race.calls, (_, i) => defined(outcomes.get(i), `s${i}'s outcomes`))
 			return {
 				at,
 				readings,
-				outcomes: Arr.map(race.calls, (_, i) => defined(outcomes.get(i), `s${i}'s outcomes`)),
+				outcomes: ran,
+				inserted: Arr.map(race.calls, (c, i) => {
+					const statement = Arr.findFirstIndex(
+						defined(sent[i], `s${i}'s statements`),
+						Str.includes("INSERT INTO")
+					)
+					const answered = Option.flatMap(statement, (k) =>
+						Option.fromNullishOr(defined(ran[i], `s${i}'s outcomes`)[k])
+					)
+					return c.member === "mark" && Option.isSome(answered) && answered.value._tag === "Ok"
+						? answered.value.rowCount
+						: undefined
+				}),
 				commits,
 				problems,
 				windows: Arr.map(found, (row): Window => ({
@@ -488,26 +552,41 @@ const windowText =
 		`${w.child}:[${Number(w.from - at) / 1000}, ${Number(w.to - at) / 1000})`
 
 /**
- * What a race's run should have left, by the 3 s stretches of each child's stored windows and its committed calls'
- * readings, whatever order the calls committed in (`stretchesOf`); and each call's own fate at `level`: at SERIALIZABLE
- * a call succeeds or is refused with 40001, a serialization failure; at READ COMMITTED every call succeeds. The problems
- * are every difference: a call's failure outside its fate, and each child's windows against the model's.
+ * Whether a mark call `i` meets a mark of its window committed before it: an earlier-begun mark at its child that
+ * committed, which it waited for at the unit's borrow, so its INSERT reads it and inserts nothing.
  */
-export const problemsOf = (
-	race: PresenceRace,
-	run: RaceRun,
-	level: Isolation
-): ReadonlyArray<string> => {
+const repeats = (race: PresenceRace, run: RaceRun, i: number): boolean =>
+	Arr.some(
+		holdersOf(race, i),
+		(j) =>
+			callOf(race, j).member === "mark" &&
+			callOf(race, j).child === callOf(race, i).child &&
+			Arr.contains(run.commits, j)
+	)
+
+/**
+ * What a race's run should have left, by the 3 s stretches of each child's stored windows, its committed beacons'
+ * readings and the window `marked` where a mark of it committed, whatever order the calls committed in (`stretchesOf`);
+ * and each call's own fate: every call succeeds, a mark that meets a committed mark of its window an exact repeat,
+ * inserting no row, and any other inserting its one. The problems are every difference: a call's failure, a mark's
+ * rows against its fate, and each child's windows against the model's.
+ */
+export const problemsOf = (race: PresenceRace, run: RaceRun): ReadonlyArray<string> => {
 	const fates = Arr.flatMap(race.calls, (call, i) => {
 		const outcomes = defined(run.outcomes[i], `s${i}'s outcomes`)
 		const failure = failureOf(outcomes)
-		const admitted = failure === undefined || (level === "serializable" && failure === "40001")
 		const said = Arr.flatMap(outcomes, (o) => (o._tag === "PgError" ? [o.fields.message] : []))
-		return admitted
-			? []
-			: [
-					`s${i} at child ${call.child}: ${failure} (${Arr.join(said, "; ")}), where success was due`
+		if (failure !== undefined) {
+			return [
+				`s${i} ${call.member} at child ${call.child}: ${failure} (${Arr.join(said, "; ")}), where success was due`
+			]
+		}
+		const due = repeats(race, run, i) ? 0 : 1
+		return call.member === "mark" && run.inserted[i] !== due
+			? [
+					`s${i} mark at child ${call.child} inserted ${run.inserted[i] ?? "nothing"} rows, where ${due} was due`
 				]
+			: []
 	})
 	const text = windowText(run.at)
 	const modelOf = (child: number): ReadonlyArray<string> =>
@@ -515,7 +594,7 @@ export const problemsOf = (
 			stretchesOf([
 				...Arr.filter(storedWindows(race, run.at), (w) => w.child === child),
 				...Arr.flatMap(run.commits, (i) =>
-					callOf(race, i).child === child
+					callOf(race, i).child === child && callOf(race, i).member === "beacon"
 						? [
 								{
 									child,
@@ -524,7 +603,13 @@ export const problemsOf = (
 								}
 							]
 						: []
+				),
+				...(Arr.some(
+					run.commits,
+					(i) => callOf(race, i).child === child && callOf(race, i).member === "mark"
 				)
+					? [windowAt(child, run.at, marked)]
+					: [])
 			]),
 			text
 		)
@@ -547,12 +632,8 @@ export const problemsOf = (
 	return [...fates, ...windows]
 }
 
-/** The features a race reached at `level`, by its run there. */
-export const featuresOf = (
-	race: PresenceRace,
-	run: RaceRun,
-	level: Isolation
-): ReadonlyArray<PresenceFeature> => {
+/** The features a race reached, by its run. */
+export const featuresOf = (race: PresenceRace, run: RaceRun): ReadonlyArray<PresenceFeature> => {
 	const stored = storedWindows(race, run.at)
 	const within = (reading: bigint, w: Window): boolean =>
 		w.to + stretch > reading && w.from < reading + 1n + stretch
@@ -560,7 +641,8 @@ export const featuresOf = (
 		const reading = defined(run.readings[i], `s${i}'s reading`)
 		return Arr.filter(stored, (w) => w.child === callOf(race, i).child && within(reading, w))
 	}
-	const committed = run.commits
+	const committed = Arr.filter(run.commits, (i) => callOf(race, i).member === "beacon")
+	const marks = Arr.filter(run.commits, (i) => callOf(race, i).member === "mark")
 	const pairs = Arr.flatMap(race.calls, (c, i) =>
 		Arr.flatMap(race.calls, (d, j) => (i < j ? [[c, d] as const] : []))
 	)
@@ -581,8 +663,9 @@ export const featuresOf = (
 			? ["children apart at once" as const]
 			: []),
 		...(Arr.some(race.calls, (c) => c.ends === "rollback") ? ["a call rolled back" as const] : []),
-		...(level === "serializable" && Arr.some(run.outcomes, (o) => failureOf(o) === "40001")
-			? ["a SERIALIZABLE call refused" as const]
+		...(Arr.some(marks, (i) => !repeats(race, run, i)) ? ["a mark inserted" as const] : []),
+		...(Arr.some(marks, (i) => repeats(race, run, i))
+			? ["an exact repeat counted as met" as const]
 			: [])
 	]
 }

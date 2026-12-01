@@ -11,7 +11,6 @@ import type {
 	SchemaFingerprint,
 	StoredRelationName
 } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ContextFactSource } from "#compiler/ir/desc.ts"
@@ -148,15 +147,18 @@ export interface ServedPrologue {
  * What every session of a login sends that no program states, emitted at generate: the startup options pinning its
  * role's defaults (physical/ddl/startup.ts loginStartupOptions), the startup options of every owner's session beside it,
  * the live leader's and a listener's, generic plans alone (ownerStartupOptions), each transaction's BEGIN, and its
- * COMMIT and ROLLBACK. A read begins SERIALIZABLE READ ONLY; a write begins read write at its role's level
- * (ServedRoleForm isolation).
+ * COMMIT and ROLLBACK. A read begins READ COMMITTED READ ONLY, its one statement one snapshot (served/read.ts
+ * ServedProgram); a write begins READ COMMITTED read write, its flight borrow-checked there
+ * (analysis/isolation/borrows.ts); a transaction that reads several statements as one state, the drift check's, begins
+ * REPEATABLE READ read write (`snapshot`) and rolls back. No transaction begins SERIALIZABLE.
  */
 export interface ServedSession {
 	readonly startup: string
 	readonly ownerStartup: string
 	readonly begin: {
 		readonly read: EmittedText
-		readonly write: { readonly [I in Isolation]: EmittedText }
+		readonly write: EmittedText
+		readonly snapshot: EmittedText
 	}
 	readonly commit: EmittedText
 	readonly rollback: EmittedText
@@ -275,8 +277,7 @@ export const servedDirectory = "served"
 export const servedPath = (login: string): string => `${servedDirectory}/${login}.json`
 
 /**
- * One role of a login as its Dbs serve it: its name in the login, its installed PostgreSQL role, the isolation level
- * its writes begin at, the contexts it declares, typed, which a Db's claims are decoded through, the classifier
+ * One role of a login as its Dbs serve it: its name in the login, its installed PostgreSQL role, the contexts it declares, typed, which a Db's claims are decoded through, the classifier
  * of its refusals, its wire (live/member.ts RoleWire), the witnesses its refusals may name on the wire, once for all its
  * members, and its workload members in the workloads' order, each program's own record order.
  */
@@ -284,11 +285,6 @@ export interface ServedRoleForm {
 	readonly name: string
 	/** The role's installed PostgreSQL role, as the naming door gives it, which every transaction of its Dbs enters. */
 	readonly installed: string
-	/**
-	 * The level the role's writes begin at: SERIALIZABLE, until generate certifies a role for READ COMMITTED over the
-	 * installation (analysis/isolation certify).
-	 */
-	readonly isolation: Isolation
 	readonly contexts: ReadonlyArray<ServedContext>
 	readonly refusals: ServedRefusals
 	readonly wire: RoleWire

@@ -2,27 +2,27 @@
  * Presence's beacon against PostgreSQL 19 under real concurrency (docs/reads-and-writes.md "A window a put extends"): one put of the
  * window from the earliest start to the latest end of the call's clock reading and every window of its child's stage
  * within 3 s of it (r.range), which displaces each window it overlaps at the range key (write/delete/exact.ts
- * collidingAtKey), at the level the learner's put runs at, SERIALIZABLE, its range key having no READ COMMITTED form yet
- * (write/schedule/plan.ts readCommittedLack). The shape: Presence(child, stage, during) keyed (child, stage, during
- * WITHOUT OVERLAPS), mutable in the unit Learner(child), and the role `learner`, whose one member is the beacon, served
- * clocked in microseconds.
+ * collidingAtKey), READ COMMITTED, under its exclusive borrow of the unit Learner at the child; and a mark, an insertion
+ * of one window into the range key, whose exact repeat is met, no-change, read under that borrow (write/insert/
+ * protocol.ts buildInsert). The shape: Presence(child, stage, during) keyed (child, stage, during WITHOUT OVERLAPS),
+ * mutable in the unit Learner(child), and the role `learner`, whose members are the beacon, served clocked in
+ * microseconds, and the mark of a window its parameters state.
  *
  * A race (presence.fixtures.ts PresenceRace) stores each of two children's windows around the race's instant, some
  * within 3 s of it, before it and after it, others further; begins two to four sessions in order, each reading its
  * clock, its call's reading; sends each call's statements in a drawn order, every earlier session holding its
- * transaction open, where a call at a child no open session before it beacons must finish without waiting on a lock;
+ * transaction open, where a call at a child no open session before it writes must finish without waiting on a lock;
  * and ends the sessions in a drawn order, each committing or rolling back as drawn.
  *
  * Oracle: specification, the windows a stretch of readings no more than 3 s apart makes (presence.fixtures.ts
  * stretchesOf): each child's windows are exactly the 3 s stretches of its stored windows and its committed calls'
- * readings, each reading the window [reading, reading + 1 µs), whatever order the calls committed in, so no reading is
- * lost, none lies outside a window and no two windows of a stage overlap; and every call succeeds or, at SERIALIZABLE,
- * is refused with 40001 and leaves nothing.
+ * readings, each reading the window [reading, reading + 1 µs), and the marked window where a mark committed, whatever
+ * order the calls committed in, so no reading is lost, none lies outside a window and no two windows of a stage overlap;
+ * every call succeeds; and a mark after a committed mark of its window at its child, which it waited for, inserts no
+ * row, an exact repeat counted as met, where any other mark inserts its one.
  *
  * Features: a reading that opened a window, one that extended a window, one that bridged two, calls at one child at
- * once, children apart at once, a call rolled back and a SERIALIZABLE call refused. At SERIALIZABLE a call at a child
- * whose window a call it overlaps wrote is refused with 40001, never put inside that window; READ COMMITTED, once a
- * range key's put has its form there under the unit's exclusive borrow, puts it inside.
+ * once, children apart at once, a call rolled back, a mark inserted and an exact repeat counted as met.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -37,7 +37,6 @@ import {
 	problemsOf,
 	runRace
 } from "#test/pg/isolation/presence.fixtures.ts"
-import { servedLevel } from "#test/pg/isolation/support/race.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Each child's windows are the 3 s stretches of its stored windows and its committed readings, whatever order its beacons commit in, and calls at different children never wait on each other. */
@@ -51,23 +50,23 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			"calls at one child at once",
 			"children apart at once",
 			"a call rolled back",
-			"a SERIALIZABLE call refused"
+			"a mark inserted",
+			"an exact repeat counted as met"
 		] satisfies ReadonlyArray<Reached<PresenceFeature>>,
 		check:
 			({ shape }, c: Case<PresenceFeature>) =>
 			(race) =>
 				Effect.gen(function* () {
 					const seat = yield* shape
-					const level = servedLevel(seat.value, "learner")
 					const run = yield* Effect.provideService(
 						runRace(seat.value, race),
 						Substrate,
 						seat.substrate
 					)
-					for (const f of featuresOf(race, run, level)) {
+					for (const f of featuresOf(race, run)) {
 						c.note(f)
 					}
-					const problems = [...run.problems, ...problemsOf(race, run, level)]
+					const problems = [...run.problems, ...problemsOf(race, run)]
 					if (problems.length > 0) {
 						return yield* Effect.die(
 							new Error(`${Formatter.format(race)}\n${Arr.join(problems, "\n")}`)
@@ -76,7 +75,7 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'the 3 s stretches of each child\'s stored windows and committed readings (docs/reads-and-writes.md "A window a put extends")'
+			name: "the 3 s stretches of each child's stored windows, committed readings and committed marks (docs/reads-and-writes.md \"A window a put extends\"), and each mark's exact repeat counted as met"
 		},
 		kept: [
 			{
@@ -102,11 +101,17 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				why: "The displacing deletion matches an occupant at an equal range alone, as format 7's did, so an extended window displaces nothing it grows from and is refused on the key."
 			},
 			{
-				file: "packages/engine/src/write/schedule/plan.ts",
-				original: '\tprimaryKeyShape(action.info.relation).kind === "range"',
-				replacement:
-					'\tprimaryKeyShape(action.info.relation).kind === "range" && action.op === "insert"',
-				why: "A put of a range key is read as having a READ COMMITTED form, so generate compiles the beacon at READ COMMITTED, whose insert half meets the range key's exclusion constraint, which arbitrates by ON CONFLICT DO NOTHING alone and so has no form there: an internal compiler error (write/insert/protocol.ts arbitrationOf), and the shape never installs."
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original:
+					"\t\tconst unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []\n",
+				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
+				why: "An insertion into a range key proposes every requested fact, a stored window among them, while its statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, no-change, and the call fails."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\t\t\t\ttake(place.unit, "exclusive", site)\n',
+				replacement: '\t\t\t\ttake(place.unit, w.op === "insert" ? "shared" : "exclusive", site)\n',
+				why: "An insertion borrows its unit shared: two marks of one window at one child run at once, the later one's statement reads under a snapshot that holds no row of the earlier, proposes its window, and meets the exclusion constraint's 23P01 once the earlier commits, where it is an exact repeat, and the property fails."
 			}
 		],
 		show: Formatter.format

@@ -281,8 +281,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "alterRole":
 		case "alterRowType":
 		case "alterTable":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "comment":
 		case "commit":
 		case "createConstant":
@@ -292,7 +291,6 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "createDomain":
 		case "createExtension":
 		case "createFunction":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createIndex":
 		case "createLiveSecret":

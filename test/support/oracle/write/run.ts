@@ -333,10 +333,9 @@ export const privilegeProblems = (
 
 /**
  * Resets the installation to `facts`, the group's (step 1 of the header), by the one reset of a test's tables
- * (test/support/substrate/replace.ts replaceRows): every stored relation's table emptied by one TRUNCATE at
- * SERIALIZABLE, which leaves no version, live or dead, for a later transaction to read, then one transaction that loads
- * the facts and, where the run keeps planner statistics, analyzes the group's relations in one ANALYZE, which reads no
- * version a serializable transaction wrote: never an SSI pivot, whatever the cluster's load. The oracle's verdicts are
+ * (test/support/substrate/replace.ts replaceRows): every stored relation's table emptied by one TRUNCATE, which
+ * leaves no version, live or dead, for a later transaction to read, then one transaction that loads the facts and,
+ * where the run keeps planner statistics, analyzes the group's relations in one ANALYZE. The oracle's verdicts are
  * plan-independent by construction: the run draws its statistics and perturbs its plans (perturb.ts). Every other group
  * holds no row until its own reset: a group's laws reach only its own relations, and a case reads its group alone.
  */

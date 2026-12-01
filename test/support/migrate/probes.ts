@@ -90,7 +90,7 @@ const statementReads = (statement: SqlStatement): ReadonlyArray<string> => {
 const lateralSource = (source: FromSource): string | undefined =>
 	(source.kind === "derived" || source.kind === "function") && source.lateral
 		? `a LATERAL source "${source.alias}"`
-		: source.kind === "probe" || source.kind === "met"
+		: source.kind === "probe"
 			? `a probe "${source.alias}"`
 			: undefined
 

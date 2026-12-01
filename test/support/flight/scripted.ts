@@ -53,7 +53,7 @@ export interface Script {
 	/** A refusal of BEGIN, which the server gives only for an isolation it cannot give, or none. */
 	readonly begin: () => ServerError | undefined
 	/**
-	 * What COMMIT of a transaction no statement aborted or doomed answers: a refusal (a deferred law, 40001), no answer
+	 * What COMMIT of a transaction no statement aborted or doomed answers: a refusal (a deferred law's), no answer
 	 * because the connection is lost before it runs, or none (it commits).
 	 */
 	readonly commit: () => ServerError | "lose" | undefined

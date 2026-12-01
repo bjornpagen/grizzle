@@ -92,12 +92,5 @@ export const anInsertCarryingARelationParametersAdmissionStillRunsInSharesEachEx
 			name: "Code restated over the call's codes: inside it, several executions binding one value at each admission placeholder and every fact and code stored once; outside it, ParamRejected at named's field, nothing stored, and each execution of the batched flight, sent alone, refused as the parameter's"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/runtime/write/flight.ts",
-				original: '\t\tcase "admission":\n\t\t\treturn true\n\t\tcase "relation":',
-				replacement: '\t\t\treturn true\n\t\tcase "admission":\n\t\tcase "relation":',
-				why: "An admission's placeholder is no placeholder every execution sends whole, so a member insert carrying a relation parameter's admission is sent as one execution of every fact, past one execution's share, as before admission placeholders were marked."
-			}
-		]
+		kills: []
 	})

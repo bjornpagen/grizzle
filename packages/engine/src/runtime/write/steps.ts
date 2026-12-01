@@ -6,8 +6,7 @@
  */
 import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { TransientReason } from "#compiler/core/errors.ts"
-import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
+import type { EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import { always, type Needs } from "#compiler/ir/needs.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -15,15 +14,6 @@ import type { RemovedTag } from "#compiler/runtime/write/net.ts"
 import type { FamilyPart } from "#compiler/write/family/written.ts"
 import type { DeleteResult, InsertResult } from "#compiler/write/insert/statement.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
-
-/** A unique violation at a statement into `relation` that aborts the apply with a TransientFailure of `reason`: a MERGE
- * insert at a key its put targets, or a probed insert's 23505 or 23P01 on a unique object besides its arbiter, raised by
- * an occupant its snapshot did not see. */
-export interface UniqueAbort {
-	readonly constraint: ConstraintName
-	readonly relation: StoredRelationName
-	readonly reason: Extract<TransientReason["_tag"], "PutTargetConflict" | "UnseenOccupant">
-}
 
 /** The result of a write statement: rows of facts it made present or absent. */
 export type WriteStepResult = InsertResult | DeleteResult | PutResult
@@ -54,7 +44,6 @@ export type WriteStep =
 			 * parameter it admits may hold a refused value, where no statement is sent there else
 			 * (write/program/admission.ts): its rows are none there. */
 			readonly needs: Needs
-			readonly uniqueAborts: ReadonlyArray<UniqueAbort>
 	  }
 	| {
 			/**
@@ -81,10 +70,18 @@ export type WriteStep =
 			readonly kind: "single"
 			readonly stratum: StratumAt
 			readonly parts: ReadonlyArray<WritePart>
-			/** Every part's unique aborts: each part writes its own relation, so a violation names its part's constraint. */
-			readonly uniqueAborts: ReadonlyArray<UniqueAbort>
 	  }
 	| FamilyWriteStep
+	| BorrowStep
+
+/**
+ * A call's borrow statement (write/borrow/statement.ts): before every statement that reads or writes a unit the call
+ * borrows, it takes every lock of its stage the call borrows in flight, in the order of their ids (write/borrow/plan.ts).
+ * It belongs to no stratum, it is sent in every call, and its one row carries nothing to decode.
+ */
+export interface BorrowStep {
+	readonly kind: "borrow"
+}
 
 /**
  * A stratum's family additions or removals as one statement (write/family/additions.ts, removals.ts), or its deletes of
@@ -151,6 +148,7 @@ export const writeRows = (
 		case "carrier":
 		case "readBack":
 		case "check":
+		case "borrow":
 			return []
 	}
 }
@@ -158,10 +156,11 @@ export const writeRows = (
 /** The step of a statement of the write program's own: every step but a read-back's. */
 export type OwnStep = Exclude<WriteStep, { readonly kind: "readBack" }>
 
-/** The stratum a step belongs to, none for a carrier around the strata and a read-back's statement. */
+/** The stratum a step belongs to, none for a carrier around the strata, a read-back's statement and a borrow. */
 const stratumOf = (step: WriteStep): StratumAt | undefined => {
 	switch (step.kind) {
 		case "readBack":
+		case "borrow":
 			return undefined
 		case "carrier":
 		case "write":
@@ -184,6 +183,7 @@ export const sentWhere = (step: OwnStep): Needs => {
 		case "carrier":
 		case "single":
 		case "familyWrite":
+		case "borrow":
 			return always
 	}
 }

@@ -53,7 +53,6 @@ export const editedKinds = [
 	"lawFunction",
 	"refusalFunction",
 	"borrowFunction",
-	"isolationFunction",
 	"snapshotGuard",
 	"immutableGuard"
 ] as const

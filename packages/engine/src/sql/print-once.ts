@@ -120,9 +120,6 @@ const referencesOf = (
 	visitItems(holder, (item) => {
 		if (item.kind === "cte") {
 			read(item.name, false)
-		} else if (item.kind === "metRows") {
-			read(item.proposed, true)
-			read(item.insert, true)
 		} else if (item.kind === "enclosing") {
 			read(item.name, true)
 		}

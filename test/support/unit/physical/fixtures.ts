@@ -6,9 +6,8 @@ import { noLive } from "#compiler/live/notify.ts"
 import {
 	type InstallExtension,
 	noCarriers,
-	noCertificates,
+	noBorrows,
 	noContribution,
-	noFences,
 	noWorldViews,
 	noCalls,
 	servesNoParams
@@ -33,10 +32,9 @@ export const requesting = (requests: ReadonlyArray<IndexRequest>): InstallExtens
 			}))
 		}),
 	params: servesNoParams,
-	certifies: noCertificates,
+	borrows: noBorrows,
 	carriers: noCarriers,
 	calls: noCalls,
 	live: noLive,
-	fences: noFences,
 	worldViews: noWorldViews
 })

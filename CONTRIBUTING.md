@@ -145,7 +145,7 @@ own process, each verdict with the HEAD and clean status it ran at).
       measured: SSI's LWLocks and the checkpointer are a member's own), verify-full TLS only for TCP with the workbench's
       server certificate, whose CA `$PGSSLROOTCERT` names, and the owner's password, PostgreSQL's default `wal_level`,
       replica, at which a live source's slot turns logical decoding on by itself, as production's will,
-      `max_pred_locks_per_transaction = 2048`, production's, whose relation promotion PostgreSQL derives at 1023, and
+      `max_pred_locks_per_transaction = 2048`, whose relation promotion PostgreSQL derives at 1023, and
       `timezone` and `log_timezone` at UTC whatever the machine's zone;
     - each member sized by `pg.config.ts` `sizing`: `max_connections` as many backends as the machine's memory holds of
       a busy one (`busyBackendBytes`, measured), shared among the members, a replication slot and a WAL sender for each,
@@ -161,8 +161,7 @@ own process, each verdict with the HEAD and clean status it ran at).
       and world roles a migration declares, and REPLICATION), with SET on `deadlock_timeout` and on
       `session_replication_role`, which the settle grants (`pg.config.ts` `ownerParameters`);
     - `grizzle_template`, carrying pgvector in `vector_ext`, from which every test database is cloned and which accepts no
-      connections. A test database runs `deadlock_timeout = 10ms` and `default_transaction_isolation = serializable` as
-      its own defaults, and commits synchronously, PostgreSQL's default, so a VACUUM after a load settles the visibility
+      connections. A test database runs `deadlock_timeout = 10ms` as its own default, and commits synchronously, PostgreSQL's default, so a VACUUM after a load settles the visibility
       map (`test/support/pg.ts` `testDatabaseSettings`).
 - **`pnpm pg <command>`** runs the testing library's `toolchain-pg` on it: `settle`; `check`, which reads every member
   as a run does and writes nothing; `psql`, verify-full as `grizzle_dev`; `admin`, as the bootstrap superuser over the
@@ -556,8 +555,7 @@ The suite tests the correctness, lowering and performance of grizzle's own code.
   failures, migrations, admission and drift;
 - worlds: what each role reads and writes, as Db.open and as a direct SQL writer that has taken it on, its claims,
   and that no error carries a value outside its world;
-- the concurrency semantics of that SQL under concurrent SERIALIZABLE writers, and the refusal of every writer below
-  SERIALIZABLE;
+- the concurrency semantics of that SQL under concurrent READ COMMITTED writers and the unit borrows they take;
 - the runtime's handling of PostgreSQL's documented results: SQLSTATE classification, transient failures, decoding,
   sessions, and cancellation a caller requests;
 - the runtime's answer to a session that reports a FATAL error, loses its connection or refuses BEGIN, which the
@@ -713,7 +711,7 @@ text match. A type agreement's requirements are its property's situations, which
   model's outcome, including the host's refusals, which write nothing, and a domain's refusal of a value its field
   does not admit, such as a longer text read into a shorter field. Every artifact is held to its position invariants,
   and no statement updates an immutable relation's rows in place. A TransientFailure is legitimate only where the
-  model's collisions allow one, and every flight must begin SERIALIZABLE.
+  model's collisions allow one, and every flight must begin READ COMMITTED.
 - **The NULL search** (`test/pg/null`): every scalar operation over operands that are each NULL or one of two values,
   exhausted (`operators.test.ts`), and drawn expressions in every position a rule or a query reads one: row checks,
   containments, keys, generated fields, folds, filters, aggregates and heads (`positions.test.ts`). The oracle is

@@ -9,7 +9,7 @@
  *   its first call standing the write up on the session (docs/reads-and-writes.md "A session's first call of a write stands the write
  *   up"), its second the call the bounds judge.
  * - **Its scope** is its transaction's as the role compiles it (advice.ts callScope): a read's plan as a served Db of
- *   the role compiles the read (servedRead), a write's as it compiles its ChangeSet at the role's isolation
+ *   the role compiles the read (servedRead), a write's as it compiles its ChangeSet
  *   (servedWritePlan), each read resolved as the role resolves it, beside the texts the call sent and the advice its
  *   served record ships.
  * - **Its plans as installed** are PostgreSQL's generic plans of those texts, EXPLAIN (GENERIC_PLAN, COSTS OFF,
@@ -30,7 +30,7 @@ import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	type BatchOutcome,
-	excludesNothing,
+	nothingImmediate,
 	type OneShotStatement,
 	oneShotStatement,
 	runFramed,
@@ -288,8 +288,12 @@ const observed = (
 				loadedWrite.kind === "change" && loadedWrite.variants.kind === "change"
 					? loadedWrite.variants.change.entry.program
 					: assert.fail(`${write.program} loads as one change`)
-			const executed = yield* executedBy(call(1))
-			const plan = yield* servedWritePlan(installed, role, b.programs[write.program], ctx.isolation)
+			/** The statement the write sends last before COMMIT, which states what it checks there and plans nothing
+			 * (runtime/write/flight.ts WriteImmediate), a step of its frame as BEGIN and COMMIT are. */
+			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
+			const executedAll = yield* executedBy(call(1))
+			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
+			const plan = yield* servedWritePlan(installed, role, b.programs[write.program])
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({
 				program: write.program,
@@ -316,7 +320,7 @@ const observed = (
 								runFramed(
 									session,
 									{
-										...writeFrame(ctx.prologue, ctx.isolation, excludesNothing, j.advice),
+										...writeFrame(ctx.prologue, nothingImmediate, j.advice),
 										end: "ROLLBACK"
 									},
 									[...emptied, oneShotStatement(testSql(adviceInForce), []), ...planning(j)]

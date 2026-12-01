@@ -26,7 +26,8 @@ import {
 	on,
 	relation,
 	role,
-	schema
+	schema,
+	unit
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import {
@@ -39,8 +40,7 @@ import {
 import { Id } from "#test/support/ids.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
-import { openActors, textOfValue } from "#test/support/schedules/actors.ts"
-import { exploreEnv } from "#test/support/schedules/interleave.ts"
+import { openActors } from "#test/support/schedules/actors.ts"
 import type { ScheduleOutcome } from "#test/support/schedules/types.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -49,8 +49,8 @@ const Doc = relation("Doc", { id: Id, slug: int4, title: int4 }, ["id"])
 
 const Invoice = relation(
 	"Invoice",
-	{ id: Id, amount: int4, lines: drawnField(natural), total: accumulated(int4, 0) },
-	["id"]
+	{ invoice: Id, amount: int4, lines: drawnField(natural), total: accumulated(int4, 0) },
+	["invoice"]
 )
 
 const Line = relation("Line", { invoice: Id, n: int4, amount: int4 }, ["invoice", "n"])
@@ -58,16 +58,16 @@ const Line = relation("Line", { invoice: Id, n: int4, amount: int4 }, ["invoice"
 const invoiceLines = counted(on(Line, "invoice"), fin(Invoice, "lines"))
 
 /**
- * The import shape under the name `name`: the role `importer`, with its member `doc` and, where it `posts`, `post`.
- * Generate certifies an importer that posts SERIALIZABLE, by its post's reads of Invoice and Line, and one that only
- * inserts Docs READ COMMITTED.
+ * The import shape under the name `name`: an Invoice and its Lines in the Billing unit of the invoice, which a post
+ * borrows at its Invoices; the role `importer`, with its member `doc` and, where it `posts`, `post`.
  */
 const importShape = (posts: boolean) => (name: string) => {
 	const relations = { Doc, Invoice, Line } as const
 	const base = schema(name, Rec.values(relations), [
+		unit("Billing", { invoice: Id }),
 		key(on(Doc, "slug")),
 		invoiceLines,
-		fold(invoiceLines, Monoid.sum, on(Line, "invoice", "amount"), on(Invoice, "id", "total")),
+		fold(invoiceLines, Monoid.sum, on(Line, "invoice", "amount"), on(Invoice, "invoice", "total")),
 		check("Settled", Invoice, (i) => i.eq(i.total, i.amount))
 	])
 	const importer = role(base, "importer", relations, { insert: ["Doc", "Invoice", "Line"] })
@@ -124,7 +124,7 @@ const postCall = (id: number, amounts: ReadonlyArray<number>, amount: number): C
 		kind: "facts",
 		facts: {
 			insert: {
-				Invoice: [{ id: uuidOf(id), amount }],
+				Invoice: [{ invoice: uuidOf(id), amount }],
 				Line: Arr.map(amounts, (a, n) => ({ invoice: uuidOf(id), n, amount: a }))
 			}
 		},
@@ -196,22 +196,6 @@ export const aimedDisjoint: Steered<DisjointRace, DisjointFeature>["under"] = (s
 		? oneOf([disjointRaces, refusedFirst])
 		: disjointRaces
 
-/** A SIRead lock a race's sessions hold, read from pg_locks: its kind, its relation's name, and whether that relation
- * is an index of a relation some foreign key references, which in the import shape is Invoice alone. */
-interface SireadLock {
-	readonly kind: string
-	readonly relation: string
-	readonly referenced: boolean
-}
-
-const sireadLocksSql = `SELECT l.locktype, c.relname, EXISTS (
-	SELECT 1 FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_constraint AS f ON f.confrelid = i.indrelid AND f.contype = 'f'
-	WHERE i.indexrelid = l.relation
-)::text
-FROM pg_catalog.pg_locks AS l JOIN pg_catalog.pg_class AS c ON c.oid = l.relation
-WHERE l.mode = 'SIReadLock' AND l.pid = ANY ($1::int4[])
-ORDER BY 2, 1`
-
 /** What one call showed: each statement's SQLSTATE where it failed, then its COMMIT's, none where all succeeded. */
 const failureOf = (outcomes: ReadonlyArray<ScheduleOutcome>): string | undefined => {
 	for (const o of outcomes) {
@@ -226,17 +210,15 @@ const failureOf = (outcomes: ReadonlyArray<ScheduleOutcome>): string | undefined
 }
 
 /**
- * Runs a race of disjoint keys over `s`: every session begins as the importer's served writes do, at the level generate
- * certifies it at (race.ts writeBegin), and sends its call's statements one at a time in turn with the others', so every
- * transaction is open across every other's statements, the SIRead locks are read while all are open, and each commits
- * in turn. Each call's failure, and the locks.
+ * Runs a race of disjoint keys over `s`: every session begins as the importer's served writes do, READ COMMITTED
+ * (race.ts writeBegin), and sends its call's statements one at a time in turn with the others', so every transaction is
+ * open across every other's statements, and each commits in turn. Each call's failure.
  */
 export const runDisjoint = (s: InstalledShape, race: DisjointRace) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			yield* Effect.provideService(replaceMigrated(s.installed, {}), Substrate, substrate)
-			const env = yield* exploreEnv(substrate)
 			const role = defined(s.shape.roles["importer"], "the importer")
 			const sessions = Arr.map(race.calls, (_, i) => `s${i}`)
 			const actors = yield* openActors(
@@ -260,7 +242,7 @@ export const runDisjoint = (s: InstalledShape, race: DisjointRace) =>
 			const outcomes = Arr.map(sessions, (): Array<ScheduleOutcome> => [])
 			const actorOf = (i: number) => defined(actors[`s${i}`], `session s${i}`)
 			for (const [i] of sessions.entries()) {
-				const begun = yield* actorOf(i).perform(writeBegin(s, "importer"))
+				const begun = yield* actorOf(i).perform(writeBegin(s))
 				defined(outcomes[i], "a session's outcomes").push(begun)
 			}
 			const longest = Arr.reduce(sent, 0, (most, statements) => Math.max(most, statements.length))
@@ -273,13 +255,6 @@ export const runDisjoint = (s: InstalledShape, race: DisjointRace) =>
 					}
 				}
 			}
-			const pids = Arr.map(sessions, (_, i) => actorOf(i).pid)
-			const rows = yield* env.observer.queryValues(sireadLocksSql, [pids])
-			const locks = Arr.map(rows, (row): SireadLock => ({
-				kind: textOfValue(row[0]) ?? "",
-				relation: textOfValue(row[1]) ?? "",
-				referenced: textOfValue(row[2]) === "true"
-			}))
 			for (const [i] of sessions.entries()) {
 				const own = defined(outcomes[i], "a session's outcomes")
 				const ended = yield* actorOf(i).perform(
@@ -287,7 +262,7 @@ export const runDisjoint = (s: InstalledShape, race: DisjointRace) =>
 				)
 				own.push(ended)
 			}
-			return { failures: Arr.map(outcomes, failureOf), locks }
+			return Arr.map(outcomes, failureOf)
 		})
 	)
 
@@ -296,16 +271,13 @@ export type DisjointFeature =
 	| "an invoice posted"
 	| "three sessions"
 	| "a CHECK refused"
-	| "a 40001 under an Invoice race"
 
 /**
- * The import shape installed once per member as `grizzle generate` drafts and serves it (race.ts shapeTemplate): the
- * importer at the level generate certifies it at, SERIALIZABLE.
+ * The import shape installed once per member as `grizzle generate` drafts and serves it (race.ts shapeTemplate).
  */
 export const importTemplate = shapeTemplate(import.meta, "arbiter", importShape(true))
 
 /**
- * The import shape's Docs alone installed once per member as `grizzle generate` drafts and serves it: the importer at
- * the level generate certifies its Doc inserts at, READ COMMITTED.
+ * The import shape's Docs alone installed once per member as `grizzle generate` drafts and serves it.
  */
 export const docTemplate = shapeTemplate(import.meta, "arbiter docs", importShape(false))

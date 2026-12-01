@@ -90,14 +90,6 @@ export const ungrantedColumns = (
 						read(source.inner, c)
 					}
 				}
-			} else if (source.kind === "met") {
-				at(source.inner, source.table)
-				for (const c of source.columns) {
-					read(source.inner, c.read)
-				}
-				for (const k of source.key) {
-					read(source.inner, k.column)
-				}
 			}
 			return super.source(source)
 		}

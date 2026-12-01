@@ -31,10 +31,10 @@ interface Commit {
 	readonly wide: boolean
 }
 
-/** A step of a history: a commit, then for each subscription whether its consumer pulls, and the runs refused first. */
+/** A step of a history: a commit, then for each subscription whether its consumer pulls. */
 export interface Step {
 	readonly commit: Commit
-	readonly pulls: ReadonlyArray<{ readonly pull: boolean; readonly refused: number }>
+	readonly pulls: ReadonlyArray<{ readonly pull: boolean }>
 }
 
 export const table = admittedIdentifier<"table">("t")
@@ -126,7 +126,6 @@ export type Feature =
 	| "a commit reaching no subscription"
 	| "a fail-closed table key"
 	| "a pull after several commits"
-	| "a refused run run again"
 	| "a batch removing a row"
 	| "a marked subscription whose value stayed"
 

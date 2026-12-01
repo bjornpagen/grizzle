@@ -71,8 +71,6 @@ class Delivered {
 					case "table":
 					case "read":
 					case "probe":
-					case "met":
-					case "metRows":
 					case "enclosing":
 					case "transition":
 					case "derived":
@@ -175,15 +173,12 @@ class Delivered {
 				return typeof item.table === "string"
 					? undefined
 					: this.#installed.get(storedColumnKey(nameKey(item.table), column))
-			case "probe":
-			case "met": {
+			case "probe": {
 				const driven = item.columns.find((c) => c.as === column)
 				return driven === undefined
 					? undefined
 					: this.#installed.get(storedColumnKey(nameKey(item.table), driven.read))
 			}
-			case "metRows":
-				return undefined
 			case "derived": {
 				const p = selectColumns(item.query).indexOf(column)
 				return p < 0 ? undefined : this.body(item.query.body, p, active)

@@ -1,14 +1,11 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Fence } from "#compiler/analysis/isolation/certify.ts"
 import { checkedRoleOver, type CheckedSchema, type RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import type { RoleIsolation } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedDescription, within } from "#compiler/core/errors.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
@@ -50,13 +47,14 @@ import type { RoleCall, RoleCarriers, ServedProgram } from "#compiler/physical/i
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { SchemaInput } from "#compiler/program/input.ts"
+import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
+import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
 	type ChangeLogin,
 	type ChangeRefused,
-	type ReadCommittedRole,
-	readCommittedChanges,
+	servableChanges,
 	type ServableRole,
 	type ServableVariants,
 	variantsEntries
@@ -881,26 +879,26 @@ export interface ServedLogin<S extends ParamSource = ParamSource> extends Change
 /**
  * The plan of an installation's logins as generate compiles them: their workloads' plan (compileWorkload), and every
  * role of every login with the ChangeSets of the login's workloads that run on it compiled over the artifacts its
- * login's served file compiles over (change.ts readCommittedChanges), in the form its certificate's level serves, by the
- * login's name, then the role's name in it: what each login's served file projects; and the certificate of each of
- * those roles (program/isolation/certification.ts), the level its writes begin at, which the installation's guards
- * follow (program/install.ts installationOver); the roles whose served ChangeSets fill a carrier; and the
- * fences the certification states
- * (analysis/isolation/certify.ts Fence), each with the roles certified READ COMMITTED that rely on it.
+ * login's served file compiles over (change.ts servableChanges), each flight borrow-checked at READ COMMITTED and ranked
+ * under the installation's lock order (program/isolation/certification.ts), by the login's name, then the role's name
+ * in it: what each login's served file projects; every served write's borrows, which the installation orders its locks,
+ * its judge's among them, over (physical/install/extension.ts InstallExtension `borrows`); what every role may write
+ * (program/isolation/borrows.ts installationWrites), which the snapshot records; and the roles whose served ChangeSets
+ * fill a carrier.
  */
 export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends WorkloadPlan {
-	readonly changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<Isolation, S>>>
+	readonly changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
 	/** Every read member of every login compiled on each role it runs on (loginReads), by the login's name, then the
 	 * role's: what each login's served file projects its reads from. */
 	readonly reads: ReadonlyMap<string, ReadonlyMap<string, RoleReads>>
-	readonly certification: ReadonlyArray<RoleIsolation>
+	readonly borrows: ReadonlyArray<BorrowsAt>
+	readonly writes: ReadonlyArray<InstalledWrite>
 	/** The roles whose served ChangeSets fill a carrier (servedCarriers), each with its carriers' columns, which the
 	 * installation grants EXECUTE on what the CHECKs of those columns' domains call. */
 	readonly carriers: ReadonlyArray<RoleCarriers>
 	/** The roles whose served programs reach a declared function, each with the function (servedCalls), which the
 	 * installation grants EXECUTE on the function. */
 	readonly calls: ReadonlyArray<RoleCall>
-	readonly fences: ReadonlyArray<Fence>
 	/** Every program of every login, its plans each statement its served file may send (servedPrograms), whose reads'
 	 * requests the installation asks an index for. */
 	readonly programs: ReadonlyArray<ServedProgram>
@@ -999,7 +997,7 @@ const servedCalls = (
 	return Result.ok(out)
 }
 
-/** The plan of the logins refused: the certification of their roles, or a login's change compile. */
+/** The plan of the logins refused: the certification of their writes, or a login's change compile. */
 export type ServedWorkloadRefused =
 	| { readonly kind: "workload"; readonly error: CompileError }
 	| { readonly kind: "login"; readonly login: string; readonly refused: ChangeRefused }
@@ -1007,9 +1005,10 @@ export type ServedWorkloadRefused =
 /**
  * The plan of `logins` as generate compiles it (ServedWorkloadPlan): `planned`, their workloads' plan under the options'
  * artifacts (compileWorkload), then each login's change members, in the logins' order, each over the artifacts the
- * login's served file compiles over, which serve the plan's parameter types (WorkloadPhysical.params), then every
- * role's certificate over them under the options' artifacts, then each login's reads compiled on every role they run
- * on (loginReads), each read compiled once for every role that reads alike over its login's artifacts
+ * login's served file compiles over, which serve the plan's parameter types (WorkloadPhysical.params), each flight proved
+ * and borrowed over what every role of every login may write (installationWrites, installedBorrows), then their
+ * certification (program/isolation/certification.ts), then each login's reads compiled on every role they run on
+ * (loginReads), each read compiled once for every role that reads alike over its login's artifacts
  * (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every compiled read (`reads`)
  * what the login's served file projects. Each login's change compile, the
  * certification and each login's reads are phases reported to `phases` (`loginChanges`, `certification`,
@@ -1021,10 +1020,15 @@ export const servedWorkload = <S extends ParamSource>(
 	options: WorkloadOptions,
 	phases: Phases
 ): Result.Result<ServedWorkloadPlan<S>, ServedWorkloadRefused> => {
-	const changes = new Map<string, ReadonlyMap<string, ReadCommittedRole<S>>>()
+	const writes = installationWrites(options.artifacts, logins)
+	if (!writes.ok) {
+		return Result.err({ kind: "workload", error: writes.error })
+	}
+	const installation = installedBorrows(options.artifacts, writes.value)
+	const changes = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
 	for (const login of logins) {
 		const roles = phased(phases, { name: "loginChanges", of: [login.name] }, () =>
-			readCommittedChanges(login, phases)
+			servableChanges(login, installation, phases)
 		)
 		if (!roles.ok) {
 			return Result.err({ kind: "login", login: login.name, refused: roles.error })
@@ -1038,7 +1042,7 @@ export const servedWorkload = <S extends ParamSource>(
 	return Result.flatMap(
 		Result.mapError(
 			phased(phases, { name: "certification", of: [] }, () =>
-				certification(options.artifacts, changes)
+				certification(options.artifacts.laws, changes)
 			),
 			(error): ServedWorkloadRefused => ({
 				kind: "workload",
@@ -1073,10 +1077,10 @@ export const servedWorkload = <S extends ParamSource>(
 				...planned,
 				changes: certified.served,
 				reads: compiledReads,
-				certification: certified.certificates,
+				borrows: certified.members,
+				writes: writes.value,
 				carriers: servedCarriers(certified.served),
 				calls: calls.value,
-				fences: certified.fences,
 				programs,
 				worldViews: servedWorldViews(certified.served, programs)
 			})

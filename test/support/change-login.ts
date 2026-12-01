@@ -6,13 +6,23 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
+import { Array as Arr, String as Str } from "effect"
 import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import type { ChangeLogin } from "#compiler/program/workload/change.ts"
+import type { BorrowFault } from "#compiler/core/certificate.ts"
+import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
+import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
+import {
+	type ChangeEntry,
+	type ChangeLogin,
+	loginChanges,
+	variantsEntries
+} from "#compiler/program/workload/change.ts"
 import { planWorkload } from "#compiler/program/workload/compile.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -49,3 +59,49 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 		planned: planned.frontends
 	}
 }
+
+/**
+ * Every change member of `login` compiled as generate compiles it, its flight proved over the installation of the
+ * login's roles' writes (program/isolation/borrows.ts installationWrites, installedBorrows), each entry with its role's
+ * and its member's name and the facts the borrow rules read of it (member-facts.ts compiledFacts), in the login's
+ * order.
+ */
+export const compiledMembers = (
+	login: ChangeLogin
+): ReadonlyArray<{
+	readonly role: string
+	readonly member: string
+	readonly entry: ChangeEntry
+	readonly facts: ReadonlyArray<MemberFacts>
+}> => {
+	const installation = installedBorrows(
+		login.artifacts,
+		succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
+	)
+	const roles = succeeded(loginChanges(login, installation, silentPhases), "the login's compile")
+	return Arr.flatMap([...roles], ([role, compiled]) => {
+		const names = succeeded(extractNames(compiled.artifacts), `the names of role ${role}`)
+		return Arr.flatMap([...compiled.members], ([member, variants]) =>
+			Arr.map(variantsEntries(variants), (entry) => ({
+				role,
+				member,
+				entry,
+				facts: compiledFacts(member, entry.compiled.artifact, names)
+			}))
+		)
+	})
+}
+
+/**
+ * The faults of `members` the borrow rules give a relation they read no fact of: one the installation states none of
+ * (BorrowFault `facts`), or a name grizzle left unresolved (`?"schema"."name"`, `?function:...`, `?statement:...`).
+ */
+export const factlessFaults = (
+	members: ReturnType<typeof compiledMembers>
+): ReadonlyArray<BorrowFault> =>
+	Arr.flatMap(members, ({ entry }) =>
+		Arr.filter(
+			entry.compiled.locks.faults,
+			(f) => f.kind === "facts" || Str.startsWith("?")(f.relation)
+		)
+	)

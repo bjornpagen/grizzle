@@ -5,7 +5,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import {
 	aimed,
 	array,
-	boolean,
 	characterOf,
 	codePoint,
 	constant,
@@ -24,9 +23,7 @@ import * as Failures from "#adapter/errors/failures.ts"
 import { literalBound, messageBound } from "#adapter/errors/failures.ts"
 import { type FenceStep } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
-import type { UniqueAbort } from "#compiler/plan/change.ts"
 import {
-	admittedIdentifier,
 	type TransientReason as EngineReason,
 	type LiteralBound,
 	type MessageBound
@@ -52,8 +49,8 @@ import { wild } from "#test/support/kernel/naming.ts"
  * constraint, an engine's transient reason and bound, an outcome's counts, read-backs, refusal and witness) are
  * drawn, built with the public constructor (an outcome with the adapter's), and the value carries each fact as given,
  * an empty report field saying nothing as an absent one does (the README's specification). Where the adapter classifies
- * the same facts from its own input (pg's DatabaseError, a SQLSTATE SERIALIZABLE or the fence refuses with, a unique
- * violation a statement lists as an abort, an engine reason or bound), its value is deeply equal to the public
+ * the same facts from its own input (pg's DatabaseError, a deadlock's SQLSTATE or one the fence refuses with, an engine
+ * reason or bound), its value is deeply equal to the public
  * construction, prototypes included, and an instance of the public constructor for its tag.
  *
  * Oracle: the specification, each constructor's value carrying the facts as given, and the adapter's own
@@ -127,11 +124,9 @@ const constructors: {
 	PutTargetConflict: Failures.PutTargetConflict,
 	ReadFailure: Execution.ReadFailure,
 	RoleOutsideLayers: gRuntime.RoleOutsideLayers,
-	SerializationFailure: Failures.SerializationFailure,
 	ServedLoginRefused: gRuntime.ServedLoginRefused,
 	ServerError: Failures.ServerError,
 	SocketFailed: Failures.SocketFailed,
-	RangeKeyChange: Failures.RangeKeyChange,
 	StaleSnapshot: Execution.StaleSnapshot,
 	StartupRefused: Failures.StartupRefused,
 	TlsRefused: Failures.TlsRefused,
@@ -175,8 +170,6 @@ export const reportFields = [
 ] as const
 
 /** The SQLSTATEs the adapter branches on, by PostgreSQL's codes (errcodes.txt) and grizzle's fence's own. */
-const serialization = "40001"
-
 const deadlock = "40P01"
 
 const lockNotAvailable = "55P03"
@@ -185,25 +178,13 @@ const migrating = "55Z02"
 
 const migrated = "55Z01"
 
-const uniqueViolation = "23505"
-
-const exclusionViolation = "23P01"
-
 /** A field as the server gave it: an empty one says nothing, as an absent one does. */
 const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)
 
 const capital = characterOf(Str.split("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", ""))
 
 const codeGen: Gen<string> = oneOf([
-	element([
-		serialization,
-		deadlock,
-		lockNotAvailable,
-		migrating,
-		migrated,
-		uniqueViolation,
-		exclusionViolation
-	]),
+	element([deadlock, lockNotAvailable, migrating, migrated]),
 	string(capital, { min: 5, max: 5 })
 ])
 
@@ -235,23 +216,6 @@ const reportOf = (code: Gen<string>): Gen<Report> =>
 		(r): Report => r
 	)
 
-/** The reasons a unique violation a statement lists as an abort is read as. */
-type AbortReason = UniqueAbort["reason"]
-
-const abortReasons: readonly [AbortReason, ...Array<AbortReason>] = [
-	"PutTargetConflict",
-	"UnseenOccupant"
-]
-
-/** An engine reason as the engine states it, its constraint the name it names. */
-export type DrawnReason =
-	| Exclude<EngineReason, { readonly constraint: unknown }>
-	| {
-			readonly _tag: "UnseenOccupant"
-			readonly relation: string
-			readonly constraint: string
-	  }
-
 /** A read-back record of any shape: the outcome holds it as given. */
 export type Reads = Readonly<Record<string, ReadonlyArray<number>>>
 
@@ -264,15 +228,7 @@ type CountEntry = {
 
 type Case =
 	| { readonly kind: "report"; readonly report: Report; readonly snapshot: string }
-	| {
-			readonly kind: "abort"
-			readonly report: Report
-			readonly constraint: string
-			readonly relation: string
-			readonly reason: AbortReason
-			readonly matched: boolean
-	  }
-	| { readonly kind: "transient"; readonly reason: DrawnReason }
+	| { readonly kind: "transient"; readonly reason: EngineReason }
 	| { readonly kind: "bound"; readonly bound: MessageBound | LiteralBound }
 	| {
 			readonly kind: "committed"
@@ -423,18 +379,19 @@ const witnessGen: Gen<Public.Witness> = oneOf<Public.Witness>([
 	)
 ])
 
-const transientGen: Gen<DrawnReason> = (source) => {
+const transientGen: Gen<EngineReason> = (source) => {
 	const relation = source.draw(nameGen)
-	const constraint = source.draw(nameGen)
-	return source.draw(
-		element<DrawnReason>([
-			{ _tag: "SerializationFailure" },
-			{ _tag: "Deadlock" },
-			{ _tag: "PutTargetConflict", relation },
-			{ _tag: "RangeKeyChange", relation },
-			{ _tag: "UnseenOccupant", relation, constraint }
-		])
+	const reason = source.draw(
+		element<EngineReason["_tag"]>(["Deadlock", "PutTargetConflict", "UnseenOccupant"])
 	)
+	switch (reason) {
+		case "Deadlock":
+			return { _tag: "Deadlock" }
+		case "PutTargetConflict":
+			return { _tag: "PutTargetConflict", relation }
+		case "UnseenOccupant":
+			return { _tag: "UnseenOccupant", relation, constraint: source.draw(nameGen) }
+	}
 }
 
 const boundGen: Gen<MessageBound | LiteralBound> = (source) => {
@@ -474,16 +431,6 @@ const reportCaseOf = (code: Gen<string>): Gen<Case> =>
 
 const caseGen: Gen<Case> = oneOf<Case>([
 	reportCaseOf(codeGen),
-	map(
-		(source) => ({
-			report: source.draw(reportOf(element([uniqueViolation, exclusionViolation]))),
-			constraint: source.draw(nameGen),
-			relation: source.draw(nameGen),
-			reason: source.draw(element(abortReasons)),
-			matched: source.draw(boolean)
-		}),
-		(c): Case => ({ kind: "abort", ...c })
-	),
 	map(transientGen, (reason): Case => ({ kind: "transient", reason })),
 	map(boundGen, (bound): Case => ({ kind: "bound", bound })),
 	map(
@@ -556,20 +503,13 @@ export const publicServerError = (r: Report): Failures.ServerError => {
 	return built
 }
 
-/** SERIALIZABLE's refusal of the report, by its SQLSTATE: 40001 or 40P01, and none for any other. */
-export const serializableOf = (
-	error: Failures.ServerError
-): Failures.SerializationFailure | Failures.Deadlock | undefined => {
+/** A deadlock's refusal of the report, by its SQLSTATE: 40P01, and none for any other. */
+export const deadlockOf = (error: Failures.ServerError): Failures.Deadlock | undefined => {
 	const code: string = error.sqlstate
-	return code === serialization
-		? new Failures.SerializationFailure()
-		: code === deadlock
-			? new Failures.Deadlock()
-			: undefined
+	return code === deadlock ? new Failures.Deadlock() : undefined
 }
 
-/** The fence's reason for refusing its step with the report: the lock's 55P03, the guard's 55Z02 and 55Z01; none for a
- * fenced write's lock. */
+/** The fence's reason for refusing its step with the report: the lock's 55P03, the guard's 55Z02 and 55Z01. */
 export const staleOf = (
 	step: FenceStep,
 	error: Failures.ServerError
@@ -578,8 +518,6 @@ export const staleOf = (
 	switch (step) {
 		case "lock":
 			return code === lockNotAvailable ? new Failures.Migrating() : undefined
-		case "exclude":
-			return undefined
 		case "guard":
 			return code === migrating
 				? new Failures.Migrating()
@@ -590,39 +528,17 @@ export const staleOf = (
 }
 
 /** The public reason of an engine reason, its facts carried as drawn. */
-export const publicReason = (reason: DrawnReason): Failures.TransientReason => {
+export const publicReason = (reason: EngineReason): Failures.TransientReason => {
 	switch (reason._tag) {
-		case "SerializationFailure":
-			return new Failures.SerializationFailure()
 		case "Deadlock":
 			return new Failures.Deadlock()
 		case "PutTargetConflict":
 			return new Failures.PutTargetConflict({ relation: reason.relation })
-		case "RangeKeyChange":
-			return new Failures.RangeKeyChange({ relation: reason.relation })
-		case "UnseenOccupant": {
-			const built = new Failures.UnseenOccupant(reason)
-			assert.equal<string>(built.constraint, reason.constraint)
-			assert.equal(built.relation, reason.relation)
-			return built
-		}
-	}
-}
-
-/** The engine's reason as the engine holds it, its constraint the installed name it is. */
-export const engineReason = (reason: DrawnReason): EngineReason => {
-	switch (reason._tag) {
 		case "UnseenOccupant":
-			return {
-				_tag: reason._tag,
+			return new Failures.UnseenOccupant({
 				relation: reason.relation,
-				constraint: admittedIdentifier(reason.constraint)
-			}
-		case "SerializationFailure":
-		case "Deadlock":
-		case "PutTargetConflict":
-		case "RangeKeyChange":
-			return reason
+				constraint: reason.constraint
+			})
 	}
 }
 
@@ -659,11 +575,8 @@ export type Feature =
 	| "report"
 	| "report field empty"
 	| "report field given"
-	| "report serializable"
+	| "report deadlock"
 	| "report stale"
-	| "abort matched"
-	| "abort unmatched"
-	| `abort ${AbortReason}`
 	| `transient ${EngineReason["_tag"]}`
 	| `bound ${(MessageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
@@ -676,16 +589,10 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report",
 	"report field empty",
 	"report field given",
-	"report serializable",
+	"report deadlock",
 	"report stale",
-	"abort matched",
-	"abort unmatched",
-	"abort PutTargetConflict",
-	"abort UnseenOccupant",
-	"transient SerializationFailure",
 	"transient Deadlock",
 	"transient PutTargetConflict",
-	"transient RangeKeyChange",
 	"transient UnseenOccupant",
 	"bound MessageBound",
 	"bound LiteralBound",

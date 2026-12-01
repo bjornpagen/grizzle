@@ -113,8 +113,6 @@ const aliasOf = (item: FromSource): string => {
 		case "table":
 		case "read":
 		case "probe":
-		case "met":
-		case "metRows":
 		case "values":
 		case "context":
 			return item.alias

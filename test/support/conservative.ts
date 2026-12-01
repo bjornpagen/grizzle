@@ -40,8 +40,7 @@ import {
 	newBuilder,
 	placeFamily,
 	placeReadBack,
-	placeStatement,
-	uniqueAbortsOf
+	placeStatement
 } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { type ConservativeWrite, realizeConservative } from "#test/support/oracle/write/realize.ts"
@@ -243,11 +242,7 @@ const conservativeArtifact = (
 						action,
 						relation: relation.name,
 						result,
-						needs: statement.needs,
-						uniqueAborts: uniqueAbortsOf(
-							relation,
-							result.kind !== "insert" ? { kind: "other" } : { kind: "probed" }
-						)
+						needs: statement.needs
 					},
 					previous
 				)
@@ -288,7 +283,6 @@ export const conservativeWrite = (
 			reads: options.reads,
 			world: options.world,
 			share: new StatementShare<EmittedSql>(),
-			level: program.level,
 			carriers: program.plan.declaring
 		}),
 		(write) =>

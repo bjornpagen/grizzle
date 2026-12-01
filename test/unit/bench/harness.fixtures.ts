@@ -1,7 +1,7 @@
 /** What the properties of harness.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
+import { aimed, array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Option, Path, String as Str } from "effect"
 import { repoRoot } from "#bench/cold/identity.ts"
@@ -21,19 +21,17 @@ import {
 } from "#bench/harness/outcome.ts"
 import { ownerDirectories } from "#bench/harness/rules.ts"
 import { discoverGates } from "#bench/harness/runner.ts"
-import { StoredRelationName } from "#compiler/core/ids.ts"
-import type { UniqueAbort } from "#compiler/runtime/write/steps.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 import { catalogIds } from "#test/unit/bench/harness.dictionary.ts"
 
-/** The SQLSTATEs a script draws: the two grizzle always retries, the two a listed constraint makes transient, others. */
+/** The SQLSTATEs a script draws: the one grizzle retries, a deadlock's, and others it never does. */
 const codes = ["40001", "40P01", "23505", "23P01", "23000", "23503", "XX000"] as const
 type Code = (typeof codes)[number]
 
 /** The cause each SQLSTATE drawn is tallied by, as outcome.ts states it. */
 const causes: Readonly<Record<Code, OutcomeCause>> = {
-	"40001": "serialization",
+	"40001": "other",
 	"40P01": "deadlock",
 	"23505": "uniqueViolation",
 	"23P01": "exclusionViolation",
@@ -42,15 +40,9 @@ const causes: Readonly<Record<Code, OutcomeCause>> = {
 	XX000: "other"
 }
 
-/** The constraints a script names: three an operation may list among its unique aborts, and one no operation lists. */
+/** The constraints a script names. */
 const constraintNames = ["item_pkey", "seat_key", "slot_key", "item_name_key"] as const
 type Named = (typeof constraintNames)[number]
-
-const listable: Arr.NonEmptyReadonlyArray<readonly [Named, UniqueAbort["reason"]]> = [
-	["item_pkey", "UnseenOccupant"],
-	["seat_key", "PutTargetConflict"],
-	["slot_key", "UnseenOccupant"]
-]
 
 /**
  * One scripted attempt: it commits, or PostgreSQL refuses it with `code`, naming a constraint or none, with a DETAIL or
@@ -68,10 +60,9 @@ type Step =
 
 type Refused = Extract<Step, { readonly kind: "refused" }>
 
-/** A retried operation: its policy's retries, the unique aborts it lists, whether the gate labels a retry, its attempts. */
+/** A retried operation: its policy's retries, whether the gate labels a retry, its attempts. */
 interface Retried {
 	readonly times: number
-	readonly listed: ReadonlyArray<readonly [Named, UniqueAbort["reason"]]>
 	readonly labelled: boolean
 	readonly steps: ReadonlyArray<Step>
 }
@@ -94,31 +85,27 @@ const retriedGen: Gen<Retried> = (source) => {
 	const times = source.draw(int(0, 3))
 	return {
 		times,
-		listed: source.draw(subarray(listable)),
 		labelled: source.draw(boolean),
 		steps: source.draw(array(stepGen, { min: times + 1, max: times + 1 }))
 	}
 }
 
 /**
- * An operation whose first attempt is a unique or exclusion violation at its statement on a constraint it lists, with a
- * retry left: a unique abort retried, which a drawn script seldom holds.
+ * An operation whose first attempt is a deadlock's victim, at any place, with a retry left: a deadlock retried, which a
+ * drawn script seldom holds.
  */
-const uniqueAbortGen: Gen<Retried> = (source) => {
+const deadlockGen: Gen<Retried> = (source) => {
 	const times = source.draw(int(1, 3))
-	const abort = source.draw(element(listable))
-	const [name] = abort
 	return {
 		times,
-		listed: [abort, ...Arr.filter(source.draw(subarray(listable)), ([other]) => other !== name)],
 		labelled: source.draw(boolean),
 		steps: [
 			{
 				kind: "refused",
-				code: source.draw(element(["23505", "23P01"] as const)),
-				constraint: Option.some(name),
-				detail: source.draw(boolean) ? Option.some("Reason code: drawn.") : Option.none(),
-				at: "statement"
+				code: "40P01",
+				constraint: Option.none(),
+				detail: Option.none(),
+				at: source.draw(element(["statement", "begin", "deferredChecks", "commit"] as const))
 			},
 			...source.draw(array(stepGen, { min: times, max: times }))
 		]
@@ -144,30 +131,19 @@ const failedOf = (step: Refused): FailedOutcome => {
 }
 
 /**
- * A step's transient reason by grizzle's classification of a TransientFailure: 40001 and 40P01 wherever PostgreSQL
- * raises them, and a unique or exclusion violation at its statement on a constraint the operation lists.
+ * A step's transient reason by grizzle's classification of a TransientFailure: a deadlock's 40P01 wherever PostgreSQL
+ * raises it, and nothing else.
  */
-export const reasonOf = (r: Retried, step: Step): DiscardedAttempt["reason"] | undefined => {
+export const reasonOf = (step: Step): DiscardedAttempt["reason"] | undefined => {
 	if (step.kind === "commits") {
 		return undefined
 	}
 	switch (step.code) {
-		case "40001":
-			return "SerializationFailure"
 		case "40P01":
 			return "Deadlock"
+		case "40001":
 		case "23505":
 		case "23P01":
-			return step.at === "statement"
-				? Option.getOrUndefined(
-						Option.flatMap(step.constraint, (name) =>
-							Option.map(
-								Arr.findFirst(r.listed, ([listed]) => listed === name),
-								([, reason]) => reason
-							)
-						)
-					)
-				: undefined
 		case "23000":
 		case "23503":
 		case "XX000":
@@ -179,7 +155,7 @@ export const reasonOf = (r: Retried, step: Step): DiscardedAttempt["reason"] | u
 export const modelOf = (r: Retried): OperationResult => {
 	const retries: Array<DiscardedAttempt> = []
 	for (const [i, step] of r.steps.entries()) {
-		const reason = reasonOf(r, step)
+		const reason = reasonOf(step)
 		if (step.kind === "commits") {
 			return { outcome: { kind: "committed" }, attempts: i + 1, retries }
 		}
@@ -209,11 +185,6 @@ const errorOf = (step: Refused) => ({
 /** The operation the harness runs: each attempt the step its number names, read as a hand-written attempt. */
 export const ranOf = (r: Retried): Effect.Effect<OperationResult> => {
 	const options: RetryOptions = {
-		uniqueAborts: Arr.map(r.listed, ([name, reason]) => ({
-			constraint: wild.constraint(name),
-			relation: StoredRelationName("Item"),
-			reason
-		})),
 		label: (failed) => (r.labelled ? failed.sqlstate : undefined)
 	}
 	return withRetries(
@@ -239,7 +210,7 @@ export type RetryFeature =
 	| "committed after a retry"
 	| "the policy ran out"
 	| "a refusal ended it"
-	| "a unique abort retried"
+	| "a deadlock retried"
 	| "a unique violation not retried"
 	| "labelled"
 
@@ -303,7 +274,7 @@ const flagsRead = (
 
 /** An operation with as many scripted attempts as its policy allows, aimed at a unique abort retried. */
 export const retriedCases = aimed<Retried, RetryFeature>(retriedGen, [
-	["a unique abort retried", uniqueAbortGen]
+	["a deadlock retried", deadlockGen]
 ])
 
 /** What the search built once before its cases (path, discovered, listed), now once per worker: every case on it reads them. */

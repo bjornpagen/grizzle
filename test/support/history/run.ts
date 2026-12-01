@@ -1,5 +1,5 @@
-import { element, type Gen } from "@bjornpagen/testing/gen"
-import { keep, type Swarm, swarmChoice } from "@bjornpagen/testing/swarm"
+import type { Gen } from "@bjornpagen/testing/gen"
+import { keep, type Swarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Record } from "effect"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
@@ -20,13 +20,6 @@ import { type ClosedField, closedField, namedText } from "#test/support/closed/s
 import type { GrizzleSettled, Outcome, Settled, WitnessKey } from "#test/support/history/check.ts"
 import type { GrizzleWriter, HistoryRig } from "#test/support/history/families.ts"
 import { type Immediacy } from "#test/support/history/model.ts"
-import {
-	type BelowForm,
-	type BelowSpelling,
-	belowForms,
-	belowLevels,
-	type Cell
-} from "#test/support/history/refused.ts"
 import type { Names } from "#test/support/kernel/naming.ts"
 import { type Domains, unorderableCycle } from "#test/support/laws/support.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -38,7 +31,6 @@ import {
 	type TransactionRolledBack
 } from "#test/support/substrate/errors.ts"
 import { replaceRows, tablesGroup } from "#test/support/substrate/replace.ts"
-import type { BelowSerializable } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { regex } from "arkregex"
@@ -52,30 +44,12 @@ export const immediacyGen =
 	(source) =>
 		source.draw(keep(drawn, "immediate")) ? "every constraint" : "deferred"
 
-/**
- * A planted writer's level and statement, as its swarm chose them: a write of a form, reading the relation first when
- * the swarm keeps it, or a read alone. What it names is the resolver's: the relation and fact a history picks, or what
- * a race's threat writes.
- */
-export type BelowChoice =
-	| { readonly kind: "read only"; readonly level: BelowSerializable }
-	| {
-			readonly kind: "write"
-			readonly level: BelowSerializable
-			readonly form: BelowForm
-			readonly read: boolean
-	  }
-
-/** A planted writer's level, drawn evenly, then its form or a read alone under its swarm. */
-export const belowChoiceGen =
-	(drawn: Swarm<BelowForm | "read only" | "read first">): Gen<BelowChoice> =>
-	(source) => {
-		const level = source.draw(element(belowLevels))
-		const form = source.draw(swarmChoice(drawn, Arr.append(belowForms, "read only")))
-		return form === "read only"
-			? { kind: "read only", level }
-			: { kind: "write", level, form, read: source.draw(keep(drawn, "read first")) }
-	}
+/** One field of a fact as a statement spells it: the field, its quoted column, and its value as a SQL literal. */
+interface Cell {
+	readonly field: string
+	readonly column: string
+	readonly value: string
+}
 
 /** One installed family schema, with the reads the histories share. */
 export interface HistoryEnv {
@@ -152,12 +126,6 @@ const cellsOf = (
 	}
 	return [first, ...rest]
 }
-
-/** How a planted writer's SQL is spelled on this installation. */
-export const belowSpelling = (env: HistoryEnv): BelowSpelling => ({
-	table: (relation) => tableOf(env, relation),
-	cells: (relation, fact) => cellsOf(env, relation, fact)
-})
 
 const rowOf = (env: HistoryEnv, relation: string, fact: HostFact): string =>
 	`(${Arr.join(
@@ -362,7 +330,7 @@ export const directClassifier = (env: HistoryEnv): DirectClassifier => ({
 })
 
 /**
- * A direct SERIALIZABLE writer's PostgreSQL error as an outcome: 40001 and 40P01 abort it; a native constraint's
+ * A direct READ COMMITTED writer's PostgreSQL error as an outcome: 40P01 aborts it; a native constraint's
  * violation refuses it with the law the constraint reports: a foreign key, a unique key, a row check, a range key's
  * exclusion. Every law is native (fin.md §7), so no 23000 is a law's. Any other error is a defect of the history.
  * PostgreSQL states the violating key only in prose.
@@ -374,8 +342,6 @@ export const classifyDirect = (
 	Effect.sync((): Outcome => {
 		const constraint = fields.constraint
 		switch (fields.code) {
-			case "40001":
-				return { kind: "aborted", cause: { kind: "serialization failure" } }
 			case "40P01":
 				return { kind: "aborted", cause: { kind: "deadlock" } }
 			case "23503":

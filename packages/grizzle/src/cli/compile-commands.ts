@@ -8,17 +8,10 @@ import { findingText, type SchemaCheck } from "#cli/files-check.ts"
 import { type DraftMarker, generateMigrations, type SchemaGenerateReport } from "#cli/generate.ts"
 import { loadedConfig } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
-import { isolationFix, refusalText } from "#cli/refusals.ts"
+import { refusalText } from "#cli/refusals.ts"
 import { exitCodes, type Ran, ran } from "#cli/report.ts"
 import type { Phases } from "#compiler/plan/common.ts"
-import {
-	type IsolationCondition,
-	type IsolationReason,
-	metaFileName,
-	type ReasonAt,
-	reasonsOf,
-	type Serializable
-} from "#compiler/plan/migration.ts"
+import { metaFileName } from "#compiler/plan/migration.ts"
 
 /** A command that compiles the configuration's installations: `grizzle draft-key`, `grizzle check` and `grizzle generate`. */
 export type CompileCommand = Extract<
@@ -78,7 +71,7 @@ export const compileCommand = Effect.fn("compileCommand")(function* (
 			})
 			return ran(
 				exitCodes.ok,
-				renderGenerate(reports, (p) => path.relative(cwd, p)),
+				renderWrites(reports, (p) => path.relative(cwd, p)),
 				[]
 			)
 		}
@@ -98,88 +91,6 @@ export const markerLine = (folder: string, marker: DraftMarker): string =>
 /** The next step after a generate that wrote no folder: commit what it wrote, snapshot.json, the served files or both. */
 const commitStep = (rederived: boolean, served: boolean): string =>
 	`next: commit ${rederived && served ? "snapshot.json, manifest.json and the served files" : rederived ? "snapshot.json and manifest.json" : "the served files"}, then run grizzle check`
-
-/** The count of each condition among `reasons`, each in the order it first stands there: "laws 3, absence 1". */
-const countsText = (reasons: ReadonlyArray<IsolationReason>): string => {
-	const counts = new Map<IsolationCondition, number>()
-	for (const reason of reasons) {
-		counts.set(reason.condition, (counts.get(reason.condition) ?? 0) + 1)
-	}
-	return Arr.join(
-		Arr.map([...counts], ([condition, count]) => `${condition} ${count}`),
-		", "
-	)
-}
-
-/** Where a reason places its failure, as generate prints it: the role, a relation, a member's write or a statement. */
-const placeText = (at: ReasonAt): string => {
-	switch (at.kind) {
-		case "role":
-			return "the role"
-		case "relation":
-			return `relation ${at.relation}`
-		case "member":
-			return `member ${at.member}, relation ${at.relation}`
-		case "statement":
-			return `member ${at.member}, statement ${at.statement}, relation ${at.relation}`
-	}
-}
-
-/**
- * The lines under a SERIALIZABLE role, why it runs SERIALIZABLE: each reason of its own, its condition, where, its
- * detail and the condition's fix (isolationFix); or, for the reasons roles that run SERIALIZABLE give it, one line per
- * giver, to fix that role first, with the count of each condition it gives. Each count of the role's line is the count
- * of its condition's lines, or the sum of its givers' counts of it.
- */
-const whyLines = (why: Serializable): ReadonlyArray<string> =>
-	why.kind === "own"
-		? Arr.map(
-				why.reasons,
-				(r) => `  ${r.condition}, ${placeText(r.at)}: ${r.detail}; ${isolationFix[r.condition]}`
-			)
-		: Arr.map(
-				why.by,
-				(g) => `  fix login ${g.login}, role ${g.role} first (${countsText(g.reasons)})`
-			)
-
-/**
- * A role's level as generate prints it: read committed; or serializable with the count of each condition it failed,
- * then a line per reason it fails by itself, or per role that gives it one (whyLines).
- */
-export const levelLines = (
-	role: SchemaGenerateReport["certification"][number]
-): ReadonlyArray<string> => {
-	const head = `login ${role.login}, role ${role.role}`
-	return role.certificate.level === "readCommitted"
-		? [`${head}: read committed`]
-		: [
-				`${head}: serializable (${countsText(reasonsOf(role.certificate.why))})`,
-				...whyLines(role.certificate.why)
-			]
-}
-
-/**
- * A fence as generate prints it: the login, the relation its writes of it lock IN EXCLUSIVE MODE before their snapshot,
- * and why, each role certified read committed whose foreign key checks of it rely on the lock.
- */
-const fenceLine = (fence: SchemaGenerateReport["fences"][number]): string =>
-	`login ${fence.login} fences ${fence.relation}: its writes of it lock it in exclusive mode before their snapshot, for the read committed foreign key checks of ${Arr.join(
-		Arr.map(fence.for, (r) => `login ${r.login}, role ${r.role}`),
-		"; "
-	)}`
-
-/**
- * The level of every role of every schema's logins, with why each SERIALIZABLE one is (levelLines), each fence its
- * login takes for them (fenceLine), then what generate wrote (renderWrites).
- */
-const renderGenerate = (
-	reports: ReadonlyArray<SchemaGenerateReport>,
-	relative: (path: string) => string
-): ReadonlyArray<string> => [
-	...Arr.flatMap(reports, (r) => Arr.flatMap(r.certification, levelLines)),
-	...Arr.flatMap(reports, (r) => Arr.map(r.fences, fenceLine)),
-	...renderWrites(reports, relative)
-]
 
 /**
  * Each written file, relative to `cwd`, each served file written and each removed; then each marker to resolve and each

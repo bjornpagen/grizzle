@@ -2205,8 +2205,8 @@ const dischargedLaws = (
  * depth of the derived relations it reads (analysis/theory/query.ts ruleReads), so a superset only of the laws a write
  * of `relation` or a read of it by a trigger can involve. Empty exactly when every law over `relation` is native, a
  * key, a CHECK, a domain or a foreign key, a lowered rule's among them, and no remaining trigger reads it. Each law
- * comes with its rule's witnesses (analysis/theory/query.ts witnesses), what the certifier judges a READ COMMITTED
- * writer of it by.
+ * comes with its rule's witnesses (analysis/theory/query.ts witnesses), what the borrow rules judge a writer of it by
+ * (analysis/isolation/borrows.ts).
  */
 export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArray<TriggerLaw> =>
 	model.rules.flatMap((r) =>

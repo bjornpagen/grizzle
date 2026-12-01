@@ -81,7 +81,7 @@ import { type BackendCancel, openPsql, type PsqlWriter } from "#test/support/sub
 import { emptiedQuery, emptiedTables, madeFresh } from "#test/support/substrate/replace.ts"
 import {
 	type Credentials,
-	beginSerializable,
+	beginReadCommitted,
 	connect,
 	openSession,
 	type CaseSession,
@@ -239,8 +239,8 @@ export interface SubstrateShape {
 	 */
 	readonly superuser: (sql: string) => Effect.Effect<void>
 	/**
-	 * A read in the database as the cluster's bootstrap superuser, on one connection in one SERIALIZABLE READ ONLY
-	 * transaction: `read` runs its statements there, each answering its rows (TextRows). Row security binds no superuser,
+	 * A read in the database as the cluster's bootstrap superuser, on one connection in one REPEATABLE READ READ ONLY
+	 * transaction, one snapshot: `read` runs its statements there, each answering its rows (TextRows). Row security binds no superuser,
 	 * a table's forced row security included, so this reads the facts as stored (worlds/execute/index.ts readAll); a
 	 * world under test never reads through it. A statement it refuses is a defect of the run.
 	 */
@@ -282,8 +282,7 @@ export interface SubstrateShape {
 	/**
 	 * The lock-wait barrier, polled from a dedicated observer connection: waits until backend `pid` waits on a lock
 	 * (held by `blockedBy`, when it names a backend). The observer reads only the server's lock and activity state,
-	 * which no snapshot governs, so its statements run READ COMMITTED: a SERIALIZABLE poll, the test database's
-	 * default, would be a serializable transaction of its own, each one through SSI's shared lists at its commit.
+	 * which no snapshot governs, so its statements run READ COMMITTED.
 	 */
 	readonly awaitLockWait: (
 		pid: number,
@@ -457,7 +456,7 @@ const dropOwnerLogin = (
 
 /**
  * A read in `database` as the bootstrap superuser (SubstrateShape.superuserRead): one connection (superuserClient), one
- * SERIALIZABLE READ ONLY transaction around `read`, committed once it succeeds and rolled back with the connection
+ * REPEATABLE READ READ ONLY transaction around `read`, one snapshot, committed once it succeeds and rolled back with the connection
  * otherwise; each statement answers its rows as text.
  */
 const asSuperuserRead = <A, E>(
@@ -471,7 +470,7 @@ const asSuperuserRead = <A, E>(
 				superuserClient(cluster, database, "grizzle-substrate stored read")
 			)
 			const rows = (sql: string): Effect.Effect<TextRows> => Effect.orDie(client.query(sql, []))
-			yield* rows("BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY")
+			yield* rows("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
 			const value = yield* read(rows)
 			yield* rows("COMMIT")
 			return value
@@ -1065,7 +1064,7 @@ const substrateHeld = (cluster: BudgetedCluster): Effect.Effect<void, never, Sco
  * toolchain's: the declaring module's import closure, the name and the content, so an install that changes is a new
  * template, under new names. Its build first gives its database the test database settings (pg.ts configureDatabase),
  * as the base template's build does, since a derived template is made from its origin with no database setting of the
- * origin's: every session of the install then runs under them, a write of a fill SERIALIZABLE among them, and every
+ * origin's: every session of the install then runs under them, a write of a fill among them, and every
  * clone of it gets them, as the toolchain replays a template's own settings on each clone; the session that gives them
  * ends as it has, and the build's substrate widens its worker's budget by its own sessions (substrateHeld), as a case's
  * does, so a worker building several templates at once holds each one's.
@@ -1473,7 +1472,7 @@ const heldTransactions = (
 					)
 					const kept = yield* Effect.mapError(
 						connection.exchange([
-							{ sql: beginSerializable, params: [] },
+							{ sql: beginReadCommitted, params: [] },
 							{ sql: autovacuumOff(cloneTables), params: [] },
 							{ sql: "COMMIT", params: [] }
 						]),
@@ -1652,11 +1651,12 @@ const endedTransaction = (
 	})
 
 /**
- * The statements that begin a case's transaction, SERIALIZABLE as every grizzle write requires whatever its clone's
- * database defaults hold (a derived template's clone has none of the base's), and read when it began (transactionBegan).
+ * The statements that begin a case's transaction, READ COMMITTED as a direct writer of grizzle tables runs whatever its
+ * clone's database defaults hold (a derived template's clone has none of the base's), and read when it began
+ * (transactionBegan).
  */
 const caseStart: Arr.NonEmptyReadonlyArray<PgStatement> = [
-	bare(beginSerializable),
+	bare(beginReadCommitted),
 	transactionBegan
 ]
 

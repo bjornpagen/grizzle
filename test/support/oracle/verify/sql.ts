@@ -1233,31 +1233,18 @@ class StatementAuditor {
 				})
 				return
 			}
-			case "probe":
-			case "met": {
+			case "probe": {
 				this.tableName(item.table, "table")
 				this.ident(item.inner, "probed row", "inner")
 				const ctx = context("query", pl)
-				if (item.kind === "probe") {
-					this.at("by", () => {
-						for (const [i, c] of item.by.columns.entries()) {
-							this.at(i, () => {
-								this.ident(c.column, "probed column", "column")
-								this.expr(c.value, ctx)
-							})
-						}
-					})
-				} else {
-					this.ident(item.rows, "met rows", "rows")
-					this.at("key", () => {
-						for (const [i, k] of item.key.entries()) {
-							this.at(i, () => {
-								this.ident(k.column, "met column", "column")
-								this.ident(k.from, "met row column", "from")
-							})
-						}
-					})
-				}
+				this.at("by", () => {
+					for (const [i, c] of item.by.columns.entries()) {
+						this.at(i, () => {
+							this.ident(c.column, "probed column", "column")
+							this.expr(c.value, ctx)
+						})
+					}
+				})
 				this.at("filter", () => {
 					for (const [i, e] of item.filter.entries()) {
 						this.at(i, () => {
@@ -1284,40 +1271,6 @@ class StatementAuditor {
 						}
 					}
 				})
-				this.defineRelation(item.alias, "alias")
-				return
-			}
-			case "metRows": {
-				this.ident(item.insert, "met rows' INSERT", "insert")
-				this.ident(item.proposed, "met rows' proposal", "proposed")
-				this.ident(item.scan, "proposed row", "scan")
-				this.ident(item.returned, "returned row", "returned")
-				this.ident(item.sides, "met rows' sides", "sides")
-				this.ident(item.marker, "met rows' marker", "marker")
-				this.ident(item.marked, "marked met rows", "marked")
-				this.ident(item.hit, "met rows' hit", "hit")
-				this.at("columns", () => {
-					for (const [i, c] of item.columns.entries()) {
-						this.at(i, () => {
-							this.ident(c.returned, "returned column", "returned")
-						})
-					}
-				})
-				this.at("key", () => {
-					for (const [i, k] of item.key.entries()) {
-						this.at(i, () => {
-							this.ident(k.column, "proposed key column", "column")
-							this.ident(k.from, "returned key column", "from")
-						})
-					}
-				})
-				this.at("columns", () =>
-					this.columnList(
-						Arr.map(item.columns, (c) => c.column),
-						"met rows",
-						true
-					)
-				)
 				this.defineRelation(item.alias, "alias")
 				return
 			}
@@ -1554,9 +1507,6 @@ class StatementAuditor {
 			this.at("onConflict", () => {
 				if (conflict.kind === "constraint") {
 					this.ident(conflict.constraint, "arbiter constraint", "constraint")
-					return
-				}
-				if (conflict.kind === "every") {
 					return
 				}
 				this.at("columns", () => {
@@ -2101,11 +2051,19 @@ class StatementAuditor {
 			case "merge":
 				this.dml(statement, true, false)
 				return
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
+				return
 			case "setConstraintsImmediate":
+				if (statement.constraints !== "all") {
+					const named = statement.constraints
+					this.at("constraints", () => {
+						for (const [i, c] of named.entries()) {
+							this.objectName(c, "constraint", i)
+						}
+					})
+				}
 				return
 			case "fillStored":
 				this.objectName(statement.table, "table", "table")
@@ -2153,7 +2111,6 @@ class StatementAuditor {
 			case "createConstant":
 			case "stubConstant":
 			case "packConstant":
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
@@ -2606,7 +2563,6 @@ class StatementAuditor {
 				})
 				return
 			}
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":

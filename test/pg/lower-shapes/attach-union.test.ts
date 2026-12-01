@@ -68,7 +68,7 @@ export const anAttachmentOverAUnionOfRulesReadsEachArmByItsParentsKeysSoItsWorkI
 		kills: [
 			{
 				file: "test/support/advice.ts",
-				original: "\t\tsession.values(beginSerializable, []),\n",
+				original: "\t\tsession.values(beginReadCommitted, []),\n",
 				replacement: '\t\tsession.values("SELECT 1", []),\n',
 				why: "The read is planned and run on its fresh clone's connection with no transaction open, so the advice its flight's prologue sets local to a transaction ends with the statement that set it and the read is planned under none (REDS7's census at main 29a4d30c: the read of package 10's files planned under no advice, every atom it carries PostgreSQL's own choice beside it)."
 			}

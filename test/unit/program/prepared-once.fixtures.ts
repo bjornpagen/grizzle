@@ -1,4 +1,4 @@
-/** What the properties of prepared-levels.test.ts read: their logins, the change compile they are held to, and walks. */
+/** What the properties of prepared-once.test.ts read: their logins, the change compile they are held to, and walks. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
@@ -8,9 +8,10 @@ import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.t
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import type { Variants } from "#compiler/program/workload/change.ts"
+import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { range, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	login,
@@ -30,36 +31,28 @@ import { Id } from "#test/support/ids.ts"
 
 const note = str.regex("^[a-z]{1,8}$")
 
-/** A range primary key: its insert and its put have no READ COMMITTED form (write/schedule/plan.ts readCommittedLack). */
-const Room = relation("Room", { room: Id, during: range(int8), guest: Id }, ["room", "during"])
+/** A closed relation keyed by a scalar: its insert. */
+const Room = relation("Room", { room: Id, guest: Id }, ["room"])
 
-/** Room's mutable twin, whose put is the DELETE-then-insert pair, which has none either. */
-const Hold = relation("Hold", { room: Id, during: range(int8), note }, ["room", "during"])
+/** A relation mutable inside the unit of its room: its put is the DELETE-then-insert pair. */
+const Hold = relation("Hold", { room: Id, note }, ["room"])
 
-/** A scalar primary key: its insert and its put have a READ COMMITTED form. */
+/** A relation mutable inside the unit of its id: its insert and its put. */
 const Plain = relation("Plain", { id: Id, note }, ["id"])
 
 /** Hold under the unit of its room, Plain under the unit of its id, each mutable inside its unit. */
 const Levels = schema(
-	"PreparedLevels",
+	"PreparedOnce",
 	[Room, Hold, Plain],
 	[unit("Rooms", { room: Id }), unit("Plains", { id: Id }), mutable(Hold), mutable(Plain)]
 )
 
-/** The programs a role's workload may hold, by whether each has a READ COMMITTED form, with the relation it writes. */
+/** The programs a role's workload may hold, each with the relation it writes. */
 export const programs = {
-	insertRoom: {
-		formed: false,
-		relation: "Room",
-		value: () => ChangeSet.empty(Levels).insert(Room, [])
-	},
-	putHold: { formed: false, relation: "Hold", value: () => ChangeSet.empty(Levels).put(Hold, []) },
-	insertPlain: {
-		formed: true,
-		relation: "Plain",
-		value: () => ChangeSet.empty(Levels).insert(Plain, [])
-	},
-	putPlain: { formed: true, relation: "Plain", value: () => ChangeSet.empty(Levels).put(Plain, []) }
+	insertRoom: { relation: "Room", value: () => ChangeSet.empty(Levels).insert(Room, []) },
+	putHold: { relation: "Hold", value: () => ChangeSet.empty(Levels).put(Hold, []) },
+	insertPlain: { relation: "Plain", value: () => ChangeSet.empty(Levels).insert(Plain, []) },
+	putPlain: { relation: "Plain", value: () => ChangeSet.empty(Levels).put(Plain, []) }
 } as const
 
 export type Program = keyof typeof programs
@@ -102,6 +95,13 @@ export const changeLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Program
 	})
 	return changeLogin(value)
 }
+
+/** The borrow facts of `login`'s installation, every role of it writing what its grants permit (installedBorrows). */
+export const installationOf = (login: ReturnType<typeof changeLoginOf>): BorrowInstallation =>
+	installedBorrows(
+		login.artifacts,
+		succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
+	)
 
 /** The entries of `variants`, every form of its splits, in order. */
 export const entriesOf = <E>(variants: Variants<E>): ReadonlyArray<E> =>

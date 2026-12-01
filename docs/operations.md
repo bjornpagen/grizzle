@@ -17,7 +17,6 @@ It owns the schema and the database, and has CREATEROLE to create the PostgreSQL
 - **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, connection)` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names (Deploying).
 - **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network.
 - **A direct connection.** PgBouncer is not supported.
-- **`max_pred_locks_per_transaction = 2048`**, recommended: a server-start setting, about 115 MB of shared memory at 200 connections. SERIALIZABLE writes and reads take predicate locks.
 
 ## Plan advice
 
@@ -300,7 +299,7 @@ backfill's window functions and its recursive steps are migration SQL you review
   Add `01-<words>.sql`, `02-<words>.sql` and so on, each one transaction unless its first line is
   `-- grizzle: no-transaction`, which runs each statement alone, each ending at a semicolon where psql would end it:
   outside quotes, dollar quotes, comments, parentheses and the `BEGIN ATOMIC … END` body of a function or procedure.
-  None controls its own transaction. Every file runs at SERIALIZABLE, and the database must still end at the
+  None controls its own transaction. Every file runs at READ COMMITTED, and the database must still end at the
   snapshot. grizzle binds none of your statements and proves no plan of them, so PostgreSQL plans each by its own
   costs: a custom file's transaction runs under no plan advice (`pg_plan_advice.advice` set empty first), where a
   drafted file's runs under the advice its `meta.json` records of its data steps, each bound to read whole and join by
@@ -449,8 +448,7 @@ checks (below). `grizzle migrate`, which runs the drift check after every apply,
   the role the snapshot's, by table and name. No role or login is granted `TEMPORARY`: a write's carriers travel in
   its transaction's settings. The drift check judges each role's and login's own `TEMPORARY` grant exactly, none;
   `PUBLIC`'s, which PostgreSQL gives every database, is the database owner's, which grizzle neither relies on nor
-  revokes. A login that fences a relation holds MAINTAIN on its table and USAGE on its schema, which
-  its fenced writes lock it by ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)). The login is LOGIN NOINHERIT and the
+  revokes. The login is LOGIN NOINHERIT and the
   role NOLOGIN, neither with
   SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. A role's members are its login and the migration role; any
   other membership of the login that confers something is drift. Row-level security is enabled, not forced, on every

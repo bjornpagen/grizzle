@@ -38,7 +38,7 @@ import {
 } from "#test/support/schedules/interleave.ts"
 import { describeStepOutcome } from "#test/support/schedules/match.ts"
 import { rigIn, rigTemplate } from "#test/support/schedules/rig.ts"
-import { beginSerializableAction } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import { Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
 const Owner = relation("Owner", { id: int4, n: drawn(natural) }, ["id"])
@@ -74,8 +74,8 @@ const contended = (name: string) => {
 	}
 }
 
-/** The one TransientFailure reason a concurrent append to the group may meet: the owner's row, updated by the other. */
-const serializationFailure: TransientTag = "SerializationFailure"
+/** The one TransientFailure reason a concurrent append to the group may meet: a deadlock with the other's row locks. */
+const deadlock: TransientTag = "Deadlock"
 
 /** The direct writer's member and the grizzle writer's. */
 const DIRECT = 10
@@ -122,7 +122,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 		const txns: ReadonlyArray<Txn> = [
 			{
 				kind: "direct",
-				begin: beginSerializableAction,
+				begin: beginReadCommittedAction,
 				session: "direct",
 				steps: Arr.map(
 					[
@@ -194,10 +194,10 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 					`the grizzle write answered ${answer} after refusals [${Arr.join(refused, ", ")}], where its append is lawful in either order`
 				)
 			}
-			const other = Arr.filter(refused, (r) => r !== serializationFailure)
+			const other = Arr.filter(refused, (r) => r !== deadlock)
 			if (Arr.isReadonlyArrayNonEmpty(other)) {
 				return refusedJudgment(
-					`the grizzle write was refused by ${Arr.join(other, ", ")}, where only a serialization failure meets a concurrent append`
+					`the grizzle write was refused by ${Arr.join(other, ", ")}, where only a deadlock meets a concurrent append`
 				)
 			}
 			if (refused.length > 0) {
@@ -207,14 +207,14 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 			const range = (w: string) => defined(run.ranges[w], `${w}'s range`)
 			const [d, a] = [range("direct"), range("app")]
 			if (result._tag === "Failed") {
-				const inside = d.start < a.end && a.end < d.end
+				const overlapping = d.start < a.end && a.start < d.end
 				if (
 					result.failure._tag !== "PgError" ||
-					result.failure.fields.code !== "40001" ||
-					!inside
+					result.failure.fields.code !== "40P01" ||
+					!overlapping
 				) {
 					return refusedJudgment(
-						`the direct writer failed with ${describeStepOutcome(result.failure)}, where only 40001 inside a grizzle commit's range is allowed`
+						`the direct writer failed with ${describeStepOutcome(result.failure)}, where only a deadlock's 40P01 beside the grizzle write is allowed`
 					)
 				}
 			} else if (result._tag !== "Committed") {

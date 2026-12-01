@@ -19,7 +19,8 @@ import type { LivePlan, LiveSource } from "#compiler/live/notify.ts"
 import type { ClosedNames } from "#compiler/physical/ddl/constants.ts"
 import type { InstalledParams, TextDomainNames } from "#compiler/physical/ddl/domains.ts"
 import type { IndexSet } from "#compiler/physical/indexes/coverage.ts"
-import type { CertifiedRole } from "#compiler/physical/install/compile.ts"
+import type { InstalledBorrows } from "#compiler/physical/install/compile.ts"
+import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
@@ -406,12 +407,18 @@ export interface SnapshotDerived extends CompileFacts {
 	 */
 	readonly indexSet: IndexSet
 	/**
-	 * Each role of each login with the level its certificate states (physical/install/compile.ts Installation
-	 * `certification`), the level its writes begin at: what a served compile from the snapshot alone compiles each role's
-	 * ChangeSets at (program/workload/change.ts loginChanges), as generate's served file serves them, so a compile from the
-	 * snapshot runs the forms production runs.
+	 * The installation's lock order and what every role of every login may write (physical/install/compile.ts
+	 * Installation `borrows`): what a served compile of one login from the snapshot alone proves and borrows its
+	 * ChangeSets over (program/isolation/borrows.ts installedBorrows) and ranks them by (write/borrow/plan.ts lockRanks),
+	 * as generate's served file serves them, so a compile from the snapshot runs the forms production runs.
 	 */
-	readonly certification: ReadonlyArray<CertifiedRole>
+	readonly borrows: InstalledBorrows
+	/**
+	 * Each role of each login the installation installs, by their declared names, in login then role order
+	 * (physical/install/compile.ts Installation `worlds`): what a served compile from the snapshot alone refuses a role
+	 * outside of (deploy/snapshot/served.ts UninstalledRole).
+	 */
+	readonly roles: ReadonlyArray<RoleOfLogin>
 }
 
 /**

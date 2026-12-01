@@ -103,9 +103,8 @@ const running = (pid: number): boolean => {
  * Drops `name` on `admin` by the testing library's one drop of a database (resources databaseDropped): the replication
  * slots of its installations' live sources first, which PostgreSQL refuses to drop a database under (55006), each
  * leader streaming from one terminated and waited for, then the database, its sessions ended. The sweep's alone: DROP
- * DATABASE holds its transaction id while it waits for the checkpoint it forces, which pins every SERIALIZABLE
- * snapshot's xmin meanwhile and makes PostgreSQL summarize the other files' committed transactions (test/support/pg.ts
- * freshDatabase), so nothing drops a database while a test file runs.
+ * DATABASE waits for the checkpoint it forces, seconds under a run's load (test/support/pg.ts freshDatabase), so
+ * nothing drops a database while a test file runs.
  */
 const dropDatabase = (admin: PgConnection, name: string): Effect.Effect<void, SqlError> =>
 	Effect.forEach(databaseDropped(name, "ended"), (sql) => admin.query(sql, []), { discard: true })

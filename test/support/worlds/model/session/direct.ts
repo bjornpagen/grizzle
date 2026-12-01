@@ -661,8 +661,7 @@ export const startedBranches = (
 
 /**
  * A direct SQL writer's statements (docs/access.md "Direct SQL access", "Security model"), each meeting PostgreSQL in
- * the order it checks: privileges at executor start, then a table's below-SERIALIZABLE guard (a BEFORE statement
- * trigger), then the CHECK of each law domain as a row's values are cast (an UPDATE's for each row it changes), then
+ * the order it checks: privileges at executor start, then the CHECK of each law domain as a row's values are cast (an UPDATE's for each row it changes), then
  * row security's check of each row, then the constraints as the row enters. A refused statement aborts the
  * transaction, and every later statement is refused until it ends.
  */
@@ -797,7 +796,6 @@ export const directBranches = (
 			? undefined
 			: { written: w, policy: policyOf(state, role.name, relation) }
 	}
-	const belowSerializable = session.isolation !== "serializable"
 	/** The rows a delete or update targets at a key: only those row security admits. */
 	const targeted = (relation: string, key: HostFact, policy: Policy): ReadonlyArray<HostFact> =>
 		Arr.filter(factsIn(session.view, relation), (f) => atKey(f, key) && member(policy, f))
@@ -831,8 +829,7 @@ export const directBranches = (
 		Arr.dedupeWith(sets, (a, b) => Arr.join(a, " ") === Arr.join(b, " "))
 	/**
 	 * A literal's base-type fault in the values a statement names: PostgreSQL's parser runs each literal's input function
-	 * (22P02, 22003), before the executor checks privileges
-	 * (42501) and before any trigger (25000).
+	 * (22P02, 22003), before the executor checks privileges (42501).
 	 */
 	const parseFault = (relation: string, fact: HostFact): Branch | undefined => {
 		const fault = rowFault(base, factCells(base, relation, fact, Record.keys(fact)))
@@ -1177,9 +1174,6 @@ export const directBranches = (
 			if (at === undefined) {
 				return [refused("42501")]
 			}
-			if (belowSerializable) {
-				return [refused("25000")]
-			}
 			const cast = castRefusals(statement.relation, statement.fact)
 			if (cast !== undefined) {
 				return cast
@@ -1207,9 +1201,6 @@ export const directBranches = (
 			if (at === undefined || !deletable(base, at.written)) {
 				return [refused("42501")]
 			}
-			if (belowSerializable) {
-				return [refused("25000")]
-			}
 			return scanned(statement.relation, statement.key, at.policy, () => {
 				const gone = targeted(statement.relation, statement.key, at.policy)
 				const after = new Map(session.view)
@@ -1236,9 +1227,6 @@ export const directBranches = (
 			const updatable = updatableFields(base, at.written)
 			if (!Arr.every(fields, (f) => updatable.includes(f))) {
 				return [refused("42501")]
-			}
-			if (belowSerializable) {
-				return [refused("25000")]
 			}
 			const fault = rowFault(base, factCells(base, statement.relation, statement.set, fields))
 			const checks = fault?.kind === "checks" ? lawsOf(fault.fields) : []
@@ -1302,9 +1290,6 @@ export const directBranches = (
 				if (sets.length === 0 || !Arr.every(sets, (f) => updatable.includes(f))) {
 					return [refused("42501")]
 				}
-			}
-			if (belowSerializable) {
-				return [refused("25000")]
 			}
 			const cast = castRefusals(statement.relation, statement.fact)
 			if (cast !== undefined) {
@@ -1401,9 +1386,6 @@ export const directBranches = (
 			const at = write(statement.relation)
 			if (at === undefined || !deletable(base, at.written)) {
 				return [refused("42501")]
-			}
-			if (belowSerializable) {
-				return [refused("25000")]
 			}
 			const stored = factsIn(session.view, statement.relation)
 			const matched = Arr.filter(stored, (f) => Arr.some(statement.keys, (k) => atKey(f, k)))

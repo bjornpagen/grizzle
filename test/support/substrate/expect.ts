@@ -22,11 +22,9 @@ type Outcome =
 	| { readonly kind: "refused"; readonly error: unknown; readonly fields: PgErrorFields }
 
 /**
- * `attempt` run once and judged. SERIALIZABLE never refuses an attempt that runs alone: a 40001 needs a concurrent
- * transaction in its set of conflicts to have committed (PostgreSQL 19's src/backend/storage/lmgr/README-SSI: "no
- * transaction is canceled until one of the other transactions in the set of conflicts which could generate an anomaly
- * has successfully committed"), and a 40P01 a second backend waiting on it. An attempt beside a concurrent transaction
- * may meet a refusal, which is judged like any other SQLSTATE: the one expected, or a failure of the expectation.
+ * `attempt` run once and judged. No transient refusal meets an attempt that runs alone: a 40P01 needs a second backend
+ * waiting on it. An attempt beside a concurrent transaction may meet a refusal, which is judged like any other
+ * SQLSTATE: the one expected, or a failure of the expectation.
  */
 const observed = <A, E, R, B>(
 	attempt: Effect.Effect<A, E, R>,

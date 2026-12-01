@@ -12,7 +12,6 @@ import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
-import { isolationTrigger } from "#compiler/physical/ddl/isolation.ts"
 import {
 	folderOrdinal,
 	ledgerHeadColumns,
@@ -103,9 +102,8 @@ const boolean = (name: string): ColumnDef => ({
 /**
  * A SHA-256 digest's column of `schema`'s bookkeeping, typed by the installation's digest domain (core/identity.ts
  * digestDomain, physical/ddl/context.ts), its 32 bytes, as every digest column is. The domain is created in Setup among
- * the installation's domains, before the isolation function the bookkeeping tables follow (deploy/snapshot/build.ts
- * targetState), so the ledger and the proofs are created after it, and their objects' statements name it, so the
- * manifest's edges hold them after it (physical/obligations/graph.ts namedEdges).
+ * the installation's domains, and the bookkeeping tables right after it (deploy/snapshot/build.ts targetState); their
+ * objects' statements name it, so the manifest's edges hold them after it (physical/obligations/graph.ts namedEdges).
  */
 const digestColumn = (schema: string, name: string): ColumnDef => ({
 	name,
@@ -207,9 +205,8 @@ export const ledgerDigests = ledgerColumns.filter((c) => ledgerColumnTypes[c] ==
  * redraft's target on every row and its meta.json's digest on the folder row, in the transaction of the file it resumes
  * at (redraftFolder), so the ledger records the redraft exactly when that file committed.
  *
- * The ledger is created by the first migration of its schema: the drafted Setup file creates the schema, the
- * SERIALIZABLE guard's function, the ledger and its guard trigger, as every table grizzle installs carries one, so the
- * first file's row, inserted at SERIALIZABLE, can be recorded in the same transaction. Before that the database holds
+ * The ledger is created by the first migration of its schema: the drafted Setup file creates the schema and the
+ * ledger, so the first file's row can be recorded in the same transaction. Before that the database holds
  * the schema's empty snapshot (`emptySnapshot`). Its PUBLIC privileges are revoked at once, and every
  * login holds SELECT on it, granted in Publish beside its other grants: the privilege LOCK ... IN ACCESS SHARE MODE
  * needs, which the fence (see `snapshotGuardDdl`) takes as the login, before any role is entered. */
@@ -254,27 +251,9 @@ const bookkeepingObject = (
 	phase: "setup"
 })
 
-/** A bookkeeping table's guard trigger, created in Setup right after the table: every table grizzle installs refuses a
- * write below SERIALIZABLE, the enforcement of `of`. */
-const bookkeepingGuard = (
-	schema: string,
-	guarded: ObjectName,
-	of: string
-): PhysicalObject<SqlStatement> => ({
-	kind: "isolationTrigger",
-	...isolationTrigger(schema, guarded),
-	reasons: [{ kind: "enforcement", of }],
-	state: "needed",
-	phase: "setup"
-})
-
-/** The ledger as an object of a snapshot manifest, created in Setup right after the isolation function its guard runs. */
+/** The ledger as an object of a snapshot manifest, created in Setup right after the digest domain. */
 const ledgerObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(ledgerIdent(schema), ledgerTable(schema), "the migrations ledger")
-
-/** The ledger's guard trigger, created in Setup right after the ledger. */
-const ledgerGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingGuard(schema, ledgerName(schema), "the SERIALIZABLE writes of the migrations ledger")
 
 /** The drift check's proofs' columns in table order: the proof rows statement's columns c1 to c3. */
 export const proofColumns = ["object", "ddl", "description"] as const
@@ -331,14 +310,6 @@ export const proofsIdent = (schema: string): string =>
 /** The drift check's proofs as an object of a snapshot manifest, created in Setup right after the ledger. */
 const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
-
-/** The proofs' guard trigger, created in Setup right after the proofs. */
-const proofsGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingGuard(
-		schema,
-		proofsName(schema),
-		"the SERIALIZABLE writes of the drift check's proofs"
-	)
 
 /** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it. */
 const headColumn = (schema: string, c: (typeof ledgerHeadColumns)[number]): ColumnDef => {
@@ -400,30 +371,20 @@ const headIdent = (schema: string): string => qualifiedIdent("table", schema, le
 const headObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(headIdent(schema), headTable(schema), "the migrations ledger's head")
 
-/** The head's guard trigger, created in Setup right after the head. */
-const headGuardObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingGuard(
-		schema,
-		headName(schema),
-		"the SERIALIZABLE writes of the migrations ledger's head"
-	)
-
 /**
  * One of grizzle's bookkeeping tables: its table's name, in whatever schema the installation is, and in a schema its
- * CREATE TABLE, with its key, its object of a snapshot manifest (the table and its PUBLIC revoke), and its SERIALIZABLE
- * guard trigger's.
+ * CREATE TABLE, with its key, and its object of a snapshot manifest (the table and its PUBLIC revoke).
  */
 export interface BookkeepingTable {
 	readonly name: string
 	readonly table: (schema: string) => CreateTable
 	readonly object: (schema: string) => PhysicalObject<SqlStatement>
-	readonly guard: (schema: string) => PhysicalObject<SqlStatement>
 }
 
 /**
  * grizzle's bookkeeping tables, the deployment's own beside an installation's tables, which no schema declares and only
  * a migration makes: the migrations ledger, its head, then the drift check's proofs, each created in Setup right after
- * the isolation function, under its guard. The one roster of them: the snapshot creates each (snapshot/build.ts
+ * the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
  * targetState), and whatever reads an installation's catalog sets each aside by it, so a bookkeeping table is one
  * entry here. What the ledger alone is (every login reads it, the live source publishes it) is the ledger's.
  */
@@ -431,20 +392,17 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 	{
 		name: ledgerTableName,
 		table: ledgerTable,
-		object: ledgerObject,
-		guard: ledgerGuardObject
+		object: ledgerObject
 	},
 	{
 		name: ledgerHeadTableName,
 		table: headTable,
-		object: headObject,
-		guard: headGuardObject
+		object: headObject
 	},
 	{
 		name: proofsTableName,
 		table: proofsTable,
-		object: proofsObject,
-		guard: proofsGuardObject
+		object: proofsObject
 	}
 ]
 

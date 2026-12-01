@@ -3,11 +3,11 @@ import * as Option from "effect/Option"
 import {
 	type ApplyError,
 	ExecutionFailure,
-	serializationRefusal,
+	deadlockRefusal,
 	TransientFailure,
 	transientReason
 } from "#adapter/errors/execution.ts"
-import { ParamRejected, type ServerError } from "#adapter/errors/failures.ts"
+import { ParamRejected, type ServerError, UnseenOccupant } from "#adapter/errors/failures.ts"
 import type { ApplyOutcome, ApplyOutcomeConstructor } from "#adapter/types/db.ts"
 import {
 	canonicalRefusal,
@@ -15,13 +15,7 @@ import {
 	type ViolationClassifier,
 	type WrittenAt
 } from "#adapter/witness/classify.ts"
-import type {
-	BrokenLaws,
-	StatementAt,
-	UniqueAbort,
-	Witness,
-	WriteStep
-} from "#compiler/plan/change.ts"
+import type { BrokenLaws, StatementAt, Witness, WriteStep } from "#compiler/plan/change.ts"
 import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
 
 /**
@@ -44,16 +38,17 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  * - Refusals a write statement raises: 23000 with a law's identity and a `k` DETAIL, a conflict, a same-key pair or a
  *   unique object's refusal, is `invariant-rejected` with that law and the refused key; 42Z01, a query entry's precheck,
  *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
- *   TransientFailure of the reason it names (PutTargetConflict, RangeKeyChange). The installation's violation classifier
+ *   TransientFailure of the reason it names (PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
  *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
  *   its role cannot see: a 42501 there is a privilege refusal, an ExecutionFailure like any other.
- * - SQLSTATEs (`transientFailureOf`): 40001 and 40P01 are a TransientFailure; so is a 23505 or 23P01 on a constraint the
- *   failing statement lists as an abort (a MERGE insert at its put target, a unique
- *   object besides the arbiter, which after the probe only an unseen occupant raises). Every other server error goes
- *   to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one reader of integrity
- *   violations: a violation of class 23 (23505 on a non-arbiter UNIQUE, 23503 on a foreign key, 23514 on a CHECK, a
- *   declared domain or a text refinement domain, 23P01 on a range key) is `invariant-rejected` with the laws its
+ * - SQLSTATEs (errors/execution.ts deadlockRefusal, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
+ *   transaction runs SERIALIZABLE, so none meets 40001; and a 23505 or 23P01 an insert's INSERT raises at an object its
+ *   statement gates it on is a TransientFailure UnseenOccupant, a fact committed after the statement's snapshot. Every
+ *   other server error goes to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one
+ *   reader of integrity violations: a violation of class 23 (23505 on a UNIQUE no gate covers, 23503 on a foreign key,
+ *   23514 on a CHECK, a declared domain or a text refinement domain, 23P01 on a range key no gate covers) is
+ *   `invariant-rejected` with the laws its
  *   constraint name maps to through the installation's
  *   key-law map, narrowed by the relations the failing statement writes where a shared domain's columns decide them,
  *   and a 23502 on a generated column the generated field's law; a native violation reports its key only in its
@@ -119,21 +114,6 @@ interface ClassifyContext {
 	readonly statement: (at: StatementAt) => WrittenAt
 }
 
-/**
- * The unique violations that are aborts at `origin`: a write statement's own, a single statement's parts'; none at a
- * family's statement, whose additions recount each stored group's owner before they insert at the indexes they draw
- * (write/family/additions.ts), so a concurrent writer of the group meets the owner's row first and fails with 40001, at
- * a flight's other statements, which write no unique object, at a read-back, and at COMMIT, where every unique
- * constraint is immediate and has already been checked.
- */
-const uniqueAbortsAt = (origin: FailureOrigin): ReadonlyArray<UniqueAbort> => {
-	if (origin.kind !== "statement") {
-		return []
-	}
-	const step = origin.step
-	return step.kind === "write" || step.kind === "single" ? step.uniqueAborts : []
-}
-
 /** A statement that states no fact the ChangeSet states. */
 const unstated: StatementAt = Object.freeze({ kind: "unstated" })
 
@@ -171,6 +151,7 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 				? { kind: "write", stratum: step.casts.stratum, relations: [step.casts.relation] }
 				: unstated
 		case "readBack":
+		case "borrow":
 			return unstated
 	}
 }
@@ -193,6 +174,8 @@ const stepText = (step: WriteStep): string => {
 			return `the fill of carrier ${step.carrier}`
 		case "readBack":
 			return `read-back ${step.name}`
+		case "borrow":
+			return "the borrow statement"
 		case "check":
 			return `the precheck of entry ${step.entry}`
 		case "familyWrite":
@@ -215,37 +198,89 @@ const originText = (origin: FailureOrigin): string => {
 	}
 }
 
+/** The SQLSTATEs PostgreSQL's own check of a unique or exclusion object raises at it: a unique index's, and an exclusion
+ * constraint's. */
+const nativeKeyViolations: ReadonlySet<string> = new Set([
+	sqlstates.uniqueViolation,
+	sqlstates.exclusionViolation
+])
+
+/** What one write of a statement's rows mean: a write action's result, or a family write's part's. */
+type WrittenResult =
+	| Extract<WriteStep, { readonly kind: "write" }>["result"]
+	| Extract<WriteStep, { readonly kind: "familyWrite" }>["parts"][number]["result"]
+
+/** The written results of the statement at `origin`: a write's, each part's of a single statement or a family write;
+ * none for any other statement, or the COMMIT. */
+const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
+	if (origin.kind !== "statement") {
+		return []
+	}
+	const step = origin.step
+	switch (step.kind) {
+		case "write":
+			return [step.result]
+		case "single":
+			return Arr.map(step.parts, (p) => p.step.result)
+		case "familyWrite":
+			return Arr.map(step.parts, (p) => p.result)
+		case "carrier":
+		case "readBack":
+		case "check":
+		case "borrow":
+			return []
+	}
+}
+
 /**
- * The TransientFailure of a server error, or undefined when it is none: 40001 and 40P01 anywhere, and a unique
- * violation on a constraint the failing statement lists in `uniqueAborts`.
+ * An unseen occupant's refusal of a call's transaction as its TransientFailure, from the server's report: a 23505 or
+ * 23P01, PostgreSQL's own check of a unique or exclusion object, raised by the statement at `origin` at an object one of
+ * its inserts gates its INSERT on (write/insert/statement.ts InsertResult `unseen`, write/put/statement.ts PutResult
+ * `unseen`); undefined for any other report. It implies a concurrent commit: a call with no concurrent writer never meets
+ * one, the invariant the single-writer properties hold, each a TransientFailure its case's failure, with kills that drop
+ * a probed object from its statement's probe while `unseen` still names it: test/schedules/ranges/candidate-key-race.test.ts
+ * anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPrimaryKeyMeetsItsCommitAsAnUnseenOccupantAndAnswersSerially,
+ * an insertion and a put in place beside no other session, test/pg/write/oracle/oracle.test.ts writeOracle, a lone
+ * writer's generated insertions and puts in place, test/pg/write/swarm/families.test.ts
+ * theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates,
+ * family additions, and test/pg/isolation/presence.test.ts
+ * eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedReadingsWhateverOrderItsBeaconsCommitInAndCallsAtDifferentChildrenNeverWaitOnEachOther,
+ * a range key's withheld proposal.
+ *
+ * Every insert form the insert protocol emits gates its INSERT on such objects in the statement's snapshot, and a gated
+ * object refuses every occupant that snapshot holds with the object's law, grizzle's 23000, before the INSERT runs: an
+ * ON CONFLICT DO SELECT at a scalar arbiter, which meets every occupant at the key and raises nothing there; a put in
+ * place's ON CONFLICT DO UPDATE, likewise at its arbiter, whose update sets no field another unique object reads
+ * (write/put/choose.ts movingFields); the probe of every other unique object, which every insert of complete facts,
+ * every put's insert half, every put in place's insert arm and every family addition's plain INSERT runs; and the probe of the stored rows a range key's proposal withholds a request from, its
+ * `unstored` proposal. So a native 23505 or 23P01 there is always a fact a concurrent transaction committed after the
+ * snapshot, and the call run again at READ COMMITTED reads it: a repeat answered as no change, or the object's law
+ * refused with the occupant as its witness, either way the outcome of the two run one after the other.
+ *
+ * A native violation at any other object stays the classifier's, its object's law: one no gate of the statement
+ * covers, a family's slot over a drawn law column, a range key's put half's arbiter, which follows the put's deletion
+ * and proposes every fact, and a family removal's re-insert of the members it keeps; and so does every other report:
+ * one a statement no insert protocol's result describes raised (an UPDATE, a DELETE, a put in place by UPDATE ... FROM,
+ * a carrier's fill), one the COMMIT raised, a 23503 on a foreign key and a 23514 on a CHECK.
  */
-export const transientFailureOf = (
+export const unseenOccupantRefusal = (
 	failure: ServerError,
-	uniqueAborts: ReadonlyArray<UniqueAbort>
+	origin: FailureOrigin
 ): TransientFailure | undefined => {
-	const serialization = serializationRefusal(failure)
-	if (serialization !== undefined) {
-		return serialization
-	}
-	if (
-		failure.sqlstate !== sqlstates.uniqueViolation &&
-		failure.sqlstate !== sqlstates.exclusionViolation
-	) {
+	const constraint = failure.constraint
+	if (constraint === undefined || !nativeKeyViolations.has(failure.sqlstate)) {
 		return undefined
 	}
-	const found = Arr.findFirst(uniqueAborts, (u) => u.constraint === failure.constraint)
-	if (Option.isNone(found)) {
-		return undefined
-	}
-	const rule = found.value
-	return new TransientFailure({
-		reason: transientReason(
-			rule.reason === "PutTargetConflict"
-				? { _tag: rule.reason, relation: rule.relation }
-				: { _tag: rule.reason, relation: rule.relation, constraint: rule.constraint }
-		),
-		error: failure
-	})
+	const insert = Arr.findFirst(
+		resultsAt(origin),
+		(r) => (r.kind === "insert" || r.kind === "upsert") && r.unseen.includes(constraint)
+	)
+	return Option.isNone(insert)
+		? undefined
+		: new TransientFailure({
+				reason: new UnseenOccupant({ relation: insert.value.relation, constraint }),
+				error: failure
+			})
 }
 
 /**
@@ -253,7 +288,7 @@ export const transientFailureOf = (
  * operational failure.
  */
 export const classifyServerError = (failure: ServerError, context: ClassifyContext): Classified => {
-	const transient = transientFailureOf(failure, uniqueAbortsAt(context.origin))
+	const transient = deadlockRefusal(failure) ?? unseenOccupantRefusal(failure, context.origin)
 	if (transient !== undefined) {
 		return { kind: "failed", error: transient }
 	}

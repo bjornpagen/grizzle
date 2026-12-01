@@ -113,13 +113,6 @@ export const generatesCompileOfAServedLoginDoesEachRequestWriteAndRosterUseOnce 
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\t\tconst outsides = outsidesAt.get(statement)\n",
-				replacement:
-					"\t\t\tconst outsides = statementOutsides(grouped.map((g) => ({ ...g, group: groupOf(g.placed.read) }))).get(statement)\n",
-				why: "Each write groups its statement's outside reads again, every read's group written per write: certify's groupOf calls grow with the writes times the reads, the square of the schema."
-			},
-			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original: "\tconst [host] = (hosts.byRelation.get(entry.request.relation) ?? [])\n",
 				replacement: "\tconst [host] = [...hosts.byRelation.values()].flat()\n",

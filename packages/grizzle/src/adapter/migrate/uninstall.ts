@@ -53,7 +53,7 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * No other role, schema, publication or slot is read as the installation's, and the extension's schema, which the
  * installation was given, is never one of them.
  *
- * `roles` lists the installation's roles, by name, in code point order. `uninstall` drops all of it in one SERIALIZABLE
+ * `roles` lists the installation's roles, by name, in code point order. `uninstall` drops all of it in one READ COMMITTED
  * transaction (sql/catalog.ts UninstallStatement): its publications and its slots, which PostgreSQL refuses to drop
  * while a leader streams from one, its schemas CASCADE, with every row they hold, then its roles, after the migration
  * identity takes on their privileges, every session holding a temporary object of one of them ends (a write's carrier:

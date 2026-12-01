@@ -41,8 +41,8 @@
  *   pg's own refusal, a password asked over a Unix socket, or no cancellation key.
  * - Startup. pg sends user and database, and a login's session its pinned defaults as `options`
  *   (physical/ddl/startup.ts loginStartupOptions), the very defaults its role stores, which Db.open's admission
- *   verifies; an owner's session sends its default level and generic plans (startupOptionsOf), generic plans the one of
- *   them every session grizzle opens starts under, and otherwise starts under its role's and its database's defaults;
+ *   verifies; an owner's session sends its default level, READ COMMITTED, and generic plans (startupOptionsOf), generic
+ *   plans the one of them every session grizzle opens starts under, and otherwise starts under its role's and its database's defaults;
  *   a replication connection sends none. grizzle never issues a session-level SET and names no session: an application_name is the environment's (connection/
  *   environment.ts). pg reads every setting it is given as a falsy value from the environment instead: the client config
  *   states each it can (clientConfig), and the startup variables it cannot (connection/environment.ts) are refused
@@ -133,12 +133,13 @@ import type {
 	Transaction
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
-import type { EmittedText, Isolation, OutputRows } from "#compiler/plan/common.ts"
+import type { EmittedText, OutputRows, TransactionSnapshot } from "#compiler/plan/common.ts"
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
 /**
  * What a session sends that no program states, each emitted where it was compiled (served/forms.ts ServedSession): a
- * read's BEGIN, a write's at each isolation level, and its end, COMMIT or ROLLBACK. A served
+ * read's BEGIN, a write's at a snapshot per statement, a write's at one for the transaction, and its end, COMMIT or
+ * ROLLBACK. A served
  * login's file carries them, and an owner's session takes generate's own.
  */
 export interface ControlTexts {
@@ -162,17 +163,8 @@ type Startup =
 	| { readonly kind: "replication" }
 
 /**
- * An owner's sessions' startup options: SERIALIZABLE as each one's default level. grizzle sets no database default
- * (engine physical/ddl/isolation.ts), so a statement an owner's session sends outside a BEGIN, the migration identity's
- * (a survey or catalog read, a catalog's DDL, a `-- grizzle: no-transaction` file's statements), runs SERIALIZABLE by
- * this statement of grizzle's own, as every BEGIN grizzle sends names its level; a guarded table's guard refuses a
- * write below it (25000).
- */
-const ownerOptions = "-c default_transaction_isolation=serializable"
-
-/**
  * The startup packet's `options` of a session of `startup`: a login's its pinned defaults (engine physical/ddl/startup.ts
- * loginStartupOptions), generic plans among them; an owner's its default level (ownerOptions) and generic plans, as its
+ * loginStartupOptions), generic plans among them; an owner's its default level, READ COMMITTED, and generic plans, as its
  * session texts carry them (ControlTexts ownerStartup, startup.ts ownerStartupOptions); a replication connection's none,
  * which runs no transaction.
  */
@@ -184,7 +176,7 @@ const startupOptionsOf = (
 		case "login":
 			return { options: startup.options }
 		case "owner":
-			return { options: `${ownerOptions} ${controls.ownerStartup}` }
+			return { options: controls.ownerStartup }
 		case "replication":
 			return {}
 	}
@@ -218,7 +210,7 @@ export interface SessionSpec extends Omit<ParsedConnection, "roles"> {
  */
 export type TxControl =
 	| { readonly kind: "begin"; readonly access: "readOnly" }
-	| { readonly kind: "begin"; readonly access: "readWrite"; readonly isolation: Isolation }
+	| { readonly kind: "begin"; readonly access: "readWrite"; readonly snapshot: TransactionSnapshot }
 	| { readonly kind: "end"; readonly end: Transaction["end"] }
 
 /** The text a control sends, among a session's control texts. */
@@ -227,7 +219,9 @@ export const controlText = (controls: ControlTexts, control: TxControl): Emitted
 		case "begin":
 			return control.access === "readOnly"
 				? controls.begin.read
-				: controls.begin.write[control.isolation]
+				: control.snapshot === "statement"
+					? controls.begin.write
+					: controls.begin.snapshot
 		case "end":
 			return control.end === "COMMIT" ? controls.commit : controls.rollback
 	}

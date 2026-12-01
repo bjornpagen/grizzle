@@ -249,14 +249,12 @@ type Turn<Row extends object, E> =
 	| { readonly kind: "ended"; readonly error: AnswerFailure<"live"> }
 
 /**
- * What one run of a live read came to: a turn (Turn), or the same value read again, `unchanged`, with what it read, or a
- * run another transaction's work refused, `refused`: a serialization failure or a deadlock, a snapshot read's a
- * deadlock alone.
+ * What one run of a live read came to: a turn (Turn), or the same value read again, `unchanged`, with what it read. A
+ * read retries nothing: its every failure ends it (wire/batch.ts asReadFailure).
  */
 type Ran<Row extends object, E> =
 	| Turn<Row, E>
 	| { readonly kind: "unchanged"; readonly value: KeyedList<Row> }
-	| { readonly kind: "refused" }
 
 /** What a read's token's expiry ends it with. */
 const expired = { kind: "ended", error: tokenExpired() } as const
@@ -416,8 +414,7 @@ export const makeSubscriptions = (
 				/**
 				 * One run of the read from the held value, the subscription marked: it clears the mark, unless it ended
 				 * meanwhile, runs the read, and answers the change from the held value to what it read, or `unchanged` with
-				 * what it read where that is the same value. A run another's work refused changed nothing, so its value has not
-				 * advanced and the subscription is marked again, `refused`; any other error ends it. A run interrupted marks
+				 * what it read where that is the same value; an error ends it. A run interrupted marks
 				 * the subscription again, so a later pull runs it. The value is held only where its caller sends the change
 				 * (hold), so a change a consumer never received is diffed again.
 				 */
@@ -441,10 +438,6 @@ export const makeSubscriptions = (
 											)
 										}
 										case "failed":
-											if (after.error._tag === "transient") {
-												markSubscription(subscription)
-												return Effect.succeed({ kind: "refused" })
-											}
 											return Effect.succeed({ kind: "ended", error: after.error })
 										case "opening":
 										case "provisional":
@@ -474,7 +467,7 @@ export const makeSubscriptions = (
 
 				/**
 				 * The subscription's next change from the value its client holds: it waits until it is marked, then runs
-				 * the read, again at once while a run changes nothing or another's work refuses it, since its progress is bound
+				 * the read, again at once while a run changes nothing, since its progress is bound
 				 * to commits, never to a time; its own end ends it.
 				 */
 				const next: Effect.Effect<Turn<Row, E>> = Effect.flatMap(
@@ -491,8 +484,6 @@ export const makeSubscriptions = (
 										switch (turn.kind) {
 											case "unchanged":
 												hold(turn.value)
-												return next
-											case "refused":
 												return next
 											case "changed":
 											case "ended":
@@ -549,7 +540,7 @@ export const makeSubscriptions = (
 
 				/**
 				 * One turn now, never waiting: none where the subscription is clean; its error then `end` where it ended;
-				 * else its read run (rerun) under its expiry, again while another's work refuses it, its change then `ready`
+				 * else its read run (rerun) under its expiry, its change then `ready`
 				 * where it changed the held value, its error then `end` where it ended, none where it read the same value.
 				 */
 				const once: Effect.Effect<Option.Option<ReadonlyArray<E>>> = Effect.suspend(() => {
@@ -566,8 +557,6 @@ export const makeSubscriptions = (
 								),
 								(ran): Effect.Effect<Option.Option<ReadonlyArray<E>>> => {
 									switch (ran.kind) {
-										case "refused":
-											return once
 										case "unchanged":
 											hold(ran.value)
 											return Effect.succeedNone

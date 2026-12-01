@@ -20,8 +20,7 @@ import { BatchRefused, CommitRefused, type ServerError } from "#adapter/errors/f
  * class carries what the server said as it said it.
  *
  * The oracle is PostgreSQL's own specification, stated here and never read from src: a SQLSTATE is five characters, each a
- * digit or an ASCII capital; 40001 is serialization_failure and 40P01 deadlock_detected, the two refusals SERIALIZABLE
- * gives any transaction; 53200 out_of_memory and 54001 statement_too_complex are resource failures; class 28 is invalid
+ * digit or an ASCII capital; 53200 out_of_memory and 54001 statement_too_complex are resource failures; class 28 is invalid
  * authorization; FATAL and PANIC end the session. The README promise is that a server-raised failure carries its
  * SQLSTATE, its message, its DETAIL and its HINT exactly as given, and the objects it names (constraint, schema, table,
  * column, data type) as named, an empty name naming nothing.
@@ -39,10 +38,6 @@ import { BatchRefused, CommitRefused, type ServerError } from "#adapter/errors/f
 export const isSqlstateSpec = (code: string): boolean => regex("^[0-9A-Z]{5}$").test(code)
 
 /** The conditions the domain names, by PostgreSQL's codes. */
-export const serialization = "40001"
-
-export const deadlock = "40P01"
-
 export const resourceStates: ReadonlySet<string> = new Set(["53200", "54001"])
 
 type CodeKind =
@@ -118,8 +113,8 @@ const codeGen: Gen<{ readonly kind: CodeKind; readonly code: string | undefined 
 }>([
 	map(
 		element([
-			serialization,
-			deadlock,
+			"40001",
+			"40P01",
 			"53200",
 			"54001",
 			"23505",
@@ -253,7 +248,6 @@ export type Feature =
 	| `name ${NameKind}`
 	| `severity ${Severity}`
 	| `position ${Position}`
-	| "class TransientFailure"
 	| "class ReadFailure"
 	| "unparsed"
 
@@ -287,7 +281,6 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"severity none",
 	"position statement",
 	"position COMMIT",
-	"class TransientFailure",
 	"class ReadFailure",
 	"unparsed"
 ]

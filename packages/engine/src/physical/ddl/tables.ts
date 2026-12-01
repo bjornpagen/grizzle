@@ -32,7 +32,6 @@ import { addColumnChecks, columnChecks } from "#compiler/physical/ddl/column-che
 import { closedMembership, planSides } from "#compiler/physical/ddl/constants.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { lowerRow } from "#compiler/physical/ddl/expr.ts"
-import { addIsolationTrigger } from "#compiler/physical/ddl/isolation.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { isVectorType, vectorProvider } from "#compiler/physical/vector/storage.ts"
 import {
@@ -438,7 +437,7 @@ export const addTables = (b: InstallBuilder): PlacedNatives => {
 				secondary: inline.get(t.relation) ?? []
 			}
 		]
-		const table = b.addTable(
+		b.addTable(
 			t.relation,
 			{
 				kind: "table",
@@ -449,7 +448,6 @@ export const addTables = (b: InstallBuilder): PlacedNatives => {
 			},
 			t.after
 		)
-		addIsolationTrigger(b, t.relation, table)
 	}
 	addColumnChecks(b, checks)
 	return {

@@ -112,7 +112,7 @@ export const runEntry = <R>(
 				(session) =>
 					runWrite(
 						session,
-						dbChangeFrame(ctx, entry.program.exclusion, entry.program.advice),
+						dbChangeFrame(ctx, entry.program.immediate, entry.program.advice),
 						entry,
 						inputs,
 						reads.success

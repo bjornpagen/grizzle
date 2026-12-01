@@ -19,7 +19,7 @@ import {
 	pgErrorFields,
 	TransactionRolledBack
 } from "#test/support/substrate/errors.ts"
-import { beginSerializable, type RawSession } from "#test/support/substrate/session.ts"
+import { beginReadCommitted, type RawSession } from "#test/support/substrate/session.ts"
 
 /** What PostgreSQL did with one transaction: it committed, or refused it at a moment with its error's fields. */
 export type Attempted =
@@ -131,7 +131,7 @@ export const attempt = (
 	statements: ReadonlyArray<string>
 ): Effect.Effect<Attempted, SqlError | TransactionRolledBack> =>
 	Effect.flatMap(
-		sent(session, framed(beginSerializable, statements, "COMMIT")),
+		sent(session, framed(beginReadCommitted, statements, "COMMIT")),
 		Result.match({
 			onFailure: (refused): Effect.Effect<Attempted, TransactionRolledBack> =>
 				Effect.succeed(refused),
@@ -188,14 +188,14 @@ const checkedIn = <A>(
 
 /**
  * One transaction of `statements` checked as its COMMIT would check it (checkedIn), in a transaction of its own on
- * `session`, begun SERIALIZABLE and rolled back.
+ * `session`, begun READ COMMITTED and rolled back.
  */
 export const attemptChecked = <A>(
 	session: RawSession,
 	statements: ReadonlyArray<string>,
 	read: Effect.Effect<A, SqlError>
 ): Effect.Effect<Checked<A>, SqlError> =>
-	checkedIn({ on: session, open: beginSerializable, undo: session.rollback }, statements, read)
+	checkedIn({ on: session, open: beginReadCommitted, undo: session.rollback }, statements, read)
 
 /** A moment as a report reads it. */
 export const momentText = (moment: Moment): string =>
@@ -206,8 +206,7 @@ export const sameMoment = (a: Moment, b: Moment): boolean =>
 	a.kind === "commit" ? b.kind === "commit" : b.kind === "statement" && a.index === b.index
 
 /**
- * A refusal as a report reads it: its SQLSTATE, the constraint PostgreSQL names, and its message and DETAIL, a 40001's
- * reason code among them.
+ * A refusal as a report reads it: its SQLSTATE, the constraint PostgreSQL names, and its message and DETAIL.
  */
 export const refusalText = (fields: PgErrorFields): string =>
 	`${fields.code} on ${fields.constraint ?? "no constraint"} (${messageText(fields)})`

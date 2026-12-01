@@ -373,7 +373,6 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	const fired = new Map(
 		statements.flatMap((s) => {
 			const trigger =
-				s.kind === "createGuardTrigger" ||
 				s.kind === "createImmutableGuardTrigger" ||
 				s.kind === "createConstraintTrigger" ||
 				s.kind === "createTransitionTrigger"

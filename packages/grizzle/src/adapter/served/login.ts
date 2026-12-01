@@ -4,20 +4,27 @@ import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
 import { fromEngine, rowOptions, toResult } from "#adapter/engine.ts"
 import { boundChangeForm, readFormOf, rowsFormOf, runtimeEntry } from "#adapter/served/forms.ts"
 import { installationWitness } from "#adapter/served/refusals.ts"
-import type { RoleContext } from "#adapter/served/role.ts"
+import type { RoleBorrows, RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import {
+	type BorrowInstallation,
 	type ChangeRefused,
+	extractNames,
+	installationOrder,
+	installationWrites,
+	installedBorrows,
 	loginChanges,
 	loginRole,
 	noPlannedFrontends,
 	programsOn,
+	rankedRoles,
 	readCalled,
 	type RoleChanges,
 	type ServableRole,
 	servableRoles,
 	type ServableVariants,
+	variantsEntries,
 	type WorkloadProgram
 } from "#compiler/plan/change.ts"
 import {
@@ -30,12 +37,11 @@ import {
 	type ClockSource,
 	type Codebook,
 	codeNames,
-	type CompileError,
+	CompileError,
 	defect,
 	Engine,
 	type InstalledArtifacts,
 	type InstalledSource,
-	type Isolation,
 	type LoginDesc,
 	malformedDescription,
 	type NamedLogin,
@@ -52,6 +58,7 @@ import {
 	type QueryDesc,
 	type SchemaArtifacts,
 	type ServedTypes,
+	silentPhases,
 	SourceLoc,
 	stemOf,
 	transactionClock,
@@ -67,6 +74,7 @@ import {
 	ReadCompiles,
 	type RoleReads
 } from "#compiler/plan/read.ts"
+import type { LockOrder } from "#compiler/plan/migration.ts"
 import {
 	type CompileFacts,
 	footprintOf,
@@ -357,7 +365,7 @@ const readForm = (
  */
 const programForm = (
 	role: RoleContext,
-	changes: ServableRole<Isolation, InstalledSource>,
+	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
 	witness: InstallationWitness,
 	program: WorkloadProgram
@@ -390,7 +398,7 @@ const programForm = (
 const compileRoleWorkload = (
 	name: string,
 	role: RoleContext,
-	changes: ServableRole<Isolation, InstalledSource>,
+	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
 	witness: InstallationWitness,
 	workloads: ReadonlyArray<AnyWorkload>
@@ -423,7 +431,7 @@ const typedContexts = (
 	artifacts: SchemaArtifacts
 ): Engine.Result<ReadonlyArray<TypedContext>, CompileError> => {
 	const world = artifacts.world
-	const contexts = world.kind === "role" ? Rec.values(world.role.contexts) : []
+	const contexts = world.kind === "role" ? Rec.values(world.named.owned.contexts) : []
 	const checked = artifacts.derived.schema
 	return catchRefusal(() =>
 		Arr.map(contexts, (context) =>
@@ -442,9 +450,6 @@ const typedContexts = (
  * decode through; and the programs of the login's workloads over it, compiled.
  */
 export interface LayerRole extends RoleContext {
-	/** The level its writes begin at, the one its change members were compiled for (program/workload/change.ts
-	 * RoleChanges `level`): its served form records it and its writes are projected at it. */
-	readonly isolation: Isolation
 	readonly theory: string
 	readonly contexts: ReadonlyArray<TypedContext>
 	readonly workload: ReadonlyArray<WorkloadForm>
@@ -460,13 +465,14 @@ export interface LayerRole extends RoleContext {
  */
 const layerRole = (
 	name: string,
-	changes: ServableRole<Isolation, InstalledSource>,
+	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
 	workload: ReadonlyArray<AnyWorkload>,
 	bind: BindContext,
 	above: LawsAbove,
 	clock: ClockSource,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	borrows: LoginBorrows
 ): Effect.Effect<LayerRole, WorkloadRefused> =>
 	Effect.gen(function* () {
 		const refused = roleRefused(name)
@@ -475,6 +481,10 @@ const layerRole = (
 		if (theory === undefined) {
 			return yield* refused(malformedDescription(loc, "a login's role built by role(...)"))
 		}
+		const names = yield* Effect.mapError(
+			fromEngine(extractNames(artifacts)),
+			refused
+		)
 		const role: RoleContext = {
 			schema: input,
 			declared: input.desc.base.name,
@@ -488,13 +498,14 @@ const layerRole = (
 			witness: installationWitness(artifacts, above),
 			bind,
 			clock,
-			resolve
+			resolve,
+			borrows: { ...borrows, names }
 		}
 		const contexts = yield* Effect.mapError(fromEngine(typedContexts(artifacts)), refused)
 		const forms = yield* Effect.fromResult(
 			compileRoleWorkload(name, role, changes, reads, role.witness, workload)
 		)
-		return { ...role, isolation: changes.level, theory, contexts, workload: forms }
+		return { ...role, theory, contexts, workload: forms }
 	})
 
 /** A login's change compile refused, as its compile names a refusal (WorkloadRefused). */
@@ -504,7 +515,7 @@ const changeRefused = (refused: ChangeRefused): WorkloadRefused => new WorkloadR
  * `owned`'s roles named under the installation of `artifacts` (physical/ddl/names.ts namedRole), each in the login's
  * order: a role whose PostgreSQL role does not fit is refused as that role's, before any of the login compiles.
  */
-const namedOver = (
+export const namedOver = (
 	owned: OwnedLogin,
 	artifacts: SchemaArtifacts
 ): Effect.Effect<NamedLogin, WorkloadRefused> =>
@@ -516,21 +527,28 @@ const namedOver = (
 	)
 
 /**
- * Every role of a login, each named under the login's artifacts `artifacts` (namedOver) and then with its change members
- * compiled over them at the level `levelOf` gives it by its name, their readings of the clock counting from `clock`
- * (program/workload/change.ts loginChanges), by its name in the login: what the login's compile reads of each role
- * (plannedLoginRoles).
+ * What a login's roles' writes are proved and ranked by (served/role.ts RoleBorrows, but the role's names): the login's
+ * name, the installation's borrow facts and its lock order.
  */
-export const loginChangesOver = <L extends Isolation, S extends ParamSource>(
+export type LoginBorrows = Omit<RoleBorrows, "names">
+
+/**
+ * Every role of a login, each named under the login's artifacts `artifacts` (namedOver) and then with its change members
+ * compiled over them, each flight proved and borrowed over the installation's borrow facts `installation`, their
+ * readings of the clock counting from `clock` (program/workload/change.ts loginChanges), by its name in the login: what
+ * the login's compile reads of each role, once ranked under its installation's lock order (rankedOver). A member a site
+ * of which no borrow proves is refused (BorrowRefused).
+ */
+export const loginChangesOver = <S extends ParamSource>(
 	login: LoginInput,
-	owned: OwnedLogin,
+	named: NamedLogin,
 	artifacts: SchemaArtifacts<S>,
-	levelOf: (role: string) => L,
+	installation: BorrowInstallation,
 	clock: ClockSource
-): Effect.Effect<ReadonlyMap<string, RoleChanges<L, S>>, WorkloadRefused> =>
-	Effect.flatMap(namedOver(owned, artifacts), (named) =>
-		Effect.mapError(
-			fromEngine(
+): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
+	Effect.mapError(
+		fromEngine(
+			Engine.flatMap(
 				loginChanges(
 					{
 						roles: login.roles,
@@ -540,11 +558,53 @@ export const loginChangesOver = <L extends Isolation, S extends ParamSource>(
 						clock,
 						planned: noPlannedFrontends
 					},
-					levelOf
-				)
-			),
-			changeRefused
-		)
+					installation,
+					silentPhases
+				),
+				(changes) =>
+					Engine.mapError(proved(login.desc.name, changes), (error) => ({
+						role: login.desc.name,
+						program: undefined,
+						error
+					}))
+			)
+		),
+		changeRefused
+	)
+
+/** `changes`, refused at the first member, in role and member order, a site of which no borrow proves (BorrowRefused). */
+const proved = <S extends ParamSource>(
+	login: string,
+	changes: ReadonlyMap<string, RoleChanges<S>>
+): Engine.Result<ReadonlyMap<string, RoleChanges<S>>, CompileError> => {
+	for (const [role, compiled] of changes) {
+		for (const [member, variants] of compiled.members) {
+			for (const entry of variantsEntries(variants)) {
+				const faults = entry.compiled.locks.faults
+				if (Arr.isReadonlyArrayNonEmpty(faults)) {
+					return Engine.err(
+						CompileError.make({
+							_tag: "BorrowRefused",
+							at: SourceLoc("the login's served writes", []),
+							member: { login, role, member },
+							faults
+						})
+					)
+				}
+			}
+		}
+	}
+	return Engine.ok(changes)
+}
+
+/** `changes`, a login's change compile, every write ranked under `order` (engine certification.ts rankedRoles). */
+export const rankedOver = <S extends ParamSource>(
+	login: string,
+	changes: ReadonlyMap<string, RoleChanges<S>>,
+	order: LockOrder
+): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
+	Effect.mapError(fromEngine(rankedRoles(changes, order)), (error) =>
+		changeRefused({ role: login, program: undefined, error })
 	)
 
 /**
@@ -556,7 +616,7 @@ export const loginChangesOver = <L extends Isolation, S extends ParamSource>(
  */
 export const loginReadsOver = (
 	login: LoginInput,
-	roles: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
+	roles: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	artifacts: InstalledArtifacts,
 	clock: ClockSource
 ): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>
@@ -576,12 +636,13 @@ export const loginReadsOver = (
  */
 export const plannedLoginRoles = (
 	login: LoginInput,
-	changes: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
+	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	artifacts: InstalledArtifacts,
 	above: LawsAbove,
 	clock: ClockSource,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	borrows: LoginBorrows
 ): Effect.Effect<ReadonlyArray<LayerRole>, WorkloadRefused> => {
 	const bind: BindContext = { options: rowOptions, names: codeNames(artifacts.names.codes) }
 	return Effect.forEach(login.roles, (parsed) => {
@@ -591,14 +652,15 @@ export const plannedLoginRoles = (
 		if (role === undefined || roleReads === undefined) {
 			defect(`the change compile and the reads' of role ${name}, a role of its login`)
 		}
-		return layerRole(name, role, roleReads, login.workload, bind, above, clock, resolve)
+		return layerRole(name, role, roleReads, login.workload, bind, above, clock, resolve, borrows)
 	})
 }
 
 /**
  * Every role of a login compiled over the login's artifacts `artifacts` (plannedLoginRoles), its change members compiled
- * over them first at SERIALIZABLE (loginChangesOver), the level of a compile no certificate covers, and its reads
- * compiled over them (loginReadsOver), every reading of the clock the transaction's, as generate compiles it.
+ * over them (loginChangesOver), proved over what the login's roles may write (installationWrites) and ranked under the
+ * order their borrows and the judge's need (installationOrder), and its reads compiled over them (loginReadsOver), every
+ * reading of the clock the transaction's, as generate compiles a login that is the installation's one.
  */
 export const loginRoles = (
 	login: LoginInput,
@@ -608,22 +670,52 @@ export const loginRoles = (
 	resolve: IndexResolver
 ): Effect.Effect<ReadonlyArray<LayerRole>, WorkloadRefused> =>
 	Effect.gen(function* () {
-		const changes = yield* loginChangesOver(
-			login,
-			owned,
+		const named = yield* namedOver(owned, artifacts)
+		const changeLogin = {
+			roles: login.roles,
+			workload: login.workload,
+			named,
 			artifacts,
-			() => "serializable",
+			clock: transactionClock,
+			planned: noPlannedFrontends
+		}
+		const atLogin = (error: CompileError) =>
+			changeRefused({ role: login.desc.name, program: undefined, error })
+		const writes = yield* Effect.mapError(
+			fromEngine(installationWrites(artifacts, [changeLogin])),
+			atLogin
+		)
+		const installation = installedBorrows(artifacts, writes)
+		const compiled = yield* loginChangesOver(
+			login,
+			named,
+			artifacts,
+			installation,
 			transactionClock
 		)
+		const order = yield* Effect.mapError(
+			fromEngine(
+				installationOrder(
+					artifacts.laws,
+					Arr.flatMap([...compiled], ([role, changes]) =>
+						Arr.flatMap([...changes.members], ([member, variants]) =>
+							Arr.map(variantsEntries(variants), (entry) => ({
+								at: { login: login.desc.name, role, member },
+								borrows: entry.compiled.locks.borrows
+							}))
+						)
+					)
+				)
+			),
+			atLogin
+		)
+		const changes = yield* rankedOver(login.desc.name, compiled, order)
 		const roles = servableRoles(changes)
 		const reads = yield* loginReadsOver(login, roles, artifacts, transactionClock)
-		return yield* plannedLoginRoles(
-			login,
-			roles,
-			reads,
-			artifacts,
-			above,
-			transactionClock,
-			resolve
-		)
+		return yield* plannedLoginRoles(login, roles, reads, artifacts, above, transactionClock, resolve, {
+			login: login.desc.name,
+			installation,
+			order
+		})
 	})
+

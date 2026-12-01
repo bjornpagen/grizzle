@@ -48,11 +48,9 @@ const describeAction = (action: DirectAction): string => {
 		case "Sql":
 			return compact(action.sql)
 		case "Begin":
-			return "BEGIN ISOLATION LEVEL SERIALIZABLE"
+			return "BEGIN ISOLATION LEVEL READ COMMITTED"
 		case "BeginAs":
 			return compact(action.sql)
-		case "BeginBelow":
-			return `BEGIN ISOLATION LEVEL ${Str.toUpperCase(action.level)} (planted, to be refused)`
 		case "Commit":
 			return "COMMIT"
 		case "Rollback":

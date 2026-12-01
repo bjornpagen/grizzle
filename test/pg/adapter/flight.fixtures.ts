@@ -81,7 +81,7 @@ export type ScriptedFeature =
 	| `call ${FlightCase["call"]["kind"]} ${FrameName}`
 
 export const situations: Arr.NonEmptyReadonlyArray<ScriptedFeature> = [
-	"call framed readCommittedWrite",
+	"call framed write",
 	"call alongside rollback",
 	"interrupted in flight",
 	"interrupted awaiting COMMIT",

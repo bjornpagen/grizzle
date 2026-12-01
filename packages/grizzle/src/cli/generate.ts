@@ -61,7 +61,6 @@ import {
 	type PreviousRoster,
 	type RosterRenames,
 	type InstalledSource,
-	type Isolation,
 	namedLogin,
 	type Phases,
 	phased,
@@ -99,7 +98,6 @@ import {
 	type ProgramFootprints,
 	renderMigration,
 	servedAccess,
-	type ServedWorkloadPlan,
 	servedWorkload,
 	servedWorkloadExtension,
 	type Spellings,
@@ -207,10 +205,6 @@ export type SchemaGenerateReport = Written & {
 	readonly served: ReadonlyArray<string>
 	/** The path of each served file and OpenAPI document removed, of a login the configuration no longer lists. */
 	readonly unserved: ReadonlyArray<string>
-	/** The certificate of every role of the schema's logins, its reasons with it (ServedBasis); none for a custom folder. */
-	readonly certification: ServedWorkloadPlan["certification"]
-	/** The relations each login fences, with the roles that rely on each (ServedBasis); none for a custom folder. */
-	readonly fences: ServedWorkloadPlan["fences"]
 }
 
 /** The refusal of `step` of a schema's draft, which the compiler refused. */
@@ -310,41 +304,34 @@ type StagedDraft = (
 	/** The fingerprint of the snapshot the schema's directory commits once the draft is put in place. */
 	readonly fingerprint: string
 	readonly served: ServedWrites
-	/** The certificate of every role of the schema's logins, which the served files record the levels of. */
-	readonly certification: ServedWorkloadPlan["certification"]
-	/** The relations each login fences, which the served writes lock and the installation grants MAINTAIN on. */
-	readonly fences: ServedWorkloadPlan["fences"]
 }
 
 /**
  * What one login's served file compiles over: its base's artifacts, compiled under the draft's codes over every
  * relation; each of its roles with its ChangeSets compiled over them by the draft's workload plan
- * (program/workload/compile.ts servedWorkload) at the level its certificate gives its writes, by the role's name in the
+ * (program/workload/compile.ts servedWorkload), each write ranked under the installation's lock order, by the role's name in the
  * login; each role's reads as the same plan compiled them over them (loginReads), which asked the installation's
  * indexes and which the served file projects, compiling none again; and the footprint of every query program of its
  * workloads, by name, the plan's (WorkloadFootprints).
  */
 interface PlannedLogin {
 	readonly artifacts: InstalledArtifacts
-	readonly roles: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>
+	readonly roles: ReadonlyMap<string, ServableRole<InstalledSource>>
 	readonly reads: ReadonlyMap<string, RoleReads>
 	readonly footprints: ProgramFootprints
 }
 
 /**
- * What every login of a schema's served file compiles over, by its declared name (PlannedLogin, draftInput), and the
- * certificate of every role of every login, its reasons with it, which the plan certified each level from; none for a
+ * What every login of a schema's served file compiles over, by its declared name (PlannedLogin, draftInput); none for a
  * schema with no login, which compiles no served file.
  */
 export type ServedBasis =
 	| { readonly kind: "noLogin" }
 	| ({ readonly kind: "logins" } & ServedLogins)
 
-/** Each login's plan, with the certification and the fences of the logins' workloads: planned before the installation. */
+/** Each login's plan: planned before the installation. */
 interface ServedLogins {
 	readonly logins: ReadonlyMap<string, PlannedLogin>
-	readonly certification: ServedWorkloadPlan["certification"]
-	readonly fences: ServedWorkloadPlan["fences"]
 }
 
 /** The closed imports of a login's programs (engine schema/reach.ts servedImportsOf), with the content of the level its
@@ -366,7 +353,7 @@ interface ServedLevel {
  * adapter/served/login.ts artifactsUnder), under the draft's codes `codes`, each casting the programs' parameters to
  * the types the workload's plan declares (WorkloadPhysical.params), its programs' and those each login states beside
  * them (adapter/served/login.ts LoginInput `stated`), which the installation drafted installs and its snapshot records. The plan, with what each login's served file compiles over (ServedBasis): each role's change
- * members servable (program/workload/change.ts servableRole), its certification having read their compiled writes, and
+ * members servable (program/workload/change.ts servableChanges), every write ranked under the installation's lock order, and
  * each role's reads compiled once (program/workload/compile.ts loginReads), whose plans asked the installation's
  * indexes and from which the served files are projected, and the plan without either, so no compiled write's front end,
  * analysis, schedule or placement, nor the plan's front ends, outlives this compile into the installation's
@@ -506,8 +493,6 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 					)
 	)
 	const basisOf: ServedLogins = {
-		certification: plan.certification,
-		fences: plan.fences,
 		logins: new Map(
 			Arr.map(loginsNamed, ({ login: l, artifacts }) => {
 				const roles = plan.changes.get(l.owned.name)
@@ -872,15 +857,13 @@ const stagedFolder = Effect.fn("stagedFolder")(function* (
 /**
  * A schema's draft as generate holds it once staged (stagedOver), but for its snapshot's files: its snapshot and derived
  * facts, what it changes, with the folder it staged where it changes the schema (stagedFolder), its login files' writes,
- * and its logins' certificates and fences. It holds no text, no plan and nothing the served files compiled over.
+ * It holds no text, no plan and nothing the served files compiled over.
  */
 interface DraftStaged extends DraftSnapshot {
 	readonly drafted:
 		| { readonly kind: "none" }
 		| { readonly kind: "schema"; readonly folder: StagedFolder }
 	readonly served: ServedWrites
-	readonly certification: ServedWorkloadPlan["certification"]
-	readonly fences: ServedWorkloadPlan["fences"]
 }
 
 /**
@@ -938,8 +921,6 @@ const stagedOver =
 		schema: PlannedSchema
 	): Effect.Effect<DraftStaged, CliError, FileSystem.FileSystem | Path.Path> => {
 		const { planned, served } = schema
-		const certification = served.kind === "logins" ? served.certification : []
-		const fences = served.kind === "logins" ? served.fences : []
 		return Effect.zipWith(
 			stagedServed(configured, compiled, planned, served, staging, committed, phases),
 			renderedFolder(configured, staging, planned, naming, timestamp, phases),
@@ -947,9 +928,7 @@ const stagedOver =
 				snapshot: planned.snapshot,
 				derived: planned.derived,
 				drafted,
-				served: writes,
-				certification,
-				fences
+				served: writes
 			})
 		)
 	}
@@ -1222,8 +1201,6 @@ const draftFor = Effect.fn("draftFor")(function* (
 			folder,
 			fingerprint: previous.fingerprint,
 			served: noServedWrites,
-			certification: [],
-			fences: [],
 			kind: "custom"
 		} satisfies StagedDraft
 	}
@@ -1240,7 +1217,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 		),
 		stagedOver(schema, compiled, staging, logins, mode.naming, timestamp, options.phases)
 	)
-	const { served, certification, fences } = generated
+	const { served } = generated
 	if (generated.drafted.kind === "none") {
 		return committed.kind === "files" &&
 			(!derivedHolds(committed.derived, generated.derived) ||
@@ -1251,8 +1228,6 @@ const draftFor = Effect.fn("draftFor")(function* (
 					fingerprint: previous.fingerprint,
 					manifest: yield* stagedSnapshotFiles(compiled, staging, generated),
 					served,
-					certification,
-					fences,
 					kind: "rederived"
 				} satisfies StagedDraft)
 			: ({
@@ -1260,8 +1235,6 @@ const draftFor = Effect.fn("draftFor")(function* (
 					staging,
 					fingerprint: previous.fingerprint,
 					served,
-					certification,
-					fences,
 					kind: "unchanged"
 				} satisfies StagedDraft)
 	}
@@ -1272,8 +1245,6 @@ const draftFor = Effect.fn("draftFor")(function* (
 		fingerprint: generated.snapshot.fingerprint,
 		manifest: yield* stagedSnapshotFiles(compiled, staging, generated),
 		served,
-		certification,
-		fences,
 		kind: "drafted"
 	} satisfies StagedDraft
 })
@@ -1337,9 +1308,7 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 		ident: schema.ident,
 		fingerprint: draft.fingerprint,
 		served: written,
-		unserved: removed,
-		certification: draft.certification,
-		fences: draft.fences
+		unserved: removed
 	}
 })
 

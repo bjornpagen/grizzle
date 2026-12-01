@@ -106,12 +106,11 @@ const installedFunctionsOf = (state: ModelState): ReadonlyArray<WorldFunction> =
 	)
 }
 
-/** Every trigger the installation defines: each relation's below-SERIALIZABLE guard, and no law's (fin.md §7). */
-const triggersOf = (state: ModelState): Arr.NonEmptyReadonlyArray<TriggerRef> =>
-	Arr.map(state.install.base.relations, (r): TriggerRef => ({
-		kind: "isolation-guard",
-		relation: r.name
-	}))
+/** Every trigger the installation defines: each immutable relation's immutability guards, and no law's (fin.md §7). */
+const triggersOf = (state: ModelState): ReadonlyArray<TriggerRef> =>
+	Arr.flatMap(state.install.base.relations, (r): ReadonlyArray<TriggerRef> =>
+		r.mutability === "immutable" ? [{ kind: "immutability-guard", relation: r.name }] : []
+	)
 
 /**
  * The entries that hold a row-security policy: those their role writes into a table with row security, which some
@@ -404,7 +403,7 @@ export const catalogVariants = (state: ModelState): ReadonlyArray<Variant<Catalo
 		],
 		[
 			"trigger-disabled",
-			map(element(triggersOf(state)), (trigger): CatalogPerturbation => ({
+			through(among(triggersOf(state)), (trigger): CatalogPerturbation => ({
 				kind: "trigger-disabled",
 				trigger
 			}))
@@ -523,6 +522,9 @@ export const enumeratePerturbations = (state: ModelState): ReadonlyArray<Catalog
 		{ kind: "extra-index", relation: relation.name, field },
 		{ kind: "extra-table" },
 		{ kind: "rewrite-rule", relation: relation.name },
-		{ kind: "trigger-disabled", trigger: triggersOf(state)[0] }
+		...Arr.map(
+			Arr.take(triggersOf(state), 1),
+			(trigger): CatalogPerturbation => ({ kind: "trigger-disabled", trigger })
+		)
 	]
 }

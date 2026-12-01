@@ -39,7 +39,6 @@ import {
 	type FamilyNode,
 	familyNodeRelations
 } from "#compiler/write/frontend/schedule.ts"
-import { primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import {
 	type InputProof,
 	keyUniqueByEvidence,
@@ -418,47 +417,6 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
 	return claims.kind === "claimed" ? [{ op: "precheck", check: claims }] : []
 }
 
-/**
- * Why a write has no READ COMMITTED form (core/errors.ts NoReadCommittedForm): the relation of its first insert, in its
- * strata's order and each stratum's actions' order, that has none.
- */
-export interface FormLack {
-	readonly relation: string
-}
-
-/**
- * Whether an action's insert has no READ COMMITTED form: an insert into a range primary key, whose exclusion constraint
- * arbitrates by ON CONFLICT DO NOTHING alone, so no statement of the insert tells a requested fact it met from one it
- * made, where at SERIALIZABLE the insert arbitrates every object and classifies what it met itself (protocol.ts
- * Arbitration `every`). An insert, and a put whose target deletes then inserts or puts an owner's group, inserts so; no
- * other action does.
- */
-const lacksForm = (action: ChosenAction): boolean =>
-	(action.op === "insert" ||
-		(action.op === "put" &&
-			(action.choice.target === "deleteThenInsert" ||
-				action.choice.target === "uniqueSplit" ||
-				action.choice.target === "ownerPut"))) &&
-	primaryKeyShape(action.info.relation).kind === "range"
-
-/**
- * Why the write of `chosen` has no READ COMMITTED form (FormLack), its first insert's that has none; none where every
- * insert has one. It reads the put targets alone, which read no level, so it is known before any compile: a compile at
- * READ COMMITTED refuses such a write before it places it (write/program/compile.ts PreparedWrite.compile), and
- * certification reads it as the condition `form` of the role it compiles, which then compiles and runs SERIALIZABLE
- * alone (program/workload/change.ts readCommittedChanges).
- */
-export const readCommittedLack = (chosen: ChosenTargets): FormLack | undefined => {
-	for (const { actions } of chosen.strata) {
-		for (const action of actions) {
-			if (lacksForm(action)) {
-				return { relation: action.info.relation.name }
-			}
-		}
-	}
-	return undefined
-}
-
 /** The statements of a put's chosen target. */
 const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArray<DraftStep> => {
 	const { choice } = put
@@ -815,13 +773,13 @@ interface ReadBackPlacement {
 }
 
 /** The sides of its relation's delta a write's statement makes, by the rows it returns (runtime/write/outcome.ts
- * changesConverter): an insertion's, a put's insert half's and an upsert's the facts they made present, an arbitrated
- * insertion's also the stored facts it met (insert/protocol.ts writesMet), a deletion's and a put's displacing
+ * changesConverter): an insertion's, a put's insert half's and an upsert's the facts they made present, an insertion's
+ * also the stored facts it met (insert/protocol.ts writesMet), a deletion's and a put's displacing
  * deletion's those they made absent, an update's the facts made present and absent. */
 const opSides = (write: PlannedWrite): ReadonlyArray<DeltaSide> => {
 	switch (write.op) {
 		case "insert":
-			return writesMet(write.relation, "insert") ? ["added", "met"] : ["added"]
+			return writesMet("insert") ? ["added", "met"] : ["added"]
 		case "putInsert":
 		case "upsert":
 			return ["added"]
@@ -936,10 +894,9 @@ const cancels = (side: DeltaSide, maker: SideWrite, other: SideWrite): boolean =
  *
  * What a read-back after the last stratum reads beside its carried sides is read in the same transaction after every
  * write, so a relation keyed by the call's own rows is read as the call leaves it. The rows a carried side holds are
- * the call's own, made under the call's borrows: at READ COMMITTED a unit's rows are written only under its exclusive
- * borrow, which the call holds until it ends (analysis/isolation/borrows.ts), so no other call writes a row at the
- * keys the side holds before the read-back reads them, and under SERIALIZABLE the transaction's one snapshot and its
- * own writes are what every statement of it reads. A carrier holds no predicate lock and is the transaction's alone.
+ * the call's own, made under the call's borrows: a unit's rows are written only under its exclusive borrow, which the
+ * call holds until it ends (analysis/isolation/borrows.ts), so no other call writes a row at the keys the side holds
+ * before the read-back reads them. A carrier is the transaction's alone.
  */
 const placeReadBacks = (
 	frontend: WriteFrontend,

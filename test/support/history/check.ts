@@ -27,15 +27,13 @@ export interface WitnessKey {
 
 /** The TransientFailure reasons a law family's writes can meet, each from a concurrent transaction. */
 const concurrentReasons = [
-	"SerializationFailure",
 	"Deadlock",
-	"UnseenOccupant",
 	"PutTargetConflict",
-	"RangeKeyChange"
+	"UnseenOccupant"
 ] as const satisfies ReadonlyArray<TransientTag>
 
-/** Why a direct writer's transaction committed nothing: 40001 or 40P01. */
-export type DirectAbort = { readonly kind: "serialization failure" } | { readonly kind: "deadlock" }
+/** Why a direct writer's transaction committed nothing: a deadlock, 40P01. */
+export type DirectAbort = { readonly kind: "deadlock" }
 
 /**
  * How an operation took its place: committed, with or without a change, or refused by the laws of one constraint, one
@@ -228,11 +226,9 @@ const departure = (r: Recorded, expected: Expected): string | undefined => {
  * Whether a direct writer's refusal by a key or a range key at `state`, its place, is an occupant its snapshot did not
  * hold: a fact one of `later`, the committed operations after it in the order, made present while overlapping it in real
  * time, so committed after its snapshot, colliding under the law with a fact it writes. PostgreSQL checks a unique
- * index or an exclusion constraint against every committed row, whatever the snapshot, and makes the violation 40001
- * only when SSI finds a dangerous structure; a plain INSERT read nothing, so with a single rw-conflict, such as the
- * writer's own DELETE of the key on its snapshot, it raises 23505 or 23P01 although every serial order commits the
- * writer (README, "Direct SQL access": retryable, so run the transaction again). An upsert's arbiter meets such an occupant as 40001, so an
- * upserted row counts at its other keys only. A grizzle writer meets one as a TransientFailure, never a refusal.
+ * index or an exclusion constraint against every committed row, whatever the snapshot: a writer that deleted the key
+ * on an earlier statement's snapshot and inserts at it raises 23505 or 23P01 there, although every serial order commits
+ * it. An upsert's arbiter waits for such an occupant and meets it, so an upserted row counts at its other keys only.
  */
 const unseenOccupant = (
 	h: History,
@@ -407,14 +403,14 @@ const serialOrder = (
 /**
  * The after-the-fact check of a generated history, Elle-style.
  *
- * A history is what concurrent writers did, every one at SERIALIZABLE: each operation's host operations, its writer
+ * A history is what concurrent writers did, every one at READ COMMITTED, a grizzle write under its borrows: each operation's host operations, its writer
  * (grizzle, or direct SQL), its outcome, and its range on the exploration's event clock, from its first move to its last
  * step's finish. The checks:
  *
  * 1. every law's violation query, evaluated by the host, is empty on the committed
  *    state;
  * 2. every abort is a concurrency failure some other operation overlapping it in real time explains: a direct
- *    writer's 40001 or 40P01, a grizzle operation's TransientFailure of a reason a concurrent transaction causes, each
+ *    writer's 40P01, a grizzle operation's TransientFailure of a reason a concurrent transaction causes, each
  *    discarded attempt of a grizzle operation included. Which of two deadlocked writers PostgreSQL aborts is its choice,
  *    so either may be the victim;
  * 3. the committed operations take their places in one serial order that respects real time (an operation that ended
@@ -425,14 +421,11 @@ const serialOrder = (
  * 5. every refusal takes its place in a serial order of the committed operations and that refusal alone, so explained
  *    as in 3: there its law is among the violated ones (an immediate law when one is violated, since those are raised
  *    at their statement), and its witness names only violating facts by their keys: none for a native violation a
- *    direct writer meets, whose key PostgreSQL states only in prose, some for every other. SSI orders the committed
- *    transactions; a refused transaction committed nothing, and only the order it read in is asked of it. A direct
+ *    direct writer meets, whose key PostgreSQL states only in prose, some for every other. The borrows and PostgreSQL's row locks
+ *    order the committed transactions; a refused transaction committed nothing, and only the order it read in is asked of it. A direct
  *    writer's key or range key refusal is explained there too by a fact a committed operation after it in the order and
  *    overlapping it in real time made present at the key of a fact it writes (unseenOccupant): PostgreSQL meets a key
- *    committed after the writer's snapshot at the statement, and only SSI's dangerous structures turn that into 40001.
- *
- * A writer below SERIALIZABLE is no operation of a history: its every write is refused, so it commits
- * nothing, and any effect it had is a committed state no serial order of the history reaches.
+ *    committed after the writer's snapshot at the statement.
  *
  * The search memoizes on (operations placed, state), so it stays polynomial in practice; histories are small.
  */

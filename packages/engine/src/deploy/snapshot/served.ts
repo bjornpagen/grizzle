@@ -5,7 +5,6 @@ import { CompileError, formatRefused, malformedArtifact, within } from "#compile
 import { formatKey, isFormatOf } from "#compiler/core/format.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -28,7 +27,8 @@ import type { NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import type { InstalledParams, TextDomainNames } from "#compiler/physical/ddl/domains.ts"
 import { type IndexSet, indexHosts, landingIn } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
-import type { CertifiedRole } from "#compiler/physical/install/compile.ts"
+import type { InstalledBorrows } from "#compiler/physical/install/compile.ts"
+import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
 
@@ -82,7 +82,8 @@ const servedDerived = (derived: unknown): Result.Result<SnapshotDerived, Compile
 	const proved = derived["proved"]
 	const planned = derived["planned"]
 	const indexSet = derived["indexSet"]
-	const certification = derived["certification"]
+	const borrows = derived["borrows"]
+	const roles = derived["roles"]
 	if (!isRecord(closed)) {
 		return Result.err(underived(["derived", "closed"]))
 	}
@@ -119,8 +120,11 @@ const servedDerived = (derived: unknown): Result.Result<SnapshotDerived, Compile
 	if (!isRecord(indexSet)) {
 		return Result.err(underived(["derived", "indexSet"]))
 	}
-	if (!isList(certification)) {
-		return Result.err(underived(["derived", "certification"]))
+	if (!isRecord(borrows)) {
+		return Result.err(underived(["derived", "borrows"]))
+	}
+	if (!isList(roles)) {
+		return Result.err(underived(["derived", "roles"]))
 	}
 	return Result.ok({
 		closed: new Map(Object.entries(trusted<Readonly<Record<string, NamedClosed>>>(closed))),
@@ -135,7 +139,8 @@ const servedDerived = (derived: unknown): Result.Result<SnapshotDerived, Compile
 		proved: trusted<Readonly<Record<string, NonEmptyReadonlyArray<ProvedRelation>>>>(proved),
 		planned: trusted<PlannedGraph>(planned),
 		indexSet: trusted<IndexSet>(indexSet),
-		certification: trusted<ReadonlyArray<CertifiedRole>>(certification)
+		borrows: trusted<InstalledBorrows>(borrows),
+		roles: trusted<ReadonlyArray<RoleOfLogin>>(roles)
 	})
 }
 
@@ -262,11 +267,10 @@ export const snapshotResolver = (
 }
 
 /**
- * A role of a login that the installation a snapshot records does not install. The installation certifies every role of
- * each login it installs (SnapshotDerived `certification`, physical/install/compile.ts certificationOf), so a role it
- * holds no certificate of is one its database has no grants and no views of, and no served file of it can run: a login
- * a test composes that no configuration lists, or a role added to a configured login. Its remedy is the
- * configuration's: list the login with the role, and run grizzle generate.
+ * A role of a login that the installation a snapshot records does not install (SnapshotDerived `roles`): a role its
+ * database has no grants and no views of, so no served file of it can run: a login a test composes that no
+ * configuration lists, or a role added to a configured login. Its remedy is the configuration's: list the login with
+ * the role, and run grizzle generate.
  */
 export interface UninstalledRole {
 	readonly _tag: "UninstalledRole"
@@ -275,25 +279,18 @@ export interface UninstalledRole {
 }
 
 /**
- * The level each of `roles`, the roles of `login`, runs its writes at in the installation `snapshot` records, by the
- * role's name (SnapshotDerived `certification`): what a served compile from the snapshot compiles each role's ChangeSets
- * at, as generate's served file serves them. A role it records no certificate of is one the installation does not
- * install (UninstalledRole), whose compile is refused at the first such role in the login's order.
+ * Each of `roles`, the roles of `login`, as one the installation `snapshot` records installs (SnapshotDerived
+ * `roles`), or the first in the login's order it does not (UninstalledRole), whose served compile is refused there.
  */
-export const certifiedLevels = (
+export const installedRoles = (
 	snapshot: ServedSnapshot,
 	login: string,
 	roles: ReadonlyArray<string>
-): Result.Result<ReadonlyMap<string, Isolation>, UninstalledRole> => {
-	const levels = new Map<string, Isolation>()
-	for (const role of roles) {
-		const certified = snapshot.derived.certification.find(
-			(c) => c.login === login && c.role === role
-		)
-		if (certified === undefined) {
-			return Result.err({ _tag: "UninstalledRole", login, role })
-		}
-		levels.set(role, certified.certificate.level)
-	}
-	return Result.ok(levels)
+): Result.Result<void, UninstalledRole> => {
+	const missing = roles.find(
+		(role) => !snapshot.derived.roles.some((r) => r.login === login && r.role === role)
+	)
+	return missing === undefined
+		? Result.ok(undefined)
+		: Result.err({ _tag: "UninstalledRole", login, role: missing })
 }

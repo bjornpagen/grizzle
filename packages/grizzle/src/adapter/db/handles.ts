@@ -556,7 +556,7 @@ const applyChange = (
 	host: HostCall
 ): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
 	Effect.gen(function* () {
-		const frame = dbChangeFrame(ctx, change.entry.program.exclusion, change.entry.program.advice)
+		const frame = dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice)
 		const lease = Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason }))
 		const drawn = yield* Effect.mapError(
 			drawnCall(change.entry, host, change.reads),

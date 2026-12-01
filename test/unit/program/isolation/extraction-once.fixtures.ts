@@ -1,11 +1,11 @@
-/** What extraction-once.test.ts reads: its login, drawn, compiled for READ COMMITTED as generate compiles it. */
+/** What extraction-once.test.ts reads: its login, drawn, compiled as generate compiles it. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { range, int4, int8 } from "#compiler/public/fields.ts"
+import { int4 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
 import { contained, login, on, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -15,10 +15,7 @@ const Gate = relation("Gate", { v: int4 }, ["v"])
 const Pub = relation("Pub", { v: int4, s: int4 }, ["v"])
 const Seen = relation("Seen", { k: int4, v: int4 }, ["k"])
 
-/** A range primary key: its insert has no READ COMMITTED form (write/schedule/plan.ts formedAt). */
-const Room = relation("Room", { room: int4, during: range(int8) }, ["room", "during"])
-
-const stored = { Gate, Pub, Seen, Room } as const
+const stored = { Gate, Pub, Seen } as const
 
 /** G3's fenced shape, one published relation: what a learner sees is published. */
 const Fenced = schema("ExtractionOnce", Rec.values(stored), [
@@ -26,17 +23,15 @@ const Fenced = schema("ExtractionOnce", Rec.values(stored), [
 ])
 
 /** The publisher's members, each an insert of what the learner references, Pub closed: a post of the proposed facts,
- * and a publish gated on Gate's absence, which runs SERIALIZABLE. */
+ * and a publish gated on Gate's absence, a read no borrow proves while the writer inserts Gate. */
 const publishedNames = ["post", "publish"] as const
 
 type Published = (typeof publishedNames)[number]
 
-/** A case: the publisher's members, one to all three, and the writer's: its gate, its insert of a Room, which has no
- * READ COMMITTED form, both, or neither. */
+/** A case: the publisher's members, one or both, and whether the writer runs its gate. */
 export interface Drawn {
 	readonly published: NonEmptyReadonlyArray<Published>
 	readonly gate: boolean
-	readonly room: boolean
 }
 
 export const drawnGen: Gen<Drawn> = (source) => ({
@@ -44,8 +39,7 @@ export const drawnGen: Gen<Drawn> = (source) => ({
 		source.draw(subset(publishedNames, { min: 1, max: publishedNames.length })),
 		"the publisher's members"
 	),
-	gate: source.draw(boolean),
-	room: source.draw(boolean)
+	gate: source.draw(boolean)
 })
 
 /**
@@ -54,7 +48,7 @@ export const drawnGen: Gen<Drawn> = (source) => ({
  * where drawn, compiled with no database over the artifacts its served file compiles over.
  */
 export const fencedLoginOf = (drawn: Drawn) => {
-	const writer = role(Fenced, "writer", stored, { insert: ["Gate", "Room"] })
+	const writer = role(Fenced, "writer", stored, { insert: ["Gate"] })
 	const publisher = role(Fenced, "publisher", stored, { insert: ["Pub"] })
 	const learner = role(Fenced, "learner", stored, { insert: ["Seen"] })
 	const p = publisher.relations
@@ -83,16 +77,7 @@ export const fencedLoginOf = (drawn: Drawn) => {
 	)
 	const value = login(Fenced, "app", [writer, publisher, learner], {
 		workload: [
-			...(drawn.gate || drawn.room
-				? [
-						workload(writer, {
-							...(drawn.gate ? { gate } : {}),
-							...(drawn.room
-								? { room: ChangeSet.empty(writer).insert(writer.relations.Room, []) }
-								: {})
-						})
-					]
-				: []),
+			...(drawn.gate ? [workload(writer, { gate })] : []),
 			workload(
 				publisher,
 				Rec.fromEntries(

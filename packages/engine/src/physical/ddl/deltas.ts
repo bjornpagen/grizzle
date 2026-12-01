@@ -356,7 +356,7 @@ export const noEventRow = (schema: string, delta: RuleDelta): PlStatement => ({
  * tuple ids `tids` holds whose tags, `tags` at the same places, are its table's `tag`, into the delta's variable, the
  * empty array where none holds a row of it (`aggregated`): a part's claim of a delta it reads (physical/ddl/rules.ts
  * partBody). The tags are read off the array, so only the rows of its own table are fetched, each by its tuple id, one
- * heap fetch a row; every row is the transaction's own, so the read takes no predicate lock. The two arrays are read in
+ * heap fetch a row; every row is the transaction's own, so the read meets no other transaction's. The two arrays are read in
  * lockstep, as a row's carried arrays are (sql/ast.ts ArraysSource `carried`): PostgreSQL reads the multi-argument
  * unnest(a, b) only unqualified (parse_clause.c), and every call grizzle prints is qualified.
  *

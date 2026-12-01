@@ -39,7 +39,6 @@ import type { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/served/compile.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { candidateKeyFields, type SideDesc } from "#compiler/ir/desc.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
@@ -96,7 +95,7 @@ import {
 	type Strategy,
 	type Txn
 } from "#test/support/schedules/interleave.ts"
-import { beginSerializableAction, type StepOutcome } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction, type StepOutcome } from "#test/support/schedules/types.ts"
 import {
 	Badge,
 	badgeCode,
@@ -1092,16 +1091,6 @@ class RepeatNotRefused extends Data.TaggedError("RepeatNotRefused")<{
 	readonly message: string
 }> {}
 
-/** A role generate certified at another level than an insert-only role writing only insert-only roles' tables runs. */
-class CertifiedOtherwise extends Data.TaggedError("CertifiedOtherwise")<{
-	readonly role: string
-	readonly isolation: Isolation
-}> {
-	override get message(): string {
-		return `generate certified ${this.role} ${this.isolation}, where an insert-only role writing tables only insert-only roles write runs READ COMMITTED`
-	}
-}
-
 /** An inserter call alone that the framing, its one try or the serial model refuses, with the call and why. */
 class AloneRefused extends Data.TaggedError("AloneRefused")<{ readonly message: string }> {}
 
@@ -1272,7 +1261,7 @@ export const runRace = (
 					if (session.kind === "direct") {
 						txns.push({
 							kind: "direct",
-							begin: beginSerializableAction,
+							begin: beginReadCommittedAction,
 							session: session.actor,
 							steps: Arr.map(session.statements, (st) =>
 								interleaveStep(sql.statement(st), reaches([statementRelation(st)]))
@@ -1493,7 +1482,7 @@ const runFeatures = (
 }
 
 /**
- * A call of the role `inserter`, which generate certifies READ COMMITTED: the Badge facts it states, then the Gate
+ * A call of the role `inserter`, served READ COMMITTED: the Badge facts it states, then the Gate
  * facts it inserts after them, none or one.
  */
 interface InserterCall {
@@ -1626,10 +1615,12 @@ const independent = (a: InserterCall, b: InserterCall): boolean => {
 }
 
 /**
- * What an inserter call answered on its one try: its answer as the model judges it, a transient refusal among its
- * failures, and, where it was refused, how its laws were decided and its witness.
+ * What an inserter call answered, run again after each transient refusal: the reason of each refused try, its answer
+ * as the model judges it, a transient refusal of a call not run again among its failures, and, where it was refused,
+ * how its laws were decided and its witness.
  */
 interface InserterAnswer {
+	readonly refused: ReadonlyArray<TransientTag>
 	readonly answer: GrizzleAnswer
 	readonly rejection: Option.Option<{
 		readonly decided: BrokenLaws["kind"]
@@ -1639,16 +1630,18 @@ interface InserterAnswer {
 
 const inserterAnswerOf = (
 	reported: (refused: IdentifiedLaw) => LawId,
-	r: Result.Result<WriteAnswer<WrittenOutcome>, CallError>
+	r: Result.Result<Retried<WriteAnswer<WrittenOutcome>>, CallError>
 ): InserterAnswer => {
 	if (Result.isFailure(r)) {
 		return {
+			refused: [],
 			answer: { kind: "failed", what: `${r.failure._tag}: ${r.failure.message}` },
 			rejection: Option.none()
 		}
 	}
-	const value = r.success
+	const value = r.success.answered
 	return {
+		refused: r.success.refused,
 		answer: grizzleAnswer(reported, value),
 		rejection:
 			value._tag === "refused"
@@ -1667,9 +1660,9 @@ const codeWitness = (code: string): Witness => ({
 /**
  * Why a refusal at badgeCode's witness is not one the call's facts allow, or undefined. A requested fact whose code a
  * visible row holds meets the probe, which witnesses that fact's own code; one whose code an in-flight insert holds
- * meets a 23505 once that insert commits, witnessed at the code the statement states where it states one, else
- * unreported (runtime/write/witness.ts uniqueJudgement). So a call stating one code is witnessed at it, and a call
- * stating several is witnessed at a code it states that another fact holds in the final state, or unreported.
+ * meets a 23505 once that insert commits, an unseen occupant, and the call run again meets the probe there. So a call
+ * stating one code is witnessed at it, and a call stating several is witnessed at a code it states that another fact
+ * holds in the final state.
  */
 const witnessProblem = (call: InserterCall, witness: Witness, final: State): string | undefined => {
 	const codes = Arr.dedupe(Arr.map(call.badges, (f) => f[1] ?? ""))
@@ -1679,22 +1672,21 @@ const witnessProblem = (call: InserterCall, witness: Witness, final: State): str
 			? undefined
 			: `its witness is ${Formatter.format(witness)}, where its one code ${code} is`
 	}
-	return witness.kind === "unreported" ||
-		Arr.some(
-			codes,
-			(c) =>
-				deepEquals<Witness>(witness, codeWitness(c)) && Arr.some(final.Badge, (f) => f[1] === c)
-		)
+	return Arr.some(
+		codes,
+		(c) => deepEquals<Witness>(witness, codeWitness(c)) && Arr.some(final.Badge, (f) => f[1] === c)
+	)
 		? undefined
 		: `its witness is ${Formatter.format(witness)}, no code it states that another fact holds`
 }
 
 /**
- * Why a certified READ COMMITTED call broke the owner's item 1, or undefined: it commits or is refused by a law on its
- * one try, never failed, a transient refusal among its failures; and a refusal at badgeCode names it as decided,
- * `every`, with a witness its facts allow (witnessProblem) over the state the run left, `final`.
+ * Why a READ COMMITTED call broke the owner's item 1, or undefined: it commits or is refused by a law on its first
+ * try, or on its second after one unseen occupant, a code an in-flight insert held that committed after its snapshot,
+ * never failed, a transient refusal of a call not run again among its failures; and a refusal at badgeCode names it as
+ * decided, `every`, with a witness its facts allow (witnessProblem) over the state the run left, `final`.
  */
-const firstTryProblem = (
+const triesProblem = (
 	label: string,
 	call: InserterCall,
 	answered: InserterAnswer,
@@ -1702,7 +1694,13 @@ const firstTryProblem = (
 	final: State
 ): string | undefined => {
 	if (answered.answer.kind === "failed") {
-		return `${label} failed: ${answered.answer.what}, where a certified READ COMMITTED call commits or is refused by a law on its one try`
+		return `${label} failed: ${answered.answer.what}, where a READ COMMITTED call commits or is refused by a law`
+	}
+	if (
+		answered.refused.length > 1 ||
+		Arr.some(answered.refused, (reason) => reason !== "UnseenOccupant")
+	) {
+		return `${label} was refused transiently by [${Arr.join(answered.refused, ", ")}], where a READ COMMITTED call answers on its first try or after one unseen occupant`
 	}
 	if (answered.answer.kind !== "refused" || answered.answer.law !== codeLaw) {
 		return undefined
@@ -1725,6 +1723,7 @@ export type InserterFeature =
 	| "inserter witness reported"
 	| "inserter witness unreported"
 	| "an inserter waited on the other's insert"
+	| "an inserter answered after an unseen occupant"
 	| "an inserter held at its gate"
 	| "independent inserters ran at once"
 	| "planted candidate key race"
@@ -1735,14 +1734,14 @@ const inserterSessions = ["ins1", "ins2"] as const
 
 /**
  * The inserter race: `inserter`'s change as `served` gives it (the served file's, or a plant's), run by two writers of
- * the role over the case's Badge state, the owner holding Gate beside them where the case says, in every order. Each
- * run is judged by the serial model, each call by the owner's item 1 (firstTryProblem), and two independent calls must
- * never wait on each other.
+ * the role over the case's Badge state, the owner holding Gate beside them where the case says, in every order, each
+ * call run again after each transient refusal. Each run is judged by the serial model, each call by the owner's item 1
+ * (triesProblem), and two independent calls must never wait on each other.
  */
 export const runInserters = (
 	ic: InserterCase,
 	c: Case<InserterFeature>
-): Effect.Effect<void, CertifiedOtherwise | Explored | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, Explored | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -1784,19 +1783,17 @@ export const runInserters = (
 				steps: [
 					{
 						label: describeOp(inserterOp(call)),
-						outcome: Effect.map(
-							Effect.result(
-								writeAnswerOf(
-									writeOnce(memberCalls(writers[actor].ctx, change.member))({
-										params: {},
-										facts: inserterFacts(call)
-									})
-								)
-							),
-							(r) => {
+						outcome: writeOnce(memberCalls(writers[actor].ctx, change.member))({
+							params: {},
+							facts: inserterFacts(call)
+						}).pipe(
+							writeAnswerOf,
+							untilAnswered,
+							Effect.result,
+							Effect.map((r) => {
 								seen.set(actor, inserterAnswerOf(o.names.reported, r))
 								return succeeded
-							}
+							})
 						),
 						footprint: reaches(["Badge", "Gate"])
 					}
@@ -1807,7 +1804,7 @@ export const runInserters = (
 				? [
 						{
 							kind: "direct" as const,
-							begin: beginSerializableAction,
+							begin: beginReadCommittedAction,
 							session: "gate",
 							steps: [
 								interleaveStep(`LOCK TABLE ${o.names.table(Gate)} IN SHARE MODE`, reaches(["Gate"]))
@@ -1849,13 +1846,13 @@ export const runInserters = (
 								session: actor,
 								op: inserterOp(call),
 								range: { start: move.issued, end: move.result.at },
-								refused: [],
+								refused: answer.refused,
 								answer: answer.answer
 							}
 						})
 						const final = stateOf(run)
 						for (const [actor, call] of calls) {
-							const problem = firstTryProblem(
+							const problem = triesProblem(
 								`${actor}'s call`,
 								call,
 								defined(seen.get(actor), `${actor}'s answer`),
@@ -1889,6 +1886,9 @@ export const runInserters = (
 						appendAll(reached, [
 							...Arr.flatMap([...seen.values()], (a): ReadonlyArray<InserterFeature> => [
 								`inserter ${a.answer.kind}`,
+								...(a.refused.includes("UnseenOccupant")
+									? ["an inserter answered after an unseen occupant" as const]
+									: []),
 								...Option.match(a.rejection, {
 									onNone: (): ReadonlyArray<InserterFeature> => [],
 									onSome: (r): ReadonlyArray<InserterFeature> => [
@@ -1918,28 +1918,14 @@ export const runInserters = (
 /** Whether two ranges of a run's clock overlap. */
 const overlap = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end
 
-/**
- * The role `inserter`'s changes as the served file holds them, where generate certified the role READ COMMITTED; any
- * other level fails the case, since an insert-only role writing tables no other role writes is certified READ
- * COMMITTED.
- */
-const certifiedInserter = (
-	o: Opened
-): Effect.Effect<ReadonlyMap<string, RoleChange>, CertifiedOtherwise | OpenError> =>
-	Effect.flatMap(committedChanges(o, "inserter"), (committed) =>
-		committed.isolation === "readCommitted"
-			? Effect.succeed(committed.changes)
-			: Effect.fail(new CertifiedOtherwise({ role: "inserter", isolation: committed.isolation }))
-	)
-
 /** The served file's own `inserter` change: what every writer of the role runs. */
-const committedInserter = (o: Opened): Effect.Effect<RoleChange, CertifiedOtherwise | OpenError> =>
-	Effect.map(certifiedInserter(o), (changes) =>
+const committedInserter = (o: Opened): Effect.Effect<RoleChange, OpenError> =>
+	Effect.map(committedChanges(o, "inserter"), (changes) =>
 		defined(changes.get("addBadges"), "the served change addBadges")
 	)
 
 /**
- * A call of the role `claimer`, which generate certifies READ COMMITTED: the Claim it states and the Seat it states,
+ * A call of the role `claimer`, served READ COMMITTED: the Claim it states and the Seat it states,
  * each raced in a statement of its own, both under the call's own holder, which no other call and no stored fact
  * holds, then the Gate fact it inserts after them, none or one.
  */
@@ -2158,7 +2144,7 @@ const claimerSessions = ["cl1", "cl2"] as const
 export const runClaimers = (
 	cc: ClaimerCase,
 	c: Case<ClaimerFeature>
-): Effect.Effect<void, CertifiedOtherwise | Explored | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, Explored | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -2228,7 +2214,7 @@ export const runClaimers = (
 				? [
 						{
 							kind: "direct" as const,
-							begin: beginSerializableAction,
+							begin: beginReadCommittedAction,
 							session: "gate",
 							steps: [
 								interleaveStep(`LOCK TABLE ${o.names.table(Gate)} IN SHARE MODE`, reaches(["Gate"]))
@@ -2279,7 +2265,7 @@ export const runClaimers = (
 							const got = defined(seen.get(actor), `${actor}'s answer`)
 							if (got.answer.kind === "failed") {
 								return refusedJudgment(
-									`${describe}\n${actor}'s call failed: ${got.answer.what}, where a certified READ COMMITTED call answers on its one try`
+									`${describe}\n${actor}'s call failed: ${got.answer.what}, where a READ COMMITTED call answers on its one try`
 								)
 							}
 							notes.push(`claimer ${got.answer.kind}`)
@@ -2329,22 +2315,11 @@ export const runClaimers = (
 		c.noteAll(reached)
 	})
 
-/**
- * The role `claimer`'s served change, where generate certified the role READ COMMITTED; any other level fails the
- * case, since an insert-only role writing tables only insert-only roles write is certified READ COMMITTED.
- */
-const committedClaimer = (o: Opened): Effect.Effect<RoleChange, CertifiedOtherwise | OpenError> =>
-	Effect.flatMap(committedChanges(o, "claimer"), (committed) =>
-		committed.isolation === "readCommitted"
-			? Effect.succeed(defined(committed.changes.get("claimSeat"), "the served change claimSeat"))
-			: Effect.fail(new CertifiedOtherwise({ role: "claimer", isolation: committed.isolation }))
+/** The role `claimer`'s served change. */
+const committedClaimer = (o: Opened): Effect.Effect<RoleChange, OpenError> =>
+	Effect.map(committedChanges(o, "claimer"), (changes) =>
+		defined(changes.get("claimSeat"), "the served change claimSeat")
 	)
-
-/** Each level as a transaction's ISOLATION LEVEL clause names it, its words single-spaced and upper case. */
-const levelNames: { readonly [I in Isolation]: string } = {
-	serializable: "SERIALIZABLE",
-	readCommitted: "READ COMMITTED"
-}
 
 /**
  * A query text's words as PostgreSQL's grammar reads its keywords: upper case, each run of characters that is no
@@ -2412,12 +2387,11 @@ const flightPart = (
 }
 
 /**
- * Why a call's one try sent other than at most one flight, opened at its level (a BEGIN whose ISOLATION LEVEL clause
+ * Why a call's one try sent other than at most one flight, opened READ COMMITTED (a BEGIN whose ISOLATION LEVEL clause
  * names it) and closed by the next COMMIT with every message inside it, or undefined. A call refused before the wire
  * sends no flight. The flight's texts are read for what PostgreSQL does with them, never compared whole.
  */
 const framingProblem = (
-	level: Isolation,
 	answered: InserterAnswer,
 	sent: ReadonlyArray<FrontendMessage>
 ): string | undefined => {
@@ -2428,16 +2402,16 @@ const framingProblem = (
 		const part = flightPart(message)
 		const begins = part.kind === "opens"
 		if (open === begins) {
-			return `at ${level} ${Formatter.format(message)} came ${open ? "inside a flight, before its COMMIT" : "where a flight opens"}; ${what}`
+			return `${Formatter.format(message)} came ${open ? "inside a flight, before its COMMIT" : "where a flight opens"}; ${what}`
 		}
-		if (part.kind === "opens" && !Option.contains(part.level, levelNames[level])) {
-			return `at ${level} ${Formatter.format(message)} opened a flight at ${Option.getOrElse(part.level, () => "the session's default level")}, not ${levelNames[level]}; ${what}`
+		if (part.kind === "opens" && !Option.contains(part.level, "READ COMMITTED")) {
+			return `${Formatter.format(message)} opened a flight at ${Option.getOrElse(part.level, () => "the session's default level")}, not READ COMMITTED; ${what}`
 		}
 		flights += begins ? 1 : 0
 		open = begins || part.kind === "inside"
 	}
 	if (open || flights > 1) {
-		return `at ${level} its one try sent ${flights} flights${open ? ", the last never committed" : ""}; ${what}`
+		return `its one try sent ${flights} flights${open ? ", the last never committed" : ""}; ${what}`
 	}
 	return undefined
 }
@@ -2458,20 +2432,19 @@ export type AloneFeature = `alone ${GrizzleAnswer["kind"]}`
 
 /**
  * The framing search's case: `inserter`'s served change run once over the drawn Badge state by a writer of the role
- * whose pool is tapped and sends `session`'s texts. Its one try must send one flight opened by READ COMMITTED's BEGIN,
- * the level generate certified, and closed by COMMIT, answer on that try (firstTryProblem), and answer and leave the
+ * whose pool is tapped and sends `session`'s texts. Its one try must send one flight opened by READ COMMITTED's BEGIN
+ * and closed by COMMIT, answer on that try (triesProblem), and answer and leave the
  * state the serial model says.
  */
 export const runInserterAlone = (
 	ac: InserterAlone,
 	c: Case<AloneFeature>
-): Effect.Effect<void, CertifiedOtherwise | AloneRefused | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, AloneRefused | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
 		const sql = sqlOf(o)
-		const changes = yield* certifiedInserter(o)
-		const change = defined(changes.get("addBadges"), "the served change addBadges")
+		const change = yield* committedInserter(o)
 		const writer = yield* o.rig.servedWriter("ins1", openInserter(o.rig), (db) =>
 			writeAnswerOf(
 				db.workload.addBadges.once({ params: {}, facts: { insert: { Badge: [], Gate: [] } } })
@@ -2503,11 +2476,14 @@ export const runInserterAlone = (
 		)
 		const { frontend } = tap.since(mark)
 		const stored = yield* s.superuserRead((rows) => rows(sql.read))
-		const answer = inserterAnswerOf(o.names.reported, result)
+		const answer = inserterAnswerOf(
+			o.names.reported,
+			Result.map(result, (answered) => ({ refused: [], answered }))
+		)
 		const final = stateOfRows(stored)
 		const problem =
-			framingProblem("readCommitted", answer, frontend) ??
-			firstTryProblem("the call", ac.call, answer, o.names.lawOf(badgeCode), final) ??
+			framingProblem(answer, frontend) ??
+			triesProblem("the call", ac.call, answer, o.names.lawOf(badgeCode), final) ??
 			judgeRun(
 				lawsOf(o),
 				initial,

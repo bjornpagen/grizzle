@@ -320,8 +320,8 @@ export interface NestedWrite {
 	readonly slot: MemberSlot
 }
 
-/** A relation whose rows a stratum's nested writes fill: its layout there (write/family/nesting.ts NestedLayout) and the
- * nesting that lays it out. */
+/** A relation whose rows a stratum's nested writes fill: its layout there (write/family/nesting.ts NestedLayout) and
+ * the nesting that lays it out. */
 export interface StratumLayout {
 	readonly nesting: Nesting
 	readonly layout: NestedLayout

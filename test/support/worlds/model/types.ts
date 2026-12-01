@@ -569,10 +569,11 @@ export interface EntryOp {
 export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "TRUNCATE"
 
 /**
- * A trigger the installation defines: a table's below-SERIALIZABLE guard, the only trigger grizzle installs, since every
- * law is native (fin.md §7).
+ * A trigger the installation defines: an immutable relation's table's immutability guards, of its rows and of a
+ * TRUNCATE (physical/ddl/immutable.ts), the only triggers grizzle installs for a base whose every law is native
+ * (fin.md §7).
  */
-export type TriggerRef = { readonly kind: "isolation-guard"; readonly relation: string }
+export type TriggerRef = { readonly kind: "immutability-guard"; readonly relation: string }
 
 /**
  * A change to the installed catalog behind grizzle's back. `Db.open` judges what a login can do (memberships, settings,
@@ -763,7 +764,6 @@ export type ActionKind = Action["kind"]
 /** The SQLSTATEs the README names for direct writers and for the laws; any other is `other`. */
 export type SqlState =
 	| "42501"
-	| "25000"
 	| "23505"
 	| "23503"
 	| "23514"
@@ -798,12 +798,13 @@ export type MigrationRefusal = "edited" | "ledger" | "order" | "marker" | "decis
 /** Why a Db's call met a catalog its snapshot does not describe: a migration in progress, or one completed past it. */
 export type ModelStaleReason = "migrating" | "migrated"
 
-type TransientReason =
-	| "SerializationFailure"
-	| "Deadlock"
-	| "PutTargetConflict"
-	| "RangeKeyChange"
-	| "UnseenOccupant"
+/**
+ * Why grizzle refused a call transiently (TransientFailure `reason`): a concurrent transaction's work met it, a deadlock,
+ * a commit at a key a put deleted, or a fact committed at a key after an insert's snapshot (UnseenOccupant). Each needs
+ * a transaction that overlaps the call and commits or waits while it runs, which no world's one action at a time holds
+ * (step.ts dbCall), so the model predicts none of them, and an observed one is unexplained.
+ */
+type TransientReason = "Deadlock" | "PutTargetConflict" | "UnseenOccupant"
 
 /** A read-back: a role relation over the post-change state, and the change's own delta on it. */
 export interface ReadBack {
@@ -1153,7 +1154,7 @@ export type InvalidKind =
 	| "migration:roster-reorder"
 	| "install:unwritable-write"
 	| "install:two-writes-one-relation"
-	| `isolation:${Exclude<Isolation, "serializable">}`
+	| `isolation:${Exclude<Isolation, "read committed">}`
 	| "session:interrupted"
 	| "session:after-refusal"
 

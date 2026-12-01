@@ -68,7 +68,7 @@ export type RaceOp =
 
 /**
  * One session of a race. A Db session runs its operations in order on its pooled connection; a direct session is one
- * SERIALIZABLE-or-below transaction of a login's own connection: its BEGIN, its statements (SET ROLE and the claims
+ * transaction of a login's own connection, at whichever of PostgreSQL's levels it begins at: its BEGIN, its statements (SET ROLE and the claims
  * setting among them, as a direct writer sets them by hand), and its end.
  */
 export type RaceSession =
@@ -273,10 +273,10 @@ interface Lifetime {
  * The lifetimes of a run's race transactions as the run lives them, each beginning and ending at a tick of its own, the
  * run's begins and ends counted in the order they happen, so two overlap exactly when each began before the other ended.
  * A transaction is contended when a transaction of another session overlapped it on a relation it touches: only such a
- * transaction can be the other half of the conflict SSI refused it for, so a transient refusal of an uncontended one
- * is the cluster's load (docs/errors-and-concurrency.md "Transactions and concurrency": SSI refuses a lone transaction once it summarizes old
- * ones), and a contended one's is the race's, which the serial-order judgment takes as it comes, load or not: no
- * answer of PostgreSQL's tells the two apart there.
+ * transaction meets a deadlock or a put target conflict, or, a direct SERIALIZABLE writer's, a conflict PostgreSQL's
+ * SSI refuses, so a transient refusal of an uncontended one is the cluster's load (SSI refuses a lone SERIALIZABLE
+ * transaction once it summarizes old ones), and a contended one's is the race's, which the serial-order judgment takes
+ * as it comes, load or not: no answer of PostgreSQL's tells the two apart there.
  */
 interface Lives {
 	readonly begin: (session: string, footprint: Footprint) => number
@@ -688,8 +688,8 @@ const describeViolations = (found: ReadonlyArray<Violation>): string =>
  * interrupted transactions, the reads and the probes take
  * their places in one serial order that respects real time, folded through the model from the initial state: every
  * observation is one the model allows at its place, and the order ends at the committed state. Each refused transaction
- * takes its place in a serial order of the committed ones and itself alone: SSI orders the committed transactions, and
- * a refused one committed nothing, so only the order it read in is asked of it.
+ * takes its place in a serial order of the committed ones and itself alone: the committed transactions take one serial
+ * order, and a refused one committed nothing, so only the order it read in is asked of it.
  */
 const judgeWorldRun = (
 	host: HostSchema,

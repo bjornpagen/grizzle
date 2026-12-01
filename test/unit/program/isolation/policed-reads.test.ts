@@ -13,7 +13,7 @@
  * session's user holds `act` (a filter reading Account and Grant), T's rows while the session's claim stands (one
  * reading no relation), every row of T, or every row of T in the writer's world, its scope binding T's unit at the
  * numbers Holder gives the session's user; the write an insert, a put, or a delete by `number`, or an insert of Item
- * from the numbers Mine's view holds; compiled for READ COMMITTED as generate compiles it.
+ * from the numbers Mine's view holds; compiled as generate compiles it.
  *
  * Oracle: the policy's own semantics, over the writer's facts:
  * - every object a fact names is a relation of the installation or the call's own carrier;
@@ -25,7 +25,7 @@
  * - the read of the numbers Mine's view holds, which the insert of Item copies, reads T and every relation the view
  *   reads by their rows, its definition as the installation renders it (physical/access/world-views.ts): the filter's
  *   relations, and a scoped writer's scope owner's, Holder, at whose keys the view reads T in the writer's world, so
- *   READ COMMITTED's certificate holds the owner's read wherever the scope restricts the rows a write reads.
+ *   the borrow rules prove the owner's read wherever the scope restricts the rows a write reads.
  *
  * Features: each filter and each write.
  */
@@ -41,9 +41,7 @@ import type {
 	StatementFacts,
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
-import { silentPhases } from "#compiler/core/phase.ts"
-import { readCommittedChanges, variantsEntries } from "#compiler/program/workload/change.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { compiledMembers } from "#test/support/change-login.ts"
 import {
 	type Drawn,
 	drawnGen,
@@ -80,17 +78,10 @@ const namedBy = (m: MemberFacts): ReadonlyArray<string> =>
 	])
 
 /** The writer's facts in a case, every variant's. */
-const writerFacts = (drawn: Drawn): ReadonlyArray<MemberFacts> => {
-	const login = policedLoginOf(drawn)
-	const roles = succeeded(readCommittedChanges(login, silentPhases), "the login's compile")
-	return Arr.flatMap([...roles], ([name, role]) =>
-		name === "writer"
-			? Arr.flatMap([...role.changes.members.values()], (variants) =>
-					Arr.flatMap(variantsEntries(variants), (entry) => entry.facts)
-				)
-			: []
+const writerFacts = (drawn: Drawn): ReadonlyArray<MemberFacts> =>
+	Arr.flatMap(compiledMembers(policedLoginOf(drawn)), ({ role, facts }) =>
+		role === "writer" ? facts : []
 	)
-}
 
 /** A write through a query entry is read over the objects its role's row security holds it to. */
 export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhaust(

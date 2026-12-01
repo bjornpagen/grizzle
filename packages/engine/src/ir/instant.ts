@@ -325,7 +325,7 @@ export const sameClockStamp = (a: ClockStamp, b: ClockStamp): boolean =>
  * - a stamped by a call that committed before b's call stamped holds a.at < b.at;
  * - a and b stamped by one call hold a.at = b.at, the call's one instant at the key;
  * - no call stamps at the key between b's call's stamp and its end: a call that stamps there while b's holds the key's
- *   head waits for it to end (READ COMMITTED) or is refused with 40001 (a transaction snapshot that cannot see it).
+ *   head waits for it to end: every call that stamps is a write, and every write runs READ COMMITTED.
  *
  * So an insertion that stamps b reads every row a of the scope at b's key, stored or its call's own, at a.at <= b.at,
  * at its statements and at its COMMIT's judge alike, and every one a call before it stored at a.at < b.at: a law that

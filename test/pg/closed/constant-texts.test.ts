@@ -96,6 +96,13 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 					"\t\t\tthis.opposite(desc.op, whole, this.textWithinBytes(concatBytes([p, ...rest]), here), here),\n",
 				replacement: "\t\t\tthis.opposite(desc.op, whole, wildcardText, here),\n",
 				why: "An equation's whole is typed opposite any text, not its concatenation's type, so a literal of more bytes than the parts take together is admitted, and a key's selection of '' || '' IN ('Z'), its equality once owned, installs."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\t\tnames.fieldOf(rel, b.column) ?? (arbiter && b.column !== rowIdentity ? b.column : undefined)\n",
+				replacement: "\t\t\t\tnames.fieldOf(rel, b.column)\n",
+				why: "An arbitration's law columns bind nothing: the insert of Keyed, whose selected key is a UNIQUE over the law column the selection fills, arbitrates no whole declared key, so generate refuses the role (BorrowRefused) and nothing installs."
 			}
 		]
 	})

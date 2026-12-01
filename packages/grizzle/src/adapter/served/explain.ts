@@ -12,7 +12,7 @@ import {
 	asReadFailure,
 	type BatchOutcome,
 	type BatchStatement,
-	excludesNothing,
+	nothingImmediate,
 	keptRows,
 	oneShotStatement,
 	type PreparedStatement,
@@ -57,11 +57,11 @@ const planned = (served: PreparedStatement, planning: Planning): Explained => ({
 })
 
 /**
- * A read's EXPLAIN in its own read-only transaction, SERIALIZABLE READ ONLY as the read runs; a ChangeSet's in a
- * read-write one at SERIALIZABLE; each rolled back, never committed.
+ * A read's EXPLAIN in its own read-only transaction, READ COMMITTED READ ONLY as the read runs; a ChangeSet's in a
+ * read-write one at READ COMMITTED as the write runs; each rolled back, never committed.
  */
 const readFrame: Transaction = { access: "readOnly", end: "ROLLBACK" }
-const changeFrame: Transaction = { access: "readWrite", isolation: "serializable", end: "ROLLBACK" }
+const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", end: "ROLLBACK" }
 
 /**
  * The plan of each planned statement of `explained` by `decode`, one outcome each in order, under the statement's
@@ -104,7 +104,7 @@ const plansOf = Effect.fn("plansOf")(function* <P>(
 	const outcomes = yield* Effect.mapError(
 		runFramed(
 			session,
-			{ ...frame, prologue: ctx.prologue, exclusion: excludesNothing, advice },
+			{ ...frame, prologue: ctx.prologue, immediate: nothingImmediate, advice },
 			Arr.map(statements, (e) => e.statement)
 		),
 		asReadFailure

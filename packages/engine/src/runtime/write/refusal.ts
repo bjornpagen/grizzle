@@ -8,12 +8,9 @@ import { JsonStrings } from "#compiler/core/json-strings.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 
 /** The TransientFailure reasons a write statement detects itself. */
-export type ConcurrentChange = Extract<
-	TransientReason,
-	{ readonly _tag: "PutTargetConflict" | "RangeKeyChange" }
->
+export type ConcurrentChange = Extract<TransientReason, { readonly _tag: "PutTargetConflict" }>
 
-const concurrentChanges = ["PutTargetConflict", "RangeKeyChange"] as const
+const concurrentChanges = ["PutTargetConflict"] as const
 
 export type ConcurrentChangeTag = (typeof concurrentChanges)[number]
 

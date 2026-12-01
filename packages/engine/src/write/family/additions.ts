@@ -38,9 +38,8 @@
  * (`HostDrawn`), so each group is drawn by one engine. Whether the host drew a group is read beside its kept count with no
  * join, and an exact repeat of a stored owner whose group holds stored members is the scan's, past them. A closed
  * owner's family takes no member once inserted, and its groups' kept counts are never read: a closed owner the stratum
- * restates, met stored, holds a member at each slot the host drew, and the member's insert, arbitrating every object,
- * meets its new member there, a met row no stored row holds the key of, which the statement refuses on the family's
- * rule alone, witnessed by the member's key (`metRefusal`), in the call's one flight.
+ * restates, met stored, holds a member at each slot the host drew, which the member's probe at its slot key finds
+ * (`probeGates`), so the statement refuses it in the call's one flight.
  *
  * The appended rows are inserted whole, each with every family's columns. Each mutable owner they join, and each the
  * stratum puts whose groups its edits touch, whose recount the removals leave to this statement after the put, is
@@ -54,15 +53,15 @@
  * The statement returns each recounted owner's count and ends after and before, and then the facts it inserted, each
  * part's rows behind its tag, which the outcome reads as a family statement's. PostgreSQL runs a data-modifying CTE as
  * the statement reads its rows, so every recount runs before any insert: a write appending to a stored group writes its
- * owner's row first, and of two writes appending to one group at once the later meets that row and fails with 40001,
- * never at the (group, index) key both drew from their snapshots.
+ * owner's row first. The owner's UPDATE is a write of its unit's rows, which the call holds exclusively from before its
+ * first statement (analysis/isolation/borrows.ts), so two writes appending to one group never run at once: the later
+ * reads the earlier's counts and ends, and never draws a (group, index) key the earlier drew.
  */
-import { appendAll, firstIndex } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	concatNonEmpty,
-	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -71,7 +70,7 @@ import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import { operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
+import { typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
 import type { GroupStart, FillColumn } from "#compiler/ir/fill.ts"
 import {
@@ -160,7 +159,6 @@ import {
 	riderWrites
 } from "#compiler/write/family/removals.ts"
 import {
-	type GroupState,
 	type PerGroup,
 	type Read,
 	readAt,
@@ -176,7 +174,6 @@ import {
 	familyEnds,
 	layoutColumn,
 	layoutColumns,
-	type Arbiter,
 	type LaidRows,
 	type RowColumn,
 	type RowLayout
@@ -224,7 +221,8 @@ import {
 import {
 	type ObjectRefusal,
 	ownRefusal,
-	type RelationUniques
+	type RelationUniques,
+	unseenAt
 } from "#compiler/write/insert/unique.ts"
 import {
 	atFields,
@@ -240,7 +238,7 @@ import {
 	probeKey,
 	storedAt
 } from "#compiler/write/probe.ts"
-import { raised, refusalGuard, refusalRank, refusalRef } from "#compiler/write/refusal.ts"
+import { raised, refusalRef } from "#compiler/write/refusal.ts"
 
 /**
  * Where a member relation's appended rows come from:
@@ -518,12 +516,10 @@ export const additionsSql = (
 	 * data-modifying CTE no part reads once the statement's rows are read, after each recount, which takes its owner's
 	 * row first, and the statement states them in that order. */
 	const seams: Array<Cte> = []
-	const refusals: Array<() => Expr> = []
 	const drawn = members.flatMap((member): ReadonlyArray<Drawn> => {
-		const arbiter = memberArbiter(w, member)
 		const sources = member.sources.map((source) => ({
 			source,
-			appended: appendedOf(w, supply, ctes, member, source, slots, nested, arbiter),
+			appended: appendedOf(w, supply, ctes, member, source, slots, nested),
 			scans: new Array<{ readonly family: Family; readonly scan: Scanned }>()
 		}))
 		/** Each source's rows with every column the families scanned so far drew. */
@@ -562,7 +558,6 @@ export const additionsSql = (
 					).source,
 				() => ownerShapes(family.owner.name),
 				stamped,
-				arbiter,
 				start,
 				fresh
 			)
@@ -599,7 +594,6 @@ export const additionsSql = (
 		if (first === undefined) {
 			return []
 		}
-		const arbiter = memberArbiter(w, member)
 		const candidates = mapNonEmpty([first, ...rest], (d) => ({
 			d,
 			rows: candidatesOf(
@@ -619,12 +613,9 @@ export const additionsSql = (
 			supply,
 			ctes,
 			member,
-			mapNonEmpty(candidates, (c) => c.rows),
-			arbiter
+			mapNonEmpty(candidates, (c) => c.rows)
 		)
-		return candidates.map(({ d, rows }) =>
-			insertOf(w, supply, ctes, d, rows, gates, arbiter, refusals)
-		)
+		return candidates.map(({ d, rows }) => insertOf(w, supply, ctes, d, rows, gates))
 	})
 	/** Each mutable owner relation's recounted families, each with its appends' scan and the facts of its put, by owner
 	 * name. */
@@ -692,24 +683,8 @@ export const additionsSql = (
 	if (firstReturning === undefined) {
 		defect("a family additions statement appends or recounts a put owner")
 	}
-	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params, refusals, w.binding)
+	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params, w.binding)
 }
-
-/**
- * What a member relation's appends arbitrate (statements.ts Arbiter): every object, each family's group drawn from
- * its base (scan.ts GroupState) and each row the insert meets classified in its statement (`insertOf`), at SERIALIZABLE, where
- * every family of it is immutable, written whole with its owner, and it is appended from no put slot, so the statement
- * reads no stored row of a group for the members it inserts; else none, a mutable family's group and a put's member read
- * where a probe reaches them.
- */
-const memberArbiter = (w: WriteContext, member: AppendedMember): Arbiter =>
-	w.level === "serializable" &&
-	member.families.every(({ family }) => !family.owner.mutable) &&
-	member.sources.every(
-		(source) => source.kind === "nestedRows" || source.slots.every(({ as }) => as === "inserts")
-	)
-		? "every"
-		: "none"
 
 /** `rows` with every column `scan` drew beside its own, by the member's key: what the next family's scan reads. */
 const withDrawn = (
@@ -774,13 +749,11 @@ const appendedOf = (
 	member: AppendedMember,
 	source: RowSource,
 	slots: SlotReader,
-	nested: NestedReader,
-	arbiter: Arbiter
+	nested: NestedReader
 ): Shaped => {
 	const name = member.relation.name
 	/** The arm of `facts`' rows no stored row repeats at `compared`, each of the appended CTE's columns, `value` read as
-	 * `a`, read by the probe of the member at those columns (probe.ts storedAt); every one of them where the member's
-	 * insert arbitrates its primary key (`memberArbiter`), which meets each stored repeat at its key. */
+	 * `a`, read by the probe of the member at those columns (probe.ts storedAt). */
 	const unstored = (
 		facts: Shaped,
 		compared: NonEmptyReadonlyArray<{
@@ -815,14 +788,7 @@ const appendedOf = (
 			"input",
 			[...appended.columns.keys()].map((k) => targetAs(value(a, k), columnAt(appended, k))),
 			[cteRefAs(facts.name, a)],
-			((): Expr | undefined => {
-				switch (arbiter) {
-					case "every":
-						return undefined
-					case "none":
-						return not(repeated())
-				}
-			})()
+			not(repeated())
 		)
 	}
 	const fieldOf = (field: { readonly name: string; readonly type: ScalarType }) => {
@@ -1236,10 +1202,15 @@ export const nestedRowsCte = (
 	relation: RelationInfo,
 	source: NestedSent
 ): Shaped =>
-	filledRowsCte(w, supply, ctes, relation, source.stratum, walkedRows, [
-		...source.layout.key,
-		...source.layout.columns
-	])
+	filledRowsCte(
+		w,
+		supply,
+		ctes,
+		relation,
+		source.stratum,
+		walkedRows,
+		[...source.layout.key, ...source.layout.columns]
+	)
 
 /**
  * A stratum's host-filled rows of `relation` (ir/products.ts FilledRows) as a CTE: each of `columns`, their layout's key
@@ -1402,16 +1373,6 @@ const appendScan = (
 	start: GroupStart,
 	fresh: FreshGroups
 ): Scanned => {
-	/** Each group's state before its drawn members (scan.ts GroupState): its base where the insert arbitrates, its stored
-	 * members where a probe reads them (`memberArbiter`). */
-	const state = ((): GroupState["kind"] => {
-		switch (arbiter) {
-			case "every":
-				return "base"
-			case "none":
-				return "stored"
-		}
-	})()
 	const bigint = types.bigint
 	const name = member.relation.name
 	const owner = family.owner
@@ -1537,11 +1498,8 @@ const appendScan = (
 		)
 	/**
 	 * A group's copy of an owner column where no owner row the stratum inserts holds it: the stored owner's, read by the
-	 * probe of the owner at the group's key where the group's state is stored, and at `base` where the copy is `drawn`
-	 * (the owner's own earlier statement of this call wrote the column, which only its row holds); else, and where no
-	 * owner is stored, the copy's base. At `base` a `held` copy reads the call's own rows, and a `stored` one none, its
-	 * owner stored, so the family's owner axis refuses the append whatever the copy is, as it refuses any member naming no
-	 * owner, whose rows take the base. Read as COALESCE, since an owner's column is never NULL (rule 0).
+	 * probe of the owner at the group's key; else, where no owner is stored, the copy's base. Read as COALESCE, since an
+	 * owner's column is never NULL (rule 0).
 	 */
 	const ownerFallback = (read: {
 		readonly to: NativeColumn
@@ -1575,9 +1533,7 @@ const appendScan = (
 				)
 			}
 		}
-		const reads =
-			state === "stored" || copySource(columnKey(read.from)) === "drawn" ? [stored()] : []
-		return firstNonNull(appendNonEmpty(reads, baseOf(read)))
+		return firstNonNull([stored(), baseOf(read)])
 	}
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
@@ -1601,9 +1557,8 @@ const appendScan = (
 			]
 		}
 	}
-	/** The kept count of the group at `keys`: 0 at `base`, else its stored one (`storedKept`). */
-	const keptAt = (keys: ReadonlyArray<Expr>): Expr =>
-		state === "base" ? lit.int(0, bigint) : cast(storedKept(keys), bigint)
+	/** The kept count of the group at `keys`, its stored one (`storedKept`). */
+	const keptAt = (keys: ReadonlyArray<Expr>): Expr => cast(storedKept(keys), bigint)
 	/** Each appended group once, with its kept count, the host's drawing of it where the host draws (`groupRead`), and each
 	 * owner column's fallback (`ownerFallback`): the groups themselves where no copy is held. */
 	const fallen: PerGroup & { readonly kept: string } = isNonEmpty(heldOwners)
@@ -1832,13 +1787,10 @@ const appendScan = (
 					family,
 					member: member.relation,
 					drawn: drawnColumns,
-					start:
-						state === "base"
-							? { kind: "base" }
-							: {
-									kind: "stored",
-									groups: { name: groups.name, group: groups.group, first: groups.kept }
-								},
+					start: {
+						kind: "stored",
+						groups: { name: groups.name, group: groups.group, first: groups.kept }
+					},
 					owner: ownerReads,
 					columns: [...appended.columns.keys()],
 					rows: (rows) => {
@@ -2564,9 +2516,8 @@ const candidatesOf = (
 
 /**
  * The gates of a member relation's inserts (statements.ts candidateGate) over its candidate rows, every source's
- * (`candidatesOf`): the probe at every other unique object where its inserts arbitrate its primary key
- * (`memberArbiter`), at every one, the primary key first, where they are plain INSERTs of rows no stored row repeats
- * (`appendedOf`), so a stated row that meets one is refused by its law with its own key there, a pair between two
+ * (`candidatesOf`): the probe at every unique object, the primary key first, its inserts being plain INSERTs of rows no
+ * stored row repeats (`appendedOf`), so a stated row that meets one is refused by its law with its own key there, a pair between two
  * sources' rows among them.
  */
 const probeGates = (
@@ -2574,8 +2525,7 @@ const probeGates = (
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
-	candidates: NonEmptyReadonlyArray<LaidRows>,
-	arbiter: Arbiter
+	candidates: NonEmptyReadonlyArray<LaidRows>
 ): (() => ReadonlyArray<Expr>) => {
 	const [first, ...rest] = candidates
 	const gate = candidateGate(
@@ -2585,7 +2535,6 @@ const probeGates = (
 			relation: member.relation,
 			layout: member.layout,
 			uniques: member.uniques,
-			arbiter,
 			refusing: memberRefusal(member)
 		},
 		isNonEmpty(rest) ? candidatesUnion(supply, ctes, [first, ...rest]) : first
@@ -2630,11 +2579,9 @@ const candidatesUnion = (
 
 /**
  * The insert of one source's candidate rows of a member relation (`candidatesOf`), gated by the member's probe
- * (`probeGates`). Where it arbitrates (`memberArbiter`), at SERIALIZABLE, ON CONFLICT DO NOTHING with no target, every
- * unique and exclusion object arbitrating, its primary key and its counted families' slot keys among them, over the
- * candidates the gates pass, so a conflict is a met row, never a 23505 or 23P01, and each appended row it did not
- * insert is classified in the statement (`metRefusal`): an exact repeat, its key's law, or a member joining a stored
- * closed owner's group, that family's law, which the statement raises (`refusals`).
+ * (`probeGates`): a plain INSERT of the candidates the gates pass, which hold no row a stored row repeats
+ * (`appendedOf`), so the probes refuse every conflict a stated row meets under the statement's snapshot, and a 23505
+ * or 23P01 it still raises at an object the probes gate is an unseen occupant (insert/unique.ts unseenAt).
  */
 const insertOf = (
 	w: WriteContext,
@@ -2642,9 +2589,7 @@ const insertOf = (
 	ctes: Array<Cte>,
 	d: Drawn,
 	candidates: LaidRows,
-	gates: () => ReadonlyArray<Expr>,
-	arbiter: Arbiter,
-	refusals: Array<() => Expr>
+	gates: () => ReadonlyArray<Expr>
 ): FamilyReturning => {
 	const relation = d.member.relation
 	const name = relation.name
@@ -2669,268 +2614,25 @@ const insertOf = (
 				conjunction(gates())
 			)
 		)
-	switch (arbiter) {
-		case "none":
-			ctes.push(
-				cte(insert, {
-					kind: "insert",
-					with: undefined,
-					table: w.names.relation(name),
-					alias: into,
-					onConflict: undefined,
-					columns: inserted,
-					source: { kind: "query", query: passed(candidates) },
-					returning
-				})
-			)
-			break
-		case "every": {
-			/** The rows the arbitrated INSERT proposes, alone (sql/ast.ts FromSource `metRows`), by layout column: the
-			 * candidates the gates pass. */
-			const proposed: LaidRows = {
-				name: supply.relation(internal("proposed member")),
-				columns: mapNonEmpty(columns, () => supply.column(internal("proposed member column")))
-			}
-			ctes.push(cte(proposed.name, namedBody(passed(candidates), proposed.columns)))
-			ctes.push(
-				cte(insert, {
-					kind: "insert",
-					with: undefined,
-					table: w.names.relation(name),
-					alias: into,
-					onConflict: { kind: "every", action: { kind: "doNothing" } },
-					columns: inserted,
-					source: {
-						kind: "query",
-						query: select(
-							provedCore(
-								"keyed",
-								proposed.columns.map((c) => target(col(proposed.name, c))),
-								[cteRef(proposed.name)],
-								undefined
-							)
-						)
-					},
-					returning
-				})
-			)
-			const columnOf = (key: ColumnKey): string | undefined => {
-				const i = firstIndex(columns, (c) => c.key === key)
-				return i === undefined ? undefined : proposed.columns[i]
-			}
-			refusals.push(
-				metRefusal(w, supply, ctes, d, { insert, proposed: proposed.name, columnOf }, returned)
-			)
-			break
-		}
-	}
+	ctes.push(
+		cte(insert, {
+			kind: "insert",
+			with: undefined,
+			table: w.names.relation(name),
+			alias: into,
+			onConflict: undefined,
+			columns: inserted,
+			source: { kind: "query", query: passed(candidates) },
+			returning
+		})
+	)
 	return {
 		cte: insert,
 		columns: returned.map((r) => returnedColumn(col(insert, r.alias), r.field.type, r.alias)),
 		relation: name,
-		result: insertedResult(relation),
+		result: insertedResult(relation, unseenAt(d.member.uniques, "gated")),
 		rows: "facts"
 	}
-}
-
-/**
- * The refusal of an arbitrated member insert's met rows (`insertOf`): the rows its INSERT `made.insert` proposed from
- * `made.proposed` and did not return (sql/ast.ts FromSource `metRows`), its guard, which the statement's rows read. The
- * INSERT arbitrates every object (ON CONFLICT DO NOTHING with no target) at SERIALIZABLE, where a conflicting row its
- * snapshot cannot see raises 40001, so every stored row it met is visible (sql/ast.ts FromSource `met`), and a met row is
- * exactly one of:
- * - a stored row at its primary key equal to it at every field `d`'s appended rows state: an exact repeat, no change;
- * - a stored row at its primary key unequal to it: its key's law, witnessed by its key;
- * - no stored row at its primary key, so it met a counted family's slot key, its group and hidden index, over a column
- *   the host drew from 0 for a group whose owner the stratum restates (FreshGroups `drawn`, scan.ts GroupState `base`):
- *   the group holds a stored member, a member joining a stored closed owner's family, which is refused on that family's
- *   own law, witnessed by the member's key, since a closed owner's family is fixed when the owner is inserted: the
- *   first such family in the member's order of its families (statements.ts memberFamilies), each read by one probe of
- *   the group for that row; or
- * - none of these: the statement's defect, as an insert's arbitration of every object raises it (write/refusal.ts
- *   ArmRefusal `defect`), since the gates probe every other object (`probeGates`) and the slot keys are the families'.
- * So the refusal is judged in the statement that meets it, and its witness is its key, with no second flight.
- */
-const metRefusal = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	d: Drawn,
-	made: {
-		readonly insert: string
-		readonly proposed: string
-		readonly columnOf: (key: ColumnKey) => string | undefined
-	},
-	returned: ReadonlyArray<{ readonly field: LawField; readonly alias: string }>
-): (() => Expr) => {
-	const relation = d.member.relation
-	const name = relation.name
-	const pk = relation.primaryFields
-	const proposedColumn = (f: LawField): string =>
-		defined(made.columnOf(columnKeyOf(f.name)), `the proposed column of ${name}.${f.name}`)
-	/** The INSERT's RETURNING of a field, which returns every field of the relation (`insertOf`). */
-	const returnedOf = (f: LawField): string =>
-		defined(
-			returned.find((r) => r.field === f),
-			`the returned column of ${name}.${f.name}`
-		).alias
-	const stated = relation.fields.filter(
-		(f) =>
-			d.appended.columns.has(columnKeyOf(f.name)) && statesColumn(d.source, columnKeyOf(f.name))
-	)
-	/** The member's counted families, each its group's fields on the member, which a met row is probed at. */
-	const counted = d.member.families.flatMap(({ family }) =>
-		family.shape.kind === "counted" ? [family] : []
-	)
-	const grouped = counted.flatMap((f) => f.group.map((g) => g.member))
-	const read = [...pk, ...stated, ...grouped].filter((f, i, all) => all.indexOf(f) === i)
-	const met = metRowsOf(w, supply, {
-		insert: made.insert,
-		proposed: made.proposed,
-		columns: mapNonEmpty(extendNonEmpty(pk, read.slice(pk.length)), (f) => ({
-			column: proposedColumn(f),
-			returned: returnedOf(f)
-		})),
-		key: mapNonEmpty(pk, (f) => ({
-			field: f,
-			column: proposedColumn(f),
-			returned: returnedOf(f)
-		}))
-	})
-	/** The stored row of the member at `fields`, bound to the met row's values of them. */
-	const metAt = (fields: NonEmptyReadonlyArray<LawField>): MetAccess => ({
-		rows: met.alias,
-		key: mapNonEmpty(fields, (f) => ({
-			column: w.names.column(name, f.name),
-			from: proposedColumn(f),
-			schema: operatorSchemaOf(w.names, f.type)
-		})),
-		filter: () => [],
-		placed: mapNonEmpty(fields, (f) => w.names.column(name, f.name))
-	})
-	/** The stored row met at the met row's primary key, which reaches one row, and its equality to the met row at every
-	 * other field the appended rows state, checked over that row (probe.ts Equal). */
-	const atKey = metAt(pk)
-	const repeatEqual = stated
-		.filter((f) => !pk.includes(f))
-		.map((f): Equal => ({
-			column: w.names.column(name, f.name),
-			value: col(met.alias, proposedColumn(f)),
-			type: f.type
-		}))
-	/**
-	 * Each met row with its class's facts, MATERIALIZED, so they are read for the met rows alone: a filter on them pushed
-	 * below the met rows' anti-join would read the stored rows for every member the INSERT inserted. Whether the stored
-	 * row at its key repeats it, whether one is there at all, and, for each counted family, whether its group holds a
-	 * stored member.
-	 */
-	const classed = supply.relation(internal("met member class"))
-	const classedKeys = mapNonEmpty(pk, () => supply.column(internal("met member key")))
-	const repeated = supply.column(internal("met member repeat"))
-	const keyed = supply.column(internal("met member at its key"))
-	const joined = counted.map((family) => ({
-		family,
-		column: supply.column(internal("met member joins a stored group"))
-	}))
-	ctes.push({
-		...cte(
-			classed,
-			select(
-				provedCore(
-					"keyed",
-					[
-						...mapNonEmpty(pk, (f, i) =>
-							targetAs(
-								col(met.alias, proposedColumn(f)),
-								defined(classedKeys[i], "a met key column")
-							)
-						),
-						targetAs(metFound(w, supply, name, atKey, repeatEqual), repeated),
-						targetAs(metFound(w, supply, name, atKey, []), keyed),
-						...joined.map((j) =>
-							targetAs(
-								metFound(w, supply, name, metAt(mapNonEmpty(j.family.group, (g) => g.member)), []),
-								j.column
-							)
-						)
-					],
-					[met.source],
-					undefined
-				)
-			)
-		),
-		materialized: "MATERIALIZED"
-	})
-	const refused = supply.relation(internal("met member"))
-	const refusedKeys = mapNonEmpty(pk, () => supply.column(internal("met member key")))
-	const refusedKeyed = supply.column(internal("met member at its key"))
-	const refusedJoined = joined.map(() => supply.column(internal("met member joins a stored group")))
-	ctes.push(
-		cte(
-			refused,
-			select(
-				provedCore(
-					"keyed",
-					[
-						...mapNonEmpty(classedKeys, (key, i) =>
-							targetAs(col(classed, key), defined(refusedKeys[i], "a met key column"))
-						),
-						targetAs(col(classed, keyed), refusedKeyed),
-						...joined.map((j, i) =>
-							targetAs(col(classed, j.column), defined(refusedJoined[i], "a joined column"))
-						)
-					],
-					[cteRef(classed)],
-					not(col(classed, repeated))
-				)
-			)
-		)
-	)
-	/** The met member's key, which every arm witnesses it by. */
-	const key = pk.map((f, i) => ({
-		field: f.name,
-		expr: col(refused, defined(refusedKeys[i], "a met key column")),
-		type: f.type
-	}))
-	const atNoKey = not(col(refused, refusedKeyed))
-	const guarded = refusalGuard({
-		supply,
-		schema: w.names.schema,
-		verdicts: refused,
-		arms: [
-			{
-				rank: refusalRank.conflict,
-				when: col(refused, refusedKeyed),
-				refusal: memberRefusal(d.member)(d.member.uniques.arbiter, (f) =>
-					col(
-						refused,
-						defined(refusedKeys[pk.indexOf(f)], `the met key column of ${name}.${f.name}`)
-					)
-				)
-			},
-			...joined.map((j, i) => ({
-				rank: refusalRank.conflict,
-				when: and([
-					atNoKey,
-					col(refused, defined(refusedJoined[i], "a joined column")),
-					...refusedJoined.slice(0, i).map((earlier) => not(col(refused, earlier)))
-				]),
-				refusal: { kind: "law" as const, law: j.family.law, relation: name, key }
-			})),
-			{
-				rank: refusalRank.defect,
-				when: and([atNoKey, ...refusedJoined.map((c) => not(col(refused, c)))]),
-				refusal: {
-					kind: "defect",
-					relation: name,
-					constraint: w.names.primaryKey(name),
-					key
-				}
-			}
-		]
-	})
-	ctes.push(guarded.cte)
-	return guarded.guard
 }
 
 /** A recounted family of an owner relation: the scans of its appends, and the facts of the owner's put. */

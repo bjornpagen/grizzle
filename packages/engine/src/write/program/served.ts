@@ -7,12 +7,12 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
 import type { Advice } from "#compiler/core/advice.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
 import type {
 	DeclaredValue,
+	LockRank,
 	RelationColumn,
 	ServedSlot,
 	SlotColumn,
@@ -28,9 +28,8 @@ import {
 	type ServedStatement,
 	type ServedWrite,
 	type ServedWriteForm,
-	type WriteExclusion
+	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
-import type { OwnStep, UniqueAbort } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
@@ -43,7 +42,7 @@ import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { CarrierColumn } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, FormText } from "#compiler/write/program/artifact.ts"
-import type { CompiledWrite } from "#compiler/write/program/compile.ts"
+import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
@@ -67,11 +66,22 @@ const servedDeclared = (value: DeclaredValue): ServedSlot<DeclaredValue> => {
 const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 	switch (slot.kind) {
 		case "scalar":
+		case "rank":
 			return slot
 		case "relation":
 		case "member":
-		case "nestedRows":
 			return Object.freeze({ ...slot, columns: Object.freeze(slot.columns.map(slotColumn)) })
+		case "nestedRows":
+			return Object.freeze({
+				kind: slot.kind,
+				placeholder: slot.placeholder,
+				number: slot.number,
+				stratum: slot.stratum,
+				relation: slot.relation,
+				rows: slot.rows,
+				part: slot.part,
+				columns: Object.freeze(slot.columns.map(slotColumn))
+			})
 		case "admission":
 			return Object.freeze({ ...slot, admits: servedDeclared(slot.admits) })
 	}
@@ -106,46 +116,9 @@ const servedPartedForm = (form: {
 	return Object.freeze({ units: mapNonEmpty(parted.units, (unit) => Object.freeze(unit)) })
 }
 
-/**
- * The unique violations that abort a role's apply at `isolation` among the compiled `aborts` (write/program/compile.ts
- * uniqueAbortsOf), which hold every one SERIALIZABLE meets: all of them; or, under READ COMMITTED, which generate
- * certifies only where no other call's rows change a call's output, all but each UnseenOccupant. An occupant its
- * snapshot did not see there is refused at that object in the serial order with its writer first, so the violation is
- * the object's law, as the classifier reads it.
- */
-const uniqueAbortsAt = (
-	aborts: ReadonlyArray<UniqueAbort>,
-	isolation: Isolation
-): ReadonlyArray<UniqueAbort> =>
-	isolation === "serializable" ? aborts : aborts.filter((a) => a.reason !== "UnseenOccupant")
-
-/** A step as a role of `isolation` runs it: a write's and a single statement's with the aborts it meets there. */
-const servedStep = (step: OwnStep, isolation: Isolation): OwnStep => {
-	switch (step.kind) {
-		case "write":
-			return { ...step, uniqueAborts: uniqueAbortsAt(step.uniqueAborts, isolation) }
-		case "single":
-			return {
-				...step,
-				parts: step.parts.map((p) => ({
-					...p,
-					step: { ...p.step, uniqueAborts: uniqueAbortsAt(p.step.uniqueAborts, isolation) }
-				})),
-				uniqueAborts: uniqueAbortsAt(step.uniqueAborts, isolation)
-			}
-		case "carrier":
-		case "check":
-		case "familyWrite":
-			return step
-	}
-}
-
-/** A statement of the artifact as its served write holds it, its step with the aborts it meets at `level`: none of a
- * read-back's, which the read-back's own program runs; a single statement's by its units, any other's whole. */
-const servedStatements = (
-	s: ArtifactStatement,
-	level: Isolation
-): ReadonlyArray<ServedStatement> => {
+/** A statement of the artifact as its served write holds it: none of a read-back's, which the read-back's own program
+ * runs; a single statement's by its units, any other's whole. */
+const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> => {
 	const step = s.step
 	if (step.kind === "readBack") {
 		return []
@@ -155,7 +128,7 @@ const servedStatements = (
 			return [
 				Object.freeze({
 					kind: "whole",
-					step: servedStep(step, level),
+					step,
 					form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
 				})
 			]
@@ -163,7 +136,7 @@ const servedStatements = (
 			return [
 				Object.freeze({
 					kind: "parted",
-					step: servedStep(step, level),
+					step,
 					form: servedPartedForm({ ast: s.ast, params: s.spec.paramSlots, text: s.text })
 				})
 			]
@@ -173,9 +146,10 @@ const servedStatements = (
 /**
  * A compiled write as everything past its compile reads it: its application and the served file that holds it
  * (projectWrite, flightOf; adapter/served/project.ts), the installation's grants (program/workload/compile.ts
- * servedCarriers) and its role's classifier (adapter/served/project.ts refusalsOf). Its level and its
- * exclusion; its statements as its application runs them at that level, but the read-backs', which their own programs
- * run, each step with the aborts it meets there, each its text, parts and slots (ServedStatement); its read-backs
+ * servedCarriers) and its role's classifier (adapter/served/project.ts refusalsOf). What its flight was proved by
+ * (write/program/compile.ts LockProof) and the rank of each lock kind it borrows (lower/conservative/types.ts LockRank),
+ * which certification gives it; its statements as its application runs them, but the read-backs', which their own
+ * programs run, each its text, parts and slots (ServedStatement); its read-backs
  * as its served file holds them (served/spine.ts servedReadBacks), and the columns of its program carriers; its declared and clocked
  * parameters, its binding; and of its front end the schema it compiled against, the relations it writes and the codes it reads. A compiled write's
  * artifact holds each statement's SQL AST beside its text, which its certification's facts read and nothing after
@@ -184,8 +158,9 @@ const servedStatements = (
  * index requests and join methods alone.
  */
 export interface ServableWrite {
-	readonly level: Isolation
-	readonly exclusion: WriteExclusion
+	readonly locks: LockProof
+	readonly ranks: ReadonlyArray<LockRank>
+	readonly immediate: WriteImmediate
 	readonly statements: ReadonlyArray<ServedStatement>
 	readonly readBacks: ReadonlyArray<ServedReadBack>
 	readonly carried: ReadonlyArray<CarrierColumn>
@@ -209,7 +184,7 @@ export interface ServableWrite {
 	readonly reach: Reach
 }
 
-/** `compiled` as everything past its compile reads it (ServableWrite), its statements projected at its level. */
+/** `compiled` as everything past its compile reads it (ServableWrite). */
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
 	const statementAsts = artifact.statements.map((s) => s.ast)
@@ -218,11 +193,10 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		reach.statement(ast)
 	}
 	return Object.freeze({
-		level: compiled.level,
-		exclusion: compiled.exclusion,
-		statements: Object.freeze(
-			artifact.statements.flatMap((s) => servedStatements(s, compiled.level))
-		),
+		locks: compiled.locks,
+		ranks: compiled.ranks,
+		immediate: compiled.immediate,
+		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
 		carried: Object.freeze(artifact.carriers.flatMap((c) => c.heading)),
 		params: compiled.params,
@@ -239,16 +213,17 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 }
 
 /**
- * The data an application of `compiled` reads (`ServedWrite`) at the level it was compiled for (ServableWrite
- * `level`): its declared parameters, its binding, what its transaction locks before its snapshot, its statements but the read-backs', which the read-backs' own programs run, each step with the aborts it meets at that
- * level, the statements one call sends, its own and its read-backs' after the last stratum, and its written relations'
+ * The data an application of `compiled` reads (`ServedWrite`): its declared parameters, its binding, what its flight
+ * sends last (WriteImmediate), the rank of each lock kind it borrows, its statements but the read-backs',
+ * which the read-backs' own programs run, the statements one call sends, its own and its read-backs' after the last stratum, and its written relations'
  * headings.
  */
 export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWrite =>
 	Object.freeze({
 		params: compiled.params,
 		binding: compiled.binding,
-		exclusion: compiled.exclusion,
+		immediate: compiled.immediate,
+		ranks: compiled.ranks,
 		statements: compiled.statements,
 		sends:
 			compiled.statements.length +

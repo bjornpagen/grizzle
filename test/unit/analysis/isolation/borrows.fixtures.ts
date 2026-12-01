@@ -4,7 +4,6 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import {
-	type BorrowFault,
 	type BorrowInstallation,
 	borrowInstallation,
 	type UnitPlace
@@ -13,13 +12,12 @@ import type {
 	Binding,
 	MemberFacts,
 	ReadFact,
-	ReadMode,
 	RelationFacts,
 	StatementFacts,
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
-import type { Borrow } from "#compiler/core/certificate.ts"
+import type { Borrow, BorrowFault, ReadMode } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 
@@ -170,7 +168,9 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 					}
 				],
 	keys: [rel === "F" ? ["k"] : ["k", "n"]],
+	generated: [],
 	countedGroups: [],
+	families: [],
 	references:
 		rel === "M" && d.references !== "none"
 			? [
@@ -183,7 +183,8 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 				]
 			: [],
 	inserts: { kind: "repeatable" },
-	upkept: []
+	upkept: [],
+	exclusions: []
 })
 
 /** A case's installation: each relation's facts, Learner's members at k, and one role's grants. */
@@ -224,6 +225,7 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 					{
 						relation: s.write.rel,
 						op: s.write.op,
+						keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
 						from:
 							s.write.joined && s.reads.length > 0 && s.reads[0]?.mode === "positive"
 								? [{ cte: undefined, read: 0 }]
@@ -281,6 +283,11 @@ export type BorrowFeature =
 	| "a foreign key check of a changed unit's row at no borrowed key"
 	| "a law's occurrence only a whole rule's unit holds"
 	| "a law's occurrence in an open unit a present row shows at its key"
+	| "a point read of a row an earlier statement's arbitration fixed"
+	| "a one-statement flight that writes nothing"
+	| "a flight of two statements that writes nothing, faulted"
+	| "a point read at a key an arbitration of a statement inserting nothing there read"
+	| "a sealed unit's row a write outside it reads at its own field's key"
 
 /** The text of a read's group, as two reads of one group share it. */
 const groupText = (r: DrawnRead): string =>
@@ -299,6 +306,10 @@ const groupText = (r: DrawnRead): string =>
  * one; any other read is unborrowed.
  */
 export const expectedOf = (d: Drawn): Expected => {
+	const [only, ...more] = d.statements
+	if (more.length === 0 && only.write === undefined) {
+		return { faults: new Set(), borrows: [], features: new Set(["a one-statement flight that writes nothing"]) }
+	}
 	const faults = new Set<string>()
 	const features = new Set<BorrowFeature>()
 	const keys = new Set<string>()
@@ -314,12 +325,63 @@ export const expectedOf = (d: Drawn): Expected => {
 		r.k !== undefined && (r.rel === "F" || r.n !== undefined)
 	/** A whole key read once for the call: no field it binds is bound per own row (ReadGroup `one`). */
 	const point = (r: DrawnRead): boolean => present(r) && r.k !== "row.c" && r.n !== "row.c"
-	const fact = (r: DrawnRead): boolean =>
-		!d.inUnit.has(r.rel) && written(r.rel) && !changed(r.rel) && r.mode === "positive" && point(r)
+	/**
+	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while every read of a
+	 * statement is sealed as the call's own, a unit's read at :k, or as an arbitration of a whole key of an insert-only
+	 * or a unit's relation, each such arbitration of a relation the statement inserts into, binding the key to the
+	 * call's parameters alone, fixes the row at that key.
+	 */
+	const fixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
+	/** The arbitrations of those statements that fix no row, their statement inserting nothing into the relation. */
+	const unfixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
+	for (const [statement, s] of d.statements.entries()) {
+		const own = (r: DrawnRead): boolean => d.inUnit.has(r.rel) && param(r.k)
+		const arbitration = (r: DrawnRead): boolean =>
+			written(r.rel) &&
+			r.mode === "arbiter" &&
+			present(r) &&
+			(!changed(r.rel) || d.inUnit.has(r.rel))
+		if (!Arr.every(s.reads, (r) => own(r) || arbitration(r))) {
+			break
+		}
+		for (const r of s.reads) {
+			if (
+				!own(r) &&
+				arbitration(r) &&
+				point(r) &&
+				s.write?.rel === r.rel &&
+				s.write.op === "insert"
+			) {
+				fixed.push({ statement, read: r })
+			} else if (!own(r) && arbitration(r) && point(r)) {
+				unfixed.push({ statement, read: r })
+			}
+		}
+	}
+	/** Whether a point read of an insert-only relation outside every unit reads a row an earlier statement fixed: its
+	 * key's fields bound as that arbitration bound them. */
+	const atRow =
+		(r: DrawnRead, statement: number) =>
+		(f: { readonly statement: number; readonly read: DrawnRead }): boolean =>
+			f.statement < statement &&
+			f.read.rel === r.rel &&
+			f.read.k === r.k &&
+			(r.rel === "F" || f.read.n === r.n)
+	const pointOutside = (r: DrawnRead): boolean =>
+		!d.inUnit.has(r.rel) && written(r.rel) && !changed(r.rel) && r.mode !== "arbiter" && point(r)
+	const arbitrated = (r: DrawnRead, statement: number): boolean =>
+		pointOutside(r) && Arr.some(fixed, atRow(r, statement))
+	const fact = (r: DrawnRead, statement: number): boolean =>
+		!d.inUnit.has(r.rel) &&
+		written(r.rel) &&
+		!changed(r.rel) &&
+		r.mode === "positive" &&
+		point(r) &&
+		!arbitrated(r, statement)
 	const firsts = new Map<string, number>()
 	for (const [statement, s] of d.statements.entries()) {
 		for (const r of s.reads) {
-			if (fact(r) && !firsts.has(groupText(r))) {
+			if (fact(r, statement) && !firsts.has(groupText(r))) {
 				firsts.set(groupText(r), statement)
 			}
 		}
@@ -360,7 +422,8 @@ export const expectedOf = (d: Drawn): Expected => {
 			if (
 				Arr.some(
 					s.reads,
-					(r) => fact(r) && (joined === undefined || groupText(joined) !== groupText(r))
+					(r) =>
+						fact(r, statement) && (joined === undefined || groupText(joined) !== groupText(r))
 				)
 			) {
 				faults.add(`${statement}|${w.rel}|gate`)
@@ -398,13 +461,16 @@ export const expectedOf = (d: Drawn): Expected => {
 		}
 		for (const r of s.reads) {
 			const site = `${statement}|${r.rel}`
+			if (pointOutside(r) && !arbitrated(r, statement) && Arr.some(unfixed, atRow(r, statement))) {
+				features.add("a point read at a key an arbitration of a statement inserting nothing there read")
+			}
 			if (d.inUnit.has(r.rel)) {
 				if (param(r.k)) {
 					take(r, "shared")
 					features.add(r.mode === "positive" ? "a held positive read" : "a held absence read")
 				} else if (!written(r.rel)) {
 					features.add("a read of a relation no role writes")
-				} else if (r.mode === "arbiter" && present(r) && !changed(r.rel)) {
+				} else if (r.mode === "arbiter" && present(r)) {
 					features.add("an arbitration a unique check decides across units")
 				} else {
 					faults.add(`${site}|key`)
@@ -412,6 +478,8 @@ export const expectedOf = (d: Drawn): Expected => {
 				}
 			} else if (!written(r.rel)) {
 				features.add("a read of a relation no role writes")
+			} else if (arbitrated(r, statement)) {
+				features.add("a point read of a row an earlier statement's arbitration fixed")
 			} else if (changed(r.rel)) {
 				faults.add(`${site}|borrow`)
 				features.add("a read of a relation a role changes")
@@ -427,6 +495,9 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("an unborrowed read")
 			}
 		}
+	}
+	if (Arr.every(d.statements, (s) => s.write === undefined) && faults.size > 0) {
+		features.add("a flight of two statements that writes nothing, faulted")
 	}
 	return {
 		faults,
@@ -491,16 +562,10 @@ const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): Rea
 			...(n.makes === "present" ? [n] : []),
 			...Arr.filter(needs, (o, i) => i !== mine && o.makes === "present" && unitHeld(o))
 		]
-		/** Whether a present row shows Learner at o's key, founded there where Learner is sealed: a tied row of Learner,
-		 * or M referencing L by the aligned key, its unit key field k of one class with o's. */
+		/** Whether a present row reads Learner at o's key, the whole founding there where Learner is sealed: a tied row,
+		 * whose field k holds o's unit key field k's class, whatever unit it sits in. */
 		const shown = (o: (typeof needs)[number]): boolean =>
-			law.tied &&
-			d.inUnit.has(o.rel) &&
-			Arr.some(
-				anchors,
-				(h) =>
-					d.inUnit.has(h.rel) || (h.rel === "M" && d.references === "aligned" && d.inUnit.has("L"))
-			)
+			law.tied && d.inUnit.has(o.rel) && Arr.isReadonlyArrayNonEmpty(anchors)
 		for (const [i, o] of needs.entries()) {
 			const implied =
 				o.makes === "present" &&
@@ -516,6 +581,9 @@ const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): Rea
 			}
 			if (!unitHeld(o) && shown(o) && !d.sealed) {
 				features.add("a law's occurrence in an open unit a present row shows at its key")
+			}
+			if (!unitHeld(o) && d.sealed && shown(o) && !d.inUnit.has(w.rel)) {
+				features.add("a sealed unit's row a write outside it reads at its own field's key")
 			}
 			if (!unitHeld(o) && !(d.sealed && shown(o))) {
 				unheld.add(o.rel)
@@ -613,6 +681,76 @@ export const shownGen: Gen<Drawn> = (s) => {
 		law: { shape: "pair", tied: true, held: "probed" },
 		sealed: s.draw(boolean),
 		references: "aligned",
+		statements: [
+			{
+				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
+				write: { rel: "M", op: "insert", joined: false }
+			}
+		]
+	}
+}
+
+/** A case aimed at an arbitration's fixed row: F's arbitration at :k in the first statement, beside an insert of F or of
+ * M, and a positive read of F at :k or :n in the second, beside an insert of M. */
+export const arbitratedGen: Gen<Drawn> = (s) => ({
+	inUnit: new Set(),
+	grants: new Map([
+		["L", new Set<TablePrivilege>()],
+		["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+		["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+	]),
+	law: { shape: "none", tied: false, held: "probed" },
+	sealed: false,
+	references: "none",
+	statements: [
+		{
+			reads: [{ rel: "F", mode: "arbiter", k: ":k", n: undefined }],
+			write: { rel: s.draw(element(["F", "M"] as const)), op: "insert", joined: false }
+		},
+		{
+			reads: [{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }],
+			write: { rel: "M", op: "insert", joined: s.draw(boolean) }
+		}
+	]
+})
+
+/** A case aimed at an arbitration of a unit's relation a role changes, read where no write of it stands: M in Learner,
+ * granted every change, its arbitration at k bound to an own column and n to :n, beside an insert of F or none. */
+export const acrossGen: Gen<Drawn> = (s) => {
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(["M" as const]),
+		grants: new Map([
+			["L", new Set<TablePrivilege>()],
+			["M", all],
+			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
+		statements: [
+			{
+				reads: [{ rel: "M", mode: "arbiter", k: "row.c", n: ":n" }],
+				write: s.draw(boolean) ? { rel: "F", op: "insert", joined: false } : undefined
+			}
+		]
+	}
+}
+
+/** A case aimed at a sealed unit's row a write outside it reads: an insert of M outside Learner under a tied pair over
+ * M and L in Learner, sealed or open, M's foreign key into L drawn, L granted every change. */
+export const sealedGen: Gen<Drawn> = (s) => {
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(["L" as const]),
+		grants: new Map([
+			["L", all],
+			["M", all],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: { shape: "pair", tied: true, held: "probed" },
+		sealed: s.draw(boolean),
+		references: s.draw(element(["none", "aligned", "crossed"] as const)),
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],

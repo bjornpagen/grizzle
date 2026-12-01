@@ -28,7 +28,7 @@ export {
 	snapshotSeal
 } from "#compiler/deploy/snapshot/read.ts"
 export {
-	certifiedLevels,
+	installedRoles,
 	type InstalledIndexes,
 	servedSnapshot,
 	snapshotIndexes,

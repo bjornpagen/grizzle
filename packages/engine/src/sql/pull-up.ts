@@ -46,9 +46,8 @@ import {
  * one holding a placeholder or a sub-query is read exactly once, any other computed one at most once, so the flatten
  * never drops a placeholder from its unit nor prints a sub-query or an expression twice; the references counted are
  * every one the flatten rewrites, the reader's own and its query's ORDER BY, LIMIT and OFFSET (`Clauses`). Two further
- * conditions are the text's own, where a flatten could not keep the statement's meaning: an alias a met source names as
- * the rows beside it, which it reads by name, and an alias two FROM items of the statement declare, which a
- * substitution by name could not tell apart, stay sub-queries (`Pinned`); and a sub-query whose FROM items declare a
+ * conditions are the text's own, where a flatten could not keep the statement's meaning: an alias two FROM items of the
+ * statement declare, which a substitution by name could not tell apart, stays a sub-query (`Pinned`); and a sub-query whose FROM items declare a
  * name another item of its reader's FROM list declares stays one (`declaredCounts`), so no flatten prints one name
  * twice in one FROM list (42712), as two copies of a CTE's query print in place would (sql/print-once.ts), each
  * declaring the query's own aliases in a sub-query of its own. No reference reads a column unqualified in a
@@ -71,10 +70,7 @@ type Derived = Extract<FromSource, { readonly kind: "derived" }>
 /** What a flatten replaces each reference to a flattened sub-query's column with: its target, by alias, then column. */
 type Substitution = ReadonlyMap<string, ReadonlyMap<string, Expr>>
 
-/**
- * What no flatten of a statement may touch (the module header): each alias a met source names as the rows beside it
- * (FromSource `met` rows) or that two FROM items declare.
- */
+/** What no flatten of a statement may touch (the module header): each alias two FROM items declare. */
 interface Pinned {
 	readonly aliases: ReadonlySet<string>
 }

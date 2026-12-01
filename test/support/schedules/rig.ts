@@ -65,7 +65,7 @@ export interface Rig<W extends RigWorlds> {
 	 * Every relation's rows replaced with what `sql` inserts, as the owner, in one transaction after every stored
 	 * relation's rows are deleted, each head then filled from the rows as a migration fills it (physical/ddl/stamps.ts
 	 * headFill), so a stored row is at most its child's head as every stamp leaves it: a reset between runs that writes
-	 * the whole state and is never an SSI pivot (installationGroup, replaceRows).
+	 * the whole state (installationGroup, replaceRows).
 	 */
 	readonly replace: (
 		sql: ReadonlyArray<string>

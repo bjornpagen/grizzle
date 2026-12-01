@@ -31,9 +31,8 @@ import {
 
 import { hangLimit } from "#test/support/limits.ts"
 import {
-	type BelowSerializable,
-	beginBelowStatement,
-	beginSerializable,
+	beginReadCommitted,
+	beginSnapshot,
 	type Credentials
 } from "#test/support/substrate/session.ts"
 
@@ -65,12 +64,10 @@ export interface PsqlWriter {
 	 * interpolates its own variables (`:name` outside literals) as it does at a terminal.
 	 */
 	readonly run: (sql: string) => Effect.Effect<PsqlResult, PsqlStatementError | PsqlProcessError>
-	/** BEGIN ISOLATION LEVEL SERIALIZABLE. */
+	/** BEGIN ISOLATION LEVEL READ COMMITTED. */
 	readonly begin: Effect.Effect<void, PsqlStatementError | PsqlProcessError>
-	/** A planted below-SERIALIZABLE BEGIN, for a writer whose writes grizzle must refuse. */
-	readonly beginBelow: (
-		level: BelowSerializable
-	) => Effect.Effect<void, PsqlStatementError | PsqlProcessError>
+	/** BEGIN ISOLATION LEVEL REPEATABLE READ, for a reader of one snapshot. */
+	readonly beginSnapshot: Effect.Effect<void, PsqlStatementError | PsqlProcessError>
 	/** COMMIT, failing with TransactionRolledBack when PostgreSQL answers it with ROLLBACK (an aborted transaction). */
 	readonly commit: Effect.Effect<
 		void,
@@ -697,7 +694,7 @@ const refusalOf = (
  * psql child processes as direct SQL writers.
  *
  * Laws hold for any non-owner writer, grizzle or psql: a psql session logs in as a login, takes on one of its world
- * roles (SET ROLE) and writes at SERIALIZABLE; below it, every grizzle table refuses the write. The schedules project
+ * roles (SET ROLE) and writes at READ COMMITTED. The schedules project
  * runs psql child processes as direct SQL writers.
  * A writer is the real psql binary of the pinned build, connecting over TCP with sslmode=verify-full against the
  * local CA and a SCRAM password, as every non-bootstrap connection must (Rules and The cluster).
@@ -947,8 +944,8 @@ export const openPsql = Effect.fnUntraced(function* (
 		database: options.database,
 		backend: own.value,
 		run,
-		begin: Effect.asVoid(run(beginSerializable)),
-		beginBelow: (level) => Effect.asVoid(run(beginBelowStatement(level))),
+		begin: Effect.asVoid(run(beginReadCommitted)),
+		beginSnapshot: Effect.asVoid(run(beginSnapshot)),
 		commit,
 		rollback: Effect.asVoid(run("ROLLBACK"))
 	}

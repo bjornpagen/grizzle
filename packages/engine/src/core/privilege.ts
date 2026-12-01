@@ -1,6 +1,6 @@
 /**
  * A table privilege a role's grant plan holds on a base relation's table, a column privilege counting as its table's:
- * what certification reads of each role (analysis/isolation/facts.ts RoleFacts.privileges).
+ * what the borrow rules read of each role (program/isolation/borrows.ts installationWrites).
  */
 export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE"
 
@@ -21,7 +21,7 @@ export type TableHeld =
  * write whole, SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it
  * (`familyGrants`, over `seamHolds` and `ownerHolds`); a
  * relation held two ways holds both, a table grant covering every column. No other table: the role reads through its
- * views. The one derivation of what the role may read and write of a table: its certification (`grantedPrivileges`),
+ * views. The one derivation of what the role may read and write of a table: the borrow rules' facts (`grantedPrivileges`),
  * its UPDATEs (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes
  * may make (write/delete/unit.ts, write/family/keyset.ts) read it.
  */

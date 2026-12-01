@@ -11,7 +11,6 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type ConstraintName, type LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { derivedLaw, namedLaw } from "#compiler/runtime/law-entry.ts"
-import type { UniqueAbort } from "#compiler/runtime/write/steps.ts"
 import type { StatementAt } from "#compiler/runtime/write/witness.ts"
 import type { Law, RefusingObject, Witness } from "#compiler/types/changeset/changeset.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
@@ -57,10 +56,9 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 			"execution: a NOT NULL on no generated column",
 			"a concurrent change",
 			"execution: a precheck naming no entry the role writes through",
-			"SerializationFailure",
 			"Deadlock",
-			"UnseenOccupant",
 			"PutTargetConflict",
+			"UnseenOccupant",
 			"defect on a code domain",
 			"defect on a bits domain",
 			"execution: another schema",
@@ -294,18 +292,10 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 						dataType: reportedOwner.dataType,
 						detail
 					}
-					const aborts: ReadonlyArray<UniqueAbort> = Arr.map(sketch.origin.aborts, (a) => ({
-						constraint:
-							a.reported && chosen.name !== undefined
-								? chosen.name
-								: wild.constraint("another_unique"),
-						relation: relationAt(a.relation),
-						reason: a.reason
-					}))
 					const { origin, written } = originOf(
 						sketch.origin,
 						[defined(relationNames[0], "a relation"), ...Arr.drop(relationNames, 1)],
-						aborts
+						chosen.name
 					)
 					const failure: ServerError = serverError(reported)
 					const classified = classifyServerError(failure, {
@@ -367,14 +357,6 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 					/** The rules, restated. */
 					const meaning = ((): Meaning => {
 						const state = reported.sqlstate
-						if (state === sqlstates.serializationFailure) {
-							return {
-								kind: "transient",
-								reason: "SerializationFailure",
-								relation: undefined,
-								constraint: undefined
-							}
-						}
 						if (state === sqlstates.deadlockDetected) {
 							return {
 								kind: "transient",
@@ -383,22 +365,16 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 								constraint: undefined
 							}
 						}
-						const listed =
-							origin.kind === "statement" &&
-							(origin.step.kind === "write" || origin.step.kind === "single")
-								? origin.step.uniqueAborts
-								: []
-						const abort = Arr.findFirst(listed, (a) => a.constraint === reported.constraint)
 						if (
 							(state === sqlstates.uniqueViolation || state === sqlstates.exclusionViolation) &&
-							Option.isSome(abort)
+							sketch.origin.kind === "an insert gating the reported constraint" &&
+							reported.constraint !== undefined
 						) {
 							return {
 								kind: "transient",
-								reason: abort.value.reason,
-								relation: abort.value.relation,
-								constraint:
-									abort.value.reason === "PutTargetConflict" ? undefined : abort.value.constraint
+								reason: "UnseenOccupant",
+								relation: defined(written[0], "the inserted relation"),
+								constraint: reported.constraint
 							}
 						}
 						if (state === sqlstates.grizzleConcurrentChange) {
@@ -600,15 +576,10 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 							assert.deepEqual(reasonOf(error.reason), meaning)
 							assert.ok(error.error === failure, "it carries the server's report")
 							const tag = error.reason._tag
-							k.note(
+							k.noteAll(
 								reported.sqlstate === sqlstates.grizzleConcurrentChange
-									? "a concurrent change"
-									: tag === "SerializationFailure" ||
-										  tag === "Deadlock" ||
-										  tag === "UnseenOccupant" ||
-										  tag === "PutTargetConflict"
-										? tag
-										: "a concurrent change"
+									? ["a concurrent change", tag]
+									: [tag]
 							)
 							return
 						}

@@ -163,7 +163,8 @@ export interface ArtifactStatement {
  * - a write statement's step names the stratum and action it realizes, the result descriptor of its rows
  *   (`WriteResult`, `PutResult`), the change its rows are for the netting of deltas and
  *   counts, what its rows need of the call's inputs, where they hold no such fact the runtime sending none of it,
- *   and the unique violations (23505, 23P01) at this statement that are aborts rather than key laws;
+ *   and the unique violations (23505, 23P01) at this statement that are unseen occupants rather than key laws (an
+ *   insert's InsertResult `unseen`);
  * - a carrier statement fills a carrier, and returns no rows the outcome reads;
  * - a read-back statement belongs to one read-back, delivered as a query's statements are.
  *
@@ -275,7 +276,7 @@ export const settledArtifact = (
 }
 
 /** The columns a write statement's rows hold: a write's returned facts, which the outcome converts by the statement's
- * result; none for a carrier's fill or a query entry's check. */
+ * result; none for a carrier's fill, a query entry's check or a borrow. */
 export const resultHeading = (result: (WriteStatement | PutStatement)["result"]): Heading => {
 	switch (result.kind) {
 		case "insert":
@@ -285,6 +286,7 @@ export const resultHeading = (result: (WriteStatement | PutStatement)["result"])
 			return result.columns
 		case "carrier":
 		case "entryCheck":
+		case "borrow":
 			return []
 	}
 }

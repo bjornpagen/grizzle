@@ -18,8 +18,8 @@ import {
 } from "#test/support/laws/model.ts"
 
 /**
- * Who runs an operation: a grizzle writer, whose every write is one db.apply, or a direct SQL writer; both
- * SERIALIZABLE.
+ * Who runs an operation: a grizzle writer, whose every write is one db.apply, or a direct SQL writer; both READ
+ * COMMITTED.
  */
 export type Writer = { readonly kind: "grizzle" } | { readonly kind: "direct" }
 export type WriterKind = Writer["kind"]
@@ -204,11 +204,11 @@ export const expectDirect = (
 /**
  * What one operation of a history must do from a state, for each kind of writer.
  *
- * Every writer runs SERIALIZABLE. A grizzle writer applies the ChangeSet of its host operations, an add-wins transition
- * judged by its final state: model.ts `expect`, unchanged. A direct SQL writer runs the same operations as plain SQL in
- * one SERIALIZABLE transaction (writeSteps): every deletion first, a DELETE of each exact fact, then each insertion as
- * an INSERT and each put, on a mutable relation without a range key only, as an INSERT ... ON CONFLICT (key) DO UPDATE.
- * It sees PostgreSQL's native outcomes instead of grizzle's:
+ * Every writer runs READ COMMITTED. A grizzle writer applies the ChangeSet of its host operations, an add-wins
+ * transition judged by its final state: model.ts `expect`, unchanged. A direct SQL writer runs the same operations as
+ * plain SQL in one READ COMMITTED transaction (writeSteps): every deletion first, a DELETE of each exact fact, then
+ * each insertion as an INSERT and each put, on a mutable relation without a range key only, as an INSERT ... ON
+ * CONFLICT (key) DO UPDATE. It sees PostgreSQL's native outcomes instead of grizzle's:
  *
  * - every immediate law is checked row by row, as PostgreSQL checks a non-deferrable unique index, an exclusion
  *   constraint and a CHECK as each row is written: an inserted row at an occupied value of a key, even an exact repeat

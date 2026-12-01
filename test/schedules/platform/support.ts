@@ -104,10 +104,10 @@ import { untilAnswered } from "#test/support/transient.ts"
 
 import { openServed } from "#adapter/db/served.ts"
 import { refusedEntries } from "#test/support/refused.ts"
-import { beginSerializableAction } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 /**
  * The platform's concurrency races: the application's writes of the usage-billing platform, raced by grizzle writers
- * and direct psql writers over one installation, every transaction SERIALIZABLE, every run of the one concurrency
+ * and direct psql writers over one installation, every transaction READ COMMITTED, every run of the one concurrency
  * driver judged by the host billing model (and model.ts) as its oracle.
  *
  * The installation is the platform with two full roles, each writing every stored relation: `app`, which the grizzle
@@ -122,7 +122,7 @@ import { beginSerializableAction } from "#test/support/schedules/types.ts"
  *   and voidInvoice, whose members share the sub-query reading the invoice's state), or, for a write the application
  *   computes from a read, the read and then the ChangeSet, two transactions. grizzle makes one attempt per call; the
  *   writer runs the call again after a transient refusal, and only after one, as the application does;
- * - a direct writer runs the same write as plain SQL in one SERIALIZABLE transaction: a DELETE of each exact fact, then
+ * - a direct writer runs the same write as plain SQL in one READ COMMITTED transaction: a DELETE of each exact fact, then
  *   an INSERT per relation in load order, ending with COMMIT, or with SET CONSTRAINTS ALL IMMEDIATE and then COMMIT,
  *   so its laws are checked at a statement of its own rather than by COMMIT.
  *
@@ -131,8 +131,8 @@ import { beginSerializableAction } from "#test/support/schedules/types.ts"
  * writer's statements. The driver runs every order of a race of few moves and a PCT schedule otherwise. Each run is
  * read back as the owner and judged:
  *
- * - every direct abort is 40001 or 40P01, and each call a grizzle writer ran again a transient refusal whose reason is
- *   of SQLSTATE class 40, a transaction rollback (rollbackClass). Which session PostgreSQL makes the deadlock victim is
+ * - every direct abort is a deadlock (40P01), and each call a grizzle writer ran again a transient refusal whose reason is
+ *   a concurrent transaction's work (concurrentReason). Which session PostgreSQL makes the deadlock victim is
  *   the driver's branch, judged like any other;
  * - some serial order of the committed transactions, respecting real time (one that finished before another began
  *   comes first), explains each: applied by the model at its place, each decides what it decided, accepted or
@@ -360,7 +360,8 @@ interface RaceTxn {
 
 /**
  * What a transaction did, as the oracle judges it: committed (a grizzle write accepted, or a direct COMMIT), unchanged,
- * refused by a law, or aborted by PostgreSQL with 40001 or 40P01 (a direct transaction; a grizzle writer runs again).
+ * refused by a law, or aborted by PostgreSQL as a deadlock's victim, 40P01 (a direct transaction; a grizzle writer runs
+ * again).
  */
 type Observed =
 	| { readonly kind: "accepted" }
@@ -373,7 +374,7 @@ type Observed =
 			readonly kind: "refused"
 			readonly laws: Arr.NonEmptyReadonlyArray<HostLaw>
 	  }
-	| { readonly kind: "aborted"; readonly sqlstate: "40001" | "40P01" }
+	| { readonly kind: "aborted" }
 
 /** One transaction of a run, as it ran. */
 export interface Ran {
@@ -459,7 +460,6 @@ export type RaceFeature<P extends string> =
 	| `write: ${WriteKind}`
 	| `${WriterSpec["kind"]} ${Observed["kind"]}`
 	| `law family hit: ${LawFamily}`
-	| `aborted with ${"40001" | "40P01"}`
 	| `retried after ${TransientTag}`
 	| `direct checked ${Checked}`
 	| "overlapping"
@@ -1274,7 +1274,7 @@ const txnsOf = (
 		}
 		return {
 			kind: "direct",
-			begin: beginSerializableAction,
+			begin: beginReadCommittedAction,
 			session: p.session,
 			steps: [
 				...Arr.map(Arr.zip(p.write.direct, directSql(i.names, p.write.direct)), ([s, text]) =>
@@ -1302,8 +1302,8 @@ const directObserved = (i: RaceInstall, result: TxnResult): Observed | string =>
 				return `a direct transaction failed without a PostgreSQL error: ${failure._tag}`
 			}
 			const code = failure.fields.code
-			if (code === "40001" || code === "40P01") {
-				return { kind: "aborted", sqlstate: code }
+			if (code === "40P01") {
+				return { kind: "aborted" }
 			}
 			const constraint = failure.fields.constraint
 			if (constraint === undefined) {
@@ -1327,24 +1327,23 @@ const directObserved = (i: RaceInstall, result: TxnResult): Observed | string =>
 }
 
 /**
- * The SQLSTATE class each transient reason is raised under (adapter/errors/execution.ts transientReason): a
- * transaction rollback, class 40 (40001, 40P01, and grizzle's concurrent-change code a write statement raises), or an
- * integrity violation, class 23 (a unique violation a concurrent writer's occupant raised). Every tag is
- * named, so a new one is a type error here until its class is stated.
+ * Whether each transient reason is a concurrent transaction's work (adapter/errors/execution.ts transientReason): a
+ * transaction rollback of class 40, a deadlock's 40P01 or grizzle's concurrent-change code a write statement raises, or
+ * a unique or exclusion object's own 23505 or 23P01 at an object the insert's statement gates in its snapshot, an
+ * occupant a concurrent transaction committed after it (UnseenOccupant). Every tag is named, so a new one is a type
+ * error here until it is stated.
  */
-const rollbackClass: { readonly [T in TransientTag]: boolean } = {
-	SerializationFailure: true,
+const concurrentReason: { readonly [T in TransientTag]: boolean } = {
 	Deadlock: true,
 	PutTargetConflict: true,
-	RangeKeyChange: true,
-	UnseenOccupant: false
+	UnseenOccupant: true
 }
 
 /** How a grizzle write ended, as the oracle reads it, or why its outcome breaks the specification. */
 const grizzleObserved = (i: RaceInstall, r: GrizzleRan): Observed | string => {
 	for (const reason of r.transients) {
-		if (!rollbackClass[reason]) {
-			return `a call was refused as transient by ${reason}, of no transaction rollback`
+		if (!concurrentReason[reason]) {
+			return `a call was refused as transient by ${reason}, no concurrent transaction's work`
 		}
 	}
 	if (r.last.kind === "failed") {
@@ -1396,9 +1395,7 @@ const describeObserved = (o: Observed): string =>
 				Arr.map(o.laws, (l) => l.name),
 				" and "
 			)}`
-		: o.kind === "aborted"
-			? `aborted with ${o.sqlstate}`
-			: o.kind
+		: o.kind
 
 /** A refusal's own order's end: any state, a refusal committing nothing (`explain`). */
 const endsAnywhere = (): undefined => undefined
@@ -1515,9 +1512,6 @@ const noteRun = (
 			for (const law of r.observed.laws) {
 				note(`law family hit: ${law.family}`)
 			}
-		}
-		if (r.observed.kind === "aborted") {
-			note(`aborted with ${r.observed.sqlstate}`)
 		}
 		if (Arr.some(e.ran, (q) => q !== r && q.start < r.end && r.start < q.end)) {
 			note("overlapping")

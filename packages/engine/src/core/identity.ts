@@ -71,8 +71,8 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `<schema>__<name>` (a role's schema and policies take its role's), a level's schema of its relations' whole views,
  *   `__<schema>`, or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and checks, its head `__ledger_head` with its key and check,
- *   `__refuse`, `__require_serializable` and
- *   `__snapshot_guard`, the per-table trigger `__isolation`). The declaration rules make each one-to-one in its
+ *   `__refuse`, `__borrow` and
+ *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
  *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; a schema's
@@ -2194,22 +2194,6 @@ export const identity = Object.freeze({
 			"the drift check's proofs' key",
 			readable("__drift_proofs_pk")
 		),
-	isolationGuard: (): Identity<"isolationGuard"> =>
-		mint(
-			"isolationGuard",
-			[],
-			["require", "serializable"],
-			"the SERIALIZABLE write guard",
-			readable("__require_serializable")
-		),
-	isolationTrigger: (): Identity<"isolationTrigger"> =>
-		mint(
-			"isolationTrigger",
-			[],
-			["isolation"],
-			"the SERIALIZABLE write guard trigger",
-			readable("__isolation")
-		),
 	/**
 	 * The immutability guard of the immutable relation `relation` (physical/ddl/immutable.ts): the function its table's
 	 * guard trigger runs on every row an UPDATE finds, which refuses one that changes a field the relation's rows never
@@ -2401,7 +2385,7 @@ export const identity = Object.freeze({
 		),
 	/**
 	 * A table's rule capture of one statement event (sql/ast.ts CreateTransitionTrigger): one name per event, which
-	 * PostgreSQL scopes to each table's triggers, as the isolation trigger's is.
+	 * PostgreSQL scopes to each table's triggers, as the immutability guard trigger's is.
 	 */
 	/**
 	 * The function a table's row probes run (physical/ddl/rules.ts addRowProbes), each rule its own row triggers hold
@@ -2600,7 +2584,7 @@ export const identity = Object.freeze({
 		),
 	/**
 	 * The rule judge's log's slot (`ruleLog`): its partial UNIQUE index over the transaction's 64-bit id, of the one row
-	 * of each transaction that holds it, through which ON CONFLICT reads that row under no predicate lock.
+	 * of each transaction that holds it, through which ON CONFLICT reads that row and no other transaction's.
 	 */
 	ruleLogSlot: (log: Identity<"ruleLog">): Identity<"ruleLogSlot"> =>
 		mint("ruleLogSlot", [log], ["judge", "slot"], `the slot of ${log.display}`, hashed),

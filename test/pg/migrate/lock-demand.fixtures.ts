@@ -17,7 +17,7 @@ import { testSql } from "#test/support/sql.ts"
 /** The transaction a migration's file runs in (adapter/migrate/session.ts fileTransaction). */
 const fileTransaction: Transaction = {
 	access: "readWrite",
-	isolation: "serializable",
+	snapshot: "statement",
 	end: "COMMIT"
 }
 

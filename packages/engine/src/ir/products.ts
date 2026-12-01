@@ -2,13 +2,13 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
-import type {
-	DomainName,
-	LawId,
+import {
+	type DomainName,
+	type LawId,
 	ParamId,
-	RelationIdent,
-	SchemaFingerprint,
-	StoredRelationName
+	type RelationIdent,
+	type SchemaFingerprint,
+	type StoredRelationName
 } from "#compiler/core/ids.ts"
 import { formatLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Direction } from "#compiler/core/order.ts"
@@ -295,6 +295,23 @@ export const filledRowsKey = (
 	)
 
 /**
+ * A stratum's set of filled rows of a relation as a relation input (core/certificate.ts KeySource `input`), by an id in
+ * a space of its own, `rows:` and its key (`filledRowsKey`), which no declared parameter's name and no member slot's
+ * spelling (ir/slots.ts) takes: a field of its rows binds a read as a relation parameter's or a member slot's does,
+ * one value per row, and a borrow statement reads its keys from the rows' arrays as the call sends them.
+ */
+export const filledRowsParam = (
+	stratum: StratumAt,
+	relation: StoredRelationName,
+	rows: FilledRows
+): ParamId =>
+	ParamId(
+		`rows:${filledRowsKey(stratum, relation, rows)
+			.texts.map((text) => `${text.length}:${text}`)
+			.join("")}`
+	)
+
+/**
  * What fills one placeholder of a statement spec, decided where the lowering allocated it, with its encoder. For a
  * scalar or relation parameter, `param` is the declared ParamId, which is the parameter's declared name and the key of
  * its host value (check/params.ts). A member slot is a write's enumerated member input (write/insert/input.ts); a page
@@ -326,6 +343,7 @@ export type ParamSlot =
 			readonly part: number
 	  }
 	| { readonly kind: "admission"; readonly admits: DeclaredSlot }
+	| { readonly kind: "rank"; readonly text: ParamText }
 	| { readonly kind: "page"; readonly fill: PageFill }
 
 /** A declared parameter's placeholder with its encoder: a scalar's text codec, or a relation's array encoder. */
@@ -339,8 +357,8 @@ export type DeclaredSlot =
 			readonly encode: RelationEncoder
 	  }
 
-/** A placeholder of a write's statement: a declared parameter, a member slot, nested rows or the admission's, never a
- * page fill. */
+/** A placeholder of a write's statement: a declared parameter, a member slot, nested rows, the admission's or a lock
+ * kind's rank, never a page fill. */
 export type WriteSlot = Exclude<ParamSlot, { readonly kind: "page" }>
 
 /**
@@ -508,9 +526,7 @@ export const physicalKinds = [
 	"borrowFunction",
 	"head",
 	"headStamp",
-	"isolationFunction",
 	"snapshotGuard",
-	"isolationTrigger",
 	"storedTable",
 	"uniqueIndex",
 	"index",

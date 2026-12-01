@@ -140,10 +140,9 @@ interface ScanSpec {
 
 /**
  * What a scan's groups hold before the members it draws:
- * - `base`: nothing, each group drawn from slot 0 and the family's base, and no stored member read: an immutable
- *   family's at SERIALIZABLE, whose group is written whole with its owner, so a stored member a write sends again is met
- *   by the arbiter at its key, and any write that appends to a stored group is refused by the family's owner axis or
- *   at its slot, whatever the slots drawn (write/family/additions.ts);
+ * - `base`: nothing, each group drawn from slot 0 and the family's base, and no stored member read: an append that
+ *   draws its groups whole (ir/fill.ts AppendStart `whole`), whose stored members it updates in place
+ *   (write/family/additions.ts);
  * - `stored`: its stored members, `seed` each group's member before its first drawn slot, for every group drawn from
  *   past slot 0, read by a probe of its group (write/probe.ts).
  */

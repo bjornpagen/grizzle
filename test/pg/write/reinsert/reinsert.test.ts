@@ -261,13 +261,6 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: '\t\t\t\t\tonConflict: { kind: "every", action: { kind: "doNothing" } },',
-				replacement:
-					'\t\t\t\t\tonConflict: { kind: "columns", columns: mapNonEmpty(relation.primaryFields, (f) => w.names.column(name, f.name)), action: { kind: "doNothing" } },',
-				why: "The member insert arbitrates its primary key alone, as before main's ruling on reinsert's round trips: the kept case's new member meets the stored closed owner's member at the family's slot key, a 23505 the statement does not judge, refused with the host's witness, unreported, since no stated row names the hidden index, where the statement names the member's key."
-			},
-			{
-				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t: source.walked.has(key) || computes(source.stamps, key)",
 				replacement: "\t\t: true",
 				why: "A nested row states every column, the counts and ends of the counted families it owns among them, which a nested write never states and its stored group holds: a stored tree node inserted again beside a new member of the counted family it owns meets its stored row at its count and is refused on its key where it appends (1ad6e4df9, the defect KEYSTRESS's G4, this property, found)."

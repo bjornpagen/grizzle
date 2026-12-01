@@ -51,8 +51,15 @@ export {
 	type ServableVariants,
 	servableRole,
 	servableRoles,
+	servableChanges,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
+export { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+export { installationOrder, type BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
+export { rankedRoles } from "#compiler/program/isolation/certification.ts"
+export { lockRanks } from "#compiler/write/borrow/plan.ts"
+export { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
+export type { ExtractNames } from "#compiler/program/isolation/extract.ts"
 export { noPlannedFrontends } from "#compiler/program/workload/planned.ts"
 export { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 export { factsDecoderOver } from "#compiler/program/decode.ts"
@@ -67,7 +74,7 @@ export {
 export type { WriteNames } from "#compiler/write/insert/statement.ts"
 export { type GroupData, type MemberFacts, memberSlots } from "#compiler/runtime/write/normalize.ts"
 export { valueBytes } from "#compiler/runtime/write/read-call.ts"
-export type { UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
+export type { WriteStep } from "#compiler/runtime/write/steps.ts"
 export type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 export {
 	bindWrite,
@@ -75,7 +82,7 @@ export {
 	type Chunks,
 	type GeneratedRejection
 } from "#compiler/runtime/write/bind.ts"
-export { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
+export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
 export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows } from "#compiler/ir/rel.ts"
 export { closedNamed, type ClosedTable } from "#compiler/runtime/write/fill.ts"
@@ -85,7 +92,7 @@ export {
 	type FlightWrite,
 	loadWrite,
 	type ServedWrite,
-	type WriteExclusion
+	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
 export { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 export {

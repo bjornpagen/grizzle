@@ -19,7 +19,7 @@ import {
 	ExecutionFailure,
 	type ReadError,
 	ReadFailure,
-	serializationRefusal,
+	deadlockRefusal,
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import {
@@ -61,8 +61,7 @@ import { states } from "#test/unit/live/call-error.dictionary.ts"
 
 /** Where a refusal met the call: a features' pair of the search. */
 export type Met =
-	| "a serialization refusal of a read"
-	| "a serialization refusal of a write"
+	| "a deadlock's refusal of a write"
 	| "another refusal of a read"
 	| "another refusal of a write"
 	| "a pattern's refusal of a read"
@@ -104,9 +103,10 @@ export const statementRefusal: Gen<StatementRefusal> = (source) =>
 const refusedPatterns = [{ source: "^.*$", flags: "su" }] as const
 
 /**
- * A statement's refusal as a read and as a write meet it: the server's report as the shell classifies it, a transient
- * refusal where it rolled the transaction back for a concurrent one (serializationRefusal), else the read's failure or
- * the write's execution failure for it; a pattern's refusal as ParamRejected at its parameter.
+ * A statement's refusal as a read and as a write meet it: the server's report as the shell classifies it, the read's
+ * failure for it, whatever it is, since a read retries nothing (wire/batch.ts asReadFailure); a write's transient
+ * refusal where PostgreSQL rolled its transaction back as a deadlock's victim (deadlockRefusal), else its execution
+ * failure for it; a pattern's refusal as ParamRejected at its parameter.
  */
 export const refusalMet = (
 	refusal: StatementRefusal
@@ -129,18 +129,14 @@ export const refusalMet = (
 		detail: undefined,
 		hint: undefined
 	})
-	const transient = serializationRefusal(report)
 	return {
-		read: transient ?? new ReadFailure({ reason: report }),
-		write: transient ?? new ExecutionFailure({ reason: report })
+		read: new ReadFailure({ reason: report }),
+		write: deadlockRefusal(report) ?? new ExecutionFailure({ reason: report })
 	}
 }
 
-/** The SQLSTATEs with which PostgreSQL rolls a transaction back for a concurrent transaction's work. */
-export const rolledBack: ReadonlySet<string> = new Set([
-	sqlstates.serializationFailure,
-	sqlstates.deadlockDetected
-])
+/** The SQLSTATE with which PostgreSQL rolls a transaction back for a concurrent transaction's work: a deadlock's. */
+export const rolledBack: ReadonlySet<string> = new Set([sqlstates.deadlockDetected])
 
 /** The pattern the parameters joinedRead declares are of. */
 const Tag = str.regex("^[a-z]{1,8}$", "u")

@@ -8,16 +8,14 @@
  * parameter types is the one the served compile's over planned types would build. edullm's ledger compiled each of its
  * ChangeSets' front ends twice, its `evaluate`'s 190 s each time.
  *
- * The box, drawn (prepared-levels.fixtures.ts): a login of one to three roles, each writing a range primary key (Room),
- * its mutable twin (Hold) and a scalar key (Plain), its workload one to all four of Room's insert, Hold's put, Plain's
- * insert and Plain's put, planned and then compiled at READ COMMITTED, and SERIALIZABLE where a member has no READ
- * COMMITTED form.
+ * The box, drawn (prepared-once.fixtures.ts): a login of one to three roles, each writing a closed relation (Room), one
+ * mutable inside its unit (Hold) and another (Plain), its workload one to all four of Room's insert, Hold's put,
+ * Plain's insert and Plain's put, planned and then compiled.
  *
  * Property 1, per case: the served compile takes the front end the plan compiled of each member and compiles none of its
  * own (planned.ts take): no ChangeSet's front end is compiled as the login compiles (the calls of
  * write/frontend/compile.ts compileChangeSet, counted, test/support/kernel/calls.ts), and once it has compiled, the plan
- * holds none of its members' front ends, each taken once, so each dies with the compiles that read it (a formed role's
- * at READ COMMITTED and SERIALIZABLE, change.ts LowerableEntry). Oracle:
+ * holds none of its members' front ends, each taken once, so each dies with the compile that read it. Oracle:
  * specification, one front end per ChangeSet and set of fill contexts across the plan and the served compile, taken
  * once. Kills: the served compile reads no planned front end, so it compiles each again; a take leaves the front end in
  * the plan, which holds every one through the served round.
@@ -44,7 +42,11 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { noClock } from "#compiler/ir/clock.ts"
-import { readCommittedChanges, type ServableEntry } from "#compiler/program/workload/change.ts"
+import {
+	loginChanges,
+	servableEntry,
+	type ServableEntry
+} from "#compiler/program/workload/change.ts"
 import { compileWorkload, loginFootprints } from "#compiler/program/workload/compile.ts"
 import { noPlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -53,8 +55,9 @@ import {
 	changeLoginOf,
 	entriesOf,
 	footprintsLoginOf,
+	installationOf,
 	rolesGen
-} from "#test/unit/program/prepared-levels.fixtures.ts"
+} from "#test/unit/program/prepared-once.fixtures.ts"
 
 type Situation = "one program" | "several programs of a role"
 
@@ -74,7 +77,10 @@ export const theServedCompileTakesEachMembersFrontEndFromItsWorkloadsPlanAndComp
 				const login = changeLoginOf(drawn)
 				const [roles, counts] = yield* callCounts(
 					Effect.sync(() =>
-						succeeded(readCommittedChanges(login, silentPhases), "the login's compile")
+						succeeded(
+							loginChanges(login, installationOf(login), silentPhases),
+							"the login's compile"
+						)
 					),
 					{
 						frontEnds: {
@@ -88,12 +94,12 @@ export const theServedCompileTakesEachMembersFrontEndFromItsWorkloadsPlanAndComp
 					c.note(held.length === 1 ? "one program" : "several programs of a role")
 					const compiled = roles.get(`writer${i}`)
 					assert.ok(compiled !== undefined, `role writer${i} compiled`)
-					for (const program of compiled.changes.members.keys()) {
+					for (const program of compiled.members.keys()) {
 						assert.equal(
 							login.planned.take({
-								laws: compiled.changes.artifacts.laws,
+								laws: compiled.artifacts.laws,
 								login: login.named.owned.name,
-								role: compiled.changes.named.owned.name,
+								role: compiled.named.owned.name,
 								program,
 								clock: noClock,
 								source: login.clock
@@ -137,11 +143,15 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 			Effect.sync(() => {
 				const login = changeLoginOf(drawn)
 				const over = succeeded(
-					readCommittedChanges(login, silentPhases),
+					loginChanges(login, installationOf(login), silentPhases),
 					"served over the plan's front ends"
 				)
 				const alone = succeeded(
-					readCommittedChanges({ ...login, planned: noPlannedFrontends }, silentPhases),
+					loginChanges(
+						{ ...login, planned: noPlannedFrontends },
+						installationOf(login),
+						silentPhases
+					),
 					"served compiling every front end"
 				)
 				for (const [i, held] of drawn.entries()) {
@@ -150,18 +160,17 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 					const planned = over.get(name)
 					const compiled = alone.get(name)
 					assert.ok(planned !== undefined && compiled !== undefined, `role ${name} compiled`)
-					assert.equal(planned.kind, compiled.kind, `${name}'s form`)
 					assert.equal(
-						planned.changes.members.size,
-						compiled.changes.members.size,
+						planned.members.size,
+						compiled.members.size,
 						`${name}'s members`
 					)
-					for (const [program, variants] of planned.changes.members) {
-						const other = compiled.changes.members.get(program)
+					for (const [program, variants] of planned.members) {
+						const other = compiled.members.get(program)
 						assert.ok(other !== undefined, `${program} compiled alone`)
 						assert.deepEqual(
-							sqlOf(entriesOf(variants)),
-							sqlOf(entriesOf(other)),
+							sqlOf(Arr.map(entriesOf(variants), servableEntry)),
+							sqlOf(Arr.map(entriesOf(other), servableEntry)),
 							`${program}: every statement's SQL`
 						)
 					}

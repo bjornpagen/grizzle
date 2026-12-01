@@ -68,7 +68,7 @@ export type Member = "sittings" | "ordered" | "weight"
 /** A case's one fault (see the header). */
 export type Fault =
 	| { readonly kind: "none" }
-	| { readonly kind: "statement refused"; readonly sqlstate: "40001" | "40P01" | "23505" }
+	| { readonly kind: "statement refused"; readonly sqlstate: "40P01" | "23505" }
 	| { readonly kind: "statement fatal" }
 	| { readonly kind: "statement lost" }
 	| { readonly kind: "COMMIT refused" }
@@ -84,16 +84,15 @@ interface Case {
 
 /**
  * The class a fault's meaning gives a failed read (see the header): a read commits nothing, so its lost connection is
- * transport wherever it came.
+ * transport wherever it came, and it retries no refusal, so every refusal of it is failed.
  */
 export const meaningOf = (fault: Exclude<Fault, { readonly kind: "none" }>): CallErrorKind => {
 	switch (fault.kind) {
 		case "statement refused":
-			return fault.sqlstate === "23505" ? "failed" : "transient"
+		case "COMMIT refused":
+			return "failed"
 		case "statement fatal":
 			return "transport"
-		case "COMMIT refused":
-			return "transient"
 		case "statement lost":
 		case "COMMIT lost":
 			return "transport"
@@ -173,7 +172,7 @@ export const sessionOf = (c: Case, ctx: Pick<ServedDbContext, "prologue">) => {
 			statement: answer,
 			commit: () =>
 				fault.kind === "COMMIT refused"
-					? serverError({ ...nothingReported, sqlstate: "40001" })
+					? serverError({ ...nothingReported, sqlstate: "40P01" })
 					: fault.kind === "COMMIT lost"
 						? "lose"
 						: undefined

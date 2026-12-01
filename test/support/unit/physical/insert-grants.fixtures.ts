@@ -14,7 +14,6 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { WriteMode } from "#compiler/ir/desc.ts"
@@ -456,45 +455,6 @@ export const compiled = (s: Shops, declared: ReadonlyArray<InsertDeclared>) => {
 	)
 }
 
-/** Whether `i` installs the guard trigger of `t`'s table. */
-export const guarded = (i: Installation, t: Written | "Open"): boolean => {
-	const table = i.names.relation(t)
-	return Arr.some(
-		i.manifest.objects,
-		(o) =>
-			o.kind === "isolationTrigger" &&
-			Arr.some(
-				o.ddl,
-				(d) =>
-					d.kind === "createGuardTrigger" &&
-					d.table.schema === table.schema &&
-					d.table.name === table.name
-			)
-	)
-}
-
-/** The rule restated: whether `t`'s table takes no guard, some declared role writing it and each that does certified
- * READ COMMITTED and holding only INSERT and SELECT there. */
-export const relaxedByRule = (
-	declared: ReadonlyArray<InsertDeclared>,
-	mutability: Mutability,
-	levels: (r: RoleName) => Isolation,
-	t: Written | "Open"
-): boolean => {
-	const writers = Arr.filter(declared, (d) =>
-		Arr.some(rulePrivileges(d, mutability, t), (p) => p !== "SELECT")
-	)
-	return (
-		isNonEmpty(writers) &&
-		Arr.every(
-			writers,
-			(d) =>
-				levels(d.name) === "readCommitted" &&
-				Arr.every(rulePrivileges(d, mutability, t), (p) => p === "SELECT" || p === "INSERT")
-		)
-	)
-}
-
 /** A role's PostgreSQL name in the installation. */
 export const roleIn = (i: Installation, r: RoleName): string =>
 	defined(
@@ -681,9 +641,6 @@ export type InsertFeature =
 	| "a DELETE refused"
 	| "a recount refused"
 	| "a program the control refuses"
-	| "a table without a guard"
-	| "a table no role writes keeps its guard"
-	| "a guarded table an inserting role writes"
 
 export const features: Arr.NonEmptyReadonlyArray<InsertFeature> = [
 	"a role inserting alone",
@@ -696,9 +653,7 @@ export const features: Arr.NonEmptyReadonlyArray<InsertFeature> = [
 	"an UPDATE refused",
 	"a DELETE refused",
 	"a recount refused",
-	"a program the control refuses",
-	"a table no role writes keeps its guard",
-	"a guarded table an inserting role writes"
+	"a program the control refuses"
 ]
 
 /** The objects, edges, revokes, defaults and comments of an installation, the privileges objects of `excluded` and the

@@ -2,22 +2,19 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { ReadFailure, TransientFailure } from "#adapter/errors/execution.ts"
+import { ReadFailure } from "#adapter/errors/execution.ts"
 import { asReadFailure } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
-import { type TransientTag } from "#compiler/core/errors.ts"
 import {
 	allFeatures,
 	asNamed,
 	databaseError,
-	deadlock,
 	type Feature,
 	flightFailure,
 	isSqlstateSpec,
 	nameFields,
 	reportGen,
-	resourceStates,
-	serialization
+	resourceStates
 } from "#test/unit/adapter/failures.fixtures.ts"
 
 /**
@@ -67,31 +64,9 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 					answer._tag,
 					r.severity === "FATAL" || r.severity === "PANIC" ? "terminated" : "refused"
 				)
-				/** A read's failure: exactly one class, carrying the same report. */
+				/** A read's failure: a ReadFailure carrying the same report, whatever its SQLSTATE: a read retries nothing. */
 				const read = asReadFailure(flightFailure(r.position, error))
-				assert.equal(
-					read instanceof TransientFailure,
-					!(read instanceof ReadFailure),
-					"exactly one class"
-				)
-				const transient: TransientTag | undefined =
-					r.code === serialization
-						? "SerializationFailure"
-						: r.code === deadlock
-							? "Deadlock"
-							: undefined
-				if (read instanceof TransientFailure) {
-					c.note("class TransientFailure")
-					assert.ok(
-						read.reason._tag === transient,
-						`reason ${read.reason._tag}, the specification's ${transient}`
-					)
-					assert.equal(read.error, error)
-					assert.equal(read.error.message, r.message)
-					return
-				}
 				c.note("class ReadFailure")
-				assert.equal(transient, undefined, "SERIALIZABLE's refusal and a stale name are transient")
 				assert.ok(
 					read instanceof ReadFailure,
 					"a statement's or COMMIT's refusal is never the fence's"
@@ -106,12 +81,6 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
-			{
-				file: "packages/grizzle/src/adapter/errors/execution.ts",
-				original: "\t\t\t? new Deadlock()",
-				replacement: "\t\t\t? new SerializationFailure()",
-				why: "40P01 is read as 40001, a deadlock as a serialization failure."
-			},
 			{
 				file: "packages/grizzle/src/adapter/errors/failures.ts",
 				original:

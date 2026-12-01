@@ -29,6 +29,7 @@ import { insertableNamesOf } from "#compiler/schema/world.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { writeLocks } from "#test/support/compile.ts"
 import {
 	caseGen as previewCaseGen,
 	type PreviewCase,
@@ -212,7 +213,7 @@ export const servedWrite = (
 					"insertAll's value, a ChangeSet"
 				),
 				new Set(),
-				"serializable",
+				writeLocks(artifacts),
 				noClock,
 				transactionClock
 			),

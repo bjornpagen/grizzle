@@ -54,7 +54,6 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
-					| "createGuardTrigger"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeLog"
@@ -97,7 +96,6 @@ const manifestStatement = (s: SqlStatement): ManifestStatement => {
 		case "handOverFunction":
 		case "createRowType":
 		case "adoptRole":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
@@ -148,8 +146,7 @@ const manifestStatement = (s: SqlStatement): ManifestStatement => {
 		case "update":
 		case "delete":
 		case "merge":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":

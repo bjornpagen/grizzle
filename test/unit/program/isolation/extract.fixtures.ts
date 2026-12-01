@@ -8,12 +8,10 @@ import {
 	element,
 	type Gen,
 	int,
-	subset,
 	type Weighted,
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import { callGroup } from "#compiler/analysis/isolation/certify.ts"
 import {
 	bindingText,
 	type BodyFacts,
@@ -21,7 +19,7 @@ import {
 	type SiteCore,
 	type StatementFacts
 } from "#compiler/analysis/isolation/facts.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
+import { callGroup } from "#compiler/analysis/isolation/seals.ts"
 import { type ExtractNames, type SlotFill } from "#compiler/program/isolation/extract.ts"
 import type {
 	Cte,
@@ -121,10 +119,6 @@ const NO_TABLE = "refuse"
 
 const READS_TABLES = "filter_rows"
 
-/** The objects an ON CONFLICT with no target arbitrates on each named relation's table, by their field columns: a key
- * of c_id, and a UNIQUE over c_a and the law column c_hidden, which no field is. */
-const ARBITERS: ReadonlyArray<ReadonlyArray<Column>> = [["c_id"], ["c_a", "c_hidden"]]
-
 export const NAMES: ExtractNames = {
 	relationOf: (table) =>
 		Option.getOrUndefined(
@@ -138,9 +132,7 @@ export const NAMES: ExtractNames = {
 	readsNoTable: (fn) => fn.schema === "app" && fn.name === NO_TABLE,
 	bodyOf: () => undefined,
 	policyOf: () => undefined,
-	definitionOf: () => undefined,
-	arbitersOf: (relation) =>
-		relation === "W" || relation === "R" || relation === "S" ? ARBITERS : []
+	definitionOf: () => undefined
 }
 
 /**
@@ -216,25 +208,6 @@ type Source =
 				readonly other: Other
 			}>
 	  }
-	| {
-			/**
-			 * An INSERT's met rows: the rows of the statement's query CTE `proposed` its writing CTE `insert` did not insert,
-			 * each an index among the statement's CTEs of its kind.
-			 */
-			readonly kind: "metRows"
-			readonly insert: number
-			readonly proposed: number
-	  }
-	| {
-			/**
-			 * The row an arbitration met for the met rows `rows` names, an index among the own sources the core sees, its
-			 * own first, at `columns`, each bound to the met rows' column.
-			 */
-			readonly kind: "met"
-			readonly rel: Rel
-			readonly rows: number
-			readonly columns: Arr.NonEmptyReadonlyArray<Column>
-	  }
 
 /** A filter: EXISTS, NOT, or a call of a schema function, one the names know reads no table, or one that may read
  * tables. */
@@ -297,11 +270,9 @@ interface QuerySpec {
 
 type TargetSpec = { readonly kind: "table"; readonly rel: Rel }
 
-/** An INSERT's ON CONFLICT: none, an action over conflict columns, DO NOTHING ON CONSTRAINT, or DO NOTHING with no
- * target, which every key and UNIQUE of the table arbitrates. */
+/** An INSERT's ON CONFLICT: none, an action over conflict columns, or DO NOTHING ON CONSTRAINT. */
 type Conflict =
 	| { readonly kind: "none" }
-	| { readonly kind: "every" }
 	| {
 			readonly kind: "columns"
 			readonly columns: Arr.NonEmptyReadonlyArray<Column>
@@ -352,24 +323,18 @@ type Dml =
 			readonly whens: Arr.NonEmptyReadonlyArray<WhenSpec>
 	  }
 
-/**
- * A statement's CTE: a query, a data-modifying statement, or a query CTE that holds an INSERT's met rows whole, MATERIALIZED,
- * as the insert protocol keeps them once (write/insert/protocol.ts classifyMet): the met rows of the `insert`-th writing
- * CTE over the `proposed`-th query CTE, each an index among the statement's CTEs of its kind.
- */
+/** A statement's CTE: a query or a data-modifying statement. */
 type CteSpec =
 	| { readonly kind: "query"; readonly query: QuerySpec }
 	| { readonly kind: "dml"; readonly dml: Dml }
-	| { readonly kind: "held"; readonly insert: number; readonly proposed: number }
 
 type StatementSpec =
 	| { readonly kind: "dml"; readonly dml: Dml; readonly ctes: ReadonlyArray<CteSpec> }
 	| { readonly kind: "select"; readonly query: QuerySpec; readonly ctes: ReadonlyArray<CteSpec> }
 	| { readonly kind: "schema" }
 
-/** A member's statements and the level they were compiled for, which a `met` source and an untargeted ON CONFLICT need. */
+/** A member's statements. */
 interface MemberCase {
-	readonly level: Isolation
 	readonly statements: Arr.NonEmptyReadonlyArray<StatementSpec>
 }
 
@@ -399,7 +364,7 @@ const otherGen = (owns: number, tables: number, self: number): Gen<Other> => {
 	])
 }
 
-type SourceKind = "table" | "own" | "derived" | "fact" | "probe" | "metRows" | "met"
+type SourceKind = "table" | "own" | "derived" | "fact" | "probe"
 
 const derivedArm: Weighted<SourceKind> = [1, () => "derived"]
 
@@ -447,8 +412,6 @@ const coreGen =
 						[4, () => "table"],
 						[2, () => "own"],
 						[1, () => "probe"],
-						[1, () => "metRows"],
-						[1, () => "met"],
 						[1, () => "fact"],
 						...(depth > 0 ? [derivedArm] : [])
 					]),
@@ -457,10 +420,7 @@ const coreGen =
 			),
 			"a core's sources"
 		)
-		const owns = Arr.filter(
-			shapes,
-			(k) => k === "own" || k === "derived" || k === "fact" || k === "metRows"
-		).length
+		const owns = Arr.filter(shapes, (k) => k === "own" || k === "derived" || k === "fact").length
 		const tables = Arr.filter(shapes, (k) => k === "table").length
 		const sources = Arr.map(shapes, (kind, at): Source => {
 			switch (kind) {
@@ -507,18 +467,6 @@ const coreGen =
 					return { kind: "derived", query: s.draw(queryGen(depth - 1)) }
 				case "fact":
 					return { kind: "derived", query: s.draw(factGen(2)) }
-				case "metRows":
-					return { kind: "metRows", insert: s.draw(int(0, 1)), proposed: s.draw(int(0, 1)) }
-				case "met":
-					return {
-						kind: "met",
-						rel: s.draw(element(RELS)),
-						rows: s.draw(int(0, 3)),
-						columns: nonEmpty(
-							Arr.dedupe(s.draw(array(element(COLUMNS), { min: 1, max: 2 }))),
-							"the row met's key"
-						)
-					}
 				case "probe":
 					return {
 						kind: "probe",
@@ -612,8 +560,7 @@ const conflictGen: Gen<Conflict> = weighted<Conflict>([
 			action: s.draw(element(["doNothing", "doSelect", "doUpdate"] as const))
 		})
 	],
-	[1, () => ({ kind: "constraint" })],
-	[1, () => ({ kind: "every" })]
+	[1, () => ({ kind: "constraint" })]
 ])
 
 const whenGen: Gen<WhenSpec> = weighted<WhenSpec>([
@@ -703,116 +650,11 @@ const cteGen: Gen<CteSpec> = weighted<CteSpec>([
 	[1, (s) => ({ kind: "dml", dml: s.draw(dmlGen) })]
 ])
 
-/**
- * A statement shaped as the SERIALIZABLE insert protocol classifies its met rows, each condition of the row met's seal
- * drawn to hold or to fail: two query CTEs, an INSERT into a drawn relation that proposes one of them alone or reads a
- * drawn query, under DO NOTHING with no target or over a subset of the row met's key, DO SELECT or DO UPDATE over such
- * a subset, DO NOTHING over it and a column outside the key, ON CONSTRAINT or none, and a core reading that INSERT's
- * met rows, of either CTE, itself or through a CTE that holds them whole, beside the row met for
- * them in the INSERT's relation or another. It composes the spec pieces the other arms draw, so the generic oracle
- * judges it, and the pieces a seal needs meet in one case.
- */
-const metStatementGen: Gen<StatementSpec> = (s) => {
-	const rel = s.draw(element(RELS))
-	const columns = nonEmpty(
-		Arr.dedupe(s.draw(array(element(COLUMNS), { min: 1, max: 2 }))),
-		"the row met's key"
-	)
-	const proposes = s.draw(int(0, 1))
-	const within: Gen<Arr.NonEmptyReadonlyArray<Column>> = (t) =>
-		nonEmpty(
-			t.draw(subset(columns, { min: 1, max: columns.length })),
-			"conflict columns of the key"
-		)
-	const outside = Arr.filter(COLUMNS, (c) => !columns.includes(c))
-	const conflict = s.draw(
-		weighted<Conflict>([
-			[2, () => ({ kind: "every" })],
-			[2, (t) => ({ kind: "columns", columns: t.draw(within), action: "doNothing" })],
-			[
-				1,
-				(t) => ({
-					kind: "columns",
-					columns: t.draw(within),
-					action: t.draw(element(["doSelect", "doUpdate"] as const))
-				})
-			],
-			[
-				1,
-				(t) => ({
-					kind: "columns",
-					columns: Arr.appendAll(t.draw(within), Arr.take(outside, 1)),
-					action: "doNothing"
-				})
-			],
-			[1, (t) => t.draw(element([{ kind: "constraint" }, { kind: "none" }] as const))]
-		])
-	)
-	const alone = s.draw(
-		weighted<boolean>([
-			[4, () => true],
-			[1, () => false]
-		])
-	)
-	const proposed = s.draw(
-		weighted<number>([
-			[3, () => proposes],
-			[1, () => 1 - proposes]
-		])
-	)
-	const held = s.draw(boolean)
-	return {
-		kind: "select",
-		ctes: [
-			{ kind: "query", query: s.draw(queryGen(1)) },
-			{ kind: "query", query: s.draw(queryGen(1)) },
-			{
-				kind: "dml",
-				dml: {
-					kind: "insert",
-					target: { kind: "table", rel },
-					source: alone ? undefined : s.draw(queryGen(1)),
-					params: false,
-					proposes: alone ? proposes : undefined,
-					conflict
-				}
-			},
-			...(held ? [{ kind: "held", insert: 0, proposed } as const] : [])
-		],
-		query: {
-			cores: [
-				{
-					sources: [
-						held ? { kind: "own", own: "cte", at: 3 } : { kind: "metRows", insert: 0, proposed },
-						{
-							kind: "met",
-							rel: s.draw(
-								weighted<Rel>([
-									[4, () => rel],
-									[1, (t) => t.draw(element(RELS))]
-								])
-							),
-							rows: 0,
-							columns
-						}
-					],
-					filters: [],
-					aggregate: { kind: "none" },
-					projection: { kind: "plain" },
-					nested: false
-				}
-			],
-			op: "UNION"
-		}
-	}
-}
-
 const statementGen: Gen<StatementSpec> = weighted<StatementSpec>([
 	[
 		6,
 		(s) => ({ kind: "dml", dml: s.draw(dmlGen), ctes: s.draw(array(cteGen, { min: 0, max: 2 })) })
 	],
-	[1, metStatementGen],
 	[
 		2,
 		(s) => ({
@@ -825,7 +667,6 @@ const statementGen: Gen<StatementSpec> = weighted<StatementSpec>([
 ])
 
 export const caseGen: Gen<MemberCase> = (s) => ({
-	level: s.draw(element(["readCommitted", "serializable"] as const)),
 	statements: nonEmpty(s.draw(array(statementGen, { min: 1, max: 3 })), "a member's statements")
 })
 
@@ -833,7 +674,7 @@ export const caseGen: Gen<MemberCase> = (s) => ({
  * A member whose one SELECT reads a table at the row its query CTE's read finds: the CTE groups a drawn relation's rows
  * by c_a, so its column is that row's field, and the SELECT reads the CTE beside a drawn relation whose c_b it equates
  * with the CTE's column, so the second read's group is bound by the first's stored row through the CTE (Binding
- * `stored` `uses`). Each relation names a stored one; the level is drawn.
+ * `stored` `uses`). Each relation names a stored one.
  */
 export const cteStoredGen: Gen<MemberCase> = (s) => {
 	const named = element(["W", "R", "S"] as const)
@@ -849,7 +690,6 @@ export const cteStoredGen: Gen<MemberCase> = (s) => {
 		op: "UNION"
 	})
 	return {
-		level: s.draw(element(["readCommitted", "serializable"] as const)),
 		statements: [
 			{
 				kind: "select",
@@ -884,16 +724,7 @@ type Env = ReadonlyArray<
 			readonly query: QuerySpec
 	  }
 	| { readonly kind: "returning"; readonly name: string }
-	| ({ readonly kind: "held"; readonly name: string; readonly path: string } & HeldRows)
 >
-
-/** The met rows a held CTE keeps: its INSERT's writing CTE, and the query CTE that INSERT proposes, by name and path. */
-interface HeldRows {
-	readonly insert: string
-	readonly proposed: string
-	readonly proposedPath: string
-	readonly query: QuerySpec
-}
 
 /** A source as its core places it: under its alias, an own CTE source resolved to the CTE it names, or VALUES where the
  * statement defines none. */
@@ -919,12 +750,6 @@ type PlacedSource =
 			readonly own: "arrays" | "values" | "function" | "context"
 	  }
 	| { readonly kind: "returning"; readonly alias: string; readonly name: string }
-	| ({
-			readonly kind: "held"
-			readonly alias: string
-			readonly name: string
-			readonly path: string
-	  } & HeldRows)
 	| { readonly kind: "derived"; readonly alias: string; readonly query: QuerySpec }
 	| {
 			readonly kind: "probe"
@@ -935,21 +760,6 @@ type PlacedSource =
 				readonly column: Column
 				readonly other: Other
 			}>
-	  }
-	| {
-			readonly kind: "metRows"
-			readonly alias: string
-			readonly insert: string
-			readonly proposed: string
-			readonly path: string
-			readonly query: QuerySpec
-	  }
-	| {
-			readonly kind: "met"
-			readonly alias: string
-			readonly rel: Rel
-			readonly rows: number
-			readonly columns: Arr.NonEmptyReadonlyArray<Column>
 	  }
 
 /**
@@ -1002,24 +812,6 @@ const placed = (c: CoreSpec, path: string, env: Env): Arr.NonEmptyReadonlyArray<
 				return { kind: "derived", alias, query: s.query }
 			case "probe":
 				return { kind: "probe", alias, rel: s.rel, by: s.by, equalities: s.equalities }
-			case "met":
-				return { kind: "met", alias, rel: s.rel, rows: s.rows, columns: s.columns }
-			case "metRows": {
-				const writes = Arr.flatMap(env, (e) => (e.kind === "returning" ? [e.name] : []))
-				const queries = Arr.flatMap(env, (e) => (e.kind === "query" ? [e] : []))
-				const insert = writes[s.insert % Math.max(writes.length, 1)]
-				const proposed = queries[s.proposed % Math.max(queries.length, 1)]
-				return insert === undefined || proposed === undefined
-					? { kind: "plain", alias, own: "values" }
-					: {
-							kind: "metRows",
-							alias,
-							insert,
-							proposed: proposed.name,
-							path: proposed.path,
-							query: proposed.query
-						}
-			}
 			case "own":
 				switch (s.own) {
 					case "cte": {
@@ -1030,8 +822,6 @@ const placed = (c: CoreSpec, path: string, env: Env): Arr.NonEmptyReadonlyArray<
 						switch (named.kind) {
 							case "returning":
 								return { kind: "returning", alias, name: named.name }
-							case "held":
-								return { ...named, alias }
 							case "query":
 								return {
 									kind: "cte",
@@ -1053,22 +843,7 @@ const placed = (c: CoreSpec, path: string, env: Env): Arr.NonEmptyReadonlyArray<
 
 /** The own sources' aliases of a core, in source order: what an own equality's index names. */
 const ownAliases = (sources: ReadonlyArray<PlacedSource>): ReadonlyArray<string> =>
-	Arr.flatMap(sources, (s) =>
-		s.kind === "table" || s.kind === "probe" || s.kind === "met" ? [] : [s.alias]
-	)
-
-/** The met rows a `met` source names: the own source the core sees at its index, its own first; none where it sees none. */
-const metRowsAlias = (
-	p: Extract<PlacedSource, { readonly kind: "met" }>,
-	owned: ReadonlyArray<string>,
-	scope: ReadonlyArray<string>
-): string | undefined => {
-	const seen = [...owned, ...scope]
-	return seen[p.rows % Math.max(seen.length, 1)]
-}
-
-/** The name a `met` source reads its met rows by where it sees no own source: a name nothing in scope defines. */
-const NO_ROWS = "nowhere"
+	Arr.flatMap(sources, (s) => (s.kind === "table" || s.kind === "probe" ? [] : [s.alias]))
 
 /** An equality's other side as its core reads it, an enclosing core's own source resolved in `scope`. */
 type ResolvedOther =
@@ -1137,8 +912,8 @@ const paramText = (slot: number): string => `:${PARAM_NAMES.get(slot) ?? `p${slo
 const CONTEXT_TEXT = bindingText({ kind: "context", context: "Session", field: "sub" })
 
 /** The text a constant binds by (facts.ts bindingText), as the drawn statements spell it. */
-const constantText = (literal: Expr): string =>
-	bindingText({ kind: "constant", spelled: printExpr(literal) })
+const constantText = (literal: ReturnType<typeof integerOf>): string =>
+	bindingText({ kind: "constant", spelled: printExpr(literal), literal })
 
 /** The text a binding names a resolved other side by, none for one that binds nothing. */
 const otherText = (o: ResolvedOther): string | undefined => {
@@ -1189,12 +964,25 @@ type Side =
  * (`stored`), the field of the row that source's read finds, by its text, none where that column is no field.
  */
 type Fixed =
-	| { readonly kind: "call"; readonly text: string }
+	| {
+			readonly kind: "call"
+			readonly text: string
+			/** Whether it is a value the call holds by itself (KeySource), never an own source's column. */
+			readonly source: boolean
+	  }
+	| {
+			/** A UNION's arms' values the call holds by itself, each once, by text (facts.ts Binding `union`). */
+			readonly kind: "union"
+			readonly members: Arr.NonEmptyReadonlyArray<string>
+	  }
 	| { readonly kind: "stored"; readonly text: string }
 
-/** A call value's text as what it fixes. */
+/** A value's text as what it fixes, the call's by itself (KeySource). */
 const held = (text: string | undefined): Fixed | undefined =>
-	text === undefined ? undefined : { kind: "call", text }
+	text === undefined ? undefined : { kind: "call", text, source: true }
+
+/** A union's text, as bindingText spells it. */
+const unionText = (members: ReadonlyArray<string>): string => `union [${Arr.join(members, ", ")}]`
 
 /** The field of a table's row a column of a table source of relation `rel` in form `form` holds, as a stored row's
  * field; none where that column is no field or its relation none. */
@@ -1226,10 +1014,31 @@ const fixedOfQuery = (
 	if (rest.length === 0) {
 		return first
 	}
-	return q.op === "UNION" &&
+	if (
+		q.op === "UNION" &&
 		first?.kind === "call" &&
 		Arr.every(rest, (t) => t?.kind === "call" && t.text === first.text)
-		? first
+	) {
+		return first
+	}
+	if (q.op !== "UNION") {
+		return undefined
+	}
+	/** Every arm a value the call holds by itself: each row holds one of them (extract.ts unionOf). */
+	const members = Arr.flatMap(fixed, (t): ReadonlyArray<string | undefined> =>
+		t?.kind === "call" && t.source ? [t.text] : t?.kind === "union" ? t.members : [undefined]
+	)
+	if (Arr.some(members, (m) => m === undefined)) {
+		return undefined
+	}
+	const sorted = Arr.sort(
+		Arr.dedupe(Arr.filter(members, (m): m is string => m !== undefined)),
+		Order.String
+	)
+	return Arr.isReadonlyArrayNonEmpty(sorted)
+		? sorted.length === 1
+			? held(sorted[0])
+			: { kind: "union", members: sorted }
 		: undefined
 }
 
@@ -1268,15 +1077,14 @@ const fixedOfCore = (
 			case "derived":
 				return column === OWN_COLUMN
 					? (fixedOfQuery(source.query, `${alias}q`, scope, env) ??
-							(oneRow(source.query) ? held(`${alias}.${OWN_COLUMN}`) : undefined))
+							(oneRow(source.query)
+								? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false }
+								: undefined))
 					: undefined
 			case "cte":
 				return column === OWN_COLUMN ? fixedOfQuery(source.query, source.path, [], []) : undefined
 			case "plain":
 				return source.own === "context" && column === OWN_COLUMN ? held(CONTEXT_TEXT) : undefined
-			case "held":
-			case "met":
-			case "metRows":
 			case "probe":
 			case "returning":
 				return undefined
@@ -1375,29 +1183,12 @@ const stackedOf = (
 	)
 }
 
-/** The met rows of the INSERT of writing CTE `insert` over query CTE `proposed`, under `alias`, keyed by OWN_COLUMN. */
-const metRowsSource = (alias: string, insert: string, proposed: string): FromSource => ({
-	kind: "metRows",
-	insert,
-	proposed,
-	key: [{ column: OWN_COLUMN, from: OWN_COLUMN, schema: undefined }],
-	columns: [{ column: OWN_COLUMN, returned: OWN_COLUMN }],
-	scan: `${alias}m`,
-	returned: `${alias}r`,
-	sides: `${alias}s`,
-	marker: `${alias}k`,
-	marked: `${alias}w`,
-	hit: `${alias}h`,
-	alias
-})
-
 /** The FROM source of a placed source. */
 const fromSource = (
 	p: PlacedSource,
 	scope: ReadonlyArray<string>,
 	env: Env,
-	valueOf: (o: Other) => Expr,
-	owned: ReadonlyArray<string>
+	valueOf: (o: Other) => Expr
 ): FromSource => {
 	switch (p.kind) {
 		case "probe": {
@@ -1416,19 +1207,6 @@ const fromSource = (
 				alias: p.alias
 			}
 		}
-		case "met":
-			return {
-				kind: "met",
-				table: TABLES[p.rel],
-				inner: `${p.alias}i`,
-				rows: metRowsAlias(p, owned, scope) ?? NO_ROWS,
-				key: Arr.map(p.columns, (column) => ({ column, from: OWN_COLUMN, schema: undefined })),
-				filter: [],
-				columns: DRIVEN,
-				alias: p.alias
-			}
-		case "metRows":
-			return metRowsSource(p.alias, p.insert, p.proposed)
 		case "table":
 			switch (p.form) {
 				case "direct":
@@ -1441,7 +1219,6 @@ const fromSource = (
 			}
 		case "cte":
 		case "returning":
-		case "held":
 			return cteRefAs(p.name, p.alias)
 		case "derived":
 			return derived(buildOperand(p.query, `${p.alias}q`, scope, env), p.alias, false)
@@ -1641,7 +1418,7 @@ const buildCore = (
 	const owned = ownAliases(sources)
 	const tabled = Arr.flatMap(sources, (t) => (t.kind === "table" ? [t.alias] : []))
 	const from = Arr.map(sources, (p) =>
-		fromSource(p, scope, env, (o) => otherExpr(resolveOther(o, owned, tabled, scope)), owned)
+		fromSource(p, scope, env, (o) => otherExpr(resolveOther(o, owned, tabled, scope)))
 	)
 	const { where, ons } = equalityConjuncts(sources, scope)
 	const filters = Arr.map(c.filters, (f, j) =>
@@ -1904,41 +1681,16 @@ const proposalOf = (
 			}
 }
 
-/**
- * A statement's CTEs as its sources may name them: none where it defines none. A held CTE names its writing CTE and its
- * query CTE by their places among those of their kind, VALUES-like nothing where the statement defines no such pair.
- */
-const envOf = (ctes: ReadonlyArray<CteSpec>): Env => {
-	const queries = Arr.flatMap(ctes, (c, i) =>
-		c.kind === "query" ? [{ name: `c${i}`, path: `c${i}q`, query: c.query }] : []
-	)
-	const writes = Arr.flatMap(ctes, (c, i) => (c.kind === "dml" ? [`c${i}`] : []))
-	return Arr.flatMap(ctes, (c, i): Env => {
+/** A statement's CTEs as its sources may name them: none where it defines none. */
+const envOf = (ctes: ReadonlyArray<CteSpec>): Env =>
+	Arr.map(ctes, (c, i): Env[number] => {
 		switch (c.kind) {
 			case "query":
-				return [{ kind: "query", name: `c${i}`, path: `c${i}q`, query: c.query }]
+				return { kind: "query", name: `c${i}`, path: `c${i}q`, query: c.query }
 			case "dml":
-				return [{ kind: "returning", name: `c${i}` }]
-			case "held": {
-				const insert = writes[c.insert % Math.max(writes.length, 1)]
-				const proposed = queries[c.proposed % Math.max(queries.length, 1)]
-				return insert === undefined || proposed === undefined
-					? []
-					: [
-							{
-								kind: "held",
-								name: `c${i}`,
-								path: `c${i}q`,
-								insert,
-								proposed: proposed.name,
-								proposedPath: proposed.path,
-								query: proposed.query
-							}
-						]
-			}
+				return { kind: "returning", name: `c${i}` }
 		}
 	})
-}
 
 export const buildStatement = (s: StatementSpec): SqlStatement => {
 	switch (s.kind) {
@@ -1966,24 +1718,6 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 								query: buildDml(c.dml, name, undefined, [], env)
 							}
 						]
-					case "held": {
-						const held = Arr.findFirst(env, (e) => e.name === name).pipe(Option.getOrUndefined)
-						return held?.kind === "held"
-							? [
-									{
-										name,
-										materialized: "MATERIALIZED",
-										query: operandSelect(
-											core(
-												[targetAs(col(`${name}x`, OWN_COLUMN), OWN_COLUMN)],
-												[metRowsSource(`${name}x`, held.insert, held.proposed)],
-												undefined
-											)
-										)
-									}
-								]
-							: []
-					}
 				}
 			})
 			const outer: With | undefined = Arr.isReadonlyArrayNonEmpty(ctes)
@@ -2013,7 +1747,7 @@ export interface Expected {
 /**
  * A fact as the comparison reads it, in its body (`body`) of its statement: its group's fields, what they are bound to
  * in their order, a stored row's field by the relation of the read that finds it, in its body or a query CTE's its uses
- * reach (Binding `stored`), and how many groups the call's own bindings read (certify.ts callGroup), side by side.
+ * reach (Binding `stored`), and how many groups the call's own bindings read (seals.ts callGroup), side by side.
  */
 export const expectedOf = (
 	r: ReadFact,
@@ -2124,16 +1858,9 @@ export type Shape =
 	| "a probed core reading an INTERSECT or an EXCEPT"
 	| "a probed core reading an aggregate with no GROUP BY"
 	| "a probed core reading a probe"
-	| "an ON CONFLICT with no target, arbitrating every key and UNIQUE"
 	| "a probe at a key"
 	| "a probe at a group"
-	| "the row an arbitration met"
-	| "the row an arbitration met, refused at READ COMMITTED"
-	| "an ON CONFLICT with no target, refused at READ COMMITTED"
 	| "a writing CTE's RETURNING read as the call's own rows"
-	| "the row met through no met rows, read by its place"
-	| "the row met through met rows of no INSERT proposing them alone with DO NOTHING over its key, read by its place"
-	| "an INSERT's met rows"
 	| "an INSERT proposing a query CTE alone"
 	| "a probe at a group's last row"
 	| "a group bound by the context's fact"
@@ -2141,8 +1868,6 @@ export type Shape =
 	| "a group bound by the row another table's read finds"
 	| "a group bound by the row a query CTE's read finds"
 	| "an ON CONFLICT bound by the value its source query fixes"
-	| "a CTE that holds an INSERT's met rows whole"
-	| "the row an arbitration met, through a CTE that holds its met rows whole"
 	| "a group bound by a derived table of the context's fact, one value"
 	| "a group bound by a derived table of the context's fact and VALUES, one per row"
 
@@ -2161,13 +1886,59 @@ type ModelOther =
 	| { readonly kind: "incoming"; readonly alias: string; readonly column: Column }
 
 /**
+ * One side of an equality over a table read's conditions as the model's closure reads it: a column of the read's own
+ * table (`mine`), by the table's column; a side the model binds by what it is (`other`), a column named where it is one
+ * (`name`), none for a value; or a column of another source the model binds as it computes (`fixed`).
+ */
+type Term =
+	| { readonly kind: "mine"; readonly column: Column }
+	| { readonly kind: "other"; readonly name: string | undefined; readonly other: ModelOther }
+	| {
+			readonly kind: "fixed"
+			readonly name: string
+			readonly binds: Binds | undefined
+			/** The table and its column it stands for, whose read's row a stored binding names. */
+			readonly from: { readonly alias: string; readonly column: Column }
+	  }
+
+/** A read's own column `column` equal to `other`, as its equality states it, the column first. */
+const boundPair = (b: Bound): readonly [Term, Term] => [
+	{ kind: "mine", column: b.column },
+	{ kind: "other", name: otherName(b.other), other: b.other }
+]
+
+/** The name a closure joins an other side by: a column by its source's alias and name, none for a value. */
+const otherName = (o: ModelOther): string | undefined => {
+	switch (o.kind) {
+		case "own":
+			return `${o.alias}|${OWN_COLUMN}`
+		case "table":
+		case "limited":
+			return `${o.alias}|c_b`
+		case "incoming":
+			return `${o.alias}|${o.column}`
+		case "param":
+		case "literal":
+		case "cast":
+			return undefined
+	}
+}
+
+/**
  * What a side binds a column equal to it to: a value the call holds or its own rows carry (`call`), or a column of a
  * table's source, or one a derived table carries up from one (`stored`), ranked after every call binding: the field of
  * the row that source's read finds, or, where that column is no field, the derived table's column itself, one per row
  * (`rows` many), or nothing (text none).
  */
 type Binds =
-	| { readonly kind: "call"; readonly text: string; readonly rows: "one" | "many" }
+	| {
+			readonly kind: "call"
+			readonly text: string
+			readonly rows: "one" | "many"
+			/** Whether the call holds it by itself (extract.ts heldByCall): a placeholder's, the context's claim, a
+			 * constant, or what an own source's query fixes; never an own source's column itself. */
+			readonly held: boolean
+	  }
 	| { readonly kind: "stored"; readonly text: string | undefined; readonly rows: "stored" }
 
 /** Whether an aggregate makes its core count: every kind but none, a window call's among them. */
@@ -2194,12 +1965,6 @@ class Expect {
 	/** Every query CTE a source reads, by its path. */
 	readonly ctes = new Set<string>()
 	readonly written: ReadonlySet<string>
-	readonly inserts: ReadonlyMap<string, WritingInsert>
-	readonly level: Isolation
-	/** Every met rows source placed so far, and every source of a held CTE, by its alias, which a `met` source names. */
-	readonly metRows = new Map<string, { readonly insert: string; readonly proposed: string }>()
-	/** Every source of a held CTE placed so far, by its alias. */
-	readonly held = new Set<string>()
 	/** Every own source placed so far that is one row of values the call holds once (oneRow), by its alias. */
 	readonly oneRows = new Set<string>()
 	/** Every own source placed so far whose query carries something in its column (fixedOfQuery), by its alias. */
@@ -2214,6 +1979,13 @@ class Expect {
 	readonly contexts = new Set<string>()
 	/** Every direct or renaming table placed so far, by its alias, with its relation and form. */
 	readonly tablesAt = new Map<string, { readonly rel: Rel; readonly form: "direct" | "plain" }>()
+	/** Each direct or plain table's read placed so far, by its alias: its equalities as it reads them and its table's
+	 * column each of its columns is. */
+	readonly readPairs = new Map<
+		string,
+		{ readonly pairs: ReadonlyArray<readonly [Term, Term]>; readonly column: (c: Column) => Column }
+	>()
+
 	/** Every stacked table placed so far, by its alias, with its relation: its c_b is its inner read's c_id, field id. */
 	readonly stackedAt = new Map<string, Rel>()
 
@@ -2250,14 +2022,23 @@ class Expect {
 		if (carried?.kind === "stored") {
 			return { kind: "stored", text: carried.text, rows: "stored" }
 		}
+		if (carried?.kind === "union") {
+			return { kind: "call", text: unionText(carried.members), rows: "many", held: true }
+		}
 		const fixed =
 			o.kind === "own"
-				? (carried?.text ?? (this.contexts.has(o.alias) ? CONTEXT_TEXT : undefined))
+				? ((carried?.kind === "call" ? carried.text : undefined) ??
+					(this.contexts.has(o.alias) ? CONTEXT_TEXT : undefined))
 				: o.kind === "limited"
 					? this.fixedStacked.get(o.alias)
 					: undefined
 		if (fixed !== undefined) {
-			return { kind: "call", text: fixed, rows: "one" }
+			return {
+				kind: "call",
+				text: fixed,
+				rows: "one",
+				held: carried?.kind === "call" ? carried.source : true
+			}
 		}
 		const text = otherText(o)
 		if (text === undefined) {
@@ -2271,7 +2052,8 @@ class Expect {
 				o.kind === "literal" ||
 				(o.kind === "own" && this.oneRows.has(o.alias))
 					? "one"
-					: "many"
+					: "many",
+			held: o.kind === "param" || o.kind === "literal"
 		}
 	}
 	/** Each read's key with its base mode and the count of probes above it, and each probe's gated writes. */
@@ -2284,14 +2066,8 @@ class Expect {
 	/** Each core's row sources, by number, as the comparison renders them. */
 	readonly cores: Array<ReadonlyArray<Rows>> = []
 
-	constructor(
-		written: ReadonlySet<string>,
-		inserts: ReadonlyMap<string, WritingInsert>,
-		level: Isolation
-	) {
+	constructor(written: ReadonlySet<string>) {
 		this.written = written
-		this.inserts = inserts
-		this.level = level
 	}
 
 	/** The place `next`, entered from `place`: where it flips the polarity or starts a count, a probe of its own. */
@@ -2325,7 +2101,7 @@ class Expect {
 
 	read(fact: Expected, feeds: ReadonlyArray<number>, place: Place): Rows {
 		this.reads.push({ ...fact, feeds })
-		const base: Mode = Arr.some(["?function:", "?statement:", "?met:", "?every:"], (prefix) =>
+		const base: Mode = Arr.some(["?function:", "?statement:"], (prefix) =>
 			Str.startsWith(prefix)(fact.relation)
 		)
 			? "negated"
@@ -2348,46 +2124,123 @@ class Expect {
 		return { kind: "read", key: readKey(fact), probes: place.probes }
 	}
 
+	/** What a term of an equality binds a column of its class to (Binds), none for the read's own column. */
+	termBinds(t: Term): Binds | undefined {
+		return t.kind === "mine" ? undefined : t.kind === "fixed" ? t.binds : this.bound(t.other)
+	}
+
 	/**
-	 * A table read under its conditions' bindings: each field bound by a placeholder or an own column, else by another
-	 * table's column, the first such equality of each column, sorted; an arbitration wherever it stands where it reads
-	 * the row its statement's arbitration met (`met`).
+	 * What binds the read's own column `column` under its equalities `pairs` (table): its class's anchor, and what it
+	 * binds; a column of another table's read the binding that read binds its field to, where the call holds it by
+	 * itself (extract.ts foundField), the reads `resolving` apart, which closes a cycle of such reads.
 	 */
-	table(rel: Rel, place: Place, all: ReadonlyArray<Bound>, met: boolean): Rows {
+	anchorOf(
+		pairs: ReadonlyArray<readonly [Term, Term]>,
+		column: Column,
+		resolving: ReadonlySet<string>
+	): { readonly other: ModelOther | undefined; readonly at: Binds } | undefined {
+		const nameOf = (t: Term): string | undefined =>
+			t.kind === "mine" ? `mine|${t.column}` : t.name
+		const once = equalityClosure(pairs, nameOf, (t) => {
+			const b = this.termBinds(t)
+			return b?.kind === "call" && b.rows === "one"
+		})
+		const carried = equalityClosure(pairs, nameOf, (t) => this.termBinds(t)?.kind === "call")
+		const learned = equalityClosure(pairs, nameOf, (t) => this.termBinds(t) !== undefined)
+		const name = `mine|${column}`
+		const anchor = once(name) ?? carried(name) ?? learned(name)
+		const at = anchor === undefined ? undefined : this.termBinds(anchor)
+		if (anchor === undefined || at === undefined) {
+			return undefined
+		}
+		const other = anchor.kind === "other" ? anchor.other : undefined
+		const from =
+			anchor.kind === "fixed"
+				? anchor.from
+				: other?.kind === "table" || other?.kind === "limited"
+					? { alias: other.alias, column: "c_b" as const }
+					: other?.kind === "incoming"
+						? { alias: other.alias, column: other.column }
+						: undefined
+		const read = from === undefined ? undefined : this.readPairs.get(from.alias)
+		if (
+			at.kind !== "stored" ||
+			from === undefined ||
+			read === undefined ||
+			resolving.has(from.alias)
+		) {
+			return { other, at }
+		}
+		const found = this.anchorOf(
+			read.pairs,
+			read.column(from.column),
+			new Set([...resolving, from.alias])
+		)
+		return found?.at.kind === "call" && found.at.held ? { other, at: found.at } : { other, at }
+	}
+
+	/**
+	 * A table read under its conditions' bindings, its equalities `pairs` in the order the extractor reads its
+	 * conditions, each side as it stands: each of its columns bound by the class every chain of those equalities joins
+	 * it in (equalityClosure, as the extractor's bindingsOf): to a value the call holds once where the class holds one,
+	 * else to one the call or its own rows carry, else to another table's column, the field of the row its read finds;
+	 * each class anchored at its first value of the rank before its first column, sorted by field.
+	 */
+	table(rel: Rel, place: Place, pairs: ReadonlyArray<readonly [Term, Term]>): Rows {
 		const relation = relationOf(rel)
 		if (rel === "X") {
 			this.shapes.add("a read no relation names")
 		}
 		const bound = Arr.dedupeWith(
-			[
-				...Arr.filter(all, (b) => this.bound(b.other)?.kind === "call"),
-				...Arr.filter(all, (b) => this.bound(b.other)?.kind === "stored")
-			],
-			(a: Bound, b: Bound) => a.column === b.column
+			Arr.flatMap(
+				Arr.flatten(Arr.map(pairs, (pair) => [...pair])),
+				(
+					t
+				): ReadonlyArray<{
+					readonly column: Column
+					readonly other: ModelOther | undefined
+					readonly at: Binds
+				}> => {
+					if (t.kind !== "mine") {
+						return []
+					}
+					const found = this.anchorOf(pairs, t.column, new Set())
+					return found === undefined ? [] : [{ column: t.column, ...found }]
+				}
+			),
+			(x: { readonly column: Column }, y: { readonly column: Column }) => x.column === y.column
 		)
+		const mode = this.mode(place, relation, true)
+		/** An arbitration binds a law column, and every column of a table no relation names, by its identifier, as a
+		 * native key over it names it. */
+		const arbiter = mode === "arbiter"
 		const fields = Arr.flatMap(bound, (b) => {
-			const at = this.bound(b.other)
-			const field = FIELDS.get(b.column)
-			if (at !== undefined && field === undefined) {
+			const at = b.at
+			const field = arbiter
+				? rel === "X"
+					? b.column
+					: (FIELDS.get(b.column) ?? b.column)
+				: FIELDS.get(b.column)
+			if (FIELDS.get(b.column) === undefined) {
 				this.shapes.add("a law column dropped from a group")
 			}
-			if (at?.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
+			if (at.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
 				this.shapes.add(
-					b.other.kind === "own" && this.cteSources.has(b.other.alias)
+					b.other?.kind === "own" && this.cteSources.has(b.other.alias)
 						? "a group bound by the row a query CTE's read finds"
 						: "a group bound by the row another table's read finds"
 				)
 			}
-			if (at?.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
+			if (at.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
 				if (
-					(b.other.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
-					(b.other.kind === "limited" && this.fixedStacked.has(b.other.alias))
+					(b.other?.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
+					(b.other?.kind === "limited" && this.fixedStacked.has(b.other.alias))
 				) {
 					this.shapes.add("a group bound by a column its own source's query fixes")
 				}
 			}
-			const text = at?.text
-			return at === undefined || text === undefined || field === undefined || rel === "X"
+			const text = at.text
+			return text === undefined || field === undefined || (rel === "X" && !arbiter)
 				? []
 				: [{ field, text, rows: at.rows }]
 		})
@@ -2398,7 +2251,7 @@ class Expect {
 		return this.read(
 			{
 				relation,
-				mode: met ? "arbiter" : this.mode(place, relation, true),
+				mode,
 				own: false,
 				group: Arr.isReadonlyArrayNonEmpty(sorted) ? Arr.map(sorted, (b) => b.field) : undefined,
 				binding: Arr.isReadonlyArrayNonEmpty(sorted)
@@ -2497,12 +2350,6 @@ class Expect {
 		const rows: Array<Rows> = [...target(here)]
 		const sources = placed(c, path, env)
 		for (const s of sources) {
-			if (s.kind === "metRows" || s.kind === "held") {
-				this.metRows.set(s.alias, s)
-			}
-			if (s.kind === "held") {
-				this.held.add(s.alias)
-			}
 			if (
 				(s.kind === "plain" && s.own === "context") ||
 				(s.kind === "derived" && oneRow(s.query))
@@ -2564,6 +2411,75 @@ class Expect {
 					? [{ column: "c_b", other: { kind: "incoming", alias: table.alias, column: e.column } }]
 					: []
 			})
+		/** A column `column` of the core's table `table` as a side of a read's equality of another table: a direct or
+		 * plain table's by the row its read finds (ModelOther `incoming`); a limited or stacked one's as its derived
+		 * table carries it, a stacked one's fixed by its WHERE where it fixes it, else a field of its read's row, else
+		 * the derived table's column itself, one per row. */
+		const columnTerm = (table: PlacedTable, column: Column): Term => {
+			const name = `${table.alias}|${column}`
+			if (table.form === "direct" || table.form === "plain") {
+				return { kind: "other", name, other: { kind: "incoming", alias: table.alias, column } }
+			}
+			if (column === "c_b") {
+				return { kind: "other", name, other: { kind: "limited", alias: table.alias } }
+			}
+			const fixed = table.form === "stacked" ? stackedFixed(table.inner, column) : undefined
+			const stored = tableColumn(table.rel, table.form, column)
+			return {
+				kind: "fixed",
+				name,
+				from: { alias: table.alias, column },
+				binds:
+					fixed !== undefined
+						? { kind: "call", text: fixed, rows: "one", held: true }
+						: stored?.kind === "stored"
+							? { kind: "stored", text: stored.text, rows: "stored" }
+							: { kind: "call", text: `${table.alias}.${column}`, rows: "many", held: false }
+			}
+		}
+		/**
+		 * The core's equalities as the read of its table `t` reads them, in their order, each side as it stands, `t`'s
+		 * columns its table's (`column`): every one of the core's, or, `touching`, those that state a column of `t`
+		 * alone, which the extractor carries into a stacked table's query.
+		 */
+		const pairsOf = (
+			t: PlacedTable,
+			column: (c: Column) => Column,
+			touching: boolean
+		): ReadonlyArray<readonly [Term, Term]> =>
+			Arr.flatMap(ordered, ({ table, e }): ReadonlyArray<readonly [Term, Term]> => {
+				const r = resolve(e.other)
+				const toward = (r.kind === "table" || r.kind === "limited") && r.alias === t.alias
+				if (touching && table.alias !== t.alias && !toward) {
+					return []
+				}
+				const mine: Term =
+					table.alias === t.alias
+						? { kind: "mine", column: column(e.column) }
+						: columnTerm(table, e.column)
+				const other: Term = toward
+					? { kind: "mine", column: column("c_b") }
+					: { kind: "other", name: otherName(r), other: r }
+				return [e.flipped ? [other, mine] : [mine, other]]
+			})
+		for (const s of sources) {
+			if (s.kind === "table" && (s.form === "direct" || s.form === "plain")) {
+				const column = (c: Column): Column => (s.form === "plain" ? ROTATED[c] : c)
+				this.readPairs.set(s.alias, { pairs: pairsOf(s, column, false), column })
+			}
+			if (s.kind === "table" && s.form === "stacked") {
+				const column = (c: Column): Column => ROTATED[ROTATED[c]]
+				this.readPairs.set(s.alias, {
+					pairs: [
+						...Arr.map(s.inner, (e) =>
+							boundPair({ column: ROTATED[e.column], other: { kind: "param", slot: e.slot } })
+						),
+						...pairsOf(s, column, true)
+					],
+					column
+				})
+			}
+		}
 		this.aggregateShapes(c.aggregate)
 		for (const s of sources) {
 			switch (s.kind) {
@@ -2583,18 +2499,12 @@ class Expect {
 						}
 						rows.push(
 							this.wrapped([
-								this.table(
-									s.rel,
-									{ ...beneath, scope: place.scope },
-									[
-										...Arr.map(s.inner, (e) => ({
-											column: ROTATED[e.column],
-											other: { kind: "param" as const, slot: e.slot }
-										})),
-										...outer
-									],
-									false
-								)
+								this.table(s.rel, { ...beneath, scope: place.scope }, [
+									...Arr.map(s.inner, (e) =>
+										boundPair({ column: ROTATED[e.column], other: { kind: "param", slot: e.slot } })
+									),
+									...pairsOf(s, (c) => ROTATED[ROTATED[c]], true)
+								])
 							])
 						)
 						break
@@ -2603,20 +2513,14 @@ class Expect {
 						if (s.equalities.length > 0) {
 							this.shapes.add("a projection outside conditions do not key")
 						}
-						rows.push(
-							this.wrapped([this.table(s.rel, { ...beneath, scope: place.scope }, [], false)])
-						)
+						rows.push(this.wrapped([this.table(s.rel, { ...beneath, scope: place.scope }, [])]))
 						break
 					}
 					rows.push(
 						this.table(
 							s.rel,
 							here,
-							Arr.map(keyedBy(s), (b) => ({
-								column: s.form === "plain" ? ROTATED[b.column] : b.column,
-								other: b.other
-							})),
-							false
+							pairsOf(s, (c) => (s.form === "plain" ? ROTATED[c] : c), false)
 						)
 					)
 					for (const e of s.equalities) {
@@ -2683,76 +2587,10 @@ class Expect {
 						this.table(
 							s.rel,
 							here,
-							Arr.map(s.equalities, (e) => ({ column: e.column, other: resolve(e.other) })),
-							false
+							Arr.map(s.equalities, (e) => boundPair({ column: e.column, other: resolve(e.other) }))
 						)
 					)
 					break
-				case "metRows":
-					this.shapes.add("an INSERT's met rows")
-					this.ctes.add(s.path)
-					for (const r of this.query(s.query, s.path, { ...beneath, scope: [] }, [])) {
-						rows.push(r)
-					}
-					break
-				case "held":
-					this.shapes.add("a CTE that holds an INSERT's met rows whole")
-					this.ctes.add(s.path)
-					this.ctes.add(s.proposedPath)
-					{
-						/** The held CTE's own core, over its met rows alone, in which the proposed query's rows stand. */
-						const held = this.cores.length
-						this.cores.push([])
-						this.cores[held] = this.query(
-							s.query,
-							s.proposedPath,
-							{ ...beneath, scope: [], core: held },
-							[]
-						)
-						rows.push({ kind: "core", core: held })
-					}
-					break
-				case "met": {
-					if (this.level === "readCommitted") {
-						this.shapes.add("the row an arbitration met, refused at READ COMMITTED")
-						this.opaque(`?met:"app"."${TABLES[s.rel].name}"`, here)
-						break
-					}
-					const alias = metRowsAlias(s, owns, place.scope)
-					const named = alias === undefined ? undefined : this.metRows.get(alias)
-					const insert = named === undefined ? undefined : this.inserts.get(named.insert)
-					const conflict = insert?.conflict
-					const sealed =
-						insert !== undefined &&
-						named !== undefined &&
-						insert.rel === s.rel &&
-						insert.proposes === named.proposed &&
-						(conflict?.kind === "every" ||
-							(conflict?.kind === "columns" &&
-								conflict.action === "doNothing" &&
-								Arr.every(conflict.columns, (column) => s.columns.includes(column))))
-					if (sealed && alias !== undefined && this.held.has(alias)) {
-						this.shapes.add(
-							"the row an arbitration met, through a CTE that holds its met rows whole"
-						)
-					}
-					this.shapes.add(
-						sealed
-							? "the row an arbitration met"
-							: named === undefined
-								? "the row met through no met rows, read by its place"
-								: "the row met through met rows of no INSERT proposing them alone with DO NOTHING over its key, read by its place"
-					)
-					this.table(
-						s.rel,
-						here,
-						alias === undefined
-							? []
-							: Arr.map(s.columns, (column) => ({ column, other: { kind: "own", alias } })),
-						sealed
-					)
-					break
-				}
 				case "returning":
 					this.shapes.add("a writing CTE's RETURNING read as the call's own rows")
 					break
@@ -2893,10 +2731,7 @@ class Expect {
 				} else if (d.source !== undefined) {
 					this.query(d.source, `${path}i`, { ...topPlace, feeds: at }, env)
 				}
-				if (conflict.kind === "every" && this.level === "readCommitted") {
-					this.shapes.add("an ON CONFLICT with no target, refused at READ COMMITTED")
-					this.opaque(`?every:"app"."${TABLES[d.target.rel].name}"`, topPlace)
-				} else if (conflict.kind !== "none") {
+				{
 					const rel = d.target.rel
 					const stated = proposal === undefined && d.source === undefined && d.params
 					/** The value the source query fixes its one column, c_id, to, where it fixes one (fixedOfQuery), or the
@@ -2910,45 +2745,44 @@ class Expect {
 									? undefined
 									: held(constantText(ONE))
 					const sourced = carried?.kind === "call" ? carried.text : undefined
-					if (conflict.kind === "every") {
-						this.shapes.add("an ON CONFLICT with no target, arbitrating every key and UNIQUE")
-					}
+					/** An ON CONFLICT's conflict columns, none for a constraint's; an INSERT of no ON CONFLICT every column it
+					 * writes, each row judged by every unique index of its table. */
 					const arbitrated: ReadonlyArray<ReadonlyArray<Column>> =
 						conflict.kind === "columns"
 							? [conflict.columns]
-							: conflict.kind === "every" && rel !== "X"
-								? ARBITERS
+							: conflict.kind === "none"
+								? [stated ? COLUMNS : ["c_id"]]
 								: [[]]
+					const onConflict = conflict.kind !== "none"
 					for (const columns of arbitrated) {
-						const fields =
-							rel === "X"
-								? []
-								: Arr.flatMap(columns, (column) => {
-										const field = FIELDS.get(column)
-										const slot = Arr.findFirstIndex(COLUMNS, (c) => c === column)
-										const carried =
-											stated && Option.isSome(slot) && slot.value < 3
-												? paramText(slot.value + 1)
-												: column === "c_id"
-													? sourced
-													: undefined
-										if (sourced !== undefined && column === "c_id") {
-											this.shapes.add("an ON CONFLICT bound by the value its source query fixes")
-										}
-										return field === undefined
-											? []
-											: [
-													{
-														field,
-														text: carried ?? `excluded.${column}`,
-														rows: carried === undefined ? ("many" as const) : ("one" as const)
-													}
-												]
-									})
-						if (stated && Arr.isReadonlyArrayNonEmpty(fields)) {
+						/** An arbitration binds a law column, and every column of a table no relation names, by its identifier,
+						 * as a native key over it names it. */
+						const fields = Arr.flatMap(columns, (column) => {
+							const field = rel === "X" ? column : (FIELDS.get(column) ?? column)
+							const slot = Arr.findFirstIndex(COLUMNS, (c) => c === column)
+							const carried =
+								stated && Option.isSome(slot)
+									? slot.value < 3
+										? paramText(slot.value + 1)
+										: constantText(ONE)
+									: column === "c_id"
+										? sourced
+										: undefined
+							if (onConflict && sourced !== undefined && column === "c_id") {
+								this.shapes.add("an ON CONFLICT bound by the value its source query fixes")
+							}
+							return [
+								{
+									field,
+									text: carried ?? `excluded.${column}`,
+									rows: carried === undefined ? ("many" as const) : ("one" as const)
+								}
+							]
+						})
+						if (onConflict && stated && Arr.isReadonlyArrayNonEmpty(fields)) {
 							this.shapes.add("an ON CONFLICT bound by the parameters its row carries")
 						}
-						if (Arr.isReadonlyArrayNonEmpty(fields)) {
+						if (onConflict && Arr.isReadonlyArrayNonEmpty(fields)) {
 							this.shapes.add("an ON CONFLICT arbiter over its conflict columns")
 						}
 						const sorted = Arr.sort(
@@ -2994,8 +2828,7 @@ class Expect {
 								here,
 								d.keyed === undefined
 									? []
-									: [{ column: d.keyed, other: { kind: "param", slot: 8 } }],
-								false
+									: [boundPair({ column: d.keyed, other: { kind: "param", slot: 8 } })]
 							)
 						]
 					}
@@ -3035,14 +2868,15 @@ class Expect {
 						if (this.written.has(relation)) {
 							this.shapes.add("a MERGE's NOT MATCHED arbiter")
 						}
+						this.table(d.rel, this.enter(place, { ...place, polarity: "negated", probe: true }), [
+							boundPair(on)
+						])
+					} else {
 						this.table(
 							d.rel,
-							this.enter(place, { ...place, polarity: "negated", probe: true }),
-							[on],
-							false
+							place,
+							Arr.map(w.match === "MATCHED" ? [on, ...condition] : condition, boundPair)
 						)
-					} else {
-						this.table(d.rel, place, w.match === "MATCHED" ? [on, ...condition] : condition, false)
 					}
 				}
 				return
@@ -3081,40 +2915,9 @@ const writtenIn = (s: StatementSpec): ReadonlySet<string> => {
 	)
 }
 
-/** A writing CTE's INSERT as a met row's seal reads it: its table, the query CTE it proposes alone, its ON CONFLICT. */
-interface WritingInsert {
-	readonly rel: Rel | undefined
-	readonly proposes: string | undefined
-	readonly conflict: Conflict
-}
-
-/** The INSERTs of a statement's writing CTEs, by the CTE's name: what a met rows source names. */
-const insertsIn = (s: StatementSpec): ReadonlyMap<string, WritingInsert> => {
-	if (s.kind !== "dml" && s.kind !== "select") {
-		return new Map()
-	}
-	const env = envOf(s.ctes)
-	return new Map(
-		Arr.flatMap(s.ctes, (c, i): ReadonlyArray<readonly [string, WritingInsert]> =>
-			c.kind === "dml" && c.dml.kind === "insert"
-				? [
-						[
-							`c${i}`,
-							{
-								rel: c.dml.target.rel,
-								proposes: proposalOf(c.dml, env)?.cte.name,
-								conflict: c.dml.conflict
-							}
-						]
-					]
-				: []
-		)
-	)
-}
-
 /** A statement's expected facts: its writing CTEs run once at their definition, its query CTEs read where named. */
-export const expected = (s: StatementSpec, level: Isolation): Expect => {
-	const x = new Expect(writtenIn(s), insertsIn(s), level)
+export const expected = (s: StatementSpec): Expect => {
+	const x = new Expect(writtenIn(s))
 	switch (s.kind) {
 		case "schema":
 			x.shapes.add("a statement no member sends")

@@ -80,7 +80,7 @@ export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapsh
 								substrate.session({ ...ownerSession(), label: `writer ${writer}` })
 							)
 							const observer = yield* substrate.session({ ...ownerSession(), label: "observer" })
-							yield* observer.beginBelow("repeatable read")
+							yield* observer.beginSnapshot
 							const xids: Array<number> = Arr.map(indices(c.writers), () => 0)
 							const read: { seen: ReadonlySet<number> } = { seen: new Set() }
 							for (const step of c.steps) {

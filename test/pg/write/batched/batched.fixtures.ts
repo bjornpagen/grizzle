@@ -6,12 +6,8 @@ import { array, codePoint, element, type Gen, int, string } from "@bjornpagen/te
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
-import {
-	excludesNothing,
-	type PreparedStatement,
-	runFramed,
-	writeFrame
-} from "#adapter/wire/batch.ts"
+import { dbChangeFrame } from "#adapter/db/context.ts"
+import { type PreparedStatement, runFramed } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import {
@@ -403,12 +399,7 @@ export const runAdmitted = (
 							runFramed(
 								session,
 								{
-									...writeFrame(
-										db.ctx.prologue,
-										db.ctx.isolation,
-										excludesNothing,
-										entry.program.advice
-									),
+									...dbChangeFrame(db.ctx, entry.program.immediate, entry.program.advice),
 									end: "ROLLBACK"
 								},
 								[execution]

@@ -13,7 +13,7 @@
  *   DELETE exactly where its write list names it, and UPDATE on a member of a mutable owner's family it writes in full,
  *   whose successor ‹s› its appends set; on the owner of a family whose member it writes, and which it does
  *   not write whole, SELECT, and UPDATE on a mutable owner whose member its write list names. No UPDATE or DELETE stands
- *   on a relation under the insert list but a recount's of an owner and a successor's of a member. grantedPrivileges, what certification reads, is exactly the installed set.
+ *   on a relation under the insert list but a recount's of an owner and a successor's of a member. grantedPrivileges, what the borrow rules read, is exactly the installed set.
  * - **A role's grants are its own:** the installation with every role stated as its control, each open relation it
  *   writes under its write list and each closed one under its insert list, holds the same objects in the same order
  *   with the same DDL, the same edges, revokes, defaults and comments, save each role's own privileges object, where
@@ -42,7 +42,6 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import { ownRole } from "#compiler/schema/own.ts"
@@ -56,7 +55,6 @@ import {
 	type InsertDeclared,
 	entriesOf,
 	features,
-	guarded,
 	holds,
 	holdsColumnOf,
 	type InsertFeature,
@@ -67,9 +65,7 @@ import {
 	modificationsOf,
 	mutableIn,
 	privilegesIdent,
-	relaxedByRule,
 	roleIn,
-	type RoleName,
 	roleNames,
 	roleOf,
 	rulePrivileges,
@@ -217,39 +213,6 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 					comparable(ci, differing),
 					"the installation is the control's but for each role's privileges where its lists differ"
 				)
-				assert.deepEqual(
-					Arr.map(i.certification, (r) => [r.login, r.role]),
-					Arr.map(declared, (d) => ["desk", d.name]),
-					"the installation certifies every role, in login then role order"
-				)
-				const levelOf = (r: RoleName): Isolation =>
-					defined(
-						Option.getOrUndefined(Arr.findFirst(i.certification, (x) => x.role === r)),
-						`the certificate of ${r}`
-					).certificate.level
-				for (const t of [...written, "Open"] as const) {
-					const relaxed = relaxedByRule(declared, w.mutability, levelOf, t)
-					assert.equal(
-						guarded(i, t),
-						!relaxed,
-						`${t}'s table takes a guard exactly when some writer of it is not certified READ COMMITTED to insert`
-					)
-					if (relaxed) {
-						c.note("a table without a guard")
-					} else if (t === "Open") {
-						c.note("a table no role writes keeps its guard")
-					} else if (
-						Arr.some(
-							declared,
-							(d) =>
-								d.role.writes[t] !== "none" &&
-								d.role.modes[t] === "insert" &&
-								Arr.some(rulePrivileges(d, w.mutability, t), (p) => p === "INSERT")
-						)
-					) {
-						c.note("a guarded table an inserting role writes")
-					}
-				}
 				const programmed = Arr.findFirst(declared, (d) => d.name === w.program.role)
 				if (Option.isNone(programmed)) {
 					return

@@ -1,5 +1,5 @@
 import type { PgMember } from "@bjornpagen/testing/pg"
-import { Effect, Formatter, Option, type Redacted, type Scope, String as Str } from "effect"
+import { Effect, Formatter, Option, type Redacted, type Scope } from "effect"
 import { pgCluster } from "#test/support/env.ts"
 import { ownPidOf, ownPidQuery } from "#test/support/kernel/sanitize.ts"
 import {
@@ -31,18 +31,11 @@ export const ownerCredentials = (cluster: PgMember): Credentials => ({
 	password: cluster.password
 })
 
-/** The BEGIN of every transaction a direct writer runs. */
-export const beginSerializable = "BEGIN ISOLATION LEVEL SERIALIZABLE"
+/** The BEGIN of every transaction a direct writer runs: READ COMMITTED, as every transaction grizzle sends. */
+export const beginReadCommitted = "BEGIN ISOLATION LEVEL READ COMMITTED"
 
-/**
- * A level below SERIALIZABLE: only a planted writer begins at one, and grizzle's guard refuses its writes (25000).
- * PostgreSQL runs READ UNCOMMITTED as READ COMMITTED but reports it as itself.
- */
-export type BelowSerializable = "read uncommitted" | "read committed" | "repeatable read"
-
-/** The BEGIN of a planted below-SERIALIZABLE writer. */
-export const beginBelowStatement = (level: BelowSerializable): string =>
-	`BEGIN ISOLATION LEVEL ${Str.toUpperCase(level)}`
+/** The BEGIN of a transaction that reads one snapshot throughout: REPEATABLE READ. */
+export const beginSnapshot = "BEGIN ISOLATION LEVEL REPEATABLE READ"
 
 export interface RawSession {
 	readonly label: string
@@ -77,10 +70,10 @@ export interface RawSession {
 	readonly pipeline: (
 		statements: ReadonlyArray<string>
 	) => Effect.Effect<ReadonlyArray<RawQueryResult>, PipelineRefused>
-	/** BEGIN ISOLATION LEVEL SERIALIZABLE. */
+	/** BEGIN ISOLATION LEVEL READ COMMITTED. */
 	readonly begin: Effect.Effect<void, SqlError>
-	/** A planted below-SERIALIZABLE BEGIN, for a writer whose writes grizzle must refuse. */
-	readonly beginBelow: (level: BelowSerializable) => Effect.Effect<void, SqlError>
+	/** BEGIN ISOLATION LEVEL REPEATABLE READ, for a reader of one snapshot. */
+	readonly beginSnapshot: Effect.Effect<void, SqlError>
 	/** COMMIT, failing with TransactionRolledBack when PostgreSQL answers it with ROLLBACK (an aborted transaction). */
 	readonly commit: Effect.Effect<void, SqlError | TransactionRolledBack>
 	readonly rollback: Effect.Effect<void, SqlError>
@@ -91,7 +84,7 @@ export interface RawSession {
  * what a case on a rolled-back transaction (substrate.ts Substrate.rolledBack) gets, whose one transaction the case
  * cannot end, and what a helper that only runs statements takes, so a raw session serves it too.
  */
-export type CaseSession = Omit<RawSession, "begin" | "beginBelow" | "commit" | "rollback">
+export type CaseSession = Omit<RawSession, "begin" | "beginSnapshot" | "commit" | "rollback">
 
 /** A substrate connection: the database, the login and the session's name in reports. */
 interface SessionOptions {
@@ -119,8 +112,8 @@ export const connect = (
  * Raw pinned sessions: one backend each, and explicit BEGIN.
  *
  * A raw session is a direct SQL client, not grizzle: schedules use it to play a concurrent writer, as direct SQL
- * writers need. Every transaction it begins is SERIALIZABLE, as every transaction grizzle's guard admits; a planted
- * below-SERIALIZABLE BEGIN exists only to be refused. It connects as the adapter does, over TCP with verify-full TLS and
+ * writers need. Every transaction it begins is READ COMMITTED, as every transaction grizzle sends, or REPEATABLE READ
+ * for a reader of one snapshot. It connects as the adapter does, over TCP with verify-full TLS and
  * a SCRAM password, through the one connection helper the TLS tests exercise (test/support/pg.ts).
  *
  * Opens a session as `credentials.role` and pins its backend until the scope closes.
@@ -153,8 +146,8 @@ export const openSession = Effect.fnUntraced(function* (
 		query,
 		values,
 		pipeline: pinned.pipeline,
-		begin: Effect.asVoid(query(beginSerializable, [])),
-		beginBelow: (level) => Effect.asVoid(query(beginBelowStatement(level), [])),
+		begin: Effect.asVoid(query(beginReadCommitted, [])),
+		beginSnapshot: Effect.asVoid(query(beginSnapshot, [])),
 		commit: Effect.flatMap(query("COMMIT", []), (result) =>
 			result.command === "COMMIT"
 				? Effect.void

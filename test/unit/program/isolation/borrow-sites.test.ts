@@ -72,13 +72,6 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 				why: "A derived table's column carries no stored table's column: the session's package, projected through the derived tables a match lowers to, binds the documents' read to the derived table's rows, one group per row."
 			},
 			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\tif (e.kind === "literal") {\n\t\treturn { kind: "constant", spelled: printExpr(e) }\n\t}\n',
-				replacement: "",
-				why: "A literal binds nothing: the grant's program \"assign\" leaves its whole key unbound, so the operator's permission reads rows of no one group (MR-OPS-GAPS G5)."
-			},
-			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\t!bound.every((b) => onceAt(at, reach, reads, b.by))\n",
 				replacement: "\t\ttrue\n",

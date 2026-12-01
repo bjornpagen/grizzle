@@ -17,7 +17,7 @@ import type { BenchSession } from "#bench/harness/session.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { beginSerializable } from "#test/support/substrate/session.ts"
+import { beginReadCommitted } from "#test/support/substrate/session.ts"
 
 /**
  * Generated against handwritten SQL: the generated and handwritten baselines use the same dataset, laws and result
@@ -233,7 +233,7 @@ const execute = Effect.fn("execute")(function* (
 		case "snapshot":
 			yield* clock.time(
 				"beginMs",
-				session.values(`${beginSerializable}${transaction.readOnly ? " READ ONLY" : ""}`, [])
+				session.values(`${beginReadCommitted}${transaction.readOnly ? " READ ONLY" : ""}`, [])
 			)
 			yield* Effect.onError(executed, () => Effect.orDie(session.values("ROLLBACK", []))).pipe(
 				Effect.andThen(clock.time("commitMs", session.values("COMMIT", [])))

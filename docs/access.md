@@ -79,9 +79,8 @@ name the installation refuses, as `grizzle generate` does.
 name; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
 prefix. `WebServed.decoder` is the installation's decoder login as the file names it, typed by the login: a
 `DecoderLogin` where its type proves it serves a read, `{ kind: "none" }` where it proves it serves none, either where it
-cannot tell; `roleNameOf(WebServed.decoder, connection)` is the role `LiveSource.layer` logs in as. `WebServed.roles.member.isolation` is the level `grizzle generate` certified the role's writes at,
-`readCommitted` or `serializable` ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)): read it there, never from the
-file's JSON, whose encoding is grizzle's own. There is one `roleNameOf`, in `@bjornpagen/grizzle/runtime`: it reads
+cannot tell; `roleNameOf(WebServed.decoder, connection)` is the role `LiveSource.layer` logs in as. Read the file
+through `served`, never as JSON, whose encoding is grizzle's own. There is one `roleNameOf`, in `@bjornpagen/grizzle/runtime`: it reads
 the stem a login, a role, a served login or a decoder login carries and loads no schema module. `DbLayer.make({ login: WebServed, ... })` builds the login's pool and loads its workloads, compiling nothing, and
 refuses a file of another login than the name it was served as, at stage `config`. It requires `verify`
 exactly when one of the login's roles declares a context of a token's claims. A layer with `verify` runs it on every
@@ -242,7 +241,8 @@ A login's CLI is `acme-app <role> <program>`: its input's members are flags, or 
 psql, scripts and other services may write grizzle's tables directly, under the same rules and roles as the app. Log in
 as a login's role, `roleNameOf(login, connection)`, `SET ROLE` to one of its roles, `roleNameOf(role, connection)`, set the claims in the
 transaction for a role that declares contexts
-(`SELECT set_config('grizzle.claims', '{"Session":{"sub":"user_123"}}', true)`), and write at SERIALIZABLE. The
+(`SELECT set_config('grizzle.claims', '{"Session":{"sub":"user_123"}}', true)`), and write, READ COMMITTED or at any
+level the session states ([Direct SQL](errors-and-concurrency.md#read-committed-writes)). The
 schema's tables are in `schemaNameOf(schema)`; a role reads a table it holds whole through the table's whole view, under
 the table's name in `wholeSchemaNameOf(schema)` of the schema that declares it, which every role holding it whole reads,
 and its query entries' views in `schemaNameOf(role)`.
@@ -256,7 +256,6 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | 42501               | an UPDATE or a DELETE through a role that states `insert`                                                                                                     |
 | 42501               | `SET ROLE` to another login's role or the owner; `SET SESSION AUTHORIZATION` to anyone but the login; a call of another role's filter or probe function |
 | 22023               | `SET ROLE` or `SET SESSION AUTHORIZATION` to a role that does not exist                                                                                      |
-| 25000               | a write below SERIALIZABLE, on a table some writer of which is not certified READ COMMITTED                                                                    |
 | 23502               | a NULL in a column, such as one an INSERT leaves out that is not generated (every column a writer supplies is NOT NULL, a family's hidden ones included); a generated field whose term has no value at the row, a closed read at a key its relation holds no row at; each reported by its table and column alone |
 | 22P02, 22003, 23514 | a `grizzle.claims` setting PostgreSQL cannot read, where a statement reads it (below)                                                                         |
 | 23514               | a row check, a family's CHECK or a rule over a closed relation, each named by its rule; a value its domain or pattern refuses, or a code or set its roster's domain refuses, as the statement casts it, before row-level security and the row's constraints |
@@ -265,7 +264,7 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | 23P01               | at the statement: an overlap under a no-overlap key; or a range a concurrent transaction committed after this one's snapshot, which is retryable               |
 | 23503               | a foreign key, a containment into a closed relation, between sides included: at COMMIT when deferred (below), at the statement otherwise                     |
 | 23503, 23505, 23514 | at COMMIT, a rule over a query, a containment into an open relation or another grizzle probes, a key or a check, named by the rule ([Rules over queries](schema.md#rules-over-queries)) |
-| 40001, 40P01        | a serialization failure or a deadlock: run the transaction again                                                                                             |
+| 40P01               | a deadlock: run the transaction again                                                                                                                        |
 | 55Z03               | a write of a table a rule over a query reads, in a session that has not stood up the rule judge's tables: call the table's stand-up once in the session first, `SELECT <schema>.<stand-up>()`, which `grizzle names` lists (`__stand_<table>_…`), as a served write's session does |
 
 ### Deferred foreign keys

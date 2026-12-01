@@ -4,7 +4,7 @@
  * rows at the units its transaction wrote from its definition there. The shape (upkeep.fixtures.ts upkeepShape): Answer
  * and Key, closed, in the unit Learner(child), and three stored relations over them, none distributive over two
  * writers' rows, a join (Matched), a count (Tally) and a negation (Unkeyed), each kept at a unit narrower than the
- * learner's; the role `learner`, READ COMMITTED as generate certifies it, inserts each through a member of its own.
+ * learner's; the role `learner`, READ COMMITTED as every served write runs, inserts each through a member of its own.
  *
  * A race (upkeep.fixtures.ts UpkeepRace) stores some answers and keys first; begins two or three sessions READ
  * COMMITTED, each a call of `answer` or `key` at one of two children, its judge run at its COMMIT, as a served write's
@@ -23,12 +23,10 @@
  * once, a call judged at its statement, one judged at its COMMIT, served calls of one child ended together, children
  * apart at once, a call rolled back, and a call's judge waiting on another call of its child.
  *
- * Beside a SERIALIZABLE writer: the same shape and races, but the learner inserts Answer alone and the role `grader`,
- * which states `write` on Key, open in its unit, and so runs SERIALIZABLE, inserts Key. Both keep Matched and Unkeyed,
- * whose upkeep a SERIALIZABLE judge runs at its transaction's snapshot, which the judge's borrow orders after a READ
- * COMMITTED writer's commit but never moves past it, and SSI never sees a READ COMMITTED write: so certification runs
- * the learner SERIALIZABLE too (docs/errors-and-concurrency.md "READ COMMITTED writes" `writers`), and every call succeeds or is refused with
- * 40001. Oracle: the same law over the committed rows.
+ * Beside a second writer: the same shape and races, but the learner inserts Answer alone and the role `grader`, which
+ * states `write` on Key, open in its unit, inserts Key. Both keep Matched and Unkeyed, each judge's upkeep borrowing the
+ * learner's unit at the child it wrote, so two writers' upkeeps of one child take turns, and every call succeeds.
+ * Oracle: the same law over the committed rows.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -74,7 +72,7 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 					for (const f of featuresOf(race, run)) {
 						c.note(f)
 					}
-					const problems = problemsOf(seat.value, "oneLearner", race, run)
+					const problems = problemsOf("oneLearner", race, run)
 					if (problems.length > 0) {
 						return yield* Effect.die(
 							new Error(`${Formatter.format(race)}\n${Arr.join(problems, "\n")}`)
@@ -117,13 +115,12 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 		show: Formatter.format
 	})
 
-/** A writer of a stored relation's holders that runs SERIALIZABLE makes every writer whose writes keep the same stored relation run SERIALIZABLE too, so each stored relation's rows are still its definition's over the rows its writers committed, each call succeeding or refused with 40001. */
-export const aSerializableKeeperOfAStoredRelationMakesEveryWriterThatKeepsItSerializableSoItsRowsAreStillItsDefinitionsOverTheCommittedRows =
+/** Two roles that keep one stored relation keep it equal to its definition over the rows they committed, each judge's upkeep borrowing the unit it rewrites, every call succeeding. */
+export const twoRolesThatKeepOneStoredRelationKeepItsRowsItsDefinitionsOverTheCommittedRows =
 	property.explore(steered(aimedMixedRaces), {
 		needs: { fresh: Substrate.fresh(mixedShape) },
 		situations: [
 			"an answer and its key called at once",
-			"a call refused with 40001",
 			"a call judged at its statement",
 			"a call judged at its COMMIT",
 			"children apart at once",
@@ -142,7 +139,7 @@ export const aSerializableKeeperOfAStoredRelationMakesEveryWriterThatKeepsItSeri
 					for (const f of featuresOf(race, run)) {
 						c.note(f)
 					}
-					const problems = problemsOf(seat.value, "learnerBesideGrader", race, run)
+					const problems = problemsOf("learnerBesideGrader", race, run)
 					if (problems.length > 0) {
 						return yield* Effect.die(
 							new Error(`${Formatter.format(race)}\n${Arr.join(problems, "\n")}`)
@@ -151,16 +148,15 @@ export const aSerializableKeeperOfAStoredRelationMakesEveryWriterThatKeepsItSeri
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'each stored relation\'s rows its definition\'s over the committed rows at every COMMIT (docs/schema.md "Derived tables"), its writers certified as docs/errors-and-concurrency.md "READ COMMITTED writes" `writers` states'
+			name: 'each stored relation\'s rows its definition\'s over the committed rows at every COMMIT (docs/schema.md "Derived tables"), every call succeeding'
 		},
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original:
-					"\t\tupkept: new Set([...written].flatMap((relation) => at.relations.get(relation)?.upkept ?? [])),",
-				replacement: "\t\tupkept: new Set<string>(),",
-				why: "Certification counts no upkeep: the learner runs READ COMMITTED beside the SERIALIZABLE grader, whose upkeep of Matched and Unkeyed reads at its snapshot after the learner's answer committed, so the answer's match is lost and its negation kept."
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "\t\t...judgeBorrow,\n",
+				replacement: "",
+				why: "The judge takes no borrow: the learner's and the grader's upkeeps of Matched and Unkeyed each read their definition at a snapshot that misses the other's open write of the child, so an answer and its key judged at once leave Matched without their row and Unkeyed with it."
 			}
 		],
 		show: Formatter.format

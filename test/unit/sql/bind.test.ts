@@ -58,7 +58,6 @@ import {
 	bindCaseGen,
 	bindFeatures,
 	boundAccess,
-	boundMet,
 	catalog,
 	contextLevel,
 	evaluated,
@@ -171,34 +170,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 							? "byte strings bound together, one equality of their row"
 							: "one byte string bound alone, an equality lookup"
 					)
-					return
-				}
-				if (drawn.place.kind === "met") {
-					const met = Option.getOrUndefined(boundMet(bound.statement))
-					if (met === undefined) {
-						assert.fail("the bound statement reads its met rows at its top")
-					}
-					const marked: ReadonlyArray<ReadonlyArray<string>> = Arr.flatMap(
-						bound.plan.levels,
-						(level) =>
-							level.kind === "joins" &&
-							level.name.kind === "named" &&
-							level.name.name === met.marked
-								? [[firstItemOf(level.problem).alias, ...Arr.map(level.appended, (i) => i.alias)]]
-								: []
-					)
-					const top: ReadonlyArray<string> = Arr.map(viewedLevels(bound.plan).top, (i) => i.alias)
-					assert.deepEqual(
-						{ top, marked },
-						{ top: [met.marked], marked: [[met.sides, met.scan, met.returned]] },
-						"the met rows' marked rows are the reader's item, planned apart reading their sides, the append relation of both arms"
-					)
-					const own = [met.marked, met.sides, met.scan, met.returned]
-					assert.ok(
-						Arr.every(own, (a) => Str.startsWith("r")(a)) && Arr.dedupe(own).length === own.length,
-						`each of the met rows' own names is the scope's, once (${Arr.join(own, ", ")})`
-					)
-					c.note("an INSERT's met rows planned apart under the scope's names")
 					return
 				}
 				if (drawn.place.kind === "world") {
@@ -571,18 +542,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 				original: "\t\t\tappended: bound.items\n",
 				replacement: "\t\t\tappended: []\n",
 				why: "A derived UNION ALL PostgreSQL pulls up into its reader's level carries no member: each arm's item is planned in the reader's append relation, unadvised."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t\treturn { ...read, item: { alias: marked, scan: { kind: "rows" } } }\n',
-				replacement: "\t\t\t\treturn read\n",
-				why: "The met rows' reader's item named by their source's alias, a query PostgreSQL pulls up into the reader's level: the level's join order and NO_GATHER name a relation PostgreSQL never plans there, and the marked rows it plans in its place go unadvised (LAWS' Law 1 on key-reach's writeWhole, NO_GATHER(r10#2@r3))."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tconst scan = this.#alias(source.scan)\n",
-				replacement: "\t\t\t\tconst scan = sides\n",
-				why: "The met rows' proposed side named as their sides: two relations of the marked rows' level share one alias, PostgreSQL numbers the second's occurrence, and an atom naming either matches both (Law 3)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

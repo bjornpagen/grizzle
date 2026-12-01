@@ -1,5 +1,5 @@
 /**
- * Two writers of one certified READ COMMITTED role collide on an addition's keys, and each call answers as some serial
+ * Two writers of one role collide on an addition's keys, and each call answers as some serial
  * order does.
  *
  * Sitting(child, test, attempt, note, slot) is keyed by (child, test, attempt), its natural identity and its primary
@@ -7,9 +7,8 @@
  * insert list alone, and its workload is `start`, an insertion of sittings, and `held`, an insertion of sittings and
  * then, in a later stratum, of a Gate row, each in two forms, drawn per case: the sittings an array of the call's
  * facts, or a query over the call's relation parameter `sittings`, as edullm's Start inserts its sitting, reading back
- * the sittings it added and the stored sittings it met (`startRead`, `heldRead`). The schema and its logins are installed and served as `grizzle generate` drafts them (schedules/rig.ts openRig):
- * `learner` runs at the level generate certifies, which the case requires to be READ COMMITTED, read off each
- * writer's served Db.
+ * the sittings it added and the stored sittings it met (`startRead`, `heldRead`). The schema and its logins are installed and served as `grizzle generate` drafts them (schedules/rig.ts openRig);
+ * every flight runs READ COMMITTED.
  *
  * Two writers A and B, two Dbs of `learner` over DbLayers of their own, run one call each over a stored state. In
  * `concurrent`, the schema's owner holds Gate in SHARE mode, which writes nothing, while A runs `held`: A's sittings
@@ -26,16 +25,18 @@
  *   - an exact repeat at the arbiter key, a row equal at every field, is no change, and a query member's call reads
  *     that stored row back whole through delta.met, a row in flight it waited for included, on the first try;
  *   - a differing row at the arbiter key refuses the key (child, test, attempt), its witness that key;
- *   - a row at slot with the arbiter key free refuses slot: by the probe, its witness the requested slot, where the
- *     statement's snapshot sees the occupant; otherwise by PostgreSQL's 23505 after the wait, a typed refusal on slot's
- *     law, never an abort or a defect, its witness the stated slot where an array states one distinct slot value, and
- *     `unreported` where it states several or the rows are a query's, which the host does not hold;
+ *   - a row at slot with the arbiter key free refuses slot by the probe, its witness the requested slot, where the
+ *     statement's snapshot sees the occupant; otherwise PostgreSQL's 23505 after the wait is an unseen occupant, a
+ *     TransientFailure UnseenOccupant, and B run again, as an application runs it, sees A's committed row there and is
+ *     refused by the probe the same way, on its second try and never a third;
  *   - every other request is inserted, and a call that inserts any row is accepted with that count, a query member's
  *     reading back through delta.added exactly the rows it made.
  * - The table ends as the serial order leaves it: one row per key.
  *
- * Oracle: the serial model below, over the stated rows alone. The probe's refusal, both arbiter waits, every 23505
- * witness and both met rows read back are required features, among every other kind of answer; a witness whose turn
+ * - Each call runs once, but B after an unseen occupant, which runs twice.
+ *
+ * Oracle: the serial model below, over the stated rows alone. The probe's refusal, both arbiter waits, an unseen
+ * occupant through either form and both met rows read back are required features, among every other kind of answer; a witness whose turn
  * aims at a pending one that depends on the form or on two of B's requests runs a case constructed to reach it
  * (`aims`).
  */
@@ -80,6 +81,7 @@ import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedEntries } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
+import { triedUntilAnswered } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
 import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -95,9 +97,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 		situations: [
 			"an exact repeat of a row in flight, after waiting",
 			"a differing row at the arbiter key in flight, refused after waiting",
-			"a 23505 at slot after waiting, its stated slot the witness",
-			"a 23505 at slot after waiting, unreported among several slots",
-			"a 23505 at slot after waiting, unreported for a query's rows",
+			"an unseen occupant at slot after waiting, then the probe's refusal",
+			"an unseen occupant at slot after waiting through the query member",
 			"an exact repeat of a visible row",
 			"a row in flight met, read back",
 			"a visible row met, read back",
@@ -144,16 +145,6 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									writeAnswerOf(
 										db.workload.start.once({ params: {}, facts: { insert: { Sitting: [] } } })
 									)
-								)
-								assert.equal(
-									a.ctx.isolation,
-									"readCommitted",
-									"generate certifies learner READ COMMITTED"
-								)
-								assert.equal(
-									b.ctx.isolation,
-									"readCommitted",
-									"generate certifies learner READ COMMITTED"
 								)
 								const { holder } = yield* openActors(s, {
 									holder: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -243,8 +234,9 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 													read
 												)
 									)
-								const start = (form: Form, rows: ReadonlyArray<Request>): Effect.Effect<Ran> =>
-									Effect.result(
+								/** B's call, run again after each TransientFailure as an application runs it, its runs counted. */
+								const start = (form: Form, rows: ReadonlyArray<Request>) =>
+									triedUntilAnswered(
 										form === "array"
 											? Effect.map(
 													writeAnswerOf(
@@ -318,7 +310,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									yield* holder.perform({ _tag: "Commit" })
 								}
 								const ranHeld = ranA ?? (yield* Fiber.join(fiberA))
-								const ranB = yield* Fiber.join(fiberB)
+								const triedB = yield* Fiber.join(fiberB)
+								const ranB: Ran = triedB.ran
 								const final = yield* state
 								const departures = Arr.filter(
 									[
@@ -327,6 +320,9 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 											: undefined,
 										departure(ranHeld, first.expected, "A", final),
 										departure(ranB, second.expected, "B", final),
+										triedB.tries === second.tries
+											? undefined
+											: `B ran ${triedB.tries} times, where the model has it answer on its ${second.tries === 1 ? "first try" : "second, after an unseen occupant"}`,
 										holding && (observed === "waited") !== second.waits
 											? `B ${second.waits ? "ended without waiting for A, where it meets a row A holds" : "waited for A, where it meets none of A's rows"}`
 											: undefined
@@ -366,7 +362,13 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 				original: '\t\tcase "rejected":\n\t\tcase "outside":\n\t\t\treturn violation\n',
 				replacement:
 					'\t\tcase "outside":\n\t\t\treturn violation\n\t\tcase "rejected":\n\t\t\treturn { kind: "failed", error: new ExecutionFailure({ reason: failure }) }\n',
-				why: "A law violation PostgreSQL reports is an operational failure, not a typed refusal: B meeting slot's row A held uncommitted fails after the wait with a 23505 instead of being refused on slot's law."
+				why: "A law violation is an operational failure, not a typed refusal: B meeting a differing row A held uncommitted at the arbiter key fails after the wait instead of being refused on the key's law."
+			},
+			{
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
+				original: "\tsqlstates.uniqueViolation,\n",
+				replacement: "",
+				why: "An unseen occupant's 23505 left a refusal: B meeting slot's row A held uncommitted is refused on slot's law on its first try, where the serial order has its 23505 a TransientFailure and its second try the probe's refusal."
 			}
 		]
 	})

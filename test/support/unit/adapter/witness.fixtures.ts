@@ -4,7 +4,6 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	aimed,
 	array,
-	boolean,
 	constant,
 	element,
 	type Gen,
@@ -20,7 +19,7 @@ import { Array as Arr, Predicate, String as Str } from "effect"
 import { TransientFailure } from "#adapter/errors/execution.ts"
 import { type FailureOrigin } from "#adapter/outcomes/index.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
-import { EntryName, type StoredRelationName } from "#compiler/core/ids.ts"
+import { type ConstraintName, EntryName, type StoredRelationName } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import type { LawField } from "#compiler/ir/law.ts"
@@ -31,7 +30,7 @@ import type { ConstraintLaw, ConstraintLawOf, DomainUse } from "#compiler/laws/m
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { type SchemaArtifacts, schemaArtifacts } from "#compiler/program/schema.ts"
 import { changeTag, type ConcurrentChangeTag, keyTag } from "#compiler/runtime/write/refusal.ts"
-import type { UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { WriteStep } from "#compiler/runtime/write/steps.ts"
 import type { Refuser, StatementAt } from "#compiler/runtime/write/witness.ts"
 import { own } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -52,12 +51,10 @@ import { type DrawnSchema } from "#test/support/served-login.ts"
  * table or domain, a law's identity, a name of no installation, or none; the schema it reports, the installation's,
  * another or none; the table or data type, the constraint's owner, another of the installation, another domain or
  * none; and a DETAIL grizzle's refusal or concurrent change encodes, prose, or none. It is raised at a drawn origin of a
- * write's flight: a statement of each step kind writing drawn relations, with the unique aborts its statement lists, a
- * read-back, or the COMMIT.
+ * write's flight: a statement of each step kind writing drawn relations, a read-back, or the COMMIT.
  *
  * The oracle is the classification rules (outcomes/index.ts and witness/classify.ts) restated over the installation's
- * constraint list, its laws and its rosters: SERIALIZABLE's 40001 and 40P01, and a 23505 or 23P01 on a constraint the
- * statement lists as an abort, are TransientFailure; a 40Z01 whose DETAIL names a concurrent change at one of the
+ * constraint list, its laws and its rosters: a deadlock's 40P01 is a TransientFailure; a 40Z01 whose DETAIL names a concurrent change at one of the
  * installation's stored relations is that change's TransientFailure, and one at any other relation (a closed relation
  * of the installation, a name of none) is no outcome the installation reads; a 42Z01
  * names the entry outside which a fact fell where its constraint is a query entry the installation's role writes
@@ -179,6 +176,7 @@ export const keyValueGen = (
 /** Where the statement that raised a report sits in a write's flights, and what it writes. */
 type OriginKind =
 	| "a write statement"
+	| "an insert gating the reported constraint"
 	| "a single statement"
 	| "a family write"
 	| "a member's carrier fill"
@@ -187,17 +185,9 @@ type OriginKind =
 	| "a read-back past the statements"
 	| "the COMMIT"
 
-/** A unique abort the raising statement lists: the reported constraint or another, for one of the reasons. */
-interface AbortSketch {
-	readonly reported: boolean
-	readonly reason: UniqueAbort["reason"]
-	readonly relation: number
-}
-
 interface OriginSketch {
 	readonly kind: OriginKind
 	readonly relations: ReadonlyArray<number>
-	readonly aborts: ReadonlyArray<AbortSketch>
 }
 
 /** What the report's DETAIL holds. */
@@ -259,7 +249,6 @@ interface ReportSketch {
 
 /** The SQLSTATEs a report draws: every one the rules branch on, and others they pass on. */
 const sqlstateDictionary: Arr.NonEmptyReadonlyArray<string> = [
-	sqlstates.serializationFailure,
 	sqlstates.deadlockDetected,
 	sqlstates.uniqueViolation,
 	sqlstates.exclusionViolation,
@@ -290,17 +279,7 @@ const originGen: Gen<OriginSketch> = (source) => ({
 			"the COMMIT"
 		])
 	),
-	relations: source.draw(array(pick, { min: 1, max: 2 })),
-	aborts: source.draw(
-		array(
-			(inner): AbortSketch => ({
-				reported: inner.draw(boolean),
-				reason: inner.draw(element<UniqueAbort["reason"]>(["UnseenOccupant", "PutTargetConflict"])),
-				relation: inner.draw(pick)
-			}),
-			{ min: 0, max: 2 }
-		)
-	)
+	relations: source.draw(array(pick, { min: 1, max: 2 }))
 })
 
 const constraintGen: Gen<ConstraintSketch> = weighted<ConstraintSketch>([
@@ -352,7 +331,7 @@ const refusalGen: Gen<DetailSketch> = (inner) => ({
 
 const changeGen: Gen<DetailSketch> = (inner) => ({
 	kind: "a concurrent change",
-	reason: inner.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "RangeKeyChange"])),
+	reason: inner.draw(element<ConcurrentChangeTag>(["PutTargetConflict"])),
 	relation: inner.draw(pick),
 	at: inner.draw(
 		weighted<ChangeAt>([
@@ -461,16 +440,13 @@ const reportGen: Gen<ReportSketch> = weighted<ReportSketch>([
 			detail: constant<DetailSketch>({ kind: "none" })(source),
 			origin: {
 				...source.draw(originGen),
-				kind: source.draw(element<OriginKind>(["a write statement", "a single statement"])),
-				aborts: [
-					{
-						reported: true,
-						reason: source.draw(
-							element<UniqueAbort["reason"]>(["UnseenOccupant", "PutTargetConflict"])
-						),
-						relation: source.draw(pick)
-					}
-				]
+				kind: source.draw(
+					element<OriginKind>([
+						"a write statement",
+						"a single statement",
+						"an insert gating the reported constraint"
+					])
+				)
 			}
 		})
 	]
@@ -479,25 +455,25 @@ const reportGen: Gen<ReportSketch> = weighted<ReportSketch>([
 /** The position of the one stratum the steps below run in. */
 const firstStratum = defined(strataAt(["the one stratum"])[0], "the one stratum's position")[0]
 
-/** A write step into `relation`, its fields the least a write step holds, listing `aborts`. */
-const writeOf = (
-	relation: StoredRelationName,
-	aborts: ReadonlyArray<UniqueAbort>
-): Extract<WriteStep, { readonly kind: "write" }> => ({
+/** A write step into `relation`, its fields the least a write step holds. */
+const writeOf = (relation: StoredRelationName): Extract<WriteStep, { readonly kind: "write" }> => ({
 	kind: "write",
 	stratum: firstStratum,
 	action: 0,
 	relation,
 	result: { kind: "delete", relation, mode: "exact", columns: [], fields: [], key: [] },
-	needs: always,
-	uniqueAborts: aborts
+	needs: always
 })
 
-/** The origin a sketch is over an installation's stored relations, and the relations its statement writes. */
+/**
+ * The origin a sketch is over an installation's stored relations, and the relations its statement writes: an insert
+ * gating the reported constraint is an insert's write step whose INSERT the statement gates on `reported`
+ * (InsertResult `unseen`), none where the report names no constraint.
+ */
 export const originOf = (
 	o: OriginSketch,
 	relations: Arr.NonEmptyReadonlyArray<StoredRelationName>,
-	aborts: ReadonlyArray<UniqueAbort>
+	reported: ConstraintName | undefined
 ): {
 	readonly origin: FailureOrigin
 	readonly written: ReadonlyArray<StoredRelationName>
@@ -511,15 +487,32 @@ export const originOf = (
 	})
 	switch (o.kind) {
 		case "a write statement":
-			return statement(writeOf(first, aborts), [first])
+			return statement(writeOf(first), [first])
+		case "an insert gating the reported constraint":
+			return statement(
+				{
+					...writeOf(first),
+					result: {
+						kind: "insert",
+						relation: first,
+						variant: "protocol",
+						of: "insert",
+						proposes: "every",
+						columns: [],
+						fields: [],
+						key: [],
+						unseen: reported === undefined ? [] : [reported]
+					}
+				},
+				[first]
+			)
 		case "a single statement": {
 			const written = Arr.map(o.relations, relationAt)
 			return statement(
 				{
 					kind: "single",
 					stratum: firstStratum,
-					parts: Arr.map(written, (r) => ({ step: writeOf(r, []), width: 1 })),
-					uniqueAborts: aborts
+					parts: Arr.map(written, (r) => ({ step: writeOf(r), width: 1 }))
 				},
 				written
 			)
@@ -601,7 +594,7 @@ export const reasonOf = (
 	kind: "transient",
 	reason: reason._tag,
 	relation: Predicate.hasProperty(reason, "relation") ? reason.relation : undefined,
-	constraint: Predicate.hasProperty(reason, "constraint") ? String(reason.constraint) : undefined
+	constraint: Predicate.hasProperty(reason, "constraint") ? reason.constraint : undefined
 })
 
 export type WitnessFeature =
@@ -617,10 +610,9 @@ export type WitnessFeature =
 	| "a concurrent change"
 	| "outside an entry"
 	| "execution: a precheck naming no entry the role writes through"
-	| "SerializationFailure"
 	| "Deadlock"
-	| "UnseenOccupant"
 	| "PutTargetConflict"
+	| "UnseenOccupant"
 	| "defect on a code domain"
 	| "defect on a bits domain"
 	| "execution: another schema"
@@ -745,7 +737,7 @@ const sharedDomainCase: Gen<WitnessSketch> = witnessOf(
 		constraint: { kind: "an installed constraint", pick: source.draw(pick) },
 		schema: "the installation's",
 		owner: "the constraint's own",
-		origin: { ...source.draw(originGen), kind: "a write statement", aborts: [] }
+		origin: { ...source.draw(originGen), kind: "a write statement" }
 	})
 )
 
@@ -767,7 +759,7 @@ const closedChangeCase: Gen<WitnessSketch> = witnessGen((source) => ({
 	sqlstate: sqlstates.grizzleConcurrentChange,
 	detail: {
 		kind: "a concurrent change",
-		reason: source.draw(element<ConcurrentChangeTag>(["PutTargetConflict", "RangeKeyChange"])),
+		reason: source.draw(element<ConcurrentChangeTag>(["PutTargetConflict"])),
 		relation: source.draw(pick),
 		at: "a closed relation"
 	}

@@ -149,10 +149,10 @@ const quietSession = (state: ModelState, holder: number, session: number): boole
  * Whether a serial driver can perform `action` in `state` without waiting on another session's transaction. A direct
  * session holds its transaction, and every lock its statements took, from its direct-begin to its direct-end; while it
  * does, the only actions that never wait behind it are its own, catalog reads (opening a Db, a drift with nothing
- * pending: one that resumes pending folders is a migration), a Db's read
- * (SERIALIZABLE snapshots never wait on row locks), a close, and any action on a session that sends no statement. A
- * write, a migration, a catalog change or a second direct transaction could wait on the holder's locks,
- * which only a concurrent driver resolves.
+ * pending: one that resumes pending folders is a migration), a Db's read (a READ ONLY read takes no row lock and waits
+ * on none a direct writer holds), a close, and any action on a session that sends no statement. A write, a migration, a
+ * catalog change or a second direct transaction could wait on the holder's locks, which only a concurrent driver
+ * resolves.
  */
 export const serial = (state: ModelState, action: Action): boolean =>
 	Option.match(
@@ -570,16 +570,15 @@ export const judged = (
 	})
 
 /**
- * What a serial program does after PostgreSQL's SSI refused one of its actions: nothing, for every other answer; the
- * call again, for a Db call's TransientFailure, which changed nothing; or its transaction again, for a direct writer's
- * 40001 at a statement or its COMMIT, with what that transaction had sent. While a direct writer's transaction is open a
- * serial program commits no other write (`serial`), so none of its sessions is the other half of a conflict, and a
- * refusal is the cluster's load deciding: SSI refuses a lone transaction once it has summarized old ones (docs/errors-and-concurrency.md
- * "Transactions and concurrency").
+ * What a serial program does after PostgreSQL's SSI refused one of its actions: nothing, for every other answer; or its
+ * transaction again, for a direct SERIALIZABLE writer's 40001 at a statement or its COMMIT, with what that transaction
+ * had sent. While a direct writer's transaction is open a serial program commits no other write (`serial`), so none of
+ * its sessions is the other half of a conflict, and a refusal is the cluster's load deciding: SSI refuses a lone
+ * transaction once it has summarized old ones. A Db call, which runs no SERIALIZABLE transaction, meets no transient
+ * refusal in a serial program: a deadlock and a put target conflict each need a concurrent transaction.
  */
 type Rerun =
 	| { readonly kind: "answered" }
-	| { readonly kind: "call" }
 	| {
 			readonly kind: "transaction"
 			readonly session: number
@@ -589,9 +588,6 @@ type Rerun =
 	  }
 
 const rerunOf = (state: ModelState, action: Action, observation: Observation): Rerun => {
-	if (observation.kind === "transient") {
-		return { kind: "call" }
-	}
 	if (
 		(action.kind !== "direct" && action.kind !== "direct-end") ||
 		observation.kind !== "refused" ||
@@ -614,12 +610,11 @@ const rerunOf = (state: ModelState, action: Action, observation: Observation): R
 /**
  * An action performed as a serial program's caller performs it, and judged (judged): an answer SSI decided by the
  * cluster's load (Rerun) is first held to the model as one of its branches, then the action runs again, as
- * test/support/transient.ts untilAnswered runs a call: a Db call from the state it ran in, once the real system is checked
- * to stand where it stood; a direct writer's statement or COMMIT once its transaction is begun again (RealWorld.rebegin),
- * from the state with the transaction as it was begun again (rebegun), so the model holds the draws its inserts made
- * this time, never those the refused transaction showed. No count bounds it, and a refusal the load never stops hangs
- * its case. A case's notes, the actions it draws after and the seeds its steered phase mutates are then the answer's
- * alone, the same on a quiet cluster and a loaded one.
+ * test/support/transient.ts untilAnswered runs a call: a direct writer's statement or COMMIT once its transaction is
+ * begun again (RealWorld.rebegin), from the state with the transaction as it was begun again (rebegun), so the model
+ * holds the draws its inserts made this time, never those the refused transaction showed. No count bounds it, and a
+ * refusal the load never stops hangs its case. A case's notes, the actions it draws after and the seeds its steered
+ * phase mutates are then the answer's alone, the same on a quiet cluster and a loaded one.
  */
 const answered = (
 	world: RealWorld,
@@ -633,9 +628,6 @@ const answered = (
 		switch (rerun.kind) {
 			case "answered":
 				return taken
-			case "call":
-				yield* checkState(world, state, { _tag: "step", index, action: Formatter.format(action) })
-				return yield* answered(world, state, action, index)
 			case "transaction": {
 				const answers = yield* world.rebegin(
 					rerun.session,

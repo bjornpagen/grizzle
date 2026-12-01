@@ -993,7 +993,9 @@ const reasonKey = (reason: CompileReason): string => {
 		case "StaleDerivedRead":
 		case "UnorderableStratum":
 		case "ReadBackCrossesStatements":
-		case "NoReadCommittedForm":
+		case "BorrowRefused":
+		case "UnrankedLock":
+		case "LockOrderCycle":
 		case "UninstalledDomain":
 		case "UninstalledFunction":
 		case "UninstalledIndex":

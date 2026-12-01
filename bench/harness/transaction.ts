@@ -29,7 +29,7 @@ import type { BenchSession } from "#bench/harness/session.ts"
 import { measureWal, type WalDelta } from "#bench/harness/wal.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { beginSerializable } from "#test/support/substrate/session.ts"
+import { beginReadCommitted } from "#test/support/substrate/session.ts"
 
 /**
  * One transaction under measurement (R12).
@@ -250,7 +250,7 @@ const run = Effect.fn("run")(function* (
 	const begun = yield* attempt(
 		clock.time(
 			"beginMs",
-			session.values(`${beginSerializable}${plan.readOnly ? " READ ONLY" : ""}`, [])
+			session.values(`${beginReadCommitted}${plan.readOnly ? " READ ONLY" : ""}`, [])
 		),
 		(error) => failedAt(error, "begin")
 	)

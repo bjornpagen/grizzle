@@ -109,12 +109,12 @@ const openReading = {
 } as const satisfies Reading<OpenReason["_tag"], "open">
 
 /**
- * Why a read failed, by its reason, and its refusals by SERIALIZABLE and by the fence by their class, a session never
+ * Why a read failed, by its reason, and its refusal by the fence by its class, a session never
  * had aside (connectCallError): a connection broken while it ran is `transport`, since a read commits nothing; the
  * host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
  * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a domain's or a pattern's domain
- * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; a serialization
- * failure or a deadlock is `transient`; the fence's refusal is `stale`; the rest is the server's or the driver's: pg's
+ * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; the fence's refusal
+ * is `stale`; the rest is the server's or the driver's: pg's
  * refusal of a query on a connection still standing (DriverFailure) is no connection broken, so it is `failed`, and so
  * is a session that does not load pg_plan_advice (AdviceUnloaded), which every call meets until the database loads it.
  */
@@ -131,7 +131,6 @@ const readReading = {
 	EncodingFailure: "input",
 	InputTooLarge: "input",
 	CallInputRefused: "input",
-	TransientFailure: "transient",
 	StaleSnapshot: "stale",
 	AdviceUnloaded: "failed"
 } as const satisfies Reading<
@@ -143,7 +142,7 @@ const readReading = {
  * Why a write failed, by the reason of its transport's or its execution's failure, and by its class
  * otherwise, a session never had aside (connectCallError): its session broke before its COMMIT was sent, `transport`;
  * a relation input past its bound, or an input the host refused, `input`; a parameter's value PostgreSQL refused by its
- * pattern as it bound it, `paramRejected`, naming the parameter; a serialization failure or a concurrent writer's
+ * pattern as it bound it, `paramRejected`, naming the parameter; a deadlock or a concurrent writer's
  * change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered, `commitUnknown`; the rest is the
  * server's or the driver's: pg's refusal of a query or a ROLLBACK on a connection still standing (DriverFailure), which
  * broke no connection and leaves the transaction's end unproven, is `failed`, and so is a session that does not load
@@ -503,11 +502,6 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 			}
 			return messageErrors[readReading[reason._tag]](error.message)
 		}
-		case "TransientFailure":
-			return callError(readReading.TransientFailure, {
-				message: error.message,
-				reason: error.reason._tag
-			})
 		case "StaleSnapshot":
 		case "AdviceUnloaded":
 			return messageErrors[readReading[error._tag]](error.message)

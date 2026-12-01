@@ -7,6 +7,7 @@ import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload, workloadState } from "#compiler/program/workload/value.ts"
+import { variantsEntries } from "#compiler/program/workload/change.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -90,13 +91,14 @@ const sittingWith =
 		sitting: source.draw(reads)
 	})
 
-/** The situations the property must reach: each fixture, each certified level, a live table one writes, reads kept or none. */
+/** The situations the property must reach: each fixture, a role whose writes borrow and one whose borrow none, a live
+ * table a role writes, reads kept or none. */
 export const certificationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
 	"the sitting shape",
 	"the platform",
-	"a role certified READ COMMITTED",
-	"a role certified SERIALIZABLE",
-	"a live table a READ COMMITTED role writes",
+	"a role whose writes borrow a lock",
+	"a role whose writes borrow none",
+	"a live table a role writes",
 	"no read kept",
 	"a read kept"
 ]
@@ -105,8 +107,8 @@ const everyRead = constant<ReadonlyArray<SittingRead>>(sittingReads)
 
 /**
  * The cases, aimed at each situation: the sitting shape, its reads drawn; the platform, its reads drawn where it runs;
- * the sitting shape given every read, whose draft keeps reads over every relation its roles write, a READ COMMITTED
- * role's and a SERIALIZABLE one's among them; and given none, which keeps no read.
+ * the sitting shape given every read, whose draft keeps reads over every relation its roles write, a borrowing role's
+ * and one's that borrows none among them; and given none, which keeps no read.
  */
 export const caseGen = aimed<Case, Feature>(anyCaseGen, [
 	["the sitting shape", sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length }))],
@@ -117,9 +119,9 @@ export const caseGen = aimed<Case, Feature>(anyCaseGen, [
 			sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
 		})
 	],
-	["a role certified READ COMMITTED", sittingWith(everyRead)],
-	["a role certified SERIALIZABLE", sittingWith(everyRead)],
-	["a live table a READ COMMITTED role writes", sittingWith(everyRead)],
+	["a role whose writes borrow a lock", sittingWith(everyRead)],
+	["a role whose writes borrow none", sittingWith(everyRead)],
+	["a live table a role writes", sittingWith(everyRead)],
 	["no read kept", sittingWith(constant([]))],
 	["a read kept", sittingWith(everyRead)]
 ])
@@ -127,9 +129,9 @@ export const caseGen = aimed<Case, Feature>(anyCaseGen, [
 export type Feature =
 	| "the sitting shape"
 	| "the platform"
-	| "a role certified READ COMMITTED"
-	| "a role certified SERIALIZABLE"
-	| "a live table a READ COMMITTED role writes"
+	| "a role whose writes borrow a lock"
+	| "a role whose writes borrow none"
+	| "a live table a role writes"
 	| "no read kept"
 	| "a read kept"
 
@@ -268,7 +270,24 @@ export const draftOf = (c: Case, platformReads: ReadonlyArray<string>, withReads
 		const served = draft.served
 		assert.ok(served.kind === "logins", "a schema with a login plans its logins")
 		return {
-			certification: served.certification,
+			borrows: draft.derived.borrows,
+			locks: new Map(
+				Arr.flatMap([...served.logins], ([login, planned]) =>
+					Arr.map(
+						[...planned.roles],
+						([name, role]) =>
+							[
+								`${login}.${name}`,
+								Arr.flatMap([...role.members], ([member, variants]) =>
+									Arr.map(variantsEntries(variants), (entry) => ({
+										member,
+										borrows: entry.compiled.locks.borrows
+									}))
+								)
+							] as const
+					)
+				)
+			),
 			kept: built.kept,
 			live: new Set(
 				draft.snapshot.live.kind === "none"

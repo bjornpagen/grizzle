@@ -155,8 +155,7 @@ export interface RealWorld {
 	 * Begins a case in the caller's scope: closes every session left (rolling back open direct transactions), replaces
 	 * every base fact with `reality` as the owner, and restarts session ids at 0. Every direct writer the case begins after
 	 * it lives in that scope, so its transaction ends when the case does, however the case ends: never left open for a
-	 * later case's reset, which a shared world may not reach for minutes while each SERIALIZABLE snapshot it holds keeps
-	 * the cluster's SSI cleanup from advancing.
+	 * later case's reset, which a shared world may not reach for minutes while the locks and snapshot it holds stay.
 	 */
 	readonly reset: (reality: HostState) => Effect.Effect<void, SqlError, Scope.Scope>
 	/**
@@ -169,13 +168,13 @@ export interface RealWorld {
 	readonly performed: (action: Action, hidden: ReadonlySet<string>) => Effect.Effect<Performed>
 	readonly probe: (session: number) => Effect.Effect<Probe>
 	/**
-	 * Direct session `session`'s transaction begun again, as its writer runs a transaction again after PostgreSQL refused
-	 * it with 40001 for the cluster's load (drive/index.ts answered, schedules/worlds.ts): at `isolation`, on the
-	 * session's own connection while it is open, on a new one of `login` once its COMMIT closed it, then `sent` in order,
-	 * the session's every statement, so the session stands where it stood before the refused statement or COMMIT. It
-	 * answers what each statement answered this time, a draw an insert made shown anew: ok or rows, since no session the
-	 * caller drives touched what they read meanwhile; one refused with 40001 begins the transaction again, and any other
-	 * answer is a defect of the run.
+	 * Direct session `session`'s transaction begun again, as its writer runs a transaction again after PostgreSQL
+	 * refused its SERIALIZABLE transaction with 40001 for the cluster's load (drive/index.ts answered,
+	 * schedules/worlds.ts): at `isolation`, on the session's own connection while it is open, on a new one of `login`
+	 * once its COMMIT closed it, then `sent` in order, the session's every statement, so the session stands where it
+	 * stood before the refused statement or COMMIT. It answers what each statement answered this time, a draw an insert
+	 * made shown anew: ok or rows, since no session the caller drives touched what they read meanwhile; one refused
+	 * with 40001 begins the transaction again, and any other answer is a defect of the run.
 	 */
 	readonly rebegin: (
 		session: number,

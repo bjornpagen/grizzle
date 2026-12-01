@@ -470,13 +470,6 @@ export class Transform {
 					? item
 					: { ...item, table, by, filter }
 			}
-			case "met": {
-				const table = this.name(item.table, "relation")
-				const filter = this.exprs(item.filter)
-				return table === item.table && filter === item.filter ? item : { ...item, table, filter }
-			}
-			case "metRows":
-				return item
 			case "cte":
 			case "enclosing":
 			case "transition":
@@ -812,7 +805,7 @@ export class Transform {
 	}
 
 	onConflict(c: OnConflict): OnConflict {
-		if (c.kind === "constraint" || c.kind === "every") {
+		if (c.kind === "constraint") {
 			return c
 		}
 		const action = this.conflictAction(c.action)
@@ -1480,7 +1473,6 @@ export class Transform {
 					? s
 					: { ...s, name, params, returns }
 			}
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger": {
@@ -1574,8 +1566,7 @@ export class Transform {
 			case "delete":
 			case "merge":
 				return this.dml(s)
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
 			case "setConstraintsImmediate":
@@ -1601,7 +1592,6 @@ export class Transform {
 			case "alterRowType":
 			case "adoptRole":
 			case "endHolders":
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createJudgeLog":
@@ -2197,19 +2187,6 @@ class Visit {
 				])
 				return
 			}
-			case "met": {
-				inKeyOrder(item, [
-					[
-						"filter",
-						each(item.filter, (e) => {
-							this.expr(e)
-						})
-					]
-				])
-				return
-			}
-			case "metRows":
-				return
 			case "derived": {
 				inKeyOrder(item, [
 					[

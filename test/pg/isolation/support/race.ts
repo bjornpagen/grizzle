@@ -12,7 +12,6 @@ import {
 } from "#adapter/served/load.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { identity } from "#compiler/core/identity.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { AnyLogin, AnyRole, AnySchema } from "#compiler/public/schema.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
@@ -44,8 +43,7 @@ export interface Shape {
 
 /**
  * A shape installed as `grizzle generate` drafts and serves it: the installation, its names, each role's ChangeSets and
- * reads as its served file loads them, the level each role's served writes begin at, the one generate certifies it at,
- * and the BEGIN of a write at each level, as the served file states them.
+ * reads as its served file loads them, and the BEGIN of a write, READ COMMITTED, as the served file states it.
  */
 export interface InstalledShape {
 	readonly installed: Installed
@@ -53,8 +51,7 @@ export interface InstalledShape {
 	readonly shape: Shape
 	readonly changes: ReadonlyMap<string, ReadonlyMap<string, LoadedChange>>
 	readonly reads: ReadonlyMap<string, ReadonlyMap<string, LoadedRead>>
-	readonly levels: ReadonlyMap<string, Isolation>
-	readonly writeBegins: LoadedLogin["session"]["begin"]["write"]
+	readonly writeBegin: LoadedLogin["session"]["begin"]["write"]
 }
 
 /**
@@ -112,7 +109,7 @@ const servedOf = (loaded: LoadedLogin) => ({
 			)
 		])
 	),
-	writeBegins: loaded.session.begin.write,
+	writeBegin: loaded.session.begin.write,
 	changes: new Map(
 		Arr.map(loaded.roles, (r) => [
 			r.name,
@@ -124,13 +121,12 @@ const servedOf = (loaded: LoadedLogin) => ({
 				)
 			)
 		])
-	),
-	levels: new Map(Arr.map(loaded.roles, (r) => [r.name, r.isolation] as const))
+	)
 })
 
 /**
  * The installation of `build(name)` as `grizzle generate` drafts and serves it, all but its install: its draft under
- * `name` (install-migrate.ts generatedDraft), each role at the level generate certifies it at, the shape built under
+ * `name` (install-migrate.ts generatedDraft), the shape built under
  * `name`, and its login's served file of the draft, loaded.
  */
 const shapePlan = (build: (name: string) => Shape, name: string) =>
@@ -326,15 +322,9 @@ export const callStatements = (
 			: [first, ...rest]
 	})
 
-/** The level `role`'s served writes begin at in `s`, the one generate certifies it at (InstalledShape levels). */
-export const servedLevel = (s: InstalledShape, role: string): Isolation =>
-	defined(s.levels.get(role), `the served level of role ${role}`)
 
 /**
- * The BEGIN of a call of `role` in `s`: the one its served writes send, at the level generate certifies it at
- * (servedLevel), as the served file states it (schedules/types.ts DirectAction `BeginAs`).
+ * The BEGIN of a served write's call in `s`, READ COMMITTED, as the served file states it (schedules/types.ts
+ * DirectAction `BeginAs`).
  */
-export const writeBegin = (s: InstalledShape, role: string): DirectBegin => ({
-	_tag: "BeginAs",
-	sql: s.writeBegins[servedLevel(s, role)]
-})
+export const writeBegin = (s: InstalledShape): DirectBegin => ({ _tag: "BeginAs", sql: s.writeBegin })

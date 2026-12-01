@@ -269,5 +269,19 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 				since: "2026-11-19"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: '\t\t\treturn new CommitRefused({ failure: answer.error })\n\t\tcase "end":\n',
+				replacement:
+					'\t\t\tsession.retire()\n\t\t\treturn new DriverFailure({ operation: "rollback" })\n\t\tcase "end":\n',
+				why: "A refusal of the SET CONSTRAINTS IMMEDIATE before COMMIT is read as the session's failure, not as the commit's checks refused: a call whose deferred foreign key is broken fails with a DriverFailure, never its law, where the program's answer under the database's own defaults is that law's refusal."
+			},
+			{
+				file: "packages/grizzle/src/adapter/apply/run.ts",
+				original: '\t\t\trunFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [\n',
+				replacement: '\t\t\trunFramed(session, { ...frame, end: "ROLLBACK" }, [\n',
+				why: "The diagnosis flight sends the SET CONSTRAINTS IMMEDIATE again, which refuses before its witness query answers: the diagnosis dies on a COMMIT's checks where it reads the key the refusal met."
+			}
+		]
 	})

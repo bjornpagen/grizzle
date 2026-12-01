@@ -446,10 +446,9 @@ const cleared = (
 	clearRows(seat.session, tablesGroup(Arr.map(relations, seat.table)))
 
 /**
- * Replaces every row of the relations with what `statements` write: the relations emptied (cleared), then one
- * SERIALIZABLE transaction of the statements, which reads no version a serializable transaction wrote (substrate/
- * replace.ts replaceRows), so it is never an SSI pivot and the case it starts meets only its own state and leaves its
- * rows for the next replacement: its verdict, a refusal's moment counted over `statements`.
+ * Replaces every row of the relations with what `statements` write: the relations emptied (cleared), then one READ
+ * COMMITTED transaction of the statements (substrate/replace.ts replaceRows), so the case it starts meets only its own
+ * state and leaves its rows for the next replacement: its verdict, a refusal's moment counted over `statements`.
  */
 export const replaced = (
 	seat: Seat,

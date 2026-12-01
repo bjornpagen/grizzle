@@ -19,7 +19,6 @@ import {
 	type CreateConstraintTrigger,
 	type CreateTransitionTrigger,
 	type CreateImmutableGuardTrigger,
-	type CreateGuardTrigger,
 	type CreateLiveSecret,
 	type CreateIndex,
 	type CreateStoredTable,
@@ -122,11 +121,6 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly create: CreateIndex
 	  }
 	| {
-			readonly kind: "isolationTrigger"
-			readonly object: O
-			readonly create: CreateGuardTrigger
-	  }
-	| {
 			readonly kind: "lawTrigger"
 			readonly object: O
 			readonly create: CreateConstraintTrigger | CreateTransitionTrigger
@@ -140,7 +134,6 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly kind:
 				| "refusalFunction"
 				| "borrowFunction"
-				| "isolationFunction"
 				| "snapshotGuard"
 				| "ruleJudge"
 				| "lawFunction"
@@ -381,10 +374,6 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return s?.kind === "createIndex"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE INDEX")
-		case "isolationTrigger":
-			return s?.kind === "createGuardTrigger"
-				? { kind: o.kind, object: o, create: s }
-				: malformed("a table's isolation trigger installed by its CREATE TRIGGER")
 		case "lawTrigger":
 			return o.ddl.length === 1 &&
 				(s?.kind === "createConstraintTrigger" || s?.kind === "createTransitionTrigger")
@@ -398,7 +387,6 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("a table's immutability guard trigger installed by its CREATE TRIGGER")
 		case "refusalFunction":
 		case "borrowFunction":
-		case "isolationFunction":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
@@ -577,7 +565,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 	}
 }
 
-/** The table an object belongs to, read off its view: a relation's own, the table an index, a law or isolation trigger, a constraint or a law column is on, and the ledger's. Every other kind
+/** The table an object belongs to, read off its view: a relation's own, the table an index, a law trigger, a constraint or a law column is on, and the ledger's. Every other kind
  * stands outside any table. */
 export const objectTable = (o: AnyObject): ObjectName | undefined => {
 	const v = installed(o)
@@ -592,7 +580,6 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 			return v.create.name
 		case "index":
 		case "uniqueIndex":
-		case "isolationTrigger":
 		case "immutableTrigger":
 		case "lawTrigger":
 			return v.create.table
@@ -612,7 +599,6 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "refusalFunction":
 		case "borrowFunction":
 		case "headStamp":
-		case "isolationFunction":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
@@ -706,7 +692,7 @@ export interface BuiltOver<O extends AnyObject = ManifestObject> {
  * rename) asks it here: an index reads its keys, INCLUDE columns and predicate; a constraint its own, `constraint` giving the definition of one declared inside its table's CREATE TABLE; a law column
  * the columns its generation reads, a partial term
  * those of its selection and its term, and a constant none. Nothing
- * else is built over a table's columns: a table holds them, a table's isolation trigger reads none, and every other kind
+ * else is built over a table's columns: a table holds them, and every other kind
  * stands outside any table. */
 export const builtOver = <O extends AnyObject>(
 	v: Installed<O>,
@@ -739,13 +725,11 @@ export const builtOver = <O extends AnyObject>(
 		case "storedTable":
 		case "refusalFunction":
 		case "borrowFunction":
-		case "isolationFunction":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard":
 		case "immutableTrigger":
-		case "isolationTrigger":
 		case "worldFunction":
 		case "role":
 		case "membership":
@@ -845,7 +829,6 @@ const objectParts = <O extends AnyObject>(
 		case "lawColumn":
 			return [{ kind: "column", table: v.table, name: v.column, definition: v.definition }]
 		case "table":
-		case "isolationTrigger":
 		case "immutableTrigger":
 		case "lawTrigger":
 		case "constant":
@@ -853,7 +836,6 @@ const objectParts = <O extends AnyObject>(
 		case "storedTable":
 		case "refusalFunction":
 		case "borrowFunction":
-		case "isolationFunction":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":

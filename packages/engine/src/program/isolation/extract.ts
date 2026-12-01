@@ -9,6 +9,7 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import {
 	type Binding,
 	bindingRows,
+	bindingText,
 	type CteFacts,
 	type CteUse,
 	type FieldBinding,
@@ -23,8 +24,8 @@ import {
 	sameBinding,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
+import type { KeySource } from "#compiler/core/certificate.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type Assignment,
@@ -45,6 +46,7 @@ import {
 	overRowsOf,
 	type ProbeColumn,
 	type QualifiedFunctionRef,
+	cteColumns,
 	selectColumns,
 	type SetOperation,
 	type SqlStatement,
@@ -71,9 +73,7 @@ import { printExpr, printObjectName } from "#compiler/sql/print.ts"
  *   table a statement of the role makes directly to the rows it admits; none for any other table, and none where the
  *   role's policy admits every row. Its WITH CHECK only refuses, which no fact of a read states;
  * - `definitionOf`: the definition of the role's view of a query entry, whose reads are its owner's (physical/ddl/roles.ts
- *   worldView), with the view's columns, one per column of its definition; none for any other table;
- * - `arbitersOf`: the columns of each object an ON CONFLICT DO NOTHING with no target arbitrates on a relation's table,
- *   its primary key, each UNIQUE and each range key, each by the columns of its fields, a law column's left out.
+ *   worldView), with the view's columns, one per column of its definition; none for any other table.
  */
 export interface ExtractNames {
 	readonly relationOf: (table: ObjectName) => string | undefined
@@ -82,7 +82,6 @@ export interface ExtractNames {
 	readonly bodyOf: (fn: QualifiedFunctionRef) => Expr | undefined
 	readonly policyOf: (table: ObjectName) => Expr | undefined
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
-	readonly arbitersOf: (relation: string) => ReadonlyArray<ReadonlyArray<string>>
 }
 
 /** A view's definition (ExtractNames `definitionOf`): its query, and the view's column each of its targets is, in order. */
@@ -113,11 +112,10 @@ export const argumentColumn = (position: number): string => `${position}`
 type Polarity = "positive" | "negated" | "both"
 
 /**
- * What a name a core sees is: a stored table's alias, whose values the statement reads (Stored), an own source's, whose
- * values are the call's own (OwnRows), or an INSERT's met rows, any number of them, named by their source, which a `met`
- * source reads through.
+ * What a name a core sees is: a stored table's alias, whose values the statement reads (Stored), or an own source's,
+ * whose values are the call's own (OwnRows).
  */
-type Named = Stored | OwnRows | MetRows
+type Named = Stored | OwnRows
 
 /**
  * A stored table's alias as a core sees it, by the statement's node that names it (`at`): its FROM source, a MERGE's or
@@ -151,13 +149,12 @@ const storedAt = (
 	}
 }
 
-/** The name of a source nameOf finds a stored table's: a table's, a renaming projection's, a probe's or a met row's. */
+/** The name of a source nameOf finds a stored table's: a table's, a renaming projection's or a probe's. */
 const storedOf = (source: FromSource, names: ExtractNames): Stored => {
 	switch (source.kind) {
 		case "table":
 		case "read":
 		case "probe":
-		case "met":
 			return storedAt(source, source.table, undefined, names)
 		case "derived": {
 			const projection = projectionOf(source)
@@ -168,13 +165,12 @@ const storedOf = (source: FromSource, names: ExtractNames): Stored => {
 		}
 		case "cte":
 		case "context":
-		case "metRows":
 		case "enclosing":
 		case "transition":
 		case "function":
 		case "arrays":
 		case "values":
-			defect("only a table, a renaming projection, a probe or a met row names a stored table")
+			defect("only a table, a renaming projection or a probe names a stored table")
 	}
 }
 
@@ -209,12 +205,6 @@ export type SlotFill =
 	| { readonly kind: "rows" }
 
 type Scope = ReadonlyMap<string, Named>
-
-/** A source of the rows an INSERT proposed and did not insert (sql/ast.ts FromSource `metRows`). */
-type MetRows = Extract<FromSource, { readonly kind: "metRows" }>
-
-/** The row an INSERT's arbitration met for a met row (sql/ast.ts FromSource `met`). */
-type Met = Extract<FromSource, { readonly kind: "met" }>
 
 /** A condition with the names it sees, which a condition pushed into a derived table keeps from where it stands. */
 interface Scoped {
@@ -260,12 +250,47 @@ type CteRef =
 			readonly ctes: Ctes
 			readonly reader: Reader
 	  }
-	| { readonly kind: "write"; readonly body: Exclude<CteBody, { readonly kind: "select" }> }
+	| {
+			readonly kind: "write"
+			readonly body: Exclude<CteBody, { readonly kind: "select" }>
+			readonly columns: ReadonlyArray<string>
+	  }
 	| { readonly kind: "own" }
 
 type Ctes = ReadonlyMap<string, CteRef>
 
 const ownRows: CteRef = { kind: "own" }
+
+/**
+ * The CTEs a WITH names, over those of `outer`, each seeing every one of them: a query read under the scope and the
+ * privileges (`reader`) it is defined in, or a data-modifying CTE's RETURNING rows.
+ */
+const withCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => {
+	const ctes = new Map(outer)
+	for (const cte of w.ctes) {
+		ctes.set(
+			cte.name,
+			cte.query.kind === "select"
+				? {
+						kind: "query",
+						query: cte.query,
+						columns: selectColumns(cte.query),
+						scope,
+						ctes,
+						reader
+					}
+				: { kind: "write", body: cte.query, columns: cteColumns(cte) }
+		)
+	}
+	return ctes
+}
+
+/**
+ * The CTEs a query's own WITH adds to `ctes`, as its columns' bindings read them (Statement.columnBindings): a column
+ * reads a CTE's query by the bindings it carries, which no scope and no reader's privilege changes.
+ */
+const queryCtes = (w: With | undefined, ctes: Ctes): Ctes =>
+	w === undefined ? ctes : withCtes(w, ctes, new Map(), "role")
 
 /**
  * What a body's walk stands in outside every core of its own: nothing, for a statement's own body, or the core of the
@@ -377,11 +402,6 @@ type Found<Top extends Arrival = Arrival> =
 			readonly conditions: ReadonlyArray<Scoped>
 			readonly feeds: Feeds
 			readonly columns: ReadonlyMap<string, string> | undefined
-			/**
-			 * The key columns it reads the row its statement's INSERT met at, where its structure proves that INSERT met it
-			 * (`metSealed`), none for any other read.
-			 */
-			readonly met: ReadonlyArray<string> | undefined
 	  }
 	| {
 			readonly kind: "opaque"
@@ -401,8 +421,13 @@ type DerivedSource = Extract<FromSource, { readonly kind: "derived" }>
  */
 const viewRow = "?view"
 
-/** An INSERT's ON CONFLICT arbitration of the table it writes: its conflict columns, none for a constraint's, and the
- * binding each column it writes carries (insertValues). */
+/**
+ * An INSERT's arbitration of the table it writes: its ON CONFLICT's conflict columns, none for a constraint's; or, an
+ * INSERT of no ON CONFLICT, every column it writes, each row it proposes judged by every unique index and exclusion
+ * constraint of the table, raising at a conflict (PostgreSQL 19 nodeModifyTable.c ExecInsert, execIndexing.c
+ * ExecInsertIndexTuples), so the rows it writes are the rows it proposes; and the binding each column it writes carries
+ * (insertValues).
+ */
 interface Arbitration {
 	readonly table: ObjectName
 	readonly columns: ReadonlyArray<string> | undefined
@@ -756,7 +781,7 @@ const callRow = (q: OperandSelect): boolean => {
  * What a source's alias names: a stored table's values, a derived table's that only renames one's columns among them,
  * or the call's own, of one row (a context's fact, a derived table of one, callRow) or many.
  */
-const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"] | MetRows] => {
+const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"]] => {
 	switch (source.kind) {
 		case "table":
 		case "read":
@@ -766,10 +791,7 @@ const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"]
 		case "context":
 			return [source.alias, "one"]
 		case "probe":
-		case "met":
 			return [source.alias, "table"]
-		case "metRows":
-			return [source.alias, source]
 		case "derived": {
 			const projection = projectionOf(source)
 			if (projection !== undefined) {
@@ -787,44 +809,8 @@ const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"]
 }
 
 /**
- * The met rows a query CTE holds whole (sql/ast.ts FromSource `metRows`), none for any other query: one core over a met
- * rows source alone, under no WITH, condition, grouping, HAVING, DISTINCT, ORDER BY, LIMIT or OFFSET, each of its
- * columns the met rows' column of its own name, as the insert protocol keeps them once in a MATERIALIZED CTE of their
- * own (write/insert/protocol.ts classifyMet), so every row of it is a met row, column for column.
- */
-const metRowsHeld = (query: OperandSelect, columns: ReadonlyArray<string>): MetRows | undefined => {
-	const body = query.body
-	if (
-		query.with !== undefined ||
-		query.orderBy.length > 0 ||
-		query.limit !== undefined ||
-		query.offset !== undefined ||
-		body.kind !== "core" ||
-		body.where !== undefined ||
-		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		body.distinct !== false
-	) {
-		return undefined
-	}
-	const [only, ...rest] = body.from
-	if (only === undefined || rest.length > 0 || only.kind !== "metRows") {
-		return undefined
-	}
-	const names = columns.length > 0 ? columns : body.targets.map((t) => t.alias)
-	return names.length === body.targets.length &&
-		body.targets.every(
-			(t, i) =>
-				t.expr.kind === "column" && t.expr.table === only.alias && t.expr.column === names[i]
-		)
-		? only
-		: undefined
-}
-
-/**
- * What a source's alias names where `ctes` are in scope (nameOf): a query CTE that holds an INSERT's met rows whole
- * (metRowsHeld) names them, as their own source does, so a `met` source driven by its rows is read as the met row it is
- * (metSealed); a stored table's source names its rows (Stored); an own source names its rows with the binding each of
+ * What a source's alias names where `ctes` are in scope (nameOf): a stored table's source names its rows (Stored); an
+ * own source names its rows with the binding each of
  * its columns carries (OwnRows `bound`): a context's each its field's, a relation input's arrays each its field's, a
  * derived table's or a query CTE's each its query's (Statement.columnBindings).
  */
@@ -833,19 +819,9 @@ const namedIn = (
 	ctes: Ctes,
 	statement: Statement
 ): readonly [string, Named] => {
-	if (source.kind === "cte") {
-		const ref = ctes.get(source.name)
-		const held = ref?.kind === "query" ? metRowsHeld(ref.query, ref.columns) : undefined
-		if (held !== undefined) {
-			return [source.alias ?? source.name, held]
-		}
-	}
 	const [alias, named] = nameOf(source)
 	if (named === "table") {
 		return [alias, storedOf(source, statement.names)]
-	}
-	if (typeof named === "object") {
-		return [alias, named]
 	}
 	return [alias, { kind: "own", rows: named, bound: ownColumns(source, ctes, statement) }]
 }
@@ -870,8 +846,9 @@ const ownColumns = (
 		)
 	}
 	if (source.kind === "arrays") {
-		return source.source.kind === "columns"
-			? new Map(
+		switch (source.source.kind) {
+			case "columns":
+				return new Map(
 					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
 						const fill = statement.slotOf(c.array.number)
 						return fill.kind === "input"
@@ -884,7 +861,22 @@ const ownColumns = (
 							: []
 					})
 				)
-			: new Map()
+			case "setting":
+				return new Map(
+					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
+						const setting = settingRead(c.array)
+						const by = setting === undefined ? undefined : statement.settings.get(setting)
+						return by === undefined ? [] : [[c.definition.name, by]]
+					})
+				)
+			case "count":
+			case "carried":
+				return new Map()
+		}
+	}
+	const ref = source.kind === "cte" ? ctes.get(source.name) : undefined
+	if (ref?.kind === "write") {
+		return returnedColumns(ref, statement)
 	}
 	const defined = definedOf(source, ctes)
 	if (defined === undefined) {
@@ -901,6 +893,41 @@ const ownColumns = (
 			)
 }
 
+/** A DELETE's target as its walk reads it, one source per DELETE, so a reader of its RETURNING names the read that
+ * found each deleted row (returnedColumns). */
+const deleteTargets = new WeakMap<Delete, FromSource>()
+const deleteTarget = (s: Delete): FromSource =>
+	deleteTargets.getOrInsertComputed(s, () => ({ kind: "table", table: s.table, alias: s.alias }))
+
+/**
+ * The binding each column of a data-modifying CTE's rows carries (OwnRows `bound`): of a DELETE, each RETURNING target
+ * that is a column of its target, the field of the row its target's read found (BoundTo `column`), which the DELETE
+ * removes as it found it, so the column holds what that read binds the field to; none of any other target or any other
+ * data-modifying statement, whose RETURNING holds the row as it wrote it.
+ */
+const returnedColumns = (
+	ref: Extract<CteRef, { readonly kind: "write" }>,
+	statement: Statement
+): ReadonlyMap<string, BoundTo> => {
+	const body = ref.body
+	if (body.kind !== "delete") {
+		return new Map()
+	}
+	const target = deleteTarget(body)
+	const stored = storedAt(target, body.table, undefined, statement.names)
+	return new Map(
+		body.returning.flatMap((t, i): ReadonlyArray<readonly [string, BoundTo]> => {
+			const column = ref.columns[i]
+			const e = uncast(t.expr)
+			const field =
+				e.kind === "column" && e.table === body.alias ? storedField(stored, e.column) : undefined
+			return column === undefined || field === undefined
+				? []
+				: [[column, { kind: "column", of: stored, field, via: [] }]]
+		})
+	)
+}
+
 /** The names of a body's columns as its targets give them: its first core's aliases, which name a set operation's. */
 const targetNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
 	switch (body.kind) {
@@ -913,6 +940,24 @@ const targetNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
 			return first.kind === "core" ? targetNames(first) : targetNames(first.body)
 		}
 	}
+}
+
+/**
+ * The equalities a conjunct states, each of its two sides: an `=`'s, a row equality's each pair of its items, in their
+ * order, as PostgreSQL compares two rows of one length item by item (and a row equal to another holds each item equal
+ * to the other's); none for any other conjunct.
+ */
+const equalitiesOf = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
+	if (e.kind !== "binary" || e.op !== "=") {
+		return []
+	}
+	const { left, right } = e
+	return left.kind === "row" && right.kind === "row" && left.items.length === right.items.length
+		? left.items.flatMap((l, i): ReadonlyArray<readonly [Expr, Expr]> => {
+				const r = right.items[i]
+				return r === undefined ? [] : [[l, r]]
+			})
+		: [[left, right]]
 }
 
 /** An expression through its casts and collations, which keep the value it is equal to. */
@@ -949,7 +994,7 @@ const carriedBinding = (
 	}
 	const source = named.get(u.table)
 	if (source?.kind === "stored") {
-		const field = source.field(u.column)
+		const field = storedField(source, u.column)
 		return field === undefined ? undefined : { kind: "column", of: source, field, via: [] }
 	}
 	if (source?.kind !== "own") {
@@ -963,9 +1008,129 @@ const carriedBinding = (
 	)
 }
 
+/**
+ * The ctid of a stored row as a column carries it (BoundTo `column`): the row's identity in its table, no field, which
+ * PostgreSQL forbids a column to be named (heap.c CheckAttributeNamesTypes, a system column's name), so it names no field
+ * of any relation.
+ */
+const rowIdentity = "ctid"
+
+/** Whether a binding is one the call holds by itself, whatever statement reads it: a parameter's, a context's field's,
+ * a relation input's field's or a constant. */
+const heldByCall = (by: Binding): boolean => {
+	switch (by.kind) {
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "union":
+			return true
+		case "own":
+		case "proposed":
+		case "stored":
+			return false
+	}
+}
+
+/**
+ * The binding a UNION's column carries where its arms carry different ones (Binding `union`): every key source the arms
+ * carry, each once, in their texts' order, where every arm carries a binding the call holds by itself (a parameter's, a
+ * context's field's, an input's field's, a constant or such a union), so each row of the UNION holds one of them; one
+ * source where they name one; none where an arm carries none or another binding.
+ */
+const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined => {
+	const members = new Map<string, KeySource>()
+	for (const arm of arms) {
+		switch (arm?.kind) {
+			case "param":
+			case "context":
+			case "input":
+			case "constant":
+				members.set(bindingText(arm), arm)
+				break
+			case "union":
+				for (const m of arm.members) {
+					members.set(bindingText(m), m)
+				}
+				break
+			case undefined:
+			case "own":
+			case "proposed":
+			case "column":
+				return undefined
+		}
+	}
+	const sorted = [...members].toSorted(([a], [b]) => compareStrings(a, b)).map(([, m]) => m)
+	const [only, ...more] = sorted
+	return only === undefined
+		? undefined
+		: isNonEmpty(more)
+			? { kind: "union", members: [only, ...more] }
+			: only
+}
+
+/** The field a column of a stored table's source is (Stored `field`), or its row's identity, the ctid (rowIdentity). */
+const storedField = (source: Stored, column: string): string | undefined =>
+	column === rowIdentity ? rowIdentity : source.field(column)
+
 /** A carried binding the call holds or its own rows carry, none for a stored table's column (BoundTo `column`). */
 const callOf = (by: BoundTo | undefined): CallBinding | undefined =>
 	by === undefined || by.kind === "column" ? undefined : by
+
+/**
+ * The carrier setting an expression reads, `current_setting(<setting>)` through casts (sql/carriers.ts carrierReading);
+ * none for any other expression.
+ */
+const settingRead = (e: Expr): string | undefined => {
+	const u = uncast(e)
+	return u.kind === "call" && u.fn.kind === "builtin" && u.fn.name === "current_setting"
+		? textLiteral(u.args[0])
+		: undefined
+}
+
+/** The text a text literal spells, none for any other expression. */
+const textLiteral = (e: Expr | undefined): string | undefined =>
+	e?.kind === "literal" && e.value.kind === "text" ? e.value.value : undefined
+
+/**
+ * The column a carrier's fill aggregates into a setting's array, `COALESCE(array_agg(<column>), <empty>)` through casts
+ * (write/carriers/carriers.ts carrierStash); none for any other value, a count's or the empty array's.
+ */
+const stashedColumn = (value: Expr): Expr | undefined => {
+	const u = uncast(value)
+	const aggregate = uncast(u.kind === "coalesce" ? u.args[0] : u)
+	if (
+		aggregate.kind !== "call" ||
+		aggregate.fn.kind !== "builtin" ||
+		aggregate.fn.name !== "array_agg" ||
+		aggregate.star
+	) {
+		return undefined
+	}
+	const [only, ...rest] = aggregate.args
+	return rest.length === 0 ? only : undefined
+}
+
+/**
+ * A binding a carrier's rows carry to every later statement of the flight: one the call holds by itself, a declared
+ * parameter's, a context's field's, a relation input's field's or a constant; none for one of a statement's own
+ * sources, which names an alias of its statement alone, a proposed row's or a stored row's.
+ */
+const settingBinding = (by: BoundTo | undefined): CallBinding | undefined => {
+	switch (by?.kind) {
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "union":
+			return by
+		case undefined:
+		case "own":
+		case "proposed":
+		case "column":
+			return undefined
+	}
+}
 
 /** Whether two carried bindings bind one value: one call binding (sameBinding), or one column of one stored source,
  * carried through the same sources. */
@@ -982,8 +1147,8 @@ const sameBoundTo = (a: BoundTo, b: BoundTo): boolean =>
 /**
  * What a value the statement spells binds, where `e` is one: a placeholder's declared scalar parameter, by its name; the
  * declared parameter a clock reading binds, which is one value for the call as a parameter is, so a column equal to it
- * is bound to one value; or a literal, the constant itself. None for a stamp's reading or an array's placeholder, which
- * an arrays source reads (ownColumns).
+ * is bound to one value; or a literal, the constant itself, a copy of its node, so the facts hold no node of the
+ * statement. None for a stamp's reading or an array's placeholder, which an arrays source reads (ownColumns).
  */
 const valueBinding = (e: Expr, slotOf: (n: number) => SlotFill): CallBinding | undefined => {
 	if (e.kind === "param") {
@@ -991,7 +1156,7 @@ const valueBinding = (e: Expr, slotOf: (n: number) => SlotFill): CallBinding | u
 		return fill.kind === "param" ? { kind: "param", name: fill.name } : undefined
 	}
 	if (e.kind === "literal") {
-		return { kind: "constant", spelled: printExpr(e) }
+		return { kind: "constant", spelled: printExpr(e), literal: structuredClone(e) }
 	}
 	return e.kind === "clock" && e.of.kind === "param"
 		? { kind: "param", name: e.of.param }
@@ -1137,8 +1302,7 @@ export class Walk<Top extends Arrival> {
 			return
 		}
 		if (
-			s.kind === "beginRead" ||
-			s.kind === "beginWrite" ||
+			s.kind === "begin" ||
 			s.kind === "commit" ||
 			s.kind === "rollback" ||
 			s.kind === "setConstraintsImmediate"
@@ -1202,31 +1366,19 @@ export class Walk<Top extends Arrival> {
 		if (w === undefined) {
 			return c
 		}
-		const ctes = new Map(c.ctes)
-		for (const cte of w.ctes) {
-			ctes.set(
-				cte.name,
-				cte.query.kind === "select"
-					? {
-							kind: "query",
-							query: cte.query,
-							columns: selectColumns(cte.query),
-							scope: c.scope,
-							ctes,
-							reader: c.reader
-						}
-					: { kind: "write", body: cte.query }
-			)
-		}
-		const inner: Context<Top> = { ...c, ctes }
+		const inner: Context<Top> = { ...c, ctes: withCtes(w, c.ctes, c.scope, c.reader) }
 		for (const cte of w.ctes) {
 			this.#modifying(cte.query, inner)
 		}
 		return inner
 	}
 
-	#writeOf(table: ObjectName, op: WriteFact["op"]): ReadonlyArray<number> {
-		this.#statement.writes.push({ table, op })
+	#writeOf(
+		table: ObjectName,
+		op: WriteFact["op"],
+		keyedBy: WriteFact["keyedBy"]
+	): ReadonlyArray<number> {
+		this.#statement.writes.push({ table, op, keyedBy })
 		return [this.#statement.writes.length - 1]
 	}
 
@@ -1240,8 +1392,8 @@ export class Walk<Top extends Arrival> {
 		const inner = this.#with(s.with, c)
 		const conflict = s.onConflict
 		const at = [
-			...this.#writeOf(s.table, "insert"),
-			...(conflict?.action.kind === "doUpdate" ? this.#writeOf(s.table, "update") : [])
+			...this.#writeOf(s.table, "insert", "arbiter"),
+			...(conflict?.action.kind === "doUpdate" ? this.#writeOf(s.table, "update", "arbiter") : [])
 		]
 		const scope: Scope =
 			s.alias === undefined
@@ -1272,23 +1424,17 @@ export class Walk<Top extends Arrival> {
 				}
 			}
 		})
-		if (conflict !== undefined && typeof s.table !== "string") {
-			const table = s.table
-			if (conflict.kind === "every" && this.#statement.level === "readCommitted") {
-				this.#opaque(`?every:${printObjectName(table)}`, c)
-			} else {
-				const values = insertValues(s, inner.ctes, this.#statement)
-				const relation = this.#statement.names.relationOf(table)
-				const arbitrated: ReadonlyArray<ReadonlyArray<string> | undefined> =
-					conflict.kind === "columns"
-						? [conflict.columns]
-						: conflict.kind === "every" && relation !== undefined
-							? this.#statement.names.arbitersOf(relation)
-							: [undefined]
-				for (const columns of arbitrated) {
-					this.#statement.arbitrations.push({ table, columns, values })
-				}
-			}
+		if (typeof s.table !== "string") {
+			this.#statement.arbitrations.push({
+				table: s.table,
+				columns:
+					conflict === undefined
+						? s.columns
+						: conflict.kind === "columns"
+							? conflict.columns
+							: undefined,
+				values: insertValues(s, inner.ctes, this.#statement)
+			})
 		}
 		for (const t of s.returning) {
 			this.expr(t.expr, valued(after))
@@ -1297,7 +1443,7 @@ export class Walk<Top extends Arrival> {
 
 	#update(s: Update, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
-		this.#feedingWrites(this.#writeOf(s.table, "update"), () =>
+		this.#feedingWrites(this.#writeOf(s.table, "update", "reads"), () =>
 			this.#core(
 				{
 					from: [{ kind: "table", table: s.table, alias: s.alias }, ...s.from],
@@ -1315,10 +1461,10 @@ export class Walk<Top extends Arrival> {
 
 	#delete(s: Delete, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
-		this.#feedingWrites(this.#writeOf(s.table, "delete"), () =>
+		this.#feedingWrites(this.#writeOf(s.table, "delete", "reads"), () =>
 			this.#core(
 				{
-					from: [{ kind: "table", table: s.table, alias: s.alias }, ...s.using],
+					from: [deleteTarget(s), ...s.using],
 					where: s.where,
 					having: undefined,
 					values: s.returning.map((t) => t.expr),
@@ -1340,7 +1486,9 @@ export class Walk<Top extends Arrival> {
 		const inner = this.#with(s.with, c)
 		const at = s.whens.flatMap((w) => {
 			const op = mergeOp(w)
-			return op === undefined ? [] : this.#writeOf(s.table, op)
+			return op === undefined
+				? []
+				: this.#writeOf(s.table, op, op === "insert" ? "arbiter" : "reads")
 		})
 		const using = sourcesOf([s.using])
 		const scope: Scope = new Map([
@@ -1371,8 +1519,7 @@ export class Walk<Top extends Arrival> {
 							: here,
 					conditions: targetConditions(w, on).map((expr) => ({ expr, scope })),
 					feeds: this.#feeds(),
-					columns: undefined,
-					met: undefined
+					columns: undefined
 				}
 				this.found.push(target)
 				this.#policed(target)
@@ -1535,11 +1682,9 @@ export class Walk<Top extends Arrival> {
 	/**
 	 * A FROM source of a core: the sources every row of it comes through, a table's read, a probe's, a CTE's or a derived
 	 * table's rows, a LATERAL one's among them, whose rows are computed per row of the sources before it, each row of the
-	 * core one of them, as a region's chain reads each step at the steps before it (lower/shapes/region chainedSelect), an
-	 * INSERT's met rows' proposed CTE's; none for the row an arbitration met, a function's rows, VALUES, a relation
-	 * input's arrays or a context's fact. A probe's rows are its table's at its driving row's values, inner-joined, so every row of its core
-	 * comes through one of them; met rows are rows of the CTE their INSERT proposes, read where they stand, less the
-	 * rows its RETURNING holds, the call's own.
+	 * core one of them, as a region's chain reads each step at the steps before it (lower/shapes/region chainedSelect);
+	 * none for a function's rows, VALUES, a relation input's arrays or a context's fact. A probe's rows are its table's
+	 * at its driving row's values, inner-joined, so every row of its core comes through one of them.
 	 */
 	#source(
 		source: FromSource,
@@ -1561,8 +1706,7 @@ export class Walk<Top extends Arrival> {
 					context: here,
 					conditions,
 					feeds: this.#feeds(),
-					columns: undefined,
-					met: undefined
+					columns: undefined
 				})
 			case "probe":
 				return this.#probed(
@@ -1571,30 +1715,8 @@ export class Walk<Top extends Arrival> {
 					source.inner,
 					source.by.columns,
 					source.filter,
-					here,
-					undefined
+					here
 				)
-			case "met":
-				if (this.#statement.level === "readCommitted") {
-					this.#opaque(`?met:${printObjectName(source.table)}`, here)
-				} else {
-					this.#probed(
-						source,
-						source.table,
-						source.inner,
-						source.key.map((k) => ({
-							column: k.column,
-							value: col(source.rows, k.from),
-							schema: k.schema
-						})),
-						source.filter,
-						here,
-						metSealed(source, here)
-					)
-				}
-				return []
-			case "metRows":
-				return this.#cteRead(source.proposed, beneath)
 			case "cte":
 			case "enclosing": {
 				const rows = this.#cteRead(source.name, beneath)
@@ -1623,8 +1745,7 @@ export class Walk<Top extends Arrival> {
 								context: here,
 								conditions,
 								feeds: this.#feeds(),
-								columns: projection.columns,
-								met: undefined
+								columns: projection.columns
 							})
 				return rows
 			}
@@ -1643,10 +1764,9 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/**
-	 * A write's read of `table` driven by its rows (a `probe` or a `met` source), read as the table `inner` under its own
-	 * conditions alone: each probed column equal to its value, which reads the driving row, and its filter, which reads
-	 * the driving row and `inner`; a `met` source's at its key columns where its structure proves its INSERT met the row
-	 * (`met`, metSealed). The values and the filter are walked as its conditions, seeing the core's names and `inner`.
+	 * A write's read of `table` driven by its rows (a `probe` source), read as the table `inner` under its own conditions
+	 * alone: each probed column equal to its value, which reads the driving row, and its filter, which reads the driving
+	 * row and `inner`. The values and the filter are walked as its conditions, seeing the core's names and `inner`.
 	 */
 	#probed(
 		source: FromSource,
@@ -1654,8 +1774,7 @@ export class Walk<Top extends Arrival> {
 		inner: string,
 		columns: ReadonlyArray<ProbeColumn>,
 		filter: ReadonlyArray<Expr>,
-		here: Context<Top>,
-		met: ReadonlyArray<string> | undefined
+		here: Context<Top>
 	): ReadonlyArray<RowSource> {
 		const scope: Scope = new Map([
 			...here.scope,
@@ -1672,8 +1791,7 @@ export class Walk<Top extends Arrival> {
 			context: { ...here, scope },
 			conditions: conditions.map((expr) => ({ expr, scope })),
 			feeds: this.#feeds(),
-			columns: undefined,
-			met
+			columns: undefined
 		})
 		for (const e of conditions) {
 			this.expr(e, { ...here, probe: false, condition: true, scope })
@@ -1779,6 +1897,19 @@ export class Walk<Top extends Arrival> {
 		if (e.kind === "subquery" || e.kind === "array") {
 			this.query(e.query, this.#entering(c, { ...c, probe: false, counted: true }))
 		}
+		if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
+			const setting = textLiteral(e.args[0])
+			const value = e.args[1]
+			if (setting !== undefined && value !== undefined) {
+				const column = stashedColumn(value)
+				this.#statement.stash(
+					setting,
+					column === undefined
+						? undefined
+						: settingBinding(carriedBinding(column, c.scope, this.#statement.slotOf))
+				)
+			}
+		}
 		if (e.kind === "call" && e.fn.kind === "qualified") {
 			const body = this.#statement.names.bodyOf(e.fn)
 			if (body !== undefined) {
@@ -1876,7 +2007,7 @@ interface Instance {
 const noneCarried: ReadonlyMap<string, BoundTo> = new Map()
 
 /**
- * What one statement's walk shares across its bodies: how it reads names back, its parameters' names and its level; the
+ * What one statement's walk shares across its bodies: how it reads names back and its parameters' names; the
  * writes and ON CONFLICT arbitrations its DML makes, wherever it stands; and the instances of its query CTEs, in the
  * order their walks would finish, each found by its key (InstanceKey), and the queries they walk, each by the query of
  * its CTE, one place in the statement whatever WITH walk defined it. Each query CTE's query is walked once for each
@@ -1884,12 +2015,25 @@ const noneCarried: ReadonlyMap<string, BoundTo> = new Map()
  * the statement's extraction, with every walk and every query of the statement it keys: no fact holds it.
  */
 export class Statement {
-	readonly writes: Array<{ readonly table: ObjectName; readonly op: WriteFact["op"] }> = []
+	readonly writes: Array<{
+		readonly table: ObjectName
+		readonly op: WriteFact["op"]
+		readonly keyedBy: WriteFact["keyedBy"]
+	}> = []
 	readonly arbitrations: Array<Arbitration> = []
 	readonly instances: Array<Instance> = []
 	readonly names: ExtractNames
 	readonly slotOf: (n: number) => SlotFill
-	readonly level: Isolation
+	/**
+	 * The binding each carrier setting an earlier statement of the flight filled carries in every row of the carrier,
+	 * by the setting: a reader of the carrier's arrays carries it in that column (ownColumns).
+	 */
+	readonly settings: ReadonlyMap<string, CallBinding>
+	/**
+	 * The binding each carrier setting this statement fills carries in every row (settingBinding), none where a fill of
+	 * it carries none or two fills carry two: what the flight's later statements read the setting as.
+	 */
+	readonly stashed = new Map<string, CallBinding | undefined>()
 	readonly #keyed = new TupleMap<InstanceKey, number>()
 	readonly #templates = new TupleMap<TemplateKey, Template>()
 	/** The query CTEs each walk of a query CTE's query in progress reads, the innermost last (Template `nested`). */
@@ -1904,20 +2048,37 @@ export class Statement {
 	 */
 	readonly #carried = new Map<OperandSelect, ReadonlyMap<string, BoundTo>>()
 
-	constructor(names: ExtractNames, slotOf: (n: number) => SlotFill, level: Isolation) {
+	constructor(
+		names: ExtractNames,
+		slotOf: (n: number) => SlotFill,
+		settings: ReadonlyMap<string, CallBinding>
+	) {
 		this.names = names
 		this.slotOf = slotOf
-		this.level = level
+		this.settings = settings
+	}
+
+	/** A fill of the carrier setting `setting` whose every row carries `by` (`stashed`). */
+	stash(setting: string, by: CallBinding | undefined): void {
+		const before = this.stashed.get(setting)
+		this.stashed.set(
+			setting,
+			!this.stashed.has(setting) ||
+				(before !== undefined && by !== undefined && sameBinding(before, by))
+				? by
+				: undefined
+		)
 	}
 
 	/**
 	 * The columns of a query, named `columns` (or its targets' aliases where none), that carry a binding in every row it
 	 * yields (callBinding), each with it, found once per query of the statement: a core's target that carries one
 	 * itself, or is a column its conditions equate with one, its WHERE's and its inner joins', through any chain of
-	 * their equalities (equalityClosure, the one closure grizzle reads a conjunction's equalities by), a value the call
-	 * holds once before any its own rows carry, a column of each own source among them the binding its source carries
-	 * there; a UNION's or UNION ALL's where every arm carries the same. A query with a WITH of its own carries none, nor
-	 * does any other set operation. A row that carries a binding in a column equals it there, so a read bound to the
+	 * their equalities (equalityClosure, the one closure grizzle reads a conjunction's equalities by, a row equality
+	 * each of its items', equalitiesOf), a value the call holds once before any its own rows carry, a column of each own
+	 * source among them the binding its source carries there; a UNION's or UNION ALL's where every arm carries the same,
+	 * or each its own binding the call holds (unionOf). A query's own WITH names its CTEs for its body's sources, which
+	 * carry their queries' bindings as any CTE's do. No other set operation carries any. A row that carries a binding in a column equals it there, so a read bound to the
 	 * column is bound to it, however many rows the query yields: a relation parameter's query at `child = :child` binds
 	 * every read joined on its `child` to `:child`, and an input's query binds every read joined on a column of its
 	 * arrays to that field of the input. A recursive CTE's query reads itself: its self-reference carries none while its
@@ -1933,7 +2094,7 @@ export class Statement {
 			return named
 		}
 		this.#carried.set(q, noneCarried)
-		const targets = q.with === undefined ? this.#targetBindings(q.body, ctes) : undefined
+		const targets = this.#targetBindings(q.body, queryCtes(q.with, ctes))
 		const out = new Map<string, BoundTo>()
 		const names = columns.length > 0 ? columns : targetNames(q.body)
 		for (const [i, name] of names.entries()) {
@@ -1954,8 +2115,7 @@ export class Statement {
 				const sources = sourcesOf(body.from)
 				const named = new Map(sources.map(({ source }) => namedIn(source, ctes, this)))
 				const equalities = [...conjunctsOf(body.where), ...innerConditions(sources)].flatMap(
-					(e): ReadonlyArray<readonly [Expr, Expr]> =>
-						e.kind === "binary" && e.op === "=" ? [[e.left, e.right]] : []
+					equalitiesOf
 				)
 				const bindingOf = (e: Expr): BoundTo | undefined => carriedBinding(e, named, this.slotOf)
 				const once = equalityClosure(equalities, columnName, (e) => {
@@ -1979,7 +2139,7 @@ export class Statement {
 				})
 			}
 			case "select":
-				return body.with === undefined ? this.#targetBindings(body.body, ctes) : undefined
+				return this.#targetBindings(body.body, queryCtes(body.with, ctes))
 			case "setOp": {
 				if (body.op !== "UNION" && body.op !== "UNION ALL") {
 					return undefined
@@ -1987,9 +2147,7 @@ export class Statement {
 				const [first, ...rest] = body.arms.map((arm) =>
 					arm.kind === "core"
 						? this.#targetBindings(arm, ctes)
-						: arm.with === undefined
-							? this.#targetBindings(arm.body, ctes)
-							: undefined
+						: this.#targetBindings(arm.body, queryCtes(arm.with, ctes))
 				)
 				if (first === undefined || rest.some((arm) => arm === undefined)) {
 					return undefined
@@ -2001,7 +2159,7 @@ export class Statement {
 						return other !== undefined && sameBoundTo(other, value)
 					})
 						? value
-						: undefined
+						: unionOf([value, ...rest.map((arm) => arm?.[i])])
 				)
 			}
 		}
@@ -2107,7 +2265,7 @@ const boundGroup = (bound: ReadonlyArray<FieldBinding>): ReadGroup | undefined =
 
 /**
  * What a column of a source in scope binds a column equal to it to: a stored table's column, the row its source's read
- * finds (BoundTo `column`); an INSERT's met rows' column, one per row; an own source's, the binding it carries there
+ * finds (BoundTo `column`); an own source's, the binding it carries there
  * (OwnRows `bound`), else the column itself, one value or one per row as its source holds; none for an unknown name.
  */
 const ownBinding = (scope: Scope, table: string, column: string): BoundTo | undefined => {
@@ -2117,11 +2275,9 @@ const ownBinding = (scope: Scope, table: string, column: string): BoundTo | unde
 	}
 	switch (named.kind) {
 		case "stored": {
-			const field = named.field(column)
+			const field = storedField(named, column)
 			return field === undefined ? undefined : { kind: "column", of: named, field, via: [] }
 		}
-		case "metRows":
-			return { kind: "own", alias: table, column, rows: "many" }
 		case "own": {
 			return named.bound.get(column) ?? { kind: "own", alias: table, column, rows: named.rows }
 		}
@@ -2130,10 +2286,13 @@ const ownBinding = (scope: Scope, table: string, column: string): BoundTo | unde
 
 /**
  * The columns of a table source its core's conditions bind, through a projection's renaming (`columns`, none for a
- * table read directly), each by its first equality, in the conditions' order, with a binding the call holds or its own
- * rows carry before one with a column of another stored table's source: with a parameter, one value; with a column of
- * a source the scope names the call's own, the binding it carries there or the column itself; or with a column of
- * another stored table's source, the row that source's read finds (BoundTo `column`).
+ * table read directly), each by the class of its equalities, every chain of the conditions' equalities joining them
+ * (equalityClosure, a row equality's each pair of items, equalitiesOf), so no order of the conditions can matter:
+ * bound where its class holds a binding the call holds once, a parameter, a context's field, a constant or a column of
+ * an own source of one row; else where it holds one the call or its own rows carry, a relation input's field, a UNION's
+ * or a column of an own source of many rows; else a column of another stored table's source, the row that source's
+ * read finds (BoundTo `column`). Every member of a class holds one value, so the column is bound to whichever binding
+ * the class holds; a column of the read's own source binds nothing of it.
  */
 const bindingsOf = (
 	alias: string,
@@ -2141,96 +2300,51 @@ const bindingsOf = (
 	columns: ReadonlyMap<string, string> | undefined,
 	slotOf: (n: number) => SlotFill
 ): ReadonlyArray<Bound> => {
-	const side = (mine: Expr, other: Expr, scope: Scope): ReadonlyArray<Bound> => {
-		if (mine.kind !== "column" || mine.table !== alias) {
-			return []
-		}
-		const column = columns === undefined ? mine.column : columns.get(mine.column)
-		if (column === undefined) {
-			return []
-		}
-		const value = valueBinding(other, slotOf)
+	const equalities = conditions.flatMap(({ expr, scope }) =>
+		equalitiesOf(expr).map(([l, r]): readonly [Scoped, Scoped] => [
+			{ expr: l, scope },
+			{ expr: r, scope }
+		])
+	)
+	const equatedName = ({ expr }: Scoped): string | undefined =>
+		expr.kind === "column" && expr.table !== undefined
+			? JSON.stringify([expr.table, expr.column])
+			: undefined
+	const bindingOf = ({ expr, scope }: Scoped): BoundTo | undefined => {
+		const value = valueBinding(expr, slotOf)
 		if (value !== undefined) {
-			return [{ column, by: value }]
+			return value
 		}
-		if (other.kind !== "column" || other.table === undefined || other.table === alias) {
-			return []
-		}
-		const by = ownBinding(scope, other.table, other.column)
-		return by === undefined ? [] : [{ column, by }]
+		return expr.kind !== "column" || expr.table === undefined || expr.table === alias
+			? undefined
+			: ownBinding(scope, expr.table, expr.column)
 	}
+	const once = equalityClosure(equalities, equatedName, (t) => {
+		const b = callOf(bindingOf(t))
+		return b !== undefined && bindingRows(b) === "one"
+	})
+	const carried = equalityClosure(
+		equalities,
+		equatedName,
+		(t) => callOf(bindingOf(t)) !== undefined
+	)
+	const learned = equalityClosure(equalities, equatedName, (t) => bindingOf(t) !== undefined)
 	const out = new Map<string, Bound>()
-	const learned = new Map<string, Bound>()
-	for (const { expr: e, scope } of conditions) {
-		if (e.kind === "binary" && e.op === "=") {
-			for (const b of [...side(e.left, e.right, scope), ...side(e.right, e.left, scope)]) {
-				;(b.by.kind === "column" ? learned : out).getOrInsert(b.column, b)
+	for (const pair of equalities) {
+		for (const { expr } of pair) {
+			if (expr.kind !== "column" || expr.table !== alias) {
+				continue
+			}
+			const column = columns === undefined ? expr.column : columns.get(expr.column)
+			const name = JSON.stringify([alias, expr.column])
+			const anchor = once(name) ?? carried(name) ?? learned(name)
+			const by = anchor === undefined ? undefined : bindingOf(anchor)
+			if (column !== undefined && by !== undefined) {
+				out.getOrInsert(column, { column, by })
 			}
 		}
 	}
-	for (const [column, b] of learned) {
-		out.getOrInsert(column, b)
-	}
 	return [...out.values()]
-}
-
-/**
- * Whether an INSERT proposes exactly the rows of the CTE `proposed`: its source a query over that CTE alone, under no
- * WITH, condition, grouping, HAVING, DISTINCT, LIMIT or OFFSET, so each row of it is one row the INSERT proposes.
- */
-const proposesAlone = (insert: Insert, proposed: string): boolean => {
-	if (insert.source.kind !== "query") {
-		return false
-	}
-	const q = insert.source.query
-	const body = q.body
-	if (
-		q.with !== undefined ||
-		q.limit !== undefined ||
-		q.offset !== undefined ||
-		body.kind !== "core" ||
-		body.where !== undefined ||
-		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		body.distinct !== false
-	) {
-		return false
-	}
-	const [only, ...rest] = body.from
-	return only !== undefined && rest.length === 0 && only.kind === "cte" && only.name === proposed
-}
-
-/**
- * The key columns of a `met` source where its structure proves the row it reads is the row its statement's INSERT met:
- * its `rows` name met rows in scope, a met rows source (`metRows`) or a query CTE that holds one whole (namedIn), whose
- * `insert` names a data-modifying CTE of the statement holding an INSERT into the met row's table that proposes their
- * `proposed` alone (`proposesAlone`) and skips a conflicting row by ON CONFLICT DO NOTHING with no target or over columns
- * all among the key. Every row that drives
- * it is then a row the INSERT proposed and did not insert, and every stored row at the key conflicts with it at the
- * arbiter: under a transaction snapshot each such row is visible to the statement or raised 40001 (nodeModifyTable.c
- * ExecCheckTupleVisible). None for any other `met`, which is read by where it stands.
- */
-const metSealed = (source: Met, here: Context): ReadonlyArray<string> | undefined => {
-	const rows = here.scope.get(source.rows)
-	if (rows === undefined || typeof rows === "string" || rows.kind !== "metRows") {
-		return undefined
-	}
-	const written = here.ctes.get(rows.insert)
-	const insert =
-		written?.kind === "write" && written.body.kind === "insert" ? written.body : undefined
-	const key = source.key.map((k) => k.column)
-	const conflict = insert?.onConflict
-	return insert !== undefined &&
-		typeof insert.table !== "string" &&
-		insert.table.schema === source.table.schema &&
-		insert.table.name === source.table.name &&
-		proposesAlone(insert, rows.proposed) &&
-		(conflict?.kind === "every" ||
-			(conflict?.kind === "columns" &&
-				conflict.action.kind === "doNothing" &&
-				conflict.columns.every((c) => key.includes(c))))
-		? key
-		: undefined
 }
 
 /** A read's base mode: its mode were every probe above it a function of positive reads, an arbitration or positive. */
@@ -2248,13 +2362,8 @@ const modeOf = (c: Context, arbiter: boolean): ReadFact["mode"] => {
 }
 
 /** One statement's facts (analysis/isolation/facts.ts StatementFacts). */
-const statementFacts = (
-	sent: SqlStatement,
-	names: ExtractNames,
-	slotOf: (n: number) => SlotFill,
-	level: Isolation
-): StatementFacts => {
-	const statement = new Statement(names, slotOf, level)
+const statementFacts = (sent: SqlStatement, statement: Statement): StatementFacts => {
+	const { names, slotOf } = statement
 	const walk = new Walk<undefined>(statement, [])
 	walk.statement(sent)
 	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
@@ -2268,22 +2377,92 @@ const statementFacts = (
 			return by
 		}
 		const place = storedPlace(body, by.of.at, by.via)
-		return place === undefined
-			? undefined
-			: { kind: "stored", uses: place.uses, read: place.read, field: by.field }
+		if (place === undefined) {
+			return undefined
+		}
+		const held = foundField(body, by)
+		return held ?? { kind: "stored", uses: place.uses, read: place.read, field: by.field }
 	}
-	/** The fields of `rel` a read's bound columns are, each with what it is bound to, in `body` (resolved); none for a
-	 * column of no field, a law column, or a binding its body cannot state. */
+	/**
+	 * What the read of a stored source binds a field of its rows to, where the call holds that binding by itself
+	 * (heldByCall): every row the read finds holds that value there, so a column equal to the field is bound to it; none
+	 * for a field it binds otherwise or not at all, the row's identity, or a read whose own bindings lead back to a read
+	 * being resolved (`resolving`), two reads joined on each other's columns.
+	 */
+	const resolving = new Set<Found>()
+	const foundField = (
+		body: Body,
+		by: Extract<BoundTo, { readonly kind: "column" }>
+	): Binding | undefined => {
+		const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
+		if (at === undefined || at.found.kind === "opaque" || resolving.has(at.found)) {
+			return undefined
+		}
+		const f = at.found
+		resolving.add(f)
+		const held = fields(
+			at.body,
+			relation(f.table),
+			bindingsOf(f.alias, f.conditions, f.columns, slotOf),
+			false
+		).find((b) => b.field === by.field && heldByCall(b.by))?.by
+		resolving.delete(f)
+		return held
+	}
+	/**
+	 * The fields of `rel` a read's bound columns are, each with what it is bound to, in `body` (resolved); none for a
+	 * binding its body cannot state. A column of no field is none, but where the read is an arbitration (`arbiter`): there
+	 * a law column, which a native key over law columns names by its installed identifier (program/isolation/input.ts
+	 * nativeKeys, ir/law.ts columnKey), binds under that identifier, so an arbitration of a selected side's key, a UNIQUE
+	 * over the law column the selection fills, binds that key whole.
+	 */
 	const fields = (
 		body: Body,
 		rel: string,
-		bound: ReadonlyArray<Bound>
-	): ReadonlyArray<FieldBinding> =>
-		bound.flatMap((b): ReadonlyArray<FieldBinding> => {
-			const field = names.fieldOf(rel, b.column)
+		bound: ReadonlyArray<Bound>,
+		arbiter: boolean
+	): ReadonlyArray<FieldBinding> => {
+		const own = bound.flatMap((b): ReadonlyArray<FieldBinding> => {
+			const field =
+				names.fieldOf(rel, b.column) ?? (arbiter && b.column !== rowIdentity ? b.column : undefined)
 			const by = resolved(body, b.by)
 			return field === undefined || by === undefined ? [] : [{ field, by }]
 		})
+		const identified = bound.flatMap((b) =>
+			b.column === rowIdentity ? identifiedFields(body, rel, b.by) : []
+		)
+		return [...own, ...identified.filter((i) => !own.some((o) => o.field === i.field))]
+	}
+	/**
+	 * A read's fields at `ctid = <the ctid of a row of the same table another read finds>`: that read's group, each field
+	 * bound as that read binds it where the call holds the binding by itself, a parameter's, a context's, an input's or a
+	 * constant. The ctid names exactly the row that read found (PostgreSQL 19 nodeTidscan.c TidListEval, one tuple per
+	 * TID), so the read reads that row or none, at that read's key; none for any other binding.
+	 */
+	const identifiedFields = (body: Body, rel: string, by: BoundTo): ReadonlyArray<FieldBinding> => {
+		if (by.kind !== "column" || by.field !== rowIdentity) {
+			return []
+		}
+		const at = foundAt(body, by.of.at, by.via)
+		if (
+			at === undefined ||
+			at.found.kind === "opaque" ||
+			relation(at.found.table) !== rel ||
+			resolving.has(at.found)
+		) {
+			return []
+		}
+		const f = at.found
+		resolving.add(f)
+		const held = fields(
+			at.body,
+			rel,
+			bindingsOf(f.alias, f.conditions, f.columns, slotOf),
+			false
+		).filter((b) => heldByCall(b.by))
+		resolving.delete(f)
+		return held
+	}
 	/** The relations the statement's DML writes, which a probe of arbitrates. */
 	const written = new Set(statement.writes.map((w) => relation(w.table)))
 	const readOf = (body: Body, f: Found): Placed => {
@@ -2301,8 +2480,7 @@ const statementFacts = (
 			}
 		}
 		const rel = relation(f.table)
-		const arbiter =
-			f.met !== undefined || (f.context.probe && f.context.reader === "role" && written.has(rel))
+		const arbiter = f.context.probe && f.context.reader === "role" && written.has(rel)
 		return {
 			read: {
 				relation: rel,
@@ -2310,7 +2488,9 @@ const statementFacts = (
 				base: baseOf(arbiter),
 				probes: f.context.probes,
 				own: false,
-				group: boundGroup(fields(body, rel, bindingsOf(f.alias, f.conditions, f.columns, slotOf)))
+				group: boundGroup(
+					fields(body, rel, bindingsOf(f.alias, f.conditions, f.columns, slotOf), arbiter)
+				)
 			},
 			feeds: f.feeds
 		}
@@ -2339,7 +2519,8 @@ const statementFacts = (
 					(a.columns ?? []).map((column): Bound => ({
 						column,
 						by: a.values.get(column) ?? { kind: "proposed", column }
-					}))
+					})),
+					true
 				)
 			)
 		}
@@ -2358,6 +2539,7 @@ const statementFacts = (
 		writes: statement.writes.map((w, i): WriteFact => ({
 			relation: relation(w.table),
 			op: w.op,
+			keyedBy: w.keyedBy,
 			from: [
 				...feeding(undefined, reads, [], i),
 				...statement.instances.flatMap((instance, cte) =>
@@ -2429,6 +2611,23 @@ const storedPlace = (
 		: { uses: [hop.use, ...inner.uses], read: inner.read }
 }
 
+/** The read of the stored table's source `at` that a column carried up through the query CTEs' sources `via` is, from
+ * `body` (storedPlace): the body that found it, and what it found; none where no read of that body is that source's. */
+const foundAt = (
+	body: Body,
+	at: StoredAt,
+	via: ReadonlyArray<FromSource>
+): { readonly body: Body; readonly found: Found } | undefined => {
+	const [first, ...rest] = via
+	if (first === undefined) {
+		const read = body.places.get(at)
+		const found = read === undefined ? undefined : body.found[read]
+		return found === undefined ? undefined : { body, found }
+	}
+	const hop = body.through.get(first)
+	return hop === undefined ? undefined : foundAt(hop.walk, at, rest)
+}
+
 /** A read a walk found as its facts state it, and the writes its rows feed as the walk recorded them (Feeds). */
 interface Placed {
 	readonly read: ReadFact
@@ -2446,26 +2645,21 @@ const probeAt = <Core extends SiteCore>(
  * order they run: what each writes, with the reads each written row is positively joined with, and what each reads.
  *
  * - A read's mode: `arbiter` for a table an EXISTS of the statement's own text probes that its statement writes, an ON
- *   CONFLICT, a MERGE's NOT MATCHED, and the row an arbitration met (a `met` source) wherever it stands, where its
- *   structure proves its statement's INSERT met it (metSealed); else `negated` where its rows reach the statement by their absence (NOT
+ *   CONFLICT and a MERGE's NOT MATCHED; else `negated` where its rows reach the statement by their absence (NOT
  *   EXISTS, NOT IN, EXCEPT's later arms, NOT) or either way (a predicate in a value or a branch, a NOT MATCHED BY
  *   SOURCE's source, a schema function no names clear); else `counted` beneath a scalar or ARRAY subquery or a core that
  *   counts; else `positive`.
- * - A write's read of a stored table driven by its rows (a `probe` or a `met` source) is a read of that table under its
- *   own conditions alone, each probed column equal to its value or to its met row's column and the filter's conjuncts,
- *   read where it stands: a probe is a source every row of its core comes through, and the row an arbitration met none.
- *   An INSERT's met rows (a `metRows` source) are the call's own rows, which read the CTE their INSERT proposes where
- *   they stand.
- * - An ON CONFLICT with no target arbitrates every object `arbitersOf` names, one arbitration each. It and a `met`
- *   source appear only in a statement compiled for SERIALIZABLE (`level`), whose transaction snapshot the met row's
- *   seal rests on: in a READ COMMITTED one each is a read no names clear, `?every:"schema"."name"` or
- *   `?met:"schema"."name"`, which the certifier refuses.
+ * - A write's read of a stored table driven by its rows (a `probe` source) is a read of that table under its own
+ *   conditions alone, each probed column equal to its value and the filter's conjuncts, read where it stands: a probe
+ *   is a source every row of its core comes through.
  * - A carrier's read is the call's own rows, its columns' arrays read from the transaction's settings
- *   (write/carriers/carriers.ts carrierRead). A table no relation is read as `?"schema"."name"`, a
+ *   (write/carriers/carriers.ts carrierRead), each column carrying what the column its last fill in an earlier
+ *   statement aggregated carries there, where the call holds it by itself (Statement `settings`): a carrier of an
+ *   input's rows keyed by the input's field binds a read at that key as the input does. A table no relation is read as `?"schema"."name"`, a
  *   schema function no names clear as `?function:"schema"."name"`, and a statement that is no DML, carrier, ANALYZE or
  *   transaction control as `?statement:<kind>`: the certifier refuses each as a relation
  *   it states no fact of. Each object is named as the printer quotes it (sql/print.ts printObjectName), so two names are
- *   one text only where they are one name, as `?every:schema.name` was for `"a.b"."c"` and `"a"."b.c"`, and the
+ *   one text only where they are one name, as `?schema.name` would be for `"a.b"."c"` and `"a"."b.c"`, and the
  *   refusal shows it as SQL spells it.
  * - A table read's group is the fields its core's conditions bind (analysis/isolation/facts.ts Binding), the
  *   enclosing cores' included: to a parameter; to a column of a source in scope that is the call's own, the binding it
@@ -2489,9 +2683,8 @@ const probeAt = <Core extends SiteCore>(
  *   (analysis/isolation/facts.ts CteFacts, CteUse). A probe its query opens outside every core of its own stands in
  *   the core of each site that reads it (SiteCore `site`). A data-modifying CTE runs once, where it is defined.
  * - Each core's row sources are the sources every row of it comes through: each FROM source, joined inner or
- *   crosswise, a table's read, a probe's, a derived table's query by its one core or by a UNION's arms, and a CTE's or
- *   met rows' proposed CTE's rows through its use; none
- *   past a LATERAL source, the row an arbitration met, an INTERSECT, an EXCEPT, the call's own rows of a data-modifying
+ *   crosswise, a table's read, a probe's, a derived table's query by its one core or by a UNION's arms, and a CTE's
+ *   rows through its use; none past a LATERAL source, an INTERSECT, an EXCEPT, the call's own rows of a data-modifying
  *   or a recursive CTE, or a core aggregating with no GROUP BY. A row source is reached by these steps alone, so no
  *   other row path can be stated.
  * - A write's rows are fed by the positive reads beneath it: an INSERT's source, an UPDATE's or a DELETE's target and
@@ -2507,9 +2700,22 @@ export const memberFacts = (
 	name: string,
 	statements: NonEmptyReadonlyArray<SqlStatement>,
 	names: ExtractNames,
-	slots: (statement: number, n: number) => SlotFill,
-	level: Isolation
-): MemberFacts => ({
-	name,
-	statements: mapNonEmpty(statements, (s, i) => statementFacts(s, names, (n) => slots(i, n), level))
-})
+	slots: (statement: number, n: number) => SlotFill
+): MemberFacts => {
+	const settings = new Map<string, CallBinding>()
+	return {
+		name,
+		statements: mapNonEmpty(statements, (s, i) => {
+			const statement = new Statement(names, (n) => slots(i, n), new Map(settings))
+			const facts = statementFacts(s, statement)
+			for (const [setting, by] of statement.stashed) {
+				if (by === undefined) {
+					settings.delete(setting)
+				} else {
+					settings.set(setting, by)
+				}
+			}
+			return facts
+		})
+	}
+}

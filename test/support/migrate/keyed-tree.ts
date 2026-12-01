@@ -201,8 +201,8 @@ export const docTree = (): DocTree => {
 }
 
 /**
- * The stored tree's rows as a direct writer inserts them at SERIALIZABLE, every drawn value stated as its laws fix it:
- * a root its own parent at slot 0, the parent's kind (a root's own 0), the count fold over each node's children:
+ * The stored tree's rows as a direct writer inserts them at READ COMMITTED, every drawn value stated as its laws fix
+ * it: a root its own parent at slot 0, the parent's kind (a root's own 0), the count fold over each node's children:
  * `before` its slot, `after` one more, `total` its count, and ‹s›, its successor among its siblings (a root's 0).
  */
 export const storedInsert = (tree: DocTree, c: TreeCase): string => {

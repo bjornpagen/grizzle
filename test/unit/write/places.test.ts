@@ -296,6 +296,7 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 									)
 								]
 							case "carrier":
+							case "borrow":
 							case "readBack":
 							case "check":
 								return []

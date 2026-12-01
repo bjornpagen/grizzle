@@ -8,6 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
 import { refuse } from "#compiler/core/canonical.ts"
+import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
@@ -52,6 +53,7 @@ import type {
 	MemberParamSlot,
 	NestedRowsParamSlot,
 	OwnParamSlot,
+	RankParamSlot,
 	RelationColumn,
 	RelationParamSlot,
 	ScalarParamSlot
@@ -479,10 +481,39 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 	}
 }
 
-/** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays. */
-export class WriteParams extends StatementParams<MemberParamSlot | NestedRowsParamSlot> {
+/** Whether two lock kinds are one: a unit's by its name, a series' by its relation's. */
+const sameLock = (a: BorrowLock, b: BorrowLock): boolean =>
+	a.kind === "unit" ? b.kind === "unit" && a.unit === b.unit : b.kind === "series" && a.relation === b.relation
+
+/** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays,
+ * and its lock kinds' ranks. */
+export class WriteParams extends StatementParams<
+	MemberParamSlot | NestedRowsParamSlot | RankParamSlot
+> {
 	readonly #members = new Map<ParamId, NonEmptyReadonlyArray<MemberParamSlot>>()
 	readonly #nested = new TextsMap<NonEmptyReadonlyArray<NestedRowsParamSlot>>()
+	readonly #ranks: Array<RankParamSlot> = []
+
+	/** The rank placeholder of the lock kind `lock`, cast to bigint, one per kind in the statement (RankParamSlot). */
+	rank(lock: BorrowLock): Expr {
+		const slot =
+			this.#ranks.find((r) => sameLock(r.lock, lock)) ??
+			this.own((number): RankParamSlot => {
+				const made: RankParamSlot = {
+					kind: "rank",
+					placeholder: "value",
+					number,
+					lock: Object.freeze(
+						lock.kind === "unit"
+							? { kind: "unit", unit: lock.unit }
+							: { kind: "series", relation: lock.relation }
+					)
+				}
+				this.#ranks.push(made)
+				return made
+			})
+		return slotParam(slot, types.bigint)
+	}
 
 	/**
 	 * The array placeholders of a stratum's nested rows of `relation`, one per column, its columns those `allocate` gives
@@ -1206,6 +1237,24 @@ export class LowerContext {
 					"UnsupportedOperation",
 					at,
 					`the nested rows of ${relation} in stratum ${stratum} outside a write statement that fills them`
+				)
+		}
+	}
+
+	/**
+	 * The rank placeholder of the lock kind `lock` (WriteParams rank). A rank is a write's borrow statement's: outside a
+	 * write statement, which fills it, it is UnsupportedOperation.
+	 */
+	lockRank(lock: BorrowLock, at: string): Expr {
+		const statement = this.#shared.statement
+		switch (statement.kind) {
+			case "write":
+				return statement.params.rank(lock)
+			case "query":
+				return refuseStep(
+					"UnsupportedOperation",
+					at,
+					"a lock rank outside a write statement that fills it"
 				)
 		}
 	}

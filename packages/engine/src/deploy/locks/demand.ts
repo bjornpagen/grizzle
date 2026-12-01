@@ -721,7 +721,6 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			catalogOf.guards.set(key, guards.set(s.name, named(s.function)))
 			return
 		}
-		case "createGuardTrigger":
 		case "createTransitionTrigger":
 			learnTrigger(catalogOf, s)
 			return
@@ -816,8 +815,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 		case "delete":
 		case "merge":
 		case "stubConstant":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":
@@ -1853,7 +1851,6 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.type(s.constant.returns)
 			locks.names(exprNames([s.constant.body]), "stored")
 			return
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
 			locks.add([relation(s.table), functionOf(s.function)])
@@ -1977,8 +1974,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.names(queryNames(s.query), "run")
 			locks.write(s.table)
 			return
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":

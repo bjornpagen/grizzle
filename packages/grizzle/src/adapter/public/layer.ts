@@ -70,7 +70,6 @@ export type {
 	UnixSocketTransport,
 	Verify
 } from "#adapter/types/layer.ts"
-export type { Isolation } from "#compiler/plan/common.ts"
 export { timerMaxMs, timerMinMs } from "#adapter/connection/config.ts"
 export { servedLogin } from "#adapter/served/served.ts"
 

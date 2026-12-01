@@ -184,6 +184,7 @@ export const claimLabel = (f: AttemptFailure): string => {
 			}
 			return `at ${labelText(label)} ${f.sqlstate}`
 		case "carrier":
+		case "borrow":
 		case "readBack":
 		case "check":
 		case "single":

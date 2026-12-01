@@ -61,8 +61,6 @@ export const originIn = (from: ReadonlyArray<FromItem>, ref: Expr): StoredColumn
 			return at < 0 ? undefined : deliveredAt(source.query, at)
 		}
 		case "probe":
-		case "met":
-		case "metRows":
 		case "cte":
 		case "transition":
 		case "enclosing":

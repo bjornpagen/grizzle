@@ -1,7 +1,7 @@
 /**
  * The seal of every sealed unit (schema/api.ts sealed): every row of every member of the unit at its key k is inserted
  * by one transaction, the one that inserted the first of them at k, which founds the unit there. It holds against every
- * insert, a served program's and a role's direct SQL alike, at READ COMMITTED as at SERIALIZABLE.
+ * insert, a served program's and a role's direct SQL alike, at every isolation level.
  *
  * Which transaction founded k is recorded where it is founded, by its 64-bit id: each sealed unit has a founding table,
  * its key and `__founder` xid8, keyed by its key, which nothing but its members' seal guards writes or reads; and each
@@ -37,8 +37,8 @@
  * founded by no other: its founding row's key refuses a second, and an insert that meets one in flight waits for its
  * transaction to end (nodeModifyTable.c's speculative insertion), then finds it committed and does nothing, or finds it
  * gone and founds the key itself. At READ COMMITTED the refusal's read is a statement of its own, whose snapshot holds
- * the founding row its insert waited for; at SERIALIZABLE a founding row committed past the transaction's snapshot
- * refuses its insert with 40001 (nodeModifyTable.c ExecCheckTIDVisible). Comparing the members' xmin instead is not
+ * the founding row its insert waited for; under a transaction snapshot, a direct writer's REPEATABLE READ, a founding
+ * row committed past the snapshot refuses its insert with 40001 (nodeModifyTable.c ExecCheckTIDVisible). Comparing the members' xmin instead is not
  * exact: a row inserted inside a savepoint holds the subtransaction's xid, which no SQL function relates to its
  * top-level transaction, and xmin is 32 bits, which a frozen row keeps as it was inserted (heap_getsysattr reads the
  * raw xmin), so an old row's xmin can equal a later transaction's own.

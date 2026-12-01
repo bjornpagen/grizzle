@@ -818,7 +818,6 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "renameColumn":
 			case "renameConstraint":
 			case "lockTable":
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createPublication":
 			case "dropPublication":
@@ -850,8 +849,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "update":
 			case "delete":
 			case "merge":
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
 			case "setConstraintsImmediate":

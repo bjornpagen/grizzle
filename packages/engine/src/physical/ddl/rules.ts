@@ -936,12 +936,8 @@ export interface EveryRowCheck {
  *   64-bit id under the log's UNIQUE constraint (`slotConflict`), holds its first capture's row, or its head from its second
  *   capture on, so a transaction of one capture writes one row. No row outlives its transaction, the judge deleting
  *   every row it walked and the slot. Every statement reads the log by tuple id or by the slot through ON CONFLICT
- *   (`slotRead`), so no read of it takes a predicate lock: PostgreSQL's SERIALIZABLE locks no tuple a transaction reads
- *   of its own writes (predicate.c PredicateLockTID) and no read under ON CONFLICT's dirty snapshot
- *   (SerializationNeededForRead), so no transaction's judge meets another's in SSI through the log, as a scan of it by
- *   the transaction's id did, its page locks meeting every later capture's insert: a writer that read a row a committed
- *   writer had changed, beside a judged writer that committed first, failed its own judged write 30 times in 30 with
- *   40001 under that scan, and never under these reads. A capture's row moves only once, the first's out of the slot,
+ *   (`slotRead`), so no read of it scans the log: a transaction reads its own rows and no other's, whatever the log
+ *   holds of other transactions. A capture's row moves only once, the first's out of the slot,
  *   before any walk reads it, so a row's tuple id stands for it, and only the judge deletes them. No grant reaches it:
  *   only the judge's definer, which runs every capture and the judge, reads or writes it, so no login empties a delta
  *   before COMMIT, as one could a table of its session's own temporary schema or a setting of its transaction.
@@ -989,10 +985,11 @@ export interface EveryRowCheck {
  * subset at every row of the delta. Every function is SECURITY DEFINER under closedSearchPath, every name it reads
  * schema-qualified, EXECUTE revoked from PUBLIC.
  *
- * Every writer of a guarded table is SERIALIZABLE (isolation.ts), so PostgreSQL's SSI orders each probe's reads against
- * a concurrent write there. A READ COMMITTED role writes a table the rule reads only where certification proves the
- * rule monotone in its writes (analysis/isolation/certify.ts `laws`): its probes read at COMMIT, at a snapshot of their
- * own, and a write they miss can only withdraw a violation, never add one.
+ * Every served write runs READ COMMITTED under the borrows generate proves it needs (analysis/isolation/borrows.ts, "A
+ * law a trigger holds"): each occurrence of a witness the write can break, but its written row, is one no role's write
+ * can make true, or one a unit the write borrows exclusively holds, which every other write of it borrows too. So the
+ * probes, reading at COMMIT at a snapshot of their own, see every write of such a row that committed before, and none
+ * commits until the transaction ends.
  *
  * The judge lives as long as the installation: every installation holds it, one name (identity.ruleJudge), its rules
  * none or many, its body empty where no table is judged (no log stands to read, `judging`), and a migration replaces it
@@ -1959,13 +1956,16 @@ export const addRules = (
 			fields: member.fields
 		}))
 	/**
-	 * A lock kind's rank, the judge's borrows' and their captures' (`logged`): its place among the judge's kinds by name
-	 * (analysis/isolation/borrows.ts lockName), the installation's lock order (core/certificate.ts LockOrder): no change
-	 * member borrows in flight, so no edge constrains it, and the least by name is lockOrder's.
+	 * A lock kind's rank, the judge's borrows' and their captures' (`logged`): its place in the installation's lock order
+	 * (InstallBuilder `order`, core/certificate.ts LockOrder), which holds every kind the judge borrows
+	 * (analysis/isolation/borrows.ts judgeLocks) and ranks each served write's flight locks before its judge's.
 	 */
-	const lockKinds = [...new Set(judgeBorrows.map((j) => lockName(j.lock)))].toSorted(compareStrings)
-	const rankOf = (lock: BorrowLock): Expr =>
-		lit.int(lockKinds.indexOf(lockName(lock)), types.integer)
+	const rankOf = (lock: BorrowLock): Expr => {
+		const rank = b.order.findIndex((l) => lockName(l) === lockName(lock))
+		return rank < 0
+			? defect(`the lock order holds no ${lockName(lock)}, a lock the judge borrows`)
+			: lit.int(rank, types.integer)
+	}
 	/** Phase A's blocks stratum by stratum, and phase B's, every rule's blocks in trigger-name order, each stratum and
 	 * the rules in parts of their own (`partsOf`), so every upkeep reads each stored relation below it, and every rule each
 	 * stored relation, as the transaction leaves it: a stored relation read by reference among them, whose upkeep at a
@@ -3304,8 +3304,8 @@ const slotKey: readonly [Expr, Expr] = [call("pg_current_xact_id", []), lit.bool
  *
  * The judge reads it, armed by the slot's making (`anchored`), so it stands. PostgreSQL reads the conflicting row under
  * a dirty snapshot (execIndexing.c check_exclusion_or_unique_constraint) and fetches it whatever snapshot
- * (nodeModifyTable.c ExecOnConflictSelect, SnapshotAny), so the read takes no predicate lock under SERIALIZABLE
- * (predicate.c SerializationNeededForRead): no other transaction's write of the log conflicts with it.
+ * (nodeModifyTable.c ExecOnConflictSelect, SnapshotAny), so it reads the transaction's own slot row and no other
+ * transaction's row of the log.
  */
 const slotRead = (log: JudgeLog): PlStatement => ({
 	kind: "into",
@@ -3421,8 +3421,7 @@ const anchored: Expr = eq(
  * a later walk's rows into __walked_tids and __walked_tags, appended to __tids and __tags, its dispatch over its own tags.
  * Past the row walked last means past none at the first walk, a tuple id where one stands, and another than that row at
  * a later one, which the rows the transaction logged since then lead back to. Every read of the log is by tuple id, of
- * the transaction's own rows, or by its slot under ON CONFLICT, so none takes a predicate lock (predicate.c
- * PredicateLockTID, SerializationNeededForRead), and each costs a heap fetch: a walk reads the rows it walks, however
+ * the transaction's own rows, or by its slot under ON CONFLICT, so each costs a heap fetch: a walk reads the rows it walks, however
  * many other transactions' rows the log holds. A capture's row's tuple id stands for its row: no statement moves one but
  * the first capture's row's one move out of the slot, before any walk reads it (`anchorMoved`), and only the judge
  * deletes them (`claimDeleted`).

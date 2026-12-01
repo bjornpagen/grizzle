@@ -7,8 +7,8 @@ import { pgErrorFields } from "#test/support/substrate/errors.ts"
  * transient failure rate by reason.
  *
  * The cause is read from the SQLSTATE PostgreSQL answered with, never from prose or a driver's "retryable" flag:
- * - serialization (40001) and deadlock (40P01) are transient; which failures an operation retries is grizzle's own
- *   classification of a TransientFailure, which load.ts applies (packages/grizzle/src/adapter/outcomes transientFailureOf);
+ * - deadlock (40P01) is transient; which failures an operation retries is grizzle's own classification of a
+ *   TransientFailure, which load.ts applies (packages/grizzle/src/adapter/outcomes classifyServerError);
  * - a residual law function raises integrity_constraint_violation (23000) with the law's identity as the constraint
  *   name at COMMIT;
  * - the native constraints keep their own classes: unique (23505), foreign key (23503), check (23514), exclusion
@@ -16,7 +16,6 @@ import { pgErrorFields } from "#test/support/substrate/errors.ts"
  * - anything else is `other`, with its SQLSTATE kept.
  */
 const outcomeCauses = [
-	"serialization",
 	"deadlock",
 	"lawViolation",
 	"uniqueViolation",
@@ -34,7 +33,6 @@ export type OutcomeCause = (typeof outcomeCauses)[number]
  * constraints'. not_null_violation (23502) is no condition grizzle branches on, so it is spelled here.
  */
 const causeBySqlstate: ReadonlyMap<string, Exclude<OutcomeCause, "other">> = new Map([
-	[sqlstates.serializationFailure, "serialization"],
 	[sqlstates.deadlockDetected, "deadlock"],
 	[sqlstates.integrityConstraintViolation, "lawViolation"],
 	[sqlstates.uniqueViolation, "uniqueViolation"],

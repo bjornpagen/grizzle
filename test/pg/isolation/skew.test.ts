@@ -89,24 +89,5 @@ export const aRoleGenerateCertifiesSerializableByItsOwnConditionsRunsEveryInterl
 			name: "serializability: the race's calls run alone in a real-time order answer and leave what the run did"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\tif (isNonEmpty(r.own)) {\n",
-				replacement: "\t\tif (isNonEmpty(r.own) && r.own.length < 0) {\n",
-				why: "A judged role's own reasons are ignored: a role SERIALIZABLE by its own conditions alone, none giving it one, is certified READ COMMITTED, so a booking and a block of one room both commit, a Sitting counts one Pool and is served two, and two arrivals each awaiting the other meet no one, which no serial order of the two calls leaves."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\tif (isNonEmpty(r.own)) {\n",
-				replacement: '\t\tif (r.own.some((reason) => reason.condition === "form")) {\n',
-				why: "Only a `form` reason keeps a judged role SERIALIZABLE, which a judged role never holds: each shape's role is certified READ COMMITTED, and its race leaves what no serial order of its calls does."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t...snapshotReasons(view),\n\t...pivotReasons(view)\n]",
-				replacement: "\t...snapshotReasons(view)\n]",
-				why: "Condition 5b (`pivot`) is left out: the visitor, SERIALIZABLE by it alone, is certified READ COMMITTED, and two callers arriving at once, each awaiting the other, both come and neither meets the other, which no serial order of the two leaves."
-			}
-		]
+		kills: []
 	})

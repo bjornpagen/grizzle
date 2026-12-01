@@ -4,12 +4,13 @@
  * and once with the clock's, compiled by the one draft `grizzle generate` and `grizzle check` run (draftSchema, then
  * eachServedFile).
  *
- * Properties, each against the plain compile of the same programs:
+ * Properties, each against the plain compile of the same programs, the served file's where generate serves both:
  *
- * - Certificates: each role's certificate, its level and every reason's condition, member and relation, is the plain
- *   compile's. The certifier reads a reading as the parameter it stands for (program/isolation/extract.ts), so LEASE's
- *   reclaim, a positive whole-key read of an insert-only Claim filtered by `at + ttl < now`, certifies READ COMMITTED
- *   clocked exactly as with the host's `now`, and a range read of what is due stays SERIALIZABLE.
+ * - Proofs: each change member's proof, its borrows and every fault, is the plain compile's, and generate serves the
+ *   clocked draft exactly where it serves the plain one, refusing it by the same member and faults where it does not.
+ *   The extractor reads a reading as the parameter it stands for (program/isolation/extract.ts), so LEASE's reclaim, a
+ *   positive whole-key read of an insert-only Claim filtered by `at + ttl < now`, is proved clocked exactly as with the
+ *   host's `now`, and a range read of what is due is refused alike.
  * - Statements: the clocked file reads the clock by transaction_timestamp() alone, never statement_timestamp() or
  *   clock_timestamp(), and the plain file reads none.
  * - Liveness: a clocked read is served as an instant read, with no footprint, and the snapshot's live plan holds a
@@ -28,18 +29,19 @@ import {
 } from "#test/unit/cli/served-clocked.fixtures.ts"
 
 /**
- * A member bound to the database's clock certifies as its program with the call's now, reads the clock by
+ * A member bound to the database's clock is proved as its program with the call's now, reads the clock by
  * transaction_timestamp() alone, and a clocked read is served at its call's instant, never live.
  *
  * Budget: its suite's count before the conversion (unit/cli/served-clocked: 24 independent cases and 0 steered, Vitest
  * at grizzle 4ca3036a).
  */
-export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNowReadsTheClockByTransactionTimestampAloneAndAClockedReadIsServedAtItsCallsInstantNeverLive =
+export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowReadsTheClockByTransactionTimestampAloneAndAClockedReadIsServedAtItsCallsInstantNeverLive =
 	property.explore(caseGen, {
 		needs: {},
 		situations: [
-			"a role certified READ COMMITTED",
-			"a role certified SERIALIZABLE for its own statements",
+			"a member that borrows a lock",
+			"a member that borrows none",
+			"a member the borrow rules refuse",
 			"the reclaim, clocked",
 			"a key bound to the reading",
 			"a range read of what is due",
@@ -63,34 +65,46 @@ export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNow
 				if (c.changes.includes("fromStamp")) {
 					notes.note("a whole key read by the reading")
 				}
-				for (const [name, certificate] of Rec.toEntries(plain.certificates)) {
+				for (const [name, proof] of Rec.toEntries(plain.proofs)) {
 					notes.note(
-						certificate === "readCommitted"
-							? "a role certified READ COMMITTED"
-							: "a role certified SERIALIZABLE for its own statements"
+						proof.faults.length > 0
+							? "a member the borrow rules refuse"
+							: proof.borrows.length > 0
+								? "a member that borrows a lock"
+								: "a member that borrows none"
 					)
-					assert.equal(
-						clocked.certificates[name],
-						certificate,
-						`role ${name}: its certificate clocked is its certificate with the call's now`
+					assert.deepEqual(
+						clocked.proofs[name],
+						proof,
+						`member ${name}: its proof clocked is its proof with the call's now`
 					)
 				}
+				if (plain.draft.kind === "refused" || clocked.draft.kind === "refused") {
+					assert.equal(
+						clocked.draft.kind === "refused" ? clocked.draft.message : "served",
+						plain.draft.kind === "refused" ? plain.draft.message : "served",
+						"generate refuses the clocked draft exactly as the plain one"
+					)
+					return
+				}
+				const plainServed = plain.draft
+				const clockedServed = clocked.draft
 				containsText(
-					joined(clocked.text),
+					joined(clockedServed.text),
 					"transaction_timestamp",
 					"the clocked file reads the clock by transaction_timestamp()"
 				)
 				for (const clock of ["statement_timestamp", "clock_timestamp"]) {
-					lacksText(joined(clocked.text), clock, `the clocked file reads no ${clock}()`)
+					lacksText(joined(clockedServed.text), clock, `the clocked file reads no ${clock}()`)
 				}
 				for (const clock of ["transaction_timestamp", "statement_timestamp", "clock_timestamp"]) {
 					lacksText(
-						joined(plain.text),
+						joined(plainServed.text),
 						clock,
 						`the plain file reads no clock, ${clock}() among them`
 					)
 				}
-				const members = membersOf(clocked.file)
+				const members = membersOf(clockedServed.file)
 				for (const name of c.reads) {
 					const member = defined(members.get(name), `the served member ${name}`)
 					assert.equal(
@@ -108,22 +122,22 @@ export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNow
 							? "a clocked read beside a live read of its relation"
 							: "a clocked read of a relation no live read reads"
 					)
-					assert.ok(plain.live.has("Wanted"), "a plain read of what is due is live")
+					assert.ok(plainServed.live.has("Wanted"), "a plain read of what is due is live")
 				}
 				assert.equal(
-					clocked.live.has("Wanted"),
+					clockedServed.live.has("Wanted"),
 					liveWanted,
 					"the live plan holds Wanted exactly where a live read reads it"
 				)
 				assert.equal(
-					clocked.live.has("Stamp"),
+					clockedServed.live.has("Stamp"),
 					c.reads.includes("stamps"),
 					"the live plan holds Stamp exactly where a live read reads it"
 				)
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "the same programs compiled with the call's now: their certificates, statements and live plan"
+			name: "the same programs compiled with the call's now: their proofs, statements and live plan"
 		},
 		budget: { floor: 6, steered: 0 },
 		kept: [],
@@ -132,7 +146,7 @@ export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNow
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: `\treturn e.kind === "clock" && e.of.kind === "param"\n\t\t? { kind: "param", name: e.of.param }\n\t\t: undefined`,
 				replacement: "\treturn undefined",
-				why: "The certifier reads a clock reading as an expression no parameter carries, so a key bound to it is bound by no value; the certificates' property fails."
+				why: "The extractor reads a clock reading as an expression no parameter carries, so a key bound to it is bound by no value; the proofs' property fails."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

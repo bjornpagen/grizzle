@@ -6,7 +6,6 @@ import type { FloatSpecialName } from "#compiler/core/canonical.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
@@ -825,28 +824,11 @@ export interface ProbeColumn {
 	readonly schema: string | undefined
 }
 
-/** A column a read driven by a row delivers (FromSource `probe`, `met`): the stored table's column it reads, and the
+/** A column a read driven by a row delivers (FromSource `probe`): the stored table's column it reads, and the
  * statement's own generated name it delivers it under. */
 export interface DrivenColumn {
 	readonly read: string
 	readonly as: string
-}
-
-/** A column of an INSERT's met rows (FromSource `metRows`): the proposed CTE's `column`, and the INSERT's RETURNING of
- * the same field, `returned`. */
-export interface MetColumn {
-	readonly column: string
-	readonly returned: string
-}
-
-/**
- * A column bound to a met row's column (FromSource `metRows`, `met`): a column of the bound side, `column`, equal to the
- * met rows' column `from`, compared by the builtin operator or the extension's qualified one over a vector (`schema`).
- */
-export interface MetKey {
-	readonly column: string
-	readonly from: string
-	readonly schema: string | undefined
 }
 
 /**
@@ -975,80 +957,12 @@ export type FromSource =
 			 * apart, once per driving row with its values as parameters, and a driver of no row reads nothing. It stands
 			 * only as an inner FROM item beside its driver or in an EXISTS, never under an outer join. Every value and
 			 * filter reads the row that drives it or the probed row, `<inner>`. The one source a write statement reads a
-			 * stored table through besides `met`, so no write reads a relation whole.
+			 * stored table through, so no write reads a relation whole.
 			 */
 			readonly kind: "probe"
 			readonly table: ObjectName
 			readonly inner: string
 			readonly by: ProbeBy
-			readonly filter: ReadonlyArray<Expr>
-			readonly columns: NonEmptyReadonlyArray<DrivenColumn>
-			readonly alias: string
-	  }
-	| {
-			/**
-			 * The requested rows an INSERT proposed and did not insert, its met rows. `insert` is the statement's
-			 * data-modifying CTE whose INSERT proposes `proposed` alone, every column of it, and arbitrates by ON CONFLICT
-			 * DO NOTHING, with no target or at its primary key, each of `columns` paired with that INSERT's RETURNING of it
-			 * (`returned`), each key column too: every row it reads is a row the INSERT proposed and its arbitration met.
-			 * They are the proposed rows less those whose key the INSERT returned, a set difference read by sorting, never
-			 * by pairing rows: the proposed rows, marked false, and the returned rows, marked true, are one UNION ALL,
-			 * `sides`, whose rows of one key are one window partition, and a proposed row is met where no row of its
-			 * partition is marked, `hit` false:
-			 *
-			 *   (SELECT "<marked>"."<column>", ... FROM (SELECT "<sides>"."<column>", ..., "<sides>"."<marker>",
-			 *   pg_catalog.bool_or("<sides>"."<marker>") OVER (PARTITION BY "<sides>"."<key column>", ...) AS "<hit>" FROM
-			 *   (SELECT "<scan>"."<column>", ..., false FROM "<proposed>" AS "<scan>" UNION ALL SELECT
-			 *   "<returned>"."<returned column>", ..., true FROM "<insert>" AS "<returned>") AS "<sides>"("<column>", ...,
-			 *   "<marker>")) AS "<marked>" WHERE NOT "<marked>"."<hit>") AS "<alias>"("<column>", ...)
-			 *
-			 * The sides list `columns`, then each key column `columns` leaves out. A partition holds the rows equal at every
-			 * key column by its type's default ordering, the equality `=` compares it by, a vector's included, and no NULL
-			 * key reaches either side: the key is the relation's primary key, which no stored row and no row the INSERT
-			 * accepts holds NULL. So a proposed row is met exactly where no returned row shares its key, as `NOT EXISTS
-			 * (SELECT 1 FROM "<insert>" WHERE <its key> = <the row's key>)` reads it; a returned row's other columns are
-			 * read for no row the source delivers. The window sorts the sides once, so no plan reads more than every row of
-			 * both once, however PostgreSQL estimates either CTE (two CTEs estimated at a row each were paired as a nested
-			 * loop, every proposed row against every returned one), and the source names no NULL and no outer join. The
-			 * sides carry every column, never the key alone with the met keys joined back to the proposed rows: under the
-			 * same estimate PostgreSQL may plan that join as a nested loop, the proposed rows times the met ones, every row
-			 * of both where every row is met, the pairing the window replaces.
-			 *
-			 * PostgreSQL pulls the outer query up into its reader's level, so the reader's item is `marked`, planned apart
-			 * under that name, whose level reads `sides`, the UNION ALL it flattens into an append relation of `scan` and
-			 * `returned`: four range-table entries, each named by the binding's scope (sql/bind.ts), so each is a target its
-			 * advice names.
-			 */
-			readonly kind: "metRows"
-			readonly insert: string
-			readonly proposed: string
-			readonly key: NonEmptyReadonlyArray<MetKey>
-			readonly columns: NonEmptyReadonlyArray<MetColumn>
-			readonly scan: string
-			readonly returned: string
-			readonly sides: string
-			readonly marker: string
-			readonly marked: string
-			readonly hit: string
-			readonly alias: string
-	  }
-	| {
-			/**
-			 * The stored row an INSERT's arbitration met for a met row of `rows`, a `metRows` source in scope, at `key`, each
-			 * column of `table` bound to a column of `rows`: `LATERAL (SELECT "<inner>"."<column>", ... FROM <table> AS
-			 * "<inner>" WHERE "<inner>"."<key column>" = "<rows>"."<from>" AND ... AND <filter> LIMIT 1) AS
-			 * "<alias>"("<column>", ...)`, `filter` the object's own conditions over the stored row, a guard's or a range's
-			 * overlap. Under a transaction snapshot ON CONFLICT waits on a conflicting row in flight and raises 40001 on one
-			 * its snapshot cannot see (nodeModifyTable.c ExecCheckTupleVisible), so the row met is committed and visible to
-			 * the statement, and this read finds it. At READ COMMITTED the arbiter skips a row committed after the
-			 * statement's snapshot, which this read cannot see, so only the SERIALIZABLE lowering states it
-			 * (write/insert/protocol.ts Arbitration).
-			 */
-			readonly kind: "met"
-			readonly table: ObjectName
-			readonly inner: string
-			readonly rows: string
-			readonly key: ReadonlyArray<MetKey>
 			readonly filter: ReadonlyArray<Expr>
 			readonly columns: NonEmptyReadonlyArray<DrivenColumn>
 			readonly alias: string
@@ -1509,8 +1423,8 @@ export interface With {
 
 /**
  * A full query whose rows are a set, its body a set body. An undefined WITH, LIMIT or OFFSET is none, and so is an
- * empty ORDER BY. No query locks a row: every transaction is SERIALIZABLE, and SSI orders it
- * (physical/ddl/isolation.ts).
+ * empty ORDER BY. No query locks a row: a write holds the rows it reads by the unit borrows its call takes before its
+ * first statement (analysis/isolation/borrows.ts), advisory locks, never row locks.
  */
 export interface Select {
 	readonly kind: "select"
@@ -1560,16 +1474,6 @@ export type OnConflict =
 			readonly action: ConflictAction
 	  }
 	| { readonly kind: "constraint"; readonly constraint: string; readonly action: DoNothing }
-	| {
-			/**
-			 * ON CONFLICT DO NOTHING with no conflict target: every unique and exclusion object of the table arbitrates, each
-			 * checked speculatively (execIndexing.c ExecInsertIndexTuples, applyNoDupErr), so a row in flight at any of them
-			 * sends the insert back to its pre-check, never to a 23505 or 23P01; it arbitrates every declared key of the
-			 * table. Under a transaction snapshot a conflicting row the snapshot cannot see raises 40001.
-			 */
-			readonly kind: "every"
-			readonly action: DoNothing
-	  }
 
 /**
  * The columns an INSERT assigns and the source of their values, in order. A query's columns may be none, PostgreSQL's
@@ -2173,17 +2077,6 @@ export interface DropTrigger {
 }
 
 /**
- * CREATE TRIGGER <name> BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON <table> FOR EACH STATEMENT EXECUTE FUNCTION
- * <function>(): the isolation guard every table carries (physical/ddl/isolation.ts), the one statement trigger.
- */
-export interface CreateGuardTrigger {
-	readonly kind: "createGuardTrigger"
-	readonly name: string
-	readonly table: ObjectName
-	readonly function: ObjectName
-}
-
-/**
  * One of an immutable relation's immutability guards (physical/ddl/immutable.ts), whoever writes the table, its owner
  * among them, by what it fires on (`on`): `rows`, CREATE TRIGGER <name> BEFORE
  * UPDATE OR DELETE ON <table> FOR EACH ROW EXECUTE FUNCTION <function>(), for every row an UPDATE or a DELETE of the
@@ -2373,6 +2266,7 @@ export const liveSecretColumn = "secret"
  */
 const textParameters = [
 	"plan_cache_mode",
+	"default_transaction_isolation",
 	"extra_float_digits",
 	"DateStyle",
 	"bytea_output",
@@ -2940,16 +2834,31 @@ export interface EndHolders {
 }
 
 /**
- * Transaction control: a read's BEGIN, SERIALIZABLE READ ONLY (core/isolation.ts); a write's BEGIN at its isolation
- * level; COMMIT, ROLLBACK, and SET CONSTRAINTS ALL IMMEDIATE, under which every
- * deferrable constraint's check runs at the end of each statement, so no trigger event waits for the commit.
+ * How many snapshots a transaction reads at: one per statement, READ COMMITTED, every transaction grizzle runs but
+ * those that read several statements as one state; or one for the whole transaction, REPEATABLE READ, the drift
+ * check's. No transaction grizzle begins is SERIALIZABLE: every write is borrow-checked at READ COMMITTED
+ * (analysis/isolation/borrows.ts).
+ */
+export type TransactionSnapshot = "statement" | "transaction"
+
+/**
+ * Transaction control: BEGIN, read only or read write, at the level its snapshots name (TransactionSnapshot); COMMIT,
+ * ROLLBACK, and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
+ * and its name, under which each such deferrable constraint's pending checks run at once and every later one at the end
+ * of its statement, so no such trigger event waits for the commit.
  */
 export type TransactionControl =
-	| { readonly kind: "beginRead" }
-	| { readonly kind: "beginWrite"; readonly isolation: Isolation }
+	| {
+			readonly kind: "begin"
+			readonly access: "readOnly" | "readWrite"
+			readonly snapshot: TransactionSnapshot
+	  }
 	| { readonly kind: "commit" }
 	| { readonly kind: "rollback" }
-	| { readonly kind: "setConstraintsImmediate" }
+	| {
+			readonly kind: "setConstraintsImmediate"
+			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>
+	  }
 
 /**
  * INSERT INTO <table> (<columns>) <query>: a stored derived relation's fill, every row of its definition, in the
@@ -3030,7 +2939,6 @@ export type Ddl =
 	| PackConstant
 	| CreateConstant
 	| StubConstant
-	| CreateGuardTrigger
 	| CreateImmutableGuardTrigger
 	| CreateConstraintTrigger
 	| CreateJudgeLog

@@ -87,7 +87,7 @@ import {
 } from "#compiler/physical/ddl/names.ts"
 import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
-import type { LoginFence, RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
+import type { RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type { HeadStanding } from "#compiler/schema/entry.ts"
 import type { OwnedEntry, OwnedLogin, OwnedRole, OwnedWorldEntry } from "#compiler/schema/own.ts"
@@ -191,15 +191,11 @@ export interface InstalledRole {
 	readonly instances: ReadonlyArray<ObjectName>
 }
 
-/**
- * One installed login, by its declared name: its PostgreSQL role, its roles, in name order, and the tables of the
- * relations it fences (analysis/isolation/certify.ts Fence), on each of which it holds MAINTAIN (addLogin).
- */
+/** One installed login, by its declared name: its PostgreSQL role, and its roles, in name order (addLogin). */
 export interface InstalledLogin {
 	readonly name: string
 	readonly role: string
 	readonly roles: ReadonlyArray<InstalledRole>
-	readonly fenced: ReadonlyArray<ObjectName>
 }
 
 export interface WorldsPlan {
@@ -768,7 +764,7 @@ type EntryPrivileges = readonly [
 
 /**
  * The privileges a role's write of one entry holds on the table it writes, by the entry's mode, the one source its
- * grants are built from (`writePlan`) and certification reads (`grantedPrivileges`). By the insert list, SELECT and
+ * grants are built from (`writePlan`) and the borrow rules read (`grantedPrivileges`). By the insert list, SELECT and
  * INSERT alone. By the write list, which names an open relation alone (schema/own.ts writeClosed), mutable inside a
  * unit, DELETE as well, and UPDATE where it may update a field: a whole entry, or a query entry with an updatable field
  * (`updatableFields`).
@@ -904,7 +900,7 @@ const writePlan = (
 	 * over that row. One key probe per key of T, at the key's values (overlapping at a range field), and one unique probe
 	 * per unique object of T no key subsumes, such as a key over a selected side, at the values of the fields it reads,
 	 * within its guards on both sides. Each reads T and what the membership reads as the owner, as one rendering
-	 * gives it to the installation and the certifier alike (write/entry/render.ts renderProbes). */
+	 * gives it to the installation and the borrow rules alike (write/entry/render.ts renderProbes). */
 	const bodyOf = unwrap(
 		renderProbes(writable, {
 			schema: cx.checked,
@@ -1321,7 +1317,7 @@ export const roleUpdates = (
 
 /**
  * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`), a column
- * privilege counting as its table's. What certification reads (analysis/isolation/facts.ts RoleFacts.privileges), and
+ * privilege counting as its table's. What the borrow rules read (program/isolation/borrows.ts installationWrites), and
  * a relation's guard with it.
  */
 export const grantedPrivileges = (
@@ -1821,7 +1817,6 @@ const addLogin = (
 	{ login, roles }: CheckedLogin,
 	whole: ReadonlyMap<string, WholeViewObject>,
 	carriers: ReadonlyArray<RoleCarriers>,
-	fenced: ReadonlyArray<string>,
 	held: (role: CheckedRole) => Held,
 	worldViews: (role: CheckedRole) => Pick<RoleWorldViews, "views" | "instances">
 ): {
@@ -1848,13 +1843,6 @@ const addLogin = (
 		[]
 	)
 	const to: Grant["to"] = [{ kind: "role", name: role }]
-	const fencedTables = fenced.map((relation) => b.names.relation(relation))
-	const fencedSchemas = [...new Set(fencedTables.map((t) => t.schema))].filter(
-		(s) => s !== b.schema
-	)
-	const maintain: ReadonlyArray<SqlStatement> = isNonEmpty(fencedTables)
-		? [{ kind: "grant", privileges: ["MAINTAIN"], on: { kind: "TABLE", names: fencedTables }, to }]
-		: []
 	b.add(
 		{
 			kind: "privileges",
@@ -1863,7 +1851,7 @@ const addLogin = (
 				{
 					kind: "grant",
 					privileges: ["USAGE"],
-					on: { kind: "SCHEMA", names: appendNonEmpty<string>(fencedSchemas, b.schema) },
+					on: { kind: "SCHEMA", names: [b.schema] },
 					to
 				},
 				{
@@ -1871,13 +1859,12 @@ const addLogin = (
 					privileges: ["EXECUTE"],
 					on: { kind: "FUNCTION", names: [snapshotGuardFunction(b.schema)] },
 					to
-				},
-				...maintain
+				}
 			],
 			reasons: why,
 			phase: "publish"
 		},
-		[roleObject, b.schemaNode, b.snapshotGuard, ...fenced.map((relation) => b.table(relation))]
+		[roleObject, b.schemaNode, b.snapshotGuard]
 	)
 	const outcomes = [...roles]
 		.toSorted((x, y) => compareStrings(x.checked.world.role.name, y.checked.world.role.name))
@@ -1897,8 +1884,7 @@ const addLogin = (
 		installed: {
 			name: login.name,
 			role,
-			roles: outcomes.map((o) => o.installed),
-			fenced: fencedTables
+			roles: outcomes.map((o) => o.installed)
 		},
 		vector: outcomes.some((o) => o.vector),
 		writers: outcomes.flatMap((o) => o.writers),
@@ -1991,11 +1977,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  * - `CREATE ROLE <login> LOGIN NOINHERIT`: the one credential of a pool, holding no privilege of its own but
  *   USAGE on the base schema, SELECT on the ledger and EXECUTE on the snapshot guard: the fence Db.open's admission and
  *   every transaction of its Dbs take as the login, the ledger's lock (deploy/ledger/ledger.ts) and the guard
- *   (physical/ddl/ledger.ts); and, for each relation the login fences (`fences`, analysis/isolation/certify.ts Fence),
- *   MAINTAIN on its table and USAGE on its schema: the least privilege that permits the LOCK TABLE ... IN EXCLUSIVE MODE
- *   a fenced write sends as the login before its snapshot (PostgreSQL 19 lockcmds.c LockTableAclCheck), which reads and
- *   changes no row, and whose VACUUM, ANALYZE, CLUSTER and REINDEX block no more than the DELETE its roles hold,
- *   which permits every lock mode;
+ *   (physical/ddl/ledger.ts);
  * - the login's defaults (`roleDefaultSettings`), as ALTER ROLE ... SET, which PostgreSQL applies at login and never on
  *   SET ROLE, over any default of the database's or the cluster's, and which every session of a login's pool sets
  *   again in its startup options (`loginStartupOptions`): `search_path = pg_catalog, pg_temp` (closedSearchPath), so
@@ -2013,7 +1995,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  * its whole view, `__<level>.<relation>`, in its level's schema of whole views, `CREATE SCHEMA __<level>`, each owned
  * by the owner, so it reads reality as the owner: every row and column of its table, which
  * hides nothing, so it is a plain view, which PostgreSQL flattens into the reader's query, pushing its quals to the
- * table's indexes and keeping SSI's read locks to the rows read. A whole view is its relation's alone, the same view
+ * table's indexes, so a read through it reads the rows its quals reach. A whole view is its relation's alone, the same view
  * whichever role holds it, so it is created once and granted to every role holding the relation whole.
  *
  * Per role of a login:
@@ -2112,7 +2094,6 @@ export const addWorlds = (
 		readonly calls: ReadonlyArray<RoleCall>
 		readonly declared: ReadonlyMap<string, InstalledFunction>
 	},
-	fences: ReadonlyArray<LoginFence>,
 	handed: ReadonlyArray<RoleWorldViews>
 ): WorldsPlan => {
 	const logins = [...checkedLogins].toSorted((x, y) => compareStrings(x.login.name, y.login.name))
@@ -2178,7 +2159,6 @@ export const addWorlds = (
 			login,
 			whole,
 			carriers,
-			fences.find((f) => f.login === login.login.name)?.relations ?? [],
 			held,
 			worldViews
 		)

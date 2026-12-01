@@ -248,7 +248,7 @@ export const sentOf = (program: Program): ReadonlyArray<Sent> => {
 		compileWrite(
 			checking(Ledger),
 			defined(changeSetDesc(changeOf(program)), `the ${program} program's Description`),
-			{ ...writeOver(succeeded(testArtifacts(Ledger, testCompile))), level: "readCommitted" }
+			writeOver(succeeded(testArtifacts(Ledger, testCompile)))
 		),
 		`the ${program} program compiles`
 	).artifact

@@ -8,13 +8,13 @@
  * data by the constructors the compile path runs it through too. Every application loads its write so, a write compiled
  * in process as much as a served one, so what the file holds is exactly what an application reads.
  */
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
 import type { CallerParamDecl, WriteSlot } from "#compiler/ir/products.ts"
-import type { ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
+import type { LockRank, ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { writeSlotOf } from "#compiler/runtime/lower/slots.ts"
 import {
 	type Binding,
@@ -56,30 +56,26 @@ export type ServedStatement =
 	| { readonly kind: "parted"; readonly step: OwnStep; readonly form: ServedPartedForm }
 
 /**
- * What a write's transaction locks before any of its statements takes the transaction's snapshot: nothing, or the
- * relations its login fences that its flight writes (analysis/isolation/certify.ts Fence), each IN EXCLUSIVE MODE by
- * one LOCK TABLE, named as a served statement is, the relations in the order of their qualified table names, the one
- * order every fenced write locks in. The login sends it itself, between its prologue's fence and the statement that
- * takes the snapshot (adapter wire/batch.ts Frame), since a LOCK takes no snapshot (PostgreSQL 19 tcop/pquery.c
- * PlannedStmtRequiresSnapshot), and SET ROLE could not precede it as a served text: a role's installed name is a
- * variable of the installation, and set_config, which enters it, is a SELECT that takes the snapshot. The installation
- * grants the login MAINTAIN on each fenced relation, which permits the lock.
+ * What a write's flight sends last, before COMMIT: nothing, where no deferrable foreign key reads or holds a row of a
+ * relation it writes; else SET CONSTRAINTS of each such key IMMEDIATE (`set`), named as a served statement is, the keys
+ * in code point order, so every check its rows deferred runs before COMMIT, ahead of the rule judge's constraint
+ * triggers, which a foreign key's own deferred check would otherwise run beside in no order the judge can rely on
+ * (PostgreSQL 19 trigger.c afterTriggerMarkEvents: an event fired in an earlier pass of the same transaction is
+ * skipped, so the judge cannot fire it itself). The borrow rules read every foreign key as checked before the judge
+ * (analysis/isolation/borrows.ts).
  */
-export type WriteExclusion =
+export type WriteImmediate =
 	| { readonly kind: "none" }
-	| {
-			readonly kind: "lock"
-			readonly relations: NonEmptyReadonlyArray<string>
-			readonly text: Prepared<EmittedText>
-	  }
+	| { readonly kind: "set"; readonly text: Prepared<EmittedText> }
 
-/** A write that locks nothing before its snapshot. */
-export const noExclusion: WriteExclusion = Object.freeze({ kind: "none" })
+/** A write that defers no foreign key check. */
+export const noImmediate: WriteImmediate = Object.freeze({ kind: "none" })
 
 /**
  * A write as its flight runs it, as data: its declared parameters, which an application admits and its read-backs
- * read; what binding an application reads besides its values (binding.ts Binding); what its transaction locks before
- * its snapshot; its statements, in the order the flight sends them; and the relations it writes, in code point order,
+ * read; what binding an application reads besides its values (binding.ts Binding); what its flight sends last, before
+ * COMMIT (WriteImmediate); the rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank), its place
+ * in the installation's lock order; its statements, in the order the flight sends them; and the relations it writes, in code point order,
  * whose facts its rows net by identity. No statement of it makes, alters or drops an object: every statement is a
  * query or a write of rows (sql/ast.ts Dml), and every function a statement calls is one the installation made, whose
  * body holds no statement kind that does (sql/ast.ts PlStatement), so no call of it writes the catalog.
@@ -87,11 +83,11 @@ export const noExclusion: WriteExclusion = Object.freeze({ kind: "none" })
 export interface ServedWrite {
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly binding: Binding
-	readonly exclusion: WriteExclusion
+	readonly immediate: WriteImmediate
+	readonly ranks: ReadonlyArray<LockRank>
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
-	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue, the exclusion's LOCK
-	 * and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
+	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
 	 * carriers' fills among them, and the statement of each read-back that runs after the last stratum; a statement's
 	 * facts cut into batched executions (bind.ts batchedExecutions) send it once per execution, and a statement whose
 	 * facts are none is not sent. No call sends another: no emptying, no carrier's own statement, no bookkeeping of the
@@ -130,8 +126,8 @@ interface PartedFlight {
 
 /**
  * Whether every execution of a statement whose facts are cut into shares (bind.ts batchedExecutions) sends `slot` whole,
- * as one execution of every fact would: a scalar parameter's value, which every row the statement makes reads alike, and
- * an admission's placeholder (lower/conservative/types.ts AdmissionParamSlot), which nothing reads, so each
+ * as one execution of every fact would: a scalar parameter's value, which every row the statement makes reads alike, a
+ * lock kind's rank, and an admission's placeholder (lower/conservative/types.ts AdmissionParamSlot), which nothing reads, so each
  * execution's Bind admits its parameter whole again. A member slot's facts are what an execution carries a share of;
  * a relation parameter's arrays its logic reads and a stratum's nested rows may make rows of their own, which a
  * statement sent once per share would make again in each.
@@ -140,6 +136,7 @@ export const sharedWhole = (slot: WriteSlot): boolean => {
 	switch (slot.kind) {
 		case "scalar":
 		case "admission":
+		case "rank":
 			return true
 		case "relation":
 		case "member":
@@ -193,13 +190,13 @@ export type FlightStatement =
 
 /**
  * A ServedWrite loaded under the installation's codes: its declared parameters, its binding and the binding's closures
- * (binding.ts prepareBinding), the codes its values are parsed and encoded under, what its transaction locks before its
- * snapshot, its statements with their encoders, and what reads its rows.
+ * (binding.ts prepareBinding), what its flight sends last (WriteImmediate), the codes its values are parsed and encoded
+ * under, its statements with their encoders, and what reads its rows.
  */
 export interface FlightWrite {
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly binding: Binding
-	readonly exclusion: WriteExclusion
+	readonly immediate: WriteImmediate
 	readonly prepared: PreparedBinding
 	readonly codes: Codebook
 	readonly statements: ReadonlyArray<FlightStatement>
@@ -219,7 +216,7 @@ export const loadWrite = (
 	closed: ClosedTable,
 	patterns: PatternReads
 ): FlightWrite => {
-	const slotOf = writeSlotOf(codes)
+	const slotOf = writeSlotOf(codes, served.ranks)
 	const loaded = (form: ServedWriteForm): FlightForm =>
 		Object.freeze({ text: form.text, paramSlots: Object.freeze(form.params.map(slotOf)) })
 	const loadedParted = (form: ServedPartedForm): PartedFlight =>
@@ -252,7 +249,7 @@ export const loadWrite = (
 	return Object.freeze({
 		params: served.params,
 		binding: served.binding,
-		exclusion: served.exclusion,
+		immediate: served.immediate,
 		prepared: prepareBinding(served.binding, codes, closed, patterns),
 		codes,
 		statements: Object.freeze(served.statements.map(loadedStatement)),

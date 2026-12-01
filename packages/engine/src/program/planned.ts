@@ -68,19 +68,20 @@ export type PlannedQueries =
 	| { readonly kind: "declared"; readonly functions: NonEmptyReadonlyArray<string> }
 
 /**
- * One call as the bound reads it: its frame, a read's or a write's, the write's exclusion LOCK where it locks; the texts
+ * One call as the bound reads it: its frame, a read's or a write's, the write's last statement where it sends one
+ * (runtime/write/flight.ts WriteImmediate); the texts
  * its own statements can send at most past the frame; and what those statements reach.
  */
 export interface PlannedCall {
-	readonly frame: { readonly kind: "read" } | { readonly kind: "write"; readonly locks: boolean }
+	readonly frame: { readonly kind: "read" } | { readonly kind: "write"; readonly immediate: boolean }
 	readonly texts: number
 	readonly reach: Reach
 }
 
 /**
  * The top-level entries a call's frame makes as the login (see the header): the reap window's read, BEGIN, the fence,
- * the prologue's planning and ROLLBACK, and a write's exclusion LOCK where it locks; and as the role, the prologue's run
- * and COMMIT, and a write's refusal's diagnosis query and the ROLLBACK that ends its flight.
+ * the prologue's planning and ROLLBACK; and as the role, the prologue's run and COMMIT, a write's SET CONSTRAINTS
+ * IMMEDIATE where it sends one, and a write's refusal's diagnosis query and the ROLLBACK that ends its flight.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"]
@@ -89,7 +90,7 @@ const frameEntries = (
 		case "read":
 			return { login: 5, role: 2 }
 		case "write":
-			return { login: 5 + (frame.locks ? 1 : 0), role: 4 }
+			return { login: 5, role: 4 + (frame.immediate ? 1 : 0) }
 	}
 }
 
@@ -120,7 +121,7 @@ const statementTexts = (statement: ServedStatement): number => {
 
 /** One call of a served write (see the header): its statements and its read-backs sent behind them. */
 export const writeCall = (write: ServableWrite): PlannedCall => ({
-	frame: { kind: "write", locks: write.exclusion.kind === "lock" },
+	frame: { kind: "write", immediate: write.immediate.kind === "set" },
 	texts:
 		write.statements.reduce((sum, s) => sum + statementTexts(s), 0) +
 		write.readBacks.filter((r) => r.carried.kind === "sent").length,

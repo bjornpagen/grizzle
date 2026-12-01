@@ -22,7 +22,7 @@
  * its snapshot cannot explain), two puts of one key, an exact repeat beside a deletion of it, a range put overlapping
  * another key, and an update beside a put in place (each in-place target).
  *
- * The claimer race: two calls of the certified READ COMMITTED `claimer`, each racing Claim and then Seat, both raced
+ * The claimer race: two calls of the READ COMMITTED `claimer`, each racing Claim and then Seat, both raced
  * (race), each in a statement of its own, under holders apart, the owner holding Gate beside them, in every order. The
  * model meets a raced table's held key and adds nothing there; each call answers on its one try, and its read-backs
  * show each raced table won, its own fact added and nothing met, or met, nothing added and the fact the final state
@@ -56,11 +56,11 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * Write races, judged by a serial model ${inserterRuns} cases of certified READ COMMITTED inserters racing at Badge: every run serial, every call answered on its one try, and independent calls never waiting on each other.
+ * Write races, judged by a serial model ${inserterRuns} cases of READ COMMITTED inserters racing at Badge: every run serial, every call answered on its first try or after one unseen occupant, and independent calls never waiting on each other.
  *
  * Its pre-conversion budget: runs inserterRuns, coverage cases inserterRuns (test/schedules/write/races.test.ts at d8eed1786).
  */
-export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMITTEDInsertersRacingAtBadgeEveryRunSerialEveryCallAnsweredOnItsOneTryAndIndependentCallsNeverWaitingOnEachOther =
+export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMITTEDInsertersRacingAtBadgeEveryRunSerialEveryCallAnsweredOnItsFirstTryOrAfterOneUnseenOccupantAndIndependentCallsNeverWaitingOnEachOther =
 	property.explore(inserterCaseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
@@ -68,6 +68,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			"inserter refused",
 			"inserter witness reported",
 			"an inserter waited on the other's insert",
+			"an inserter answered after an unseen occupant",
 			"an inserter held at its gate",
 			"independent inserters ran at once",
 			"planted candidate key race",
@@ -83,22 +84,22 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its one try"
+			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its first try or after one unseen occupant"
 		},
 		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\tif (isNonEmpty(r.own)) {\n",
-				replacement: "\t\tif (true) {\n",
-				why: "Every role is certified SERIALIZABLE, whatever its reads: the insert-only inserter, which writes tables no other role writes, is served SERIALIZABLE, where generate certifies it READ COMMITTED."
+				file: "packages/engine/src/program/session.ts",
+				original: '\t\twrite: begin("readWrite", "statement"),\n',
+				replacement: '\t\twrite: begin("readWrite", "transaction"),\n',
+				why: "Every served write begins REPEATABLE READ, one snapshot for its whole flight, where it runs READ COMMITTED: an inserter whose call meets a Badge another committed after its snapshot fails with a serialization failure, where it answers on its one try."
 			}
 		]
 	})
 
 /**
- * Write races, judged by a serial model ${inserterRuns} cases of certified READ COMMITTED claimers racing at Claim and Seat: every run serial with a raced table's held key met, every call answered on its one try, each raced table won or met as its read-backs show.
+ * Write races, judged by a serial model ${inserterRuns} cases of READ COMMITTED claimers racing at Claim and Seat: every run serial with a raced table's held key met, every call answered on its one try, each raced table won or met as its read-backs show.
  *
  * Its pre-conversion budget: runs inserterRuns, coverage cases inserterRuns (test/schedules/write/races.test.ts at d8eed1786).
  */
@@ -166,8 +167,8 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: '\treadCommitted: "READ COMMITTED"\n',
-				replacement: '\treadCommitted: "REPEATABLE READ"\n',
+				original: '\tstatement: "READ COMMITTED",\n',
+				replacement: '\tstatement: "REPEATABLE READ",\n',
 				why: "A READ COMMITTED change opens its flight at REPEATABLE READ: the call's one try begins at another level than generate certified."
 			}
 		]

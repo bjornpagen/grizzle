@@ -1,9 +1,9 @@
-/** What the property of group-witness.test.ts reads: its schemas, its space, and each case's certification. */
+/** What the property of group-witness.test.ts reads: its schemas, its space, and each case's proof. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
@@ -18,7 +18,7 @@ import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { defineConfig } from "#index.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
-import { file } from "#test/support/unit/cli/served-certified.fixtures.ts"
+import { file } from "#test/support/unit/cli/served-borrowed.fixtures.ts"
 
 /** A row of a unit, `package` its unit: its id, and the value x it states. Immutable, so its rules are judged whole. */
 const T = relation("T", { package: int4, id: int4, x: int4 }, ["package", "id"])
@@ -181,12 +181,14 @@ const schemaOf = (drawn: Drawn) => {
 }
 
 /**
- * One case: the drawn schema configured with one login, its writer inserting T alone, and certified as generate
- * certifies it (draftSchema). A check over a group of T's rows reads every row of the group, so the writer's one row is
- * never the one occurrence its write makes true, and it runs SERIALIZABLE for the law; a check over T's rows apart reads
- * its one row, and it runs READ COMMITTED.
+ * One case: the drawn schema configured with one login, its writer inserting T alone, and drafted as generate drafts it
+ * (draftSchema), its flight proved by the borrow rules (analysis/isolation/borrows.ts memberBorrows). T is under no
+ * declared unit, so no borrow holds a group of its rows. A check over a group of T's rows reads every row of the group,
+ * so the writer's one row is never the one occurrence its write makes true, and no lock holds the occurrence: generate
+ * refuses the writer's member at T's law (BorrowRefused). A check over T's rows apart reads its one row, which the write
+ * makes true itself, so the member borrows nothing and is served.
  */
-export const runCertified = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
+export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 	Effect.gen(function* () {
 		c.note(featureOf(drawn.read))
 		const S = schemaOf(drawn)
@@ -208,34 +210,46 @@ export const runCertified = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 		)
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
-		const draft = yield* draftSchema(
-			compiled,
-			emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-			[],
-			noDeclarations,
-			silentPhases
+		const draft = yield* Effect.result(
+			draftSchema(
+				compiled,
+				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+				[],
+				noDeclarations,
+				silentPhases
+			)
 		)
-		assert.ok(draft.served.kind === "logins", "a schema with a login plans its logins")
-		const writers = Arr.findFirst(draft.served.certification, (r) => r.role === "writer")
-		assert.ok(Option.isSome(writers), "the writer's certificate")
-		const certificate = writers.value.certificate
 		switch (drawn.read.kind) {
-			case "row":
+			case "row": {
 				assert.ok(
-					certificate.level === "readCommitted",
-					`${Formatter.format(drawn)}: a writer whose row a whole check reads as one row of a match runs READ COMMITTED, certified ${Formatter.format(certificate)}`
+					Result.isSuccess(draft) && draft.success.served.kind === "logins",
+					`${Formatter.format(drawn)}: a writer whose row a whole check reads as one row of a match is served, where ${Result.isFailure(draft) ? draft.failure.message : "its schema plans no login"}`
+				)
+				const writerRole = defined(
+					draft.success.served.logins.get("app")?.roles.get("writer"),
+					"the writer's role"
+				)
+				const variants = defined(writerRole.members.get("addT"), "the writer's addT")
+				assert.ok(variants.kind === "form", "addT compiles one form")
+				assert.deepEqual(
+					variants.entry.compiled.locks.borrows,
+					[],
+					`${Formatter.format(drawn)}: a writer whose row a whole check reads as one row of a match borrows nothing`
 				)
 				return
-			case "group":
+			}
+			case "group": {
+				const error =
+					Result.isFailure(draft) && draft.failure.reason._tag === "DraftRefused"
+						? draft.failure.reason.error.reason
+						: undefined
 				assert.ok(
-					certificate.level === "serializable" &&
-						certificate.why.kind === "own" &&
-						Arr.some(
-							certificate.why.reasons,
-							(r) => r.condition === "laws" && r.at.kind === "relation" && r.at.relation === "T"
-						),
-					`${Formatter.format(drawn)}: a writer of rows a whole check reads as a group runs SERIALIZABLE for the law, certified ${Formatter.format(certificate)}`
+					error?._tag === "BorrowRefused" &&
+						error.member.member === "addT" &&
+						Arr.some(error.faults, (f) => f.kind === "law" && f.relation === "T"),
+					`${Formatter.format(drawn)}: a writer of rows a whole check reads as a group is refused at T's law, where ${Result.isFailure(draft) ? draft.failure.message : "it is served"}`
 				)
 				return
+			}
 		}
 	})

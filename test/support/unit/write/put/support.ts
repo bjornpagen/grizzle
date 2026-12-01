@@ -28,7 +28,7 @@ import {
 	compileWrite
 } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { servingArtifacts, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { servingArtifacts, testArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
 import { conservativeWrite } from "#test/support/conservative.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -109,11 +109,10 @@ const MutableCrewShop = schema("Shop", Rec.values(shopRelations), [...shopLaws, 
 export const shopChangeSet = (): ChangeSetValue => ChangeSet.empty(Shop)
 export const mutableCrewChangeSet = (): ChangeSetValue => ChangeSet.empty(MutableCrewShop)
 
-/** How a test compiles a write of the Shop: which contexts the Db holds a fact of, every one for reality, and the
- * isolation its statements are built for, SERIALIZABLE. shopCompile states that, and a test spreads it with what it
- * changes. */
-type ShopCompile = Pick<CompileWriteOptions, "claims" | "level">
-export const shopCompile: ShopCompile = { claims: { kind: "every" }, level: "serializable" }
+/** How a test compiles a write of the Shop: which contexts the Db holds a fact of, every one for reality. shopCompile
+ * states that, and a test spreads it with what it changes. */
+type ShopCompile = Pick<CompileWriteOptions, "claims">
+export const shopCompile: ShopCompile = { claims: { kind: "every" } }
 
 /** A Shop's write compiler, and its write oracle's baseline of a write it compiled. */
 interface ShopWriter {
@@ -151,7 +150,7 @@ const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {
 					Result.flatMap(serving(frontend.params), (served) =>
 						compileWrite(checking(s), desc, {
 							...writeOptionsOf(served, options.claims, noClock, transactionClock),
-							level: options.level
+							locks: writeLocks(served)
 						})
 					)
 			)

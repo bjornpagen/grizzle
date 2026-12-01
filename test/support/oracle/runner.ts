@@ -741,6 +741,7 @@ export const slotValue = (c: QueryCase, slot: ConservativeParamSlot): string | u
 		case "nestedRows":
 		case "admission":
 		case "page":
+		case "rank":
 			return undefined
 	}
 }

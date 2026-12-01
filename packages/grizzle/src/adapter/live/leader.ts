@@ -300,7 +300,7 @@ const freshNonce = Effect.sync(() => {
 /** The transaction a round's fanout runs in: its NOTIFYs are sent at its COMMIT. */
 const fanoutTransaction: Transaction = {
 	access: "readWrite",
-	isolation: "readCommitted",
+	snapshot: "statement",
 	end: "COMMIT"
 }
 

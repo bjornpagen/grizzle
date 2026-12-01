@@ -15,7 +15,7 @@ import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
-import { beginSerializable } from "#test/support/substrate/session.ts"
+import { beginReadCommitted } from "#test/support/substrate/session.ts"
 
 /**
  * A package's documents, as edullm's qti.document: each by its package and path. A document references media files of
@@ -160,7 +160,7 @@ const loaded = (
 	]
 	const series = `generate_series(${from}, ${to}) AS g(p), generate_series(0, ${c.documents - 1}) AS h(d)`
 	return [
-		beginSerializable,
+		beginReadCommitted,
 		`INSERT INTO ${names.table(Document)} SELECT p, d FROM ${series}`,
 		`INSERT INTO ${names.table(Reference)} SELECT p, d, i, 100 + (d + i) % ${c.media + 2} FROM ${series}, generate_series(0, ${c.references - 1}) AS k(i)`,
 		`INSERT INTO ${names.table(Candidate)} SELECT p, d, i, 100 + (d + 2 * i) % ${c.media + 2} FROM ${series}, generate_series(0, ${c.candidates - 1}) AS k(i)`,

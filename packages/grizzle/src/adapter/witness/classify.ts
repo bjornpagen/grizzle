@@ -129,9 +129,10 @@ type ViolationFields = Pick<
  * field, law or reason that is not the installation's. Among the SQLSTATEs outside class 23 is the 21Z01 a read-back
  * statement raises when an attachment breaks the delivered type its evidence proved (write/refusal.ts): the database's
  * answer contradicting a proof, before COMMIT, so the write commits nothing and fails with the server's report, as a
- * read fails with it (wire/batch.ts asReadFailure). Aborts PostgreSQL raises itself (40001, 40P01, a unique violation
- * the failing statement lists as an abort) are decided before this classifier is consulted
- * (packages/grizzle/src/adapter/outcomes transientFailureOf).
+ * read fails with it (wire/batch.ts asReadFailure). A deadlock PostgreSQL raises itself (40P01) is decided before this
+ * classifier is consulted (packages/grizzle/src/adapter/errors/execution.ts deadlockRefusal), and so is a 23505 or 23P01
+ * an insert's INSERT raises at an object its statement gates it on, an unseen occupant
+ * (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal).
  *
  * The classifier is the hook the transaction outcome mapping consumes (packages/grizzle/src/adapter/outcomes classifyServerError, whose
  * context every write entry fills from the layer's witness, packages/grizzle/src/adapter/apply/compile.ts): its answers are exactly that

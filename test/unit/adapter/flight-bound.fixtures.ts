@@ -23,8 +23,8 @@ import type { SslRequestTransport } from "#adapter/types/layer.ts"
 import {
 	type ApartFailure,
 	type BatchStatement,
-	excludesNothing,
 	type FlightFailure,
+	nothingImmediate,
 	oneShotStatement,
 	type PreparedStatement,
 	preparedStatement,
@@ -441,7 +441,7 @@ const statementOfSpec = (spec: StatementSpec): BatchStatement =>
 const servedOfSpec = (spec: StatementSpec): PreparedStatement =>
 	preparedStatement(prepared(testSql(textOf(spec.pad))), spec.params)
 
-const write: Transaction = { access: "readWrite", isolation: "serializable", end: "COMMIT" }
+const write: Transaction = { access: "readWrite", snapshot: "statement", end: "COMMIT" }
 
 /** The transaction statements apart run in front of, read-only, as admission's fence is (admission/admit.ts). */
 const readOnly: Uncommitting = { access: "readOnly", end: "COMMIT" }
@@ -478,7 +478,7 @@ export const boundCallOf = (
 			return Effect.asVoid(
 				runFramed(
 					session,
-					writeFrame(flightPrologue, "serializable", excludesNothing, noAdvice),
+					writeFrame(flightPrologue, nothingImmediate, noAdvice),
 					Arr.map(c.first, servedOfSpec)
 				)
 			)

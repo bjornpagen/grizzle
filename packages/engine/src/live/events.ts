@@ -155,8 +155,8 @@ export type Retry = "safe" | "never"
  * - `tokenExpired`: the token expired, before the call or while it streamed: the same call with a fresh token.
  * - `refused`: the schema's laws refused the write: which laws and how grizzle decided them, and the witness.
  * - `outsideWorld`: a fact the write adds lies outside the written world relation.
- * - `transient`: SERIALIZABLE refused the attempt (40001, 40P01) or a concurrent writer's change met it, and it
- *   changed nothing (TransientFailure); `reason` names which.
+ * - `transient`: a deadlock refused the attempt (40P01) or a concurrent writer's change met it, and it changed
+ *   nothing (TransientFailure); `reason` names which.
  * - `credentialRefused`: no session could be had because its connection was not authenticated, either way: the
  *   credential could not be had or the server refused it, or the server's certificate did not verify; nothing was
  *   sent, and the same call meets the same refusal until the connection's configuration changes; `reason` names which

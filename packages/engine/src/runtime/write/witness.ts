@@ -367,9 +367,11 @@ const unreported: Witness = Object.freeze({ kind: "unreported" })
  *
  * Every insert probes each unique object it does not arbitrate in its own statement (write/insert/unique.ts buildProbe),
  * a family's members' and a tree's nodes' included (write/family/statements.ts candidateGate), so a stated row meeting
- * one is refused by the statement with its key there, never here. What reaches this judgement is a 23505 or 23P01 no
- * probe saw: an occupant the statement's snapshot did not see, an object over a law column the statement draws, which
- * no field names, and a family removals statement's re-placing INSERT and its UPDATEs in place.
+ * one is refused by the statement with its key there, never here, and an occupant the statement's snapshot did not see
+ * there is an unseen occupant, a TransientFailure (write/insert/statement.ts InsertResult `unseen`). What reaches this
+ * judgement is a 23505 or 23P01 at an object no probe gates: an object over a law column the statement draws, which no
+ * field names, a range key's put half's arbiter, and a family removals statement's re-placing INSERT and its UPDATEs in
+ * place.
  */
 const uniqueJudgement = (
 	w: Witnessing,

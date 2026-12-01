@@ -6,9 +6,8 @@ import {
 	type InstallExtension,
 	noCarriers,
 	noCalls,
-	noCertificates,
+	noBorrows,
 	noContribution,
-	noFences,
 	noWorldViews,
 	servesNoParams
 } from "#compiler/physical/install/extension.ts"
@@ -36,10 +35,9 @@ export const refinedConstantsExtension: InstallExtension = {
 			return noContribution
 		}),
 	params: servesNoParams,
-	certifies: noCertificates,
+	borrows: noBorrows,
 	carriers: noCarriers,
 	calls: noCalls,
 	live: noLive,
-	fences: noFences,
 	worldViews: noWorldViews
 }

@@ -1,6 +1,6 @@
 /**
  * A write statement's reads of stored relations, each driven by rows the statement holds: a probe of a key or a group
- * (sql/ast.ts FromSource `probe`), or the row an arbitration met (`met`). These are the only reads of a stored table a
+ * (sql/ast.ts FromSource `probe`). These are the only reads of a stored table a
  * write statement holds, so none reads a relation whole: PostgreSQL plans each apart, once per driving row, and a
  * driver of no row reads nothing (sql/ast.ts). A described member's query is its application's read, which the query
  * lowering builds, never one of these. A family write's removals and a unit delete reach stored rows through keyed
@@ -29,8 +29,6 @@ import type {
 	DrivenColumn,
 	Expr,
 	FromSource,
-	MetColumn,
-	MetKey,
 	ProbeColumn
 } from "#compiler/sql/ast.ts"
 import {
@@ -515,8 +513,8 @@ export const joinedAtKey = (
  * `value` reading a held row under the alias it is given: `stored = ANY (ARRAY(SELECT DISTINCT <value> FROM <held>))`,
  * at the operator of `schema` (none for a row's tid). One condition an index on `stored`'s column serves, a TID scan
  * where it is a row's tid, its array read once, so PostgreSQL reaches the stored rows by it however many rows it
- * estimates the held CTE at, a never-analyzed carrier's ten pages among them, and never reads the relation whole, which
- * under SERIALIZABLE takes a relation-level SIRead lock. Every restriction of a write's stored joins to its rows is this
+ * estimates the held CTE at, a never-analyzed carrier's ten pages among them, and never reads the relation whole, so
+ * the statement's cost follows the rows it writes. Every restriction of a write's stored joins to its rows is this
  * one (`keyedAmong`, family/keyset.ts heldAmong and rowsAmong), stated beside the join's own equalities, which imply it.
  */
 export const amongHeld = (

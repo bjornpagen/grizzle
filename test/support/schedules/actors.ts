@@ -9,12 +9,7 @@ import {
 	TransactionRolledBack
 } from "#test/support/substrate/errors.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
-import type {
-	BelowSerializable,
-	Credentials,
-	RawSession,
-	SubstrateWorld
-} from "#test/support/substrate/session.ts"
+import type { Credentials, RawSession, SubstrateWorld } from "#test/support/substrate/session.ts"
 
 import {
 	claimsOfNoFact,
@@ -115,7 +110,6 @@ interface ActorParts<E> {
 		sql: string
 	) => Effect.Effect<{ readonly rows: TextRows; readonly rowCount: number }, E>
 	readonly begin: Effect.Effect<void, E>
-	readonly beginBelow: (level: BelowSerializable) => Effect.Effect<void, E>
 	readonly commit: Effect.Effect<void, E | TransactionRolledBack>
 	readonly rollback: Effect.Effect<void, E>
 }
@@ -138,8 +132,6 @@ const directActor = <E>(parts: ActorParts<E>): DirectActor => ({
 				return settle(Effect.as(parts.begin, done))
 			case "BeginAs":
 				return settle(Effect.as(parts.sql(action.sql), done))
-			case "BeginBelow":
-				return settle(Effect.as(parts.beginBelow(action.level), done))
 			case "Commit":
 				return settle(Effect.as(parts.commit, done))
 			case "Rollback":
@@ -160,7 +152,6 @@ const rawActor = (name: string, session: RawSession): DirectActor =>
 				rowCount: answer.rowCount
 			})),
 		begin: session.begin,
-		beginBelow: session.beginBelow,
 		commit: session.commit,
 		rollback: session.rollback
 	})
@@ -173,7 +164,6 @@ const psqlActor = (name: string, writer: PsqlWriter): DirectActor =>
 		pid: writer.backend.pid,
 		sql: (text) => writer.run(text),
 		begin: writer.begin,
-		beginBelow: writer.beginBelow,
 		commit: writer.commit,
 		rollback: writer.rollback
 	})

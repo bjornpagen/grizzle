@@ -22,7 +22,7 @@ import {
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
+import { testArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -135,7 +135,7 @@ export const compile = (value: unknown) =>
 			noClock,
 			transactionClock
 		),
-		level: "serializable"
+		locks: writeLocks(artifacts)
 	})
 
 /** The first stratum whose owners a query may insert beside an insert or put of their members: the refusal's place,

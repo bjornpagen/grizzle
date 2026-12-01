@@ -10,7 +10,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { StoredRelationName } from "#compiler/core/ids.ts"
+import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -51,7 +51,6 @@ import {
 	call,
 	cast,
 	col,
-	conjunction,
 	core,
 	countStar,
 	cte,
@@ -201,8 +200,12 @@ export const columnAt = (shape: Shaped, key: ColumnKey): string =>
 /** The fact columns a family write returns of `relation`: every field, key first. */
 const factColumns = (relation: RelationInfo): Heading => factHeading(keyFirst(relation))
 
-/** An inserted facts' result, as a family statement's inserts are read. */
-export const insertedResult = (relation: RelationInfo): InsertResult => ({
+/** An inserted facts' result, as a family statement's inserts are read, its INSERT gated on the objects `unseen` names
+ * (InsertResult `unseen`). */
+export const insertedResult = (
+	relation: RelationInfo,
+	unseen: ReadonlyArray<ConstraintName>
+): InsertResult => ({
 	kind: "insert",
 	relation: relation.name,
 	variant: "family",
@@ -210,7 +213,8 @@ export const insertedResult = (relation: RelationInfo): InsertResult => ({
 	proposes: "every",
 	columns: factColumns(relation),
 	fields: keyFirst(relation).map((f) => f.name),
-	key: relation.primaryKey
+	key: relation.primaryKey,
+	unseen
 })
 
 /** A deletion's result: the facts it removed, every field, key first. */
@@ -365,15 +369,13 @@ const slotFacts = (
 
 /**
  * The statement of `ctes` whose rows are each returning's rows behind its tag, its position among them, padded with
- * empty texts to the widest (program/single.ts), so the outcome reads each part's rows as a family statement's, each arm
- * under every refusal's guard, built for it (Guarded).
+ * empty texts to the widest (program/single.ts), so the outcome reads each part's rows as a family statement's.
  */
 export const taggedRows = (
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	returnings: NonEmptyReadonlyArray<FamilyReturning>,
 	params: WriteParams,
-	refusals: ReadonlyArray<() => Expr>,
 	binding: Emitting
 ): FamilyWriteSql => {
 	const width = maxOf(
@@ -395,7 +397,7 @@ export const taggedRows = (
 				)
 			],
 			[cteRef(partName)],
-			conjunction(refusals.map((refusal) => refusal()))
+			undefined
 		)
 	})
 	const [firstCte, ...restCtes] = ctes
@@ -726,7 +728,8 @@ export const ownerReadsOf = (drawn: ReadonlyArray<FillColumn>): OwnerReads =>
 
 /**
  * Where a family write's draw starts each group it draws (scan.ts GroupState):
- * - `base`: at slot 0 and the family's base, reading no stored member (an arbitrated append's, write/family/additions.ts);
+ * - `base`: at slot 0 and the family's base, reading no stored member (an append that draws its groups whole,
+ *   write/family/additions.ts, ir/fill.ts AppendStart `whole`);
  * - `stored`: at each group's first drawn slot, which the CTE `groups` holds beside the group's key, each group drawn
  *   from past slot 0 continuing its seed, its stored member at the slot before.
  */

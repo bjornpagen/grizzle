@@ -259,10 +259,7 @@ const definedBy = (
 			return { aliases: [item.alias], columns: item.columns }
 		case "function":
 			return { aliases: [item.alias], columns: functionColumnNames(item.columns) }
-		case "metRows":
-			return { aliases: [item.alias], columns: Arr.map(item.columns, (c) => c.column) }
 		case "probe":
-		case "met":
 			return { aliases: [item.alias], columns: Arr.map(item.columns, (c) => c.as) }
 		case "arrays":
 			return {

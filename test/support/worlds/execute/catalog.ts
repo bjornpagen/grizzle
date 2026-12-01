@@ -23,7 +23,7 @@ import { rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
-import { isolationGuardName } from "#compiler/physical/ddl/isolation.ts"
+import { immutableTriggerName, immutableTruncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
 import { namedRole, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { AnyLogin, AnySchema } from "#compiler/public/schema.ts"
@@ -525,7 +525,7 @@ const roleSettingStatements = (
 /**
  * A database-level setting made behind grizzle's back: a default isolation, REPEATABLE READ, which no session grizzle
  * opens starts at, or a setting of the owner's in this database, neither of which the drift check judges, since grizzle
- * sets no database default and every transaction it opens names its level (physical/ddl/isolation.ts). Each is undone
+ * sets no database default and every transaction it opens names its level (sql/ast.ts TransactionControl). Each is undone
  * when the realization ends: a test database holds no default isolation (test/support/pg.ts testDatabaseSettings).
  */
 const databaseSettingStatements = (
@@ -637,27 +637,14 @@ const defaultOf = (base: BaseSpec, domain: FieldDomain): Effect.Effect<string> =
 	}
 }
 
-/**
- * The functions the triggers of a trigger reference run, each with the table it is on when that names it: a table's
- * isolation guard, the one trigger grizzle installs (fin.md §7).
- */
-const triggerFunctions = (
-	catalog: Catalog,
-	trigger: TriggerRef
-): Effect.Effect<
-	Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly table: Option.Option<string> }>
-> =>
-	Effect.map(tableNamed(catalog.names, trigger.relation), (table) => [
-		{ name: isolationGuardName, table: Option.some(table.name) }
-	])
-
-/** Every trigger of the installation's schema that runs a function of it, by its name: each one's table and name. */
+/** Both immutability guards of a table of the installation's schema, by its table and name: the triggers a trigger
+ * reference names on its relation's table. */
 const triggersQuery =
 	"SELECT c.relname::text, t.tgname::text FROM pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid " +
-	"JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal AND c.relnamespace = pg_catalog.to_regnamespace($1::text) " +
-	"AND p.pronamespace = pg_catalog.to_regnamespace($1::text) AND p.proname = $2::name"
+	"WHERE NOT t.tgisinternal AND c.relnamespace = pg_catalog.to_regnamespace($1::text) AND c.relname = $2::name " +
+	"AND t.tgname IN ($3::name, $4::name)"
 
-/** The installation's triggers of `trigger`'s function, on its table when it names one, each disabled. */
+/** The installation's triggers `trigger` names (triggersQuery) on its relation's table, each disabled. */
 const disabledTriggers = (
 	admin: PgConnection,
 	catalog: Catalog,
@@ -665,29 +652,21 @@ const disabledTriggers = (
 ): Effect.Effect<ReadonlyArray<string>, SqlError> =>
 	Effect.gen(function* () {
 		const schema = catalog.names.schema
-		const functions = yield* triggerFunctions(catalog, trigger)
-		const statements = yield* Effect.forEach(functions, (fn) =>
-			Effect.gen(function* () {
-				const rows = yield* Option.match(fn.table, {
-					onNone: () => admin.queryValues(`${triggersQuery} ORDER BY 1, 2`, [schema, fn.name]),
-					onSome: (table) =>
-						admin.queryValues(`${triggersQuery} AND c.relname = $3::name ORDER BY 1, 2`, [
-							schema,
-							fn.name,
-							table
-						])
-				})
-				const disabled = yield* Effect.forEach(rows, ([table, name]) =>
-					typeof table === "string" && typeof name === "string"
-						? Effect.succeed(triggerDisabled({ schema, name: table }, name))
-						: Effect.die(new Error("a trigger row without its table and name"))
-				)
-				return Arr.isReadonlyArrayNonEmpty(disabled)
-					? disabled
-					: yield* Effect.die(new Error(`the installation has no trigger running ${fn.name}`))
-			})
+		const table = yield* tableNamed(catalog.names, trigger.relation)
+		const rows = yield* admin.queryValues(`${triggersQuery} ORDER BY 1, 2`, [
+			schema,
+			table.name,
+			immutableTriggerName,
+			immutableTruncateTriggerName
+		])
+		const disabled = yield* Effect.forEach(rows, ([relname, name]) =>
+			typeof relname === "string" && typeof name === "string"
+				? Effect.succeed(triggerDisabled({ schema, name: relname }, name))
+				: Effect.die(new Error("a trigger row without its table and name"))
 		)
-		return Arr.flatten(statements)
+		return Arr.isReadonlyArrayNonEmpty(disabled)
+			? disabled
+			: yield* Effect.die(new Error(`the table of ${trigger.relation} holds no immutability guard`))
 	})
 
 /** The statements that make one perturbation, as the owner, in order. */

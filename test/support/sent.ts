@@ -85,10 +85,10 @@ export const sentExprs = (node: Sent): ReadonlyArray<Expr> => {
 
 /**
  * How many times `node` reads the stored table `table`: each bound read of it in a level's FROM, each probe of it per
- * driving row and each read of an arbitration's met row (sql/ast.ts FromSource `read`, `probe`, `met`).
+ * driving row (sql/ast.ts FromSource `read`, `probe`).
  */
 export const storedReads = (node: Sent, table: string): number =>
 	Arr.filter(
 		sentSources(node),
-		(s) => (s.kind === "read" || s.kind === "probe" || s.kind === "met") && s.table.name === table
+		(s) => (s.kind === "read" || s.kind === "probe") && s.table.name === table
 	).length

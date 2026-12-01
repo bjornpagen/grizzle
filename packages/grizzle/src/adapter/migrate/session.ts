@@ -156,10 +156,13 @@ export const decidingFailure = (failure: BatchFailure | InputTooLarge): Statemen
 	}
 }
 
-/** A transactional file's transaction. */
+/**
+ * A transactional file's transaction: READ COMMITTED, as every write grizzle runs, under the ledger's ACCESS EXCLUSIVE
+ * lock its migration holds, which no Db transaction runs beside (deploy/ledger/ledger.ts fence).
+ */
 const fileTransaction: Transaction = {
 	access: "readWrite",
-	isolation: "serializable",
+	snapshot: "statement",
 	end: "COMMIT"
 }
 

@@ -30,7 +30,6 @@ import { workload } from "#compiler/public/workload.ts"
 import {
 	callStatements,
 	type InstalledShape,
-	servedLevel,
 	shapeTemplate,
 	writeBegin
 } from "#test/pg/isolation/support/race.ts"
@@ -55,7 +54,7 @@ const Key = relation("Key", { child: LearnerId, s: natural, n: natural }, ["chil
 /**
  * Who calls each member of a shape (upkeepShape): `oneLearner`, the role `learner`, which inserts both relations, both
  * members; or `learnerBesideGrader`, the learner `answer`, inserting Answer alone, and the role `grader` `key`, which
- * states `write` on Key, open in its unit, so it runs SERIALIZABLE by `privileges` whatever it shares with the learner.
+ * states `write` on Key, open in its unit.
  */
 export type Cast = "oneLearner" | "learnerBesideGrader"
 
@@ -173,18 +172,16 @@ const { stored } = upkeepShape("oneLearner")("UpkeepNames")
 
 /**
  * The shape the learner calls both members of, installed once per member as `grizzle generate` drafts and serves it
- * (race.ts shapeTemplate), each role at the level generate certifies it at: the learner READ COMMITTED is the race's
- * premise (`problemsOf`).
+ * (race.ts shapeTemplate).
  */
 export const generatedShape = shapeTemplate(import.meta, "upkeep", upkeepShape("oneLearner"))
 
 /**
- * The shape the learner and the grader call, installed alike: the grader SERIALIZABLE, and the learner at the level
- * certification gives a READ COMMITTED writer whose upkeeps a SERIALIZABLE one shares.
+ * The shape the learner and the grader call, installed alike.
  */
 export const mixedShape = shapeTemplate(
 	import.meta,
-	"upkeep beside a serializable writer",
+	"upkeep beside a second writer",
 	upkeepShape("learnerBesideGrader")
 )
 
@@ -353,7 +350,6 @@ export type UpkeepFeature =
 	| "a call rolled back"
 	| "a call's judge waited on another call at its child"
 	| "an answer and its key called at once"
-	| "a call refused with 40001"
 
 /** Call `i` of a race. */
 const callOf = (race: UpkeepRace, i: number): UpkeepCall => defined(race.calls[i], `call ${i}`)
@@ -392,8 +388,8 @@ type RowsOf = "Answer" | "Key" | "Matched" | "Tally" | "Unkeyed"
 
 /**
  * Runs `race` over `s`, called as `cast` says (UpkeepRace): the race's facts stored first, as the owner; every session
- * logs in as its call's role, stands up its judge's tables and begins as the role's served write begins, at the level
- * generate certifies it at (race.ts writeBegin), a session judged at its statements sending
+ * logs in as its call's role, stands up its judge's tables and begins as the role's served write begins, READ
+ * COMMITTED (race.ts writeBegin), a session judged at its statements sending
  * SET CONSTRAINTS ALL IMMEDIATE first; each in `starts`' order sends its call's statements on a fiber of its own while
  * every session before it holds its transaction open, and each session ends in `ends`' order, the first whose
  * statements are through, committing where its call drew it and its statements succeeded, on a fiber of its own too,
@@ -438,7 +434,7 @@ export const runRace = (s: InstalledShape, cast: Cast, race: UpkeepRace) =>
 				})
 			)
 			for (const [i, call] of race.calls.entries()) {
-				yield* actorOf(i).perform(writeBegin(s, roleOf(cast, call.member)))
+				yield* actorOf(i).perform(writeBegin(s))
 				if (call.judged === "atStatement") {
 					yield* actorOf(i).perform({ _tag: "Sql", sql: "SET CONSTRAINTS ALL IMMEDIATE" })
 				}
@@ -616,31 +612,23 @@ const definitionsOver = (
 }
 
 /**
- * Every difference between what a race's run left and what it should have, called as `cast` says: under `oneLearner`,
- * the learner's premise, that generate certifies it READ COMMITTED; each call's fate, its statements and its end, every
- * call succeeding at READ COMMITTED, and at SERIALIZABLE succeeding or refused with 40001, a serialization failure;
- * each stored relation's rows against its definition's over the base rows the race left, whatever order its calls
+ * Every difference between what a race's run left and what it should have, called as `cast` says: each call's fate,
+ * its statements and its end, every call succeeding; each stored relation's rows against its definition's over the base rows the race left, whatever order its calls
  * committed in; and each wait, which only a call of the same child may cause.
  */
 export const problemsOf = (
-	s: InstalledShape,
 	cast: Cast,
 	race: UpkeepRace,
 	run: RaceRun
 ): ReadonlyArray<string> => {
-	const premise =
-		cast === "learnerBesideGrader" || servedLevel(s, "learner") === "readCommitted"
-			? []
-			: [`generate certifies the learner ${servedLevel(s, "learner")}, not READ COMMITTED`]
 	const fates = Arr.flatMap(race.calls, (call, i) => {
 		const outcomes = defined(run.outcomes[i], `s${i}'s outcomes`)
 		const failure = failureOf(outcomes)
 		const said = Arr.flatMap(outcomes, (o) => (o._tag === "PgError" ? [o.fields.message] : []))
-		const level = servedLevel(s, roleOf(cast, call.member))
-		return failure === undefined || (level === "serializable" && failure === "40001")
+		return failure === undefined
 			? []
 			: [
-					`s${i}, ${call.member} at child ${call.child} item ${call.n} judged ${call.judged} at ${level}: ${failure} (${Arr.join(said, "; ")}), where success was due`
+					`s${i}, ${call.member} at child ${call.child} item ${call.n} judged ${call.judged}, as ${roleOf(cast, call.member)}: ${failure} (${Arr.join(said, "; ")}), where success was due`
 				]
 	})
 	const model = definitionsOver(run.rows.Answer, run.rows.Key)
@@ -665,7 +653,7 @@ export const problemsOf = (
 					)}`
 				]
 	})
-	return [...premise, ...fates, ...stores, ...waits]
+	return [...fates, ...stores, ...waits]
 }
 
 /** The features a race reached, by its run. */
@@ -712,9 +700,6 @@ export const featuresOf = (race: UpkeepRace, run: RaceRun): ReadonlyArray<Upkeep
 			)
 		)
 			? ["an answer and its key called at once" as const]
-			: []),
-		...(Arr.some(run.outcomes, (o) => failureOf(o) === "40001")
-			? ["a call refused with 40001" as const]
 			: [])
 	]
 }

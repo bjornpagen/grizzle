@@ -47,7 +47,7 @@ import type { PgConnection } from "#test/support/pg.ts"
 import { committedOn } from "#test/support/stored.ts"
 import { firstRefusalOf, refusalOf } from "#test/support/substrate.ts"
 import { type PgErrorFields, pgErrorFields } from "#test/support/substrate/errors.ts"
-import { beginSerializable, type RawSession } from "#test/support/substrate/session.ts"
+import { beginReadCommitted, type RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -296,7 +296,7 @@ const runReady = (
 		if (withdrawn) {
 			const bracket = dataStepOf(installed.installation)
 			for (const sql of [
-				beginSerializable,
+				beginReadCommitted,
 				"SET CONSTRAINTS ALL DEFERRED",
 				...bracket.before,
 				`DELETE FROM ${doc} WHERE ${d("pkg")} = 2 AND ${d("item")} = 5 AND ${d("kind")} = 2`
@@ -312,7 +312,7 @@ const runReady = (
 			return
 		}
 		for (const sql of [
-			beginSerializable,
+			beginReadCommitted,
 			"SET CONSTRAINTS ALL DEFERRED",
 			`INSERT INTO ${doc} (${d("pkg")}, ${d("item")}, ${d("kind")}, ${d("ref")}) VALUES (1, 1, 1, 9)`
 		]) {
@@ -381,7 +381,7 @@ const runCross = (installed: Installed, connection: PgConnection, c: Case<GuardF
 			`INSERT INTO ${mark} (${m("child")}, ${m("pkg")}, ${m("start")}, ${m("score")}) VALUES (7, 1, 1, 900)`
 		])
 		for (const sql of [
-			beginSerializable,
+			beginReadCommitted,
 			"SET CONSTRAINTS ALL DEFERRED",
 			`INSERT INTO ${wire} (${n("pkg")}, ${n("start")}, ${n("parent")}, ${n("kind")}) VALUES (2, 5, 1, 20)`
 		]) {
@@ -434,7 +434,7 @@ const runWithin = (
 			)
 		])
 		const loaded = [
-			beginSerializable,
+			beginReadCommitted,
 			"SET CONSTRAINTS ALL DEFERRED",
 			`INSERT INTO ${node} (${n("pkg")}, ${n("start")}, ${n("parent")}, ${n("kind")}) VALUES (1, 1, 0, 10), (1, 2, 1, 5)`
 		]
@@ -607,7 +607,7 @@ export const runGuardWork = (
 			`INSERT INTO ${value} (${w("child")}, ${w("pkg")}, ${w("start")}, ${w("score")}) SELECT child, pkg, 3, 1 FROM generate_series(1, ${learners}) AS child, generate_series(1, 3) AS pkg`
 		])
 		for (const sql of [
-			beginSerializable,
+			beginReadCommitted,
 			"SET CONSTRAINTS ALL DEFERRED",
 			`INSERT INTO ${node} (${n("pkg")}, ${n("start")}, ${n("parent")}, ${n("kind")}) VALUES ${Arr.join(
 				Arr.map(writtenPackages, (pkg) => `(${pkg}, 1, 0, 10), (${pkg}, 2, 1, 5)`),

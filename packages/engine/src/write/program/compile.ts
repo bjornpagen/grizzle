@@ -6,12 +6,17 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { type BorrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
-import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
+import { prepared } from "#compiler/core/prepared.ts"
 import { type Certificate, localCertificate } from "#compiler/ir/certificate.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -19,15 +24,18 @@ import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
-import { columnKeyOf, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
+import { type ColumnKey, columnKeyOf, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
 	type CallerParamDecl,
 	type ClockParamDecl,
 	callerParams,
 	clockedParams,
+	type FilledRows,
+	filledRowsParam,
 	type ProgramArtifacts,
-	type StatementSpec
+	type StatementSpec,
+	walkedRows
 } from "#compiler/ir/products.ts"
 import {
 	boundParamsRead,
@@ -37,6 +45,7 @@ import {
 	type RelDag,
 	type RelNode
 } from "#compiler/ir/rel.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ReadBack } from "#compiler/ir/write.ts"
 import {
 	type CatalogSchema,
@@ -45,13 +54,13 @@ import {
 } from "#compiler/laws/model/catalog.ts"
 import { generations } from "#compiler/laws/model/generation.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import type { UniqueObject } from "#compiler/laws/model/uniques.ts"
 import { evaluationWidth, readsOnlyParameters } from "#compiler/lower/conservative/call/index.ts"
 import { type LowerContext, WriteParams } from "#compiler/lower/conservative/context.ts"
 import type {
 	BoundCarrier,
 	BoundCarrierOf,
 	DeclaredParamSlot,
+	LockRank,
 	ReadBackAdmission,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
@@ -88,7 +97,8 @@ import {
 	type NameMap,
 	NameSupply,
 	type NameSupplyStart,
-	namesPast
+	namesPast,
+	emptyNameMap
 } from "#compiler/sql/naming.ts"
 import {
 	buildFillCarrier,
@@ -114,12 +124,13 @@ import {
 
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
-import { noExclusion, type WriteExclusion } from "#compiler/runtime/write/flight.ts"
+import { noImmediate, type WriteImmediate } from "#compiler/runtime/write/flight.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
-import type { FamilyWriteStep, UniqueAbort, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
-import { type Emitting, unprintedText } from "#compiler/sql/emit.ts"
+import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
+import { borrowStatements, type KeyBindings, type KeyInput } from "#compiler/write/borrow/plan.ts"
 import { type AddedRows, unitSql } from "#compiler/write/delete/unit.ts"
 import {
 	type AppendedMember,
@@ -136,7 +147,12 @@ import {
 	type RefillRoot,
 	removalsSql
 } from "#compiler/write/family/removals.ts"
-import { memberFamilies, type RowLayout, rowLayout } from "#compiler/write/family/statements.ts"
+import {
+	layoutColumns,
+	memberFamilies,
+	type RowLayout,
+	rowLayout
+} from "#compiler/write/family/statements.ts"
 import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
 import {
 	compileChangeSet,
@@ -145,8 +161,7 @@ import {
 	type MemberSlot,
 	type SlotGroup,
 	stratumLayouts,
-	type WriteFrontend,
-	type WrittenRelation
+	type WriteFrontend
 } from "#compiler/write/frontend/compile.ts"
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
 import type { PlainRefill } from "#compiler/write/frontend/refill.ts"
@@ -154,6 +169,7 @@ import { type FamilyNode, sameNode } from "#compiler/write/frontend/schedule.ts"
 import { distinctByEvidence, type WriteInput } from "#compiler/write/insert/input.ts"
 import { buildInsert } from "#compiler/write/insert/protocol.ts"
 import {
+	type BorrowResult,
 	type DeleteResult,
 	type InsertResult,
 	type ModifyingStatement,
@@ -224,18 +240,17 @@ import {
 } from "#compiler/write/readback/lower.ts"
 import {
 	type CarriedSide,
-	type FormLack,
 	type PlanAction,
 	type PlannedWrite,
 	type PlanStep,
 	planWrite,
-	readCommittedLack,
 	type WritePlan
 } from "#compiler/write/schedule/plan.ts"
 
 /**
- * What a write's compile reads before its isolation level: every option but the level (`CompileWriteOptions`). The
- * prepared write (`PreparedWrite`) is made under these alone, so no step of it can read a level.
+ * What a write's compile reads before its lock plan: every option but its LockPlan (`CompileWriteOptions` `locks`).
+ * The prepared write (`PreparedWrite`) is made under these alone, so no step of it can read the installation's borrow
+ * facts.
  */
 export interface PrepareWriteOptions {
 	/** The installed names the statements write (`InstallNames`, `schemaArtifacts`). */
@@ -263,20 +278,43 @@ export interface PrepareWriteOptions {
 	readonly catalog: ReadCatalog
 }
 
+/**
+ * How a write's flight is proved at READ COMMITTED, which its compile places the borrows of (write/borrow/plan.ts): the
+ * installation's borrow facts (analysis/isolation/borrows.ts BorrowInstallation), built once from the IR, and the facts
+ * of a write's artifact compiled with no borrow, which the caller extracts by its role's names
+ * (program/isolation/member-facts.ts compiledFacts), one set, or none where its flight sends no statement.
+ */
+export interface LockPlan {
+	readonly installation: BorrowInstallation
+	readonly facts: (artifact: WriteArtifact) => ReadonlyArray<MemberFacts>
+}
+
 export interface CompileWriteOptions extends PrepareWriteOptions {
-	/** The isolation the write runs at, which decides how its inserts meet stored rows (insert/protocol.ts
-	 * Arbitration): a role's level, SERIALIZABLE wherever none is proved. */
-	readonly level: Isolation
+	/** How its flight is proved and borrows (LockPlan). */
+	readonly locks: LockPlan
+}
+
+/**
+ * What a write was proved by at READ COMMITTED: the borrows the borrow rules proved its flight needs over its facts
+ * (analysis/isolation/borrows.ts memberBorrows), which its borrow statements take and its judge's, and every site they
+ * did not prove, which generate refuses (program/isolation/certification.ts).
+ */
+export interface LockProof {
+	readonly borrows: ReadonlyArray<Borrow>
+	readonly faults: ReadonlyArray<BorrowFault>
 }
 
 export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
-	/** The isolation its statements were built for (CompileWriteOptions `level`), the one it is served and run at. */
-	readonly level: Isolation
+	/** What its flight was proved by (LockProof). */
+	readonly locks: LockProof
 	/**
-	 * What its transaction locks before its snapshot: nothing where it compiles; the relations its login fences that it
-	 * writes once certification fences them (program/isolation/certification.ts).
+	 * The rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank): none where it
+	 * compiles; each kind's place in the installation's lock order once certification orders them
+	 * (write/borrow/plan.ts lockRanks).
 	 */
-	readonly exclusion: WriteExclusion
+	readonly ranks: ReadonlyArray<LockRank>
+	/** What its flight sends last, before COMMIT (runtime/write/flight.ts WriteImmediate, `immediateOf`). */
+	readonly immediate: WriteImmediate
 	readonly frontend: WriteFrontend
 	readonly choices: ReadonlyArray<PutChoice>
 	readonly plan: WritePlan
@@ -294,29 +332,6 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	readonly slots: ReadonlyArray<SlotGroup>
 	/** What binding one application reads besides its values, decided here (decide.ts decideBinding). */
 	readonly binding: Binding
-}
-
-/** What decides which of a write op's unique violations abort the apply: a probed statement; or none. */
-type AbortKind = { readonly kind: "probed" } | { readonly kind: "other" }
-
-/** The 23505 and 23P01 violations at a statement into `relation` that abort the apply: a probed insert's, at every
- * unique object besides its arbiter, which after the probe only an occupant its snapshot did not see raises. */
-export const uniqueAbortsOf = (
-	relation: WrittenRelation,
-	kind: AbortKind
-): ReadonlyArray<UniqueAbort> => {
-	const aborts = (
-		objects: ReadonlyArray<UniqueObject>,
-		reason: UniqueAbort["reason"]
-	): ReadonlyArray<UniqueAbort> =>
-		objects.map((u) => ({ constraint: u.name, relation: relation.name, reason }))
-	const { others } = relation.uniques
-	switch (kind.kind) {
-		case "other":
-			return []
-		case "probed":
-			return aborts(others, "UnseenOccupant")
-	}
 }
 
 /** What a statement's input reads: the carriers it scans and the stored relations a described member reads. */
@@ -1128,16 +1143,15 @@ const optimizedArtifact = (
 	plan: WritePlan,
 	lowering: Lowering,
 	options: CompileWriteOptions
-): { readonly artifact: WriteArtifact; readonly families: ReadonlyArray<FamilyPlacement> } => {
+): {
+	readonly artifact: WriteArtifact
+	readonly families: ReadonlyArray<FamilyPlacement>
+	readonly locks: LockProof
+} => {
 	const placed = optimizedPlacement(frontend, plan, lowering, options)
-	const staged = withStagedSlots(
-		placed.builder.statements,
-		plan.carriers,
-		plan.declaring,
-		lowering.w.binding
-	)
-	return {
-		artifact: settledArtifact(
+	const settled = (statements: ReadonlyArray<PlacedStatement>): WriteArtifact => {
+		const staged = withStagedSlots(statements, plan.carriers, plan.declaring, lowering.w.binding)
+		return settledArtifact(
 			admittedFlight(
 				staged.statements,
 				lowering.w.cx,
@@ -1145,8 +1159,200 @@ const optimizedArtifact = (
 				lowering.w.binding
 			),
 			staged.carriers
-		),
-		families: placed.families
+		)
+	}
+	const candidate = settled(placed.builder.statements)
+	const proofs = options.locks
+		.facts(candidate)
+		.map((facts) => memberBorrows(facts, options.locks.installation))
+	const locks: LockProof = Object.freeze({
+		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
+		faults: Object.freeze(proofs.flatMap((p) => p.faults))
+	})
+	const borrows = borrowStatements(
+		lowering.w,
+		keyBindings(frontend, options.locks.installation),
+		locks.borrows
+	)
+	return {
+		artifact: isNonEmpty(borrows)
+			? settled(withBorrows(placed.builder.statements, borrows))
+			: candidate,
+		families: placed.families,
+		locks
+	}
+}
+
+/**
+ * `placed` with the borrow statements `borrows` first, in stage order (write/borrow/plan.ts), each a statement of its
+ * own whose step is `borrow`, every later statement's dependencies moved past them: before every statement that reads
+ * or writes a borrowed unit's rows, and after nothing, since each reads the call's bindings alone. Staging then puts its
+ * slots' carriers ahead of them (slot-carriers.ts withStagedSlots), which read the call's input alone and which no
+ * borrow statement reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
+ */
+const withBorrows = (
+	placed: ReadonlyArray<PlacedStatement>,
+	borrows: NonEmptyReadonlyArray<WriteStatement<BorrowResult>>
+): ReadonlyArray<PlacedStatement> => {
+	const ahead = borrows.length
+	const moved = placed.map((p): PlacedStatement =>
+		p.kind === "own"
+			? {
+					...p,
+					spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map((d) => d + ahead) })
+				}
+			: {
+					...p,
+					spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map((d) => d + ahead) })
+				}
+	)
+	const own = borrows.map((statement, at): PlacedStatement => ({
+		kind: "own",
+		step: Object.freeze({ kind: "borrow" }),
+		spec: writeStatementSpec(statement, at === 0 ? [] : [at - 1]),
+		ast: statement.ast,
+		text: wholeText(statement.sql),
+		riders: [],
+		names: statement.sql.nameMap
+	}))
+	return [...own, ...moved]
+}
+
+/**
+ * What a write's flight sends last (runtime/write/flight.ts WriteImmediate): SET CONSTRAINTS IMMEDIATE of every
+ * deferrable foreign key, a native one or a PERIOD key's, that references or is held by a relation the write writes,
+ * each by its table's schema and its installed name, in code point order of those names; none where no such key is.
+ */
+const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate => {
+	const written = new Set(frontend.written.map((r) => r.name))
+	const keys = frontend.laws.natives
+		.flatMap((n) =>
+			n.namespace === "constraint" &&
+			(n.object.kind === "ForeignKey" || n.object.kind === "PeriodForeignKey") &&
+			n.object.deferrable &&
+			(written.has(n.object.relation.name) || written.has(n.object.target.name))
+				? [
+						Object.freeze({
+							schema: names.relation(n.object.relation.name).schema,
+							name: identifierOf(n.named)
+						})
+					]
+				: []
+		)
+		.toSorted((a, b) => compareStrings(a.schema, b.schema) || compareStrings(a.name, b.name))
+	return isNonEmpty(keys)
+		? Object.freeze({
+				kind: "set",
+				text: prepared(
+					emitText({ kind: "setConstraintsImmediate", constraints: keys }, emptyNameMap, costChosen)
+						.text
+				)
+			})
+		: noImmediate
+}
+
+/**
+ * The host-filled rows an input's id names (ir/products.ts filledRowsParam), as the lock plan reads their arrays
+ * (KeyInput `rows`): a stratum's nested rows of a relation, in the sent layout of the one nesting that lays it out
+ * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), or a counted family's fresh members, in its fresh
+ * layout (decide.ts freshLayoutOf), each the columns the call sends them in; none for any other id.
+ */
+const filledInput = (frontend: WriteFrontend, parameter: ParamId): KeyInput | undefined => {
+	const columnsOf = (layout: {
+		readonly key: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
+		readonly columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
+	}) => layoutColumns(layout).map((c) => ({ name: c.key, type: c.type }))
+	for (const s of new Set(frontend.nested.map((n) => n.stratum))) {
+		for (const [relation, at] of stratumLayouts(frontend.nested, s)) {
+			if (filledRowsParam(s, relation, walkedRows) === parameter) {
+				return {
+					kind: "rows",
+					stratum: s,
+					relation,
+					rows: walkedRows,
+					heading: columnsOf(sentLayout(at.layout))
+				}
+			}
+		}
+	}
+	for (const s of frontend.fresh.keys()) {
+		for (const family of frontend.laws.families) {
+			const rows: FilledRows = { kind: "fresh", family: familyKey(family.id) }
+			if (!isSequence(family) && filledRowsParam(s, family.member.name, rows) === parameter) {
+				return {
+					kind: "rows",
+					stratum: s,
+					relation: family.member.name,
+					rows,
+					heading: columnsOf(freshLayoutOf(frontend, family, s))
+				}
+			}
+		}
+	}
+	return undefined
+}
+
+/** What the lock plan reads of a write's front end and its installation's units to lower its keys (KeyBindings). */
+const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation): KeyBindings => {
+	const field = (relationName: string, name: string): ScalarType =>
+		defined(
+			defined(
+				frontend.laws.relations.get(relationName),
+				`the laws of ${relationName}`
+			).relation.heading.find((f) => f.name === name),
+			`the field ${relationName}.${name}`
+		).type
+	return {
+		/** A unit's key fields, typed by a relation under it that the write's own laws hold: the installation's units
+		 * span every level, and the write's laws know the relations of its own. Every relation under a unit holds its
+		 * key fields at the unit's heading's types, so any of them types it. */
+		unitKey: (unit) => {
+			const [name, place] = defined(
+				[...installation.units].find(
+					([relation, p]) => p.unit === unit && frontend.laws.relations.has(relation)
+				),
+				`a relation of the write's laws under the unit ${unit}`
+			)
+			return mapNonEmpty(place.fields, (f) => ({ field: f.key, type: field(name, f.field) }))
+		},
+		param: (name) => {
+			const decl = defined(
+				frontend.params.find((p) => p.name === name),
+				`the declared parameter ${name}`
+			)
+			return decl.kind === "scalar"
+				? { id: decl.id, type: decl.type }
+				: defect(`a key bound to the ${decl.kind} parameter ${name}`)
+		},
+		input: (parameter) => {
+			const slot = frontend.slotsById.get(parameter)
+			if (slot !== undefined) {
+				return { kind: "slot", relation: slot.slot.input.relation, heading: slot.slot.heading }
+			}
+			const filled = filledInput(frontend, parameter)
+			if (filled !== undefined) {
+				return filled
+			}
+			const decl = defined(
+				frontend.params.find((p) => p.id === parameter),
+				`the relation input ${parameter}`
+			)
+			return decl.kind === "relation"
+				? { kind: "relation", heading: decl.heading }
+				: defect(`a key bound to the ${decl.kind} parameter ${parameter} as an input`)
+		},
+		context: (context) => {
+			const world = frontend.schema.world
+			if (world.kind !== "role") {
+				return defect(`the context ${context} a key reads, in a write compiled as reality's`)
+			}
+			const desc = world.role.contexts[context]
+			const loc = SourceLoc(`context ${context} of role ${world.role.name}`, [])
+			const heading = Object.entries(
+				defined(desc, `the context ${context} of the write's role`).fields
+			).map(([name, d]) => ({ name, type: frontend.schema.fieldType(d, loc) }))
+			return isNonEmpty(heading) ? heading : defect(`the context ${context} of no field`)
+		}
 	}
 }
 
@@ -1245,8 +1451,7 @@ const optimizedPlacement = (
 		action: step.action.index,
 		relation: step.relation.name,
 		result: filled.result,
-		needs: filled.needs,
-		uniqueAborts: uniqueAbortsOf(step.relation, abortsOf(step))
+		needs: filled.needs
 	})
 	/** What a planned write reads and writes after which actions, for the dependency tracker. */
 	const writeAccess = (
@@ -1473,8 +1678,7 @@ const optimizedPlacement = (
 						parts: mapNonEmpty(writes, (x) => ({
 							step: x.step,
 							width: resultHeading(x.step.result).length
-						})),
-						uniqueAborts: writes.flatMap((x) => x.step.uniqueAborts)
+						}))
 					},
 					singleStatementSpec(single, deps),
 					single.ast,
@@ -1798,23 +2002,8 @@ const buildWriteOp = <T extends StatementText>(
 	}
 }
 
-/** Which of a write op's unique violations abort the apply (uniqueAbortsOf). */
-const abortsOf = (step: PlannedWrite): AbortKind => {
-	switch (step.op) {
-		case "insert":
-		case "putInsert":
-		case "upsert":
-			return { kind: "probed" }
-		case "exactDelete":
-		case "anchoredDelete":
-		case "displace":
-		case "updateFrom":
-			return { kind: "other" }
-	}
-}
-
 /** The duplicate-elimination placement the optimized artifact lowers its described members under, the same at every
- * level (PreparedWrite.place). No root of the write DAG observes repeats, because each consumer of a
+ * compile of a prepared write (PreparedWrite.compile). No root of the write DAG observes repeats, because each consumer of a
  * member decides its own set boundary: a write statement reads it through SELECT DISTINCT unless distinctByEvidence
  * proves it distinct, a deletion ignores repeats, and a read-back is lowered on its own.
  * So the placement places a DISTINCT only where a node inside a member observes repeats, a fold, a
@@ -1832,8 +2021,8 @@ const placementOf = (dag: RelDag, schema: CatalogSchema): DedupPlan =>
 		})
 	)
 
-/** The facts a compile at one level lowers by, over the write's placement, and the certificates its lowering records,
- * its own: each level's compile records into a list of its own. */
+/** The facts one compile lowers by, over the write's placement, and the certificates its lowering records, its own:
+ * each compile records into a list of its own. */
 const writeFacts = (
 	placement: DedupPlan
 ): { readonly facts: ShapeFacts; readonly certificates: ReadonlyArray<Certificate> } => {
@@ -1909,17 +2098,15 @@ const checkReads = (step: Extract<PlanStep, { readonly kind: "check" }>): Readon
 }
 
 /**
- * A write compiled up to its isolation level: what its compile reads the same at every level, made once for each
- * ChangeSet and set of claims and compiled at each level a role reads it at (`compile`).
+ * A write compiled up to its lock plan: what its compile reads before the installation's borrow facts, made once for
+ * each ChangeSet and set of claims and compiled under the LockPlan its role's members are proved by (`compile`).
  *
  * It holds the write front end, the ChangeSetDesc checked against the schema and grouped into the WriteIR's actions
  * (compileChangeSet), and each put's target (choosePutTargets), which read the schema, the claims, the laws and the
- * clock but no level: `prepare` is given PrepareWriteOptions, which hold none; and so whether it has a READ COMMITTED
- * form (`readCommittedLack`, schedule/plan.ts), which its put targets decide, known before it compiles at any level.
- * Everything that reads the level is `compile`'s: the lowering's write context and the statements built over it. So
- * is everything a compile appends to as it lowers, made afresh at each level and never held here:
+ * clock: `prepare` is given PrepareWriteOptions. Everything that reads the installation's borrow facts is `compile`'s: the lowering's write context and the statements built over it. So
+ * is everything a compile appends to as it lowers, made afresh by each compile and never held here:
  * the facts whose certificates the lowering records (writeFacts), the statement share, the shape state and the share
- * index's memo, and its placement, which reads no level but holds the physical analysis of the write's whole DAG its
+ * index's memo, and its placement, which reads no borrow fact but holds the physical analysis of the write's whole DAG its
  * facts read: each compile places the write for itself and drops the placement as it returns. A prepared
  * write holds no analysis beyond what its compiled write holds (`frontend`, the put choices).
  */
@@ -1928,12 +2115,6 @@ export class PreparedWrite {
 	readonly options: PrepareWriteOptions
 	readonly frontend: WriteFrontend
 	readonly chosen: ChosenTargets
-	/**
-	 * Why it has no READ COMMITTED form (schedule/plan.ts FormLack), its first insert's that has none; none where it has
-	 * one. Its put targets decide it, so a role's compile reads it before compiling any member, and compiles a role with
-	 * a member lacking one at SERIALIZABLE alone (program/workload/change.ts readCommittedChanges).
-	 */
-	readonly readCommittedLack: FormLack | undefined
 
 	constructor(
 		schema: CheckedSchema,
@@ -1945,31 +2126,20 @@ export class PreparedWrite {
 		this.options = options
 		this.frontend = frontend
 		this.chosen = chosen
-		this.readCommittedLack = readCommittedLack(chosen)
 	}
 
 	/**
-	 * The write compiled at `level` (compileWrite's steps 3 to 5), placed for this compile alone; refused at READ
-	 * COMMITTED where it has no form there (NoReadCommittedForm, `readCommittedLack`), before it is placed. The optimized
+	 * The write compiled (compileWrite's steps 3 to 5), its flight proved and borrowed by `locks`, placed for this
+	 * compile alone. The optimized
 	 * artifact lowers the restated write DAG (`WriteFrontend.restated`), its actions and read-backs each the restated node
 	 * standing in its place, and each put its choice; the conservative realization lowers the checked one. Its placement
-	 * of the deduplication over the restated DAG (writeFacts) reads no level, but holds the physical analysis its facts
-	 * read, so it is this compile's alone and held by nothing past it.
+	 * of the deduplication over the restated DAG (writeFacts) holds the physical analysis its facts read, so it is this
+	 * compile's alone and held by nothing past it.
 	 */
-	compile(level: Isolation): Result.Result<CompiledWrite, CompileError> {
-		const lack = this.readCommittedLack
-		if (level === "readCommitted" && lack !== undefined) {
-			return Result.err(
-				CompileError.make({
-					_tag: "NoReadCommittedForm",
-					at: childLoc(SourceLoc("ChangeSet", []), "writes", lack.relation),
-					relation: lack.relation
-				})
-			)
-		}
+	compile(locks: LockPlan): Result.Result<CompiledWrite, CompileError> {
 		return catchRefusal(() => {
 			const restated: WriteFrontend = Object.freeze({ ...this.frontend, ...this.frontend.restated })
-			return compileAt(this, restated, placementOf(restated.ir.dag, this.frontend), level)
+			return compileAt(this, restated, placementOf(restated.ir.dag, this.frontend), locks)
 		})
 	}
 }
@@ -2002,17 +2172,17 @@ const preparedOver = (
 ): PreparedWrite => new PreparedWrite(schema, options, frontend, choosePutTargets(frontend))
 
 /**
- * A prepared write compiled at `level`: steps 3 to 5 of compileWrite, over the front end and put targets it holds, its
- * restated front end `restated` and the placement of its deduplication `placement` (PreparedWrite.place).
+ * A prepared write compiled under `locks`: steps 3 to 5 of compileWrite, over the front end and put targets it holds,
+ * its restated front end `restated` and the placement of its deduplication `placement` (placementOf).
  */
 const compileAt = (
-	prepared: PreparedWrite,
+	write: PreparedWrite,
 	restated: WriteFrontend,
 	placement: DedupPlan,
-	level: Isolation
+	locks: LockPlan
 ): CompiledWrite => {
-	const { schema, frontend, chosen } = prepared
-	const options: CompileWriteOptions = { ...prepared.options, level }
+	const { schema, frontend, chosen } = write
+	const options: CompileWriteOptions = { ...write.options, locks }
 	const placed = writeFacts(placement)
 	/**
 	 * What every statement the write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for
@@ -2066,7 +2236,6 @@ const compileAt = (
 			params: frontend.params,
 			dispatch: sharing.dispatch,
 			share,
-			level: options.level,
 			generation: generations(options.laws, options.world),
 			copies: options.laws.copies,
 			templates,
@@ -2095,10 +2264,15 @@ const compileAt = (
 	for (const [param, carrier] of plan.bound) {
 		bound.set(param, carrierRows(carrier))
 	}
-	const { artifact: optimized, families } = optimizedArtifact(restated, plan, lowering, options)
+	const {
+		artifact: optimized,
+		families,
+		locks: proof
+	} = optimizedArtifact(restated, plan, lowering, options)
 	const program: CompiledWrite = {
-		level: options.level,
-		exclusion: noExclusion,
+		locks: proof,
+		ranks: [],
+		immediate: immediateOf(frontend, options.names),
 		kind: "write",
 		context: "transaction",
 		optimized: optimized.specs,
@@ -2149,13 +2323,13 @@ export const compileWrite = (
 	options: CompileWriteOptions
 ): Result.Result<CompiledWrite, CompileError> =>
 	catchRefusal(() => {
-		const { level, ...prepareOptions } = options
-		return unwrap(prepare(schema, desc, prepareOptions).compile(level))
+		const { locks, ...prepareOptions } = options
+		return unwrap(prepare(schema, desc, prepareOptions).compile(locks))
 	})
 
 /**
  * A ChangeSet's Description prepared against a checked schema (PreparedWrite): steps 1 and 2 of compileWrite, which
- * read no level, for PreparedWrite.compile to compile at each level it is read at.
+ * read no borrow fact, for PreparedWrite.compile to compile under its LockPlan.
  */
 export const prepareWrite = (
 	schema: CheckedSchema,

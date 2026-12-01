@@ -1,19 +1,19 @@
 /**
  * readCallError and applyCallError (packages/grizzle/src/adapter/live/call-error.ts): a statement's refusal, on a read
  * or a write, read as the call error a live answer ends with, through the shell's own classification of the server's
- * report (serializationRefusal). Every SQLSTATE the runtime branches on is drawn, and PostgreSQL's refusal of a
+ * report (deadlockRefusal). Every SQLSTATE the runtime branches on is drawn, and PostgreSQL's refusal of a
  * parameter's value by its pattern (ParamRejected) at every place of a bounded box: a scalar parameter or a relation
  * parameter's field, its names holding `a` and `.`, so two places a text joining names spells alike are both in it
  * (the scalar `a.a` and the field `a` of `a`), each on a read and on a write.
  *
- * - The error is retry `safe` exactly where PostgreSQL rolled the whole transaction back for a concurrent
- *   transaction's work, 40001 or 40P01, so nothing committed and the same call may succeed; every other refusal of a
- *   statement is the statement's own, and retry `never`; its message is the failure's own. Oracle: PostgreSQL's
- *   documentation of serialization_failure and deadlock_detected.
+ * - The error is retry `safe` exactly where PostgreSQL rolled a write's whole transaction back as a deadlock's victim,
+ *   40P01, so nothing committed and the same call may succeed; every other refusal of a statement, and every refusal of
+ *   a read, which retries nothing, is retry `never`; its message is the failure's own. Oracle: PostgreSQL's
+ *   documentation of deadlock_detected.
  * - A pattern's refusal is `paramRejected`, its `param` the refused place as data (docs/errors-and-concurrency.md "Errors and outcomes"), and
  *   the wire carries every error unchanged (decode after encode, live/codec.ts slotEncoders and slotDecoders).
  *
- * Features: a serialization refusal, another refusal and a pattern's refusal, each on a read and on a write.
+ * Features: a deadlock's refusal of a write, another refusal and a pattern's refusal, each on a read and on a write.
  *
  * A pattern's refusal at each place a declaration's pattern domains name (physical/ddl/domains.ts paramDomainsOf, what
  * a served file's refusals hold), over a read declaring a relation parameter of every name of one to three of `a` and
@@ -99,8 +99,7 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 		{
 			needs: {},
 			situations: [
-				"a serialization refusal of a read",
-				"a serialization refusal of a write",
+				"a deadlock's refusal of a write",
 				"another refusal of a read",
 				"another refusal of a write",
 				"a pattern's refusal of a read",
@@ -113,7 +112,8 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 						const { read, write } = refusalMet(refusal)
 						const refused = program === "read" ? read : write
 						const error = program === "read" ? readCallError(read) : applyCallError(write)
-						const safe = refusal.kind === "server" && rolledBack.has(refusal.sqlstate)
+						const safe =
+							program === "write" && refusal.kind === "server" && rolledBack.has(refusal.sqlstate)
 						assert.equal(error.retry, safe ? "safe" : "never")
 						assertThat(
 							error,
@@ -133,9 +133,7 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 						}
 						c.note(
 							safe
-								? program === "read"
-									? "a serialization refusal of a read"
-									: "a serialization refusal of a write"
+								? "a deadlock's refusal of a write"
 								: program === "read"
 									? "another refusal of a read"
 									: "another refusal of a write"
@@ -143,7 +141,7 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 					}),
 			oracle: {
 				kind: "specification",
-				name: "PostgreSQL's serialization_failure and deadlock_detected roll the transaction back; a pattern's refusal names its place"
+				name: "PostgreSQL's deadlock_detected rolls a write's transaction back; a read retries nothing; a pattern's refusal names its place"
 			},
 			box: "every SQLSTATE the runtime branches on, and a pattern's refusal at every scalar parameter named by one to three of a and ., and every field of one or two a of a relation parameter so named, on a read and on a write",
 			kept: [],

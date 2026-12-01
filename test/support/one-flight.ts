@@ -39,7 +39,7 @@ export interface OneFlight<C extends ServedDbContext> {
 }
 
 /**
- * Asserts `flight`'s BEGIN and its end are its only simple queries, a SERIALIZABLE write's, a diagnosis's ending
+ * Asserts `flight`'s BEGIN and its end are its only simple queries, a READ COMMITTED write's, a diagnosis's ending
  * ROLLBACK.
  */
 const writeFrame = (
@@ -50,10 +50,10 @@ const writeFrame = (
 	const frame = frameOf(flight)
 	assert.ok(
 		frame.kind === "framed" &&
-			frame.isolation === "SERIALIZABLE" &&
+			frame.isolation === "READ COMMITTED" &&
 			frame.access === "read write" &&
 			(what === "the flight" || frame.end === "rollback"),
-		`${label}: ${what}'s BEGIN and its end are its only simple queries, a SERIALIZABLE write's${what === "the diagnosis" ? " ending ROLLBACK" : ""}: ${Formatter.format(frame)}`
+		`${label}: ${what}'s BEGIN and its end are its only simple queries, a READ COMMITTED write's${what === "the diagnosis" ? " ending ROLLBACK" : ""}: ${Formatter.format(frame)}`
 	)
 }
 

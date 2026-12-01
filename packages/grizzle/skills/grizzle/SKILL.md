@@ -157,8 +157,8 @@ export default g.defineConfig({
   reading one is refused (`UnfillableField`, `stamped`), and two owners of one call in one group meet at the owner's
   key. A migration adding `place` to stored rows gives each place 0
   where the new key holds the old one, and is refused elsewhere; `place.by(field)`, beside a key within the group and
-  the field, numbers the stored rows by the field (docs/reads-and-writes.md "Places"). A read runs SERIALIZABLE READ ONLY, one statement:
-  it answers at once and may fail retryably. Nothing refreshes a stored derived relation: the rule judge keeps its table
+  the field, numbers the stored rows by the field (docs/reads-and-writes.md "Places"). A read runs READ COMMITTED READ ONLY, one statement:
+  it answers at once. Nothing refreshes a stored derived relation: the rule judge keeps its table
   equal to its definition at every COMMIT that writes what it reads. Two programs of one name across a login's workloads
   are refused when the login is built. A ChangeSet member
   whose `insert`, `insertAll`, `delete` or `put` was given its facts as an array takes them as its input's `facts`:
@@ -593,8 +593,8 @@ Use one for data work the schema doesn't describe: purges, cutovers, rows that h
 backfill before a domain's base changes. `grizzle generate <config> --custom --name <name>` writes a folder with only
 `meta.json`, whose source and target are the current snapshot. Add `01-<words>.sql`, `02-<words>.sql` and so on; each is
 a transaction unless its first line is `-- grizzle: no-transaction`. The catalog must still end at the snapshot.
-`grizzle migrate` runs every migration file at SERIALIZABLE, so a reviewer's data step or a custom migration writes like
-any direct writer.
+`grizzle migrate` runs every migration file at READ COMMITTED, under the ledger's exclusive lock, so a reviewer's data
+step or a custom migration writes like any direct writer while no `Db` call runs.
 
 ## Refusals
 
@@ -692,9 +692,8 @@ A direct SQL writer, psql included, meets these refusals of its own, among the o
 
 | Refusal | Fix |
 | --- | --- |
-| 25000: a write to a grizzle table requires SERIALIZABLE | write at SERIALIZABLE: BEGIN ISOLATION LEVEL SERIALIZABLE; (a table whose every writer is certified READ COMMITTED has no guard) |
 | 42501: permission denied, or a new row violating a row-security policy | SET ROLE to a role whose world holds the relation and the row |
-| 40001 or 40P01: a serialization failure or a deadlock | run the transaction again |
+| 40P01: a deadlock | run the transaction again |
 
 The command line's own refusals, by stage. A refusal at stage config states its own fix: the file, setting or export
 to fix, or the compiler's refusal of a schema or login with its fix, and no line of the stage follows it.
@@ -717,11 +716,10 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   Each file first takes the ledger's exclusive lock, which waits for the
   `Db` transactions in flight; from then until the migration's last file commits, no `Db` call runs and no `Db` opens,
   so plan migrations as downtime.
-- Every transaction grizzle opens names its level, and a direct SQL writer of a grizzle table writes at SERIALIZABLE:
-  grizzle sets no database default, so psql starts at the server's default, and a write below SERIALIZABLE on a grizzle
-  table is refused with 25000 by the table's guard trigger; have tools that only read state say READ ONLY. A table some role writes, every writer of which is certified READ COMMITTED and holds only INSERT and
-  SELECT on it, has no guard: a direct writer there meets its role's grants and the table's constraints alone. A
-  migration that changes whether a table qualifies drops or creates its guard.
+- Every transaction grizzle opens names its level, none SERIALIZABLE: a write READ COMMITTED, a read READ COMMITTED
+  READ ONLY, the drift check REPEATABLE READ. grizzle sets no database default, so psql starts at the server's
+  default, and nothing refuses a direct SQL writer for its level: it meets its role's grants and the table's laws, and
+  takes no unit borrow. Have tools that only read state say READ ONLY.
 - Size the server's lock table, `max_locks_per_transaction × (max_connections + autovacuum_worker_slots +
   max_worker_processes + max_wal_senders + 2 + max_prepared_transactions)` objects (a server-start setting), above the
   largest lock demand `grizzle generate` prints, plus what every other session locks while a migration runs. `migrate`
@@ -729,11 +727,6 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   file's demand as its meta.json states it, or the drift check of a schema's first migration, which replays every
   object of the snapshot) the table cannot hold, naming the least `max_locks_per_transaction` or `max_connections` that
   holds it. A file edited past its record, or a custom migration's, states no demand.
-- Set `max_pred_locks_per_transaction = 2048` on the server (a server-start setting): under load PostgreSQL may
-  report 53200, out of shared memory, with a HINT to raise it, and that failure is not retryable. Keep transactions
-  short everywhere on the cluster: a committed write's and a read's locks are held until every older transaction
-  ends, in any database and at any isolation level (a DROP DATABASE waiting on its checkpoint included), and a long one
-  also brings more 40001s.
 - Connect straight to PostgreSQL: PgBouncer is not supported.
 - Every server setting grizzle does not pin is the database owner's, set on the database or the server: a login's
   role holds exactly its pinned defaults, and the drift check refuses one that holds any other. A login's role pins only
@@ -775,9 +768,8 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   `rolePrefix`. `WebServed.decoder` is the installation's decoder login the file names, typed by the login: a
   `DecoderLogin` where its type proves it serves a read, so `roleNameOf(WebServed.decoder, connection)` is the role
   `LiveSource.layer` logs in as, whose password is the layer's, with no narrowing; `{ kind: "none" }` where it proves it
-  serves none; either, narrowed by `kind`, where its type cannot tell (`AnyLogin`). `WebServed.roles.member.isolation` is the level generate certified the
-  role's writes at, `readCommitted` or `serializable`: read a login's certificate there, never from the file's JSON,
-  whose encoding is grizzle's own. `Db.open` contacts nothing and
+  serves none; either, narrowed by `kind`, where its type cannot tell (`AnyLogin`). Read the file through `served`,
+  never as JSON, whose encoding is grizzle's own. `Db.open` contacts nothing and
   checks nothing of the database: grizzle assumes it is the one the snapshot was migrated to, and the request's first
   call is its first round trip. `token` is required exactly when the role
   declares a context of a token's claims, and `attested` exactly when it declares an attested one; the layer's
@@ -1027,47 +1019,41 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   one, or adds an open one as a member under a mutable owner (which updates the owner's count), is `OutsideRole`
   (`insert`) when it compiles; a closed member, written by `insert` alone, recounts its mutable owner. A full role is `role(S, name, wholeEntriesOf(S), wholeWritesOf(S))`: every closed table under
   `insert`, every open one under `write`.
-- A role's writes run READ COMMITTED only where `grizzle generate` certifies it from the statements its ChangeSets
-  send, against every other writer (docs/errors-and-concurrency.md "READ COMMITTED writes"); every other role runs SERIALIZABLE, and reads are
-  always SERIALIZABLE READ ONLY. generate prints each role's level, a SERIALIZABLE one with the count of each condition
-  it fails: `form` (a ChangeSet with no READ COMMITTED form), `members` (no ChangeSet), `privileges` (it states
-  `write`, or some role updates or deletes what it writes),
-  `laws` (a rule over a query over what it writes), `absence` (a read of the absence or a count of what it writes),
-  `snapshot` and `pivot` (other calls' rows read across statements, as anything but whole immutable groups keyed by
-  values the call states once, or by a foreign key check of a row that can change), `writers` (a SERIALIZABLE role
-  writing what it writes, or writing what it reads while reading other calls' rows itself), and `facts` (an object
-  the certifier cannot name). Under the role's line comes why: for each reason it fails by itself, a line
-  `<condition>, <where>: <what fails>; <fix>`, where is `the role`, `relation R`, `member M, relation R` or
-  `member M, statement N, relation R` (N the statement's place among those a call of ChangeSet M sends); or, where it
-  fails none by itself, a line `fix login L, role R first (<counts>)` per role that runs SERIALIZABLE and gives it one
-  (`laws`, a SERIALIZABLE ChangeSet reading what it writes, and `writers`): fix those roles first. The fixes:
-  - `form`: move each ChangeSet that inserts into a relation whose primary key holds a range to a role of its own, which runs SERIALIZABLE: such a write has no READ COMMITTED form
-  - `facts`: name no table or function in the role's ChangeSets that is no relation of the installation; where grizzle named it (a function of its own, named __), report the line to grizzle
-  - `members`: write through a ChangeSet in the login's workload, or state neither write nor insert on the role: a role that writes by direct SQL alone is judged to write all its grants permit
-  - `privileges`: state insert, not write, on the relation, and let no role update or delete a relation the role writes: record each change as an inserted fact
-  - `laws`: make each law over the relation native, a key or a foreign key PostgreSQL checks, or one the write can break only by the row it inserts, as one row of a match
-  - `absence`: read no absence (NOT EXISTS, a negation) and no count of a relation the role writes, in any role's ChangeSet: state the fact as a row and read it by its key
-  - `snapshot`: read every row other calls write in one statement, by a whole declared key of an insert-only relation, a family's counted members or a relation no role writes, beside no foreign key check of rows other calls write
-  - `pivot`: in a ChangeSet that reads other calls' rows and writes, read them only positively, each by a whole declared key of an insert-only relation, a family's counted members or a relation no role writes, join every row it writes with each of them, and check foreign keys only of rows no role updates
+- Every write runs READ COMMITTED under the borrows its units give it (docs/schema.md "Units",
+  docs/errors-and-concurrency.md "READ COMMITTED writes"): a ChangeSet that writes a unit's rows holds the unit's key
+  exclusively from before its first read until it commits, one that only reads them holds it shared, all its locks
+  taken in one statement in the installation's one lock order. `grizzle generate` reads every statement each
+  ChangeSet sends and proves each site it reads, writes or checks; a ChangeSet with a site no borrow proves is refused,
+  `BorrowRefused`, naming the login, role and member and, for each fault, `statement N, relation R: <what fails>:
+  <fix>`. The faults and their fixes:
+  - `update`, `delete`: an update or delete of a relation outside every unit: declare the relation mutable in a unit whose key the write binds
+  - `insert`: an insert into a relation outside every unit that a role updates or deletes: declare the relation in a unit
+  - `range`: an insert into a relation outside every unit whose primary key holds a range (WITHOUT OVERLAPS): declare the relation in a unit whose key the write binds
+  - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context
+  - `borrow`: a read of rows another call can write, outside every unit: read it inside a unit the call borrows, or at a whole declared key of an insert-only relation
+  - `absence`: a negated or counted read of a relation a role inserts, outside every unit: read it inside a unit the call borrows, or arbitrate a whole declared key
+  - `gate`: a write not joined with an immutable fact its statement reads: join the write with the fact in one statement
+  - `law`: a rule a trigger holds reads a row another call can make true unseen: hold it in the unit that holds the rule's rows, or key it to the written row
+  - `check`: a foreign key check of a unit's row a role changes, at no key the call borrows: write the referencing relation in that unit, keyed by its key
+  - `facts`: a table or function the ChangeSet names that is no relation of the installation: name only its relations; where grizzle named it (a function of its own, named __), report the line to grizzle
 
-  Clear one by changing the schema or the workload, never by a flag: there is none. A role
-  that inserts rows referencing content another role maintains publishes the keys it references: every writer of
-  that content states `insert` on it, an insert-only published relation holds the keys with a foreign key into the
-  content, a `publisher` role that inserts nothing else writes it, and the referencing role's foreign keys point at
-  the published relation. A published relation may also be deleted and inserted again (a content replace that
-  republishes its keys) by roles that never update it: every login that deletes it fences it, so each of its
-  ChangeSets that writes it sends `LOCK TABLE ... IN EXCLUSIVE MODE` on it as the login before its snapshot, migrate
-  grants the login MAINTAIN on it, and generate prints `login L fences R` with the read committed roles that rely on
-  it. A direct transaction of that login writing the relation begins with the same LOCK. A read committed call whose
-  foreign key check reads it waits while a fenced write runs, and may meet a 40P01, a `transient` `CallError`
-  whose `reason` is `Deadlock`.
-  `compileServed` of other programs than the committed workload serves every role SERIALIZABLE.
+  Clear one by changing the schema or the workload, never by a flag: there is none. Borrows whose locks need an order
+  that cycles are `LockOrderCycle`: hold one of the keys under another unit. A ChangeSet that references content
+  another role maintains needs nothing where every writer of that content states `insert` on it: each foreign key check
+  finds a row that never changes. Content some role deletes or updates sits in a unit, and the referencing relation
+  sits in the same unit, its key leading with the unit's, so a removal waits for every call that references it. A call
+  may meet a deadlock, 40P01, a `transient` `CallError` whose `reason` is `Deadlock`; an insert may meet a fact a
+  concurrent transaction committed at a key after its snapshot, PostgreSQL's 23505 or 23P01 at a key the statement
+  probed and found free, a `transient` whose `reason` is `UnseenOccupant`, and the call run again answers `no-change`
+  where that occupant is the inserted fact, else the key's refusal with the occupant as witness. `compileServed` of other programs
+  than the committed workload proves each write by the snapshot's borrow facts and its lock order, refusing one with a
+  site no borrow proves (`BorrowRefused`) or a lock the order does not rank (`UnrankedLock`).
 - A claim of work races a key: `race(R)` among the rules makes R's primary key first come, first held, so an insertion
   at a held key meets the holder's row in `delta.met(R)` and is never refused for differing from it (docs/errors-and-concurrency.md "Races").
   The claimer names the key and a fresh holder; a member for the winner alone reads R back at that key with its own
   holder in a later statement; a reclaim inserts the next attempt from the expired one, read by its whole key. Each is
-  certified READ COMMITTED; a claim that searches for its work (the next due item, a count of holders, a claimed
-  item's absence) runs SERIALIZABLE. Two raced tables in two statements can be won one and met the other.
+  proved outside every unit, with no borrow; a claim that searches for its work (the next due item, a count of
+  holders, a claimed item's absence) is refused (`borrow`, `absence`). Two raced tables in two statements can be won one and met the other.
 - A role's `write` lists a query entry only when the entry is writable (docs/access.md "Writing through a role"); otherwise
   `role(...)` is refused as `RoleRefused`, its rule `writeUnwritable` naming the `entry` and the `why`. An entry over a
   family's owner writes the owner as a write of its table does: grizzle draws the owner's counts and ends, so no row

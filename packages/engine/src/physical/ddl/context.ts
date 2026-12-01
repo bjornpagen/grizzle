@@ -8,6 +8,7 @@ import {
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { type KeyLedger, Refusal } from "#compiler/core/canonical.ts"
+import type { LockOrder } from "#compiler/core/certificate.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
 import {
 	compareIdentities,
@@ -27,7 +28,6 @@ import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
-import { addIsolation } from "#compiler/physical/ddl/isolation.ts"
 import { digestDomainDdl, snapshotGuardDdl } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import {
@@ -292,10 +292,11 @@ export class InstallBuilder {
 	readonly refusal: Node<"setup">
 	/** The borrow function every role's borrow statements call (write/borrow/function.ts). */
 	readonly borrow: Node<"setup">
-	/** The guard function every guarded table's isolation trigger calls. */
-	readonly isolation: Node<"setup">
-	/** The relations whose tables take no isolation trigger (physical/ddl/isolation.ts readCommittedRelations). */
-	readonly readCommitted: ReadonlySet<string>
+	/**
+	 * The one order every call takes its locks in (core/certificate.ts LockOrder), the judge's at COMMIT among them
+	 * (physical/ddl/rules.ts): each lock kind's rank its place here.
+	 */
+	readonly order: LockOrder
 	/** The library functions the installation installs (physical/ddl/library.ts libraryCalls), in name order. */
 	readonly library: ReadonlyArray<LibraryFn>
 	/** The snapshot guard every Db transaction and Db.open call behind the ledger's fence. */
@@ -341,13 +342,13 @@ export class InstallBuilder {
 		readonly model: LawModel
 		readonly names: InstallNames
 		readonly settings: InstallSettings
-		readonly readCommitted: ReadonlySet<string>
+		readonly order: LockOrder
 		readonly library: ReadonlyArray<LibraryFn>
 		readonly keys: KeyLedger
 	}) {
 		this.owned = input.owned
 		this.keys = input.keys
-		this.readCommitted = input.readCommitted
+		this.order = input.order
 		this.library = input.library
 		this.checked = input.checked
 		this.columns = queryColumns(input.checked, SourceLoc("the installation", []))
@@ -394,7 +395,6 @@ export class InstallBuilder {
 			},
 			[this.schemaNode]
 		)
-		this.isolation = addIsolation(this)
 		this.name(identity.snapshotGuard())
 		this.snapshotGuard = this.add(
 			{

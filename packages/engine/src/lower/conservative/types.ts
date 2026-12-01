@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -265,7 +266,7 @@ export interface SlotColumn {
 
 /**
  * A placeholder as a served file holds it: each column of a relation input a SlotColumn, all its encoder reads
- * (runtime/lower/slots.ts), its definition left to the compile that allocated it, an admission's as the placeholder it
+ * (runtime/lower/slots.ts), its definition left to the compile that allocated it; an admission's as the placeholder it
  * admits.
  */
 export type ServedSlot<S> = S extends { readonly columns: ReadonlyArray<RelationColumn> }
@@ -317,7 +318,8 @@ export interface MemberParamSlot extends ValuePlaceholder {
 /**
  * One placeholder of a stratum's host-filled rows of `relation` (ir/products.ts FilledRows), one array of the rows over
  * `columns`, their layout's columns, key first: the walk's nested rows' sent layout (nesting.ts sentLayout), or a fresh
- * fill's members' fresh layout (write/program/decide.ts freshLayoutOf).
+ * fill's members' fresh layout (write/program/decide.ts freshLayoutOf). Its rows are an input of the call's
+ * (ir/products.ts filledRowsParam), whose every column binds a read one value per row.
  */
 export interface NestedRowsParamSlot extends ValuePlaceholder {
 	readonly kind: "nestedRows"
@@ -359,24 +361,47 @@ export interface AdmissionParamSlot extends ValuePlaceholder {
 	readonly admits: DeclaredValue
 }
 
-/** A placeholder only its own lowering allocates: a write statement's member slot, nested rows or admission, a page
- * statement's fill. */
+/**
+ * The placeholder of a lock kind's rank in a write's borrow statement (write/borrow/lock.ts lockId), cast to bigint: the
+ * kind's place in the installation's lock order (core/certificate.ts LockOrder), which certification writes into the
+ * served write (LockRank) and the binding fills, so no text holds a rank and an order that moves a kind changes no
+ * write's text. A statement holds one per kind it locks.
+ */
+export interface RankParamSlot extends ValuePlaceholder {
+	readonly kind: "rank"
+	readonly lock: BorrowLock
+}
+
+/**
+ * The rank of a lock kind a write borrows, as its served write holds it (runtime/write/flight.ts ServedWrite): its
+ * place in the installation's lock order (core/certificate.ts LockOrder), which certification writes
+ * (program/isolation/certification.ts) and each of the write's rank placeholders reads.
+ */
+export interface LockRank {
+	readonly lock: BorrowLock
+	readonly rank: number
+}
+
+/** A placeholder only its own lowering allocates: a write statement's member slot, nested rows, admission or lock rank,
+ * a page statement's fill. */
 export type OwnParamSlot =
 	| MemberParamSlot
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
+	| RankParamSlot
 	| PageParamSlot
 
 /** A placeholder of a relation input's arrays: a relation parameter's, a write's member slot's or its nested rows'. */
 export type ArraySlot = RelationParamSlot | MemberParamSlot | NestedRowsParamSlot
 
-/** The placeholders of a write statement: its declared parameters', its member slots', its nested rows' and its
- * admission's. */
+/** The placeholders of a write statement: its declared parameters', its member slots', its nested rows', its
+ * admission's and its lock ranks'. */
 export type WriteParamSlot =
 	| DeclaredParamSlot
 	| MemberParamSlot
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
+	| RankParamSlot
 
 /** The placeholders of a page statement: its declared parameters' and the page request's fills, each one of `F`. */
 export type PageStatementSlot<F extends PageFill = PageFill> = DeclaredParamSlot | PageParamSlot<F>

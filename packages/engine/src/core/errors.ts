@@ -41,6 +41,7 @@ import {
 	type UnwritableCause,
 	unwritableRelationText
 } from "#compiler/core/causes.ts"
+import type { BorrowFault, BorrowLock, MemberAt, OrderEdge } from "#compiler/core/certificate.ts"
 import {
 	type FormattedFile,
 	formatKey,
@@ -51,7 +52,7 @@ import {
 	recordedFormatText
 } from "#compiler/core/format.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
-import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import {
 	formatLoc,
 	formatPath,
@@ -551,12 +552,16 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  * - `Misdeclared`: a declaration of the draft names what the previous snapshot and the target do not bear out, as
  *   `misdeclared` says (Misdeclaration): the converse of UndeclaredDrop, each declaration standing for exactly the
  *   change it names.
- * - `NoReadCommittedForm`: the write at `at` inserts into `relation` and is compiled for READ COMMITTED, where the
- *   insert has no form: its primary key holds a range, whose exclusion constraint arbitrates an INSERT by ON CONFLICT DO
- *   NOTHING alone, so no statement of the insert tells a requested fact it met from one it made, where SERIALIZABLE
- *   arbitrates every object and classifies what it met (write/insert/protocol.ts Arbitration `every`). Certification
- *   reads it as the condition `form` of the role it compiles (analysis/isolation/certify.ts), which then runs
- *   SERIALIZABLE; only a compile for a level no certificate gives meets it as a refusal.
+ * - `BorrowRefused`: the change member `member` (MemberAt) has sites the borrow rules do not prove
+ *   (analysis/isolation/borrows.ts memberBorrows), each `faults`' (core/certificate.ts BorrowFault): every write runs
+ *   READ COMMITTED, so a site no borrow holds is a race another call can win, and generate serves no such member.
+ * - `UnrankedLock`: a write compiled beside the installation's served writes, a test's ChangeSet, borrows `lock`, which
+ *   the installation's lock order ranks not at all, or, held under `under`, ranks at or below it (core/certificate.ts
+ *   LockOrder), so no rank of it keeps every call's locks in one order: serve the ChangeSet from a workload of the
+ *   login and run grizzle generate.
+ * - `LockOrderCycle`: the borrows of the installation's change members need their locks in an order that cycles
+ *   (core/certificate.ts LockOrder, analysis/isolation/borrows.ts lockOrder), each edge `cycle`'s as the first member
+ *   that needs it states it, so two calls could each wait on a lock the other holds.
  * - `UninstalledDomain`: a statement at `at` casts a value to `domain` (UninstalledType), a domain the installation it is
  *   compiled for installs none of: a statement is served only over the domains its installation holds, so a value cast
  *   to another is refused where it is compiled, never by PostgreSQL where it runs.
@@ -802,9 +807,21 @@ export type CompileReason =
 			readonly delta: NamedSide
 	  }
 	| {
-			readonly _tag: "NoReadCommittedForm"
+			readonly _tag: "BorrowRefused"
 			readonly at: SourceLoc
-			readonly relation: string
+			readonly member: MemberAt
+			readonly faults: NonEmptyReadonlyArray<BorrowFault>
+	  }
+	| {
+			readonly _tag: "UnrankedLock"
+			readonly at: SourceLoc
+			readonly lock: BorrowLock
+			readonly under: BorrowLock | undefined
+	  }
+	| {
+			readonly _tag: "LockOrderCycle"
+			readonly at: SourceLoc
+			readonly cycle: NonEmptyReadonlyArray<OrderEdge>
 	  }
 	| { readonly _tag: "UninstalledDomain"; readonly at: SourceLoc; readonly domain: UninstalledType }
 	| { readonly _tag: "UninstalledFunction"; readonly at: SourceLoc; readonly fn: string }
@@ -1048,9 +1065,41 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 	}
 }
 
-/** Why an insert into `relation`, whose primary key holds a range, has no READ COMMITTED form (NoReadCommittedForm). */
-export const noReadCommittedFormText = (relation: string): string =>
-	`an insert into ${relation}, whose primary key holds a range, has no READ COMMITTED form: its exclusion constraint arbitrates by ON CONFLICT DO NOTHING alone, so no statement tells a requested fact it met from one it made, and it runs SERIALIZABLE`
+/** A lock kind as a borrow fault or a lock order names it. */
+const lockText = (lock: BorrowLock): string =>
+	lock.kind === "unit" ? `unit ${lock.unit}` : `the series lock of ${lock.relation}`
+
+/** What one unproven site of a member is (core/certificate.ts BorrowFault), its statement first, and its one fix. */
+export const borrowFaultText = (fault: BorrowFault): string => {
+	const at = `statement ${fault.statement + 1}, ${fault.relation}`
+	switch (fault.kind) {
+		case "update":
+		case "delete":
+			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every unit, which another call can change at once: declare ${fault.relation} mutable in a unit whose key the write binds`
+		case "insert":
+			return `${at}: an insert into a relation outside every unit that a role updates or deletes, so its key alone decides no append: declare ${fault.relation} in a unit`
+		case "key":
+			return `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${fault.missing.join(", ")} unbound: bind them to the call's parameters, input or context`
+		case "range":
+			return `${at}: an insert into a relation outside every unit whose primary key holds a range, so no borrow holds the rows its range overlaps against another call's insert: declare ${fault.relation} in a unit whose key the write binds`
+		case "facts":
+			return `${at}: a relation the installation states no fact of, which no borrow can be proved for: name no table or function in the ChangeSet that is no relation of the installation; where grizzle named it (a function of its own, named __), report the line to grizzle`
+		case "borrow":
+			return `${at}: a read of rows another call can write, outside every unit, at no whole key of an immutable fact (${fault.detail}): read it inside a unit the call borrows, or at a whole declared key of an insert-only relation`
+		case "absence":
+			return `${at}: a ${fault.mode} read of a relation a role inserts, outside every unit, which another call's insert can change: read it inside a unit the call borrows, or arbitrate a whole declared key`
+		case "gate":
+			return `${at}: a write ${fault.why === "unjoined" ? "not joined with an immutable fact its statement reads" : fault.why === "unowned" ? "after a statement that read an immutable fact, joined with no row its call wrote" : "before a statement that first reads an immutable fact"}: join the write with the fact in one statement`
+		case "law":
+			return `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen: hold it in the unit that holds the law's rows, or key it to the written row`
+		case "check":
+			return `${at}: a foreign key check of a row of unit ${fault.unit} that a role changes, at no key the call borrows: write ${fault.relation} in unit ${fault.unit}, keyed by its key`
+	}
+}
+
+/** The lock order's cycle (LockOrderCycle), each edge by the member that needs it. */
+const lockCycleText = (cycle: NonEmptyReadonlyArray<OrderEdge>): string =>
+	`the installation's borrows need their locks in an order that cycles: ${cycle.map((e) => `${lockText(e.from)} before ${lockText(e.to)} (${e.by.login}.${e.by.role}.${e.by.member}, ${e.why === "flight" ? "borrowed in flight, then at the judge" : "a key read under it"})`).join(", then ")}; so two calls could each wait on a lock the other holds: hold one of these keys under another unit`
 
 /** The sentence a reason states after its tag and location. */
 export const compileReasonText = (reason: CompileReason): string => {
@@ -1140,8 +1189,12 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return `the stratum's ${reason.cycle.map((w) => `${w.op} of ${w.relation}`).join(", then ")} must each run before the next, and the last before the first, by the immediate keys and foreign keys between them, so no order of its statements keeps them all: write one of them in another stratum (ChangeSet.sequence)`
 		case "ReadBackCrossesStatements":
 			return readBackCrossingText(reason.read, reason.delta)
-		case "NoReadCommittedForm":
-			return noReadCommittedFormText(reason.relation)
+		case "BorrowRefused":
+			return `change member ${reason.member.member} of login ${reason.member.login}, role ${reason.member.role}, runs READ COMMITTED with sites no borrow proves: ${reason.faults.map(borrowFaultText).join("; ")}`
+		case "LockOrderCycle":
+			return lockCycleText(reason.cycle)
+		case "UnrankedLock":
+			return `the write borrows ${lockText(reason.lock)}, which the installation's lock order ranks ${reason.under === undefined ? "not at all" : `no higher than ${lockText(reason.under)}, a lock it is held under`}: serve the ChangeSet from a workload of the login and run grizzle generate`
 		case "UninstalledDomain":
 			return uninstalledText(reason.domain)
 		case "UninstalledFunction":
@@ -1456,36 +1509,27 @@ export type CodecFault = ValueFault | "nullValue"
  * The engine's classification of a transient refusal, which the shell turns into the reason class of its
  * TransientFailure (adapter/errors/execution.ts transientReason): a concurrent transaction's work met the attempt, or a
  * server statement the session had named went stale. Each carries the facts every occurrence of it has: the relation and
- * the constraint involved.
- * - `SerializationFailure`: SQLSTATE 40001 at a statement or raised by COMMIT: PostgreSQL found no serial order of this
- *   transaction and a concurrent one.
+ * the constraint involved. Every write runs READ COMMITTED, borrow-checked (analysis/isolation/borrows.ts), and no
+ * transaction runs SERIALIZABLE, so none meets 40001.
  * - `Deadlock`: SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held.
  * - `PutTargetConflict`: a put into `relation` deleted the fact at its key, and a concurrent transaction then committed
  *   a fact at that key: met as a conflict on the put's insert, or as the unique violation a MERGE raised there.
- * - `RangeKeyChange`: a put's insert into a range primary key of `relation` met an occupant at the key a concurrent
- *   transaction committed after the put deleted the fact at the key.
- * - `UnseenOccupant`: an insert into `relation` raised a unique violation on `constraint`, a unique object besides its
- *   primary key, from an occupant this transaction's snapshot did not see: a concurrent transaction's, committed or in
- *   flight.
+ * - `UnseenOccupant`: an insert into `relation` met, at the unique or exclusion object `constraint`, a fact a concurrent
+ *   transaction committed after the statement's snapshot: the statement's probe of that object saw no occupant there,
+ *   so its INSERT ran, and PostgreSQL's own check raised the object's 23505 or 23P01 (write/insert/statement.ts
+ *   InsertResult `unseen`). The call run again reads the occupant, and answers as it would after that commit: a repeat
+ *   where the occupant is the requested fact, else the object's law refused with the occupant as its witness.
  */
 export type TransientReason =
-	| { readonly _tag: "SerializationFailure" }
 	| { readonly _tag: "Deadlock" }
 	| { readonly _tag: "PutTargetConflict"; readonly relation: string }
-	| { readonly _tag: "RangeKeyChange"; readonly relation: string }
-	| {
-			readonly _tag: "UnseenOccupant"
-			readonly relation: string
-			readonly constraint: ConstraintName
-	  }
+	| { readonly _tag: "UnseenOccupant"; readonly relation: string; readonly constraint: string }
 export type TransientTag = TransientReason["_tag"]
 
 /** Each transient refusal's tag, under itself: the roster is complete by its type. */
 const transientTagRoster: { readonly [T in TransientTag]: T } = {
-	SerializationFailure: "SerializationFailure",
 	Deadlock: "Deadlock",
 	PutTargetConflict: "PutTargetConflict",
-	RangeKeyChange: "RangeKeyChange",
 	UnseenOccupant: "UnseenOccupant"
 }
 

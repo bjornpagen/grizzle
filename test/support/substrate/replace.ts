@@ -8,6 +8,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import type { Names } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { TransactionRolledBack } from "#test/support/substrate/errors.ts"
+import { beginReadCommitted } from "#test/support/substrate/session.ts"
 
 /**
  * The tables one reset empties together (schema-qualified, quoted): a whole group, built only by installationGroup or
@@ -75,7 +76,7 @@ export const emptiedTables = (
 	)
 
 /**
- * The statements of one reset of `tables` (madeFresh), in order: BEGIN at SERIALIZABLE, the bracket's `before`, the
+ * The statements of one reset of `tables` (madeFresh), in order: BEGIN at READ COMMITTED, the bracket's `before`, the
  * TRUNCATE of every table, the bracket's `after`, COMMIT. None takes a parameter, so a connection sends them in one
  * write, behind whatever else it sends there.
  */
@@ -84,7 +85,7 @@ const freshStatements = (
 ): Arr.NonEmptyReadonlyArray<string> => {
 	const bracket = guardBracketTexts({ kind: "tables", tables })
 	return [
-		"BEGIN ISOLATION LEVEL SERIALIZABLE",
+		beginReadCommitted,
 		bracket.before,
 		`TRUNCATE ${Arr.join(
 			Arr.map(tables, (t) => `${quoteIdent(t.schema)}.${quoteIdent(t.name)}`),
@@ -97,15 +98,14 @@ const freshStatements = (
 
 /**
  * On `connection`'s one backend, `tables` (emptiedTables) given relations of their own, each table, its indexes and its
- * TOAST a new file, empty, its sizes in pg_class those of a table never vacuumed (TRUNCATE), committed: one
- * SERIALIZABLE transaction, as every grizzle table's isolation guard requires of a TRUNCATE as of any write
- * (physical/ddl/isolation.ts), its TRUNCATE inside the bracket that lifts the guards of the closed relations' tables
- * among them and creates each again (physical/ddl/immutable.ts guardBracketTexts), the one removal path of a closed
- * relation's rows, whose TRUNCATE guard refuses a TRUNCATE outside it. The one reset of a test's tables: a group's
- * (emptied) and a seat's (substrate.ts). The TRUNCATE fires no row trigger, neither a law's nor a foreign key's, and the
- * list holds every table that references one of it, so no reference is left dangling. It reads nothing a serializable
- * transaction wrote, so it never fails as a pivot with 40001 (replaceRows). One write (freshStatements), one round
- * trip: a statement PostgreSQL refuses fails it, and the COMMIT the same write carries ends the transaction it aborted.
+ * TOAST a new file, empty, its sizes in pg_class those of a table never vacuumed (TRUNCATE), committed: one READ
+ * COMMITTED transaction, as a direct writer of grizzle tables runs, its TRUNCATE inside the bracket that lifts the
+ * guards of the closed relations' tables among them and creates each again (physical/ddl/immutable.ts
+ * guardBracketTexts), the one removal path of a closed relation's rows, whose TRUNCATE guard refuses a TRUNCATE outside
+ * it. The one reset of a test's tables: a group's (emptied) and a seat's (substrate.ts). The TRUNCATE fires no row
+ * trigger, neither a law's nor a foreign key's, and the list holds every table that references one of it, so no
+ * reference is left dangling. One write (freshStatements), one round trip: a statement PostgreSQL refuses fails it, and
+ * the COMMIT the same write carries ends the transaction it aborted.
  */
 export const madeFresh = (
 	connection: Pick<PgConnection, "pipeline">,
@@ -153,23 +153,12 @@ export interface ReplacedStatement {
 }
 
 /**
- * Replacing a fixture's rows between the cases of a suite that reads them, as a direct writer at SERIALIZABLE.
+ * Replacing a fixture's rows between the cases of a suite that reads them, as a direct writer at READ COMMITTED.
  *
- * Every transaction is SERIALIZABLE, and PostgreSQL's SSI is conservative once the cluster is loaded. A long
- * transaction anywhere in the cluster holds the xmin horizon back, so a read that committed before a writer began still
- * counts as concurrent with it, and its SIREAD locks stay; and once the finished transactions outnumber SSI's table,
- * PostgreSQL summarizes the oldest, after which a version a summarized transaction wrote counts as a concurrent write
- * to whoever reads it, whatever their snapshot (predicate.c CheckForSerializableConflictOut, the summarized path,
- * checks no concurrency). A SERIALIZABLE reset DELETE would then read a dead row an earlier case left, written by a
- * summarized transaction, which gives it a conflict out, and delete rows an earlier read locked, which gives it a
- * conflict in: it fails with 40001, "Canceled on identification as a pivot, during write", though nothing ran beside
- * it. Run alone the suites pass; under a full parallel run, or two copies of one file, they fail.
- *
- * So a case's rows are written whole, in one transaction that reads no version another serializable transaction wrote:
- * the inserts, after the TRUNCATE that emptied the group (emptied, madeFresh), which reads no row and leaves none, dead
- * or live, for a later transaction to read. The inserts' own checks (a foreign key's, a law's) read the rows the
- * transaction itself inserted, since no row of the group outlives the TRUNCATE, and a sequence's tuple is frozen: the
- * transaction has no rw-conflict out, so it is never a pivot and never fails with 40001.
+ * A case's rows are written whole, in one transaction: the inserts, after the TRUNCATE that emptied the group (emptied,
+ * madeFresh), which reads no row and leaves none, dead or live, for a later transaction to read. The inserts' own
+ * checks (a foreign key's, a law's) read the rows the transaction itself inserted, since no row of the group outlives
+ * the TRUNCATE.
  *
  * The group is whole by construction (ResetGroup): every stored relation's table of an installation, migrated or
  * installed from its compiled script, or every table of a fixture a test creates by hand. A part of one is not
@@ -192,9 +181,8 @@ export const replaceRows = (
 	)
 
 /**
- * `statements` in one SERIALIZABLE transaction on one backend of `connection`, for replaceRows' reasons: the rows a
- * case starts from, written over tables its form or a reset emptied, which hold no version a serializable
- * transaction wrote.
+ * `statements` in one READ COMMITTED transaction on one backend of `connection`, for replaceRows' reasons: the rows a
+ * case starts from, written over tables its form or a reset emptied.
  */
 export const inserted = (
 	connection: PgConnection,
@@ -203,7 +191,7 @@ export const inserted = (
 	Effect.scoped(Effect.flatMap(connection.pin, (pinned) => insertedOn(pinned, statements)))
 
 /**
- * `statements` between BEGIN ISOLATION LEVEL SERIALIZABLE and COMMIT on `pinned`, rolled back when one fails. A COMMIT
+ * `statements` between BEGIN ISOLATION LEVEL READ COMMITTED and COMMIT on `pinned`, rolled back when one fails. A COMMIT
  * that PostgreSQL answers with ROLLBACK fails with TransactionRolledBack.
  */
 const insertedOn = (
@@ -211,7 +199,7 @@ const insertedOn = (
 	statements: ReadonlyArray<ReplacedStatement>
 ): Effect.Effect<void, SqlError | TransactionRolledBack> =>
 	Effect.gen(function* () {
-		yield* pinned.query("BEGIN ISOLATION LEVEL SERIALIZABLE", [])
+		yield* pinned.query(beginReadCommitted, [])
 		yield* Effect.onError(
 			Effect.forEach(statements, (statement) => pinned.query(statement.sql, statement.params), {
 				discard: true

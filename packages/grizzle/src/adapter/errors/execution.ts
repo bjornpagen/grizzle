@@ -18,17 +18,15 @@ import {
 	CallInputRefused,
 	ParamRejected,
 	PutTargetConflict,
+	UnseenOccupant,
 	RoleOutsideLayers,
-	SerializationFailure,
 	ServedLoginRefused,
 	ServerError,
-	RangeKeyChange,
 	type StaleReason,
 	type TokenMalformed,
 	type TokenRefused,
 	type TransientReason,
 	UnreadableAnswer,
-	UnseenOccupant,
 	type VerifierUnavailable
 } from "#adapter/errors/failures.ts"
 import type { Retry } from "#compiler/live/index.ts"
@@ -246,36 +244,24 @@ export class TransientFailure<R extends TransientReason = TransientReason> exten
 /** The shell's reason of the engine's classification of a transient refusal. */
 export const transientReason = (reason: EngineTransientReason): TransientReason => {
 	switch (reason._tag) {
-		case "SerializationFailure":
-			return new SerializationFailure()
 		case "Deadlock":
 			return new Deadlock()
 		case "PutTargetConflict":
 			return new PutTargetConflict({ relation: reason.relation })
-		case "RangeKeyChange":
-			return new RangeKeyChange({ relation: reason.relation })
 		case "UnseenOccupant":
 			return new UnseenOccupant({ relation: reason.relation, constraint: reason.constraint })
 	}
 }
 
 /**
- * The refusal SERIALIZABLE gives any transaction, a read's or a write's, from the server's report: 40001, no serial
- * order, or 40P01, a deadlock; undefined for any other report: the one reading of it, a call's TransientFailure
- * (serializationRefusal).
+ * A deadlock's refusal of a call's transaction as its TransientFailure, from the server's report: 40P01, this
+ * transaction and a concurrent one each waited for a lock the other held; undefined for any other report. No
+ * transaction runs SERIALIZABLE, so none meets 40001.
  */
-const serializableRefusal = (error: ServerError): SerializationFailure | Deadlock | undefined =>
-	error.sqlstate === sqlstates.serializationFailure
-		? new SerializationFailure()
-		: error.sqlstate === sqlstates.deadlockDetected
-			? new Deadlock()
-			: undefined
-
-/** SERIALIZABLE's refusal of a call's transaction as its TransientFailure, or undefined for any other report. */
-export const serializationRefusal = (error: ServerError): TransientFailure | undefined => {
-	const reason = serializableRefusal(error)
-	return reason === undefined ? undefined : new TransientFailure({ reason, error })
-}
+export const deadlockRefusal = (error: ServerError): TransientFailure | undefined =>
+	error.sqlstate === sqlstates.deadlockDetected
+		? new TransientFailure({ reason: new Deadlock(), error })
+		: undefined
 
 /**
  * The database does not hold the snapshot this Db was admitted at, so the call ran nothing: the fence every transaction
@@ -322,11 +308,11 @@ export class AdviceUnloaded extends Data.TaggedError("AdviceUnloaded") {
 }
 
 /**
- * A failed read: at run time or refused before any SQL (ReadFailure), refused by SERIALIZABLE (40001 or 40P01, which a
- * read-only serializable transaction can meet too), refused by the fence (StaleSnapshot), or by a session that does not
- * load pg_plan_advice (AdviceUnloaded).
+ * A failed read: at run time or refused before any SQL (ReadFailure), refused by the fence (StaleSnapshot), or by a
+ * session that does not load pg_plan_advice (AdviceUnloaded). A read takes no lock a write waits on in a cycle, so no
+ * read meets a TransientFailure.
  */
-export type ReadError = ReadFailure | TransientFailure | StaleSnapshot | AdviceUnloaded
+export type ReadError = ReadFailure | StaleSnapshot | AdviceUnloaded
 
 /**
  * Why a write changed nothing because its session could not be had or broke before COMMIT was sent: the

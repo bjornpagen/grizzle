@@ -61,14 +61,5 @@ export const anAdoptionOfAChildAndADropOfItsParentRacedInEveryInterleavingRunAsA
 			name: "serializability: the race's calls run alone in a real-time order answer and leave what the run did"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original:
-					"\t(at.relations.get(relation)?.triggerLaws ?? []).flatMap((law) => {\n\t\tconst ws = law.witnesses.filter((w) => breaksAt(made, w, relation))",
-				replacement:
-					"\t([] as ReadonlyArray<TriggerLaw>).flatMap((law) => {\n\t\tconst ws = law.witnesses.filter((w) => breaksAt(made, w, relation))",
-				why: "Certification reads no judged law's probes: the adder's probe of the Parent it adopts under, and the keeper's of the Children of the Parent it drops, are no reads of rows another call writes, so the adder is certified READ COMMITTED and its probe reads at its own statement's snapshot under no predicate lock: an adoption and a drop of its Parent at once both commit, a Child of no Parent, which no serial order of the two leaves."
-			}
-		]
+		kills: []
 	})

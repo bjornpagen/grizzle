@@ -246,29 +246,31 @@ export const ledger = (name: string) => {
 const subject = str.regex("^u_[a-z]{1,8}$")
 
 /**
- * The worlds schema under `name`, for the drift suite: documents and the notes on them, and the session's subject;
+ * The worlds schema under `name`, for the drift suite: documents and the notes on them, each note keyed under its
+ * document, both in the unit Document of the document, and the session's subject;
  * `editor` reads Doc and inserts into Mine, the notes of the documents the session's subject owns, under row security
  * through a filter that reads Doc beside Note, named under insert since Note is closed; `viewer` reads Doc; `keeper`
- * holds Doc whole and writes it, open and mutable inside the unit Document, and the login serves it `keep`, a put of
+ * holds Doc whole and writes it, open and mutable inside the unit Document, so the containment of each Note's document
+ * is judged inside the unit the put borrows, and the login serves it `keep`, a put of
  * Doc from a query over the relation parameter `docs`, read back by its added facts, whose flight creates a carrier:
  * the put's displacing deletion and its insert both read the query's rows; all three in the login `desk`. Each call
  * builds a schema of its own.
  */
 export const worlds = (name: string) => {
-	const Doc = relation("Doc", { id: Id, owner: subject, words: int4 }, ["id"])
-	const Note = relation("Note", { id: Id, doc: Id, author: subject }, ["id"])
+	const Doc = relation("Doc", { doc: Id, owner: subject, words: int4 }, ["doc"])
+	const Note = relation("Note", { doc: Id, id: Id, author: subject }, ["doc", "id"])
 	const Session = context("Session", { sub: subject })
 	const base = schema(
 		name,
 		[Doc, Note],
-		[mutable(Doc), contained(on(Note, "doc"), on(Doc, "id")), unit("Document", { id: Id })]
+		[mutable(Doc), contained(on(Note, "doc"), on(Doc, "doc")), unit("Document", { doc: Id })]
 	)
 	const mine = query(base).rule((r) => {
 		const { id, doc, author } = v(Note, "note")
 		const { owner } = v(Doc, "doc")
 		return r
 			.match(Note, { id, doc, author })
-			.match(Doc, { id: doc, owner })
+			.match(Doc, { doc, owner })
 			.match(Session, { sub: owner })
 			.find({ id, doc, author })
 	})
@@ -285,18 +287,18 @@ export const worlds = (name: string) => {
 			Doc,
 			query(keeper).rule((r) => {
 				const rows = r.relation("docs", {
-					id: Doc.fields.id,
+					doc: Doc.fields.doc,
 					owner: Doc.fields.owner,
 					words: Doc.fields.words
 				})
-				const { id, owner, words } = v(Doc, "doc")
-				return r.match(rows, { id, owner, words }).find({ id, owner, words })
+				const { doc, owner, words } = v(Doc, "doc")
+				return r.match(rows, { doc, owner, words }).find({ doc, owner, words })
 			})
 		)
 		.read("kept", (d) =>
 			query(keeper).rule((r) => {
-				const { id, owner, words } = v(Doc, "added")
-				return r.match(d.added(Doc), { id, owner, words }).find({ id, owner, words })
+				const { doc, owner, words } = v(Doc, "added")
+				return r.match(d.added(Doc), { doc, owner, words }).find({ doc, owner, words })
 			})
 		)
 	return {

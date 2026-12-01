@@ -398,9 +398,8 @@ export interface ExploreEnv {
 }
 
 /**
- * Opens the observer connection in the current scope. Its reads run at READ COMMITTED, whatever the database's
- * default: the observer reads the catalog and a schedule's checks, and never takes part in the sessions' serializable
- * conflicts.
+ * Opens the observer connection in the current scope. Its reads run at READ COMMITTED, as every harness session's do
+ * (test/support/pg.ts harnessSessionOptions): the observer reads the catalog and a schedule's checks.
  */
 export const exploreEnv = (
 	substrate: SubstrateShape
@@ -411,7 +410,6 @@ export const exploreEnv = (
 			credentials: substrate.owner,
 			label: "observer"
 		})
-		yield* observer.query("SET default_transaction_isolation TO 'read committed'", [])
 		return { observer }
 	})
 

@@ -2,21 +2,16 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { serializationRefusal, transientReason } from "#adapter/errors/execution.ts"
+import { deadlockRefusal, transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
-import { applyOutcome, transientFailureOf } from "#adapter/outcomes/index.ts"
+import { applyOutcome } from "#adapter/outcomes/index.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { fenceReason } from "#adapter/wire/batch.ts"
-import { StoredRelationName } from "#compiler/core/ids.ts"
-import type { UniqueAbort } from "#compiler/plan/change.ts"
-import { admittedIdentifier } from "#compiler/plan/common.ts"
 import {
 	adapterBound,
 	allFeatures,
 	canonicalOf,
 	constructorCases,
-	type DrawnReason,
-	engineReason,
 	type Feature,
 	outOfOrderOfThree,
 	publicBound,
@@ -24,8 +19,8 @@ import {
 	publicReason,
 	publicServerError,
 	type Reads,
+	deadlockOf,
 	reportFields,
-	serializableOf,
 	staleOf
 } from "#test/unit/adapter/constructors.fixtures.ts"
 
@@ -57,16 +52,16 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 							}
 						}
 						const error = publicServerError(r)
-						const serializable = serializableOf(error)
-						if (serializable !== undefined) {
-							c.note("report serializable")
+						const deadlock = deadlockOf(error)
+						if (deadlock !== undefined) {
+							c.note("report deadlock")
 						}
-						const refused = serializationRefusal(error)
+						const refused = deadlockRefusal(error)
 						assert.deepEqual(
 							refused,
-							serializable === undefined
+							deadlock === undefined
 								? undefined
-								: new Execution.TransientFailure({ reason: serializable, error })
+								: new Execution.TransientFailure({ reason: deadlock, error })
 						)
 						for (const step of ["lock", "guard"] as const) {
 							const stale = staleOf(step, error)
@@ -86,46 +81,9 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 						}
 						return
 					}
-					case "abort": {
-						c.note(drawnCase.matched ? "abort matched" : "abort unmatched")
-						c.note(`abort ${drawnCase.reason}`)
-						const error = publicServerError({
-							...drawnCase.report,
-							constraint: drawnCase.constraint
-						})
-						const listed = drawnCase.matched
-							? drawnCase.constraint
-							: `${drawnCase.constraint}_other`
-						const aborts: ReadonlyArray<UniqueAbort> = [
-							{
-								constraint: admittedIdentifier(listed),
-								relation: StoredRelationName(drawnCase.relation),
-								reason: drawnCase.reason
-							}
-						]
-						const failure = transientFailureOf(error, aborts)
-						const reason: DrawnReason =
-							drawnCase.reason === "PutTargetConflict"
-								? { _tag: drawnCase.reason, relation: drawnCase.relation }
-								: {
-										_tag: drawnCase.reason,
-										relation: drawnCase.relation,
-										constraint: drawnCase.constraint
-									}
-						assert.deepEqual(
-							failure,
-							drawnCase.matched
-								? new Execution.TransientFailure({ reason: publicReason(reason), error })
-								: undefined
-						)
-						if (failure !== undefined) {
-							assert.ok(publiclyBuilt(failure) && publiclyBuilt(failure.reason))
-						}
-						return
-					}
 					case "transient": {
 						c.note(`transient ${drawnCase.reason._tag}`)
-						const converted = transientReason(engineReason(drawnCase.reason))
+						const converted = transientReason(drawnCase.reason)
 						assert.deepEqual(converted, publicReason(drawnCase.reason))
 						assert.ok(publiclyBuilt(converted))
 						return
@@ -196,15 +154,15 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/adapter/constructors.test.ts#thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeExactlyAsTheAdapterDoesCarryingEachDrawnFactAndTheAdaptersClassificationsBuildTheSameValues:8a000.f:0.0.1.0.0.0.0.0.0.0.0.1.0"
+					"test/unit/adapter/constructors.test.ts#thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeExactlyAsTheAdapterDoesCarryingEachDrawnFactAndTheAdaptersClassificationsBuildTheSameValues:-:0.0.0.0.0.0.0.0.0.0.0.1.0"
 				),
 				reason:
-					"a deadlock (40P01) a report must read as Deadlock, never as a serialization failure, which its suite's old 1,000 cases reached and its fixed witnesses do not",
+					"a deadlock (40P01) a report must read as Deadlock, which its suite's old 1,000 cases reached and its fixed witnesses do not",
 				since: "2026-11-16"
 			},
 			{
 				token: ReplayToken(
-					"test/unit/adapter/constructors.test.ts#thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeExactlyAsTheAdapterDoesCarryingEachDrawnFactAndTheAdaptersClassificationsBuildTheSameValues:1fffff.3:5.0.1.0.1.0.1.0.0.1.0.1.0.0.1.0.1.0.1.0.2.2.0.1.0.1.0.1.1.0.1.0.1.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.2.0.0.0"
+					"test/unit/adapter/constructors.test.ts#thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeExactlyAsTheAdapterDoesCarryingEachDrawnFactAndTheAdaptersClassificationsBuildTheSameValues:-:4.0.1.0.1.0.1.0.2.0.1.0.1.0.1.0.0.1.0.1.0.2.0.1.1.1.1.1.1.2.0.1.0.1.0.1.0.2.1.0.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0"
 				),
 				reason:
 					"a refusal of three laws assembled out of canonical order, every [~a, ~b, ~a]: the outcome names them [~a, ~a, ~b], by identity in code point order (Bjorn's canonical-order ruling), which qti-pie's pantry and ledger tests sorted by hand",
@@ -221,9 +179,9 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 			},
 			{
 				file: "packages/grizzle/src/adapter/errors/execution.ts",
-				original: "\t\t\t? new Deadlock()",
-				replacement: "\t\t\t? new SerializationFailure()",
-				why: "40P01 is read as 40001, a deadlock as a serialization failure."
+				original: "\t\t? new TransientFailure({ reason: new Deadlock(), error })\n",
+				replacement: "\t\t? undefined\n",
+				why: "40P01 is read as no transient failure: a deadlock's victim fails as a server error the caller does not retry."
 			},
 			{
 				file: "packages/grizzle/src/adapter/witness/classify.ts",

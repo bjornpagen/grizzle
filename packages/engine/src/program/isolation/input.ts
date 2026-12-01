@@ -1,5 +1,8 @@
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type {
+	FamilyGroup,
+	GeneratedColumn,
 	InsertsFact,
 	IsolationInput,
 	MemberFacts,
@@ -29,8 +32,8 @@ export interface RoleSource<Checked, Names, Compiled> {
 }
 
 /**
- * A role's change members as the builder takes them: `served`, each by its name with its compile, none where every one
- * of them has no READ COMMITTED form; or `none`, where it has no change member, so its writes are unknown (RoleWrites).
+ * A role's change members as the builder takes them: `served`, each by its name with its compile; or `none`, where it
+ * has no change member, so its writes are unknown (RoleWrites).
  */
 export type SourceMembers<Compiled> =
 	| {
@@ -95,6 +98,52 @@ const nativeKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonly
 			}
 			return object.kind === "Unique" ? [[object.relation.name, object.columns.map(columnKey)]] : []
 		})
+	)
+
+/**
+ * Each range key's scalar columns by its relation's declared name (RelationFacts `exclusions`): a WITHOUT OVERLAPS key's,
+ * primary or candidate, every column but its range, by its text as nativeKeys names it.
+ */
+const nativeExclusions = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
+	byRelation(
+		model.natives.flatMap(({ object }): ReadonlyArray<readonly [string, ReadonlyArray<string>]> =>
+			object.kind === "WithoutOverlaps"
+				? [[object.relation.name, object.key.scalars.map(columnKey)]]
+				: []
+		)
+	)
+
+/**
+ * The law columns of each relation generated from one of its fields, by its declared name (RelationFacts
+ * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
+ * not.
+ */
+const generatedColumns = (model: LawModel): ReadonlyMap<string, ReadonlyArray<GeneratedColumn>> =>
+	byRelation(
+		model.natives.flatMap(({ object: o }): ReadonlyArray<readonly [string, GeneratedColumn]> => {
+			if (o.kind !== "LawColumn" || o.value.kind !== "generated") {
+				return []
+			}
+			const term = o.value.term
+			return term.kind === "column" && o.relation.fields.some((f) => f.name === term.column.name)
+				? [[o.relation.name, { column: o.column, field: term.column.name }]]
+				: []
+		})
+	)
+
+/**
+ * The families each member relation is the member of, by its declared name (RelationFacts `families`): each family of
+ * the law model, by its owner and its group's fields.
+ */
+const familyGroups = (model: LawModel): ReadonlyMap<string, ReadonlyArray<FamilyGroup>> =>
+	byRelation(
+		model.families.map((family): readonly [string, FamilyGroup] => [
+			family.member.name,
+			{
+				owner: family.owner.name,
+				group: mapNonEmpty(family.group, (g) => ({ field: g.member.name, owner: g.owner.name }))
+			}
+		])
 	)
 
 /**
@@ -177,26 +226,38 @@ const upkeptOf = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>> =
  * each stored canonical relation of an import no declaration names (analysis/derived/canonical.ts), `__canonical_
  * <digest>`, whose table a write's upkeep keeps, a rule's witness reads by its name and a role reads through its whole
  * view (program/isolation/member-facts.ts extractNames), as a derived relation's: the laws its rule-over-query triggers
- * still discharge (`triggerLawsOver`), its declared keys, its counted groups, its references, what an insertion into
- * it meets, and the stored relations a write of it keeps (`upkeptOf`). The relation half of isolationInput, which the borrow rules' installation reads too
- * (program/isolation/borrows.ts borrowInstallationOf). Before it stated the owned schema's alone, so every role whose
- * writes kept, probed or read an anonymous stored canonical relation failed `facts` by it: edullm's pantry generate at
- * qti-pie 3ab19845, by __canonical_6f6bf243b1e97b31 and __canonical_948062b0814e796f.
+ * still discharge (`triggerLawsOver`), its declared keys, its law columns generated from a field (`generatedColumns`),
+ * its counted groups, the families it is the member of (`familyGroups`), its references, what an insertion into it
+ * meets, and the stored relations a write of it keeps (`upkeptOf`). The relation half of isolationInput, which the borrow rules' installation reads too
+ * (program/isolation/borrows.ts borrowInstallationOf).
  */
 export const relationFacts = (
 	model: LawModel,
 	triggerLawsOver: (model: LawModel, relation: string) => ReadonlyArray<TriggerLaw>
 ): ReadonlyMap<string, RelationFacts> => {
 	const keys = nativeKeys(model)
+	const exclusions = nativeExclusions(model)
+	const generated = generatedColumns(model)
+	const families = familyGroups(model)
 	const counted = countedGroups(model)
 	const references = nativeReferences(model)
 	const upkept = upkeptOf(model)
+	/** The relations whose primary key holds a range (laws/model/plan.ts PrimaryKeyPlan `WithoutOverlaps`), each
+	 * insertion into which meets the stored rows its range overlaps (InsertsFact `overlapping`). */
+	const overlapping = new Set<string>(
+		model.natives.flatMap(({ object }) =>
+			object.kind === "WithoutOverlaps" && object.key.kind === "primary" ? [object.relation.name] : []
+		)
+	)
 	const factsOf = (name: string, inserts: InsertsFact): readonly [string, RelationFacts] => [
 		name,
 		{
 			triggerLaws: triggerLawsOver(model, name),
 			keys: keys.get(name) ?? [],
+			exclusions: exclusions.get(name) ?? [],
+			generated: generated.get(name) ?? [],
 			countedGroups: counted.get(name) ?? [],
+			families: families.get(name) ?? [],
 			references: references.get(name) ?? [],
 			inserts,
 			upkept: upkept.get(name) ?? []
@@ -204,7 +265,7 @@ export const relationFacts = (
 	]
 	return new Map<string, RelationFacts>([
 		...Object.entries(model.owned.relations).map(([name, relation]) =>
-			factsOf(name, insertsOf(relation))
+			factsOf(name, overlapping.has(name) ? { kind: "overlapping" } : insertsOf(relation))
 		),
 		...model.checked.derived.flatMap((d) =>
 			isCanonicalName(d.name) ? [factsOf(d.name, derivedInserts)] : []

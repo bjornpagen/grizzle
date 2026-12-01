@@ -2,7 +2,6 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
@@ -131,20 +130,25 @@ export type InsertOf = "insert" | "put"
  * Which requested facts an insert statement proposes to its INSERT:
  * - `every`: each one, the arbiter settling a stored row at its key, an insertion's exact repeat or its conflict, a
  *   put's commit after its deletion;
- * - `unstored`: into a family owner, only those at no stored key. A proposed owner carries every
- *   count and end its input does not carry at its start, and PostgreSQL judges a proposed row by every CHECK before any
+ * - `unstored`: only those no stored row meets at the arbiter. Into a family owner: a proposed owner carries every count
+ *   and end its input does not carry at its start, and PostgreSQL judges a proposed row by every CHECK before any
  *   arbiter meets its key (PostgreSQL 19 nodeModifyTable.c ExecInsert: ExecConstraints, then the speculative insertion), so a
  *   stored owner proposed again would meet a check over an end, such as an invoice's lines summing to its amount, at
  *   that placeholder. A stored owner at a requested key is instead an insertion's exact repeat or its conflict, read
- *   from its row, or the row a put's UPDATE wrote, its families as they are.
+ *   from its row, or the row a put's UPDATE wrote, its families as they are. Into a range primary key, whose exclusion
+ *   constraint no ON CONFLICT DO SELECT arbitrates: a stored row whose range overlaps the request's at its scalar
+ *   fields is an insertion's exact repeat where it equals the request, else its conflict, read from its row under the
+ *   statement's snapshot, which holds every row of the unit the write borrows exclusively at the key
+ *   (analysis/isolation/borrows.ts), so no other call's row at the key commits unseen.
  */
 export type Proposal = "every" | "unstored"
 
-/** Which requested facts an insert, which meets stored facts at its arbiter, proposes (Proposal): only those at no
- * stored arbiter key into a family owner, whose rows carry counts and ends; every one into any other relation, whose
- * proposed row is its requested fact. */
+/** Which requested facts an insert, which meets stored facts at its arbiter, proposes (Proposal): only those no stored
+ * row meets at the arbiter into a family owner, whose rows carry counts and ends, and into a range primary key; every
+ * one into any other relation, whose proposed row is its requested fact. */
 export const proposalOf = (relation: RelationInfo): Proposal =>
-	relation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated")
+	relation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated") ||
+	relation.keyNames[0].range !== undefined
 		? "unstored"
 		: "every"
 
@@ -161,6 +165,15 @@ export interface InsertResult {
 	/** The complete fact's fields, key first. */
 	readonly fields: ReadonlyArray<string>
 	readonly key: KeySet
+	/**
+	 * The unique and exclusion objects of the relation's table, by installed name, at which a 23505 or 23P01 the
+	 * statement's INSERT raises is an unseen occupant (insert/unique.ts unseenAt): the statement gates its INSERT on each
+	 * one in its snapshot, refusing every occupant that snapshot holds there by the object's law before the INSERT runs,
+	 * so PostgreSQL's own check meets there only a fact a concurrent transaction committed after it, a TransientFailure
+	 * UnseenOccupant (core/errors.ts TransientReason). None where the statement gates its INSERT on no object: a family
+	 * removal's re-insert of the members it keeps.
+	 */
+	readonly unseen: ReadonlyArray<ConstraintName>
 }
 
 /** What a deletion's rows mean: each is a fact the statement made absent. */
@@ -188,7 +201,17 @@ export interface EntryCheckResult {
 	readonly entry: EntryName
 }
 
-export type WriteResult = InsertResult | DeleteResult | CarrierResult | EntryCheckResult
+/** A call's borrow statement (write/borrow/statement.ts), right after its admission; its row carries nothing to decode. */
+export interface BorrowResult {
+	readonly kind: "borrow"
+}
+
+export type WriteResult =
+	| InsertResult
+	| DeleteResult
+	| CarrierResult
+	| EntryCheckResult
+	| BorrowResult
 
 /** A built statement whose rows mean `R`.
  *
@@ -269,9 +292,6 @@ export type ModifyingStatement<
 export interface WriteContext {
 	readonly cx: LowerContext
 	readonly names: WriteNames
-	/** The isolation the write runs at, which decides how its inserts meet stored rows (insert/protocol.ts
-	 * Arbitration). */
-	readonly level: Isolation
 	/** Where a statement's generated names start: r0 and c1 for a statement of its own; past every name the parts before
 	 * it used, for a part of a stratum's single statement, so the parts' names never collide. */
 	readonly start: NameSupplyStart
@@ -313,7 +333,6 @@ interface WriteContextOptions {
 	 * dispatch. */
 	readonly dispatch: ConstructorParameters<typeof LowerContext>[2]
 	readonly share: StatementShare<EmittedSql>
-	readonly level: Isolation
 	readonly generation: (relation: string) => TableGeneration
 	/** The schema's copy hops (WriteContext `copies`). */
 	readonly copies: CopyHops
@@ -344,7 +363,6 @@ export const writeContext = (
 	return {
 		cx,
 		names: options.names,
-		level: options.level,
 		start: ownStatement,
 		text: sentText(options.binding),
 		share: options.share,

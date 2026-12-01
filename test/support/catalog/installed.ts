@@ -88,12 +88,6 @@ const rowTypeOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =
 /** A declared volatility as pg_proc.provolatile spells it. */
 const provolatile = { IMMUTABLE: "i", STABLE: "s", VOLATILE: "v" } as const
 
-const guardTriggerOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createGuardTrigger" ? Option.some(s.name) : Option.none()
-
-const guardedTableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createGuardTrigger" ? Option.some(s.table.name) : Option.none()
-
 /** The name of an immutability guard's trigger that fires on `on`. */
 const immutableTriggerOf =
 	(on: GuardFiring) =>
@@ -450,11 +444,9 @@ export const installedScope = (
 			foundings: created(snapshot, "founding", tableOf),
 			judgeLogs: created(snapshot, "ruleLog", judgeLogOf),
 			ledger: ledgerTableName,
-			guarded: created(snapshot, "isolationTrigger", guardedTableOf),
 			functions: new Map<string, InstalledFunction>([
 				...functionsOf("refusalFunction", { kind: "refusal" }),
 				...functionsOf("borrowFunction", { kind: "borrow" }),
-				...functionsOf("isolationFunction", { kind: "isolationGuard" }),
 				...functionsOf("ruleJudge", { kind: "rule" }),
 				...functionsOf("lawFunction", { kind: "rule" }),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
@@ -483,7 +475,6 @@ export const installedScope = (
 				)
 			]),
 			triggers: new Map<string, InstalledTrigger>([
-				...triggersOf("isolationTrigger", guardTriggerOf, "isolation"),
 				...triggersOf("immutableTrigger", immutableTriggerOf("rows"), "immutable rows"),
 				...triggersOf("immutableTrigger", immutableTriggerOf("truncate"), "immutable truncate"),
 				...triggersOf("lawTrigger", ruleTriggerOf, "rule"),
@@ -497,10 +488,7 @@ export const installedScope = (
 					(l) =>
 						[
 							l.role,
-							{
-								roles: new Set(Arr.map(l.roles, (r) => r.role)),
-								fenced: new Set(Arr.map(l.fenced, (t) => t.name))
-							}
+							{ roles: new Set(Arr.map(l.roles, (r) => r.role)) }
 						] as const
 				)
 			),
@@ -825,12 +813,12 @@ const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<
  * installation and its snapshot declare; the checker must find nothing. It holds two kinds of rule:
  *
  * - the erasure ledger's shape rules (verify.ts): only the authored tables, the stored derived relations' tables,
- *   the refusal function, the isolation guard and each table's guard trigger, the snapshot guard every login executes,
+ *   the refusal function, the borrow function, the snapshot guard every login executes,
  *   the law functions and law triggers, the worlds' functions, and PostgreSQL's
  *   internal foreign-key triggers; the worlds' schemas of their query entries' views, each security_barrier, and the
  *   levels' schemas of whole views, each plain and granted exactly to the roles holding its relation whole; row
  *   security and policies exactly where a world writes through a query entry; no UPDATE on an immutable relation, no
- *   TRUNCATE, no sequence, MAINTAIN only to a login fencing the table, nothing to a world on a stored derived
+ *   TRUNCATE, no sequence, no MAINTAIN, nothing to a world on a stored derived
  *   relation's table, no PUBLIC grant,
  *   nothing granted to a login beyond what admission and a Db transaction take as it, nothing granted on a domain,
  *   nothing inherited beyond a role's own privileges, no elevated

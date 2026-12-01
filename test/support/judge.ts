@@ -724,7 +724,7 @@ const nettedNames = { tids: "__netted_tids", tags: "__netted_tags" } as const
  * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
  * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the slot's read among them,
  * run under the judge's advice and undone (`undoneRead`), so the harness reads the log only as the judge reads it, each
- * row at its tuple id, which takes no predicate lock (predicate.c PredicateLockTID, a row its own transaction wrote).
+ * row at its tuple id.
  * The one IF among them, a freeing walk's move of the first capture's row out of the slot (rules.ts anchorMoved), is
  * left out: undone, it would leave the walk the tuple id of a row version its rollback removed, where the row stands
  * at the one it was logged at, which the walk then reads, the same row.

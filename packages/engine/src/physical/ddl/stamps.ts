@@ -52,10 +52,9 @@
  * turns: the later one's stamp is the earlier one's plus the least step at least, and it commits after the earlier one
  * ended. So a scope's instants at a key rise in commit order across every clock of it (ir/instant.ts scopeOrder),
  * whatever each call's clock read: a call that began before another committed reads an earlier clock, and `h + 1`
- * carries it past. An aborted call's advance is rolled back with it, so a place stays gapless. Under a transaction
- * snapshot, REPEATABLE READ or SERIALIZABLE, a row the snapshot cannot see raises 40001 (ExecCheckTupleVisible), so a
- * SERIALIZABLE call never stamps after a head it did not see. A unit's every write holds the unit's borrow exclusively
- * at its key before its first statement (docs/schema.md "Units"), so its head's lock is one no other call of the key could have
+ * carries it past. An aborted call's advance is rolled back with it, so a place stays gapless. Every call that stamps
+ * is a write, which runs READ COMMITTED, so no transaction snapshot keeps it from the head's latest version. A unit's
+ * every write holds the unit's borrow exclusively at its key before its first statement (docs/schema.md "Units"), so its head's lock is one no other call of the key could have
  * met: it adds no wait. Calls that stamp different keys lock different rows and wait on nothing of each other's. Its
  * rows are taken in key order, so two calls that stamp several keys of one head never wait on each other in a cycle.
  *

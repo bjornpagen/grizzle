@@ -97,8 +97,8 @@ type ProgramValue =
  * One program of a workload, by kind, as `grizzle generate` compiles it: a query or ordered query value, or a key,
  * which reads through its lookup query (query/build/key.ts keyQuery) at the key position the workload admitted, built
  * once over the workload's schema, the query every role the workload runs on compiles, each a read, answered where it
- * is answered(...) (answeredMember) or clocked, its isolation the compile's to infer (core/isolation.ts ReadIsolation),
- * and a ChangeSet value, each with the Description the migration generator plans (a key's is its lookup's).
+ * is answered(...) (answeredMember) or clocked, live otherwise (ReadCalled), each run as one statement READ COMMITTED
+ * READ ONLY, and a ChangeSet value, each with the Description the migration generator plans (a key's is its lookup's).
  */
 export type WorkloadProgram = { readonly name: string } & (
 	| ReadValue

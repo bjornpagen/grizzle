@@ -1,14 +1,13 @@
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { loginStartupOptions, ownerStartupOptions } from "#compiler/physical/ddl/startup.ts"
 import type { ServedSession } from "#compiler/served/forms.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { EmittedText, TransactionSnapshot } from "#compiler/sql/ast.ts"
 import * as C from "#compiler/sql/catalog.ts"
 import { costChosen, emitCatalog, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 
-/** A write's BEGIN at `isolation`. */
-const beginWrite = (isolation: Isolation): EmittedText =>
-	emitText({ kind: "beginWrite", isolation }, emptyNameMap, costChosen).text
+/** A transaction's BEGIN: read only or read write, at the level its snapshots name (sql/ast.ts TransactionSnapshot). */
+const begin = (access: "readOnly" | "readWrite", snapshot: TransactionSnapshot): EmittedText =>
+	emitText({ kind: "begin", access, snapshot }, emptyNameMap, costChosen).text
 
 const pgSettings = C.from("pg_settings", "s")
 
@@ -48,15 +47,16 @@ const reapWindowRead: EmittedText = emitCatalog(
 /**
  * The texts every session of a login sends that its file carries, emitted now (served/forms.ts ServedSession): the
  * startup options pinning its role's defaults (physical/ddl/startup.ts loginStartupOptions), an owner's session's
- * (ownerStartupOptions), a read's BEGIN, a write's at each isolation level, its COMMIT and ROLLBACK, and the read of its
- * reap window (reapWindowRead).
+ * (ownerStartupOptions), a read's BEGIN, a write's, the drift check's of one snapshot, its COMMIT and ROLLBACK, and the
+ * read of its reap window (reapWindowRead).
  */
 export const servedSession: ServedSession = {
 	startup: loginStartupOptions,
 	ownerStartup: ownerStartupOptions,
 	begin: {
-		read: emitText({ kind: "beginRead" }, emptyNameMap, costChosen).text,
-		write: { serializable: beginWrite("serializable"), readCommitted: beginWrite("readCommitted") }
+		read: begin("readOnly", "statement"),
+		write: begin("readWrite", "statement"),
+		snapshot: begin("readWrite", "transaction")
 	},
 	commit: emitText({ kind: "commit" }, emptyNameMap, costChosen).text,
 	rollback: emitText({ kind: "rollback" }, emptyNameMap, costChosen).text,

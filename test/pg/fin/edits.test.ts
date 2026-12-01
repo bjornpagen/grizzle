@@ -60,8 +60,8 @@ export const countedPutAndDeleteThroughGrizzlesApplyOnPostgreSQL19PutARangeKeyed
 										defined(sketch.labels[i], "an owner's label")
 									const members = Arr.flatMap(sketch.owners, (owner) =>
 										Arr.map(owner.members, (member) => ({
+											id: owner.id,
 											member,
-											g: owner.id,
 											gd: owner.during,
 											x: xOf(member)
 										}))

@@ -1,8 +1,6 @@
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Fence } from "#compiler/analysis/isolation/certify.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
-import type { RoleIsolation } from "#compiler/core/certificate.ts"
+import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import type { AskedIndexRequest } from "#compiler/ir/products.ts"
@@ -60,12 +58,12 @@ export interface InstallExtension {
 	 */
 	readonly params: (checked: CheckedSchema) => Result.Result<ServedTypes, CompileError>
 	/**
-	 * The certificates of the roles it certifies (analysis/isolation/certify.ts), which the installation reads before
-	 * it builds anything, since each table's guard follows the levels of the roles that write it: the served
-	 * workload's, one for every role of its logins (physical/access/extension.ts servedWorkloadExtension); every other
-	 * extension's, none (`noCertificates`).
+	 * The borrows of the writes it serves and what its roles may write (ServedBorrows), which the installation orders its
+	 * locks over, its judge's among them (physical/ddl/rules.ts), and records (deploy/snapshot/types.ts SnapshotDerived
+	 * `borrows`): the served workload's (physical/access/extension.ts servedWorkloadExtension); every other extension's,
+	 * none (`noBorrows`).
 	 */
-	readonly certifies: ReadonlyArray<RoleIsolation>
+	readonly borrows: ServedBorrows
 	/**
 	 * The roles whose served ChangeSets fill a carrier (write/carriers/carriers.ts), with the fields of its program
 	 * carriers' columns (RoleCarriers), which the installation grants EXECUTE on what the CHECKs of those fields' domains
@@ -87,13 +85,6 @@ export interface InstallExtension {
 	 */
 	readonly live: LivePlan
 	/**
-	 * The relations each login fences (analysis/isolation/certify.ts Fence), on whose tables the installation grants
-	 * the login MAINTAIN, the least privilege that permits the LOCK TABLE ... IN EXCLUSIVE MODE its fenced writes send
-	 * as the login before their snapshot (physical/ddl/roles.ts addWorlds): the served workload's, from its
-	 * certification (program/workload/compile.ts servedWorkload); every other extension's, none (`noFences`).
-	 */
-	readonly fences: ReadonlyArray<LoginFence>
-	/**
 	 * Each role's world views as its compile computed them (physical/access/world-views.ts roleWorldViews), which the
 	 * installation creates from, lowering none of them again (physical/ddl/roles.ts addWorlds): the served workload's,
 	 * from its roles' artifacts (program/workload/compile.ts servedWorldViews); every other extension's, none
@@ -109,20 +100,23 @@ export const noWorldViews: ReadonlyArray<RoleWorldViews> = []
 export const servesNoParams = (): Result.Result<ServedTypes, CompileError> =>
 	Result.ok(noServedTypes)
 
-/** The relations a login fences, by their declared names, in code-unit order. */
-export interface LoginFence {
-	readonly login: string
-	readonly relations: NonEmptyReadonlyArray<string>
-}
-
 /** A role of a login, by their declared names. */
 export interface RoleOfLogin {
 	readonly login: string
 	readonly role: string
 }
 
-/** No certificate: what an extension that compiles no served workload certifies. */
-export const noCertificates: ReadonlyArray<RoleIsolation> = []
+/**
+ * The borrows of an extension's served writes: each write's, by the member it is a variant of
+ * (core/certificate.ts BorrowsAt), and what every role of its logins may write, by relation (InstalledWrite).
+ */
+export interface ServedBorrows {
+	readonly members: ReadonlyArray<BorrowsAt>
+	readonly writes: ReadonlyArray<InstalledWrite>
+}
+
+/** No borrow: what an extension that compiles no served workload states. */
+export const noBorrows: ServedBorrows = { members: [], writes: [] }
 
 /** No role that creates a carrier: what an extension that compiles no served workload states. */
 export const noCarriers: ReadonlyArray<RoleCarriers> = []
@@ -146,17 +140,3 @@ export interface RoleCall extends RoleOfLogin {
 /** No role that reaches a declared function: what an extension that compiles no served workload states. */
 export const noCalls: ReadonlyArray<RoleCall> = []
 
-/** No fence: what an extension that compiles no served workload states. */
-export const noFences: ReadonlyArray<LoginFence> = []
-
-/** The relations each login of `fences` fences, in the fences' order, by login then relation. */
-export const loginFences = (fences: ReadonlyArray<Fence>): ReadonlyArray<LoginFence> => {
-	const by = new Map<string, Array<string>>()
-	for (const f of fences) {
-		const relations = by.getOrInsertComputed(f.login, () => [])
-		relations.push(f.relation)
-	}
-	return [...by].flatMap(([login, relations]): ReadonlyArray<LoginFence> =>
-		isNonEmpty(relations) ? [{ login, relations }] : []
-	)
-}

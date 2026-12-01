@@ -1,5 +1,10 @@
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { baseTypeRef, qualifiedType } from "#compiler/ir/physical.ts"
+import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type LowerContext,
@@ -10,6 +15,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import type { ContextColumn, ContextSource, TypeRef } from "#compiler/sql/ast.ts"
 import { col, columnDefinition, provedCore, select, target } from "#compiler/sql/build.ts"
+import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 /**
  * The type a context field's claim is judged by (sql/ast.ts ContextColumn `judged`): its field's own, a domain's or a
@@ -40,32 +46,46 @@ const judgedType = (cx: LowerContext, t: ScalarType): TypeRef => {
  * column is.
  */
 const lowerContext: NodeLowerer<"Context"> = (node, cx) => {
-	const origin = { kind: "node", node: node.id } as const
-	const columns = node.heading.map((c): ContextColumn => ({
-		field: c.name,
-		column: columnDefinition(cx.supply.column(origin), baseTypeRef(cx.names, c.type)),
-		judged: judgedType(cx, c.type)
-	}))
-	if (!isNonEmpty(columns)) {
+	if (!isNonEmpty(node.heading)) {
 		return refuseStep("MalformedDescription", nodeLabel(node), "a context of at least one field")
 	}
-	const source: ContextSource = {
-		kind: "context",
-		context: node.context,
-		columns,
-		refusal: cx.names.refusal,
-		inner: cx.relationAlias(origin),
-		alias: cx.relationAlias(origin)
-	}
+	const source = contextSourceOf(cx, node.context, node.heading, { kind: "node", node: node.id })
 	return select(
 		provedCore(
 			"oneRow",
-			columns.map((c) => target(col(source.alias, c.column.name))),
+			source.columns.map((c) => target(col(source.alias, c.column.name))),
 			[source],
 			undefined
 		)
 	)
 }
+
+/**
+ * The source of the session's claims of the context `context` over its heading `heading`, every field it declares
+ * (lowerContext), its names `origin`'s: one row where the claims hold the context, none otherwise, each claim judged by
+ * its field's own type. A Context node's lowering reads it, and so does a borrow statement whose key a context field
+ * binds (write/borrow/plan.ts).
+ */
+export const contextSourceOf = (
+	cx: LowerContext,
+	context: string,
+	heading: NonEmptyReadonlyArray<HeadingColumn>,
+	origin: NameOrigin
+): ContextSource => ({
+	kind: "context",
+	context,
+	columns: mapNonEmpty(
+		heading,
+		(c): ContextColumn => ({
+			field: c.name,
+			column: columnDefinition(cx.supply.column(origin), baseTypeRef(cx.names, c.type)),
+			judged: judgedType(cx, c.type)
+		})
+	),
+	refusal: cx.names.refusal,
+	inner: cx.relationAlias(origin),
+	alias: cx.relationAlias(origin)
+})
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const contextLowering: Lowerers<"Context"> = { Context: lowerContext }

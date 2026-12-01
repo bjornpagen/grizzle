@@ -10,7 +10,6 @@ import type {
 	AnyRole,
 	Built,
 	Invariant,
-	Isolation,
 	LoginReadsToken,
 	LoginRole,
 	Phantom,
@@ -188,11 +187,6 @@ export interface ServedRole<R, P> extends Phantom<{
 	readonly base: string
 	readonly login: string
 	readonly role: string
-	/**
-	 * The isolation level the role's writes begin at, as `grizzle generate` certified it and its login's served file
-	 * records it: `readCommitted` for a role generate proves needs no more, `serializable` for every other.
-	 */
-	readonly isolation: Isolation
 }
 
 /**
@@ -235,7 +229,7 @@ export type ServedRoles<L> = L extends { readonly roles: infer Rs }
 /**
  * A login's served workload, the file `grizzle generate` committed as `migrations/<schema>/served/<login>.json`, read
  * once by the login's generated served module, `served/<login>.ts`, under the login type L it serves: its name, L's, its base's, its roles, the tokens
- * Db.open takes, each with the isolation level generate certified it at, and the installation's decoder login its file
+ * Db.open takes, and the installation's decoder login its file
  * names. Nothing of it is loaded until DbLayer.make builds the layer over it, and no schema module is evaluated: L is a
  * type alone. Only a served module (servedLogin) and compileServed build one.
  */

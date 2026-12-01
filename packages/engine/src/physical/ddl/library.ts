@@ -1735,8 +1735,6 @@ const bodyReadsNoTable = (body: Expr): boolean => {
 				case "table":
 				case "read":
 				case "probe":
-				case "met":
-				case "metRows":
 				case "transition":
 				case "enclosing":
 				case "context":
@@ -1754,7 +1752,7 @@ const bodyReadsNoTable = (body: Expr): boolean => {
 
 /**
  * Each library function whose definition reads no table (bodyReadsNoTable), read off its definition once: what the
- * certifier reads a call of as no read of any relation (program/isolation/member-facts.ts extractNames).
+ * borrow rules read a call of as no read of any relation (program/isolation/member-facts.ts extractNames).
  */
 export const tablelessLibrary: ReadonlyArray<LibraryFn> = libraryFns.filter((fn) =>
 	bodyReadsNoTable(definitions[fn].body)

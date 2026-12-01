@@ -463,7 +463,7 @@ A recursive rule joins `self` to stored relations, and to queries of one rule ov
 
 ## Reading
 
-A Db runs its login's served workload and nothing else: every call is a member, `db.workload.<name>`, compiled by `grizzle generate` and loaded when the layer was built. A member's input is one record, the same in process and over HTTP: `{ params, facts }`, both always present, `{}` where the program takes none, and a paged member's `{ params, facts, window }`. Every read runs in one SERIALIZABLE READ ONLY transaction, so a query's nested results and a window's rows see one snapshot.
+A Db runs its login's served workload and nothing else: every call is a member, `db.workload.<name>`, compiled by `grizzle generate` and loaded when the layer was built. A member's input is one record, the same in process and over HTTP: `{ params, facts }`, both always present, `{}` where the program takes none, and a paged member's `{ params, facts, window }`. Every read runs as one statement in a READ COMMITTED READ ONLY transaction, so a query's nested results and a window's rows see one snapshot.
 
 - **Answered reads.** A read member is live, or `answered(read)`, of a query, an ordered query, a `paged(...)` one or a key: answered at its call's instant alone and never live. Its handle holds `once`, `explain` and `explainAnalyze`, and no `watch`, which is a type error; over HTTP its answer is `reset`, its upserts, `ready`, then `end`, and its OpenAPI operation's `ready` says in `x-stream` that `end` follows it, so a CLI generated from the document offers no `--follow` for it. Its workload plans no footprint for it, so its served file records it `answered` and the installation's live source decodes nothing for it. A login whose reads are all answered, beside its writes, serves no live read: `DbLayer.make` of it requires no `LiveSource`, in its type and at run time, so it serves from a process that holds no replication session, a serverless function's among them. A `clocked(...)` read is an answered one with its clock ([The database's clock](#the-databases-clock)); a member `deferrable(answered(read))` is both.
 
@@ -699,7 +699,7 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
 - **`deleteWhere`** removes, of each table the record names by its key, the rows whose named fields equal the given
   values, each a parameter, `param(name, descriptor)`, or a literal of the field's type: `DELETE FROM t WHERE post = $1`,
   and the conjunction for several fields; `{}` removes every row. It is the delete of the query that matches the table's
-  rows and keeps those, so it plans, refuses and certifies as that delete does: a tree's selection names its root
+  rows and keeps those, so it plans, refuses and is proved as that delete does: a tree's selection names its root
   fields and removes whole trees, an owner's removes every row nested under it, and a family's member, whose delete is
   its family's edit, is a type error. A field names only the rows the table's delete states (`Written<R>`, or a tree's
   root), and a value is a parameter or a literal, never a variable, a typed constant or a scalar term, so a delete
@@ -959,14 +959,13 @@ export const filePost = g.ChangeSet.empty(Blog)
 	)
 ```
 
-Exactly one rule finds each post the call states. At READ COMMITTED the later of two racing calls waits at the key
-for the earlier, then reads the row it committed, even though that commit came after its own statement began, and
-never fails with 40001. The row is fixed from its commit on, since a READ COMMITTED role writes only relations no role
-updates or deletes. At SERIALIZABLE the met row is read again under the transaction's snapshot, so SSI sees it as a
-read, and a met row the snapshot cannot see fails the call with 40001, a TransientFailure, as before. A role that
-inserts through a query entry runs at SERIALIZABLE, since its precheck reads every row at each key the call states:
-the precheck refuses a row outside the entry at such a key on the key's law, and a row committed after the
-transaction's snapshot fails the call with 40001, whose retry's precheck refuses an outside row on the key's law.
+Exactly one rule finds each post the call states. The later of two racing calls waits at the key for the earlier,
+then reads the row it committed, even though that commit came after its own statement began. The row is fixed from
+its commit on, since an insert outside every unit appends to a relation no role updates or deletes ([READ COMMITTED
+writes](errors-and-concurrency.md#read-committed-writes)). An insert through a query entry's precheck reads every row
+at each key the call states and refuses a row outside the entry at such a key on the key's law; the borrow rules hold
+each such key against every other call from the precheck to COMMIT, or generate refuses the write, so the insert meets
+no row the precheck did not read.
 
 `delta.met` of a relation whose primary key holds a range is refused when the ChangeSet compiles: its exclusion
 constraint arbitrates only by `ON CONFLICT DO NOTHING`, so no statement can tell a row it met from one it made. A
@@ -1056,19 +1055,17 @@ export const signIn = g.ChangeSet.empty(Auth)
   Each scope keeps its keys' heads in a table of its own, one row a key, which no role reads or writes: a unit's in the
   installation's root schema, a clock's own beside its relation. The statement that stamps calls the scope's stamp
   function, which advances each key's row by one `INSERT ... ON CONFLICT DO UPDATE` and returns it. A ChangeSet that
-  stamps has a READ COMMITTED form, so its role runs at the level the rest of its workload earns ([READ COMMITTED
+  stamps runs READ COMMITTED, as every write does ([READ COMMITTED
   writes](errors-and-concurrency.md#read-committed-writes)).
 
-**Why it is the scope's order.** For one key of one scope, at every level:
+**Why it is the scope's order.** For one key of one scope:
 
 - **Two calls that stamp the key take turns, and instant order is commit order, across every clock of the scope.** The
   stamp function's upsert either inserts the key's head row or locks the row it meets and assigns from its latest
   committed version, whatever the calling statement's snapshot holds, and keeps that lock until the call ends
   (PostgreSQL's ON CONFLICT DO UPDATE). So a call that stamps the key while another holds its head waits for that call
   to end, then stamps at least one past its instant, and commits after it, whichever clocks the two stamp. A call that
-  began before another committed reads an earlier clock, and `h + 1` carries it past the other's instant. At
-  SERIALIZABLE, a call whose snapshot cannot see the head's latest version, one a call that committed since wrote, is
-  refused with 40001, a retryable `transient`, and its retry stamps after it. So a law that compares two clocks of one
+  began before another committed reads an earlier clock, and `h + 1` carries it past the other's instant. So a law that compares two clocks of one
   unit at one key, an end with the snapshots before it, reads every row of the one stored before the other's insertion
   at an instant at most the other's: a scope's instants are commit-ordered across the clocks it holds.
 - **A unit's head adds no wait.** Every write of a unit's relations holds the unit's borrow exclusively at its key from

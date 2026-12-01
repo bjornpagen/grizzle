@@ -161,7 +161,7 @@ export const runAdoption = (
 					const txn: RaceTxn<never> = {
 						kind: "direct",
 						session,
-						begin: writeBegin(s, sent[i].role),
+						begin: writeBegin(s),
 						statements: Arr.map(statements, (sql) => ({ sql, footprint: everyRelation })),
 						end: "commit"
 					}

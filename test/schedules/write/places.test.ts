@@ -447,6 +447,24 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 				original: '\treturn [cte(supply.relation(internal("place release")), release)]\n',
 				replacement: "\treturn []\n",
 				why: "A delete of whole groups leaves their heads, so a cleared group's next insert stamps one past its old head, not 0, and the cleared item's place departs."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\t\tb.column === rowIdentity ? identifiedFields(body, rel, b.by) : []\n",
+				replacement: "\t\t\t[]\n",
+				why: "A read at the ctid another read of its table found binds nothing: clearer.clear's DELETE of each Session at the ctid its lookup at the call's child and item found binds no key of unit Item, so generate refuses the role (BorrowRefused) and the rig never installs."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\tconst held = foundField(body, by)\n",
+				replacement: "\t\tconst held = undefined\n",
+				why: "A column equal to a field another read binds to the call's parameter binds that read's row alone: clearer.clear's lookup of each Mark at its Session's child and item binds no key of unit Item, so generate refuses the role (BorrowRefused)."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\treturn returnedColumns(ref, statement)\n",
+				replacement: "\t\treturn new Map()\n",
+				why: "A DELETE's RETURNING carries nothing: clearer.clear's release of each cleared head deletes it at the child and item the session DELETE returned, which bind no key of unit Item, so generate refuses the role (BorrowRefused)."
 			}
 		]
 	})

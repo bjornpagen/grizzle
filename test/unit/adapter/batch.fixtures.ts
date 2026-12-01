@@ -106,14 +106,12 @@ export const smallRequired: Arr.NonEmptyReadonlyArray<Reached<FlightFeature>> = 
 ]
 
 /**
- * The drawn population's: the exhaustive one's, a stuck statement on a server no CancelRequest reaches, so abandon
- * severs its connection at the round whose request was unreached, and a change of a role certified READ COMMITTED,
- * whose flight begins at that level.
+ * The drawn population's: the exhaustive one's, and a stuck statement on a server no CancelRequest reaches, so abandon
+ * severs its connection at the round whose request was unreached.
  */
 export const drawnRequired: Arr.NonEmptyReadonlyArray<Reached<FlightFeature>> = [
 	...smallRequired,
-	"drained by its destruction",
-	"call framed readCommittedWrite"
+	"drained by its destruction"
 ]
 
 const endingFeature = (observation: Observation): FlightFeature => {
@@ -321,7 +319,7 @@ const framedCase =
 
 const answered: PrologueAnswer = { kind: "answered" }
 
-const anyFrame = element<FrameName>(["read", "write", "readCommittedWrite", "rollback"])
+const anyFrame = element<FrameName>(["read", "write", "rollback"])
 
 /** A framed call whose prologue faults as `fault` says at `step`, its statements answering their rows. */
 const prologueFault = (step: FenceStep, fault: PrologueFault): Gen<FlightCase> =>
@@ -410,10 +408,6 @@ export const drawnFlights = aimed<FlightCase, FlightFeature>(caseGen(space), [
 	[
 		"drained by its destruction",
 		framedCase(constant("write"), answered, ["stuck"], "answered", "answered")
-	],
-	[
-		"call framed readCommittedWrite",
-		framedCase(constant("readCommittedWrite"), answered, [], "answered", "answered")
 	]
 ])
 

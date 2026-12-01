@@ -49,8 +49,9 @@ export const inForce = (frame: BindFrame): Transport => ({
 
 /**
  * The parts of work_mem one execution's facts may take, by their bytes as their identity texts count
- * them: an insert statement holds each fact as its input row and its RETURNING row, both in the met rows' window
- * (sql/ast.ts FromSource `metRows`) that sorts them, each as a tuple with its header, beside the CTEs that keep them.
+ * them: an insert statement holds each fact as its input row and its RETURNING row, each as a tuple with its header,
+ * in the CTEs that keep them. The measurement below sorted them in a met rows' window too, which no insert statement
+ * served holds: the divisor stands on that measurement, an upper bound, until it is measured again.
  *
  * @limitKind measured
  * @owner grizzle's batched write executions (runtime/write/bind.ts batchedExecutions)

@@ -44,11 +44,11 @@ import { type Fixture, GateSetupError, installFixture } from "#bench/query/suppo
 import type { CompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
-import { isolationGuardName } from "#compiler/physical/ddl/isolation.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { levelChain, type RowDecoder } from "#compiler/plan/common.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/plan/serve.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
+import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import type { Insert, SqlStatement, With } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
@@ -276,6 +276,7 @@ export const ownerTransaction = Effect.fn("ownerTransaction")(function* (
 export type StatementLabel =
 	| WriteLabel
 	| { readonly kind: "carrier"; readonly position: number }
+	| { readonly kind: "borrow"; readonly position: number }
 	| { readonly kind: "readBack"; readonly position: number; readonly name: string }
 	| { readonly kind: "check"; readonly position: number; readonly entry: string }
 	| {
@@ -300,6 +301,8 @@ const statementLabel = (statement: ArtifactStatement): StatementLabel => {
 			return { kind: "write", position, relation: step.relation, result: step.result }
 		case "carrier":
 			return { kind: "carrier", position }
+		case "borrow":
+			return { kind: "borrow", position }
 		case "readBack":
 			return { kind: "readBack", position, name: step.name }
 		case "check":
@@ -351,6 +354,8 @@ export const labelText = (label: StatementLabel): string => {
 			return writeText(label.relation, label.result)
 		case "carrier":
 			return "carrier fill"
+		case "borrow":
+			return "borrow"
 		case "readBack":
 			return `read ${label.name}`
 		case "check":
@@ -914,7 +919,7 @@ const appliedChange = (
 				(session) =>
 					runWrite(
 						session,
-						dbChangeFrame(ctx, change.entry.program.exclusion, change.entry.program.advice),
+						dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice),
 						change.entry,
 						inputs,
 						change.reads
@@ -1131,12 +1136,12 @@ export const explainedChange = (
 
 /**
  * The functions every installation has whatever it declares: the refusal function a write statement raises through
- * (packages/engine/src/write/refusal.ts), the guard every table's statement trigger calls (physical/ddl/isolation.ts)
- * and the snapshot guard every Db transaction calls behind the ledger's fence (physical/ddl/ledger.ts).
+ * (packages/engine/src/write/refusal.ts), the function every borrow statement takes its locks through
+ * (write/borrow/function.ts) and the snapshot guard every Db transaction calls behind the ledger's fence (physical/ddl/ledger.ts).
  */
 const installationFunctions: ReadonlyArray<string> = [
 	refusalFunctionName,
-	isolationGuardName,
+	borrowFunctionName,
 	snapshotGuardName
 ]
 

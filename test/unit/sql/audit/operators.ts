@@ -224,8 +224,6 @@ const aliasesOf = (item: FromItem): ReadonlyArray<string> => {
 		case "table":
 		case "read":
 		case "probe":
-		case "met":
-		case "metRows":
 		case "enclosing":
 		case "transition":
 		case "derived":
@@ -1739,10 +1737,7 @@ const columnOfItem = (item: FromItem): Expr | undefined => {
 			return at(item.alias, item.columns[0])
 		case "function":
 			return at(item.alias, functionColumnNames(item.columns)[0])
-		case "metRows":
-			return at(item.alias, item.columns[0].column)
 		case "probe":
-		case "met":
 			return at(item.alias, item.columns[0].as)
 		case "arrays":
 			return at(

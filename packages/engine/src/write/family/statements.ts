@@ -187,38 +187,25 @@ export interface LaidRows {
 	readonly columns: NonEmptyReadonlyArray<string>
 }
 
-/**
- * What a member relation's INSERT arbitrates (write/family/additions.ts memberArbiter): every unique and exclusion object,
- * ON CONFLICT DO NOTHING with no target, at which it meets an exact repeat, its key's conflict and a slot key's member of
- * a stored group, each classified in its statement (`every`); or none, a plain INSERT of rows no stored row repeats,
- * each stored repeat and conflict read by a probe (`none`).
- *
- * `every` is SERIALIZABLE's: there a row the INSERT meets that its snapshot cannot see raises 40001, so every met row
- * is a stored row the statement reads (sql/ast.ts FromSource `met`) and its class is read from it. READ COMMITTED's is
- * `none`, by construction rather than by cost: its probes find every stored repeat and conflict and its groups are drawn
- * past their stored members (scan.ts GroupState `stored`), so the only row its INSERT can meet is a racer's, committed
- * after the statement's snapshot, which the snapshot cannot see. Under DO NOTHING PostgreSQL would wait for that racer
- * and skip the row, and neither the met-row read nor a family's probe would find its occupant, so the classification
- * would name a primary key's race a slot's law, or a defect; the plain INSERT's 23505 names the object and the key the
- * racer took, which its classifier reads (adapter/witness/classify.ts), exactly.
- */
-export type Arbiter = "every" | "none"
 
-/** A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, the key it
- * arbitrates (`Arbiter`), and what it refuses a conflict at each object as (write/family/additions.ts memberRefusal). */
+/**
+ * A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, and what it refuses
+ * a conflict at each object as (write/family/additions.ts memberRefusal). It is a plain INSERT of rows no stored row
+ * repeats: its probes find every stored repeat and conflict, and its groups are drawn past their stored members (scan.ts
+ * GroupState `stored`), so the only row its INSERT can meet is a racer's, committed after the statement's snapshot,
+ * whose 23505 names the object and the key the racer took, which its classifier reads (adapter/witness/classify.ts).
+ */
 interface GatedInsert {
 	readonly relation: RelationInfo
 	readonly layout: RowLayout
 	readonly uniques: RelationUniques
-	readonly arbiter: Arbiter
 	readonly refusing: ObjectRefusal
 }
 
 /**
  * The gate of a member relation's INSERT of `candidates`: the probe (write/insert/unique.ts buildProbe) of the
- * candidates under the statement's snapshot at every unique object the INSERT does not arbitrate, every other one where
- * it arbitrates its primary key, for a candidate whose key no stored row holds (Requested `complete`), and every one,
- * the primary key first, where it arbitrates none (Requested `none`); and the refusal guard that raises the probe's
+ * candidates under the statement's snapshot at every unique object, the primary key first (Requested `none`); and the
+ * refusal guard that raises the probe's
  * refusal (probeGuard), none where it probes nothing, built anew for each INSERT it gates (Guarded). As every insert of the insert protocol probes each unique object
  * besides its arbiter, a stated row that meets one, a stored occupant or another candidate, is refused by the object's
  * law, its witness the row's values at the object's fields (witnessFields), never by PostgreSQL's 23505, which names no
@@ -244,28 +231,17 @@ export const candidateGate = (
 			`the candidate column of ${relation.name}.${f.name}`
 		)
 	)
-	const probed = ((): { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } => {
-		switch (insert.arbiter) {
-			case "every":
-				return { requested: { kind: "complete", arbiter: uniques.arbiter }, checks: uniques.checks }
-			case "none":
-				return {
-					requested: { kind: "none", fields },
-					checks: [
-						{ object: uniques.arbiter, pairs: "statement", witness: "every" },
-						...uniques.checks
-					]
-				}
-		}
-	})()
+	const probed: { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } = {
+		requested: { kind: "none", fields },
+		checks: [{ object: uniques.arbiter, pairs: "statement", witness: "every" }, ...uniques.checks]
+	}
 	const probe = buildProbe(w, supply, {
 		relation,
 		...probed,
 		checks: unnormalized(probed.checks),
 		input: candidates.name,
 		inputs,
-		rows: "rows",
-		occupants: "probed"
+		rows: "rows"
 	})
 	if (probe === undefined) {
 		return { ctes: [], guards: () => [] }

@@ -96,7 +96,6 @@ const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 			return [qualifiedIdent("type", s.name.schema, s.name.name)]
 		case "alterRowType":
 			return []
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
@@ -133,8 +132,7 @@ const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "createExtension":
 		case "lockTable":
 		case "comment":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "fillStored":

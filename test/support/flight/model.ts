@@ -10,7 +10,7 @@ import {
 	type FlightFailure,
 	type Frame,
 	enterOf,
-	excludesNothing,
+	nothingImmediate,
 	oneShotStatement,
 	type Prologue,
 	preparedStatement,
@@ -80,19 +80,19 @@ const digestHexOf = (text: string): string => sha256Hex(new TextEncoder().encode
 const flightSnapshot = SchemaFingerprint(digestHexOf("flight-snapshot"))
 
 /**
- * The frames a call is sent in: a read; every write at SERIALIZABLE; a change of a role generate certified READ
- * COMMITTED; and an EXPLAIN, which rolls back; each as the call's role.
+ * The frames a call is sent in: a read; a write; and an EXPLAIN, which rolls back; each as the call's role, every one
+ * READ COMMITTED.
  */
-const frameNames = ["read", "write", "readCommittedWrite", "rollback"] as const
+const frameNames = ["read", "write", "rollback"] as const
 export type FrameName = (typeof frameNames)[number]
 
 /** The frames statements alone run in front of: those that commit nothing (wire/batch.ts Uncommitting). */
-export type AlongsideFrame = Exclude<FrameName, "write" | "readCommittedWrite">
+export type AlongsideFrame = Exclude<FrameName, "write">
 
 /** The transaction of each frame statements alone run in front of. */
 const alongsideTransactions: { readonly [F in AlongsideFrame]: Uncommitting } = {
 	read: { access: "readOnly", end: "COMMIT" },
-	rollback: { access: "readWrite", isolation: "serializable", end: "ROLLBACK" }
+	rollback: { access: "readWrite", snapshot: "statement", end: "ROLLBACK" }
 }
 
 const frameOf = (name: FrameName, prologue: Prologue): Frame => {
@@ -100,16 +100,14 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
 		case "read":
 			return readFrame(prologue, noAdvice)
 		case "write":
-			return writeFrame(prologue, "serializable", excludesNothing, noAdvice)
-		case "readCommittedWrite":
-			return writeFrame(prologue, "readCommitted", excludesNothing, noAdvice)
+			return writeFrame(prologue, nothingImmediate, noAdvice)
 		case "rollback":
 			return {
 				access: "readWrite",
-				isolation: "serializable",
+				snapshot: "statement",
 				end: "ROLLBACK",
 				prologue,
-				exclusion: excludesNothing,
+				immediate: nothingImmediate,
 				advice: noAdvice
 			}
 	}
@@ -205,7 +203,6 @@ export const flightPrologue: Prologue = prologueIn(flightSchema)
 const frames: { readonly [F in FrameName]: Frame } = {
 	read: frameOf("read", flightPrologue),
 	write: frameOf("write", flightPrologue),
-	readCommittedWrite: frameOf("readCommittedWrite", flightPrologue),
 	rollback: frameOf("rollback", flightPrologue)
 }
 
@@ -361,17 +358,18 @@ export const layoutOf = (call: Call): Arr.NonEmptyReadonlyArray<Slot> => {
 }
 
 /**
- * BEGIN as PostgreSQL reads it for `frame`: a read SERIALIZABLE READ ONLY, a write at its level.
+ * BEGIN as PostgreSQL reads it for `frame`: a read READ COMMITTED READ ONLY, a write READ COMMITTED, a single snapshot's
+ * REPEATABLE READ.
  */
 const beginText = (frame: Transaction): string => {
 	if (frame.access === "readOnly") {
-		return "BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY"
+		return "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
 	}
-	switch (frame.isolation) {
-		case "serializable":
-			return "BEGIN ISOLATION LEVEL SERIALIZABLE"
-		case "readCommitted":
+	switch (frame.snapshot) {
+		case "statement":
 			return "BEGIN ISOLATION LEVEL READ COMMITTED"
+		case "transaction":
+			return "BEGIN ISOLATION LEVEL REPEATABLE READ"
 	}
 }
 
@@ -730,15 +728,13 @@ const fateOf = (begin: Answer, statements: ReadonlyArray<Answer>, end: Answer): 
 
 /**
  * Why the fence refused a prologue step, by the SQLSTATE it answered: the lock's 55P03 and the guard's 55Z02, a
- * migration running; the guard's 55Z01, another snapshot; undefined for any other refusal, and for a fenced write's
- * lock, which no fence refuses (docs/operations.md "Deploying").
+ * migration running; the guard's 55Z01, another snapshot; undefined for any other refusal (docs/operations.md
+ * "Deploying").
  */
 const fenceOf = (step: FenceStep, sqlstate: string): FenceFault | undefined => {
 	switch (step) {
 		case "lock":
 			return sqlstate === lockNotAvailable ? "migrating" : undefined
-		case "exclude":
-			return undefined
 		case "guard":
 			return sqlstate === guardMigrating
 				? "migrating"
@@ -1130,7 +1126,6 @@ export const observed = (
 export const refusalStates = [
 	"23505",
 	"23000",
-	"40001",
 	"40P01",
 	"22012",
 	"42501",
@@ -1140,7 +1135,7 @@ export const refusalStates = [
 /** The SQLSTATEs of a FATAL report: an administrator's shutdown or a crash's. */
 export const fatalStates = ["57P01", "57P02"] as const
 
-/** The SQLSTATE of a refused BEGIN: a read-only server refusing SERIALIZABLE. */
+/** The SQLSTATE of a refused BEGIN: a read-only server refusing a transaction that may write. */
 export const beginRefusal = "25006"
 
 /** What a refused prologue answers: the role is no role the session may take on. */

@@ -44,9 +44,20 @@ export const roleDefaultSettings = [
 export const loginStartupOptions: string = printStartupOptions(roleDefaultSettings)
 
 /**
- * The startup packet's `options` of every owner's session (wire/session.ts): the migration identity's, every command
- * line's, the drift check's, the live leader's and a listener's. An owner stores none of a login's
- * defaults and states none of them; it starts under generic plans alone (genericPlans), the one setting every session
- * grizzle opens starts under.
+ * READ COMMITTED as an owner's session's default level: every BEGIN grizzle sends names its level (sql/ast.ts
+ * TransactionSnapshot), and a statement an owner's session sends outside one, the migration identity's (a survey or
+ * catalog read, a catalog's DDL, a `-- grizzle: no-transaction` file's statements), runs at this one whatever default
+ * the database or the cluster states, so no transaction grizzle runs is SERIALIZABLE.
  */
-export const ownerStartupOptions: string = printStartupOptions([genericPlans])
+const readCommittedDefault = {
+	parameter: "default_transaction_isolation",
+	value: "read committed"
+} as const satisfies RoleSetting
+
+/**
+ * The startup packet's `options` of every owner's session (wire/session.ts): the migration identity's, every command
+ * line's, the drift check's, the live leader's and a listener's. An owner stores none of a login's defaults and states
+ * none of them; it starts under generic plans (genericPlans), the one setting every session grizzle opens starts under,
+ * and READ COMMITTED as its default level (readCommittedDefault).
+ */
+export const ownerStartupOptions: string = printStartupOptions([genericPlans, readCommittedDefault])

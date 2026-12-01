@@ -295,7 +295,7 @@ export const variantRearranged =
 /** What a migration drops: an object of every kind but those no step drops (the schema, its ledger, its rule judge,
  * extensions and the database's defaults outlive it, the judge since its arm's trigger names it and PostgreSQL refuses
  * to drop a function a trigger runs; a validation installs nothing; privileges and
- * memberships are revoked, never dropped; an isolation trigger goes with its table), and a column. */
+ * memberships are revoked, never dropped), and a column. */
 type Dropped =
 	| Exclude<
 			PhysicalKind,
@@ -332,12 +332,10 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	storedTable: 9,
 	lawTrigger: 3,
 	immutableTrigger: 3,
-	isolationTrigger: 3,
 	refusalFunction: 11,
 	borrowFunction: 11,
 	head: 14,
 	headStamp: 11,
-	isolationFunction: 11,
 	snapshotGuard: 11,
 	lawFunction: 11,
 	immutableGuard: 11,
@@ -365,7 +363,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
  * every constraint added after them do. Under it each check runs at the end of its UPDATE. It holds for the rest of the
  * Structure transaction, which every data step, the reviewer's, a fill's and the backfill's, runs after: Structure's
  * statements before it, its drops and its tables' alterations, write no row. */
-const checkedAtOnce: SqlStatement = { kind: "setConstraintsImmediate" }
+const checkedAtOnce: SqlStatement = { kind: "setConstraintsImmediate", constraints: "all" }
 
 /**
  * What Structure's data steps write (Differ.stepWrites): the stored columns of the steps grizzle drafts, each of
@@ -2029,7 +2027,7 @@ class Differ {
 
 	/** Drafts what one object of the target needs, by what it is to this migration (Arrival).
 	 *
-	 * The refusal function, the isolation guard and the snapshot guard, created in Setup and replaced there in place when
+	 * The refusal function, the borrow function and the snapshot guard, created in Setup and replaced there in place when
 	 * their definition changes: a function's name and signature are its identity, so CREATE OR REPLACE keeps its grants.
 	 *
 	 * The views, world functions and policies: created again when this migration dropped them at the start of
@@ -2040,9 +2038,6 @@ class Differ {
 	 * A schema of views and a table's row security are created once and never change.
 	 *
 	 * A role's membership in its login, granted once both roles stand; a role moved to another login leaves the old.
-	 *
-	 * A table's isolation trigger, created after its table: a renamed table carries it, and it is never altered.
-	 * A table's guard, with its table: the ledger's in Setup, a relation's in Structure.
 	 *
 	 * A sealed unit's founding table (physical/ddl/seal.ts), created in structure.foundings, after every data step, and
 	 * filled from its members' rows (foundingFillOf), each key they hold founded by the migration's transaction, which
@@ -2061,7 +2056,6 @@ class Differ {
 				return
 			case "refusalFunction":
 			case "borrowFunction":
-			case "isolationFunction":
 			case "snapshotGuard":
 				if (before === undefined || !sameRecord(before, o)) {
 					this.sql("setup", o.ddl)
@@ -2199,11 +2193,6 @@ class Differ {
 						...(was.kind === "membership" ? [revokeRoleOf(was.grant)] : []),
 						...o.ddl
 					])
-				}
-				return
-			case "isolationTrigger":
-				if (before === undefined) {
-					this.sql(o.phase === "setup" ? "setup" : "structure", o.ddl)
 				}
 				return
 			case "ruleJudge":
@@ -3656,11 +3645,7 @@ class Differ {
 	 *
 	 * A removed reference is dropped with every other removed reference, so no drop of a key it references waits on it:
 	 * in Publish, before the key, when the key it references is a removed one the target's replaces (replacedKey);
-	 * otherwise in publish.drop, which drafts every foreign key before the keys, in the reverse install order.
-	 *
-	 * A table's isolation trigger is dropped with its table's other objects, or on its own where the target guards its
-	 * table no more: every role that writes it is certified READ COMMITTED (physical/ddl/isolation.ts
-	 * readCommittedRelations). */
+	 * otherwise in publish.drop, which drafts every foreign key before the keys, in the reverse install order. */
 	remove(o: RecordedObject, order: number): void {
 		const v = installed(o)
 		const drop = (kind: Dropped, d: Action): void => {
@@ -3750,7 +3735,6 @@ class Differ {
 				return
 			case "refusalFunction":
 			case "borrowFunction":
-			case "isolationFunction":
 			case "snapshotGuard":
 			case "lawFunction":
 			case "immutableGuard":
@@ -3853,17 +3837,6 @@ class Differ {
 					{ kind: "dropPublication", name: v.create.name },
 					dropLiveSlot(v.create.name)
 				])
-				return
-			case "isolationTrigger":
-				drop(
-					v.kind,
-					statement({
-						kind: "dropTrigger",
-						name: v.create.name,
-						table: v.create.table,
-						ifExists: false
-					})
-				)
 				return
 		}
 	}
@@ -4921,7 +4894,6 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "constant":
 		case "refusalFunction":
 		case "borrowFunction":
-		case "isolationFunction":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
@@ -4936,7 +4908,6 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		}
 		case "index":
 		case "uniqueIndex":
-		case "isolationTrigger":
 		case "immutableTrigger":
 		case "lawTrigger":
 		case "role":

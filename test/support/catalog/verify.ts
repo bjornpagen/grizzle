@@ -11,8 +11,7 @@ import type {
 /**
  * What a function of the installation is, by the object that installs it, which decides how it is installed and who
  * may execute it: a world's function (a writable query entry's filter function, key probe or unique probe), the
- * refusal function, the snapshot guard, the
- * isolation guard, a rule over a query's trigger function, a head's stamp
+ * refusal function, the borrow function, the snapshot guard, a rule over a query's trigger function, a head's stamp
  * function (physical/ddl/stamps.ts), or a constant: a
  * roster's names constant, which only a view's decoded closed id reads; a roster's live-codes constant, read by the
  * CHECK of each of `domains`, its roster's domain and its sets' where a set is typed over it; or a closed relation's or
@@ -34,7 +33,6 @@ export type InstalledFunction =
 	| { readonly kind: "refusal" }
 	| { readonly kind: "borrow" }
 	| { readonly kind: "snapshotGuard" }
-	| { readonly kind: "isolationGuard" }
 	| { readonly kind: "immutableGuard" }
 	| { readonly kind: "rule" }
 	| { readonly kind: "stamp" }
@@ -73,13 +71,11 @@ export interface StatedShape {
 }
 
 /**
- * What a trigger of the installation is: the isolation guard a guarded table carries, one of the two immutability
- * guards an immutable relation's table carries (physical/ddl/immutable.ts), of its rows or of a TRUNCATE, a rule over a
+ * What a trigger of the installation is: one of the two immutability guards an immutable relation's table carries (physical/ddl/immutable.ts), of its rows or of a TRUNCATE, a rule over a
  * query's deferred constraint trigger on a table its query reads, or the set judge's capture of one event on such a
  * table, a statement trigger with transition tables (physical/ddl/rules.ts judged).
  */
 const installedTriggers = [
-	"isolation",
 	"immutable rows",
 	"immutable truncate",
 	"rule",
@@ -106,11 +102,11 @@ export interface ErasureExpectation {
 	readonly storedTables: ReadonlySet<string>
 	/**
 	 * grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables): the tables beside the authored ones,
-	 * each under the isolation guard, on which no login holds a privilege but the ledger's SELECT.
+	 * on which no login holds a privilege but the ledger's SELECT.
 	 */
 	readonly bookkeeping: ReadonlySet<string>
 	/**
-	 * The heads' tables (physical/ddl/stamps.ts): beside the authored ones, under no isolation guard, written by their
+	 * The heads' tables (physical/ddl/stamps.ts): beside the authored ones, written by their
 	 * stamp functions and a place's by the deletes of its whole groups alone, on which no role and no login holds any
 	 * other privilege.
 	 */
@@ -121,25 +117,19 @@ export interface ErasureExpectation {
 	 */
 	readonly releasedHeads: ReadonlySet<string>
 	/**
-	 * The sealed units' founding tables (physical/ddl/seal.ts): beside the authored ones, under no isolation guard, written
+	 * The sealed units' founding tables (physical/ddl/seal.ts): beside the authored ones, written
 	 * by their roots' founding stamps and read by their members' seal guards alone, on which no role and no login holds a
 	 * privilege.
 	 */
 	readonly foundings: ReadonlySet<string>
 	/**
 	 * The rule judge's log's tables (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeLog): beside the authored ones,
-	 * under no isolation guard, written and read by the judge's captures and the judge alone, as their definer, on which no
+	 * written and read by the judge's captures and the judge alone, as their definer, on which no
 	 * role and no login holds a privilege.
 	 */
 	readonly judgeLogs: ReadonlySet<string>
 	/** The migrations ledger's table, a bookkeeping table, which every login reads and the live source publishes. */
 	readonly ledger: string
-	/**
-	 * The tables carrying the isolation guard: the bookkeeping tables, and each authored table some role writes at SERIALIZABLE or
-	 * no role writes (physical/ddl/isolation.ts addIsolationTrigger); a table whose every writer is certified READ
-	 * COMMITTED carries none.
-	 */
-	readonly guarded: ReadonlySet<string>
 	/** Every function the installation includes, by its name, as what it is. */
 	readonly functions: ReadonlyMap<string, InstalledFunction>
 	/**
@@ -193,13 +183,10 @@ export interface ErasureExpectation {
 }
 
 /**
- * One login of the installation: its worlds' roles, each also its world's schema, and the tables it fences
- * (physical/ddl/roles.ts InstalledLogin `fenced`), on each of which it holds MAINTAIN, the one privilege it holds on an
- * authored table.
+ * One login of the installation: its worlds' roles, each also its world's schema.
  */
 export interface ExpectedLogin {
 	readonly roles: ReadonlySet<string>
-	readonly fenced: ReadonlySet<string>
 }
 
 /** An object of the installation a problem names: a relation is a table of the schema. */
@@ -247,14 +234,12 @@ export type ErasureProblem =
 	  }
 	| { readonly kind: "truncate"; readonly relation: string; readonly grantee: string }
 	| { readonly kind: "immutableUpdate"; readonly object: CatalogObject; readonly grantee: string }
-	| { readonly kind: "maintainBeyondFence"; readonly relation: string; readonly grantee: string }
 	| { readonly kind: "foreignRelation"; readonly relation: string; readonly relkind: string }
 	| { readonly kind: "unexpectedTable"; readonly table: string }
 	| { readonly kind: "unexpectedSequence"; readonly sequence: string }
 	| { readonly kind: "decoderLacks"; readonly object: CatalogObject; readonly privilege: string }
 	| { readonly kind: "strangerPublished"; readonly publication: string; readonly table: string }
 	| { readonly kind: "ledgerUnpublished"; readonly publication: string }
-	| { readonly kind: "guardCount"; readonly table: string; readonly count: number }
 	| { readonly kind: "misowned"; readonly object: CatalogObject; readonly owner: string }
 	| { readonly kind: "rowSecurityUnneeded"; readonly table: string }
 	| { readonly kind: "rowSecurityMissing"; readonly table: string }
@@ -398,12 +383,6 @@ const unless = (holds: boolean, problem: ErasureProblem): ReadonlyArray<ErasureP
 	holds ? [] : [problem]
 
 /**
- * pg_trigger.tgtype of the isolation guard: statement level, BEFORE (2), INSERT (4), DELETE (8), UPDATE (16) and
- * TRUNCATE (32).
- */
-const guardTriggerType = 2 + 4 + 8 + 16 + 32
-
-/**
  * pg_trigger.tgtype of each immutability guard: of the rows, row level (1), BEFORE (2), DELETE (8) and UPDATE (16); of
  * a TRUNCATE, statement level, BEFORE (2) and TRUNCATE (32).
  */
@@ -480,14 +459,10 @@ interface Judging {
 	readonly worldRoles: ReadonlySet<string>
 }
 
-/** Whether `g` is a login's MAINTAIN on a table it fences, which its fenced writes lock before their snapshot. */
-const fenceGrant = (login: ExpectedLogin, g: HeldGrant): boolean =>
-	g.privilege === "MAINTAIN" && g.object.kind === "relation" && login.fenced.has(g.object.name)
-
 /**
  * Every grant names the owner, a world role holding only what its object allows, or a login holding what admission and
  * a Db transaction take as the login (`forLogins`: USAGE on the schema, SELECT on the ledger, EXECUTE on the snapshot
- * guard, nothing elsewhere) and MAINTAIN on each table it fences (fenceGrant); PUBLIC holds nothing.
+ * guard, nothing elsewhere); PUBLIC holds nothing.
  */
 const grantProblems = (
 	j: Judging,
@@ -502,9 +477,8 @@ const grantProblems = (
 		if (g.grantee === "PUBLIC") {
 			return [{ kind: "publicHolds", object: g.object, privilege: g.privilege }]
 		}
-		const login = j.expect.logins.get(g.grantee)
-		if (login !== undefined) {
-			return unless(forLogins.has(g.privilege) || fenceGrant(login, g), {
+		if (j.expect.logins.has(g.grantee)) {
+			return unless(forLogins.has(g.privilege), {
 				kind: "loginHolds",
 				object: g.object,
 				login: g.grantee,
@@ -575,9 +549,8 @@ const loginLacks = (
 
 /**
  * What one catalog relation is to the installation: a table it expects (an authored relation's, a stored derived
- * relation's, a head's, a sealed unit's founding table or the migrations ledger, carrying exactly one isolation guard
- * when it is guarded and none otherwise) or one it does not, or a relation of a kind grizzle never installs, a
- * materialized view among them.
+ * relation's, a head's, a sealed unit's founding table or the migrations ledger) or one it does not, or a relation of a
+ * kind grizzle never installs, a materialized view among them.
  */
 const standingProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
 	if (t.kind !== "r") {
@@ -594,20 +567,12 @@ const standingProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> =
 	) {
 		return [{ kind: "unexpectedTable", table: t.name }]
 	}
-	const count = Arr.filter(
-		j.catalog.triggers,
-		(g) => g.table === t.name && j.expect.triggers.get(g.name) === "isolation"
-	).length
-	return unless(count === (j.expect.guarded.has(t.name) ? 1 : 0), {
-		kind: "guardCount",
-		table: t.name,
-		count
-	})
+	return []
 }
 
 /**
  * What a non-owner's grant on a relation or a column of it confers: no TRUNCATE, UPDATE only when mutable or of a
- * family's successor column (ErasureExpectation `successors`), MAINTAIN only to a login fencing the table (fenceGrant).
+ * family's successor column (ErasureExpectation `successors`).
  */
 const conferredProblems = (j: Judging, t: Table, g: HeldGrant): ReadonlyArray<ErasureProblem> => {
 	if (g.grantee === j.owner) {
@@ -627,14 +592,6 @@ const conferredProblems = (j: Judging, t: Table, g: HeldGrant): ReadonlyArray<Er
 				grantee: g.grantee
 			}
 		)
-	}
-	if (g.privilege === "MAINTAIN") {
-		const login = j.expect.logins.get(g.grantee)
-		return unless(login !== undefined && fenceGrant(login, g), {
-			kind: "maintainBeyondFence",
-			relation: t.name,
-			grantee: g.grantee
-		})
 	}
 	return []
 }
@@ -749,33 +706,11 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	]
 }
 
-/** Every login holds MAINTAIN on each table it fences, which must stand. */
-const fenceProblems = (j: Judging): ReadonlyArray<ErasureProblem> =>
-	Arr.flatMap([...j.expect.logins], ([login, { fenced }]) =>
-		Arr.flatMap([...fenced], (table) =>
-			unless(
-				Arr.some(
-					j.catalog.tables,
-					(t) =>
-						t.kind === "r" &&
-						t.name === table &&
-						Arr.some(t.grants, (g) => g.grantee === login && g.privilege === "MAINTAIN")
-				),
-				{
-					kind: "loginLacks",
-					object: { kind: "relation", name: table },
-					login,
-					privilege: "MAINTAIN"
-				}
-			)
-		)
-	)
-
 /**
  * A SECURITY DEFINER function grizzle installs, owned by the owner, its search_path fixed: a world's function is STABLE
  * and executable by one role; every other is VOLATILE, and is the refusal function, a retirable
- * unit's hold or retirement or a head's stamp function (EXECUTE to world roles alone), the snapshot guard (EXECUTE to every login and no role), or
- * the isolation guard or a law function (EXECUTE to no one). A function the installation does not include is
+ * unit's hold or retirement, the borrow function or a head's stamp function (EXECUTE to world roles alone), the
+ * snapshot guard (EXECUTE to every login and no role), or a law function (EXECUTE to no one). A function the installation does not include is
  * foreign, and judged as one that grants EXECUTE to no one.
  */
 const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
@@ -862,7 +797,6 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 				...grantProblems(j, held, allowed.none, allowed.function),
 				...loginLacks(j, object, f.grants, "EXECUTE")
 			]
-		case "isolationGuard":
 		case "immutableGuard":
 		case "rule":
 			return [...definer, ...grantProblems(j, held, allowed.none, allowed.none)]
@@ -1150,8 +1084,8 @@ const rosterDomainProblems = (j: Judging): ReadonlyArray<ErasureProblem> =>
 	)
 
 /**
- * Every trigger is enabled, and is PostgreSQL's internal foreign-key trigger, the isolation guard (running the isolation
- * guard function), a rule over a query's trigger: a row constraint trigger AFTER its events, DEFERRABLE INITIALLY
+ * Every trigger is enabled, and is PostgreSQL's internal foreign-key trigger, an immutability guard, a rule over a
+ * query's trigger: a row constraint trigger AFTER its events, DEFERRABLE INITIALLY
  * DEFERRED, running a rule function, or a rule capture: a statement trigger AFTER its event, no constraint, running a
  * rule function. No other trigger exists.
  */
@@ -1198,17 +1132,6 @@ const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> 
 				!t.constraint &&
 					t.type === immutableTriggerTypes[expected] &&
 					j.expect.functions.get(t.function)?.kind === "immutableGuard",
-				{ kind: "malformedGuard", table: t.table }
-			)
-		]
-	}
-	if (expected === "isolation") {
-		return [
-			...enabled,
-			...unless(
-				!t.constraint &&
-					t.type === guardTriggerType &&
-					j.expect.functions.get(t.function)?.kind === "isolationGuard",
 				{ kind: "malformedGuard", table: t.table }
 			)
 		]
@@ -1510,27 +1433,24 @@ const defaultAclProblems = (j: Judging): ReadonlyArray<ErasureProblem> => [
  * - only authored tables, the migrations ledger and the live source's secret exist, plus the tables of declared
  *   stored derived relations; no materialized view, plain view, foreign table, sequence (grizzle mints no ids,
  *   10a0cd919), or other type beyond domains and row types, and no pg_enum row: a roster is a smallint domain;
- * - the only functions are the refusal function, the isolation guard and the snapshot guard, owned by the owner,
+ * - the only functions are the refusal function, the borrow function and the snapshot guard, owned by the owner,
  *   SECURITY DEFINER, VOLATILE, with `search_path = pg_catalog, pg_temp`; the
  *   worlds' functions (each writable query entry's filter function and key and unique probes), owned by the owner,
  *   SECURITY DEFINER, STABLE, with the same search_path; and the constants, each named by its content's digest, a SQL function of no
  *   argument, IMMUTABLE, owned by the owner, neither SECURITY DEFINER nor carrying a SET clause: a roster's names
  *   constant, the live-codes constant derived from it, and a closed relation's constants. EXECUTE goes to no one on
- *   the isolation guard, to world roles alone on the refusal function, to exactly the logins on the snapshot guard,
+ *   a law function, to world roles alone on the refusal function and the borrow function, to exactly the logins on the snapshot guard,
  *   which every Db transaction calls as its login, to the one role whose entry it serves on a world's function, and on
  *   a constant to exactly the world
  *   roles that call it as invokers: through a domain whose CHECK reads it that a column or a closed relation it uses is
  *   typed by (domainUsers), a view that decodes through it, or another constant derived from it;
  * - a roster's domain and a set's domain each have one CHECK, which calls exactly their constant;
- * - the only triggers are the isolation guard and PostgreSQL's internal foreign-key triggers, enabled;
- * - every table the installation expects, the authored relations' and the migrations ledger, carries exactly one
- *   isolation guard trigger, BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE FOR EACH STATEMENT, running the isolation
- *   guard function, so a write below SERIALIZABLE on a grizzle table is refused (docs/errors-and-concurrency.md "Transactions and
- *   concurrency"). A table it does not expect is drift in itself, reported once as such, never judged as a grizzle
+ * - the only triggers are the immutability guards, the rules' and PostgreSQL's internal foreign-key triggers, enabled;
+ * - a table the installation does not expect is drift in itself, reported once as such, never judged as a grizzle
  *   table;
  * - the grant shape: PUBLIC holds nothing on any schema object; a login holds exactly USAGE on the schema, SELECT on the
  *   migrations ledger and EXECUTE on the snapshot guard, which Db.open's admission and every Db transaction take as the
- *   login, and MAINTAIN on each table it fences, which its fenced writes lock before their snapshot; the live
+ *   login; the live
  *   source's decoder login holds exactly USAGE on the schema and SELECT on the live secret, which its listeners and its
  *   leader read; and every other grant is the owner's or a world's role's; no role but the owner holds UPDATE, of the
  *   table or of a column, on an immutable relation (immutable by default is pinned) but a family's successor column
@@ -1598,7 +1518,6 @@ export const verifyErasure = (
 		...loginLacks(j, schema, catalog.schemaGrants, "USAGE"),
 		...Arr.flatMap(catalog.tables, (t) => tableProblems(j, t)),
 		...publicationProblems(j),
-		...fenceProblems(j),
 		...Arr.map(catalog.sequences, (q): ErasureProblem => ({
 			kind: "unexpectedSequence",
 			sequence: q.name

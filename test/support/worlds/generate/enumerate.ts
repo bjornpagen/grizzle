@@ -1464,7 +1464,7 @@ const boxKinds: { readonly [K in ActionKind]: KindBox } = {
 	"direct-begin": (state, scoped) =>
 		Arr.flatMap(state.install.logins, (l) => [
 			...Arr.map(
-				["serializable", "repeatable read", "read committed", "read uncommitted"] as const,
+				["read committed", "serializable", "repeatable read", "read uncommitted"] as const,
 				(isolation): Action => ({
 					kind: "direct-begin",
 					login: l.name,
@@ -1475,7 +1475,7 @@ const boxKinds: { readonly [K in ActionKind]: KindBox } = {
 			...Arr.map(directStarts(state, l.roles, scoped), (start): Action => ({
 				kind: "direct-begin",
 				login: l.name,
-				isolation: "serializable",
+				isolation: "read committed",
 				start
 			}))
 		]),

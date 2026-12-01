@@ -197,7 +197,7 @@ export const invalidKindsOf = (state: ModelState, action: Action): ReadonlyArray
 				return handleKinds(state, action.session, "db")
 			case "direct-begin":
 				return [
-					...(action.isolation === "serializable"
+					...(action.isolation === "read committed"
 						? []
 						: [`isolation:${action.isolation}` as const]),
 					...startKinds(action.start)

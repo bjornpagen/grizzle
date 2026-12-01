@@ -1,8 +1,8 @@
 import type { Expiry } from "#adapter/db/claims.ts"
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
-	excludesNothing,
 	type Frame,
+	nothingImmediate,
 	type Prologue,
 	preparedStatement,
 	readFrame,
@@ -10,8 +10,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
-import type { WriteExclusion } from "#compiler/plan/change.ts"
-import type { Isolation } from "#compiler/plan/common.ts"
+import type { WriteImmediate } from "#compiler/plan/change.ts"
 import type { Advice } from "#compiler/plan/runtime.ts"
 
 /**
@@ -31,8 +30,6 @@ export interface ServedDbContext {
 	 */
 	readonly claims: ReadonlySet<string>
 	readonly pool: SessionPool
-	/** The level the role's changes begin at, as generate certified it (served/forms.ts ServedRoleForm.isolation). */
-	readonly isolation: Isolation
 	/** When the Db's token stops authorizing it, read once from its verified claims: what ends its live reads. */
 	readonly expiry: Expiry
 	/** The layer's live reads' registry, which each watch of the Db registers on (live/subscriptions.ts). */
@@ -45,27 +42,26 @@ export interface ServedDbContext {
 }
 
 /**
- * The frame of a read of the Db: SERIALIZABLE READ ONLY, its one statement (engine core/isolation.ts), planned under its
- * program's `advice`.
+ * The frame of a read of the Db: READ COMMITTED READ ONLY, its one statement one snapshot (engine served/read.ts
+ * ServedProgram), planned under its program's `advice`.
  */
 export const dbReadFrame = (ctx: Pick<ServedDbContext, "prologue">, advice: Advice): Frame =>
 	readFrame(ctx.prologue, advice)
 
 /**
- * The frame of a change of the Db: read-write at its role's level, locking, before its snapshot, what its write's login
- * fences of what it writes (engine runtime/write/flight.ts WriteExclusion), every statement it may send planned under
- * its program's `advice`.
+ * The frame of a change of the Db: READ COMMITTED read write, its flight borrow-checked, sending last before COMMIT what
+ * its write states (engine runtime/write/flight.ts WriteImmediate), every statement it may send planned under its
+ * program's `advice`.
  */
 export const dbChangeFrame = (
-	ctx: Pick<ServedDbContext, "prologue" | "isolation">,
-	exclusion: WriteExclusion,
+	ctx: Pick<ServedDbContext, "prologue">,
+	immediate: WriteImmediate,
 	advice: Advice
 ): Frame =>
 	writeFrame(
 		ctx.prologue,
-		ctx.isolation,
-		exclusion.kind === "lock"
-			? { kind: "lock", statement: preparedStatement(exclusion.text, []) }
-			: excludesNothing,
+		immediate.kind === "set"
+			? { kind: "set", statement: preparedStatement(immediate.text, []) }
+			: nothingImmediate,
 		advice
 	)

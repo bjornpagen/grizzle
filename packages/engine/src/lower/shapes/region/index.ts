@@ -450,7 +450,7 @@ const impliedBounds = (
  * may bound a variable that several occurrences bind, `v >= $1` for a variable bound to both `work.key` and
  * `wanted.key`. The variable takes its value from the first column bound to it, so PostgreSQL sees the bound on that
  * column alone: it propagates equalities through a join, never ranges, and the other source is read from the start of
- * its index (a merge join) or in full, taking a relation-level SSI read lock. So when the region's only reader is a
+ * its index (a merge join) or in full, its cost the relation's size. So when the region's only reader is a
  * filter, each of its conjuncts that compares one such variable with an order operator against a value read from no
  * relation is also written on every other column bound to that variable. An equality of an ordered carrier is its
  * B-tree order's equality, so each copy holds exactly where the reader's conjunct holds, and the copy is a comparison

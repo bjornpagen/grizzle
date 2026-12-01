@@ -19,12 +19,10 @@ export type Answered = Exclude<CallError, CallErrorOf<"transient">>
 /**
  * A grizzle write as an application calls it: again after each transient refusal, until a call answers.
  *
- * grizzle makes one attempt per call. Every refusal is a concurrent transaction's (PostgreSQL 19's
- * src/backend/storage/lmgr/README-SSI: "no transaction is canceled until one of the other transactions in the set of
- * conflicts which could generate an anomaly has successfully committed"), and no count of them is PostgreSQL's: while
- * one commits, every attempt that reads its writes is refused until the commit is visible to a new snapshot, however
- * many (test/schedules/platform/support.ts runGrizzle). So a write a model judges is retried until it answers, which it
- * does once the race's other transactions have ended, a write that never answers being its case's hang (caseHang). Any
+ * grizzle makes one attempt per call. Every refusal is a concurrent transaction's: a deadlock (40P01) needs another
+ * backend in its cycle, and a put target conflict another transaction's write of the put's target. No count of them is
+ * PostgreSQL's, so a write a model judges is retried until it answers, which it does once the race's other
+ * transactions have ended, a write that never answers being its case's hang (caseHang). Any
  * other failure is the failure, so none is a refusal. Each refusal is read by its reason (CallError transient
  * `reason`).
  */

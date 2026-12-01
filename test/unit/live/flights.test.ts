@@ -8,8 +8,8 @@
  * Sitting, a closed relation Weights, and one role serving a set read of a student's sittings, the same read ordered,
  * and a key read of Weights, a read of a closed relation alone,
  * whose rows only a migration changes (served/forms.ts ServedReadLive `constant`). Each case draws a member, the rows its statement answers, and one fault: none; its
- * statement refused with 40001, 40P01 or another SQLSTATE; the server ending the session (FATAL) or the connection lost
- * at its statement; COMMIT refused with 40001 or its answer lost; the fence refused by a migration running; or no
+ * statement refused with 40P01 or another SQLSTATE; the server ending the session (FATAL) or the connection lost
+ * at its statement; COMMIT refused with 40P01 or its answer lost; the fence refused by a migration running; or no
  * session to be had. It runs the member's watch and its once on a Db context over the scripted pool, whose registry is
  * the layer's own (live/subscriptions.ts makeSubscriptions) over a change source that reports no change, so a read's
  * watch is its first run's answer and then waits: it is read to its first `ready`, or to its `end`.
@@ -19,10 +19,9 @@
  * - a read's watch answers reset, its rows' upserts, then `ready` exactly when no fault came, and else its one error
  *   event in place of `ready`, then end; never a `ready` its COMMIT did not answer;
  * - once's error is the answer's error;
- * - the error's class and retry are the fault's meaning: SERIALIZABLE's refusal (40001, 40P01) at a statement or at
- *   COMMIT is transient, safe; a read's lost connection, or a session the server ended at its statement, is transport,
- *   safe; no session to be had is unavailable, safe; a migration at the fence is stale, never; any other refusal is
- *   failed, never;
+ * - the error's class and retry are the fault's meaning: a refusal at a statement or at COMMIT is failed, never, since
+ *   a read retries nothing; a read's lost connection, or a session the server ended at its statement, is transport,
+ *   safe; no session to be had is unavailable, safe; a migration at the fence is stale, never;
  * - and the classification's own retry for that class is that retry (live/events.ts callErrors);
  * - a read's watch registers on the layer's registry once, a closed-only read's under no routing key, since no change
  *   of a row changes it and only a migration's version notice ends it.
@@ -75,14 +74,12 @@ const anyMember: Gen<Member> = weighted<Member>([
 ])
 
 const refusals: ReadonlyArray<Fault> = [
-	{ kind: "statement refused", sqlstate: "40001" },
 	{ kind: "statement refused", sqlstate: "40P01" },
 	{ kind: "statement refused", sqlstate: "23505" }
 ]
 
 const anyFault: Gen<Fault> = weighted<Fault>([
 	[2, () => ({ kind: "none" })],
-	[1, () => ({ kind: "statement refused", sqlstate: "40001" })],
 	[1, () => ({ kind: "statement refused", sqlstate: "40P01" })],
 	[1, () => ({ kind: "statement refused", sqlstate: "23505" })],
 	[1, () => ({ kind: "statement fatal" })],
@@ -172,7 +169,6 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					const context: ServedDbContext = {
 						prologue,
 						claims: new Set(),
-						isolation: loadedApp.isolation,
 						expiry: { kind: "never" },
 						subscriptions,
 						domain: loadedApp.domain,

@@ -385,7 +385,7 @@ export const runSkew = (s: InstalledShape, race: SkewRace, note: (f: SkewFeature
 					const txn: RaceTxn<never> = {
 						kind: "direct",
 						session,
-						begin: writeBegin(s, planned.role),
+						begin: writeBegin(s),
 						statements: Arr.map(statements, (sql) => ({ sql, footprint: everyRelation })),
 						end: "commit"
 					}

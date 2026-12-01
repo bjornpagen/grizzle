@@ -3,37 +3,26 @@ import { Array as Arr, Data, Effect, Fiber, Formatter, Option, String as Str } f
 import { trusted } from "#compiler/core/trusted.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 
-/**
- * A backend's wait on other backends: on a heavyweight lock, or, a SERIALIZABLE READ ONLY DEFERRABLE transaction's
- * first snapshot, for a safe snapshot.
- */
+/** A backend's wait on other backends, on a heavyweight lock. */
 export interface LockWait {
 	readonly pid: number
 	/**
 	 * The ungranted pg_locks entry: lock type and requested mode, e.g. `transactionid` and `ShareLock`, the lock type also
-	 * the wait event pg_stat_activity names for the wait; or `safe snapshot` and `deferrable` for a wait for a safe
-	 * snapshot, which takes no lock.
+	 * the wait event pg_stat_activity names for the wait.
 	 */
 	readonly locktype: string
 	readonly mode: string
-	/**
-	 * The backends it waits on: pg_blocking_pids, those holding or queued ahead for the lock; or
-	 * pg_safe_snapshot_blocking_pids, the SERIALIZABLE read-write transactions its safe snapshot waits for.
-	 */
+	/** The backends it waits on: pg_blocking_pids, those holding or queued ahead for the lock. */
 	readonly blockedBy: ReadonlyArray<number>
 }
 
 /**
  * The backends backend $1 waits on: pg_blocking_pids, those holding or queued ahead for the heavyweight lock it waits
- * for, and pg_safe_snapshot_blocking_pids, the SERIALIZABLE read-write transactions its safe snapshot waits for; each
- * empty when it waits for none. Every role sees both, so the barrier reads the wait of a backend of any login, an owner
- * login's (substrate.ts ownerLogin) included, whose pg_stat_activity wait columns no viewer without its privileges sees
- * and the owner never has. Neither reads the predicate-lock table: a poll of pg_locks, back to back from every file at
- * once, holds every predicate-lock partition through each scan (PostgreSQL's GetPredicateLockStatusData), and starves
- * each SERIALIZABLE transaction's release of its locks behind it.
+ * for, empty when it waits for none. Every role sees it, so the barrier reads the wait of a backend of any login, an
+ * owner login's (substrate.ts ownerLogin) included, whose pg_stat_activity wait columns no viewer without its
+ * privileges sees and the owner never has.
  */
-const blockersQuery = `SELECT array_to_string(pg_catalog.pg_blocking_pids($1::int4), ','),
-	array_to_string(pg_catalog.pg_safe_snapshot_blocking_pids($1::int4), ',')`
+const blockersQuery = `SELECT array_to_string(pg_catalog.pg_blocking_pids($1::int4), ',')`
 
 /**
  * The lock type and requested mode of backend $1's ungranted heavyweight lock, which only pg_locks names: read once a
@@ -42,8 +31,8 @@ const blockersQuery = `SELECT array_to_string(pg_catalog.pg_blocking_pids($1::in
 const waitedLockQuery = `SELECT l.locktype::text, l.mode::text FROM pg_catalog.pg_locks AS l
 WHERE l.pid = $1::int4 AND NOT l.granted`
 
-/** A row of blockersQuery: the two lists of pids, comma-separated, each empty when the backend waits on none. */
-type BlockersRow = readonly [onLock: string, onSnapshot: string]
+/** A row of blockersQuery: the list of pids, comma-separated, empty when the backend waits on none. */
+type BlockersRow = readonly [onLock: string]
 
 /** A row of waitedLockQuery. */
 type WaitedLockRow = readonly [locktype: string, mode: string]
@@ -53,8 +42,8 @@ const pidsOf = (list: string): ReadonlyArray<number> =>
 	list.length === 0 ? [] : Arr.map(Str.split(list, ","), Number)
 
 /**
- * The lock wait of backend `pid`, read on `observer`, or undefined when it waits on no heavyweight lock and for no
- * safe snapshot, or its lock wait ended between the two reads.
+ * The lock wait of backend `pid`, read on `observer`, or undefined when it waits on no heavyweight lock, or its lock
+ * wait ended between the two reads.
  */
 export const lockWaitOf = (
 	observer: PgConnection,
@@ -62,22 +51,17 @@ export const lockWaitOf = (
 ): Effect.Effect<LockWait | undefined, SqlError> =>
 	Effect.gen(function* () {
 		const [row] = yield* observer.queryValues(blockersQuery, [pid])
-		const [lockBlockers, snapshotBlockers] = trusted<BlockersRow>(
-			defined(row, "the blockers query's one row")
-		)
+		const [lockBlockers] = trusted<BlockersRow>(defined(row, "the blockers query's one row"))
 		const onLock = pidsOf(lockBlockers)
-		if (onLock.length > 0) {
-			const [waited] = yield* observer.queryValues(waitedLockQuery, [pid])
-			if (waited === undefined) {
-				return undefined
-			}
-			const [locktype, mode] = trusted<WaitedLockRow>(waited)
-			return { pid, locktype, mode, blockedBy: onLock }
+		if (onLock.length === 0) {
+			return undefined
 		}
-		const onSnapshot = pidsOf(snapshotBlockers)
-		return onSnapshot.length > 0
-			? { pid, locktype: "safe snapshot", mode: "deferrable", blockedBy: onSnapshot }
-			: undefined
+		const [waited] = yield* observer.queryValues(waitedLockQuery, [pid])
+		if (waited === undefined) {
+			return undefined
+		}
+		const [locktype, mode] = trusted<WaitedLockRow>(waited)
+		return { pid, locktype, mode, blockedBy: onLock }
 	})
 
 /**

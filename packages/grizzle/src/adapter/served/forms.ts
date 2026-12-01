@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Array as Arr, Result } from "effect"
 import { type CompiledChange, installedEntry, type WriteEntry } from "#adapter/apply/compile.ts"
 import type { ChangeForm } from "#adapter/apply/index.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
@@ -17,9 +17,14 @@ import { readProgram } from "#adapter/reader/run.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import { paramDomainsOf } from "#compiler/plan/catalog.ts"
+import type { LockOrder, MemberAt } from "#compiler/plan/migration.ts"
 import {
+	type ChangeEntry,
 	type CompiledWrite,
+	compiledFacts,
 	compileParsed,
+	type LockPlan,
+	lockRanks,
 	flightOf,
 	parsedChange,
 	type ParsedChangeSet,
@@ -35,8 +40,11 @@ import {
 	type CallerParamDecl,
 	type Codebook,
 	CompileError,
+	Engine,
 	type InstalledSource,
 	noClock,
+	type ParamSource,
+	SourceLoc,
 	type QueryDesc,
 	recordsReader,
 	type RowDecoder,
@@ -275,16 +283,76 @@ export interface CompiledProgram {
 	readonly program: CompiledWrite
 }
 
-/** The program entry of a ChangeSet for a role, compiled now for the contexts `claims` holds a fact of, against the
- * role's artifacts (served/role.ts RoleContext `artifacts`, `witness`): refused as UninstalledIndex where its advice
- * reads through an index the role's snapshot does not hold (deploy/snapshot/served.ts snapshotResolver). */
+/** The member a ChangeSet compiled now through a role is named as in its borrow refusals: it is no workload's. */
+const changeMember = "(a ChangeSet compiled now)"
+
+/**
+ * `entry`, compiled now through a role, refused where a site of it no borrow proves (BorrowRefused), else ranked under
+ * `order`, its installation's lock order (write/borrow/plan.ts lockRanks), refused where a lock it takes the order does
+ * not rank (UnrankedLock).
+ */
+const provedEntry = <S extends ParamSource>(
+	entry: ChangeEntry<S>,
+	order: LockOrder,
+	at: MemberAt
+): Engine.Result<ChangeEntry<S>, CompileError> => {
+	const faults = entry.compiled.locks.faults
+	if (Arr.isReadonlyArrayNonEmpty(faults)) {
+		return Engine.err(
+			CompileError.make({
+				_tag: "BorrowRefused",
+				at: SourceLoc("db.apply", []),
+				member: at,
+				faults
+			})
+		)
+	}
+	return Engine.map(lockRanks(entry.compiled.locks.borrows, order), (ranks) => ({
+		...entry,
+		compiled: { ...entry.compiled, ranks }
+	}))
+}
+
+/**
+ * How a ChangeSet compiled now through `role` is proved and borrows (write/program/compile.ts LockPlan): over the role's
+ * borrow facts (RoleContext `borrows`), its facts read back by the role's names.
+ */
+export const roleLocks = (role: RoleContext): LockPlan => ({
+	installation: role.borrows.installation,
+	facts: (artifact) => compiledFacts(changeMember, artifact, role.borrows.names)
+})
+
+/**
+ * The program entry of a ChangeSet for a role, compiled now for the contexts `claims` holds a fact of, against the
+ * role's artifacts (served/role.ts RoleContext `artifacts`, `witness`), its flight proved and borrowed over the role's
+ * borrow facts and ranked under its installation's lock order (RoleContext `borrows`): refused where a site of it no
+ * borrow proves (BorrowRefused) or a lock it takes the order does not rank (UnrankedLock), and as UninstalledIndex where
+ * its advice reads through an index the role's snapshot does not hold (deploy/snapshot/served.ts snapshotResolver).
+ */
 const writeEntry = (
 	role: RoleContext,
 	change: ParsedChangeSet,
 	claims: ReadonlySet<string>
 ): Result.Result<CompiledProgram, CompileError> =>
 	Result.flatMap(
-		toResult(compileParsed(role.artifacts, change, claims, "serializable", noClock, role.clock)),
+		toResult(
+			Engine.flatMap(
+				compileParsed(
+					role.artifacts,
+					change,
+					claims,
+					roleLocks(role),
+					noClock,
+					role.clock
+				),
+				(compiled) =>
+					provedEntry(compiled, role.borrows.order, {
+						login: role.borrows.login,
+						role: role.role.name,
+						member: changeMember
+					})
+			)
+		),
 		(entry) =>
 			toResult(
 				catchRefusal(() => ({

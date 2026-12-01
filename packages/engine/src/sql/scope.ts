@@ -188,10 +188,7 @@ const sourceColumns = (
 		case "transition":
 			return undefined
 		case "probe":
-		case "met":
 			return new Set(source.columns.map((c) => c.as))
-		case "metRows":
-			return new Set(source.columns.map((c) => c.column))
 		case "derived":
 			return knownNames(selectNames(source.query))
 		case "function":
@@ -841,54 +838,22 @@ class ScopeWalk {
 			case "transition":
 			case "context":
 				break
-			case "probe":
-			case "met": {
+			case "probe": {
 				frame.reachFrom(lo)
 				const inner = new Frame()
 				this.#bind(inner, source.inner, undefined, "inner")
 				inner.reachFrom(0)
-				if (source.kind === "probe") {
-					this.#at("by", () => {
-						for (const [i, c] of source.by.columns.entries()) {
-							this.#at(i, () => {
-								this.#at("value", () => {
-									this.#expr(c.value, query)
-								})
+				this.#at("by", () => {
+					for (const [i, c] of source.by.columns.entries()) {
+						this.#at(i, () => {
+							this.#at("value", () => {
+								this.#expr(c.value, query)
 							})
-						}
-					})
-				} else {
-					this.#at("key", () => {
-						for (const [i, k] of source.key.entries()) {
-							this.#at(i, () => {
-								this.#reference(source.rows, k.from)
-							})
-						}
-					})
-				}
+						})
+					}
+				})
 				this.#exprs(source.filter, query, "filter")
 				this.#close(inner)
-				break
-			}
-			case "metRows": {
-				const proposed = this.#cte(source.proposed, "proposed")
-				const inserted = this.#cte(source.insert, "insert")
-				this.#at("columns", () => {
-					for (const [i, c] of source.columns.entries()) {
-						this.#at(i, () => {
-							this.#listed(proposed, source.scan, c.column)
-							this.#listed(inserted, source.returned, c.returned)
-						})
-					}
-				})
-				this.#at("key", () => {
-					for (const [i, k] of source.key.entries()) {
-						this.#at(i, () => {
-							this.#listed(proposed, source.scan, k.column)
-							this.#listed(inserted, source.returned, k.from)
-						})
-					}
-				})
 				break
 			}
 			case "cte": {
@@ -936,13 +901,6 @@ class ScopeWalk {
 				break
 		}
 		this.#bind(frame, source.alias, sourceColumns(source), "alias")
-	}
-
-	/** A column the met rows read of the CTE `cte` under `alias`, which it lists where it lists its columns. */
-	#listed(cte: CteBinder | undefined, alias: string, column: string): void {
-		if (cte?.columns !== undefined && !cte.columns.has(column)) {
-			this.escapes.push({ kind: "column", alias, column, at: this.#where() })
-		}
 	}
 
 	#assignments(set: ReadonlyArray<{ readonly value: Expr }>, segment: string): void {
@@ -1565,7 +1523,6 @@ class ScopeWalk {
 			case "endHolders":
 			case "stubConstant":
 			case "packConstant":
-			case "createGuardTrigger":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createJudgeLog":
@@ -1582,8 +1539,7 @@ class ScopeWalk {
 			case "createExtension":
 			case "lockTable":
 			case "comment":
-			case "beginRead":
-			case "beginWrite":
+			case "begin":
 			case "commit":
 			case "rollback":
 			case "setConstraintsImmediate":
@@ -1686,7 +1642,6 @@ const headOf = (subject: Walked): string => {
 		case "endHolders":
 		case "stubConstant":
 		case "packConstant":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
@@ -1703,8 +1658,7 @@ const headOf = (subject: Walked): string => {
 		case "createExtension":
 		case "lockTable":
 		case "comment":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":

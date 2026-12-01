@@ -37,8 +37,9 @@ which orders nothing.
   there; a closed relation records the rename as a fact inserted. A field that changes in place is outside the key, and
   `mutable(R)` inside a unit lets a put update it ([Writes](reads-and-writes.md#writes)).
 - **Two writes in one microsecond** are told apart by the rest of their key. Where nothing else tells them apart, they
-  meet at the key, and under SERIALIZABLE the later one fails as a retryable `transient`, whose retry reads a later
-  instant.
+  meet at the key, and the later one is an exact repeat, which changes nothing, or that key's refusal. Two calls that
+  stamp one clock's key never meet so: its instants rise in commit order, the later one's past the earlier one's
+  ([Instants](reads-and-writes.md#instants)).
 
 ## Tables and types
 
@@ -820,8 +821,10 @@ definition too.
   reinstatement it adds: each probe reads `Active` at that sitting's student and form, through the index the law model
   plans over `Sitting`'s `(form, student)` and the keys of `Ending`, `Invalidation` and `Reinstatement`, one student's
   sittings of the form and never the table, its work the same however many students the tables hold. Two
-  transactions that each make one such sitting active, each alone keeping the key, read at COMMIT each other's writes
-  under SERIALIZABLE, so PostgreSQL commits at most one of them and fails the other with 40001.
+  transactions that each make one such sitting active, each alone keeping the key, never both commit: generate admits
+  such a write only where a unit it borrows exclusively holds the rows the rule reads beside the written one, at the
+  key the rule ties to it, so the later waits for the earlier, and its judge at COMMIT reads the earlier's sitting and
+  refuses it ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)).
 - **An order across relations is a row check over their join.** A sitting's visits lie after its start and, once it
   has one, before its end: `AfterStart` derives each visit beside its sitting's start, `check("VisitAfterStart",
   AfterStart, (s) => s.ge(Range.lower(s.during, Seconds), s.at))`, and `BeforeEnd` each visit beside its end, its
@@ -901,8 +904,9 @@ definition too.
   apart, at a declared key's fields or a superkey's: its foreign key is the same law, its source's fields NOT NULL, so
   MATCH SIMPLE checks every source row, into that key's UNIQUE or one over the superkey, which the key implies, so the
   rows a source row's values find are exactly the target facts the law asks for. It adds no column, a written row costs
-  one probe of an index, and its writers keep the isolation a foreign key admits ([READ COMMITTED
-  writes](errors-and-concurrency.md#read-committed-writes)), where a rule the judge holds keeps most of them SERIALIZABLE; it holds at every
+  one probe of an index, and a write of it is proved as a foreign key check is ([READ COMMITTED
+  writes](errors-and-concurrency.md#read-committed-writes)), where a rule the judge holds needs every other row it
+  reads held by a unit the write borrows; it holds at every
   statement where it references every field of its target off a cycle, and at COMMIT where its target holds a field it
   does not reference. So does one whose selection computes (a pattern's match, an arithmetic), whose generated column a
   query cannot always restate, and any containment from a mutable table into a closed one outside its sides' one
@@ -988,9 +992,11 @@ definition too.
   turns a join the judge reads into a product it filters after.
 - **Outcomes.** A write's `once` fails with `refused` naming the rule, its witness `unreported`: the row that breaks
   it may be one the transaction never wrote.
-- **Concurrent writers.** Every writer is SERIALIZABLE, so PostgreSQL orders the judge's reads against the writes
-  it does not see: two transactions that each keep a rule and together break it never both commit, and one fails with
-  40001.
+- **Concurrent writers.** Every served write runs READ COMMITTED under the borrows generate proves it needs: each row
+  the judge reads beside the written one is one no role's write can make true, or one a unit the write borrows
+  exclusively holds, so the judge at COMMIT sees every such write that committed before, and none commits until the
+  write ends. Two transactions that each keep a rule and together break it never both commit ([READ COMMITTED
+  writes](errors-and-concurrency.md#read-committed-writes)).
 - **Migrations.** A migration that adds a rule over a query, or changes one, checks it over the stored rows, and fails
   where a row breaks it, as it validates a foreign key. The check is the judge itself, over the transaction that would
   write every stored row into an empty installation: the same chain of index lookups, from every row where the judge
@@ -2048,9 +2054,9 @@ export const ShopApp = g.login(Shop, "shop", [JobWorker], {
   which are then over the schema. A rule over a fragment matching any other relation is a type error, and from
   JavaScript is refused when it is built. A fragment is never what a program compiles against: `grizzle generate`
   compiles each fragment program in each login that serves it, against that login's schema and role, names and
-  prepares its statements there, and certifies its role there, exactly as for a program written over the schema. A
-  fragment carries no certificate and no served text of its own, and two installations that list one fragment are two
-  certificates.
+  prepares its statements there, and proves its writes' borrows there, exactly as for a program written over the
+  schema. A fragment carries no borrows and no served text of its own, and two installations that list one fragment
+  prove its programs once each.
 - **Its identity is its content.** A fragment listed twice, or reached through two libraries, is one: its relations are
   one declaration each, as two copies of a relation are, and its statements one statement each. A fragment's
   relations meet the application's under one namespace, so a relation of the fragment's name that differs is

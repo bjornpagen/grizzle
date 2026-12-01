@@ -107,13 +107,6 @@ export const generatesLiveHeapHoldsItsCompileAndOneArtifactInFlightAndItsFolderR
 				original: "\t\t\treturn {\n\t\t\t\tlogin: entry.login,\n",
 				replacement: "\t\t\treturn {\n\t\t\t\tentry,\n\t\t\t\tlogin: entry.login,\n",
 				why: "Each login's staged record keeps its served file's and OpenAPI document's texts, so every login's are held until the last has compiled, as every entry was."
-			},
-			{
-				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\t\t\tserved: writes,\n\t\t\t\tcertification,\n",
-				replacement:
-					'\t\t\t\tserved: writes,\n\t\t\t\tcertification: served.kind === "logins" ? served.certification : certification,\n',
-				why: "The logins' certificates are read once the folder is rendered, so what the served files compile over, every level's artifacts and every login's ChangeSets, is held through the render."
 			}
 		]
 	})

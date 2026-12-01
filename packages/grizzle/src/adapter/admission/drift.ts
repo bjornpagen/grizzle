@@ -447,10 +447,13 @@ export const mismatchLine = (m: DriftMismatch): string => {
 	}
 }
 
-/** The drift check's transaction: one snapshot for every read, the scratch installation beside them, rolled back. */
+/**
+ * The drift check's transaction: one snapshot for every read, REPEATABLE READ (engine sql/ast.ts TransactionSnapshot),
+ * the scratch installation beside them, rolled back.
+ */
 export const driftTransaction: Uncommitting = {
 	access: "readWrite",
-	isolation: "serializable",
+	snapshot: "transaction",
 	end: "ROLLBACK"
 }
 
@@ -1668,7 +1671,6 @@ const inScratch = (
 		case "createDeclaredFunction":
 		case "handOverFunction":
 		case "createRowType":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":

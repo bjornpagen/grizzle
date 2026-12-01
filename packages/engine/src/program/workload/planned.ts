@@ -43,8 +43,8 @@ export class PlannedFrontends {
 	 * and role over the same law model with the same clock binding and source; none otherwise, so a login over another
 	 * basis, a moved clock or a program its plan read over a level compiles its own. Whatever it held at the key's place
 	 * is gone once taken, so the served compile that takes it holds the one reference to it, and the front end dies with
-	 * the compiles that read it, a formed role's at READ COMMITTED and SERIALIZABLE (program/workload/change.ts
-	 * LowerableEntry), where every front end the plan compiled lived through the whole served round (metis's full
+	 * the compiles that read it, a role's ChangeSet compiled at READ COMMITTED under its borrows (program/workload/change.ts
+	 * ChangeEntry), where every front end the plan compiled lived through the whole served round (metis's full
 	 * installation: 213 of them, 1,198 MB as its changes began).
 	 */
 	take(key: FrontendKey): WriteFrontend | undefined {

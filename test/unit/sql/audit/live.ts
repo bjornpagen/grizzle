@@ -4,7 +4,6 @@ import { boolean, clone, element, type Gen, int, map, weighted } from "@bjornpag
 import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import {
 	type Action,
 	alterationStatement,
@@ -613,51 +612,41 @@ const writeTargets: ReadonlyArray<readonly [unknown, ReadonlyArray<unknown>]> = 
 /**
  * A write program before it is compiled: whether its shop's Crew is mutable, the action on each write target, by
  * position, whether a described put of Stock comes on top, which only the shop with an immutable Crew states, since
- * the described put's query is over that shop, and the isolation it is compiled for: READ COMMITTED only for a program
- * that inserts and writes no family, the one a READ COMMITTED role serves, whose inserts return the rows their arbiter
- * met (write/insert/protocol.ts arbitrationOf `returned`), and SERIALIZABLE otherwise.
+ * the described put's query is over that shop.
  */
 interface WriteSketch {
 	readonly crew: CrewMutability
 	readonly ops: ReadonlyArray<WriteOp>
 	readonly described: boolean
 	readonly countersInserted: boolean
-	readonly level: Isolation
 }
 
 /**
  * A write sketch that writes something, by construction: where no described put comes on top, one target drawn among
- * them acts, its action drawn from those that write, and every other target's action is drawn from all of them. A
- * READ COMMITTED sketch inserts alone, into targets of no family (every one but the Hand), and states no described put.
+ * them acts, its action drawn from those that write, and every other target's action is drawn from all of them.
  */
 const writeSketchGen: Gen<WriteSketch> = (source) => {
-	const level = source.draw(element<Isolation>(["serializable", "readCommitted"]))
 	const crew = source.draw(element(["immutable", "mutable"] as const))
-	const described = level === "serializable" && crew === "immutable" && source.draw(boolean)
-	const countersInserted = level === "serializable" && crew === "immutable" && source.draw(boolean)
-	const actors = Arr.filter(
-		Arr.map(writeTargets, ([relation], i) => [relation, i] as const),
-		([relation]) => level === "serializable" || relation !== Hand
-	)
+	const described = crew === "immutable" && source.draw(boolean)
+	const countersInserted = crew === "immutable" && source.draw(boolean)
 	const acting = described
 		? undefined
 		: source.draw(
 				element(
 					nonEmpty(
-						Arr.map(actors, ([, i]) => i),
-						"the write targets hold one outside every family"
+						Arr.map(writeTargets, (_, i) => i),
+						"the write targets"
 					)
 				)
 			)
 	const ops = Arr.map(writeTargets, ([relation], i): WriteOp => {
-		const writing: ReadonlyArray<WritingOp> =
-			level === "serializable" ? writingOpsOf(relation, crew) : relation === Hand ? [] : ["insert"]
+		const writing: ReadonlyArray<WritingOp> = writingOpsOf(relation, crew)
 		return Arr.match(writing, {
 			onEmpty: () => "none",
 			onNonEmpty: (some) => source.draw(element<WriteOp>(i === acting ? some : ["none", ...some]))
 		})
 	})
-	return { crew, ops, described, countersInserted, level }
+	return { crew, ops, described, countersInserted }
 }
 
 /** Whether a write sketch deletes the Hand: a member of Crew's family. */
@@ -686,10 +675,7 @@ const changeSetOf = (w: WriteSketch) => {
 /** The optimized and conservative compilations of the write a sketch states (write/program/compile.ts conservativeWrite). */
 const writtenArtifacts = (w: WriteSketch) => {
 	const mutable = w.crew === "mutable"
-	const compiled = (mutable ? mutableCrewCompiled : shopCompiled)(changeSetOf(w), {
-		...shopCompile,
-		level: w.level
-	})
+	const compiled = (mutable ? mutableCrewCompiled : shopCompiled)(changeSetOf(w), shopCompile)
 	const conservative = (mutable ? mutableCrewConservative : shopConservative)(compiled)
 	return [compiled.artifact, conservative.artifact] as const
 }
@@ -805,7 +791,7 @@ export const liveSketchGen: Gen<LiveSketch> = weighted([
 
 /** A written draw: a generated write program over the shop fixture. */
 /**
- * A SERIALIZABLE write of the mutable Crew's shop that deletes the Hand, a member under a mutable owner, beside what
+ * A write of the mutable Crew's shop that deletes the Hand, a member under a mutable owner, beside what
  * every other target draws: the arm of the written space that reaches the situation, which a draw of the whole space
  * meets about once in sixteen.
  */
@@ -813,7 +799,6 @@ const handDeleteGen: Gen<WriteSketch> = (source) => ({
 	crew: "mutable",
 	described: false,
 	countersInserted: false,
-	level: "serializable",
 	ops: Arr.map(writeTargets, ([relation]): WriteOp =>
 		relation === Hand
 			? "delete"

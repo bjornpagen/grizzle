@@ -247,10 +247,7 @@ const fillOf = (staged: StagedSlot, binding: Emitting): WriteStatement<CarrierRe
 const sourceNames = (source: FromSource): ReadonlyArray<string> => {
 	switch (source.kind) {
 		case "probe":
-		case "met":
 			return [source.inner, source.alias]
-		case "metRows":
-			return [source.scan, source.returned, source.sides, source.marked, source.alias]
 		case "cte":
 			return source.alias === undefined ? [] : [source.alias]
 		case "table":

@@ -972,7 +972,7 @@ const strataOfKind = (state: ModelState, kind: ActionKind, focus: RoleFocus): St
 					)(source.draw(liveOf(startStrata(state, login), "a direct writer's starts")))
 				}),
 				...Arr.map(logins, (login) =>
-					offLive(mapStrata(startStrata(state, login), begin(login, "serializable")))
+					offLive(mapStrata(startStrata(state, login), begin(login, "read committed")))
 				)
 			])
 		}

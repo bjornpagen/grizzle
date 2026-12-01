@@ -181,12 +181,9 @@ const fromFeature = (item: FromSource): ReadonlyArray<ShapeFeature> => {
 		case "table":
 		case "read":
 		case "probe":
-		case "met":
 		case "enclosing":
 		case "transition":
 			return ["from table"]
-		case "metRows":
-			return ["from cte"]
 		case "cte":
 			return ["from cte"]
 		case "derived":

@@ -185,9 +185,9 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *
  * Then every planned file runs, folder by folder:
  *
- * - a transactional file: one flight, BEGIN ISOLATION LEVEL SERIALIZABLE, the ledger's ACCESS EXCLUSIVE lock, each
- *   statement in order, then the folder's row if absent and the file's row, then COMMIT; any failure rolls the whole
- *   file back, its row with it. The first file a resume under a redraft runs re-records its folder first among its
+ * - a transactional file: one flight, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
+ *   ledger's ACCESS EXCLUSIVE lock, each statement in order, then the folder's row if absent and the file's row, then
+ *   COMMIT; any failure rolls the whole file back, its row with it. The first file a resume under a redraft runs re-records its folder first among its
  *   rows (ledger/ledger.ts redraftFolder), so the ledger takes the redraft exactly when that file commits;
  * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row if absent, under the ledger's lock, in
  *   a transaction of its own; then each statement alone, in autocommit, in a step of its own; then the rows, a

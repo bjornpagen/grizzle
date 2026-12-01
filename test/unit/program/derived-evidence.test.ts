@@ -7,7 +7,7 @@ import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { changeSetOver as ChangeSet, changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, testCompile, writeLocks } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import {
 	type EvidenceFeature,
@@ -54,7 +54,7 @@ export const aQueryOverAStoredDerivedRelationRestsItsOptimizedProofAndAReadBacks
 						defined(changeSetDesc(readBack), "the ChangeSet's Description"),
 						{
 							...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
-							level: "serializable"
+							locks: writeLocks(artifacts)
 						}
 					)
 					if (!write.ok) {

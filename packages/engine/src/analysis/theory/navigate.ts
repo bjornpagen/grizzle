@@ -937,7 +937,7 @@ const equatedWith = (
  * written row's keys binds its relation's column to the arm's variable, which the arm equates with the key's channel,
  * so the column was the channel's two equalities away, and the read of the import's relation, placed first, took every
  * row of the other key columns, a learner's snapshots of every learner at one instant (the ledger's "Response in
- * time"), its predicate locks every learner's. A bare literal anchors nothing: it takes the type of the term it meets.
+ * time"), its cost every learner's rows. A bare literal anchors nothing: it takes the type of the term it meets.
  */
 const implied = (
 	conditions: ReadonlyArray<InferredExpr>,

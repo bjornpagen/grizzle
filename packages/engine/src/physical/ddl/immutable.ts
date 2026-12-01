@@ -110,7 +110,11 @@ export const dataStepBracket = (
 		after: [
 			...(isNonEmpty(rechecks)
 				? [
-						emitText({ kind: "setConstraintsImmediate" }, emptyNameMap, costChosen).text,
+						emitText(
+							{ kind: "setConstraintsImmediate", constraints: "all" },
+							emptyNameMap,
+							costChosen
+						).text,
 						...rechecks.map(
 							(recheck) => emitText(calledAlone(recheck), emptyNameMap, costChosen).text
 						)

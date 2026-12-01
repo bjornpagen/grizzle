@@ -24,7 +24,7 @@ import { fullWorld } from "#test/support/worlds.ts"
  * the family's two inserts (familyMembers), whose facts are each call's. An open item relation is mutable inside the
  * unit its key leads with, and a closed one's rows are inserted, never changed or deleted. A
  * subscription is a read with what its call binds (LiveBinding). A history is commits, each a grizzle call of one write
- * member, or one SERIALIZABLE transaction of a direct SQL writer of the role, which may write several rows of either
+ * member, or one READ COMMITTED transaction of a direct SQL writer of the role, which may write several rows of either
  * relation, a closed relation's by insertion alone. Every write changes what it writes: an insert's key is free, a
  * delete's and an update's row is stored, and an update moves at least one of `g`, `o` and `val`, so every commit
  * touches exactly the rows it names.
@@ -106,7 +106,7 @@ export type LiveWrite =
 
 /**
  * A commit: one grizzle call of the write member of its write's kind and relation (an update is a put), or one
- * SERIALIZABLE transaction of a direct SQL writer holding its writes in order, no two of one row.
+ * READ COMMITTED transaction of a direct SQL writer holding its writes in order, no two of one row.
  */
 export type LiveCommit =
 	| { readonly writer: "grizzle"; readonly write: LiveWrite }

@@ -1,20 +1,17 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { MemberFacts, Unformed } from "#compiler/analysis/isolation/facts.ts"
+import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
+import { type Phases, phased } from "#compiler/core/phase.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { NamedLogin, NamedRole } from "#compiler/physical/ddl/names.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { levelSchema, type ParsedRole, parseOver } from "#compiler/program/input.ts"
-import type { ExtractNames } from "#compiler/program/isolation/extract.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
@@ -30,13 +27,13 @@ import { fillContexts } from "#compiler/write/frontend/entry.ts"
 import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import {
 	type CompiledWrite,
+	type LockPlan,
 	type PreparedWrite,
 	type PrepareWriteOptions,
 	prepareWrite,
 	preparedWrite
 } from "#compiler/write/program/compile.ts"
 import { type ServableWrite, servableWrite } from "#compiler/write/program/served.ts"
-import type { FormLack } from "#compiler/write/schedule/plan.ts"
 
 /**
  * A ChangeSet compiled for a role: its write program as it compiled, the value parsed whole, the parameters its member
@@ -49,18 +46,15 @@ export interface ChangeEntry<S extends ParamSource = ParamSource> extends Prepar
 	readonly compiled: CompiledWrite
 }
 
-/**
- * A ChangeSet prepared for a role, before its level: what its entry at every level is compiled from (ChangeEntry), its
- * write prepared once (write/program/compile.ts PreparedWrite), which reads no level.
- */
+/** A ChangeSet prepared for a role: what its entry is compiled from (ChangeEntry), its write prepared once
+ * (write/program/compile.ts PreparedWrite). */
 interface PreparedEntry<S extends ParamSource> {
 	readonly params: S
-	/** The write its entries compile from at each level, made once (write/program/compile.ts prepareWrite). */
+	/** The write its entry compiles from, made once (write/program/compile.ts prepareWrite). */
 	readonly prepared: PreparedWrite
 	readonly change: ParsedChangeSet
 	readonly clock: ClockBinding
-	/** Where its readings of the clock count from (write/program/compile.ts CompileWriteOptions `source`), which a
-	 * compile of it again at another level keeps. */
+	/** Where its readings of the clock count from (write/program/compile.ts CompileWriteOptions `source`). */
 	readonly source: ClockSource
 	readonly schema: SchemaFingerprint
 	readonly names: WriteNames
@@ -70,8 +64,8 @@ interface PreparedEntry<S extends ParamSource> {
  * A workload ChangeSet's variants, one entry `E` for each set of its fill contexts that may hold a fact, since a write
  * into a query entry compiles for the contexts a Db's claims hold (write/frontend/entry.ts): one entry with the
  * ChangeSet's reads decoder, or a split on one context into the variants for a Db holding a fact of it and one lacking
- * it. Each entry is compiled (ChangeEntry, CompiledVariants), as certification reads it (CertifiableEntry) or as a
- * served file reads it (ServableEntry, ServableVariants).
+ * it. Each entry is compiled (ChangeEntry, CompiledVariants), or as a served file reads it (ServableEntry,
+ * ServableVariants).
  */
 export type Variants<E> =
 	| { readonly kind: "form"; readonly entry: E; readonly decoder: RowDecoder<unknown> }
@@ -103,27 +97,6 @@ export const variantsEntries = <E>(variants: Variants<E>): ReadonlyArray<E> =>
 		: [...variantsEntries(variants.holding), ...variantsEntries(variants.lacking)]
 
 /**
- * `variants` with each entry `f`'s of it, in the same splits, holding side first, or the first refusal in that order.
- */
-const variantsTraverse = <A, B, E>(
-	variants: Variants<A>,
-	f: (entry: A) => Result.Result<B, E>
-): Result.Result<Variants<B>, E> => {
-	switch (variants.kind) {
-		case "form":
-			return Result.map(f(variants.entry), (entry): Variants<B> =>
-				Object.freeze({ kind: "form", entry, decoder: variants.decoder })
-			)
-		case "split":
-			return Result.flatMap(variantsTraverse(variants.holding, f), (holding) =>
-				Result.map(variantsTraverse(variants.lacking, f), (lacking): Variants<B> =>
-					Object.freeze({ kind: "split", context: variants.context, holding, lacking })
-				)
-			)
-	}
-}
-
-/**
  * A ChangeSet compiled for a role as its runtime entry and the served file that holds it read it: its entry with its
  * write servable (write/program/compile.ts ServableWrite), and no prepared write, so none of its compile's front end,
  * analysis, schedule or placement. A ChangeEntry is one, holding those besides.
@@ -142,44 +115,14 @@ export interface ServableEntry<S extends ParamSource = ParamSource> {
 export type ServableVariants<S extends ParamSource = ParamSource> = Variants<ServableEntry<S>>
 
 /**
- * A ChangeSet compiled for a role as certification reads it (readCommittedChanges): its entry servable (ServableEntry),
- * what its served file reads; and its isolation facts, extracted from the statements its flight may send as it compiled
- * (program/isolation/member-facts.ts compiledFacts), which is all certification reads of its statements. A ChangeEntry
- * holds its whole compiled write instead: its artifact, every statement's SQL AST in it, its schedule, placements and
- * admission, which nothing past its compile reads.
- */
-export interface CertifiableEntry<S extends ParamSource = ParamSource> extends ServableEntry<S> {
-	readonly facts: ReadonlyArray<MemberFacts>
-}
-
-/**
- * A ChangeSet compiled for a role at READ COMMITTED as certification reads it (CertifiableEntry), with its SERIALIZABLE
- * entry, or that compile's refusal, compiled beside it from the one write it was prepared as (PreparedWrite), its
- * front end and put targets, which read no level: what its role is served and judged by where certification leaves it
- * SERIALIZABLE (serializableChanges). Each variant's front end so compiles once whatever its levels and dies with its
- * member's compiles, where the lowering compiled it again from its value (qti-pie's ledger result composition: 38 s of
- * its 75 s lowering), and no prepared write lives into certification, where keeping each one for the lowering held
- * every formed role's front ends at once (metis: 1.12 GB more heap as certification began, maxrss 3,134,308 KB to
- * 3,366,548 KB). A refusal at SERIALIZABLE refuses only a lowering that reads it. Only a formed role's entries hold
- * one: an unformed role compiles at SERIALIZABLE alone and is never lowered.
- */
-export interface LowerableEntry<S extends ParamSource = ParamSource> extends CertifiableEntry<S> {
-	readonly serializable: Result.Result<CertifiableEntry<S>, CompileError>
-}
-
-/**
  * One role of a login with its change members compiled, each a ChangeSet of the login's workloads that runs on it, by
- * the program's name, its variants' entries `E`: compiled (RoleChanges), as certification reads them
- * (CertifiableRole) or as a served file reads them (ServableRole).
+ * the program's name, its variants' entries `E`: compiled (RoleChanges) or as a served file reads them (ServableRole).
  */
-interface RoleMembers<L extends Isolation, S extends ParamSource, E> {
+export interface RoleMembers<S extends ParamSource, E> {
 	readonly input: ParsedRole
 	readonly named: NamedRole
 	/** Its base's artifacts over every relation, read through its views, as its login's (ChangeLogin `artifacts`). */
 	readonly artifacts: SchemaArtifacts<S>
-	/** The level every member was compiled for (write/program/compile.ts CompiledWrite `level`), the one the role's
-	 * writes run at once served: one per role. */
-	readonly level: L
 	readonly members: ReadonlyMap<string, Variants<E>>
 }
 
@@ -188,35 +131,13 @@ interface RoleMembers<L extends Isolation, S extends ParamSource, E> {
  * its artifacts over its login's, and each ChangeSet of the login's workloads that runs on it, by the program's name,
  * its variants compiled once.
  */
-export type RoleChanges<
-	L extends Isolation = Isolation,
-	S extends ParamSource = ParamSource
-> = RoleMembers<L, S, ChangeEntry<S>>
-
-/** One role of a login with its change members as certification reads them (RoleMembers, CertifiableEntry). */
-export type CertifiableRole<
-	L extends Isolation = Isolation,
-	S extends ParamSource = ParamSource
-> = RoleMembers<L, S, CertifiableEntry<S>>
-
-/**
- * One formed role of a login with its change members compiled at READ COMMITTED as certification reads them, each with
- * its SERIALIZABLE entry compiled beside it (RoleMembers, LowerableEntry).
- */
-export type LowerableRole<S extends ParamSource = ParamSource> = RoleMembers<
-	"readCommitted",
-	S,
-	LowerableEntry<S>
->
+export type RoleChanges<S extends ParamSource = ParamSource> = RoleMembers<S, ChangeEntry<S>>
 
 /**
  * One role of a login with its change members as its served file reads them (RoleMembers, ServableEntry): what a
- * generate holds of a role once its certification has read its compiled writes.
+ * generate holds of a role once each member has compiled.
  */
-export type ServableRole<
-	L extends Isolation = Isolation,
-	S extends ParamSource = ParamSource
-> = RoleMembers<L, S, ServableEntry<S>>
+export type ServableRole<S extends ParamSource = ParamSource> = RoleMembers<S, ServableEntry<S>>
 
 /** `entry` as its served file reads it (ServableEntry), its compiled write servable and its prepared write dropped. */
 export const servableEntry = <S extends ParamSource>(entry: ChangeEntry<S>): ServableEntry<S> =>
@@ -230,60 +151,15 @@ export const servableEntry = <S extends ParamSource>(entry: ChangeEntry<S>): Ser
 		compiled: servableWrite(entry.compiled)
 	})
 
-/**
- * `entry` of change member `name` as certification reads it (CertifiableEntry): its compiled write servable, its facts
- * extracted read back by `names`; its artifact, every statement's AST in it, its prepared write and everything else its
- * compile built dropped.
- */
-const certifiableEntry = <S extends ParamSource>(
-	name: string,
-	entry: ChangeEntry<S>,
-	names: ExtractNames
-): CertifiableEntry<S> =>
-	Object.freeze({
-		...servableEntry(entry),
-		facts: compiledFacts(name, entry.compiled, names)
-	})
-
-/**
- * `entry` of change member `name`, compiled at READ COMMITTED, as certification reads it (certifiableEntry), with its
- * prepared write compiled at SERIALIZABLE beside it, read as certification reads it too (LowerableEntry), its prepared
- * write dropped with both compiles.
- */
-const lowerableEntry = <S extends ParamSource>(
-	name: string,
-	entry: ChangeEntry<S>,
-	names: ExtractNames
-): LowerableEntry<S> =>
-	Object.freeze({
-		...certifiableEntry(name, entry, names),
-		serializable: Result.map(entry.prepared.compile("serializable"), (compiled) =>
-			certifiableEntry(name, { ...entry, compiled }, names)
-		)
-	})
-
-/** `entry` as its served file reads it once certified (ServableEntry): its facts and any SERIALIZABLE entry dropped. */
-const certifiedEntry = <S extends ParamSource>(entry: CertifiableEntry<S>): ServableEntry<S> =>
-	Object.freeze({
-		params: entry.params,
-		change: entry.change,
-		clock: entry.clock,
-		source: entry.source,
-		schema: entry.schema,
-		names: entry.names,
-		compiled: entry.compiled
-	})
-
 /** `role` with each change member's entry `f`'s of it. */
-const rolesEntries = <L extends Isolation, S extends ParamSource, A, B>(
-	role: RoleMembers<L, S, A>,
+export const rolesEntries = <S extends ParamSource, A, B>(
+	role: RoleMembers<S, A>,
 	f: (entry: A) => B
-): RoleMembers<L, S, B> =>
+): RoleMembers<S, B> =>
 	Object.freeze({
 		input: role.input,
 		named: role.named,
 		artifacts: role.artifacts,
-		level: role.level,
 		members: new Map([...role.members].map(([name, v]) => [name, variantsMap(v, f)] as const))
 	})
 
@@ -291,23 +167,14 @@ const rolesEntries = <L extends Isolation, S extends ParamSource, A, B>(
  * `role`, compiled, as its served file reads it (ServableRole): every change member's entry servable, so the role holds
  * none of its compiles' artifacts, front ends, analyses, schedules, placements or prepared writes.
  */
-export const servableRole = <L extends Isolation, S extends ParamSource>(
-	role: RoleChanges<L, S>
-): ServableRole<L, S> => rolesEntries(role, servableEntry)
+export const servableRole = <S extends ParamSource>(role: RoleChanges<S>): ServableRole<S> =>
+	rolesEntries(role, servableEntry)
 
 /** Each of a login's roles, compiled, by its name, as its served file reads it (servableRole). */
-export const servableRoles = <L extends Isolation, S extends ParamSource>(
-	roles: ReadonlyMap<string, RoleChanges<L, S>>
-): ReadonlyMap<string, ServableRole<L, S>> =>
+export const servableRoles = <S extends ParamSource>(
+	roles: ReadonlyMap<string, RoleChanges<S>>
+): ReadonlyMap<string, ServableRole<S>> =>
 	new Map([...roles].map(([name, role]) => [name, servableRole(role)] as const))
-
-/**
- * `role`, as its certification read it, as its served file reads it (ServableRole): its facts and any SERIALIZABLE
- * entries dropped, which its certification read and nothing after it does.
- */
-export const certifiedRole = <L extends Isolation, S extends ParamSource>(
-	role: CertifiableRole<L, S>
-): ServableRole<L, S> => rolesEntries(role, certifiedEntry)
 
 const applyLoc = SourceLoc("db.apply", [])
 
@@ -335,20 +202,21 @@ export const parsedChange = (
 }
 
 /**
- * A parsed ChangeSet compiled against `artifacts`, a role's or reality's, for the contexts `claims` holds a fact of, to
- * run at `level`, each parameter `clock` names bound to the database's clock, its readings counting from `source`
- * (write/program/compile.ts CompileWriteOptions `clock`, `source`).
+ * A parsed ChangeSet compiled against `artifacts`, a role's or reality's, for the contexts `claims` holds a fact of, its
+ * flight proved and borrowed by `locks` (write/program/compile.ts LockPlan), each parameter `clock` names bound to the
+ * database's clock, its readings counting from `source` (write/program/compile.ts CompileWriteOptions `clock`,
+ * `source`).
  */
 export const compileParsed = <S extends ParamSource>(
 	artifacts: SchemaArtifacts<S>,
 	change: ParsedChangeSet,
 	claims: ReadonlySet<string>,
-	level: Isolation,
+	locks: LockPlan,
 	clock: ClockBinding,
 	source: ClockSource
 ): Result.Result<ChangeEntry<S>, CompileError> =>
 	Result.flatMap(preparedParsed(artifacts, change, claims, clock, source), (prepared) =>
-		entryOf(prepared, prepared.prepared.compile(level))
+		entryOf(prepared, prepared.prepared.compile(locks))
 	)
 
 /** A parsed ChangeSet prepared against `artifacts` for the contexts `claims` holds a fact of (compileParsed's, before
@@ -415,10 +283,8 @@ const entryOf = <S extends ParamSource>(
 	}))
 
 /**
- * The variants of a workload ChangeSet (CompiledVariants) before their level: each form's entry prepared where it is
- * first compiled, at the first level its role reads it at, and held for every level after (PreparedEntry), so a
- * member's front end compiles once for each set of its fill contexts whatever the levels, where each level compiled it
- * again from its value.
+ * The variants of a workload ChangeSet (CompiledVariants) before they compile: each form's entry prepared once, where its
+ * member's front end phase first reads it (PreparedEntry), and compiled from it.
  */
 type PreparedVariants<S extends ParamSource> =
 	| {
@@ -502,29 +368,27 @@ const preparedVariants = <S extends ParamSource>(
 }
 
 /**
- * Prepared variants compiled at `level`: each split compiles its lacking side first, so the entries compile in the
- * order of the subsets of the fill contexts counted with the first context as the lowest digit, each form's entry
- * prepared, where it is not yet, just before it compiles, and the first refusal in that order refuses them all. Each
- * compile places its write itself (write/program/compile.ts PreparedWrite.compile), so its placement, the deduplication
- * plan and the physical analysis of the write's whole DAG its facts read, dies with the compile: a role's compile held
- * every member's placement until its last member compiled, for a second level only an unformed role reaches
- * (edullm's qti: the learner role's decideStage placement alone ~1.1 GB, every earlier member's beside it).
+ * Prepared variants compiled, each form's flight proved and borrowed by `locks` (write/program/compile.ts LockPlan): each
+ * split compiles its lacking side first, so the entries compile in the order of the subsets of the fill contexts counted
+ * with the first context as the lowest digit, and the first refusal in that order refuses them all. Each compile places
+ * its write itself (write/program/compile.ts PreparedWrite.compile), so its placement, the deduplication plan and the
+ * physical analysis of the write's whole DAG its facts read, dies with the compile.
  */
-const variantsCompiledAt = <S extends ParamSource>(
+const variantsCompiled = <S extends ParamSource>(
 	variants: PreparedVariants<S>,
-	level: Isolation
+	locks: LockPlan
 ): Result.Result<CompiledVariants<S>, CompileError> => {
 	switch (variants.kind) {
 		case "form":
 			return Result.map(
 				Result.flatMap(variants.entry(), (prepared) =>
-					entryOf(prepared, prepared.prepared.compile(level))
+					entryOf(prepared, prepared.prepared.compile(locks))
 				),
 				(entry): CompiledVariants<S> => ({ kind: "form", entry, decoder: variants.decoder })
 			)
 		case "split":
-			return Result.flatMap(variantsCompiledAt(variants.lacking, level), (lacking) =>
-				Result.map(variantsCompiledAt(variants.holding, level), (held): CompiledVariants<S> => ({
+			return Result.flatMap(variantsCompiled(variants.lacking, locks), (lacking) =>
+				Result.map(variantsCompiled(variants.holding, locks), (held): CompiledVariants<S> => ({
 					kind: "split",
 					context: variants.context,
 					holding: held,
@@ -534,21 +398,16 @@ const variantsCompiledAt = <S extends ParamSource>(
 	}
 }
 
-/**
- * Why prepared variants have no READ COMMITTED form (write/schedule/plan.ts FormLack): their first form's that has none,
- * in the order their compile meets them (variantsCompiledAt), each form's entry prepared, where it is not yet, just
- * before its form is read, and none prepared past the first form that has none; none where every form has one. The
- * first refusal in that order refuses them all.
- */
-const variantsLack = <S extends ParamSource>(
+/** Prepared variants each prepared (PreparedVariants `entry`), lacking side first, or the first refusal in that order. */
+const variantsPrepared = <S extends ParamSource>(
 	variants: PreparedVariants<S>
-): Result.Result<FormLack | undefined, CompileError> => {
+): Result.Result<void, CompileError> => {
 	switch (variants.kind) {
 		case "form":
-			return Result.map(variants.entry(), (prepared) => prepared.prepared.readCommittedLack)
+			return Result.map(variants.entry(), () => undefined)
 		case "split":
-			return Result.flatMap(variantsLack(variants.lacking), (lacking) =>
-				lacking === undefined ? variantsLack(variants.holding) : Result.ok(lacking)
+			return Result.flatMap(variantsPrepared(variants.lacking), () =>
+				variantsPrepared(variants.holding)
 			)
 	}
 }
@@ -586,9 +445,8 @@ export interface ChangeRefused {
 
 /**
  * One role of `login` before its change members compile: the role parsed, its owned role as the installation named it,
- * its artifacts over its login's, and each ChangeSet of the login's workloads that runs on it, compiled at a level by
- * `compile`, its variants over its fill contexts, each prepared once for every level its role compiles it at and for
- * the read of why it has no READ COMMITTED form (`lack`, variantsLack) before them (PreparedVariants).
+ * its artifacts over its login's, and each ChangeSet of the login's workloads that runs on it, its variants over its
+ * fill contexts prepared once (`prepare`, PreparedVariants) and compiled from them (`compile`).
  */
 interface RoleBase<S extends ParamSource> {
 	readonly input: ParsedRole
@@ -596,8 +454,8 @@ interface RoleBase<S extends ParamSource> {
 	readonly artifacts: SchemaArtifacts<S>
 	readonly programs: ReadonlyArray<{
 		readonly name: string
-		readonly lack: () => Result.Result<FormLack | undefined, CompileError>
-		readonly compile: (level: Isolation) => Result.Result<CompiledVariants<S>, CompileError>
+		readonly prepare: () => Result.Result<void, CompileError>
+		readonly compile: (locks: LockPlan) => Result.Result<CompiledVariants<S>, CompileError>
 	}>
 }
 
@@ -655,8 +513,8 @@ const roleBase = <S extends ParamSource>(
 			return [
 				{
 					name: program.name,
-					lack: () => variantsLack(variants()),
-					compile: (level: Isolation) => variantsCompiledAt(variants(), level)
+					prepare: () => variantsPrepared(variants()),
+					compile: (locks: LockPlan) => variantsCompiled(variants(), locks)
 				}
 			]
 		})
@@ -664,23 +522,37 @@ const roleBase = <S extends ParamSource>(
 }
 
 /**
- * `base`'s change members compiled at `level`, or the first that refuses, each member's compile a phase reported to
- * `phases` (`changeSet`), and each entry kept as `keep` makes it in its member's phase, so a member's compile holds
- * only what `keep` keeps of it past the next member's.
+ * `base`'s change members compiled, each a phase reported to `phases`, prepared (`frontEnd`) and then compiled
+ * (`changeSet`), each member's flight proved and borrowed over `installation` (write/program/compile.ts LockPlan), its
+ * facts read back by the role's names (program/isolation/member-facts.ts compiledFacts), or the first that refuses; each
+ * entry kept as `keep` makes it in its member's phase, so a member's compile holds only what `keep` keeps of it past the
+ * next member's.
  */
-const membersAt = <L extends Isolation, S extends ParamSource, E>(
+const membersOf = <S extends ParamSource, E>(
 	name: string,
 	base: RoleBase<S>,
-	level: L,
+	installation: BorrowInstallation,
 	phases: Phases,
-	keep: (name: string, entry: ChangeEntry<S>) => E
-): Result.Result<RoleMembers<L, S, E>, ChangeRefused> => {
+	keep: (entry: ChangeEntry<S>) => E
+): Result.Result<RoleMembers<S, E>, ChangeRefused> => {
+	const names = extractNames(base.artifacts)
+	if (!names.ok) {
+		return Result.err({ role: name, program: undefined, error: names.error })
+	}
 	const members = new Map<string, Variants<E>>()
 	for (const program of base.programs) {
+		const prepared = phased(phases, { name: "frontEnd", of: [name, program.name] }, () =>
+			program.prepare()
+		)
+		if (!prepared.ok) {
+			return Result.err({ role: name, program: program.name, error: prepared.error })
+		}
+		const locks: LockPlan = {
+			installation,
+			facts: (artifact) => compiledFacts(program.name, artifact, names.value)
+		}
 		const variants = phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
-			Result.map(program.compile(level), (compiled) =>
-				variantsMap(compiled, (entry) => keep(program.name, entry))
-			)
+			Result.map(program.compile(locks), (compiled) => variantsMap(compiled, keep))
 		)
 		if (!variants.ok) {
 			return Result.err({ role: name, program: program.name, error: variants.error })
@@ -691,102 +563,29 @@ const membersAt = <L extends Isolation, S extends ParamSource, E>(
 		input: base.input,
 		named: base.named,
 		artifacts: base.artifacts,
-		level,
 		members
 	})
 }
 
-/** One role of `login`, its change members compiled at `level` (RoleChanges). */
-const roleChanges = <L extends Isolation, S extends ParamSource>(
-	role: ParsedRole,
-	login: ChangeLogin<S>,
-	level: L
-): Result.Result<RoleChanges<L, S>, ChangeRefused> =>
-	Result.flatMap(roleBase(role, login), (base) =>
-		membersAt(role.desc.name, base, level, silentPhases, (_, entry) => entry)
-	)
-
-/**
- * One role of a login compiled for READ COMMITTED (`readCommittedChanges`): every change member formed, the role's
- * changes at READ COMMITTED, which certification judges it by and serves where it certifies the role; or some member
- * with no READ COMMITTED form (core/errors.ts NoReadCommittedForm), which no certificate can serve at that level, the
- * role's changes at SERIALIZABLE, the form it is served, beside each such member with the relation it has none for.
- * Each entry is as certification reads it (CertifiableEntry), a formed role's with its SERIALIZABLE entry compiled
- * beside it (LowerableEntry).
- */
-export type ReadCommittedRole<S extends ParamSource = ParamSource> =
-	| { readonly kind: "formed"; readonly changes: LowerableRole<S> }
-	| {
-			readonly kind: "unformed"
-			readonly changes: CertifiableRole<"serializable", S>
-			readonly unformed: NonEmptyReadonlyArray<Unformed>
-	  }
-
-/**
- * One role of `login` compiled for READ COMMITTED (ReadCommittedRole): each member prepared and read for why it has no
- * READ COMMITTED form (RoleBase `lack`), a phase reported to `phases` (`frontEnd`); then, every member formed, each
- * compiled at READ COMMITTED, or, some member lacking one, each compiled at SERIALIZABLE alone, never at READ COMMITTED,
- * each a phase (`changeSet`, membersAt). A role with a member lacking a form compiled every member at READ COMMITTED
- * first, each formed member's compile thrown away and each lacking one's placed for its refusal (edullm's qti: the
- * learner role's decideStage, 52 s of its 101 s at READ COMMITTED), and then at SERIALIZABLE, every READ COMMITTED
- * compile alive beside it. Each member's entry is kept as certification reads it (CertifiableEntry) as the member
- * compiles, where the role held every compiled write whole, its front end, put choices, schedule, placements and
- * admission, through certification (edullm's qti: 32 compiled writes, 931 MB at certification's start).
- */
-const readCommittedRole = <S extends ParamSource>(
-	role: ParsedRole,
-	login: ChangeLogin<S>,
-	phases: Phases
-): Result.Result<ReadCommittedRole<S>, ChangeRefused> =>
-	Result.flatMap(roleBase(role, login), (base) => {
-		const name = role.desc.name
-		const unformed: Array<Unformed> = []
-		for (const program of base.programs) {
-			const lack = phased(phases, { name: "frontEnd", of: [name, program.name] }, () =>
-				program.lack()
-			)
-			if (!lack.ok) {
-				return Result.err({ role: name, program: program.name, error: lack.error })
-			}
-			if (lack.value !== undefined) {
-				unformed.push({ member: program.name, relation: lack.value.relation })
-			}
-		}
-		const names = extractNames(base)
-		if (!names.ok) {
-			return Result.err({ role: name, program: undefined, error: names.error })
-		}
-		return isNonEmpty(unformed)
-			? Result.map(
-					membersAt(name, base, "serializable", phases, (program, entry) =>
-						certifiableEntry(program, entry, names.value)
-					),
-					(changes): ReadCommittedRole<S> => ({ kind: "unformed", changes, unformed })
-				)
-			: Result.map(
-					membersAt(name, base, "readCommitted", phases, (program, entry) =>
-						lowerableEntry(program, entry, names.value)
-					),
-					(changes): ReadCommittedRole<S> => ({ kind: "formed", changes })
-				)
-	})
-
 /**
  * Every role of a login, by its name in the login, in its order, each with the ChangeSets of the login's workloads that
- * run on it compiled once over its artifacts at the level `levelOf` gives it by its name (RoleChanges): the level its
- * certificate states, which the installation its snapshot records holds (deploy/snapshot/types.ts SnapshotDerived
- * `certification`), for a served compile from the snapshot, which so compiles each role as generate serves it;
- * SERIALIZABLE for a compile no certificate covers. Certification compiles for READ COMMITTED through
- * readCommittedChanges, which reads whether each member has a READ COMMITTED form before it compiles any. A role or
- * program that does not compile is ChangeRefused.
+ * run on it compiled once over its artifacts, each flight proved and borrowed over the installation's borrow facts
+ * `installation` (program/isolation/borrows.ts borrowInstallationOf), each entry kept as `keep` makes it: whole
+ * (RoleChanges) for a compile that reads them past the served file, servable (ServableRole) for generate's, which keeps
+ * no compile past its member's. A role or program that does not compile is ChangeRefused. Each ChangeSet's preparation
+ * and its compile are phases reported to `phases` (`frontEnd`, `changeSet`).
  */
-export const loginChanges = <L extends Isolation, S extends ParamSource>(
+const loginMembers = <S extends ParamSource, E>(
 	login: ChangeLogin<S>,
-	levelOf: (role: string) => L
-): Result.Result<ReadonlyMap<string, RoleChanges<L, S>>, ChangeRefused> => {
-	const roles = new Map<string, RoleChanges<L, S>>()
+	installation: BorrowInstallation,
+	phases: Phases,
+	keep: (entry: ChangeEntry<S>) => E
+): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> => {
+	const roles = new Map<string, RoleMembers<S, E>>()
 	for (const parsed of login.roles) {
-		const role = roleChanges(parsed, login, levelOf(parsed.desc.name))
+		const role = Result.flatMap(roleBase(parsed, login), (base) =>
+			membersOf(parsed.desc.name, base, installation, phases, keep)
+		)
 		if (!role.ok) {
 			return role
 		}
@@ -795,44 +594,18 @@ export const loginChanges = <L extends Isolation, S extends ParamSource>(
 	return Result.ok(roles)
 }
 
-/**
- * Every role of a login, by its name in the login, in its order, compiled for READ COMMITTED (ReadCommittedRole): what
- * the installation's certification reads first, and serves a role it certifies READ COMMITTED. A role or program that
- * does not compile is ChangeRefused. Each ChangeSet's preparation and its compile are phases reported to `phases`
- * (`frontEnd`, `changeSet`).
- */
-export const readCommittedChanges = <S extends ParamSource>(
+/** Every role of a login with its change members compiled whole (loginMembers, RoleChanges). */
+export const loginChanges = <S extends ParamSource>(
 	login: ChangeLogin<S>,
+	installation: BorrowInstallation,
 	phases: Phases
-): Result.Result<ReadonlyMap<string, ReadCommittedRole<S>>, ChangeRefused> => {
-	const roles = new Map<string, ReadCommittedRole<S>>()
-	for (const parsed of login.roles) {
-		const role = readCommittedRole(parsed, login, phases)
-		if (!role.ok) {
-			return role
-		}
-		roles.set(parsed.desc.name, role.value)
-	}
-	return Result.ok(roles)
-}
+): Result.Result<ReadonlyMap<string, RoleChanges<S>>, ChangeRefused> =>
+	loginMembers(login, installation, phases, (entry) => entry)
 
-/**
- * `role` at SERIALIZABLE, each entry its SERIALIZABLE entry (LowerableEntry `serializable`), holding side first, or the
- * first refusal in that order: what a login's served file projects for a role its certification leaves SERIALIZABLE,
- * and what that certification then reads of it (program/isolation/certification.ts). Nothing compiles here: each entry
- * was compiled at SERIALIZABLE from the prepared write its READ COMMITTED entry was, so a ChangeSet's front end
- * compiles once for each set of its fill contexts and its put targets are chosen once.
- */
-export const serializableChanges = <S extends ParamSource>(
-	role: LowerableRole<S>
-): Result.Result<CertifiableRole<"serializable", S>, CompileError> => {
-	const members = new Map<string, Variants<CertifiableEntry<S>>>()
-	for (const [name, variants] of role.members) {
-		const lowered = variantsTraverse(variants, (entry) => entry.serializable)
-		if (!lowered.ok) {
-			return lowered
-		}
-		members.set(name, lowered.value)
-	}
-	return Result.ok({ ...role, level: "serializable", members })
-}
+/** Every role of a login with its change members as its served file reads them (loginMembers, ServableRole). */
+export const servableChanges = <S extends ParamSource>(
+	login: ChangeLogin<S>,
+	installation: BorrowInstallation,
+	phases: Phases
+): Result.Result<ReadonlyMap<string, ServableRole<S>>, ChangeRefused> =>
+	loginMembers(login, installation, phases, servableEntry)

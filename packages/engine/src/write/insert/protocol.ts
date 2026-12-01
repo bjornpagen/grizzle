@@ -1,5 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	extendNonEmpty,
@@ -8,17 +8,15 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { LawId } from "#compiler/core/ids.ts"
-import { factEq, factFieldEq, typedEq } from "#compiler/ir/compare.ts"
+import { factEq, typedEq } from "#compiler/ir/compare.ts"
 import type { Stamped } from "#compiler/ir/instant.ts"
 import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { witnessFields } from "#compiler/laws/model/uniques.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
 import type {
 	Cte,
 	Expr,
 	FromItem,
-	FromSource,
 	Insert,
 	OnConflict,
 	Select,
@@ -36,11 +34,9 @@ import {
 	continuedAll,
 	cte,
 	cteRef,
-	cteRefAs,
 	eq,
 	join,
 	lit,
-	ne,
 	not,
 	provedCore,
 	provedSelect,
@@ -91,26 +87,15 @@ import {
 
 import {
 	buildProbe,
-	type EveryObject,
 	ownRefusal,
 	type Probed,
 	probeArms,
 	type ProbeSql,
 	type Requested,
-	unnormalized
+	unnormalized,
+	unseenAt
 } from "#compiler/write/insert/unique.ts"
-import {
-	atFields,
-	type MetAccess,
-	metAtObject,
-	type Equal,
-	metFound,
-	metNarrowed,
-	metRow,
-	metRowsOf,
-	probeKey,
-	storedAt
-} from "#compiler/write/probe.ts"
+import { atFields, atObject, type ProbeAccess, probeKey, storedAt } from "#compiler/write/probe.ts"
 
 import type { ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import {
@@ -141,37 +126,43 @@ type ProbeRaise =
 	| { readonly kind: "none" }
 	| { readonly kind: "verdict"; readonly probe: ProbeSql; readonly marker: string }
 
-/** An insert's variant, by the relation's shape and what its facts state, with what it reads of the shape: a protocol
- * insert's payload, which its verdict rows compare. */
+/** An insert's variant, by the relation's shape and what its facts state, with what it reads of the shape: the payload
+ * a met row is compared with its request at, a protocol insert's every stated field beside the key, a range key's every
+ * stated field, its key's among them, since the stored row it meets overlaps the request's range and repeats it only
+ * where the two are equal. */
 type InsertShape =
 	| { readonly variant: "pureSet" }
-	| { readonly variant: "rangeKey" }
+	| { readonly variant: "rangeKey"; readonly payload: NonEmptyReadonlyArray<LawField> }
 	| { readonly variant: "protocol"; readonly payload: NonEmptyReadonlyArray<LawField> }
 
 /** The shape of an insert of complete facts that state `stated` (input.ts inputStated): its payload is every field they
  * state beside the key, in heading order, the caller's (frontend/targets.ts payloadOf) and a nested owner's sequences'
  * counts and ends, which its facts state with the members they nest; a pure set where they state none. */
 const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
+	const states = (f: LawField): boolean => stated.some((c) => c.name === f.name)
 	const key = primaryKeyShape(relation)
 	if (key.kind === "range") {
-		return { variant: "rangeKey" }
+		const [first, ...rest] = relation.primaryFields
+		return {
+			variant: "rangeKey",
+			payload: [
+				first,
+				...rest,
+				...relation.heading.filter((f) => !relation.primaryFields.includes(f) && states(f))
+			]
+		}
 	}
-	const payload = relation.heading.filter(
-		(f) => !relation.primaryFields.includes(f) && stated.some((c) => c.name === f.name)
-	)
+	const payload = relation.heading.filter((f) => !relation.primaryFields.includes(f) && states(f))
 	return isNonEmpty(payload) ? { variant: "protocol", payload } : { variant: "pureSet" }
 }
 
 /**
- * Whether an insert realizing `of` into `relation` writes a met side, the stored facts its insertion met and did not
- * refuse (`delta.met`): an insertion that arbitrates at its scalar primary key, the protocol or a pure set whatever its
- * facts state. A put's insert half meets only its own no-change or a concurrent change, and a range primary key's
- * exclusion constraint takes only ON CONFLICT DO NOTHING ON CONSTRAINT, so no statement tells a fact it met from one it
- * made. The insert statement's Returning is read from it, and so is every plan that asks which statement writes a met
- * side.
+ * Whether an insert realizing `of` writes a met side, the stored facts its insertion met and did not refuse
+ * (`delta.met`): an insertion, whatever its relation's key; a put's insert half meets only its own no-change or a
+ * concurrent change. The insert statement's Returning is read from it, and so is every plan that asks which statement
+ * writes a met side.
  */
-export const writesMet = (relation: WrittenRelation, of: InsertOf): boolean =>
-	of === "insert" && primaryKeyShape(relation).kind !== "range"
+export const writesMet = (of: InsertOf): boolean => of === "insert"
 
 /**
  * The verdict of a stored fact an insert meets at its arbiter key that differs from the requested fact at a field it
@@ -186,83 +177,62 @@ const occupantVerdict = (insert: {
 }): "conflict" | "met" =>
 	insert.of === "insert" && insert.relation.inserts === "race" ? "met" : "conflict"
 
-/** No stored row of `relation` holds the requested fact's value at `key`, its insert's arbiter key, read at `requested`:
- * NOT EXISTS over the probe of `relation` at that key (probe.ts storedAt), each key field compared at its type. */
+/**
+ * Where a requested fact, read at `requested`, meets the stored rows of `relation` at its arbiter, the primary key: at a
+ * scalar key, each key field bound (probe.ts atFields); at a range key, each scalar field bound and the range
+ * overlapping the request's, the exclusion constraint's own test (probe.ts atObject), every stored row it overlaps.
+ */
+const arbiterAccess = (
+	w: WriteContext,
+	relation: WrittenRelation,
+	requested: (f: LawField) => Expr
+): ProbeAccess =>
+	relation.uniques.arbiter.kind === "range"
+		? atObject(w, relation.name, relation.uniques.arbiter, requested)
+		: atFields(w, relation.name, relation.primaryFields, requested)
+
+/** No stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`): NOT EXISTS over the probe of
+ * `relation` there (probe.ts storedAt). */
 const storedAbsent = (
 	w: WriteContext,
 	supply: NameSupply,
 	relation: WrittenRelation,
-	key: NonEmptyReadonlyArray<LawField>,
 	requested: (f: LawField) => Expr
-): Expr => not(storedAt(w, supply, relation.name, atFields(w, relation.name, key, requested), []))
+): Expr => not(storedAt(w, supply, relation.name, arbiterAccess(w, relation, requested), []))
 
 /**
  * What a verdict row of an arbitrated insert is (see `buildInsert`), by its class, the verdict column's value: a fact
  * the INSERT inserted; a stored fact it met and did not refuse, an insertion's met side; the arbiter key law's conflict
- * witness; a concurrent change on a put's insert half; a conflict at the i-th other unique object of an insert
- * arbitrating every object, `other + i`; a met row of such an insert that no snapshot shows, the statement's defect; or
- * a row a marker of its own raises, a same-key pair's or the probe's, which no class arm and no side reads.
+ * witness; a concurrent change on a put's insert half; or a row a marker of its own raises, a same-key pair's or the
+ * probe's, which no class arm and no side reads.
  */
 const verdictClass = {
 	inserted: 0,
 	met: 1,
 	conflict: 2,
 	change: 3,
-	other: 4,
-	defect: -1,
 	raised: -2
 } as const
 
 /**
- * How an insert's INSERT meets the stored rows its requested facts conflict with, by the level its role runs at
- * (statement.ts WriteContext `level`), the relation's objects and the insert's shape, so every insert of a role takes
- * one form:
- * - `returned`: ON CONFLICT at its arbiter's scalar key DO SELECT, with no WHERE, so RETURNING yields each stored row
- *   the arbiter met, an exact repeat, a
- *   conflict or a race's occupant, beside each row the INSERT inserted, told apart by `old`: PostgreSQL 19 returns the
- *   existing row as OLD for a DO SELECT row and an all-NULL OLD for an inserted one (nodeModifyTable.c
- *   ExecOnConflictSelect and ExecInsert's ExecProcessReturning). The unique pre-check waits for an occupant's writer,
- *   and ExecOnConflictSelect fetches the occupant under SnapshotAny; below a transaction snapshot it checks no
- *   visibility (ExecCheckTupleVisible), so at READ COMMITTED it returns a row committed after the statement's snapshot,
- *   on the first try. At SERIALIZABLE a met row the transaction snapshot cannot see raises 40001, and SSI sees the met
- *   row as read: the unique pre-check fetches the conflicting tuple again under the query's snapshot before it returns
- *   the conflict (execIndexing.c check_exclusion_or_unique_constraint, REL_19_0 :928-932),
- *   so the statement reads the met row no second time. Every other unique object is probed under the statement's
- *   snapshot (unique.ts buildProbe). It is every insert's form at a scalar arbiter key but `every`'s;
- * - `every`: complete facts at SERIALIZABLE into a relation every native object of which is a unique object, ON CONFLICT
- *   DO NOTHING with no target, so every unique and exclusion object arbitrates and a conflicting row in flight sends the
- *   insert back to its pre-check, never to a 23505 or 23P01. A row its transaction snapshot cannot see raises 40001
- *   (nodeModifyTable.c ExecCheckTupleVisible), so every stored row it met is visible. The INSERT proposes a CTE of its
- *   own, every gate in it, and each row of it the INSERT did not return, a met row (sql/ast.ts FromSource `metRows`), is
- *   classified by the stored rows its arbitration met (`met`) at the arbiter and then at each other object, read under
- *   the snapshot: a complete proposal reads no stored row for a fact it inserts; a placeholder's gate is a probe at its
- *   key.
- *
- * Complete facts into a primary key holding a range take `every` alone: an exclusion constraint arbitrates an INSERT by
- * ON CONFLICT ON CONSTRAINT DO NOTHING only, so no form at a scalar key tells a requested fact it met from one it made.
- * At READ COMMITTED such an insert has no form (write/schedule/plan.ts readCommittedLack, NoReadCommittedForm).
+ * How an insert's INSERT meets the stored rows its requested facts conflict with: ON CONFLICT at its arbiter's scalar
+ * key DO SELECT, with no WHERE, so RETURNING yields each stored row the arbiter met, an exact repeat, a conflict or a
+ * race's occupant, beside each row the INSERT inserted, told apart by `old`: PostgreSQL 19 returns the existing row as
+ * OLD for a DO SELECT row and an all-NULL OLD for an inserted one (nodeModifyTable.c ExecOnConflictSelect and
+ * ExecInsert's ExecProcessReturning). The unique pre-check waits for an occupant's writer, and ExecOnConflictSelect
+ * fetches the occupant under SnapshotAny; at READ COMMITTED it checks no visibility (ExecCheckTupleVisible), so it
+ * returns a row committed after the statement's snapshot, on the first try. Every other unique object is probed under
+ * the statement's snapshot (unique.ts buildProbe).
  */
-type Arbitration =
-	| { readonly kind: "returned"; readonly payload: ReadonlyArray<LawField> }
-	| { readonly kind: "every"; readonly objects: Extract<EveryObject, { readonly kind: "named" }> }
-
-const arbitrationOf = (
-	w: WriteContext,
-	relation: WrittenRelation,
-	shape: InsertShape
-): Arbitration => {
-	if (w.level === "serializable" && relation.uniques.every.kind === "named") {
-		return { kind: "every", objects: relation.uniques.every }
-	}
+/** The fields a met row is compared with its request at (`metClass`): none for a pure set, whose key is the whole fact;
+ * the payload for the protocol and for a range key (InsertShape). */
+const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
 	switch (shape.variant) {
-		case "rangeKey":
-			defect(
-				`an insert of complete facts into ${relation.name}, whose primary key holds a range, that arbitrates no object but every one: write/schedule/plan.ts readCommittedLack refuses it at READ COMMITTED`
-			)
 		case "pureSet":
-			return { kind: "returned", payload: [] }
+			return []
 		case "protocol":
-			return { kind: "returned", payload: shape.payload }
+		case "rangeKey":
+			return shape.payload
 	}
 }
 
@@ -292,7 +262,7 @@ const arbitrationOf = (
  *   SELECT "r5"."c4"::text AS "c4", ... FROM "r5" WHERE NOT EXISTS (SELECT 1 FROM "r6" WHERE "work"."__refuse"(...))
  *     AND "r5"."c8" = 0
  *
- * RETURNING yields every row the INSERT inserted and every stored row its arbiter met (Arbitration `returned`), c7
+ * RETURNING yields every row the INSERT inserted and every stored row its arbiter met (`payloadOf`), c7
  * false on an inserted row, whose OLD is all NULL, and true on a met one, whose OLD is the stored row. These are the
  * verdict rows, each of one class (`verdictClass`): an inserted fact; a met fact equal to the request at every field it
  * states, an exact repeat; or one that differs there, which `occupantVerdict` judges: an insertion's conflict witness at
@@ -301,15 +271,12 @@ const arbitrationOf = (
  * PostgreSQL aborts the transaction. The statement's own rows are the facts it inserted (class `inserted`), which its
  * outcome and counts read, and its Returning reads them as the added side and an insertion's met rows as the met side
  * (`writesMet`), so no reader of its rows takes a fact it met for one it made: the verdict CTE is the one reader of
- * RETURNING. The outermost SELECT casts its columns to text. Into a role's query entry an insert runs only at
- * SERIALIZABLE: every arbiter key it meets has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes),
- * and the isolation certifier reads a call of such a probe as a read it states no fact of
- * (program/isolation/extract.ts, a schema function no names clear), so no role that inserts through a query entry is
- * certified READ COMMITTED. The precheck refuses, on its key's
- * law, a fact outside the entry at a requested key that the transaction's snapshot holds; one committed after the
- * snapshot fails the call with 40001 before PostgreSQL judges the stored row by any policy (nodeModifyTable.c
- * ExecOnConflictSelect, PostgreSQL 19: the row's visibility, then the SELECT policy, then the WHERE), a
- * SerializationFailure whose retry's precheck refuses the fact on the key's law. The variant is chosen by relation and
+ * RETURNING. The outermost SELECT casts its columns to text. Into a role's query entry every arbiter key an insert meets
+ * has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which the borrow rules read as a
+ * read of that key (program/isolation/extract.ts). The precheck refuses, on its key's
+ * law, a fact outside the entry at a requested key that its snapshot holds; the borrow rules hold that key against
+ * every other call from the precheck to COMMIT (analysis/isolation/borrows.ts), or generate refuses the write, so the
+ * INSERT meets no fact the precheck did not read. The variant is chosen by relation and
  * member shape alone (`shapeOf`), the
  * payload being every field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's
  * sequences' counts and ends, which its facts state with the members they nest, so an owner inserted again with
@@ -356,18 +323,18 @@ const arbitrationOf = (
  * the met read delivers it, never the request it repeats.
  *
  * A primary key containing a range field is an exclusion constraint, which arbiter inference skips, so ON CONFLICT over
- * its columns fails with 42P10, and PostgreSQL accepts it as an arbiter only by name and only for DO NOTHING. An insert
- * of complete facts into it arbitrates every object at SERIALIZABLE (Arbitration `every`), the range key among them,
- * probed for the requested pairs overlapping within the input, and its met rows are classified: one at the key's own
- * range, an exact repeat or the key law, or on a put's insert half a concurrent change, RangeKeyChange; one at another
- * overlapping range, the key law. At READ COMMITTED it has no form (write/schedule/plan.ts readCommittedLack).
- *
- * Under a transaction snapshot every stored row an insert meets is read under that snapshot, so SSI sees an exact
- * repeat, which inserts nothing, as a read of the stored fact: `every`'s met rows by their met read, and `returned`'s by
- * PostgreSQL's own read of the conflicting tuple under the query's snapshot (execIndexing.c
- * check_exclusion_or_unique_constraint, REL_19_0 :928-932). An insert after a concurrent deletion of an
- * occupant the snapshot held is a write into what the deletion read.
- * A transaction that would commit in no serial order with a concurrent one fails with 40001, a TransientFailure.
+ * its columns fails with 42P10, and PostgreSQL accepts it as an arbiter only by name and only for DO NOTHING, which
+ * tells no requested fact it met from one it made. An insertion into it proposes only the requested facts no stored row
+ * overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each stored row a request overlaps
+ * is a verdict row of its own, read by the probe at the key, its range overlapping the request's (`arbiterAccess`): an
+ * exact repeat where it equals the request at every field the request states, its key's among them, else the key law's
+ * conflict witness. The statement's snapshot holds every committed row at the key: the write borrows the relation's
+ * unit exclusively at the key before its first statement, as every other writer of the unit does
+ * (analysis/isolation/borrows.ts), and the borrow rules refuse an insert into a range primary key outside every unit.
+ * A row a writer outside every borrow commits at the key after the snapshot raises the exclusion constraint's 23P01,
+ * an unseen occupant (InsertResult `unseen`): the call run again reads it, a repeat or the key law's conflict. Stored
+ * rows hold no two overlapping ranges at a key, so a request overlapping several equals none of them, and the probe's
+ * one row decides it.
  *
  * A vector field compares through the extension's qualified operator, and a row comparison that holds one, such as the
  * verdict's comparison over a vector payload, is spelled column by column: PostgreSQL resolves each column
@@ -384,8 +351,14 @@ export const buildInsert = <T extends StatementText>(
 	const sameKeyCheck = variant === "protocol" && !keyUniqueBy(guarantees.keyUnique)
 	const written = writtenFields(relation)
 	const proposes = proposalOf(relation)
-	const arbitration = arbitrationOf(w, relation, shape)
-	const meets = writesMet(relation, spec.of)
+	const payload = payloadOf(shape)
+	const meets = writesMet(spec.of)
+	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
+	 * `unstored`): every insertion that proposes so, and a family owner's put half, whose stored owner the put's UPDATE
+	 * wrote; a range key's put half proposes every fact, its deletion having removed each overlapping row the unit's
+	 * borrow holds, so a row another writer committed there raises the exclusion constraint's 23P01 rather than leave
+	 * the put unwritten. */
+	const withholds = proposes === "unstored" && (spec.of === "insert" || variant !== "rangeKey")
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
 	 * (`occupantVerdict`). */
 	const differing =
@@ -442,9 +415,8 @@ export const buildInsert = <T extends StatementText>(
 		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
 		/** The verdict column (`verdictClass`), each verdict row's class. */
 		const cV = supply.column(internal("verdict"))
-		/** The met marker of a `returned` insert's RETURNING: whether OLD is a stored row, so the row is one the arbiter met. */
-		const metMark =
-			arbitration.kind === "returned" ? supply.column(internal("met marker")) : undefined
+		/** The met marker of the insert's RETURNING: whether OLD is a stored row, so the row is one the arbiter met. */
+		const metMark = supply.column(internal("met marker"))
 		const keys = fieldColumns(r4 === undefined ? [] : pk, () =>
 			supply.column(internal("same-key column"))
 		)
@@ -514,25 +486,14 @@ export const buildInsert = <T extends StatementText>(
 			ctes.push(sameKeyCte(r4, r1, pk, keys, inCol))
 		}
 		/** The unique probe, after every other name: its refusal gates the INSERT as the same-key check does. */
-		const checks: ReadonlyArray<Probed> =
-			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "range"
-				? [
-						{
-							object: arbitration.objects.arbiter,
-							pairs: "statement",
-							witness: spec.of === "insert" ? "requestedAnew" : "every"
-						},
-						...probed.checks
-					]
-				: probed.checks
+		const checks: ReadonlyArray<Probed> = probed.checks
 		const probe = buildProbe(w, supply, {
 			relation,
 			...probed,
 			checks: input.kind === "relation" ? checks : unnormalized(checks),
 			input: r1,
 			inputs,
-			rows: "set",
-			occupants: arbitration.kind === "every" ? "met" : "probed"
+			rows: "set"
 		})
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
@@ -544,76 +505,36 @@ export const buildInsert = <T extends StatementText>(
 				? { kind: "none" }
 				: { kind: "verdict", probe, marker: supply.column(internal("unique marker")) }
 		const cU = unique.kind === "verdict" ? unique.marker : undefined
-		/** Into a family owner, only the requested facts no row stores (`proposalOf`). */
-		const unstored = proposes === "unstored" ? [storedAbsent(w, supply, relation, pk, inCol)] : []
+		/** Only the requested facts no stored row meets at the arbiter (`withholds`). */
+		const unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []
 		const gates = [
 			...(r4 === undefined ? [] : [noSharedKey(r4)]),
 			...(unique.kind === "none" ? [] : [unique.probe.gate]),
 			...unstored
 		]
-		/**
-		 * At `every`, the CTE the INSERT proposes alone (sql/ast.ts FromSource `metRows`): each requested fact the gates
-		 * pass, its value at every field, a generated one's included, so a met row is read at any object by its columns.
-		 */
-		const proposed =
-			arbitration.kind === "every"
-				? {
-						name: supply.relation(internal("proposed")),
-						columns: fieldColumns(all, () => supply.column(internal("proposed column")))
-					}
-				: undefined
-		if (proposed !== undefined) {
-			ctes.push(
-				cte(
-					proposed.name,
-					provedSelect(
-						"keyed",
-						all.map((f) => targetAs(requested(f), proposed.columns.of(f))),
-						[cteRef(r1)],
-						conjunction(gates)
-					)
-				)
-			)
-		}
-		/** r1 already holds each value cast into its column's type (`into`), so the INSERT selects it as is; at `every`
-		 * it selects the proposed CTE's columns alone. */
-		const source =
-			proposed === undefined
-				? keyOrderedSource(
-						supply,
-						provedSelect(
-							"keyed",
-							[...fields.map((f) => target(inCol(f))), ...starts.map((s) => target(s.value))],
-							[cteRef(r1)],
-							conjunction(gates)
-						),
-						mapNonEmpty(pk, (f) => asc(inCol(f)))
-					)
-				: keyOrderedSource(
-						supply,
-						provedSelect(
-							"keyed",
-							[...fields, ...starts.map((s) => s.field)].map((f) =>
-								target(col(proposed.name, proposed.columns.of(f)))
-							),
-							[cteRef(proposed.name)],
-							undefined
-						),
-						mapNonEmpty(pk, (f) => asc(col(proposed.name, proposed.columns.of(f))))
-					)
-		/** How the INSERT meets its occupants (Arbitration): at `returned` its DO SELECT selects every one. */
-		const conflictOf = (): OnConflict | undefined => {
-			switch (arbitration.kind) {
-				case "every":
-					return { kind: "every", action: { kind: "doNothing" } }
-				case "returned":
-					return {
+		/** r1 already holds each value cast into its column's type (`into`), so the INSERT selects it as is. */
+		const source = keyOrderedSource(
+			supply,
+			provedSelect(
+				"keyed",
+				[...fields.map((f) => target(inCol(f))), ...starts.map((s) => target(s.value))],
+				[cteRef(r1)],
+				conjunction(gates)
+			),
+			mapNonEmpty(pk, (f) => asc(inCol(f)))
+		)
+		/** How the INSERT meets its occupants: its DO SELECT at a scalar arbiter key selects every one; a range key's
+		 * exclusion constraint no ON CONFLICT DO SELECT arbitrates, so its INSERT proposes no fact a stored row meets
+		 * (`withholds`), and a row the borrow does not hold off, committed after the snapshot, raises 23P01, an unseen
+		 * occupant. */
+		const onConflict: OnConflict | undefined =
+			variant === "rangeKey"
+				? undefined
+				: {
 						kind: "columns",
 						columns: mapNonEmpty(pk, column),
 						action: { kind: "doSelect", where: undefined }
 					}
-			}
-		}
 		/** Whether OLD is a stored row: `old.k = new.k` over the arbiter key's first field, which no key leaves NULL, is
 		 * NULL on a row the INSERT inserted, whose OLD is all NULL, and true on one its DO SELECT met. */
 		const [firstKey] = pk
@@ -632,10 +553,10 @@ export const buildInsert = <T extends StatementText>(
 			alias: r3,
 			columns: [...fields.map(column), ...starts.map((s) => column(s.field))],
 			source,
-			onConflict: conflictOf(),
+			onConflict,
 			returning: [
 				...all.map((f) => targetAs(col(r3, column(f)), retCol(f))),
-				...(metMark === undefined ? [] : [targetAs(metMarked, metMark)])
+				targetAs(metMarked, metMark)
 			]
 		}
 		ctes.push(cte(r2, insert))
@@ -649,7 +570,6 @@ export const buildInsert = <T extends StatementText>(
 		 * settles: an exact repeat, equal to the request at every field of `payload`, is met, and any other is `differing`
 		 * (occupantVerdict). */
 		const metClass = (
-			payload: ReadonlyArray<LawField>,
 			stored: (f: LawField) => Expr,
 			first: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
 		): Expr => {
@@ -679,15 +599,15 @@ export const buildInsert = <T extends StatementText>(
 		 * where they are not, by the same-key gate, without which the same-key refusal ranks first and the statement raises
 		 * it whatever these rows are.
 		 */
-		const withheld = (payload: ReadonlyArray<LawField>, cv: string): ReadonlyArray<SetCore> => {
-			if (spec.of !== "insert" || proposes !== "unstored") {
+		const withheld = (cv: string): ReadonlyArray<SetCore> => {
+			if (spec.of !== "insert" || !withholds) {
 				return []
 			}
 			const owner = probeKey(
 				w,
 				supply,
 				relation.name,
-				atFields(w, relation.name, pk, inCol),
+				arbiterAccess(w, relation, inCol),
 				mapNonEmpty(all, column)
 			)
 			const stored = (f: LawField): Expr => owner.at(column(f))
@@ -696,7 +616,7 @@ export const buildInsert = <T extends StatementText>(
 					"keyed",
 					[
 						...outFields.map((f) => targetAs(stored(f), retCol(f))),
-						targetAs(metClass(payload, stored, []), cv),
+						targetAs(metClass(stored, []), cv),
 						...notPaired,
 						...zero
 					],
@@ -733,26 +653,20 @@ export const buildInsert = <T extends StatementText>(
 			]
 		}
 		/**
-		 * The verdict rows at `returned` (Arbitration): each row r2 returned beside its request, inserted where OLD is all
-		 * NULL, else classed against the request. A met row is read no second time: at SERIALIZABLE PostgreSQL records
-		 * the read of the conflicting tuple under the query's snapshot itself (execIndexing.c
-		 * check_exclusion_or_unique_constraint, REL_19_0 :928-932), and no met row is one this statement
-		 * wrote, since its one INSERT proposes each arbiter key once (the input read DISTINCT or proved distinct, and the
+		 * The verdict rows: each row r2 returned beside its request, inserted where OLD is all NULL, else classed against
+		 * the request. No met row is one this statement wrote, since its one INSERT proposes each arbiter key once (the input read DISTINCT or proved distinct, and the
 		 * same-key pair's gate). Then the withheld stored facts and the same-key pair.
 		 */
-		const returnedBody = (
-			payload: ReadonlyArray<LawField>,
-			cv: string,
-			mark: string
-		): Select["body"] => {
+		const returnedBody = (cv: string, mark: string): Select["body"] => {
 			const left: SetCore = provedCore(
 				"keyed",
 				[
 					...factOf(r2, retCol),
 					targetAs(
-						metClass(payload, (f) => col(r2, retCol(f)), [
-							{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }
-						]),
+						metClass(
+							(f) => col(r2, retCol(f)),
+							[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }]
+						),
 						cv
 					),
 					...notPaired,
@@ -767,244 +681,9 @@ export const buildInsert = <T extends StatementText>(
 				],
 				undefined
 			)
-			return unionAll("disjoint", [left, ...withheld(payload, cv), ...paired(cv)])
+			return unionAll("disjoint", [left, ...withheld(cv), ...paired(cv)])
 		}
-		/**
-		 * The met rows at `every` (Arbitration), each row of the proposed CTE r2 did not return (sql/ast.ts FromSource
-		 * `metRows`), and each one's class, read from the stored rows the arbitration met at it (probe.ts metFound),
-		 * each object in order:
-		 * - met: an exact repeat, the row met at the arbiter equal to it at every field it states, which changes nothing;
-		 * - the arbiter's: a stored row at its key with another payload, `differing` (occupantVerdict), or overlapping it at
-		 *   a range key at another range, the key law; on a put's insert half at a range key only one at another range;
-		 * - change: a concurrent change on a put's insert half, a stored row at its own key after its deletion,
-		 *   PutTargetConflict, or RangeKeyChange at a range key;
-		 * - other + i: the law of the i-th other unique object of the relation in law order, the first that met it.
-		 * Every native object of the relation is one of these objects or held by one (unique.ts EveryObject `named`;
-		 * laws/model/uniques.ts beyondPrimary), so the arbitration met each met row at one of them where the statement's
-		 * snapshot shows the occupant. A row an earlier INSERT of the same statement wrote is met with no wait and shown by
-		 * no snapshot: such a met row takes the class defect, the statement's defect (refusal.ts ArmRefusal `defect`). Its
-		 * CTE's columns are every field's, by r2's returned names, then the class. It is MATERIALIZED, so its classes are
-		 * computed over the met rows alone: a filter on the class pushed below the met rows' anti-join would read the stored
-		 * rows for every fact the INSERT inserted.
-		 */
-		const classifyMet = (
-			objects: Extract<EveryObject, { readonly kind: "named" }>,
-			from: { readonly name: string; readonly columns: FieldColumns<string> },
-			cv: string
-		): { readonly classified: string; readonly met: SetCore } => {
-			const primary = objects.arbiter
-			/**
-			 * The met rows found once (sql/ast.ts FromSource `metRows`), into a MATERIALIZED CTE of their own, which the
-			 * classes and the delivered stored facts each read: the window sorts the proposed and returned rows once for
-			 * the statement, where each reader's own met rows sorted them again, every column of every proposed row twice.
-			 */
-			const searched = metRowsOf(w, supply, {
-				insert: r2,
-				proposed: from.name,
-				columns: mapNonEmpty(all, (f) => ({ column: from.columns.of(f), returned: retCol(f) })),
-				key: mapNonEmpty(pk, (f) => ({
-					field: f,
-					column: from.columns.of(f),
-					returned: retCol(f)
-				}))
-			})
-			const rm = supply.relation(internal("met rows found"))
-			ctes.push({
-				...cte(
-					rm,
-					select(
-						provedCore(
-							"keyed",
-							mapNonEmpty(all, (f) => target(col(searched.alias, from.columns.of(f)))),
-							[searched.source],
-							undefined
-						)
-					)
-				),
-				materialized: "MATERIALIZED"
-			})
-			const metRows = (): { readonly source: FromSource; readonly alias: string } => {
-				const alias = supply.relation(internal("met rows"))
-				return { alias, source: cteRefAs(rm, alias) }
-			}
-			const met = metRows()
-			const metValue = (f: LawField): Expr => col(met.alias, from.columns.of(f))
-			const found = (access: MetAccess, equal: ReadonlyArray<Equal>): Expr =>
-				metFound(w, supply, relation.name, access, equal)
-			const atArbiter = metAtObject(w, relation.name, primary, met.alias, from.columns.of)
-			const storedField = (inner: string) => (f: LawField) => col(inner, column(f))
-			const statedFields = inputStated(input)
-			const compared = all.filter(
-				(f) => !primary.equal.includes(f) && statedFields.some((c) => c.name === f.name)
-			)
-			/**
-			 * An exact repeat at the arbiter: the stored row there equal to the met row at every field it states. A scalar key
-			 * reaches one row, over which the equalities are checked (probe.ts Equal), so the key alone chooses the index; a range
-			 * key reaches every row overlapping the met row's range, so the equalities narrow the read itself.
-			 */
-			const repeatAt = (
-				access: MetAccess
-			): { readonly access: MetAccess; readonly equal: ReadonlyArray<Equal> } =>
-				primary.kind === "range"
-					? {
-							access: metNarrowed(access, (inner) =>
-								compared.map((f) =>
-									factFieldEq(
-										f.type,
-										storedField(inner)(f),
-										col(access.rows, from.columns.of(f)),
-										w.names
-									)
-								)
-							),
-							equal: []
-						}
-					: {
-							access,
-							equal: compared.map((f): Equal => ({
-								column: column(f),
-								value: col(access.rows, from.columns.of(f)),
-								type: f.type
-							}))
-						}
-			const repeated = repeatAt(atArbiter)
-			const keyed: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }> =
-				spec.of === "put" && primary.kind === "range"
-					? [
-							{
-								when: found(
-									metNarrowed(atArbiter, (inner) => [
-										ne(storedField(inner)(primary.range), metValue(primary.range))
-									]),
-									[]
-								),
-								result: integer(verdictClass.conflict)
-							},
-							{ when: found(atArbiter, []), result: integer(verdictClass.change) }
-						]
-					: [{ when: found(atArbiter, []), result: integer(differing) }]
-			const classes = [
-				{ when: found(repeated.access, repeated.equal), result: integer(verdictClass.met) },
-				...keyed,
-				...objects.others.map((u, i) => ({
-					when: found(metAtObject(w, relation.name, u, met.alias, from.columns.of), []),
-					result: integer(verdictClass.other + i)
-				}))
-			]
-			const [first, ...rest] = classes
-			const rk = supply.relation(internal("met classes"))
-			ctes.push({
-				...cte(
-					rk,
-					namedBody(
-						select(
-							provedCore(
-								"keyed",
-								[
-									...outFields.map((f) => target(metValue(f))),
-									target({
-										kind: "case",
-										operand: undefined,
-										whens: [defined(first, "a met row's first class"), ...rest],
-										else: integer(verdictClass.defect)
-									})
-								],
-								[met.source],
-								undefined
-							)
-						),
-						[...outFields.map(retCol), cv]
-					)
-				),
-				materialized: "MATERIALIZED"
-			})
-			/** The stored facts an insertion met and did not refuse, each read where its arbitration met it (probe.ts
-			 * metRow) under the transaction snapshot, so each is the stored fact itself: an exact repeat, or, where a
-			 * differing occupant is met (occupantVerdict), any occupant of its key. */
-			const delivered = metRows()
-			const deliveredAt = metAtObject(w, relation.name, primary, delivered.alias, from.columns.of)
-			const reached =
-				differing === verdictClass.met ? { access: deliveredAt, equal: [] } : repeatAt(deliveredAt)
-			const stored = metRow(w, supply, relation.name, reached.access, mapNonEmpty(all, column))
-			return {
-				classified: rk,
-				met: provedCore(
-					"keyed",
-					[
-						...outFields.map((f) => targetAs(stored.at(column(f)), retCol(f))),
-						targetAs(integer(verdictClass.met), cv),
-						...notPaired,
-						...zero
-					],
-					[delivered.source, stored.source],
-					conjunction(
-						reached.equal.map((e) => factFieldEq(e.type, stored.at(e.column), e.value, w.names))
-					)
-				)
-			}
-		}
-		/**
-		 * The verdict rows at `every` (Arbitration): the rows r2 inserted, an insertion's met rows (`writesMet`), each met
-		 * row that is no met row with its class, read from the stored rows the arbitration met (`classified`), the withheld
-		 * stored facts and the same-key pair.
-		 */
-		const everyBody = (
-			objects: Extract<EveryObject, { readonly kind: "named" }>,
-			from: { readonly name: string; readonly columns: FieldColumns<string> },
-			cv: string
-		): Select["body"] => {
-			const { classified, met } = classifyMet(objects, from, cv)
-			const left: SetCore = provedCore(
-				"keyed",
-				[
-					...factOf(r2, retCol),
-					targetAs(integer(verdictClass.inserted), cv),
-					...notPaired,
-					...zero
-				],
-				[cteRef(r2)],
-				undefined
-			)
-			const refused: SetCore = provedCore(
-				"keyed",
-				[
-					...outFields.map((f) => targetAs(col(classified, retCol(f)), retCol(f))),
-					targetAs(col(classified, cv), cv),
-					...notPaired,
-					...zero
-				],
-				[cteRef(classified)],
-				ne(col(classified, cv), integer(verdictClass.met))
-			)
-			const statedFields = inputStated(input)
-			const payload = all.filter(
-				(f) => !pk.includes(f) && statedFields.some((c) => c.name === f.name)
-			)
-			return unionAll("disjoint", [
-				left,
-				...(meets ? [met] : []),
-				refused,
-				...withheld(payload, cv),
-				...paired(cv)
-			])
-		}
-		const verdictRows = (): Select["body"] => {
-			switch (arbitration.kind) {
-				case "every":
-					return everyBody(
-						arbitration.objects,
-						defined(proposed, "the CTE an insert arbitrating every object proposes"),
-						cV
-					)
-				case "returned":
-					return returnedBody(
-						arbitration.payload,
-						cV,
-						defined(metMark, "the met marker of an insert its arbiter returns")
-					)
-			}
-		}
-		const verdicts = verdictRows()
+		const verdicts = returnedBody(cV, metMark)
 		/** The verdict rows, and the probe's refusal after them when it is one of them. */
 		const withRefusal = (refused: SetCore): Select["body"] =>
 			continuedAll("disjoint", verdicts, refused)
@@ -1081,10 +760,7 @@ export const buildInsert = <T extends StatementText>(
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
-		const changeReason: ConcurrentChangeTag =
-			arbitration.kind === "every" && arbitration.objects.arbiter.kind === "range"
-				? "RangeKeyChange"
-				: "PutTargetConflict"
+		const changeReason: ConcurrentChangeTag = "PutTargetConflict"
 		const conflict: SourcedArm = {
 			from: fromVerdicts,
 			rank: refusalRank.conflict,
@@ -1098,27 +774,6 @@ export const buildInsert = <T extends StatementText>(
 				rank: refusalRank.change,
 				when: classIs(verdictClass.change),
 				refusal: change(changeReason, verdictAt)
-			})
-		}
-		if (arbitration.kind === "every") {
-			for (const [i, u] of arbitration.objects.others.entries()) {
-				after.push({
-					from: fromVerdicts,
-					rank: refusalRank.uniqueStored,
-					when: classIs(verdictClass.other + i),
-					refusal: keyLaw(witnessFields(u), u.law, verdictAt)
-				})
-			}
-			after.push({
-				from: fromVerdicts,
-				rank: refusalRank.defect,
-				when: classIs(verdictClass.defect),
-				refusal: {
-					kind: "defect",
-					relation: relation.name,
-					constraint: w.names.primaryKey(relation.name),
-					key: keyOf(pk, verdictAt)
-				}
 			})
 		}
 		/** The arms the statement refuses by after its INSERT, its arbiter key's conflict among them. */
@@ -1136,7 +791,8 @@ export const buildInsert = <T extends StatementText>(
 			proposes,
 			columns,
 			fields: fieldNames(outFields),
-			key: fieldNames(relation.primaryFields)
+			key: fieldNames(relation.primaryFields),
+			unseen: unseenAt(relation.uniques, variant !== "rangeKey" || withholds ? "gated" : "ungated")
 		}
 		const inserted = [eq(verdict(cV), integer(verdictClass.inserted))]
 		/** Each side of the rows the statement returns (statement.ts Returning): the verdict rows of each class. */

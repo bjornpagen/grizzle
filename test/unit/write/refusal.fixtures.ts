@@ -16,10 +16,7 @@ import { type ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** The concurrent changes a write's refusal channel reads back. */
-export const reasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = [
-	"PutTargetConflict",
-	"RangeKeyChange"
-]
+export const reasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = ["PutTargetConflict"]
 
 /**
  * Text PostgreSQL stores: printable ASCII, or any other character but NUL and the lone surrogates, so a

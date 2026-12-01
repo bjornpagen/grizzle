@@ -1181,8 +1181,8 @@ const aggregateUnitFree = (
  * holder loses rows only to a migration's data step, which fills the table again) and refused over open ones, which no
  * write keeps in O(1) under deletes. The law then reads the table at each touched group by an index of its binding, a
  * probe PostgreSQL prices at a few tuples whatever the statistics. A group's row is a serialization point across
- * units, which the upsert's row lock orders at READ COMMITTED (analysis/isolation/certify.ts would admit the holding by
- * that lock, never a unit's borrow).
+ * units, which the upsert's row lock orders at READ COMMITTED (the borrow rules would admit the holding by that lock,
+ * never a unit's borrow).
  */
 export const refuseAggregatesAcrossUnits = (
 	relation: string,

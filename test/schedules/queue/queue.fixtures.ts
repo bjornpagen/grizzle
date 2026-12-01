@@ -27,7 +27,7 @@ import {
 	runSerialRace,
 	type SerialRaceFailed
 } from "#test/support/schedules/serial.ts"
-import { beginSerializableAction } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import type { PsqlProcessError, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -192,7 +192,7 @@ export const runRace = (
 			race.blocker.kind === "locks"
 				? {
 						kind: "direct",
-						begin: beginSerializableAction,
+						begin: beginReadCommittedAction,
 						session: "e",
 						statements: [
 							{
@@ -204,7 +204,7 @@ export const runRace = (
 					}
 				: {
 						kind: "direct",
-						begin: beginSerializableAction,
+						begin: beginReadCommittedAction,
 						session: "w",
 						statements: [
 							{

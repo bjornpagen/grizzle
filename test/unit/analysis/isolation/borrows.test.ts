@@ -13,15 +13,19 @@
  * of L present, or one of M absent, faults on the other occurrence where some role can make it true, unless the law's
  * unit holds it; and a foreign key into L(k, n) from M(k, n), from M(n, k) or none, whose check of a changed L at a
  * written M's row is held where M sits in Learner too and its key reaches L's unit key from M's, a fault otherwise; and
- * Learner sealed or open, a sealed Learner's tied rows fixed once a present row shows their key founded.
+ * Learner sealed or open, a sealed Learner's tied rows held wherever a present row, the written one or one the write
+ * holds, holds their unit key in a field of its own, in Learner or outside it; and a point read of an insert-only
+ * relation at a key an earlier statement's arbitration of its insert fixed, sealed, where an arbitration of a statement
+ * inserting nothing there fixes nothing.
  *
  * Features: a unit written under its exclusive borrow and at no key, a held positive and a held absence read, a unit
  * read at no key, a change outside every unit, an insert into a relation a role changes, a read of a relation no role
  * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, an
  * immutable fact, an unborrowed read, each of the gate's three faults, a law's occurrence held by a whole rule's unit
  * alone and one an open unit's present row shows at its key. Aims: the gate's case at its two faults, a foreign key
- * check's into a changed L (and its arbitration across units), an open unit's row a present row
- * shows, and a law's at an insert of L or M beside the other granted every change.
+ * check's into a changed L, an arbitration across units where no write of it stands, an open unit's row a present row
+ * shows, a sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every
+ * change, and an arbitration's fixed row read again, beside one that fixes nothing.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -42,7 +46,10 @@ import {
 	lawGen,
 	drawnInstallation,
 	memberOf,
-	shownGen
+	shownGen,
+	arbitratedGen,
+	acrossGen,
+	sealedGen
 } from "#test/unit/analysis/isolation/borrows.fixtures.ts"
 
 /** A member's borrows and faults are exactly the borrow rules' over its facts and the installation's. */
@@ -54,7 +61,13 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			["a foreign key check of a row its write's unit holds", checkGen],
 			["a law's occurrence only a whole rule's unit holds", lawGen],
 			["a law's occurrence in an open unit a present row shows at its key", shownGen],
-			["an arbitration a unique check decides across units", checkGen]
+			["an arbitration a unique check decides across units", acrossGen],
+			["a point read of a row an earlier statement's arbitration fixed", arbitratedGen],
+			[
+				"a point read at a key an arbitration of a statement inserting nothing there read",
+				arbitratedGen
+			],
+			["a sealed unit's row a write outside it reads at its own field's key", sealedGen]
 		]),
 		{
 			needs: {},
@@ -81,7 +94,12 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a foreign key check of a row its write's unit holds",
 				"a foreign key check of a changed unit's row at no borrowed key",
 				"a law's occurrence only a whole rule's unit holds",
-				"a law's occurrence in an open unit a present row shows at its key"
+				"a law's occurrence in an open unit a present row shows at its key",
+				"a point read of a row an earlier statement's arbitration fixed",
+				"a one-statement flight that writes nothing",
+				"a flight of two statements that writes nothing, faulted",
+				"a point read at a key an arbitration of a statement inserting nothing there read",
+				"a sealed unit's row a write outside it reads at its own field's key"
 			] satisfies ReadonlyArray<BorrowFeature>,
 			check: (_, c: Case<BorrowFeature>) => (drawn: Drawn) =>
 				Effect.sync(() => {
@@ -116,6 +134,26 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/analysis/isolation/seals.ts",
+					original:
+						'\t\t\t\ts.writes.some((w) => w.relation === read.relation && w.op === "insert") &&\n',
+					replacement: "",
+					why: "A probe of a relation its statement inserts nothing into taken as an arbitration that fixes the row: a later point read of an insert-only fact at that key read as arbitrated, and the write it gates before it is no gate."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/seals.ts",
+					original:
+						"\t\treturn at.writers.insertOnly(read.relation) || at.writers.inUnit(read.relation)\n",
+					replacement: "\t\treturn at.writers.insertOnly(read.relation)\n",
+					why: "An arbitration of a unit's relation a role updates or deletes taken as no unique check's: an insert under a UNIQUE across units of a mutable relation faulted for the unit key the probe binds none of."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\t\tinUnit: (relation) => at.units.has(relation)\n",
+					replacement: "\t\tinUnit: () => true\n",
+					why: "Every relation taken as held by a unit: an arbitration of a relation a role changes outside every unit, whose occupant may be replaced, read as decided by its unique check."
+				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original: "\tif (place === undefined || !at.sealed.has(place.unit)) {\n",
@@ -159,6 +197,19 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 						'\t\t(law.held.kind === "unit" && at.units.get(o.relation)?.unit === law.held.unit) || sameUnit(o)\n',
 					replacement: "\t\tsameUnit(o)\n",
 					why: "A whole rule's occurrence in the unit that holds it, which the write borrows exclusively at the written row's key, faulted as though another call could make it true unseen: every unit-local containment of a learner's rows refused."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\tif (more.length === 0 && only.writes.length === 0) {\n",
+					replacement:
+						"\tif (only.writes.length === 0 && more.every((s) => s.writes.length === 0)) {\n",
+					why: "A read-only flight of several statements taken as needing no borrow, as one statement does: each statement reads a snapshot of its own at READ COMMITTED, so the flight is no serial call, and its unborrowed reads, faults, pass (edullm's learning-commons loader.loads and reader.loads are one-statement flights; a two-statement one keeps its faults)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\tif (key.every((c) => c !== undefined && held.has(c))) {\n",
+					replacement: "\tif (key.length < 0) {\n",
+					why: "A sealed unit's row read at the unit key the written row's own field holds, from a write outside the unit, faulted as another call's to make true unseen, though the founding's rows there are all committed or none and never change (qti-pie's ledger at hub trunk ae1c5a38: ClosedSnapshot's and LinearPresentations' witnesses over Package-sealed TestMember and TestPart from Learner-unit writes, 10 law faults in 6 members)."
 				}
 			]
 		}

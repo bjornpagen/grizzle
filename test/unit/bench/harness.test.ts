@@ -42,7 +42,7 @@ export const outcomesRetriesAndLoadsRetryExactlyWhatGrizzleClassifiesAsATransien
 			"committed after a retry",
 			"the policy ran out",
 			"a refusal ended it",
-			"a unique abort retried",
+			"a deadlock retried",
 			"a unique violation not retried",
 			"labelled"
 		] satisfies ReadonlyArray<Reached<RetryFeature>>,
@@ -52,18 +52,17 @@ export const outcomesRetriesAndLoadsRetryExactlyWhatGrizzleClassifiesAsATransien
 				assert.deepEqual(ran, model)
 				if (ran.outcome.kind === "committed") {
 					c.note(ran.attempts === 1 ? "committed at once" : "committed after a retry")
-				} else if (reasonOf(r, Arr.getUnsafe(r.steps, ran.attempts - 1)) === undefined) {
+				} else if (reasonOf(Arr.getUnsafe(r.steps, ran.attempts - 1)) === undefined) {
 					c.note("a refusal ended it")
 				} else {
 					c.note("the policy ran out")
 				}
-				for (const step of Arr.take(r.steps, ran.attempts)) {
+				for (const [i, step] of Arr.take(r.steps, ran.attempts).entries()) {
 					if (step.kind === "refused" && (step.code === "23505" || step.code === "23P01")) {
-						c.note(
-							reasonOf(r, step) === undefined
-								? "a unique violation not retried"
-								: "a unique abort retried"
-						)
+						c.note("a unique violation not retried")
+					}
+					if (step.kind === "refused" && step.code === "40P01" && i < ran.attempts - 1) {
+						c.note("a deadlock retried")
 					}
 				}
 				if (Arr.some(ran.retries, (d) => d.label !== undefined)) {
@@ -78,11 +77,10 @@ export const outcomesRetriesAndLoadsRetryExactlyWhatGrizzleClassifiesAsATransien
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/outcomes/index.ts",
-				original:
-					"\tconst found = Arr.findFirst(uniqueAborts, (u) => u.constraint === failure.constraint)",
-				replacement: "\tconst found = Arr.findFirst(uniqueAborts, (u) => true)",
-				why: "Operator mutant (boolean-return) at packages/grizzle/src/adapter/outcomes/index.ts:255 in transientFailureOf: `u.constraint === failure.constraint` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				file: "packages/grizzle/src/adapter/errors/execution.ts",
+				original: "\t\t? new TransientFailure({ reason: new Deadlock(), error })\n",
+				replacement: "\t\t? undefined\n",
+				why: "A deadlock's 40P01 is read as no TransientFailure: the harness ends an operation at its deadlock where the model retries it, and the property fails."
 			}
 		]
 	})

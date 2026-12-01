@@ -17,7 +17,7 @@ import { type CompiledWrite, compileWrite } from "#compiler/write/program/compil
 import { servedMembers } from "#compiler/write/program/served-members.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
+import { testArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
 import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
 
 /** A ChangeSet value as db.apply parses it where it enters: one the builders made always parses. */
@@ -49,7 +49,7 @@ const compiledUnder = (
 	}
 	return compileWrite(world.checked, change.desc, {
 		...writeOptionsOf(artifacts, claims, noClock, transactionClock),
-		level: "serializable"
+		locks: writeLocks(artifacts)
 	})
 }
 

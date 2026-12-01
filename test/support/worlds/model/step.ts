@@ -116,9 +116,9 @@ const snapshotView = (state: ModelState, s: DbSessionState): ModelState =>
  * (42501, the server's refusal); then the snapshot guard, refusing as
  * `migrating` while a folder is unfinished and as `migrated` once a migration completed past the Db's snapshot. Either
  * refusal runs nothing, retires nothing and leaves the connection clean; past them the call runs on the live state, the
- * one its snapshot describes. Past the lock, any call that sends SQL may also fail with TransientFailure
- * SerializationFailure, changing nothing (docs/errors-and-concurrency.md "Transactions and concurrency"): once SSI summarizes old committed transactions under
- * load, it refuses a transaction with no other session beside it in the case.
+ * one its snapshot describes. No transaction overlaps the call while it runs, a world taking one action at a time, so
+ * no branch is a TransientFailure: a deadlock, a put target conflict and an unseen occupant (types.ts TransientReason)
+ * each need a concurrent transaction's commit or wait during the call.
  */
 const dbCall = (
 	state: ModelState,
@@ -138,16 +138,9 @@ const dbCall = (
 				return [{ observation: { kind: "refused", sqlstate: "42501" }, next: state }]
 			}
 			const reason = staleReason(state, s)
-			const transient: Branch = {
-				observation: { kind: "transient", reason: "SerializationFailure" },
-				next: state
-			}
-			return Arr.append(
-				reason === undefined
-					? called.sql()
-					: [{ observation: { kind: "stale-snapshot", reason }, next: state }],
-				transient
-			)
+			return reason === undefined
+				? called.sql()
+				: [{ observation: { kind: "stale-snapshot", reason }, next: state }]
 		}
 	}
 }
@@ -181,11 +174,12 @@ const meetsRelations = (statement: DirectStatement): boolean => {
 }
 
 /**
- * Whether PostgreSQL's SSI may refuse a direct writer's statement, or its COMMIT, with 40001 (docs/errors-and-concurrency.md "Transactions and concurrency"): its
- * transaction is open and SERIALIZABLE, and it meets a relation, the statement itself or, for its COMMIT, one statement
- * it ran. Once SSI summarizes old committed transactions under load it treats their reads and writes as concurrent with
- * any transaction whose snapshot the cluster's oldest transaction holds back, so a transaction with no other session
- * beside it in the case may meet it too. A transaction below SERIALIZABLE takes no part in SSI.
+ * Whether PostgreSQL's SSI may refuse a direct writer's statement, or its COMMIT, with 40001: its transaction is open
+ * and SERIALIZABLE, a level a direct writer chooses for itself, and it meets a relation, the statement itself or, for
+ * its COMMIT, one statement it ran. Once SSI summarizes old committed transactions under load it treats their reads and
+ * writes as concurrent with any transaction whose snapshot the cluster's oldest transaction holds back, so a
+ * transaction with no other session beside it in the case may meet it too. A transaction below SERIALIZABLE takes no
+ * part in SSI.
  */
 const serializable = (session: DirectSessionState, statements: ReadonlyArray<DirectStatement>) =>
 	session.transaction === "open" &&
@@ -281,10 +275,10 @@ const readCall = (
 /**
  * Every outcome the README allows for one action from one state, each with the state it leads to. Concurrency is not
  * here: one action runs at a time, and a race is a fold of `step` over serial orders. SSI's serialization failure,
- * which PostgreSQL may raise in any SERIALIZABLE transaction, is: a Db call's TransientFailure (dbCall), a direct
- * statement's or COMMIT's 40001 (`serializable`), each changing nothing. A migration or drift run that lands an
- * installation leads to a state awaiting its names (Landed, settle). An action naming a session that is closed, never
- * opened, or of the wrong kind is refused as a stale handle and changes nothing.
+ * which PostgreSQL may raise in a direct writer's SERIALIZABLE transaction, is: a direct statement's or COMMIT's 40001
+ * (`serializable`), changing nothing; no grizzle transaction runs SERIALIZABLE, so a Db call meets none. A migration or
+ * drift run that lands an installation leads to a state awaiting its names (Landed, settle). An action naming a session
+ * that is closed, never opened, or of the wrong kind is refused as a stale handle and changes nothing.
  */
 export const step = (state: ModelState, action: Action): Arr.NonEmptyReadonlyArray<Allowed> => {
 	switch (action.kind) {

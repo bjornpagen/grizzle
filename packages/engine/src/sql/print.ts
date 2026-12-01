@@ -11,7 +11,6 @@ import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import {
 	BlockLines,
 	CommentedLines,
@@ -69,7 +68,6 @@ import {
 	type LiteralValue,
 	type Merge,
 	type MergeWhen,
-	type MetKey,
 	type NamedGrantObjects,
 	type ObjectName,
 	type OnConflict,
@@ -96,6 +94,7 @@ import {
 	type TableConstraint,
 	tableConstraints,
 	type Target,
+	type TransactionSnapshot,
 	type TransitionEvent,
 	transitionTables,
 	type TriggerEvent,
@@ -225,10 +224,10 @@ const aliasedTable = (table: ObjectName, alias: string): string =>
 		? printObjectName(table)
 		: `${printObjectName(table)} AS ${quoteIdent(alias)}`
 
-/** Each isolation level as BEGIN ISOLATION LEVEL spells it. */
-const isolationLevels: { readonly [I in Isolation]: string } = {
-	serializable: "SERIALIZABLE",
-	readCommitted: "READ COMMITTED"
+/** Each transaction snapshot's isolation level as BEGIN ISOLATION LEVEL spells it (sql/ast.ts TransactionSnapshot). */
+const isolationLevels: { readonly [S in TransactionSnapshot]: string } = {
+	statement: "READ COMMITTED",
+	transaction: "REPEATABLE READ"
 }
 
 /** A constraint trigger's row event as CREATE CONSTRAINT TRIGGER spells it. */
@@ -1135,39 +1134,6 @@ const printFromItem = (item: FromItem): string => {
 				[...item.by.columns.map((c) => boundColumn(item.inner, c)), ...item.filter],
 				probeTail(item.inner, item.by)
 			)
-		case "met":
-			return printDriven(
-				item.table,
-				item.inner,
-				item.columns,
-				item.alias,
-				[...item.key.map((k) => metBound(item.inner, k, item.rows)), ...item.filter],
-				"LIMIT 1"
-			)
-		case "metRows": {
-			const sides = [
-				...item.columns,
-				...item.key
-					.filter((k) => !item.columns.some((c) => c.column === k.column))
-					.map((k) => ({ column: k.column, returned: k.from }))
-			]
-			const at = (table: string, columns: ReadonlyArray<string>): string =>
-				columns.map((c) => `${quoteIdent(table)}.${quoteIdent(c)}`).join(", ")
-			const names = sides.map((c) => c.column)
-			const proposedArm = `SELECT ${at(item.scan, names)}, false FROM ${quoteIdent(item.proposed)} AS ${quoteIdent(item.scan)}`
-			const returnedArm = `SELECT ${at(
-				item.returned,
-				sides.map((c) => c.returned)
-			)}, true FROM ${quoteIdent(item.insert)} AS ${quoteIdent(item.returned)}`
-			const partition = at(
-				item.sides,
-				item.key.map((k) => k.column)
-			)
-			const hit = `${inCatalog("bool_or")}(${quoteIdent(item.sides)}.${quoteIdent(item.marker)}) OVER (PARTITION BY ${partition}) AS ${quoteIdent(item.hit)}`
-			const marked = `SELECT ${at(item.sides, [...names, item.marker])}, ${hit} FROM (${proposedArm} UNION ALL ${returnedArm}) AS ${quoteIdent(item.sides)}(${printIdentList([...names, item.marker])})`
-			const columns = item.columns.map((c) => c.column)
-			return `(SELECT ${at(item.marked, columns)} FROM (${marked}) AS ${quoteIdent(item.marked)} WHERE NOT ${quoteIdent(item.marked)}.${quoteIdent(item.hit)}) AS ${quoteIdent(item.alias)}(${printIdentList(columns)})`
-		}
 		case "cte":
 			return item.alias === undefined
 				? quoteIdent(item.name)
@@ -1230,14 +1196,6 @@ const boundColumn = (inner: string, c: ProbeColumn): Expr => ({
 	schema: c.schema
 })
 
-/** A met row's column bound to a stored one: `"<inner>"."<column>" = "<rows>"."<from>"`, at its operator. */
-const metBound = (inner: string, k: MetKey, rows: string): Expr => ({
-	kind: "binary",
-	op: "=",
-	left: { kind: "column", table: inner, column: k.column },
-	right: { kind: "column", table: rows, column: k.from },
-	schema: k.schema
-})
 
 /** What follows a probe's WHERE: a key's LIMIT 1, its bound rows' OFFSET 0, a group's ORDER BY over its order columns, a group's last row's
  * ORDER BY them descending and LIMIT 1. */
@@ -1653,9 +1611,6 @@ const conflictWhere = (out: Lines, where: Expr | undefined): void => {
 const conflictLines = (out: Lines, conflict: OnConflict): void => {
 	if (conflict.kind === "constraint") {
 		return out.line(`ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)} DO NOTHING`)
-	}
-	if (conflict.kind === "every") {
-		return out.line("ON CONFLICT DO NOTHING")
 	}
 	const action = conflict.action
 	const head = `ON CONFLICT (${printIdentList(conflict.columns)})`
@@ -2727,16 +2682,6 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return writeConstant(out, statement, "CREATE FUNCTION")
 		case "stubConstant":
 			return writeStubConstant(out, statement)
-		case "createGuardTrigger": {
-			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
-			const clauses = out.nested()
-			clauses.line(
-				`BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${printObjectName(statement.table)}`
-			)
-			return clauses.line(
-				`FOR EACH STATEMENT EXECUTE FUNCTION ${printObjectName(statement.function)}()`
-			)
-		}
 		case "createImmutableGuardTrigger": {
 			const [head, firing, execute] = guardTriggerClauses(
 				statement.on,
@@ -2850,16 +2795,18 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`LOCK TABLE ${statement.tables.map(printObjectName).join(", ")} IN ${statement.mode} MODE${statement.wait === "nowait" ? " NOWAIT" : ""}`
 			)
-		case "beginRead":
-			return out.line("BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY")
-		case "beginWrite":
-			return out.line(`BEGIN ISOLATION LEVEL ${isolationLevels[statement.isolation]}`)
+		case "begin":
+			return out.line(
+				`BEGIN ISOLATION LEVEL ${isolationLevels[statement.snapshot]}${statement.access === "readOnly" ? " READ ONLY" : ""}`
+			)
 		case "commit":
 			return out.line("COMMIT")
 		case "rollback":
 			return out.line("ROLLBACK")
 		case "setConstraintsImmediate":
-			return out.line("SET CONSTRAINTS ALL IMMEDIATE")
+			return out.line(
+				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} IMMEDIATE`
+			)
 		case "fillStored":
 			out.line(
 				`INSERT INTO ${printObjectName(statement.table)} (${printIdentList(statement.columns)})`
@@ -2921,7 +2868,6 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "packConstant":
 		case "createConstant":
 		case "stubConstant":
-		case "createGuardTrigger":
 		case "guardBracket":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
@@ -2937,8 +2883,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "grantColumns":
 		case "comment":
 		case "lockTable":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":

@@ -107,8 +107,6 @@ export type IdentityKind =
 	| "ledgerHeadCheck"
 	| "proofs"
 	| "proofsKey"
-	| "isolationGuard"
-	| "isolationTrigger"
 	| "immutableGuard"
 	| "immutableTrigger"
 	| "immutableTruncateTrigger"

@@ -15,8 +15,8 @@ import type { Advice } from "#compiler/core/advice.ts"
  * it sends a read's statement itself, or counts what it sends. The call's statement takes its rows as they arrive
  * (wire/batch.ts RowIntake).
  *
- * Sends the statement on a session leased from the Db's pool, in one transaction of its read frame, SERIALIZABLE
- * READ ONLY, as the Db's read runs.
+ * Sends the statement on a session leased from the Db's pool, in one transaction of its read frame, READ ONLY, as the
+ * Db's read runs.
  */
 export const flown = (
 	ctx: Pick<ServedDbContext, "pool" | "prologue">,

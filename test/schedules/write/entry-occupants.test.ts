@@ -1,38 +1,36 @@
 /**
- * A query entry's insertion races a commit at its key: an occupant its snapshot cannot see fails the call with 40001,
- * outside the entry or inside it, never a 42501, and the call's retry answers as the serial order W, then A, does.
+ * A query entry's insertion races a commit at its key: the call waits at its key's borrow, never at the arbiter, and
+ * answers on its first try as the serial order W, then A, does, never a 42501.
  *
- * README, "Rows an insertion met": a role that inserts through a query entry runs at SERIALIZABLE, since the certifier
- * reads its precheck's key probe as a read it states no fact of (write/insert/protocol.ts buildInsert). Its precheck
- * refuses a row outside the entry that the snapshot holds at a key the call states, on the key's law; a row committed
- * after the snapshot fails the call with 40001 before PostgreSQL judges it by any policy (nodeModifyTable.c
- * ExecOnConflictSelect and ExecCheckTIDVisible, PostgreSQL 19, which judge the row's visibility first), a
- * SerializationFailure, and the retry's precheck refuses an outside row on the key's law. At READ COMMITTED,
- * PostgreSQL 19 would judge an outside row by the role's SELECT policy before any WHERE and raise 42501, which is why
- * the certificate's level is part of the domain.
+ * docs/schema.md, "Units": Seat sits under the unit SeatAt, keyed by its id, so every call that writes a seat holds that
+ * id exclusively from before its first read until it commits. The role `holder` inserts through MySeat, the seats of the
+ * session's subject: its precheck refuses a row outside the entry at a key the call states, on the key's law, and the
+ * insert's ON CONFLICT DO SELECT meets the entry's own rows. At READ COMMITTED a row committed past the precheck's
+ * statement snapshot would reach the arbiter, where PostgreSQL 19 judges an outside row by the role's SELECT policy
+ * before any WHERE and raises 42501 (nodeModifyTable.c ExecOnConflictSelect); the borrow orders the call after every
+ * commit at its id, so its precheck's snapshot holds that row and no such row reaches the arbiter. The call's ids are an
+ * input's field its statements read through a carrier (write/carriers/carriers.ts), which binds the borrow at them
+ * (program/isolation/extract.ts Statement `settings`).
  *
- * Seat(id, team, holder) is keyed by id. The role `holder` inserts MySeat, the seats of the session's subject, and Gate,
- * and nothing else. Its workload is `take`, an insertion of a seat through MySeat that reads back the seats it added
- * and met, and `held`, an insertion of a seat and then, in a later stratum, of a Gate row. Two served writers run as two
- * subjects: W runs `held` as carl or as ann, and the owner holds Gate in SHARE mode, so W's seat is written and
- * uncommitted when its Gate insert waits; A runs `take` as ann then, past its precheck, which cannot see W's seat, to
- * the arbiter, where it waits for W; the owner's COMMIT lets W commit, and A's statement meets W's seat. A is called as
- * an application calls it, again after each TransientFailure (schedules/grizzle.ts untilAnswered).
+ * Seat(id, team, holder) is keyed by id. The role `holder` inserts MySeat and Gate, and nothing else. Its workload is
+ * `take`, an insertion of a seat through MySeat that reads back the seats it added and met, and `held`, an insertion of
+ * a seat and then, in a later stratum, of a Gate row. Two served writers run as two subjects: W runs `held` as carl or
+ * as ann, and the owner holds Gate in SHARE mode, so W's seat is written and uncommitted, its id borrowed, when its Gate
+ * insert waits; A runs `take` as ann then and waits for W at the borrow of its id; the owner's COMMIT lets W commit, and
+ * A's statements meet W's seat.
  *
  * Box: W's subject, carl (outside ann's entry) or ann (inside it); A's seat at W's id or at another, and at W's team or
  * at another. Exhausted.
  *
  * Properties, per case:
- * - generate certifies holder SERIALIZABLE.
  * - A waits for W exactly where it requests W's id, and never where it requests another.
- * - At W's id A's first calls fail with SerializationFailure alone, and at another id none fails.
+ * - A answers on its first call.
  * - A answers the serial order W, then A: at W's id, carl's seat refuses the call on Seat's key law, the witness A's
  *   submitted id; ann's own seat met as an exact repeat is unchanged, read back whole as met; ann's own seat at another
  *   team refuses the call on the key law; at another id A inserts its seat, reading it back as added.
  * - The table ends as that serial order leaves it.
  *
- * Oracle: specification, the serial order W, then A, over the stated seats, with the SerializationFailure of a call
- * whose snapshot misses W's commit at its key.
+ * Oracle: specification, the serial order W, then A, over the stated seats.
  */
 
 import { assert, deepEquals } from "@bjornpagen/testing/assert"
@@ -66,15 +64,15 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { tokenOf } from "#test/support/worlds.ts"
 
 /**
- * A query entry's insertion racing a commit at its key fails at an occupant past its snapshot, and its retry answers serially.
+ * A query entry's insertion racing a commit at its key waits at its key's borrow and answers serially on its first try.
  */
-export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsSnapshotAndItsRetryAnswersSerially =
+export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAnswersSeriallyOnItsFirstTry =
 	property.exhaust(finite(raceGen), {
 		needs: { rigged: Substrate.fresh(seatsRig) },
 		situations: [
-			"an outside seat committed past the snapshot: 40001, then refused on the key's law",
-			"an own seat committed past the snapshot: 40001, then met as an exact repeat",
-			"an own seat at another team committed past the snapshot: 40001, then refused on the key's law",
+			"an outside seat committed at the borrowed id: refused on the key's law",
+			"an own seat committed at the borrowed id: met as an exact repeat",
+			"an own seat at another team committed at the borrowed id: refused on the key's law",
 			"a free id, inserted without waiting"
 		] satisfies ReadonlyArray<Reached<RaceFeature>>,
 		check:
@@ -108,11 +106,6 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 								writeAnswerOf(
 									db.workload.take.once({ params: {}, facts: { insert: { MySeat: [] } } })
 								)
-							)
-							assert.equal(
-								a.ctx.isolation,
-								"serializable",
-								"generate certifies holder SERIALIZABLE"
 							)
 							const { owner } = yield* openActors(s, {
 								owner: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -178,13 +171,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 							const aRow = `${request.id},${request.team},u_ann`
 							assert.ok(Result.isSuccess(ranA), `A answers, never fails: ${Formatter.format(ranA)}`)
 							const { refused, answered: answer } = ranA.success
-							assert.ok(
-								c.sameId
-									? Arr.isReadonlyArrayNonEmpty(refused) &&
-											Arr.every(refused, (reason) => reason === "SerializationFailure")
-									: refused.length === 0,
-								`A's calls fail with SerializationFailure alone exactly where it requests W's id: ${Formatter.format(refused)}`
-							)
+							assert.deepEqual(refused, [], "A answers on its first call")
 							if (!c.sameId) {
 								assert.ok(
 									answer._tag === "accepted" &&
@@ -207,7 +194,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 								)
 								assert.deepEqual(final, [wRow], "the table holds W's seat")
 								k.note(
-									"an own seat committed past the snapshot: 40001, then met as an exact repeat"
+									"an own seat committed at the borrowed id: met as an exact repeat"
 								)
 								return
 							}
@@ -221,8 +208,8 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 							assert.deepEqual(final, [wRow], "the table holds W's seat alone")
 							k.note(
 								c.outside
-									? "an outside seat committed past the snapshot: 40001, then refused on the key's law"
-									: "an own seat at another team committed past the snapshot: 40001, then refused on the key's law"
+									? "an outside seat committed at the borrowed id: refused on the key's law"
+									: "an own seat at another team committed at the borrowed id: refused on the key's law"
 							)
 						}),
 						Substrate,
@@ -231,16 +218,22 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 				),
 		oracle: {
 			kind: "specification",
-			name: "the serial order W, then A, over the stated seats, with the SerializationFailure of a call whose snapshot misses W's commit at its key"
+			name: "the serial order W, then A, over the stated seats"
 		},
 		box: "W as carl or as ann; A's seat at W's id or another, at W's team or another",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\tif (isNonEmpty(r.own)) {\n",
-				replacement: "\t\tif (false) {\n",
-				why: "A role's own reasons for SERIALIZABLE are dropped: holder, whose query entry's precheck probe is a read it states no fact of, is certified READ COMMITTED, where an occupant past its snapshot is judged by the SELECT policy (42501) instead of failing with 40001."
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\t\t\t\ttake(place.unit, "exclusive", site)\n',
+				replacement: '\t\t\t\ttake(place.unit, "shared", site)\n',
+				why: "A write borrows its unit's key shared: A no longer waits for W at the borrow, its precheck's snapshot misses W's seat, and the arbiter meets it, where an outside seat is judged by the SELECT policy (42501)."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\t\t\t\t\tconst by = setting === undefined ? undefined : statement.settings.get(setting)\n",
+				replacement: "\t\t\t\t\t\tconst by = undefined\n",
+				why: "A carrier's columns carry no binding: holder's statements read the call's ids through a carrier, so no borrow binds Seat's unit at them, generate refuses the role (BorrowRefused), and the rig never installs."
 			}
 		]
 	})

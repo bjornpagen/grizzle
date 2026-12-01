@@ -1966,15 +1966,13 @@ const withColumns = (
 		case "alterRowType":
 		case "adoptRole":
 		case "endHolders":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
 		case "createJudgeLog":
 		case "guardBracket":
 		case "createExtension":
 		case "lockTable":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":
@@ -2054,7 +2052,6 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "createPublication":
 		case "dropPublication":
 		case "createLiveSecret":
-		case "createGuardTrigger":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
@@ -2062,8 +2059,7 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "guardBracket":
 		case "createExtension":
 		case "lockTable":
-		case "beginRead":
-		case "beginWrite":
+		case "begin":
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":

@@ -166,8 +166,8 @@ type ReadAt<L> = QueryAt<L> | OrderedAt<L> | Paged<OrderedAt<L>> | KeyAt<L>
 
 /**
  * A program of a workload over S, over S or a level below it, L: a read, live or answered (Answered), a ChangeSet, or
- * one of a query, an ordered query or a ChangeSet with parameters bound to the database's clock (Clocked). A read's
- * isolation is no part of it: generate infers it (core/isolation.ts ReadIsolation). What a ChangeSet writes is each
+ * one of a query, an ordered query or a ChangeSet with parameters bound to the database's clock (Clocked). A read
+ * states no isolation: each runs as one statement READ COMMITTED READ ONLY. What a ChangeSet writes is each
  * member's check (WritesWithin), so its refusal names the rule.
  */
 type ProgramAt<L> =

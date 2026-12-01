@@ -1,6 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Fence } from "#compiler/analysis/isolation/certify.ts"
-import type { RoleIsolation } from "#compiler/core/certificate.ts"
+import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -10,12 +9,10 @@ import type { ServedTypes } from "#compiler/physical/ddl/domains.ts"
 import type { InstallOptions } from "#compiler/physical/install/compile.ts"
 import {
 	type InstallExtension,
-	loginFences,
 	type RoleCarriers,
 	noCarriers,
-	noCertificates,
+	noBorrows,
 	noContribution,
-	noFences,
 	noWorldViews,
 	noCalls,
 	type RoleCall,
@@ -52,30 +49,28 @@ export const workloadExtension = (workload: WorkloadPhysical): InstallExtension 
 					)
 				),
 	params: () => Result.ok(workload.params),
-	certifies: noCertificates,
+	borrows: noBorrows,
 	carriers: noCarriers,
 	calls: noCalls,
 	live: noLive,
-	fences: noFences,
 	worldViews: noWorldViews
 })
 
 /**
  * The served workload's extension: the workload's (workloadExtension), its parameters' types among it; its programs,
  * each with the plan of every statement its served file may send, whose reads' requests the installation asks an index
- * for (physical/install/compile.ts); the
- * certificate of every role of every login its plan certified (program/workload/compile.ts servedWorkload), which the
- * installation's guards follow; the roles whose served ChangeSets fill a carrier, which it grants EXECUTE on what the
- * CHECKs of their columns' domains call; the roles whose served programs reach a declared function, which it grants
- * EXECUTE on the function; its live plan; and the relations each login fences, on which it grants the login MAINTAIN.
+ * for (physical/install/compile.ts); the borrows of every served write and what every role may write
+ * (program/workload/compile.ts servedWorkload), which the installation orders its locks over; the roles whose served
+ * ChangeSets fill a carrier, which it grants EXECUTE on what the CHECKs of their columns' domains call; the roles whose
+ * served programs reach a declared function, which it grants EXECUTE on the function; and its live plan.
  */
 export const servedWorkloadExtension = (
 	workload: WorkloadPhysical & {
-		readonly certification: ReadonlyArray<RoleIsolation>
+		readonly borrows: ReadonlyArray<BorrowsAt>
+		readonly writes: ReadonlyArray<InstalledWrite>
 		readonly carriers: ReadonlyArray<RoleCarriers>
 		readonly calls: ReadonlyArray<RoleCall>
 		readonly live: LivePlan
-		readonly fences: ReadonlyArray<Fence>
 		readonly programs: ReadonlyArray<ServedProgram>
 		readonly worldViews: ReadonlyArray<RoleWorldViews>
 	}
@@ -86,11 +81,10 @@ export const servedWorkloadExtension = (
 			...c,
 			programs: workload.programs
 		})),
-	certifies: workload.certification,
+	borrows: { members: workload.borrows, writes: workload.writes },
 	carriers: workload.carriers,
 	calls: workload.calls,
 	live: workload.live,
-	fences: loginFences(workload.fences),
 	worldViews: workload.worldViews
 })
 

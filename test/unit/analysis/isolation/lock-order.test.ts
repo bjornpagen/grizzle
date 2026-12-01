@@ -12,12 +12,17 @@
  * Features: an order with no edge, a flight lock before a judge lock, a held site's lock before the lock it keys, a found
  * key's lookup's lock before the lock it keys, a tie
  * broken by name, a lock only a held site names, a cycle of one, and a cycle of several locks.
+ *
+ * The installation's order (installationOrder) over the same members, beside an owned schema declaring some of the
+ * units A to E and a judge keeping some of them: the members' order with the judge's kinds, then every declared unit it
+ * does not place, by name; a cycle stays the members' cycle.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
-import { lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
+import { Array as Arr, Effect, Order } from "effect"
+import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import {
 	type Drawn,
@@ -47,7 +52,7 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 				for (const f of expected.features) {
 					c.note(f)
 				}
-				const got = lockOrder(drawn)
+				const got = lockOrder(drawn, [])
 				if (expected.order !== undefined) {
 					assert.deepEqual(
 						Arr.map(succeeded(got, "an order where one is"), lockName),
@@ -94,6 +99,83 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 					'\t\t...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))\n',
 				replacement: "",
 				why: "A held lookup a key is found by ranked anywhere: the call reads the row whose column keys the lookup under a lock it takes only later, so the found key moves before the lookup's own lock is taken (a chain of lookups, as qti-pie's ledger reads Package content at the package a learner's item session found at its stage holds)."
+			}
+		]
+	})
+
+/** A case of the installation's order: the members' borrows, the units the owned schema declares, and those its judge
+ * keeps. */
+interface Installed {
+	readonly members: Drawn
+	readonly declared: ReadonlyArray<string>
+	readonly judged: ReadonlyArray<string>
+}
+
+type InstalledFeature = "a declared unit no member borrows ranked" | "every declared unit borrowed"
+
+const unitsGen: Gen<ReadonlyArray<string>> = (s) =>
+	Arr.dedupe(s.draw(array(element(["A", "B", "C", "D", "E"] as const), { min: 0, max: 5 })))
+
+const installedGen: Gen<Installed> = (s) => {
+	const declared = s.draw(unitsGen)
+	return {
+		members: s.draw(drawnGen),
+		declared,
+		judged: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u))
+	}
+}
+
+/** The installation's order ranks every declared unit: the members' order with the judge's kinds, then each declared
+ * unit it leaves, by name. */
+export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersAndJudgeNeedByName =
+	property.explore(installedGen, {
+		needs: {},
+		situations: [
+			"a declared unit no member borrows ranked",
+			"every declared unit borrowed"
+		] satisfies ReadonlyArray<InstalledFeature>,
+		check: (_, c: Case<InstalledFeature>) => (drawn: Installed) =>
+			Effect.sync(() => {
+				const judge = Arr.map(drawn.judged, (unit) => ({ kind: "unit" as const, unit }))
+				const members = lockOrder(drawn.members, judge)
+				const got = installationOrder(
+					{
+						theory: {
+							upkeeps: Arr.map(drawn.judged, (unit) => ({ stored: { declared: { unit } } }))
+						},
+						owned: { units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)) }
+					},
+					drawn.members
+				)
+				if (!members.ok) {
+					assert.ok(!got.ok, "a cycle of the members' borrows is the installation's refusal")
+					return
+				}
+				const placed = new Set(Arr.map(members.value, lockName))
+				const rest = Arr.filter(
+					Arr.sort(drawn.declared, Order.String),
+					(u) => !placed.has(`unit ${u}`)
+				)
+				c.note(
+					rest.length > 0 ? "a declared unit no member borrows ranked" : "every declared unit borrowed"
+				)
+				assert.deepEqual(
+					Arr.map(succeeded(got, "the installation's order"), lockName),
+					[...Arr.map(members.value, lockName), ...Arr.map(rest, (u) => `unit ${u}`)],
+					"the members' and judge's order, then every declared unit it leaves, by name"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the installation's order: the members' and judge's least order, then each declared unit it leaves, by name"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\t\t\t\t\t\tplaced.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]\n',
+				replacement: "\t\t\t\t\t\t[]\n",
+				why: "The installation ranks only the kinds some member borrows: an ad-hoc ChangeSet served beside them that borrows another declared unit is refused UnrankedLock (test/pg/adapter/second-call, unit Row)."
 			}
 		]
 	})

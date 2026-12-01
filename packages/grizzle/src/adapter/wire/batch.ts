@@ -27,7 +27,6 @@ import {
 
 import {
 	AdviceUnloaded,
-	serializationRefusal,
 	type ReadError,
 	ReadFailure,
 	StaleSnapshot
@@ -61,10 +60,10 @@ import {
 import type { BindFrame } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
-	Isolation,
 	OutputRows,
 	Param,
-	SchemaFingerprint
+	SchemaFingerprint,
+	TransactionSnapshot
 } from "#compiler/plan/common.ts"
 
 /** A statement of a reviewed migration file, minted where migrate/input.ts splits a file into its statements. */
@@ -149,8 +148,10 @@ export interface BatchOutcome {
 
 /**
  * The transaction a flight runs its statements in: whether it writes, how it begins, and how it ends. A read-only
- * transaction is SERIALIZABLE READ ONLY and runs one statement (FramedStatements): it reads at once, tracked by SSI
- * while a SERIALIZABLE writer runs on the cluster. A read-write one begins at its role's level.
+ * transaction is READ COMMITTED READ ONLY and runs one statement (FramedStatements), one snapshot. A read-write one
+ * reads at a snapshot per statement, READ COMMITTED, every Db write's (borrow-checked, engine
+ * analysis/isolation/borrows.ts) and every migration file's, or at one for the whole transaction, REPEATABLE READ, the
+ * drift check's (engine sql/ast.ts TransactionSnapshot). No transaction runs SERIALIZABLE.
  */
 export type Transaction =
 	| {
@@ -159,7 +160,7 @@ export type Transaction =
 	  }
 	| {
 			readonly access: "readWrite"
-			readonly isolation: Isolation
+			readonly snapshot: TransactionSnapshot
 			readonly end: "COMMIT" | "ROLLBACK"
 	  }
 
@@ -170,7 +171,7 @@ export type Transaction =
  */
 export type Uncommitting =
 	| { readonly access: "readOnly"; readonly end: Transaction["end"] }
-	| { readonly access: "readWrite"; readonly isolation: "serializable"; readonly end: "ROLLBACK" }
+	| { readonly access: "readWrite"; readonly snapshot: TransactionSnapshot; readonly end: "ROLLBACK" }
 
 /**
  * What every transaction of a Db begins with, at the pipeline positions right after BEGIN, both run as the login (see
@@ -211,17 +212,16 @@ export const prologueOf = (
 })
 
 /**
- * What a Db transaction locks between its prologue's fence and the statement that takes its snapshot, as the login:
- * nothing, or a fenced write's LOCK TABLE ... IN EXCLUSIVE MODE of the relations its login fences that it writes, its
- * text named where generate served it (engine runtime/write/flight.ts WriteExclusion). A LOCK takes no snapshot, so its
- * transaction's snapshot follows the lock.
+ * What a Db transaction sends last, before COMMIT: nothing, or a write's SET CONSTRAINTS IMMEDIATE of the deferrable
+ * foreign keys its rows touch, its text named where generate served it (engine runtime/write/flight.ts WriteImmediate),
+ * so their checks run before the rule judge's at COMMIT. A refusal of it is a deferred constraint's, as COMMIT's is.
  */
-export type Exclusion =
+export type Immediate =
 	| { readonly kind: "none" }
-	| { readonly kind: "lock"; readonly statement: PreparedStatement }
+	| { readonly kind: "set"; readonly statement: PreparedStatement }
 
-/** A transaction that locks nothing before its snapshot: every read's, and an unfenced write's. */
-export const excludesNothing: Exclusion = { kind: "none" }
+/** A transaction that defers no foreign key check of its own: every read's. */
+export const nothingImmediate: Immediate = { kind: "none" }
 
 /**
  * A Db's transaction: framed as a transaction is, begun by the Db's prologue (see the header), and planned under
@@ -230,7 +230,7 @@ export const excludesNothing: Exclusion = { kind: "none" }
  */
 export type Frame = Transaction & {
 	readonly prologue: Prologue
-	readonly exclusion: Exclusion
+	readonly immediate: Immediate
 	readonly advice: Advice
 }
 
@@ -262,8 +262,8 @@ export type FlightFailure =
 	| AdviceUnloaded
 	| InputTooLarge
 
-/** The prologue's steps: the ledger's lock NOWAIT, a fenced write's lock (Exclusion), and the guard's call. */
-export type FenceStep = "lock" | "exclude" | "guard"
+/** The prologue's steps: the ledger's lock NOWAIT and the guard's call. */
+export type FenceStep = "lock" | "guard"
 
 /**
  * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
@@ -272,8 +272,6 @@ export type FenceStep = "lock" | "exclude" | "guard"
  */
 export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
 	switch (step) {
-		case "exclude":
-			return Option.none()
 		case "lock":
 			return failure.sqlstate === sqlstates.lockNotAvailable
 				? Option.some(new Migrating())
@@ -289,8 +287,7 @@ export const fenceReason = (step: FenceStep, failure: ServerError): Option.Optio
 
 /**
  * How a read surfaces a flight's failure: the fence's refusal and the guard's of a session without pg_plan_advice as
- * themselves, SERIALIZABLE's refusal as the TransientFailure
- * a write meets for it, any other refusal as the server's, and a session's failure as the session's.
+ * themselves, any other refusal as the server's, and a session's failure as the session's.
  */
 export const asReadFailure = (failure: FlightFailure): ReadError => {
 	switch (failure._tag) {
@@ -300,7 +297,7 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 		case "BatchRefused":
 		case "CommitRefused":
 		case "PrologueRefused":
-			return serializationRefusal(failure.failure) ?? new ReadFailure({ reason: failure.failure })
+			return new ReadFailure({ reason: failure.failure })
 		case "CommitLost":
 		case "ConnectionLost":
 		case "DriverFailure":
@@ -310,11 +307,11 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 	}
 }
 
-/** The BEGIN control of `transaction`: a read's, or a write's at its level. */
+/** The BEGIN control of `transaction`: a read's, or a write's at its snapshots. */
 const beginOf = (transaction: Transaction): TxControl =>
 	transaction.access === "readOnly"
 		? { kind: "begin", access: "readOnly" }
-		: { kind: "begin", access: "readWrite", isolation: transaction.isolation }
+		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot }
 
 /** A statement of a transaction as planned: its index among the transaction's statements. */
 interface PlannedStatement {
@@ -330,23 +327,31 @@ type Position<P> =
 	| { readonly kind: "begin" }
 	| { readonly kind: "prologue"; readonly step: P }
 	| PlannedStatement
+	| { readonly kind: "immediate" }
 	| { readonly kind: "end" }
 
 const beginStep: Position<never> = { kind: "begin" }
 
+const immediateStep: Position<never> = { kind: "immediate" }
+
 const endStep: Position<never> = { kind: "end" }
 
 /**
- * Whom a transaction runs as: the statements of the prologue it begins with, each at a step `P`, and how the flight
- * fails, as `F`, when the server refuses one for no reason of the session's. The login itself has no prologue, so
- * nothing of it is refused.
+ * Whom a transaction runs as: the statements of the prologue it begins with, each at a step `P`, how the flight fails,
+ * as `F`, when the server refuses one for no reason of the session's, and what it sends last before its end
+ * (Immediate). The login itself has no prologue, so nothing of it is refused, and sends nothing before its end.
  */
 interface Principal<P, F> {
 	readonly prologue: ReadonlyArray<{ readonly statement: BatchStatement; readonly step: P }>
 	readonly refused: (step: P, failure: ServerError) => F
+	readonly immediate: Immediate
 }
 
-const asLogin: Principal<never, never> = { prologue: [], refused: Function.absurd }
+const asLogin: Principal<never, never> = {
+	prologue: [],
+	refused: Function.absurd,
+	immediate: nothingImmediate
+}
 
 /**
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction: the Db's
@@ -369,18 +374,18 @@ const unadvisedAt = (step: FenceStep, failure: ServerError): boolean =>
 
 /**
  * A Db's role, entered by its prologue's two statements, both run as the login, the fence's lock and the statement
- * that calls the guard and enters the role, with the frame's exclusion, a fenced write's lock, between them, run as the
- * login too, before the snapshot. The guard's refusal of a session without pg_plan_advice is AdviceUnloaded, a
- * refusal the fence explains (fenceReason) StaleSnapshot, any other PrologueRefused.
+ * that calls the guard and enters the role, before the snapshot; and the frame's last statement before its end
+ * (Immediate). The guard's refusal of a session without pg_plan_advice is AdviceUnloaded, a refusal the fence explains
+ * (fenceReason) StaleSnapshot, any other PrologueRefused.
  */
 const asDb = (
 	frame: Frame
 ): Principal<FenceStep, PrologueRefused | StaleSnapshot | AdviceUnloaded> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
-		...exclusionSteps(frame.exclusion),
 		{ statement: enterOf(frame), step: "guard" }
 	],
+	immediate: frame.immediate,
 	refused: (step, failure) =>
 		unadvisedAt(step, failure)
 			? new AdviceUnloaded()
@@ -393,12 +398,6 @@ const asDb = (
 					() => new PrologueRefused({ failure })
 				)
 })
-
-/** The prologue step an exclusion sends: its lock, none for an exclusion of nothing. */
-const exclusionSteps = (
-	exclusion: Exclusion
-): ReadonlyArray<{ readonly statement: BatchStatement; readonly step: FenceStep }> =>
-	exclusion.kind === "lock" ? [{ statement: exclusion.statement, step: "exclude" }] : []
 
 /**
  * What of its transaction a flight carries: all of it, from BEGIN to its end (`whole`), every Db call's and every
@@ -457,6 +456,10 @@ const planOf = <P, F>(
 		pipeline.push(statement)
 	}
 	if (ends(carried)) {
+		if (principal.immediate.kind === "set") {
+			steps.push(immediateStep)
+			pipeline.push(principal.immediate.statement)
+		}
 		steps.push(endStep)
 		pipeline.push({ _tag: "control", control: { kind: "end", end: transaction.end } })
 	}
@@ -560,6 +563,11 @@ const failureAt = <P, F>(
 				operation: "begin",
 				ended: { by: "server", error: answer.error }
 			})
+		case "immediate":
+			if (answer._tag !== "refused") {
+				return lost(session, answer)
+			}
+			return new CommitRefused({ failure: answer.error })
 		case "end":
 			if (answer._tag !== "refused") {
 				return lost(session, answer)
@@ -1139,9 +1147,9 @@ const runEntered = <P, F>(
  * (`send`): it ran nothing, and the session is as it was.
  *
  * - Framing. A Sync per statement would commit each statement on its own, so the statements of a transaction run
- *   between BEGIN ISOLATION LEVEL SERIALIZABLE and COMMIT or ROLLBACK, both simple Query messages in the pipeline. After
- *   a refused statement the server answers every later one 25P02 without running it, and COMMIT answers ROLLBACK, so
- *   the transaction is atomic. A lone statement runs as its own implicit transaction, which commits at its Sync, with
+ *   between BEGIN, at the isolation level its Transaction names, and COMMIT or ROLLBACK, both simple Query messages in
+ *   the pipeline. After a refused statement the server answers every later one 25P02 without running it, and COMMIT
+ *   answers ROLLBACK, so the transaction is atomic. A lone statement runs as its own implicit transaction, which commits at its Sync, with
  *   neither (`runApart`).
  * - Roles. A transaction runs as the session's login itself (runTransaction, runAlongside: a migration's and
  *   admission's), or, framed for a Db (runFramed), as a role of the login behind the Db's prologue (Prologue), two
@@ -1431,32 +1439,27 @@ export const runAlongside = <A, E>(
 	)
 
 /**
- * A read of a Db: SERIALIZABLE READ ONLY, behind the Db's prologue, its one statement (FramedStatements), planned under
- * its program's `advice`.
+ * A read of a Db: READ COMMITTED READ ONLY, behind the Db's prologue, its one statement (FramedStatements), one
+ * snapshot, planned under its program's `advice`.
  */
 export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
 	access: "readOnly",
 	end: "COMMIT",
 	prologue,
-	exclusion: excludesNothing,
+	immediate: nothingImmediate,
 	advice
 })
 
 /**
- * A write of a Db at `isolation`, behind its prologue and `exclusion`: a change at its role's level, locking what its
- * login fences of what it writes, every statement it may send planned under `advice`.
+ * A write of a Db: READ COMMITTED read write, its flight borrow-checked (engine analysis/isolation/borrows.ts), behind
+ * its prologue, sending `immediate` last before COMMIT, every statement it may send planned under `advice`.
  */
-export const writeFrame = (
-	prologue: Prologue,
-	isolation: Isolation,
-	exclusion: Exclusion,
-	advice: Advice
-): Frame => ({
+export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Advice): Frame => ({
 	access: "readWrite",
-	isolation,
+	snapshot: "statement",
 	end: "COMMIT",
 	prologue,
-	exclusion,
+	immediate,
 	advice
 })
 

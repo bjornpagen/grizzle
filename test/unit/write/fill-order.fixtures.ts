@@ -26,7 +26,7 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt } from "#test/support/cells.ts"
-import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeLocks, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
 	admittedFillSpecGen,
 	type Axis,
@@ -572,7 +572,7 @@ export const guards = (spec: FillSpec, note: (situation: FillSituation) => void)
 							noClock,
 							transactionClock
 						),
-						level: "serializable"
+						locks: writeLocks(roleArtifacts)
 					})
 				)
 				const label = `a ${op} of ${written} under a role leaving out ${left}`

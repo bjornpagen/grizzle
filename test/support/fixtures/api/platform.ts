@@ -360,7 +360,8 @@ export const grantDebited = fold(
 )
 /**
  * A grant is debited at most its amount, however many requests spend it at once: two spenders of one grant both
- * rewrite its debited sum, so under SERIALIZABLE the second meets 40001.
+ * rewrite its debited sum, so the second borrows the grant's unit after the first has released it and judges the
+ * sum the first left.
  */
 export const grantWithinAmount = check("GrantWithinAmount", CreditGrant, (g) =>
 	g.le(g.debited, g.amount)

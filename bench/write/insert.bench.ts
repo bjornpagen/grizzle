@@ -1,5 +1,4 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Deferred, Effect, Fiber, Formatter } from "effect"
 import type { ApplyError } from "#adapter/errors/execution.ts"
 import {
@@ -37,8 +36,6 @@ import {
 	writePhases
 } from "#bench/write/support/writes.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { compileParsed, parsedChange } from "#compiler/plan/change.ts"
-import { noClock, transactionClock } from "#compiler/plan/common.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
@@ -56,21 +53,17 @@ import { refusedLaws, refusedEntries } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * R33: settle inserts in one statement, for repeated inserts and conflicts, its form by the level the write runs at.
+ * R33: settle inserts in one statement, for repeated inserts and conflicts.
  *
- * The gate states the protocol's statement forms (bench/harness/rules.ts R33). At SERIALIZABLE, complete facts into a
- * relation whose every native object is a unique object are settled by one INSERT … ON CONFLICT DO NOTHING arbitrating
- * every object, its met rows classified in the same statement (write/insert/protocol.ts Arbitration `every`, since
- * bdc6fb77, kept by cdf8da2d): a complete proposal reads no stored row for a fact it inserts. Every other insert of the
- * protocol, at READ COMMITTED or into a relation with a native object that is no unique object, is ON CONFLICT on its
- * arbiter's key DO SELECT (`returned`). Exact repeats return no row. This file reads each form off the compiled
- * program's audited AST: the SERIALIZABLE form of an immutable relation ordered by its key, of a `mutable` one and of a
- * pure set; and the DO SELECT of the immutable relation's insert compiled at READ COMMITTED. It runs the protocol with a grizzle writer (a Db opened through its login's served layer, applying
- * ChangeSets as members of its served workload) beside a direct SQL writer that takes on the same role through its
- * login:
- * - an identical insert in flight waits, then after its commit meets 40001, a TransientFailure, and the caller's second
- *   call is a repeat, an enumerated insert and a described one alike, since every write runs SERIALIZABLE, and after
- *   its abort is inserted; a committed different payload is a conflict with the key law; exact repeats are
+ * The gate states the protocol's statement forms (bench/harness/rules.ts R33). Every insert of the protocol runs READ
+ * COMMITTED and is ON CONFLICT on its arbiter's key DO SELECT (write/insert/protocol.ts `returned`), a pure set's as its
+ * own variant: an identical row in flight is waited for, then met. Exact repeats return no row. This file reads each
+ * form off the compiled program's audited AST: an immutable relation's insert, a `mutable` one's and a pure set's. It
+ * runs the protocol with a grizzle writer (a Db opened through its login's served layer, applying ChangeSets as members
+ * of its served workload) beside a direct SQL writer that takes on the same role through its login:
+ * - an identical insert in flight waits, then after its commit meets the committed row at its key, so its call is the
+ *   exact repeat, `no-change`, on its one try, an enumerated insert and a described one alike, and after its abort is
+ *   inserted; a committed different payload is a conflict with the key law; exact repeats are
  *   `no-change`. The insert in flight is reached by the substrate's lock-wait barrier: the grizzle writer's backend
  *   observed blocked by the direct writer's, never a poll on a clock;
  * - two concurrent overlapping additions to a relation whose only unique index is the primary key complete without
@@ -185,29 +178,6 @@ const doSelectOn = (insert: Insert, columns: ReadonlyArray<string>): boolean => 
 	)
 }
 
-/** Whether the insert's ON CONFLICT is DO NOTHING with no target, every unique object arbitrating (OnConflict `every`). */
-const everyDoNothing = (insert: Insert): boolean => insert.onConflict?.kind === "every"
-
-/**
- * The one INSERT of `changes` compiled for `d`'s role at READ COMMITTED (program/workload/change.ts compileParsed), the
- * level a role its certificate certifies READ COMMITTED is served at.
- */
-const readCommittedInsert = (d: OpenedDb, changes: unknown): Insert => {
-	const compiled = Engine.flatMap(parsedChange(d.role.schema, changes), (change) =>
-		compileParsed(d.role.artifacts, change, new Set(), "readCommitted", noClock, transactionClock)
-	)
-	if (!compiled.ok) {
-		throw new GateSetupError({ what: `the READ COMMITTED compile: ${compiled.error.message}` })
-	}
-	const [only, ...more] = Arr.flatMap(compiled.value.compiled.artifact.statements, (s) =>
-		insertsOf(s.ast)
-	)
-	if (only === undefined || more.length > 0) {
-		throw new GateSetupError({ what: "a READ COMMITTED insert of one INSERT" })
-	}
-	return only
-}
-
 const kinds = (xs: ReadonlyArray<{ readonly value: ObservedApply["value"] }>) =>
 	Arr.map(xs, (x) => x.value.kind)
 
@@ -220,13 +190,9 @@ const deadlocks = (l: LoadMeasure) => l.retries.bySqlstate["40P01"]
 const outcomeText = (o: ObservedApply) =>
 	`${o.value.kind}${o.failure.kind === "none" ? "" : ` ${o.failure.failure.sqlstate}`}`
 
-/** The first attempt met 40001 as a TransientFailure, and the caller's second call was the exact repeat. */
-const repeatedAfterConflict = (x: InFlight) =>
-	x.observed.value.kind === "transient" &&
-	x.observed.failure.kind === "refused" &&
-	x.observed.failure.failure.sqlstate === "40001" &&
-	x.second.kind === "called" &&
-	x.second.observed.value.kind === "no-change"
+/** The call in flight met the committed row on its one try: the exact repeat, with no wire failure. */
+const metAfterWait = (x: InFlight) =>
+	x.observed.value.kind === "no-change" && x.observed.failure.kind === "none"
 
 export default defineGate({
 	name: "write-insert",
@@ -394,7 +360,6 @@ export default defineGate({
 			const itemAst = theInsert(itemStatement)
 			const noteAst = theInsert(noteStatement)
 			const tagAst = theInsert(tagStatement)
-			const itemReadCommitted = readCommittedInsert(db, itemInsert(9n, 1))
 			const tagLabel = tagStatement.label
 
 			/**
@@ -513,7 +478,7 @@ export default defineGate({
 						dataDistribution: "fresh keys per round",
 						parameters: { writers: options.writers, rounds: options.rounds, keys: options.keys },
 						resultSemantics:
-							"per key one writer inserts and the others meet an exact repeat; a 40001 or a 40P01 is a TransientFailure, which the harness retries",
+							"per key one writer inserts and the others meet an exact repeat; a 40P01 is a TransientFailure, which the harness retries",
 						cacheState: warmedOnce
 					},
 					phases: {},
@@ -597,29 +562,22 @@ export default defineGate({
 			const r33: VerdictInput = {
 				checks: [
 					mechanism(
-						"at SERIALIZABLE an immutable relation's insert of complete facts is one statement whose one INSERT is ON CONFLICT DO NOTHING arbitrating every object, ordered by the key",
-						everyDoNothing(itemAst) &&
-							itemAst.source.kind === "query" &&
-							itemAst.source.query.orderBy.length > 0,
+						"an immutable relation's insert is one statement whose one INSERT is ON CONFLICT on its key DO SELECT",
+						doSelectOn(itemAst, [fx.columnName("Item", "id")]),
 						itemStatement.sql
 					),
 					mechanism(
-						"at SERIALIZABLE a mutable relation's insert of complete facts is ON CONFLICT DO NOTHING arbitrating every object",
-						everyDoNothing(noteAst),
+						"a mutable relation's insert is ON CONFLICT on its key DO SELECT",
+						doSelectOn(noteAst, [fx.columnName("Note", "id")]),
 						noteStatement.sql
 					),
 					mechanism(
-						"at SERIALIZABLE a pure set's insert is the pureSet variant, ON CONFLICT DO NOTHING arbitrating every object",
+						"a pure set's insert is the pureSet variant, ON CONFLICT on its key DO SELECT",
 						tagLabel.kind === "write" &&
 							tagLabel.result.kind === "insert" &&
 							tagLabel.result.variant === "pureSet" &&
-							everyDoNothing(tagAst),
+							doSelectOn(tagAst, [fx.columnName("Tag", "id")]),
 						tagStatement.sql
-					),
-					mechanism(
-						"at READ COMMITTED an immutable relation's insert is ON CONFLICT on its key DO SELECT",
-						doSelectOn(itemReadCommitted, [fx.columnName("Item", "id")]),
-						Formatter.format(itemReadCommitted.onConflict)
 					),
 					mechanism(
 						"two overlapping additions on a relation whose only unique index is the key never deadlock",
@@ -627,8 +585,8 @@ export default defineGate({
 						Formatter.format(overlapItem.retries)
 					),
 					equivalence(
-						"an enumerated insert waiting on an identical one in flight fails with a 40001 TransientFailure, and the caller's second call is the exact repeat",
-						repeatedAfterConflict(enumeratedRepeat),
+						"an enumerated insert waiting on an identical one in flight meets it once it commits, the exact repeat on its one try",
+						metAfterWait(enumeratedRepeat),
 						scheduleText(enumeratedRepeat)
 					),
 					equivalence(
@@ -637,8 +595,8 @@ export default defineGate({
 						scheduleText(enumeratedAbort)
 					),
 					equivalence(
-						"a described insert waiting on an identical one in flight fails with a 40001 TransientFailure, and the caller's second call is the exact repeat",
-						repeatedAfterConflict(describedRepeat),
+						"a described insert waiting on an identical one in flight meets it once it commits, the exact repeat on its one try",
+						metAfterWait(describedRepeat),
 						scheduleText(describedRepeat)
 					),
 					equivalence(

@@ -4,7 +4,6 @@ import { Array as Arr } from "effect"
 import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
-import type { Isolation } from "#compiler/core/isolation.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -135,8 +134,6 @@ interface ConservativeWriteOptions {
 	readonly reads: PhysicalNames
 	/** The statements the compilation's optimized artifact built, which an equal request shares. */
 	readonly share: StatementShare<EmittedSql>
-	/** The level the write runs at, the compiled write's (write/program/compile.ts CompiledWrite `level`). */
-	readonly level: Isolation
 	/** How its carriers are declared, the compiled write's (write/schedule/plan.ts WritePlan `declaring`). */
 	readonly carriers: CarrierDeclaring
 	/** What the write is compiled as, the compiled write's (write/program/compile.ts PrepareWriteOptions `world`): a
@@ -169,7 +166,6 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	const w: StatementWriting<EmittedSql> = writeContext(ir.dag, {
 		binding: costChosen,
 		templates,
-		level: options.level,
 		names: options.names,
 		reads: options.reads,
 		params: frontend.params,

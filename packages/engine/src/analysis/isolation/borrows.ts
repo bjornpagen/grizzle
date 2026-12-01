@@ -22,9 +22,11 @@
  *   its body reads (facts.ts Binding `stored` `uses`), a positive point lookup at a whole declared key bound so, or by
  *   the columns of rows such lookups find in turn (a chain, core/certificate.ts FoundKey): of an immutable fact or a
  *   relation no role writes (`learned`), or of a unit's rows at that unit's whole key (`held`), the call borrowing that
- *   unit shared there too, before the unit the lookup keys. A
+ *   unit shared there too, before the unit the lookup keys. A read of a family's members at its group, binding the
+ *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
+ *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
  *   read of the call's own rows, of a relation no role writes, an arbitration and a read of a row an arbitration
- *   fixed are sealed (certify.ts ReadSeal). Outside every unit, a positive whole-key or counted read of an
+ *   fixed are sealed (seals.ts ReadSeal). Outside every unit, a positive whole-key or counted read of an
  *   insert-only relation is an immutable fact, gated (below), its key bound to values the call holds once before its
  *   first snapshot: parameters, context fields, constants, or the fields of a learned lookup's row (factSeal); a negated or counted read, or an arbitration of no whole
  *   key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call can
@@ -33,19 +35,22 @@
  *   such fact its statement reads, and, after a statement that read one, with a row its call wrote; and no such fact is
  *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
  *   before the fact's writer, whatever later statement saw that writer's commit.
- * - A law a trigger holds. Of every witness a write breaks (certify.ts breaksAt), every occurrence but the written row
- *   is one no role's write can make true (certify.ts madeBy), or one the write holds (lawFaults' WitnessAt): a row of a
+ * - A law a trigger holds. Of every witness a write breaks (seals.ts breaksAt), every occurrence but the written row
+ *   is one no role's write can make true (seals.ts madeBy), or one the write holds (lawFaults' WitnessAt): a row of a
  *   unit the write borrows exclusively at the key the witness ties to the written row's (a whole rule's declared unit,
- *   facts.ts LawHolding `unit`, or the written row's own unit, analysis/theory/query.ts WitnessOccurrence `fields`), which
+ *   facts.ts LawHolding `unit`, or a unit the write holds at the written row's fields, its own or a family owner's,
+ *   writtenPlaces, analysis/theory/query.ts WitnessOccurrence `fields`), which
  *   every other write of it there borrows too, so the judge's read at COMMIT sees every write of it that committed
- *   before and none can commit until it ends; or an insert-only row such a row references by an immediate foreign key,
- *   present before it was written and never changed; or any row of a sealed unit such a row shows founded at the
- *   key the witness ties to it, every row of which its founding committed at once. A witness one of whose other occurrences references an inserted
+ *   before and none can commit until it ends; or an insert-only row such a row references by a foreign key, which every write checks before its
+ *   judge (runtime/write/flight.ts WriteImmediate), present before it was written and never changed; or any row of a sealed unit at the
+ *   unit key such a row's fields hold, or the key of a row of it such a row references, every row of which its founding
+ *   committed at once and none of which changes after (founds). A witness one of whose other occurrences references an inserted
  *   row so is that occurrence's writer's to judge: it writes only after the row is committed, held by these rules.
  * - Foreign keys are PostgreSQL's own, checked at READ COMMITTED by row locks on both sides: a referencing check finds
  *   its row and holds it, or refuses its call. A check of a unit's row some role updates or deletes, where a delete and
  *   an insert at one key in one transaction refuse a check that waited on the old row, is a read of the unit, held where
- *   the written row sits in that unit and its key references the unit key it holds, which the write borrows exclusively.
+ *   the write holds that unit at the key the foreign key carries from the written row (writtenPlaces), its own unit or a
+ *   family owner's, which the write borrows exclusively.
  *
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
@@ -57,11 +62,24 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import {
+	bindingText,
+	type CteUse,
+	type FieldBinding,
+	type MemberFacts,
+	type ReadFact,
+	type Reference,
+	type RelationFacts,
+	type StatementFacts,
+	type TriggerLaw,
+	type WriteFact
+} from "#compiler/analysis/isolation/facts.ts"
 import {
 	bodyAt,
 	breaksAt,
@@ -75,30 +93,24 @@ import {
 	type SealOfRead,
 	type SealView,
 	sealOf
-} from "#compiler/analysis/isolation/certify.ts"
-import {
-	bindingText,
-	type CteUse,
-	type FieldBinding,
-	type MemberFacts,
-	type ReadFact,
-	type Reference,
-	type RelationFacts,
-	type StatementFacts,
-	type TriggerLaw,
-	type WriteFact
-} from "#compiler/analysis/isolation/facts.ts"
+} from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
 import type {
 	Borrow,
+	BorrowFault,
 	BorrowLock,
 	FoundKey,
 	KeyField,
 	KeySite,
 	KeySource,
 	LockOrder,
-	LookupSite
+	LookupSite,
+	BorrowsAt,
+	MemberAt,
+	OrderEdge
 } from "#compiler/core/certificate.ts"
+import { CompileError } from "#compiler/core/errors.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
@@ -114,6 +126,36 @@ export interface UnitPlace {
 export interface UnitField {
 	readonly key: string
 	readonly field: string
+}
+
+/**
+ * The units a write of `relation`'s rows holds besides its own (UnitPlace, its fields `relation`'s): for each family
+ * it is the member of (facts.ts FamilyGroup) whose owner sits in a declared unit, the owner's unit, each of its key
+ * fields at the member field the group carries the owner field holding it to, where the group carries each. Every
+ * write of a member at a group writes its owner there, which borrows the owner's unit exclusively at the owner's key,
+ * so a read of the members at the group, a check of the owner's row, and a law's row of that unit at that key are
+ * each held by it.
+ */
+const ownerPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> =>
+	(at.relations.get(relation)?.families ?? []).flatMap((family): ReadonlyArray<UnitPlace> => {
+		const owner = at.units.get(family.owner)
+		if (owner === undefined) {
+			return []
+		}
+		const fields = owner.fields.flatMap((f): ReadonlyArray<UnitField> => {
+			const carried = family.group.find((g) => g.owner === f.field)
+			return carried === undefined ? [] : [{ key: f.key, field: carried.field }]
+		})
+		return isNonEmpty(fields) && fields.length === owner.fields.length
+			? [{ unit: owner.unit, fields }]
+			: []
+	})
+
+/** The units a write of `relation` holds at the written row's fields: its own unit's place, and each owner's
+ * (ownerPlaces). */
+const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> => {
+	const own = at.units.get(relation)
+	return [...(own === undefined ? [] : [own]), ...ownerPlaces(at, relation)]
 }
 
 /** The relation's fields that hold a unit's key, in the key's order. */
@@ -186,51 +228,15 @@ export const borrowInstallation = (
 	return { relations, units, made, changed, sealed }
 }
 
-/** The installation as certify.ts's seals read it: a relation no role writes is unwritten, one no role changes insert-only. */
+/** The installation as seals.ts's seals read it: a relation no role writes is unwritten, one no role changes insert-only. */
 const sealView = (at: BorrowInstallation): SealView => ({
 	relations: at.relations,
 	writers: {
 		unwritten: (relation) => !at.made.has(relation),
-		insertOnly: (relation) => !at.changed.has(relation)
+		insertOnly: (relation) => !at.changed.has(relation),
+		inUnit: (relation) => at.units.has(relation)
 	}
 })
-
-/** The site of a fault in a member's flight: a statement by its place, and the relation it reads, writes or checks. */
-export interface FaultSite {
-	readonly statement: number
-	readonly relation: string
-}
-
-/**
- * Why a site of a member is not proven:
- *
- * - `update`, `delete`: it changes rows of a relation outside every unit;
- * - `insert`: it inserts into a relation outside every unit that some role updates or deletes, so no append there is
- *   decided by its key alone;
- * - `key`: it reads or writes a unit's rows at no key it can borrow: the unit's key fields are not all bound to the
- *   call's bindings (`missing`, the unit's fields it does not bind);
- * - `borrow`: it reads rows another call can write, outside every unit, by no whole key of an immutable fact;
- * - `absence`: it reads the absence or a count of a relation a role inserts, outside every unit, or arbitrates no
- *   whole declared key of it (`mode`);
- * - `gate`: a write of it is not joined with an immutable fact its statement reads, or follows a statement that read
- *   one without a row its call wrote, or comes before a fact the member reads only later (`why`);
- * - `law`: a law a trigger holds over a relation it writes reads another occurrence some role can make true;
- * - `check`: its foreign key check reads a unit's row some role changes at no key it borrows.
- */
-export type BorrowFault = FaultSite &
-	(
-		| { readonly kind: "update" | "delete" | "insert" }
-		| {
-				readonly kind: "key"
-				readonly unit: string
-				readonly missing: NonEmptyReadonlyArray<string>
-		  }
-		| { readonly kind: "borrow"; readonly detail: string }
-		| { readonly kind: "absence"; readonly mode: ReadFact["mode"] }
-		| { readonly kind: "gate"; readonly why: "unjoined" | "unowned" | "early" }
-		| { readonly kind: "law"; readonly law: string; readonly occurrence: string }
-		| { readonly kind: "check"; readonly unit: string }
-	)
 
 /** A member's proof: the borrows every site it proves takes, and every site it does not prove. */
 export interface MemberBorrows {
@@ -240,7 +246,7 @@ export interface MemberBorrows {
 
 /** A unit key as a read binds it: a place the call holds whole keys of the unit (KeySite), or the fields it leaves. */
 type KeyBinding =
-	| { readonly kind: "site"; readonly site: KeySite }
+	| { readonly kind: "site"; readonly sites: NonEmptyReadonlyArray<KeySite> }
 	| { readonly kind: "missing"; readonly fields: NonEmptyReadonlyArray<string> }
 
 /**
@@ -290,12 +296,12 @@ const storedRead = (
  * equality makes it the same value; or the field of the row another read of the statement finds (`lookup`), in its body
  * or a query CTE's it reaches (storedRead), the earliest such: where that row's field is bound in turn to another row's,
  * that row's, as the equality makes it the same value, the reads `seen` on the way apart, which closes a cycle of stored
- * bindings; none for any other. A constant keys no lock (KeySource holds none), so a unit key it binds is a key no site
- * holds.
+ * bindings; none for any other. A constant is a source, one value the statement spells, which keys its lock as a
+ * parameter's value does.
  */
 type FieldAt =
 	| { readonly kind: "source"; readonly source: KeySource }
-	| { readonly kind: "constant" }
+	| { readonly kind: "sources"; readonly sources: NonEmptyReadonlyArray<KeySource> }
 	| { readonly kind: "lookup"; readonly lookup: SiteRead; readonly field: string }
 
 const fieldAt = (
@@ -308,9 +314,10 @@ const fieldAt = (
 		case "param":
 		case "context":
 		case "input":
-			return { kind: "source", source: by }
 		case "constant":
-			return { kind: "constant" }
+			return { kind: "source", source: by }
+		case "union":
+			return { kind: "sources", sources: by.members }
 		case "stored": {
 			const lookup = storedRead(reach, reads, by)
 			if (lookup === undefined || seen.has(lookup.read)) {
@@ -344,17 +351,17 @@ const onceAt = (
 	if (field === undefined) {
 		return false
 	}
-	if (field.kind === "constant") {
-		return true
-	}
 	if (field.kind === "source") {
 		return field.source.kind !== "input"
+	}
+	if (field.kind === "sources") {
+		return false
 	}
 	return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
 }
 
 /**
- * A read outside every unit as the borrow rules seal it (certify.ts ReadSeal): its seal over the call's own values
+ * A read outside every unit as the borrow rules seal it (seals.ts ReadSeal): its seal over the call's own values
  * (sealOf); and, where that leaves it unsealed, a point where it binds every field to one value for the call before
  * its first snapshot (onceAt), a learned lookup's field or a constant among them, and those fields hold a whole declared
  * key of an insert-only relation: its row there is an immutable fact, as at a key its parameters bind.
@@ -386,7 +393,7 @@ const factSeal = (
 }
 
 /**
- * The text that names the group a read reads under the borrow rules (certify.ts GroupOfRead): its relation and each
+ * The text that names the group a read reads under the borrow rules (seals.ts GroupOfRead): its relation and each
  * field it binds with what binds it (bindingText), a stored row's field by the group of the read that finds it
  * (storedRead) and the field, so two reads of one learned key, in one body or two, name one group, and reads of two keys
  * two.
@@ -435,11 +442,14 @@ const keyValue = (
 	seen: ReadonlySet<ReadFact>
 ): KeySource | FoundKey | undefined => {
 	const field = fieldAt(reach, reads, by, seen)
-	if (field === undefined || field.kind === "constant") {
+	if (field === undefined) {
 		return undefined
 	}
 	if (field.kind === "source") {
 		return field.source
+	}
+	if (field.kind === "sources") {
+		return undefined
 	}
 	const site = lookupSite(at, reach, field.lookup, [field.field], seen)
 	return site === undefined ? undefined : { kind: "found", site, column: field.field }
@@ -477,21 +487,31 @@ const keyOf = (
 	place: UnitPlace
 ): KeyBinding => {
 	const fields = mapNonEmpty(place.fields, (f) => {
-		const bound = site.read.group?.bound.find((b) => b.field === f.field)
+		const by = fieldBinding(at, site.read, f.field)
 		return {
 			...f,
-			at: bound === undefined ? undefined : fieldAt(reach, site.reads, bound.by, new Set())
+			at: by === undefined ? undefined : fieldAt(reach, site.reads, by, new Set())
 		}
 	})
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
 	if (isNonEmpty(missing)) {
 		return { kind: "missing", fields: missing }
 	}
-	const sources = fields.flatMap((f) =>
-		f.at?.kind === "source" ? [{ field: f.key, source: f.at.source }] : []
+	const sources = fields.flatMap((f): ReadonlyArray<NonEmptyReadonlyArray<KeyField>> =>
+		f.at?.kind === "source"
+			? [[{ field: f.key, source: f.at.source }]]
+			: f.at?.kind === "sources"
+				? [mapNonEmpty(f.at.sources, (source): KeyField => ({ field: f.key, source }))]
+				: []
 	)
 	if (isNonEmpty(sources) && sources.length === fields.length) {
-		return { kind: "site", site: { kind: "bound", fields: sources } }
+		return {
+			kind: "site",
+			sites: mapNonEmpty(everyChoice(sources), (chosen): KeySite => ({
+				kind: "bound",
+				fields: chosen
+			}))
+		}
 	}
 	const lookups = fields.flatMap((f) => (f.at?.kind === "lookup" ? [f.at] : []))
 	const learned =
@@ -509,7 +529,50 @@ const keyOf = (
 	return learned === undefined ||
 		heldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)
 		? { kind: "missing", fields: heldBy(place) }
-		: { kind: "site", site: learned }
+		: { kind: "site", sites: [learned] }
+}
+
+/**
+ * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
+ * generated from the field (facts.ts GeneratedColumn): where the column holds a value the row's field holds it, so a
+ * read at `CASE WHEN φ THEN f END = :v` reads rows at f = :v alone. Only a value that is never NULL keys a unit there
+ * (fieldAt): a value the call holds, a UNION's of such, or a field of a row another read finds; a proposed row's
+ * column and an own source's, which may be NULL where φ fails, key none. None where it binds neither.
+ */
+const fieldBinding = (
+	at: BorrowInstallation,
+	read: ReadFact,
+	field: string
+): FieldBinding["by"] | undefined => {
+	const bound = read.group?.bound ?? []
+	const own = bound.find((b) => b.field === field)?.by
+	if (own !== undefined) {
+		return own
+	}
+	const columns = new Set(
+		(at.relations.get(read.relation)?.generated ?? []).flatMap((g) =>
+			g.field === field ? [g.column] : []
+		)
+	)
+	return bound.find((b) => columns.has(b.field))?.by
+}
+
+/**
+ * Every way to choose one of each field's sources, in field order: a site for each, since a field bound to a UNION's
+ * column holds one of its arms' bindings in every row (facts.ts Binding `union`), so the rows the read finds lie at
+ * one of the keys they make.
+ */
+const everyChoice = (
+	fields: NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>
+): NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>> => {
+	const [first, ...rest] = fields
+	return rest.reduce<NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>>(
+		(chosen, field) =>
+			flatMapNonEmpty(chosen, (prefix) =>
+				mapNonEmpty(field, (f): NonEmptyReadonlyArray<KeyField> => [...prefix, f])
+			),
+		mapNonEmpty(first, (f): NonEmptyReadonlyArray<KeyField> => [f])
+	)
 }
 
 /**
@@ -588,9 +651,16 @@ const immutableFact = (p: PlacedRead): boolean =>
 
 /**
  * One member's proof under the borrow rules (the module's doc), over its facts and the installation's. Total: every
- * site is a borrow, needs none, or is a fault.
+ * site is a borrow, needs none, or is a fault. A flight of one statement that writes nothing needs no borrow and has no
+ * fault: one statement reads one snapshot, so the call is serial at it, and no write of the call depends on what it
+ * read. A flight of several statements that writes nothing still needs its borrows: each statement reads a snapshot
+ * of its own at READ COMMITTED, so what one reads another may see changed, which no serial order of the call explains.
  */
 export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): MemberBorrows => {
+	const [only, ...more] = member.statements
+	if (more.length === 0 && only.writes.length === 0) {
+		return { borrows: [], faults: [] }
+	}
 	const view = sealView(at)
 	const reach = reachOf(member)
 	/** A read of a unit's rows at a key site seals as the call's own for placement: no other call writes them while
@@ -626,18 +696,24 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 	}
 	/** The unit keys a statement's reads of a relation bind, for its writes of that relation. */
-	const writtenKeys = (statement: number, relation: string, op: WriteFact["op"]) =>
+	const writtenKeys = (statement: number, relation: string, keyedBy: WriteFact["keyedBy"]) =>
 		placed.filter(
 			(p) =>
 				p.statement === statement &&
 				p.read.relation === relation &&
-				(op === "insert" ? p.mode === "arbiter" : p.mode !== "arbiter")
+				(keyedBy === "arbiter" ? p.mode === "arbiter" : p.mode !== "arbiter")
 		)
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
 			const place = at.units.get(w.relation)
+			if (!at.relations.has(w.relation)) {
+				faults.push({ kind: "facts", statement, relation: w.relation })
+				continue
+			}
 			if (place === undefined) {
-				if (w.op === "update" || w.op === "delete") {
+				if (w.op === "insert" && at.relations.get(w.relation)?.inserts.kind === "overlapping") {
+					faults.push({ kind: "range", statement, relation: w.relation })
+				} else if (w.op === "update" || w.op === "delete") {
 					faults.push({
 						kind: w.op === "update" ? "update" : "delete",
 						statement,
@@ -648,10 +724,10 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				}
 				continue
 			}
-			const keys = writtenKeys(statement, w.relation, w.op).map((p) =>
+			const keys = writtenKeys(statement, w.relation, w.keyedBy).map((p) =>
 				keyOf(at, reach, siteOf(member, p), place)
 			)
-			const bound = keys.flatMap((k) => (k.kind === "site" ? [k.site] : []))
+			const bound = keys.flatMap((k) => (k.kind === "site" ? k.sites : []))
 			if (!isNonEmpty(bound)) {
 				const [first] = keys
 				faults.push({
@@ -668,15 +744,29 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 		}
 	}
+	/** A read of a family's members at the group, held under its owner's unit there (ownerPlaces): the unit and its
+	 * sites, the first owner whose key the read binds whole; none where it binds none. */
+	const ownerHeld = (p: PlacedRead) =>
+		ownerPlaces(at, p.read.relation).flatMap((owner) => {
+			const key = keyOf(at, reach, siteOf(member, p), owner)
+			return key.kind === "site" ? [{ unit: owner.unit, sites: key.sites }] : []
+		})[0]
 	for (const p of placed) {
 		const place = at.units.get(p.read.relation)
+		const owner = p.read.own ? undefined : ownerHeld(p)
 		if (place !== undefined) {
 			if (p.read.own) {
 				continue
 			}
 			const key = keyOf(at, reach, siteOf(member, p), place)
 			if (key.kind === "site") {
-				take(place.unit, "shared", key.site)
+				for (const site of key.sites) {
+					take(place.unit, "shared", site)
+				}
+			} else if (owner !== undefined) {
+				for (const site of owner.sites) {
+					take(owner.unit, "shared", site)
+				}
 			} else if (!sealed(p.seal)) {
 				faults.push({
 					kind: "key",
@@ -691,8 +781,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (sealed(p.seal) || immutableFact(p)) {
 			continue
 		}
+		if (owner !== undefined) {
+			for (const site of owner.sites) {
+				take(owner.unit, "shared", site)
+			}
+			continue
+		}
 		const site = { statement: p.statement, relation: p.read.relation }
-		if (at.changed.has(p.read.relation)) {
+		if (p.seal.kind === "factless") {
+			faults.push({ ...site, kind: "facts" })
+		} else if (at.changed.has(p.read.relation)) {
 			faults.push({
 				...site,
 				kind: "borrow",
@@ -774,25 +872,6 @@ const keyText = (key: ReadonlyArray<KeyField>): string =>
 export const lockName = (lock: BorrowLock): string =>
 	lock.kind === "unit" ? `unit ${lock.unit}` : `series ${lock.relation}`
 
-/** A change member by its place in the installation: its login's name, its role's, and its own, as an error names it. */
-export interface MemberAt {
-	readonly login: string
-	readonly role: string
-	readonly member: string
-}
-
-/**
- * One edge of the lock order (core/certificate.ts LockOrder), as a member's borrows need it: `from` ranks before `to`,
- * a lock `by` borrows in flight before one it borrows at the judge (`flight`), or a held site's `under` before the lock
- * that site keys (`under`), whose key the call reads only once it holds `under`.
- */
-export interface OrderEdge {
-	readonly from: BorrowLock
-	readonly to: BorrowLock
-	readonly by: MemberAt
-	readonly why: "flight" | "under"
-}
-
 /** The edges one member's borrows need (OrderEdge): each flight lock before each judge lock, each held site's `under`
  * before the lock it keys. */
 const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> => [
@@ -811,17 +890,19 @@ const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<Or
 ]
 
 /**
- * The order every call takes its locks in (core/certificate.ts LockOrder), over every change member's borrows: each
- * lock any of them borrows or holds a site under, in a topological order of the edges their borrows need (OrderEdge),
+ * The order every call takes its locks in (core/certificate.ts LockOrder), over every change member's borrows and the
+ * lock kinds `kinds` the judge borrows, which no edge of its own constrains: each lock any of them borrows or holds a
+ * site under, in a topological order of the edges their borrows need (OrderEdge),
  * the least lock by name (lockName) first wherever several may come next, so the order is the least such by name;
  * or, where the edges cycle, so no order meets them all, the edges of one cycle in its order, each as the first member
  * that needs it states it (error `order`). An edge from a lock to itself, a held site under the lock it keys or one
  * lock in flight and at the judge, is a cycle of one.
  */
 export const lockOrder = (
-	members: ReadonlyArray<{ readonly at: MemberAt; readonly borrows: ReadonlyArray<Borrow> }>
+	members: ReadonlyArray<BorrowsAt>,
+	kinds: ReadonlyArray<BorrowLock>
 ): Result.Result<LockOrder, NonEmptyReadonlyArray<OrderEdge>> => {
-	const locks = new Map<string, BorrowLock>()
+	const locks = new Map<string, BorrowLock>(kinds.map((k) => [lockName(k), k] as const))
 	const edges = new Map<string, OrderEdge>()
 	for (const { at, borrows } of members) {
 		for (const b of borrows) {
@@ -1015,7 +1096,7 @@ const needsOf = (witness: Witness): ReadonlyArray<Need> => [
  *   row of the declared unit that holds a whole rule (facts.ts LawHolding `unit`); a row of the written row's own unit
  *   at its key, each of the unit's key fields of one class in both (WitnessOccurrence `fields`), which the write borrows
  *   exclusively and every other writer of it there too; or a row it needs present of an insert-only relation that the
- *   written row, or such a held row it needs present, references by an immediate foreign key at a whole declared key
+ *   written row, or such a held row it needs present, references by a foreign key at a whole declared key
  *   of it, each referenced column of one class with the referencing column, which PostgreSQL found committed when that
  *   row was written and no write changes or removes since;
  * - `passed`, whether the witness is another call's to judge: the write inserts its row, and another occurrence it
@@ -1035,17 +1116,17 @@ const witnessAt = (
 	op: WriteFact["op"]
 ): WitnessAt => {
 	const written = defined(needs[mine], "the written row's occurrence").occurrence
-	const home = at.units.get(written.relation)
+	const homes = writtenPlaces(at, written.relation)
 	const sameUnit = (o: WitnessOccurrence): boolean => {
 		const place = at.units.get(o.relation)
-		return (
-			home !== undefined &&
-			place?.unit === home.unit &&
-			place.fields.every((f, i) => {
-				const c = o.fields.get(f.field)
-				const w = home.fields[i]
-				return c !== undefined && w !== undefined && c === written.fields.get(w.field)
-			})
+		return homes.some(
+			(home) =>
+				place?.unit === home.unit &&
+				place.fields.every((f, i) => {
+					const c = o.fields.get(f.field)
+					const w = home.fields[i]
+					return c !== undefined && w !== undefined && c === written.fields.get(w.field)
+				})
 		)
 	}
 	const unitHeld = (o: WitnessOccurrence): boolean =>
@@ -1077,12 +1158,12 @@ const witnessAt = (
 }
 
 /**
- * Whether occurrence `h`, a row present at the write's judge, shows the sealed unit `o` sits in founded at `o`'s key:
- * `h` a row of that unit at it, each of the unit's key fields of one class in both, or `h` referencing a row of it there
- * by an immediate foreign key whose columns hold the unit's key fields, each of one class with `o`'s. A sealed unit's
- * rows at a founded key are every row its founding inserted, committed before `h` was, or written by the write's own
- * call, which then founds it under its exclusive borrow; none changes after, so `o`'s row is there or not, whichever
- * call writes.
+ * Whether occurrence `h`, a row present at the write's judge, the written row or one the write holds, reads the sealed
+ * unit `o` sits in at `o`'s key: `h` holding each of the unit's key fields' classes of `o` in a field of its own, so the
+ * law reads `o` at the unit key bound to `h`'s fields, or `h` referencing a row of it there by a foreign key whose
+ * columns hold the unit's key fields, each of one class with `o`'s. A sealed unit's rows at a key are every row its
+ * founding inserted, in one transaction that holds the unit there exclusively, and none changes after: the judge's read
+ * finds them all or, before the founding commits, none, so `o`'s row is there or not, whichever call writes.
  */
 const founds = (at: BorrowInstallation, h: WitnessOccurrence, o: WitnessOccurrence): boolean => {
 	const place = at.units.get(o.relation)
@@ -1092,14 +1173,13 @@ const founds = (at: BorrowInstallation, h: WitnessOccurrence, o: WitnessOccurren
 	const key = place.fields.map((f) => o.fields.get(f.field))
 	const sameKey = (classes: ReadonlyArray<number | undefined>): boolean =>
 		classes.length === key.length && key.every((c, i) => c !== undefined && c === classes[i])
-	const home = at.units.get(h.relation)
-	if (home?.unit === place.unit && sameKey(home.fields.map((f) => h.fields.get(f.field)))) {
+	const held = new Set(h.fields.values())
+	if (key.every((c) => c !== undefined && held.has(c))) {
 		return true
 	}
 	return (at.relations.get(h.relation)?.references ?? []).some((r) => {
 		const target = at.units.get(r.relation)
 		return (
-			r.checked === "immediate" &&
 			target?.unit === place.unit &&
 			sameKey(
 				target.fields.map((f) => {
@@ -1113,7 +1193,7 @@ const founds = (at: BorrowInstallation, h: WitnessOccurrence, o: WitnessOccurren
 }
 
 /**
- * Whether a row of occurrence `from` references the row of occurrence `to` by an immediate foreign key at a whole
+ * Whether a row of occurrence `from` references the row of occurrence `to` by a foreign key at a whole
  * declared key of `to`'s relation, each column it references of one class with the column that references it.
  */
 const refersTo = (
@@ -1125,7 +1205,6 @@ const refersTo = (
 		const target = at.relations.get(to.relation)
 		return (
 			r.relation === to.relation &&
-			r.checked === "immediate" &&
 			target !== undefined &&
 			keyIn(target, r.columns) !== undefined &&
 			r.columns.every((column, k) => {
@@ -1139,9 +1218,10 @@ const refersTo = (
 /**
  * The foreign key checks' faults: each insert or update of a relation referencing a unit's relation some role changes,
  * where a delete and an insert at one key in one transaction refuse a check that waited on the old row, is a read of
- * that unit at the referencing columns, held only where the written relation sits in the same unit and the foreign key
- * carries its key to the referenced one (heldCheck): the check then reads a row at the unit key the write itself
- * borrows exclusively, which no other call changes until it ends; any other is a fault.
+ * that unit at the referencing columns, held only where the write holds that unit at its written row's fields, its own
+ * unit or a family owner's (writtenPlaces), and the foreign key carries that key to the referenced one (heldCheck): the
+ * check then reads a row at the unit key the write itself borrows exclusively, which no other call changes until it
+ * ends; any other is a fault.
  */
 const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<BorrowFault> =>
 	member.statements.flatMap((s, statement) =>
@@ -1152,7 +1232,9 @@ const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray
 							const place = at.units.get(r.relation)
 							return place !== undefined &&
 								at.changed.has(r.relation) &&
-								!heldCheck(at.units.get(w.relation), r, place)
+								!writtenPlaces(at, w.relation).some((from) =>
+									writtenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))
+								)
 								? [{ kind: "check", statement, relation: r.relation, unit: place.unit }]
 								: []
 						}
@@ -1162,14 +1244,66 @@ const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray
 	)
 
 /**
- * Whether a foreign key `r` of a relation at `from` in a unit references `to`, its target's place, at the written row's
- * own unit key: both in one unit, and each of the unit's key fields the target holds at a column the key references
- * from the column the referencing relation holds that field at.
+ * Whether a foreign key `r` of a relation that holds the unit `from` at its fields (writtenPlaces) references `to`, its
+ * target's place, at the key the write holds: both of one unit, and each of the unit's key fields the target holds at
+ * a column the key references from the column the written relation holds that field at.
  */
-const heldCheck = (from: UnitPlace | undefined, r: Reference, to: UnitPlace): boolean =>
-	from !== undefined &&
+const heldCheck = (from: UnitPlace, r: Reference, to: UnitPlace): boolean =>
 	from.unit === to.unit &&
 	to.fields.every((f, i) => {
 		const at = r.columns.indexOf(f.field)
 		return at >= 0 && r.fields[at] === from.fields[i]?.field
 	})
+
+/**
+ * The lock kinds the judge borrows at COMMIT (physical/ddl/rules.ts judgeBorrows): each declared unit a stored relation
+ * of `upkeeps` is kept under (analysis/theory/theory.ts upkeeps), by name, which every write of one of its holders' rows
+ * borrows there exclusively.
+ */
+export const judgeLocks = (
+	upkeeps: ReadonlyArray<{ readonly stored: { readonly declared: { readonly unit: string } } }>
+): ReadonlyArray<BorrowLock> =>
+	[...new Set(upkeeps.map((u) => u.stored.declared.unit))]
+		.toSorted(compareStrings)
+		.map((unit): BorrowLock => ({ kind: "unit", unit }))
+
+/**
+ * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
+ * served write's borrows, each by its login, role and member, and the judge's kinds of the model's `upkeeps`
+ * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit of the model's owned
+ * schema it does not place yet, by name: a kind no member borrows has no edge, so any place keeps the order acyclic, and
+ * after the ordered kinds by name is one place, so a write compiled beside the served ones, a test's ChangeSet or an
+ * ad-hoc one, borrows any declared unit at a rank. Or the cycle its edges need (LockOrderCycle). Certification ranks the
+ * served writes under it, and the installation its judge's locks.
+ */
+export const installationOrder = (
+	model: {
+		readonly theory: {
+			readonly upkeeps: ReadonlyArray<{
+				readonly stored: { readonly declared: { readonly unit: string } }
+			}>
+		}
+		readonly owned: { readonly units: ReadonlyMap<string, unknown> }
+	},
+	members: ReadonlyArray<BorrowsAt>
+): Result.Result<LockOrder, CompileError> =>
+	Result.map(
+		Result.mapError(lockOrder(members, judgeLocks(model.theory.upkeeps)), (cycle) =>
+			CompileError.make({
+				_tag: "LockOrderCycle",
+				at: SourceLoc("the installation's served writes", []),
+				cycle
+			})
+		),
+		(order): LockOrder => {
+			const placed = new Set(order.map(lockName))
+			return [
+				...order,
+				...[...model.owned.units.keys()]
+					.toSorted(compareStrings)
+					.flatMap((unit): ReadonlyArray<BorrowLock> =>
+						placed.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]
+					)
+			]
+		}
+	)

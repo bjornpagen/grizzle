@@ -105,7 +105,7 @@ import {
 	refusedJudgment,
 	type Txn
 } from "#test/support/schedules/interleave.ts"
-import { beginSerializableAction } from "#test/support/schedules/types.ts"
+import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** How a statement ended: the SQLSTATE the server refused it with, or "succeeded", or "no server error". */
@@ -418,7 +418,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 							const txns: ReadonlyArray<Txn> = [
 								...Arr.map(["w1", "w2"] as const, (w): Txn => ({
 									kind: "direct",
-									begin: beginSerializableAction,
+									begin: beginReadCommittedAction,
 									session: w,
 									steps: [interleaveStep(insertOf(w), everyRelation)],
 									end: "commit",

@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type Identity, identity } from "#compiler/core/identity.ts"
+import type { ConstraintName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import {
@@ -77,6 +78,10 @@ export interface RelationUniques {
 	readonly keys: NonEmptyReadonlyArray<PrimaryKeyObject>
 	readonly others: ReadonlyArray<UniqueObject>
 	readonly checks: ReadonlyArray<Probed>
+	/** Every unique object of the relation besides the arbiter, the law model's, in law order: each one `others` holds
+	 * and each one the primary key or another of them subsumes (laws/model/uniques.ts beyondPrimary), what a 23505 or
+	 * 23P01 an INSERT raises may name (`unseenAt`). */
+	readonly beside: ReadonlyArray<UniqueObject>
 	/** The probes of a query entry over the relation: each declared key's, then each object's no declared key subsumes
 	 * (`beyondKeys`). */
 	readonly probes: ReadonlyArray<OutsideProbe>
@@ -263,6 +268,7 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 			? Object.freeze({ kind: "named" as const, arbiter: primary, others })
 			: Object.freeze({ kind: "unnamed" as const }),
 		checks: probedAt(complete, complete),
+		beside: laws.uniques.others,
 		probes: Object.freeze([
 			...keys.map((object): OutsideProbe => Object.freeze({ kind: "key", object })),
 			...beyondKeys(laws.uniques).map((object): OutsideProbe =>
@@ -270,6 +276,29 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 			)
 		])
 	})
+}
+
+/**
+ * The objects of an insert's relation at which a 23505 or 23P01 its INSERT raises is an unseen occupant (InsertResult
+ * `unseen`), by installed name: each object the statement gates its INSERT on in its snapshot, the probed `checks` and,
+ * where `arbiter` is `gated`, the arbiter, at its DO SELECT or its probe of the stored rows it withholds a request from
+ * (protocol.ts `withholds`), and each object of `beside` one of them subsumes (`subsumes`), whose every conflict is a
+ * conflict at a gated object. A gated object refuses every occupant its snapshot holds before the INSERT runs, so the
+ * INSERT meets at such an object only a fact committed after that snapshot. No object beside them, a family's slot
+ * over a drawn law column or one only an ungated arbiter subsumes, is named: a violation there is the object's law.
+ */
+export const unseenAt = (
+	uniques: Pick<RelationUniques, "arbiter" | "checks" | "beside">,
+	arbiter: "gated" | "ungated"
+): ReadonlyArray<ConstraintName> => {
+	const gated: ReadonlyArray<UniqueObject> = [
+		...(arbiter === "gated" ? [uniques.arbiter] : []),
+		...uniques.checks.map((c) => c.object)
+	]
+	const covered = uniques.beside.filter((o) =>
+		gated.some((g) => g.name === o.name || subsumes(g, o))
+	)
+	return Object.freeze([...new Set([...gated, ...covered].map((o) => o.name))])
 }
 
 /** A unique object as a role holding its relation's fields alone reaches it: a guarded one at its compared fields and
@@ -316,12 +345,6 @@ interface ProbeSpec {
 	 * readInput), no row of it repeating another; or `rows`, rows that may repeat, a family's laid-out candidates.
 	 */
 	readonly rows: "set" | "rows"
-	/**
-	 * Who meets a stored occupant of a probed object: the probe, under the statement's snapshot (`probed`), the insert
-	 * protocol's at READ COMMITTED; or the INSERT's arbitration of every object (`met`), the protocol's at SERIALIZABLE
-	 * (protocol.ts Arbitration), so the probe reads only the input, for the pairs within it.
-	 */
-	readonly occupants: "probed" | "met"
 }
 
 export interface ProbeSql {
@@ -624,11 +647,10 @@ const pairedFacts = (
  * the probe compares what the index compares.
  *
  * After that, a 23505 or 23P01 on any of these objects can only come from a row the statement's snapshot did not see,
- * committed or in flight when the row entered the index: the apply fails with TransientFailure{UnseenOccupant}
- * (packages/grizzle/src/adapter/outcomes), and on a caller's retry the committed row is visible, so the arbiter or the probe classifies
- * it: an exact repeat changes nothing, a different fact is the object's law. Reporting the law instead would be wrong:
- * PostgreSQL meets the occupant whatever the snapshot, so a ChangeSet that deletes it on its snapshot, where it is
- * absent, and adds a fact at its key, meets it as 23505 although every serial order commits the ChangeSet. Through a
+ * committed or in flight when the row entered the index: a writer of another unit, whose borrow the write never meets,
+ * at a key the unique index arbitrates across units, or a racer outside every unit. The unique check orders the two in
+ * commit order, the racer first, so the violation is an unseen occupant (statement.ts InsertResult `unseen`), a
+ * TransientFailure, and the call run again reads the racer's fact: a repeat, or the object's law. Through a
  * role's query entry, row security hides every fact outside the entry from the probe, and the entry's precheck refuses
  * those first, at every key and every object no key subsumes (`OutsideProbe`), so there too only a concurrent commit
  * remains.
@@ -697,37 +719,35 @@ export const buildProbe = (
 						: undefined
 			})
 		}
-		if (spec.occupants === "probed") {
-			branches.push({
-				ordinal,
-				rank: undefined,
-				rows: {
-					from: [cteRef(input)],
-					where: and(
-						appendNonEmpty(
-							[
-								...own,
-								...(requested.kind === "none"
-									? []
-									: [
-											not(
-												storedAt(
-													w,
-													supply,
-													relation.name,
-													atObject(w, relation.name, requested.arbiter, fact),
-													[]
-												)
+		branches.push({
+			ordinal,
+			rank: undefined,
+			rows: {
+				from: [cteRef(input)],
+				where: and(
+					appendNonEmpty(
+						[
+							...own,
+							...(requested.kind === "none"
+								? []
+								: [
+										not(
+											storedAt(
+												w,
+												supply,
+												relation.name,
+												atObject(w, relation.name, requested.arbiter, fact),
+												[]
 											)
-										])
-							],
-							storedAt(w, supply, relation.name, atObject(w, relation.name, check, fact), [])
-						)
-					),
-					of: fact
-				}
-			})
-		}
+										)
+									])
+						],
+						storedAt(w, supply, relation.name, atObject(w, relation.name, check, fact), [])
+					)
+				),
+				of: fact
+			}
+		})
 	}
 	/** A branch's rows: the requested fact's fields, its signed ordinal, and any further targets `extra`. */
 	const coreOf = (b: (typeof branches)[number], extra: ReadonlyArray<Target>): SetCore =>

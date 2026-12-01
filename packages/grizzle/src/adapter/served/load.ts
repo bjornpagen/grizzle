@@ -21,7 +21,6 @@ import type {
 	Codebook,
 	CompileError,
 	EncodingFailure,
-	Isolation,
 	ParamValue,
 	PatternReads,
 	Row,
@@ -193,8 +192,6 @@ export interface LoadedRole {
 	readonly members: ReadonlyArray<LoadedMember>
 	/** A read's refusal by a domain its statements cast a value to (witness/classify.ts domainRefusal). */
 	readonly domain: InstallationWitness["domain"]
-	/** The level its changes begin at (served/forms.ts ServedRoleForm isolation). */
-	readonly isolation: Isolation
 }
 
 /**
@@ -422,8 +419,7 @@ const loadRole = (
 			contexts: Arr.map(role.contexts, (context) => contextOver(context, context.fields, codes)),
 			wire: role.wire,
 			members,
-			domain: witness.domain,
-			isolation: role.isolation
+			domain: witness.domain
 		}
 	})
 

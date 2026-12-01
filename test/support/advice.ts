@@ -54,7 +54,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Option, Record as Rec, Result, String as Str } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
-import { compiledPageTemplateFor } from "#adapter/served/forms.ts"
+import { compiledPageTemplateFor, roleLocks } from "#adapter/served/forms.ts"
 import {
 	explain,
 	explainServerStatement,
@@ -74,7 +74,6 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileParsed, parsedChange, servableEntry } from "#compiler/plan/change.ts"
 import {
 	type InstalledSource,
-	type Isolation,
 	noClock,
 	type SchemaArtifacts,
 	transactionClock
@@ -107,7 +106,7 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
-import { beginSerializable } from "#test/support/substrate/session.ts"
+import { beginReadCommitted } from "#test/support/substrate/session.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
@@ -1175,23 +1174,21 @@ export const servedRead = (
 	})
 
 /**
- * The plan of the write a served Db of `role` makes of the ChangeSet `changes` at `level`, the isolation its role is
- * certified at, as the one compile `grizzle generate` commits makes it (adapter/served/forms.ts writeEntry: the
- * ChangeSet parsed over the role's schema and compiled over its artifacts, engine program/workload/change.ts
- * compileParsed), every statement its flight may send bound under its transaction's one scope (ServableWrite `plan`),
+ * The plan of the write a served Db of `role` makes of the ChangeSet `changes`, as the one compile `grizzle generate`
+ * commits makes it (adapter/served/forms.ts writeEntry: the ChangeSet parsed over the role's schema and compiled over
+ * its artifacts, its flight proved over the role's borrow facts, engine program/workload/change.ts compileParsed), every statement its flight may send bound under its transaction's one scope (ServableWrite `plan`),
  * each read resolved as the role resolves it.
  */
 export const servedWritePlan = (
 	installed: Installed,
 	role: AnyLoginRole,
-	changes: unknown,
-	level: Isolation
+	changes: unknown
 ): Effect.Effect<ReadPlan<IndexRef>, CompileError | RoleSetupError> =>
 	Effect.gen(function* () {
 		const context = yield* servedRoleContext(installed, role)
 		const change = yield* fromEngine(parsedChange(context.schema, changes))
 		const entry = yield* fromEngine(
-			compileParsed(context.artifacts, change, new Set(), level, noClock, context.clock)
+			compileParsed(context.artifacts, change, new Set(), roleLocks(context), noClock, context.clock)
 		)
 		return resolvePlan(servableEntry(entry).compiled.plan, context.resolve)
 	})
@@ -1300,18 +1297,16 @@ export const caseTransaction = (connection: CaseConnection): HeldTransaction =>
 /**
  * `body` on `session` in a transaction it opens first and rolls back after, whatever `body` answers, so a law run leaves
  * nothing behind: a session of no transaction of its own, a fresh clone's, a pinned connection's or a substrate
- * session's. It opens SERIALIZABLE, the one level grizzle's certified model admits a direct writer of its tables at
- * (physical/ddl/isolation.ts: a guarded table refuses a write below it with 25000), and every law run is one: its loads,
- * its tables' pg_class states and its planner function are the harness's own writes. No served write runs through it,
- * so no certificate's level is raised: PostgreSQL's planner reads no isolation level, and a served read runs at
- * SERIALIZABLE itself (docs/reads-and-writes.md).
+ * session's. It opens READ COMMITTED, as every transaction grizzle sends, and every law run is one: its loads, its
+ * tables' pg_class states and its planner function are the harness's own writes. PostgreSQL's planner reads no
+ * isolation level.
  */
 export const heldTransaction = <A, E, R>(
 	session: BenchSession,
 	body: (held: HeldTransaction) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | SqlError, R> =>
 	Effect.acquireUseRelease(
-		session.values(beginSerializable, []),
+		session.values(beginReadCommitted, []),
 		() => body(held(session)),
 		() => Effect.orDie(session.values("ROLLBACK", []))
 	)

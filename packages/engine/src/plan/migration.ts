@@ -110,18 +110,14 @@ export {
 	type Borrow,
 	type BorrowAt,
 	type BorrowLock,
+	type BorrowFault,
 	type BorrowMode,
-	type Giver,
-	type IsolationCondition,
-	type IsolationReason,
 	type KeyField,
 	type KeySite,
 	type KeySource,
 	type LockOrder,
-	type OwnCondition,
-	type ReasonAt,
-	reasonsOf,
-	type Serializable
+	type MemberAt,
+	type OrderEdge
 } from "#compiler/core/certificate.ts"
 export { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"
 export { completeInstallOptions } from "#compiler/physical/complete.ts"

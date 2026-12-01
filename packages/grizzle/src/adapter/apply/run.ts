@@ -20,7 +20,6 @@ import {
 	type ApplyError,
 	CommitUnknown,
 	ExecutionFailure,
-	serializationRefusal,
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import {
@@ -53,6 +52,7 @@ import {
 	type Flight,
 	type FlightBatch,
 	joinFlights,
+	nothingImmediate,
 	oneShotStatement,
 	preparedStatement,
 	runFramed,
@@ -322,11 +322,8 @@ const sessionFailure = (
 
 /**
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
- * its origin; the fence's refusal is StaleSnapshot, and the guard's of a session without pg_plan_advice AdviceUnloaded; a
- * refused prologue's deadlock or serialization failure, which a fenced write's lock
- * meets where a READ COMMITTED check holds one of its tables and waits for another it locked first, is the
- * TransientFailure a statement's is (errors/execution.ts serializationRefusal); any other refused prologue, which only
- * a login that lost the role's membership or the grant of a fenced table meets, is the server's.
+ * its origin; the fence's refusal is StaleSnapshot, and the guard's of a session without pg_plan_advice AdviceUnloaded;
+ * any other refused prologue, which only a login that lost the role's membership meets, is the server's.
  */
 const flightFailure = <R>(
 	failure: Exclude<FlightFailure, CommitRefused>,
@@ -351,7 +348,7 @@ const flightFailure = <R>(
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "PrologueRefused":
 			return Effect.fail(
-				serializationRefusal(failure.failure) ?? new ExecutionFailure({ reason: failure.failure })
+				new ExecutionFailure({ reason: failure.failure })
 			)
 		case "StaleSnapshot":
 			return Effect.fail(failure)
@@ -374,8 +371,9 @@ const commitRefusal = <R>(
 }
 
 /**
- * The witness of a COMMIT a deferred foreign key refused, read by the diagnosis flight: the write's statements sent
- * again, then the key's witness query (write/unmatched.ts), in a transaction of `frame` that ends ROLLBACK, so the
+ * The witness of a COMMIT a deferred foreign key refused, at COMMIT or at the SET CONSTRAINTS ... IMMEDIATE before it,
+ * read by the diagnosis flight: the write's statements sent again, then the key's witness query (write/unmatched.ts),
+ * in a transaction of `frame` that sends no SET CONSTRAINTS and ends ROLLBACK, so the
  * query reads the state the write leaves and nothing of it lasts. It is a write flight like the call's: the same
  * prologue, its admission and its fence, and the same statements, which take the same borrows in the same order, so
  * at READ COMMITTED it reads the state those borrows guarantee and waits on no writer in a cycle; its rollback undoes
@@ -396,7 +394,7 @@ const unmatchedWitness = (
 ): Effect.Effect<Witness, ApplyError> =>
 	Effect.flatMap(
 		Effect.result(
-			runFramed(session, { ...frame, end: "ROLLBACK" }, [
+			runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
 				...statements,
 				oneShotStatement(unmatched.sql, [])
 			])
@@ -432,7 +430,9 @@ const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyE
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "CommitRefused":
 		case "CommitLost":
-			return Effect.sync(() => defect(`a COMMIT in the diagnosis flight, which ends ROLLBACK`))
+			return Effect.sync(() =>
+				defect(`a COMMIT's checks in the diagnosis flight, which ends ROLLBACK and sends no SET CONSTRAINTS`)
+			)
 	}
 }
 

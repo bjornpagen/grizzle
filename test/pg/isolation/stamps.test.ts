@@ -1,7 +1,7 @@
 /**
  * A scope's stamps against PostgreSQL 19 (physical/ddl/stamps.ts, write/insert/stamp.ts): an insert that stamps a clock
  * or a place advances its head's row at the row's key in its stamping statement, so calls that stamp one key take turns,
- * and calls at different keys never wait on each other, at every level. A clock's head is its scope's (ir/instant.ts
+ * and calls at different keys never wait on each other. A clock's head is its scope's (ir/instant.ts
  * ClockScope): the unit its relation sits under, keyed by the unit's heading, every clock and child of the unit alike;
  * or its own child, where no unit holds it. The shape: the unit Kid over two clocks, Event and Mark, each of child
  * (kid, part), and Slot, whose place's group is (kid, part); and Tick, of child (child, part), under no unit. A writer's
@@ -9,7 +9,7 @@
  * clocks of the unit in one call, or a Tick.
  *
  * The shape installs as `grizzle generate` drafts and serves it (race.ts shapeTemplate), and a race runs every session
- * at the level its served writes begin at, the one generate certifies the writer at. A race (stamps.fixtures.ts
+ * READ COMMITTED, as its served writes begin. A race (stamps.fixtures.ts
  * StampRace) begins two to four sessions in order, each reading its clock; sends each call's
  * statements in a drawn order, every earlier session holding its transaction open, where a call whose head's key an
  * open session before it stamped must wait on a lock and every other must finish without waiting on one; and ends the
@@ -17,13 +17,11 @@
  * it waits on ended.
  *
  * Oracle: specification, the serial run of the committed calls in the order they committed (stamps.fixtures.ts
- * problemsOf), the certifier's claim of a READ COMMITTED stamp (analysis/isolation/certify.ts, docs/reads-and-writes.md "Instants"):
+ * problemsOf), the claim of a READ COMMITTED stamp (docs/reads-and-writes.md "Instants"):
  * every relation's rows are exactly the committed calls', each instant the greater of its call's clock reading and one
  * past the instant before it at its key, whichever clock and child of the key's scope stamped that one, one instant for
  * every row a call stamps there, each place one past the place before it from 0, so no instant repeats, none is lost and
- * a scope's instants rise in commit order across every clock and child it holds. Every call succeeds at READ COMMITTED;
- * at SERIALIZABLE a call whose key a call before it stamped and committed is refused with 40001, never stamped out of
- * order, and every other succeeds. Generate certifies the writer READ COMMITTED, so a race runs at READ COMMITTED.
+ * a scope's instants rise in commit order across every clock and child it holds. Every call succeeds.
  *
  * Features: a waiter whose holder committed, one whose holder rolled back, three calls at one key, keys apart at once,
  * two clocks of one unit at one key and in one call, two children of one unit's clock at one key, children of a clock
@@ -47,7 +45,6 @@ import {
 	runRace,
 	type StampFeature
 } from "#test/pg/isolation/stamps.fixtures.ts"
-import { servedLevel } from "#test/pg/isolation/support/race.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -69,8 +66,7 @@ const raceSituations = [
 
 /**
  * Calls that stamp one scope's key take turns and stamp as their serial run in commit order does, across every clock
- * and child of the scope, at READ COMMITTED with no refusal and at SERIALIZABLE refusing a call at a head it did not
- * see, while calls at different keys never wait on each other.
+ * and child of the scope, with no refusal, while calls at different keys never wait on each other.
  *
  * Its budget, derived:
  *
@@ -83,7 +79,7 @@ const raceSituations = [
  *   aims at a situation the aimed race that reaches it, whatever order its sessions end in, and the runner's turns aim
  *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
  *   many steered cases as there are situations. Each kill's witness is the floor's case, aimed at the first situation,
- *   the sitting: a writer generate certifies SERIALIZABLE fails any race; and a later-begun Mark at kid 0 stamping
+ *   the sitting: a writer generate refuses installs no shape, failing any race; and a later-begun Mark at kid 0 stamping
  *   first, before two committed Events at its part 0, is stamped the same instant again by a head left at itself, the
  *   second Event's place 0 again by a place head that stays, and an Event below the Mark by its own child's head
  */
@@ -96,19 +92,17 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			(race) =>
 				Effect.gen(function* () {
 					const taken = yield* shape
-					const level = servedLevel(taken.value, "writer")
 					const run = yield* Effect.provideService(
 						runRace(taken.value, race),
 						Substrate,
 						taken.substrate
 					)
-					for (const f of featuresOf(race, run, level)) {
+					for (const f of featuresOf(race, run)) {
 						c.note(f)
 					}
 					const problems = [
-						...(level === "readCommitted" ? [] : [`generate certifies the writer ${level}`]),
 						...run.problems,
-						...(run.problems.length === 0 ? problemsOf(race, run, level) : [])
+						...(run.problems.length === 0 ? problemsOf(race, run) : [])
 					]
 					if (Arr.isReadonlyArrayNonEmpty(problems)) {
 						return yield* Effect.die(
@@ -118,25 +112,11 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "specification",
-			name: "the serial run of the committed calls in commit order: each scope key's instants rise from the first call's clock across every clock and child of the scope, each the greater of its clock and one past the one before, each group's places from 0, no stamp lost or repeated; every call succeeds at READ COMMITTED, and at SERIALIZABLE a call after a committed stamp of its key is refused with 40001; a call at one key waits on an open one before it, and one at another key waits on none"
+			name: "the serial run of the committed calls in commit order: each scope key's instants rise from the first call's clock across every clock and child of the scope, each the greater of its clock and one past the one before, each group's places from 0, no stamp lost or repeated; every call succeeds; a call at one key waits on an open one before it, and one at another key waits on none"
 		},
 		budget: { floor: 1, steered: raceSituations.length },
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/write/schedule/plan.ts",
-				original: '\tprimaryKeyShape(action.info.relation).kind === "range"',
-				replacement:
-					'\t(primaryKeyShape(action.info.relation).kind === "range" || headStamped(action.info.stamps).length > 0)',
-				why: "An insert that stamps has no READ COMMITTED form again, as before the head rows: generate certifies the writer SERIALIZABLE by `form`, and the READ COMMITTED template does not compile."
-			},
-			{
-				file: "packages/engine/src/program/isolation/member-facts.ts",
-				original:
-					"\t\tconst stamp = names.stamp(headNameOf(head))\n\t\tnoTable.add([stamp.schema, stamp.name])\n",
-				replacement: "\t\tnames.stamp(headNameOf(head))\n",
-				why: "The stamp functions read as functions that may read any table: generate certifies the writer SERIALIZABLE by `facts` and `pivot`."
-			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original:

@@ -39,6 +39,7 @@ import * as queueApi from "#test/support/fixtures/api/queue.ts"
 import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
+import { writeLocks } from "#test/support/compile.ts"
 import { switchToManualDescribed, workPrograms } from "#test/support/unit/workload/fixtures.ts"
 
 /**
@@ -279,7 +280,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 							defined(changeSetDesc(value), `the write ${label}'s Description`),
 							{
 								...writeOptionsOf(artifacts, { kind: "every" }, noClock, transactionClock),
-								level: "serializable"
+								locks: writeLocks(artifacts)
 							}
 						)
 					)

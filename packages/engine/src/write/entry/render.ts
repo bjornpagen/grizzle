@@ -215,7 +215,7 @@ const probeRow = "r0"
  *     [AND r0.range && <range given>] AND NOT (<membership at r0>) IS TRUE)
  *
  * The membership is rendered once for every probe of the entry. One rendering serves both readers: the probe function
- * the installation creates, over its parameters, and the certifier's read of a call of it, over the call's arguments
+ * the installation creates, over its parameters, and the borrow rules' read of a call of it, over the call's arguments
  * (program/isolation/certification.ts).
  */
 export const renderProbes = (

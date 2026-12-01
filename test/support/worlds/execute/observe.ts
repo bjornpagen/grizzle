@@ -40,7 +40,6 @@ const staleObserved = (reason: StaleReason): Observation => ({
 
 const namedStates: ReadonlySet<string> = new Set([
 	"42501",
-	"25000",
 	"23505",
 	"23503",
 	"23514",
@@ -128,9 +127,6 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 
 /** A read's failure. */
 export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
-	if (error._tag === "TransientFailure") {
-		return Effect.succeed({ kind: "transient", reason: error.reason._tag })
-	}
 	if (error._tag === "StaleSnapshot") {
 		return Effect.succeed(staleObserved(error.reason))
 	}

@@ -894,16 +894,6 @@ export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
 	}
 }
 
-/**
- * SQLSTATE 40001, at a statement or raised by COMMIT: PostgreSQL found no serial order of this transaction and a
- * concurrent one.
- */
-export class SerializationFailure extends Data.TaggedError("SerializationFailure") {
-	override get message(): string {
-		return "PostgreSQL found no serial order of this transaction and a concurrent one"
-	}
-}
-
 /** SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held. */
 export class Deadlock extends Data.TaggedError("Deadlock") {
 	override get message(): string {
@@ -924,32 +914,22 @@ export class PutTargetConflict extends Data.TaggedError("PutTargetConflict")<{
 }
 
 /**
- * A put's insert into a range primary key of `relation` met an occupant at the key a concurrent transaction committed
- * after the put deleted the fact at the key.
- */
-export class RangeKeyChange extends Data.TaggedError("RangeKeyChange")<{
-	readonly relation: string
-}> {
-	override get message(): string {
-		return `an insert into ${this.relation}'s range key met an occupant a concurrent transaction changed`
-	}
-}
-
-/**
- * An insert into `relation` raised a unique violation on `constraint`, a unique object besides its primary key, from an
- * occupant this transaction's snapshot did not see: a concurrent transaction's, committed or in flight.
+ * An insert into `relation` met, at the unique or exclusion object `constraint`, a fact a concurrent transaction
+ * committed after the statement's snapshot: the statement's probe saw no occupant there, so its INSERT ran, and
+ * PostgreSQL's own check raised the object's 23505 or 23P01. It implies a concurrent commit: a call with no concurrent
+ * writer never meets one (adapter/outcomes unseenOccupantRefusal names the single-writer properties that hold it:
+ * test/schedules/ranges/candidate-key-race.test.ts
+ * anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPrimaryKeyMeetsItsCommitAsAnUnseenOccupantAndAnswersSerially
+ * and test/pg/write/oracle/oracle.test.ts writeOracle among them). The call run again reads the occupant, and answers as it
+ * would after that commit: a repeat where the occupant is the requested fact, else the object's law refused with the
+ * occupant as its witness.
  */
 export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
 	readonly relation: string
-	readonly constraint: ConstraintName
+	readonly constraint: string
 }> {
-	constructor(met: { readonly relation: string; readonly constraint: string }) {
-		super({ relation: met.relation, constraint: admittedIdentifier(met.constraint) })
-	}
-
 	override get message(): string {
-		const occupant = "an occupant this transaction's snapshot did not see"
-		return `an insert into ${this.relation} met ${occupant}, on ${this.constraint}`
+		return `a concurrent transaction committed a fact of ${this.relation} at ${this.constraint} after this insert's snapshot`
 	}
 }
 
@@ -957,12 +937,7 @@ export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
  * Why a TransientFailure's attempt was refused: a concurrent transaction's work met it. Each reason carries the facts
  * every occurrence of it has: the relation and the constraint involved.
  */
-export type TransientReason =
-	| SerializationFailure
-	| Deadlock
-	| PutTargetConflict
-	| RangeKeyChange
-	| UnseenOccupant
+export type TransientReason = Deadlock | PutTargetConflict | UnseenOccupant
 
 /**
  * A migration holds the ledger's lock or waits for it (the lock's 55P03), or the ledger holds a folder unfinished, a run
@@ -994,7 +969,11 @@ export class BatchRefused extends Data.TaggedError("BatchRefused")<{
 	}
 }
 
-/** COMMIT was refused after every statement ran, and nothing committed. */
+/**
+ * The checks COMMIT runs were refused after every statement ran, and nothing committed: at COMMIT, or at the SET
+ * CONSTRAINTS ... IMMEDIATE a write sends before it (engine runtime/write/flight.ts WriteImmediate), which runs its
+ * deferred foreign keys' checks there, in a flight that commits or one that rolls back.
+ */
 export class CommitRefused extends Data.TaggedError("CommitRefused")<{
 	readonly failure: ServerError
 }> {

@@ -115,9 +115,8 @@ interface Collision {
 export type CollisionFeature =
 	| "an exact repeat of a row in flight, after waiting"
 	| "a differing row at the arbiter key in flight, refused after waiting"
-	| "a 23505 at slot after waiting, its stated slot the witness"
-	| "a 23505 at slot after waiting, unreported among several slots"
-	| "a 23505 at slot after waiting, unreported for a query's rows"
+	| "an unseen occupant at slot after waiting, then the probe's refusal"
+	| "an unseen occupant at slot after waiting through the query member"
 	| "an exact repeat of a visible row"
 	| "a row in flight met, read back"
 	| "a visible row met, read back"
@@ -196,16 +195,12 @@ export const aims: ReadonlyArray<readonly [CollisionFeature, Gen<Collision>]> = 
 		reachingIn("concurrent", "query", (a) => [a, besides(a)])
 	],
 	[
-		"a 23505 at slot after waiting, unreported for a query's rows",
-		reachingIn("concurrent", "query", (a) => [atSlotOf(a)])
-	],
-	[
-		"a 23505 at slot after waiting, its stated slot the witness",
-		reachingIn("concurrent", "array", (a) => [atSlotOf(a)])
-	],
-	[
-		"a 23505 at slot after waiting, unreported among several slots",
+		"an unseen occupant at slot after waiting, then the probe's refusal",
 		reachingIn("concurrent", "array", (a) => [atSlotOf(a), besides(a)])
+	],
+	[
+		"an unseen occupant at slot after waiting through the query member",
+		reachingIn("concurrent", "query", (a) => [atSlotOf(a)])
 	]
 ]
 
@@ -224,13 +219,15 @@ export type Expected =
 			readonly kind: "refused"
 			readonly law: KeyName
 			readonly witnesses: Arr.NonEmptyReadonlyArray<Witness>
-			readonly path: "probe" | "unique" | "arbiter"
+			readonly path: "probe" | "arbiter"
 	  }
 
 interface Judged {
 	readonly expected: Expected
 	/** Whether the call's statement waits for the rows in flight. */
 	readonly waits: boolean
+	/** How many times the call runs until it answers: once, or twice where its first try meets an unseen occupant. */
+	readonly tries: 1 | 2
 	readonly features: ReadonlyArray<CollisionFeature>
 }
 
@@ -257,9 +254,9 @@ const holds = (rows: ReadonlyArray<Request>, r: Request): boolean =>
  * snapshot sees and `flight` the rows another call holds uncommitted, which commit before the call's statement ends: a
  * visible occupant at slot of a request whose arbiter key its snapshot sees free gates the statement, which then waits
  * on nothing; otherwise a request meets a row in flight at its arbiter key, or at slot with its key free everywhere,
- * and waits. After the wait, a 23505 at slot ends the statement, witnessed by the one slot an array states, the host
- * holding no query's rows (runtime/write/witness.ts uniqueJudgement); otherwise a differing row at the arbiter key
- * refuses the key.
+ * and waits. After the wait, a 23505 at slot is an unseen occupant, a TransientFailure, and the call run again sees
+ * every row, the probe refusing slot there as it refuses a visible occupant: its answer is the call's over the rows
+ * once the flight committed, on its second try; otherwise a differing row at the arbiter key refuses the key.
  */
 export const judge = (
 	form: Form,
@@ -282,27 +279,20 @@ export const judge = (
 				path: "probe"
 			},
 			waits,
+			tries: 1,
 			features: ["a visible occupant at slot, refused by the probe"]
 		}
 	}
 	if (Arr.some(call, (r) => free(r) && holds(flight, r))) {
-		const slots = Arr.dedupe(Arr.map(call, (r) => r.slot))
-		const [only, ...others] = slots
-		const stated = form === "array" && others.length === 0
+		const again = judge(form, call, [...visible, ...flight], [])
 		return {
-			expected: {
-				kind: "refused",
-				law: "slot",
-				witnesses: [stated ? slotWitnessOf(only) : { kind: "unreported" }],
-				path: "unique"
-			},
+			expected: again.expected,
 			waits,
+			tries: 2,
 			features: [
 				form === "query"
-					? "a 23505 at slot after waiting, unreported for a query's rows"
-					: stated
-						? "a 23505 at slot after waiting, its stated slot the witness"
-						: "a 23505 at slot after waiting, unreported among several slots"
+					? "an unseen occupant at slot after waiting through the query member"
+					: "an unseen occupant at slot after waiting, then the probe's refusal"
 			]
 		}
 	}
@@ -324,6 +314,7 @@ export const judge = (
 				path: "arbiter"
 			},
 			waits,
+			tries: 1,
 			features: [
 				inFlight(Arr.headNonEmpty(conflicts))
 					? "a differing row at the arbiter key in flight, refused after waiting"
@@ -336,6 +327,7 @@ export const judge = (
 	return {
 		expected: { kind: "inserted", rows: inserted, met },
 		waits,
+		tries: 1,
 		features: [
 			...Arr.flatMap(met, (r: Request): ReadonlyArray<CollisionFeature> =>
 				inFlight(r)

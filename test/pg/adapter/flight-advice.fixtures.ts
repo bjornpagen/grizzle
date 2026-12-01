@@ -2,7 +2,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Predicate, Result } from "effect"
 import {
-	excludesNothing,
+	nothingImmediate,
 	oneShotStatement,
 	preparedStatement,
 	runFramed,
@@ -121,12 +121,7 @@ export const runTiming = (x: TimingCase) =>
 		const first = yield* Effect.result(
 			runFramed(
 				tapped.session,
-				writeFrame(
-					prologue,
-					"serializable",
-					excludesNothing,
-					adviceOf(x.scan, new AdviceScope(), raw)
-				),
+				writeFrame(prologue, nothingImmediate, adviceOf(x.scan, new AdviceScope(), raw)),
 				[preparedStatement(read, [textParam(String(x.key))])]
 			)
 		)
@@ -135,7 +130,7 @@ export const runTiming = (x: TimingCase) =>
 		const explained = yield* Effect.result(
 			runFramed(
 				tapped.session,
-				writeFrame(prologue, "serializable", excludesNothing, adviceOf("seq", other, raw)),
+				writeFrame(prologue, nothingImmediate, adviceOf("seq", other, raw)),
 				[
 					oneShotStatement(
 						testSql(`EXPLAIN (COSTS OFF) EXECUTE ${quoteIdent(read.name)}(${String(x.key)})`),

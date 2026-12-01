@@ -139,7 +139,7 @@ export const aStatementsQueryCtesAreWalkedOnceForEachPolarityAndCountTheyAreRead
 			Effect.gen(function* () {
 				const [facts, counts] = yield* callCounts(
 					Effect.sync(() =>
-						memberFacts("member", [statementOf(d)], NAMES, (_, n) => slotFill(n), "serializable")
+						memberFacts("member", [statementOf(d)], NAMES, (_, n) => slotFill(n))
 					),
 					{ walks: { file: "packages/engine/src/program/isolation/extract.ts", name: "Walk" } }
 				)

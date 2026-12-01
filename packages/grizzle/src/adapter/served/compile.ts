@@ -1,5 +1,4 @@
 import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
@@ -8,13 +7,16 @@ import {
 	loginChangesOver,
 	type LoginInput,
 	loginReadsOver,
+	namedOver,
 	plannedLoginRoles,
+	rankedOver,
 	workloadReach
 } from "#adapter/served/login.ts"
 import { type CompiledServed, type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type ChangeRefused,
+	installedBorrows,
 	programsOn,
 	type RoleChanges,
 	type ServableRole,
@@ -25,7 +27,6 @@ import {
 	type CompileError,
 	type InstalledArtifacts,
 	type InstalledSource,
-	type Isolation,
 	levelChain,
 	movedClock,
 	type OwnedLogin,
@@ -41,7 +42,7 @@ import {
 } from "#compiler/plan/migration.ts"
 import type { RoleReads } from "#compiler/plan/read.ts"
 import {
-	certifiedLevels,
+	installedRoles,
 	type ServedSnapshot,
 	servedSnapshot,
 	snapshotResolver,
@@ -85,7 +86,7 @@ export interface ServedRefusal {
  * login.
  */
 export interface SnapshotCompiled extends CompiledServed {
-	readonly changes: ReadonlyMap<string, RoleChanges<Isolation, InstalledSource>>
+	readonly changes: ReadonlyMap<string, RoleChanges<InstalledSource>>
 }
 
 const atLogin = (error: CompileError | UnservedMember): ServedRefusal => ({
@@ -155,9 +156,9 @@ const servedOf = (
  * login compiles over `artifacts`, its base's, compiled under those codes over every relation (program/schema.ts
  * baseArtifacts), every program of the login's workloads that runs on the role once, so no law model is compiled for
  * the login. Its ChangeSets are
- * the login's change compile's, `changes`, compiled once over the same artifacts at the level each role's writes run
- * at, its certificate's (program/workload/change.ts loginChanges, program/isolation/certification.ts), which its
- * served form records (login.ts LayerRole `isolation`), and its reads `reads`, each compiled once for its role over the
+ * the login's change compile's, `changes`, compiled once over the same artifacts, each flight borrow-checked at READ
+ * COMMITTED and ranked under the installation's lock order (program/workload/change.ts loginChanges,
+ * program/isolation/certification.ts), and its reads `reads`, each compiled once for its role over the
  * same artifacts (program/workload/compile.ts loginReads), whose served forms are projected advised by the indexes the
  * snapshot records, none compiled again. A role's refusals are cut to what its programs' writes can raise,
  * and the snapshot's installed tables to the login's footprint (served/project.ts).
@@ -168,7 +169,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 	login: ServedInput,
 	served: ServedSnapshot,
 	artifacts: InstalledArtifacts,
-	changes: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
+	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints,
 	clock: ClockSource
@@ -184,7 +185,12 @@ const compileServed = Effect.fn("compileServed")(function* (
 		artifacts,
 		lawsAbove(served),
 		clock,
-		resolve
+		resolve,
+		{
+			login: login.login.desc.name,
+			installation: installedBorrows(artifacts, served.derived.borrows.writes),
+			order: served.derived.borrows.order
+		}
 	)
 	const { footprint } = yield* workloadReach(login.login, login.owned)
 	return {
@@ -238,15 +244,15 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: Com
 
 /**
  * The served file of `login` under `snapshot`, the JSON value of the snapshot.json beside it, compiled over its base's
- * artifacts `artifacts`, its ChangeSets as `changes` compiled them over those artifacts, each role's at the level its
- * certificate gives it, its reads as `reads` compiled them for each role, and its read programs' footprints as
+ * artifacts `artifacts`, its ChangeSets as `changes` compiled and ranked them over those artifacts, its reads as `reads`
+ * compiled them for each role, and its read programs' footprints as
  * `footprints` read them (compileServed, then `servedEntryOf`).
  */
 export const servedEntry = (
 	login: ServedInput,
 	snapshot: unknown,
 	artifacts: InstalledArtifacts,
-	changes: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
+	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
@@ -261,14 +267,14 @@ export const servedEntry = (
  * The compile of `login` under `snapshot` alone, no installation compiled beside it: the installation's artifacts
  * compiled from what the snapshot records (its codes, its closed relations' constant names, its text domains, its
  * foreign key graph's cycles and the types it casts its served parameters to) over every relation, the law model
- * generate compiles from the schema, then the login over them (compileServed), each role's ChangeSets compiled at the
- * level its certificate states, which the snapshot records (deploy/snapshot/served.ts certifiedLevels), as generate's
- * served file serves them, and each role's reads compiled once over them (login.ts loginReadsOver), its query
+ * generate compiles from the schema, then the login over them (compileServed), each role's ChangeSets proved over what
+ * every role of the installation may write and ranked under its lock order, both of which the snapshot records
+ * (SnapshotDerived `borrows`), as generate's served file serves them, and each role's reads compiled once over them (login.ts loginReadsOver), its query
  * programs' footprints as its workload's plan reads them (loginFootprints, which plans no ChangeSet: the login's compile
  * compiled them), every reading of the clock its clocked reads and ChangeSets
  * make counting from `clock`: its roles, each with its workload's programs compiled, which a test reads beside the file
- * they project (a change form's compiled entry, its put choices among it). A role the snapshot records no certificate of
- * is one its installation does not install, refused at the role as UninstalledRole; a program that casts a parameter to
+ * they project (a change form's compiled entry, its put choices among it). A role the snapshot records no install of
+ * (SnapshotDerived `roles`) is refused at the role as UninstalledRole; a program that casts a parameter to
  * a type the snapshot's installation does not install is refused at its role and program as UninstalledDomain.
  */
 export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
@@ -292,9 +298,9 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 		),
 		atLogin
 	)
-	const levels = yield* Effect.mapError(
+	yield* Effect.mapError(
 		fromEngine(
-			certifiedLevels(
+			installedRoles(
 				served,
 				login.login.desc.name,
 				Arr.map(login.login.roles, (r) => r.desc.name)
@@ -305,14 +311,19 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 			error: uninstalled
 		})
 	)
-	const changes = yield* Effect.mapError(
+	const named = yield* Effect.mapError(namedOver(login.owned, artifacts), atRole)
+	const unranked = yield* Effect.mapError(
 		loginChangesOver(
 			login.login,
-			login.owned,
+			named,
 			artifacts,
-			(role) => defined(levels.get(role), "the certified level of each role of the login"),
+			installedBorrows(artifacts, served.derived.borrows.writes),
 			clock
 		),
+		atRole
+	)
+	const changes = yield* Effect.mapError(
+		rankedOver(login.login.desc.name, unranked, served.derived.borrows.order),
 		atRole
 	)
 	const footprints = yield* Effect.mapError(

@@ -43,7 +43,7 @@ export const memberContexts: ReadonlyArray<TypedContext> = (() => {
 		throw new Error(`the member role did not compile: ${artifacts.error.message}`)
 	}
 	const world = artifacts.value.world
-	const contexts = world.kind === "role" ? Rec.values(world.role.contexts) : []
+	const contexts = world.kind === "role" ? Rec.values(world.named.owned.contexts) : []
 	const checked = checkedSchema(artifacts.value.owned)
 	if (!checked.ok) {
 		throw new Error(`the member role's schema did not check: ${checked.error.message}`)

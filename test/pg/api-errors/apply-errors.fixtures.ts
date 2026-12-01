@@ -22,7 +22,7 @@ import type { ValueFault } from "#compiler/core/errors.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ParamMap } from "#compiler/plan/common.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
-import { query, relation, schema, range, str, v, bool, int4, int8 } from "#index.ts"
+import { query, relation, schema, range, str, unit, v, bool, int4, int8 } from "#index.ts"
 import { Id } from "#test/support/ids.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -43,9 +43,13 @@ export const Typed = relation(
 	["id"]
 )
 
-const Seed = relation("Seed", { id: Id }, ["id"])
+/**
+ * The seed every described call reads its key from: one row at slot 0, under the unit Seeded at its slot, which the
+ * described member borrows there as it reads it.
+ */
+const Seed = relation("Seed", { slot: int4, id: Id }, ["slot"])
 
-export const Fixture = schema("ApiErrors", [Typed, Seed], [])
+export const Fixture = schema("ApiErrors", [Typed, Seed], [unit("Seeded", { slot: int4 })])
 
 const seed = "00000000-0000-4000-8000-000000000001"
 
@@ -104,7 +108,7 @@ export const programs = Object.freeze({
 		Typed,
 		query(Fixture).rule((r) => {
 			const { id } = v(Seed, "seed")
-			return r.match(Seed, { id }).find({
+			return r.match(Seed, { slot: 0, id }).find({
 				id,
 				n: r.param("n", Typed.fields.n),
 				b: r.param("b", Typed.fields.b),
@@ -284,7 +288,7 @@ export const undeclaredParams = (c: UndeclaredCase): ParamMap =>
 export const applyInstall = Object.freeze({ label: "real", programs })
 
 /** The seed row every case's calls reference, loaded into the case's clone. */
-export const seedFacts = Object.freeze({ Seed: [{ id: seed }] })
+export const seedFacts = Object.freeze({ Seed: [{ slot: 0, id: seed }] })
 
 /** Fixture installed as `grizzle generate` drafts it, once per member: the template every case clones. */
 export const applyTemplate = fixtureTemplate(import.meta, Fixture, applyInstall)

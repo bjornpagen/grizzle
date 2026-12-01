@@ -1,8 +1,8 @@
 /**
  * A compiled write's isolation facts (analysis/isolation/facts.ts MemberFacts), extracted from the statements its flight
- * may send (extract.ts memberFacts), read back by its role's names (ExtractNames), at the level it was compiled for:
- * what certification compares of it (program/isolation/certification.ts), extracted once, as its member compiles
- * (program/workload/change.ts certifiableEntry), so nothing holds its statements' ASTs past its compile.
+ * may send before its borrows (extract.ts memberFacts), read back by its role's names (ExtractNames): what the borrow
+ * rules prove its flight by (write/program/compile.ts LockPlan), extracted once, as its member compiles, so nothing
+ * holds its statements' ASTs past its compile.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -14,16 +14,16 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { headNameOf, headsOf } from "#compiler/ir/instant.ts"
-import type { NativeColumn, NativeObject } from "#compiler/ir/law.ts"
+import { filledRowsParam } from "#compiler/ir/products.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import type {
 	ArrayPart,
 	DeclaredValue,
+	NestedRowsParamSlot,
 	RelationColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 import { libraryRef, tablelessLibrary } from "#compiler/physical/ddl/library.ts"
-import type { NamedRole } from "#compiler/physical/ddl/names.ts"
 import {
 	anonymousTables,
 	entryMembership,
@@ -47,10 +47,10 @@ import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.t
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
+import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { filterReadsOther, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { probeParams } from "#compiler/write/insert/unique.ts"
-import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
-import type { CompiledWrite } from "#compiler/write/program/compile.ts"
+import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
 
 /** A statement as a flight sends it (SentStatement). */
@@ -68,13 +68,13 @@ interface SentStatement {
 /**
  * Every statement a compiled write's flight may send, in the order it sends them (adapter/apply/run.ts):
  * its write statements (write/program/served.ts projectWrite), then its read-backs', which run in the change's own
- * transaction at its level: a read-back riding a write statement is parts of that statement (write/program/artifact.ts
+ * transaction: a read-back riding a write statement is parts of that statement (write/program/artifact.ts
  * ReadBackCarried), and sends nothing of its own. The admission
  * an own statement carries (write/program/admission.ts) reads the call's parameters alone, no relation.
  */
-const flightStatements = (compiled: CompiledWrite): ReadonlyArray<SentStatement> => [
-	...compiled.artifact.statements.filter((s) => s.step.kind !== "readBack").map(sentStatement),
-	...compiled.artifact.readBacks.flatMap((r) =>
+const flightStatements = (artifact: WriteArtifact): ReadonlyArray<SentStatement> => [
+	...artifact.statements.filter((s) => s.step.kind !== "readBack").map(sentStatement),
+	...artifact.readBacks.flatMap((r) =>
 		r.carried.kind === "sent" ? [sentStatement(r.carried.statement)] : []
 	)
 ]
@@ -108,7 +108,29 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 		case "member":
 			return inputFill(slot.slot, slot.columns, slot.part)
 		case "nestedRows":
-			return { kind: "rows" }
+			return nestedFill(slot)
+		case "rank":
+			return defect("a lock rank, which only a borrow statement holds, among the statements whose facts are read")
+	}
+}
+
+/**
+ * The fill of one array of a stratum's host-filled rows (ir/products.ts FilledRows), the walk's nested rows or a fresh
+ * fill's members: that column of the rows as an input of the call's (ir/products.ts filledRowsParam), one value per row,
+ * which a borrow keys by its arrays as a relation parameter's; none for their count.
+ */
+const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
+	if (slot.part.kind === "count") {
+		return { kind: "rows" }
+	}
+	const column = slot.columns[slot.part.index]
+	if (column === undefined) {
+		defect("a nested rows' array of a column their layout holds")
+	}
+	return {
+		kind: "input",
+		parameter: filledRowsParam(slot.stratum, slot.relation, slot.rows),
+		field: column.name
 	}
 }
 
@@ -140,8 +162,12 @@ const inputFill = (
  *   role reads in full though it holds no entry of it (schema/own.ts OwnedRole `wholeDerived`), in its level's schema
  *   of whole views, `__<level>`; and the whole view of each canonical relation its base names nowhere that it reads
  *   (physical/ddl/roles.ts anonymousTables) is that relation; a view of a query entry is its definition (roleWorld);
+ * - a place's head table is the relation the place numbers: each of its rows is one group's head, its columns the
+ *   group's columns of that relation (write/insert/stamp.ts), so a statement's write of it, a delete's place release,
+ *   writes that relation's rows' derived fact at those keys, under the unit their rows sit under;
  * - a column of a stored relation's table is its field, and none of a law column;
- * - the refusal function, each closed relation's constant functions, each library function whose definition reads no
+ * - the refusal function, the borrow function, which takes the advisory locks its keys name and reads no table
+ *   (write/borrow/function.ts), each closed relation's constant functions, each library function whose definition reads no
  *   table (physical/ddl/library.ts tablelessLibrary, a text's digest among them), each declared function and each head's
  *   stamp function read no table: a declared function runs as the installation's function owner, which holds no
  *   privilege on any table or view, so a read of one fails its call with 42501 (physical/ddl/functions.ts); a stamp
@@ -152,14 +178,10 @@ const inputFill = (
  * - the objects an ON CONFLICT with no target arbitrates on a relation's table are its primary key's, each UNIQUE's and
  *   each range key's natives, each by the columns of its fields.
  *
- * Every name the extractor meets that these do not name is a reason the certifier refuses, never a pass. A role's world
+ * Every name the extractor meets that these do not name is a fault the borrow rules refuse (`facts`), never a pass. A role's world
  * is rendered as the installation renders it, which refuses it where its rendering does.
  */
-export const extractNames = (role: {
-	readonly named: NamedRole
-	readonly artifacts: SchemaArtifacts
-}): Result.Result<ExtractNames, CompileError> => {
-	const { artifacts } = role
+export const extractNames = (artifacts: SchemaArtifacts): Result.Result<ExtractNames, CompileError> => {
 	const names = artifacts.names
 	const tabled = new Set([
 		...Object.values(artifacts.owned.relations).flatMap((r) =>
@@ -175,14 +197,14 @@ export const extractNames = (role: {
 	const world = artifacts.world
 	const read =
 		world.kind === "role"
-			? catchRefusal(() => roleWorld(role.named, artifacts, world))
+			? catchRefusal(() => roleWorld(artifacts, world))
 			: Result.ok(noWorld)
 	if (!read.ok) {
 		return read
 	}
 	const { functions, policies, definitions } = read.value
 	if (world.kind === "role") {
-		for (const view of role.named.views.values()) {
+		for (const view of world.named.views.values()) {
 			if (view.kind === "whole" && tabled.has(view.relation)) {
 				relations.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
 			}
@@ -194,7 +216,10 @@ export const extractNames = (role: {
 	}
 	const columns = new TupleMap<readonly [string, string], string>()
 	const refuse = refusalFunction(names.schema)
-	const noTable = new TupleSet<readonly [string, string]>().add([refuse.schema, refuse.name])
+	const borrow = borrowFunction(names.schema)
+	const noTable = new TupleSet<readonly [string, string]>()
+		.add([refuse.schema, refuse.name])
+		.add([borrow.schema, borrow.name])
 	for (const fn of tablelessLibrary) {
 		const ref = libraryRef(names.schema, fn)
 		noTable.add([ref.schema, ref.name])
@@ -220,17 +245,13 @@ export const extractNames = (role: {
 		}
 	}
 	for (const head of headsOf(artifacts.laws.theory.instants)) {
-		const stamp = names.stamp(headNameOf(head))
+		const named = headNameOf(head)
+		const stamp = names.stamp(named)
 		noTable.add([stamp.schema, stamp.name])
-	}
-	const arbiters = new Map<string, Array<ReadonlyArray<string>>>()
-	for (const { object } of artifacts.laws.natives) {
-		const arbiter = arbiterOf(object)
-		if (arbiter === undefined) {
-			continue
+		if (named.kind === "field") {
+			const table = names.head(named)
+			relations.set([table.schema, table.name], named.relation)
 		}
-		const held = arbiters.getOrInsertComputed(arbiter.relation, () => [])
-		held.push(arbiter.fields.map((field) => names.column(arbiter.relation, field)))
 	}
 	return Result.ok({
 		relationOf: (table) => relations.get([table.schema, table.name]),
@@ -238,8 +259,7 @@ export const extractNames = (role: {
 		readsNoTable: (fn) => noTable.has([fn.schema, fn.name]),
 		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
 		policyOf: (table) => policies.get([table.schema, table.name]),
-		definitionOf: (view) => definitions.get([view.schema, view.name]),
-		arbitersOf: (relation) => arbiters.get(relation) ?? []
+		definitionOf: (view) => definitions.get([view.schema, view.name])
 	})
 }
 
@@ -265,7 +285,7 @@ const noWorld: RoleWorldReads = {
 }
 
 /**
- * What the role `named` installs that its statements read beyond their text, rendered as the installation renders each
+ * What the role of the world `world` installs that its statements read beyond their text, rendered as the installation renders each
  * (physical/ddl/roles.ts addRole), over its base checked, its installed names and its catalog (laws/model/catalog.ts
  * evidenceCatalog), the installation's own:
  *
@@ -281,13 +301,12 @@ const noWorld: RoleWorldReads = {
  *   the decoded name of a closed id beside its code read from a constant, which reads no table.
  */
 const roleWorld = (
-	named: NamedRole,
 	artifacts: SchemaArtifacts,
 	world: Extract<ArtifactsWorld, { readonly kind: "role" }>
 ): RoleWorldReads => {
 	const names = artifacts.names
 	const model = artifacts.laws
-	const role = world.role
+	const role = world.named.owned
 	const cx: MembershipContext = {
 		checked: world.checked.world.base,
 		catalog: evidenceCatalog(artifacts)
@@ -308,7 +327,7 @@ const roleWorld = (
 	const writers = new Map<string, { readonly entry: string; readonly membership: Membership }>()
 	for (const w of written) {
 		const relation = w.relation.name
-		const membership = entryMembership(names, cx, named.theory, w)
+		const membership = entryMembership(names, cx, world.named.theory, w)
 		writers.set(relation, { entry: `${role.name}.${w.write.name}`, membership })
 		policed(relation, membership)
 		const e = w.write
@@ -369,46 +388,23 @@ const roleWorld = (
 	return { functions, policies, definitions }
 }
 
-/** The fields of a native's columns, its law columns left out. */
-const fieldNames = (columns: ReadonlyArray<NativeColumn>): ReadonlyArray<string> =>
-	columns.flatMap((column) => (column.kind === "field" ? [column.field.name] : []))
-
 /**
- * The relation and fields of a native an ON CONFLICT with no target arbitrates by (sql/ast.ts OnConflict `every`): a
- * primary key, a UNIQUE or a range key; none for any other native.
- */
-const arbiterOf = (
-	object: NativeObject
-): { readonly relation: string; readonly fields: ReadonlyArray<string> } | undefined => {
-	if (object.kind === "PrimaryKey") {
-		return { relation: object.relation.name, fields: object.columns.map((f) => f.name) }
-	}
-	if (object.kind === "Unique") {
-		return { relation: object.relation.name, fields: fieldNames(object.columns) }
-	}
-	return object.kind === "WithoutOverlaps"
-		? { relation: object.relation.name, fields: fieldNames([...object.key.scalars, object.range]) }
-		: undefined
-}
-
-/**
- * The facts of `write`, a compiled write of change member `name`, at the level it was compiled for (extract.ts
- * memberFacts), read back by `names`: one set, or none where its flight sends no statement.
+ * The facts of `artifact`, a compiled write's of change member `name` (extract.ts memberFacts), read back by `names`:
+ * one set, or none where its flight sends no statement.
  */
 export const compiledFacts = (
 	name: string,
-	write: CompiledWrite,
+	artifact: WriteArtifact,
 	names: ExtractNames
 ): ReadonlyArray<MemberFacts> => {
-	const sent = flightStatements(write)
+	const sent = flightStatements(artifact)
 	return isNonEmpty(sent)
 		? [
 				memberFacts(
 					name,
 					mapNonEmpty(sent, (s) => s.ast),
 					names,
-					(statement, n) => slotFill(sent[statement]?.slots[n - 1]),
-					write.level
+					(statement, n) => slotFill(sent[statement]?.slots[n - 1])
 				)
 			]
 		: []

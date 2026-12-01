@@ -70,7 +70,7 @@ const callOf = (write: LiveWrite): { readonly member: string; readonly input: Ca
 
 /**
  * Runs one commit of a history, returning once it committed: a grizzle call through `calls`, or the installation's
- * direct writer's SERIALIZABLE transaction (test/support/live/direct.ts commitDirectly).
+ * direct writer's READ COMMITTED transaction (test/support/live/direct.ts commitDirectly).
  */
 export const commitLive = (live: LiveInstallation, calls: LiveCalls, commit: LiveCommit) => {
 	if (commit.writer === "psql") {

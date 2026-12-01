@@ -401,7 +401,6 @@ const roleOf = (
 		return {
 			name,
 			installed: role.theory,
-			isolation: role.isolation,
 			contexts: contextsOf(role),
 			refusals,
 			wire,

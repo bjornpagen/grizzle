@@ -87,7 +87,7 @@ import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member } from "#test/support/served-db.ts"
 import { connectionsPerWorker } from "#test/support/substrate/connections.ts"
-import { beginSerializable, type RawSession } from "#test/support/substrate/session.ts"
+import { beginReadCommitted, type RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -999,7 +999,7 @@ export default defineGate({
 					Effect.mapError(session.values(sql, params), (error): BaselineFailure => ({ at, error }))
 				const statement = (label: string, sql: string, params: ReadonlyArray<string>) =>
 					step({ kind: "statement", label }, sql, params)
-				const begin = step({ kind: "begin" }, beginSerializable, [])
+				const begin = step({ kind: "begin" }, beginReadCommitted, [])
 				const commit = step({ kind: "commit" }, "COMMIT", [])
 				/** The first unlocked row at or after `from`, then below it. */
 				const wrapped = (label: string, sql: (side: ">=" | "<") => string, from: string) =>
@@ -1076,7 +1076,7 @@ export default defineGate({
 				return withRetries(
 					() =>
 						Effect.map(attempt, (outcome) =>
-							sqlAttempted(outcome, { uniqueAborts: [], label: () => undefined })
+							sqlAttempted(outcome, { label: () => undefined })
 						),
 					options.retry
 				)
