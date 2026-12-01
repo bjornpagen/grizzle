@@ -7,7 +7,8 @@
  *
  * - Literal folding compares literals under PostgreSQL's equality and order: numeric by value whatever its scale,
  *   float8's NaN above every number and equal to itself, -0 equal to 0, text by code points.
- * - BETWEEN and IN over literals are decided, IN over vectors by pgvector's equality, the host's vector_cmp order.
+ * - BETWEEN and IN over literals are decided, IN over vectors by pgvector's equality, the host's vector_cmp order; an
+ *   IN of no member is false whatever its probe, a column's among them, and its negation true.
  * - Arithmetic is never evaluated on the host; a connective's deciding literal decides it, dropping the other operand.
  * - A filter over a roster's declared facts is the satisfying facts, as a set.
  * - An empty input is removed, whatever evaluations it drops.
@@ -124,25 +125,40 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 		situations: [
 			"decided true",
 			"decided false",
-			"a vector membership decided"
+			"a vector membership decided",
+			"an IN of no member decided"
 		] satisfies ReadonlyArray<Reached<FoldFeature>>,
 		check: (_, c: Case<FoldFeature>) => (form) =>
 			Effect.sync(() => {
+				/** An IN of no member holds of no probe; one of the amount, which no fold knows, is decided by nothing else. */
+				const member = (x: number | "amount", among: ReadonlyArray<number>): Decision =>
+					among.length === 0
+						? "false"
+						: x === "amount"
+							? "undecided"
+							: among.includes(x)
+								? "true"
+								: "false"
+				const negatedDecision = (d: Decision): Decision =>
+					d === "undecided" ? d : d === "true" ? "false" : "true"
 				const expected: Decision =
 					form.kind === "between"
 						? form.lo <= form.x && form.x <= form.hi
 							? "true"
 							: "false"
 						: form.kind === "in"
-							? form.among.includes(form.x)
-								? "true"
-								: "false"
+							? form.negated
+								? negatedDecision(member(form.x, form.among))
+								: member(form.x, form.among)
 							: form.same
 								? "true"
 								: "false"
 				c.note(form.kind === "vectors" ? "a vector membership decided" : `decided ${expected}`)
+				if (form.kind === "in" && form.among.length === 0) {
+					c.note("an IN of no member decided")
+				}
 				const decision = decide(
-					(q) => {
+					(q, region) => {
 						if (form.kind === "between") {
 							return q.op(
 								"between:bigint",
@@ -151,11 +167,13 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 							)
 						}
 						if (form.kind === "in") {
-							return q.op(
+							const probe = form.x === "amount" ? q.col(region, "amount") : q.int(form.x, T.int8)
+							const membership = q.op(
 								"in:bigint",
-								Arr.map([form.x, ...form.among], (n) => q.int(n, T.int8)),
+								[probe, ...Arr.map(form.among, (n) => q.int(n, T.int8))],
 								T.bool
 							)
+							return form.negated ? q.op("not", [membership], T.bool) : membership
 						}
 						const vector = (...xs: ReadonlyArray<number>) =>
 							q.lit(
@@ -174,9 +192,9 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 			}),
 		oracle: {
 			kind: "specification",
-			name: "BETWEEN and IN decided by their bounds and members, a vector's by its components"
+			name: "BETWEEN and IN decided by their bounds and members, an IN of no member false whatever its probe, a vector's by its components"
 		},
-		box: "BETWEEN over three of 0..2, IN of one of 0..2 among one or two, and IN over a vector equal to the list's or not",
+		box: "BETWEEN over three of 0..2, IN of one of 0..2 or of the posting's amount among none, one or two, itself or negated, and IN over a vector equal to the list's or not",
 		kept: [],
 		kills: [
 			{
@@ -192,6 +210,13 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 				original: "\tvector: (x, y) => Vector.compare(x, y),",
 				replacement: "\tvector: () => 0,",
 				why: "The host takes every two vectors as equal, so IN over a vector the list does not hold is decided true; the simplify-between-in search fails."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/simplify/boolean.ts",
+				original:
+					'\t\t\t\top.fn === "in" && inMembers(expr.args) === false ? false : compare(expr, op.fn, column)\n',
+				replacement: "\t\t\t\tcompare(expr, op.fn, column)\n",
+				why: "An IN of no member over a column is left to PostgreSQL, and its negation too: the filter stays, and the empty relation it is reaches the emptiness rules only as SQL's `false`, the reads under it emitted and advised though PostgreSQL plans none (TC21's Rel0x0 read: SEQ_SCAN(v1@r6) and NO_GATHER(v1@r6) matched, failed)."
 			}
 		]
 	})

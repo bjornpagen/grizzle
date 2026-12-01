@@ -250,6 +250,7 @@ export type FoldFeature =
 	| `decided ${Decision}`
 	| `compared ${Typed["type"]}`
 	| "a vector membership decided"
+	| "an IN of no member decided"
 
 /** A filter over the postings whose predicate `pred` builds, simplified, and its decision. */
 export const decide = (pred: (q: Q, region: RelNode) => ScalarExpr, judged: Judged): Decision => {
@@ -267,10 +268,18 @@ export type Removed =
 	| "an empty anti-join right side"
 	| "every input empty"
 
-/** BETWEEN over three of 0..2, IN of one among one or two, or IN over vectors equal or not. */
+/**
+ * BETWEEN over three of 0..2; IN of a literal of 0..2 or of the posting's amount, a column the fold knows no value of,
+ * among none, one or two, itself or negated; or IN over vectors equal or not.
+ */
 type Form =
 	| { readonly kind: "between"; readonly x: number; readonly lo: number; readonly hi: number }
-	| { readonly kind: "in"; readonly x: number; readonly among: ReadonlyArray<number> }
+	| {
+			readonly kind: "in"
+			readonly x: number | "amount"
+			readonly among: ReadonlyArray<number>
+			readonly negated: boolean
+	  }
 	| { readonly kind: "vectors"; readonly same: boolean }
 
 /** A value of 0..2. */
@@ -283,8 +292,13 @@ export const forms = oneOf<Form>([
 		([x, lo, hi]): Form => ({ kind: "between", x, lo, hi })
 	),
 	map(
-		(source) => [source.draw(values), source.draw(array(values, { min: 1, max: 2 }))] as const,
-		([x, among]): Form => ({ kind: "in", x, among })
+		(source) =>
+			[
+				source.draw(oneOf<number | "amount">([values, element<"amount">(["amount"])])),
+				source.draw(array(values, { min: 0, max: 2 })),
+				source.draw(boolean)
+			] as const,
+		([x, among, negated]): Form => ({ kind: "in", x, among, negated })
 	),
 	map(boolean, (same): Form => ({ kind: "vectors", same }))
 ])

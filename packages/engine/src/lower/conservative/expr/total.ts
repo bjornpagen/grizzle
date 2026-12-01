@@ -1,8 +1,4 @@
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { exactParts, nanParts } from "#compiler/core/decimal.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -10,7 +6,12 @@ import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ExactCarrier } from "#compiler/scalar/aggregate.ts"
 import { binary64MinExponent } from "#compiler/scalar/compute/cast.ts"
 import { type FloatCarrier, nativeRange } from "#compiler/scalar/compute/native.ts"
-import { type IeeeOp, type NativeOp, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import {
+	type IeeeOp,
+	inMembers,
+	type NativeOp,
+	nativeOp
+} from "#compiler/scalar/compute/registry.ts"
 import { binary64MaxExponent, binary64Precision } from "#compiler/scalar/lexical.ts"
 import {
 	binary32MaxExponent,
@@ -205,8 +206,8 @@ const exactIn = (
 				? undefined
 				: { kind: "between", expr: x, low: y, high: z, not: false }
 		case "in": {
-			const [, ...listed] = operands
-			return isNonEmpty(listed) ? isIn(x, listed) : lit.bool(false)
+			const members = inMembers(operands)
+			return members === false ? lit.bool(false) : isIn(x, members)
 		}
 		case "least":
 		case "greatest":

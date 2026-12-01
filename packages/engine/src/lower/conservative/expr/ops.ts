@@ -9,6 +9,7 @@ import { exactForm, ieeeForm } from "#compiler/lower/conservative/expr/total.ts"
 import { canonicalNanBits } from "#compiler/scalar/compute/float.ts"
 import {
 	admitsArity,
+	inMembers,
 	type NativeOp,
 	nativeOp,
 	type OperandReading
@@ -257,7 +258,6 @@ const utf16Units = (args: ReadonlyArray<Expr>): Expr | undefined =>
 /** A construct's SQL form: a connective by its bare identity, or a registry construct by its keyword. */
 const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined => {
 	const [first, second, third] = args
-	const [, ...listed] = args
 	switch (name) {
 		case "and":
 			return isNonEmpty(args) ? and(args) : undefined
@@ -272,12 +272,14 @@ const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined =
 			return args.length === 3 && first !== undefined && second !== undefined && third !== undefined
 				? { kind: "between", expr: first, low: second, high: third, not: false }
 				: undefined
-		case "in":
+		case "in": {
+			const members = inMembers(args)
 			return first === undefined
 				? undefined
-				: isNonEmpty(listed)
-					? isIn(first, listed)
-					: lit.bool(false)
+				: members === false
+					? lit.bool(false)
+					: isIn(first, members)
+		}
 	}
 }
 

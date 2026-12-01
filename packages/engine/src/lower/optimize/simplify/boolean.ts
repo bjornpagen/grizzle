@@ -11,7 +11,7 @@ import { baseOf } from "#compiler/ir/scalar.ts"
 import type { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { type ComparisonFn, comparisonHolds } from "#compiler/scalar/compute/evaluate.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
-import { connectiveOps, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import { connectiveOps, inMembers, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 
 type Folded = FoldedAs<ScalarExpr>
@@ -113,12 +113,14 @@ const boolLiteral = (editor: DagEditor, like: ScalarExpr, value: boolean): Scala
  *   whose value the caller fixes (a closed relation's declared fact), evaluated as the host evaluates every comparison
  *   (compute/evaluate.ts comparisonHolds), under PostgreSQL's own total orders (scalar/values/identity.ts
  *   compareValues: NaN above every number and equal to itself, -0 equal to 0, numeric scale ignored, text in code-point
- *   order under C.UTF-8, closed ids in roster order, vectors as vector_cmp).
+ *   order under C.UTF-8, closed ids in roster order, vectors as vector_cmp);
+ * - an IN of no member, `false` whatever its probe (registry.ts inMembers), so a filter an empty list empties is the
+ *   empty relation before any emptiness is judged, and no read under it is emitted or advised.
  *
  * Anything else, a parameter, an arithmetic operator, a cast, a conditional, is left to PostgreSQL. A connective whose
  * value an operand decides drops the other operands, which raise nothing: every expression is total.
  *
- * Only a comparison of constants, or a connective, is decided here.
+ * Only a comparison of constants, an IN of no member, or a connective, is decided here.
  */
 export const foldBoolean = (editor: DagEditor, expr: ScalarExpr, column: ColumnValue): Folded =>
 	foldAs(expr, column, (like, args) => editor.expr({ ...like, args }))
@@ -184,7 +186,8 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "ge":
 		case "between":
 		case "in": {
-			const v = compare(expr, op.fn, column)
+			const v =
+				op.fn === "in" && inMembers(expr.args) === false ? false : compare(expr, op.fn, column)
 			return v === undefined ? { kind: "expr", expr } : { kind: "value", value: v }
 		}
 		case "add":

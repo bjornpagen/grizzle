@@ -157,6 +157,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"a read of Rel0x0 at `Bool = 0 AND Bool <> 0`, its whole statement's top level: PostgreSQL proves it empty and plans a Result of a false one-time filter, no scan, where the binding sought Rel0x0's key at Bool = 0 and read the `<>` in its index scan's filter (Law 2, v1.bool, every pg_class state); a top level its own conditions prove empty reads `WHERE false`, its reads unplanned and unadvised (sql/bind.ts contradictoryClass, Binder core)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.2.1.0.1.0.1.0.1.0.1.0.1.2.1.2.1.2.0.1.0.0.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"two identical rules of Rel0x0, each a count of no group over `r.in(v1, [])` beside a NOT EXISTS of Rel0x0: the empty list is false whatever v1 is, which only the lowering decided, printing `false` in a level above the anti join's, so the binding advised the NOT EXISTS's read, SEQ_SCAN(v1@r6) and NO_GATHER(v1@r6), which PostgreSQL never plans, matched and failed under every pg_class state (TC21). The simplifier decides the empty IN false (registry.ts inMembers, simplify/boolean.ts), so the filter is the empty relation, and the anti join, the fold and the union over it with it: the read reads no stored relation and carries no advice",
+				since: "2026-12-01"
 			}
 		],
 		kills: [

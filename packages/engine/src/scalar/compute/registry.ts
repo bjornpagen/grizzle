@@ -1,4 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PreconditionKind } from "#compiler/core/errors.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
 import type { ComputeFn } from "#compiler/ir/desc.ts"
@@ -2491,6 +2495,18 @@ const byId: ReadonlyMap<OpId, NativeOp> = new Map(nativeOps.map((op) => [op.id, 
 
 /** The native node an OpId names, or undefined when the registry has no such overload. */
 export const nativeOp = (id: OpId): NativeOp | undefined => byId.get(id)
+
+/**
+ * The members an IN's operands list after its probe, or the IN's value where they list none: an IN of no member holds
+ * of no probe, a NULL one among them, so it is `false`. The one decision of it, which the simplifier folds a filter by
+ * before any emptiness is judged (lower/optimize/simplify/boolean.ts), so a level an empty list empties is the empty
+ * relation and no read under it is emitted, and which the lowering prints as the literal where no fold reached the IN,
+ * a head's or a row check's (lower/conservative/expr ops.ts, total.ts).
+ */
+export const inMembers = <E>(operands: ReadonlyArray<E>): NonEmptyReadonlyArray<E> | false => {
+	const [, ...listed] = operands
+	return isNonEmpty(listed) ? listed : false
+}
 
 const isCommonType = (op: NativeOp): op is CommonTypeOp => commonTypeFns.has(op.fn)
 
