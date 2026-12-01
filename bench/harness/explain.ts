@@ -99,6 +99,11 @@ type JoinFilter =
 	| { readonly kind: "none" }
 	| { readonly kind: "filter"; readonly condition: string }
 
+/** The directions an index scan walks its index in (explain.c ExplainIndexScanDetails), the one roster. */
+const scanDirections = ["Forward", "Backward"] as const
+
+type ScanDirection = (typeof scanDirections)[number]
+
 /**
  * The per-node keys PostgreSQL prints on the node kinds that have them, estimated or run: a relation on a scan, an
  * index on an index scan, a condition where the node has one. A key EXPLAIN omits is none.
@@ -134,6 +139,12 @@ interface NodeKeys {
 	readonly hashCond: Option.Option<string>
 	readonly mergeCond: Option.Option<string>
 	readonly orderBy: Option.Option<string>
+	/**
+	 * The direction an Index Scan or an Index Only Scan walks its index in, as PostgreSQL 19 prints it (explain.c
+	 * ExplainIndexScanDetails, `Scan Direction`, in every format but text): Backward when it reads the index's order
+	 * reversed, for an ORDER BY or a max its index serves in descending order; none on every other node.
+	 */
+	readonly scanDirection: Option.Option<ScanDirection>
 	readonly sortKey: Option.Option<ReadonlyArray<string>>
 	/**
 	 * Whether the node is parallel-aware: one scan the processes of the Gather above it share, the leader's and each
@@ -388,6 +399,12 @@ const nodeKeys = (o: Json): NodeKeys => ({
 	hashCond: optStr(o, "Hash Cond"),
 	mergeCond: optStr(o, "Merge Cond"),
 	orderBy: optStr(o, "Order By"),
+	scanDirection: Option.map(optStr(o, "Scan Direction"), (d) =>
+		Option.getOrElse(
+			Arr.findFirst(scanDirections, (known) => known === d),
+			() => fail(`Scan Direction ${d} is no direction an index scan walks`)
+		)
+	),
 	sortKey: optStrings(o, "Sort Key"),
 	parallelAware: o["Parallel Aware"] === true
 })

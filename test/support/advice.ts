@@ -26,9 +26,9 @@
  *   atom of the scope's advice is matched in exactly one of its statements: PostgreSQL applies one advice string to
  *   every statement it plans under it, so an alias two statements share meets the other's items.
  * - **The budget.** On filled data a statement reads within the pages its plan gives: each scan of an index its
- *   descents times the index's height, and two pages a row its index condition selects (its leaf entry and its heap
- *   tuple), an index-only scan one and its heap fetches; a bitmap read's index scan its descents times its GIN's
- *   height and a posting page a tuple id it returns, its heap scan the heap blocks it read, none of them lossy (a lossy
+ *   descents times the index's height, a backward scan's each a leaf more where it selects no row, and two pages a row
+ *   its index condition selects (its leaf entry and its heap tuple), an index-only scan one and its heap fetches; a
+ *   bitmap read's index scan its descents times its GIN's height and a posting page a tuple id it returns, its heap scan the heap blocks it read, none of them lossy (a lossy
  *   block is a bitmap past work_mem, a failure); each whole read its table's pages; and no scan descends more than once
  *   an evaluation. Counted, never timed.
  *
@@ -2257,10 +2257,32 @@ const pastBound = (n: PlanNode, bound: number, what: string): ReadonlyArray<stri
 }
 
 /**
+ * The leaves a backward scan's descents read past their height that no row it selected pays for: one a descent that
+ * selects no row, of `searches` descents selecting `rows` rows, at most every descent but one when some row was
+ * selected; none for a forward scan.
+ *
+ * A forward descent lands on the leaf holding the first entry at or past its bound and stops at that leaf's high key
+ * when no row follows (PostgreSQL 19.0, nbtreadpage.c _bt_readpage checks the high key of a page it read past its last
+ * passing entry or entered past its last). A backward page has no low key to stop at. A backward descent bound `< x` or
+ * `<= x` on the column after its equalities' takes the downlink of a pivot its split truncated to the equalities'
+ * prefix (that pivot's truncated column is minus infinity, below every bound: nbtsearch.c _bt_binsrch) and lands on a
+ * leaf whose every entry is past the bound: it starts before the leaf's first entry, reads none, keeps moreLeft set
+ * and reads the leaf to its left (_bt_readnextpage), whose entries all precede the pivot's prefix, so its last fails
+ * the equalities and ends the scan. A descent landing so selects no row, since the leaf it steps to holds none; one
+ * landing anywhere else starts at an entry of its own leaf, and the leaves it walks left, the last read only to learn
+ * no row precedes, number at most the rows it selected, each already paid a leaf. A leaf empties only under VACUUM,
+ * which unlinks it from the sibling chain (nbtpage.c _bt_pagedel, _bt_unlink_halfdead_page), the index's rightmost
+ * leaf alone kept, which is no leaf's left sibling: the step is one leaf, never two.
+ */
+const unpaidLeftSiblings = (n: PlanNode, searches: number, rows: number): number =>
+	Option.contains(n.scanDirection, "Backward") ? searches - Math.min(rows, 1) : 0
+
+/**
  * An index scan's budget: at most one descent an evaluation, unless its index condition binds an array (`= ANY`), each
- * of its index's height; then each row its index condition selected, its leaf entry and its heap tuple for an index
- * scan, its leaf entry for an index-only scan, beside its heap fetches and a visibility map page a descent, and a
- * posting page a tuple id a bitmap index scan returns, whose heap its Bitmap Heap Scan reads.
+ * of its index's height, and walking backward a leaf more a descent that selects no row (`unpaidLeftSiblings`); then
+ * each row its index condition selected, its leaf entry and its heap tuple for an index scan, its leaf entry for an
+ * index-only scan, beside its heap fetches and a visibility map page a descent, and a posting page a tuple id a bitmap
+ * index scan returns, whose heap its Bitmap Heap Scan reads.
  */
 const indexBudget =
 	(leafAndHeap: (n: PlanNode, rows: number, searches: number) => Option.Option<number>) =>
@@ -2283,8 +2305,8 @@ const indexBudget =
 								: [` descended ${searches} times over ${n.actualLoops} evaluations`]),
 							...pastBound(
 								n,
-								searches * height + pages,
-								`${searches} descents of ${height} pages and ${rows} rows`
+								searches * height + unpaidLeftSiblings(n, searches, rows) + pages,
+								`${searches} descents of ${height} pages, ${unpaidLeftSiblings(n, searches, rows)} left siblings and ${rows} rows`
 							)
 						]
 					})
