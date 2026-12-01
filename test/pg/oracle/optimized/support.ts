@@ -256,7 +256,97 @@ export const executeSent = (
 		}
 	})
 
-/** A plan node's label: its type, with the join type or aggregate strategy that refines it. */
+/**
+ * The plan node types PostgreSQL 19's EXPLAIN names (src/backend/commands/explain.c ExplainNode, its `sname`s), the
+ * roster a plan feature names a node by.
+ */
+const planNodeKinds = [
+	"Result",
+	"ProjectSet",
+	"ModifyTable",
+	"Append",
+	"Merge Append",
+	"Recursive Union",
+	"BitmapAnd",
+	"BitmapOr",
+	"Nested Loop",
+	"Merge Join",
+	"Hash Join",
+	"Seq Scan",
+	"Sample Scan",
+	"Gather",
+	"Gather Merge",
+	"Index Scan",
+	"Index Only Scan",
+	"Bitmap Index Scan",
+	"Bitmap Heap Scan",
+	"Tid Scan",
+	"Tid Range Scan",
+	"Subquery Scan",
+	"Function Scan",
+	"Table Function Scan",
+	"Values Scan",
+	"CTE Scan",
+	"Named Tuplestore Scan",
+	"WorkTable Scan",
+	"Foreign Scan",
+	"Custom Scan",
+	"Materialize",
+	"Memoize",
+	"Sort",
+	"Incremental Sort",
+	"Group",
+	"Aggregate",
+	"WindowAgg",
+	"Unique",
+	"SetOp",
+	"LockRows",
+	"Limit",
+	"Hash"
+] as const
+
+/** A plan node's type, one of PostgreSQL's (planNodeKinds). */
+export type PlanNodeKind = (typeof planNodeKinds)[number]
+
+/** The joins EXPLAIN refines by their join type, and those types. */
+const joinNodeKinds = ["Nested Loop", "Merge Join", "Hash Join"] as const
+const joinTypes = [
+	"Inner",
+	"Left",
+	"Full",
+	"Right",
+	"Semi",
+	"Anti",
+	"Right Semi",
+	"Right Anti"
+] as const
+
+/** The strategies EXPLAIN refines an Aggregate and a SetOp by. */
+const aggregateStrategies = ["Plain", "Sorted", "Hashed", "Mixed"] as const
+const setOpStrategies = ["Sorted", "Hashed"] as const
+
+/** A plan node's label: its type, or a join's by its join type, an Aggregate's or a SetOp's by its strategy. */
+export type PlanLabelText =
+	| PlanNodeKind
+	| `${(typeof joinNodeKinds)[number]} ${(typeof joinTypes)[number]}`
+	| `Aggregate ${(typeof aggregateStrategies)[number]}`
+	| `SetOp ${(typeof setOpStrategies)[number]}`
+
+/** Every plan label (PlanLabelText). */
+const planLabelTexts: ReadonlySet<string> = new Set<PlanLabelText>([
+	...planNodeKinds,
+	...Arr.flatMap(joinNodeKinds, (join) => Arr.map(joinTypes, (type) => `${join} ${type}` as const)),
+	...Arr.map(aggregateStrategies, (strategy) => `Aggregate ${strategy}` as const),
+	...Arr.map(setOpStrategies, (strategy) => `SetOp ${strategy}` as const)
+])
+
+const planNodeKindSet: ReadonlySet<string> = new Set<PlanNodeKind>(planNodeKinds)
+
+const isPlanNodeKind = (text: string): text is PlanNodeKind => planNodeKindSet.has(text)
+
+const isPlanLabel = (text: string): text is PlanLabelText => planLabelTexts.has(text)
+
+/** A plan node's label text: its type, with the join type or aggregate strategy that refines it. */
 const labelText = (label: PlanLabel): string =>
 	Arr.join(
 		[label.nodeType, ...Option.toArray(label.joinType), ...Option.toArray(label.strategy)],
@@ -265,8 +355,8 @@ const labelText = (label: PlanLabel): string =>
 
 /** A statement's plan as a case notes it: its node types, and each node's label under its parent's. */
 export interface PlanShape {
-	readonly nodes: ReadonlyArray<string>
-	readonly edges: ReadonlyArray<{ readonly parent: string; readonly child: string }>
+	readonly nodes: ReadonlyArray<PlanNodeKind>
+	readonly edges: ReadonlyArray<{ readonly parent: PlanLabelText; readonly child: PlanLabelText }>
 }
 
 /**
@@ -301,13 +391,31 @@ const explainStatements = (
 				)
 			}
 			const [cell] = row
-			plans.push({
-				nodes: planNodeTypes(cell),
-				edges: Arr.map(planEdges(cell), (e) => ({
-					parent: labelText(e.parent),
-					child: labelText(e.child)
-				}))
-			})
+			const nodes: Array<PlanNodeKind> = []
+			for (const node of planNodeTypes(cell)) {
+				if (!isPlanNodeKind(node)) {
+					return yield* failure(
+						"explain",
+						name,
+						`statement ${i}: a plan node outside the roster: ${node}`
+					)
+				}
+				nodes.push(node)
+			}
+			const edges: Array<{ readonly parent: PlanLabelText; readonly child: PlanLabelText }> = []
+			for (const e of planEdges(cell)) {
+				const parent = labelText(e.parent)
+				const child = labelText(e.child)
+				if (!isPlanLabel(parent) || !isPlanLabel(child)) {
+					return yield* failure(
+						"explain",
+						name,
+						`statement ${i}: a plan label outside the roster: ${parent} over ${child}`
+					)
+				}
+				edges.push({ parent, child })
+			}
+			plans.push({ nodes, edges })
 		}
 		return plans
 	})

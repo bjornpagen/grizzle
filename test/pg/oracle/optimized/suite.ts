@@ -36,6 +36,8 @@ import {
 	baselineIsSet,
 	type DifferentialOutcome,
 	differentialCase,
+	type PlanLabelText,
+	type PlanNodeKind,
 	plainDifferential,
 	printDifferential
 } from "#test/pg/oracle/optimized/support.ts"
@@ -86,8 +88,8 @@ export type OptimizedFeature =
 	| "take over a union"
 	| "a fold key correlated with two parent columns"
 	| "relation parameter named from the dictionary"
-	| `plan node ${string}`
-	| `plan ${string} under ${string}`
+	| `plan node ${PlanNodeKind}`
+	| `plan ${PlanLabelText} under ${PlanLabelText}`
 
 /**
  * The parameter-name dictionary (kernel/dict.ts): a page's own input names, reserved-looking spellings and the identifier
