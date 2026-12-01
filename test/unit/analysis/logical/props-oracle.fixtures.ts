@@ -1,6 +1,5 @@
 /** What the property of props-oracle.test.ts reads: what a node's properties decide, read off either implementation, and where two decisions first differ. */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, constant, type Gen, map } from "@bjornpagen/testing/gen"
 import {
 	type Case,
@@ -219,7 +218,7 @@ const agreeOn = (dag: RelDag, keyedViews: boolean, c: Case<OracleFeature>): void
 }
 
 /** A case of the property: a generated query's sketch, or a DAG built to reach one situation. */
-export type OracleCase =
+type OracleCase =
 	| { readonly kind: "generated"; readonly sketch: QueryCaseSketch }
 	| { readonly kind: "built"; readonly dag: RelDag }
 
@@ -314,17 +313,17 @@ const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
 }
 
 /**
- * Every case of `config`, each node's properties by the analysis deciding as the reference's (test/support/reference-props)
- * do, under both readings of a view's keys. Its space is aimed: a steered case whose turn aims at a pending situation is
- * a DAG built to reach it (oracleAim).
+ * Every case of `config`, each node's properties by the analysis deciding as the reference's
+ * (test/support/reference-props) do, under both readings of a view's keys. Its space is aimed: a steered case whose
+ * turn aims at a pending situation is a DAG built to reach it (oracleAim).
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/props-oracle.fixtures.ts decidesAsTheReferenceOn, each of its properties' search
  * @unit cases: the rotating stream's runs, and the steered phase's most
  * @scope one run of one property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 1500, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (oracleAim, a DAG for every situation), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   steered case reaches the situation its turn aims at by construction (oracleAim, a DAG for every situation), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
  *   situation is pending after as many steered cases as there are situations
  */
 export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated): Property =>

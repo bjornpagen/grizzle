@@ -1,31 +1,21 @@
 /** What the properties of evidence.test.ts read: the proving shapes, the contexts a case is read under, and the harnesses each property is one call of. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
-import {
-	aimed,
-	array,
-	boolean,
-	element,
-	type Gen,
-	int,
-	map,
-	type Space
-} from "@bjornpagen/testing/gen"
+import { aimed, array, boolean, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
 	type Kill,
 	type Property,
-	property,
-	type Budget
+	property
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
+import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { assembledDag, edgeValues, relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
 import type { EvidenceContext, TemplateContext } from "#compiler/ir/evidence.ts"
-import { type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
+import { type ScalarExpr, storedColumn, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
 	conservativeMeta,
@@ -53,6 +43,8 @@ import type { ContainmentFact } from "#compiler/logical/attach.ts"
 import { fixedColumns, type Props } from "#compiler/logical/props.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { toTable } from "#test/support/dag.ts"
+import { ownedFixture } from "#test/support/evidence.ts"
+import { asc, Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
 import { validateDag } from "#test/support/oracle/dag-validate.ts"
 import {
 	defaultGenConfig,
@@ -63,28 +55,35 @@ import {
 	resolveQueryCase
 } from "#test/support/oracle/gen/case.ts"
 import {
-	allTypeSpecs,
 	boolType,
 	canonicallySpelled,
-	literalRowKey
+	literalRowKey,
+	scalarOfSpec
 } from "#test/support/oracle/gen/domain.ts"
-import { type GenFacts, rowValues, type StoredRow } from "#test/support/oracle/gen/facts.ts"
+import {
+	canonicalFacts,
+	type GenFacts,
+	rowValues,
+	type StoredRow
+} from "#test/support/oracle/gen/facts.ts"
 import { compareOpId, notOp } from "#test/support/oracle/gen/ops.ts"
 import { printQueryCase } from "#test/support/oracle/gen/print.ts"
 import {
 	closedHeading,
 	type GenContainment,
 	type GenRelation,
+	type GenSchema,
 	keyIndices,
 	relationHeading,
 	relationNamed,
-	type SchemaSketch,
-	rangeCoverage
+	rangeCoverage,
+	schemaDesc,
+	schemaName
 } from "#test/support/oracle/gen/schema.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
-import { pickFrom, pickGen, pickOf } from "#test/support/pick.ts"
+import { pickFrom, pickGen } from "#test/support/pick.ts"
 import {
 	fixedNamesUnscoped,
 	kernelRefusesCorruptions,
@@ -448,6 +447,353 @@ type EvidenceFeature =
 	| "a range coverage's fact covered apart from its target's ranges"
 
 /**
+ * The relations of the built cases' schema, each column int4 but B's x, a double precision, and T's and S's r, ranges.
+ */
+const int4 = scalarOfSpec({ carrier: "int4" })
+const float8 = scalarOfSpec({ carrier: "float8" })
+const range4 = scalarOfSpec({ carrier: "range4" })
+
+/**
+ * The built cases' schema: A keyed by its id; B keyed by its id, its a contained in A's id, and a double precision x; T
+ * keyed by k and its range r; S keyed by its id, its (k, r) a range coverage into T (a PERIOD foreign key).
+ */
+const builtSchema: GenSchema = {
+	name: schemaName,
+	relations: [
+		{
+			name: "A",
+			columns: [{ name: "id", type: int4 }],
+			primaryKey: ["id"],
+			keys: [],
+			mutable: false
+		},
+		{
+			name: "B",
+			columns: [
+				{ name: "id", type: int4 },
+				{ name: "a", type: int4 },
+				{ name: "x", type: float8 }
+			],
+			primaryKey: ["id"],
+			keys: [],
+			mutable: false
+		},
+		{
+			name: "T",
+			columns: [
+				{ name: "k", type: int4 },
+				{ name: "r", type: range4 }
+			],
+			primaryKey: ["k", "r"],
+			keys: [],
+			mutable: false
+		},
+		{
+			name: "S",
+			columns: [
+				{ name: "id", type: int4 },
+				{ name: "k", type: int4 },
+				{ name: "r", type: range4 }
+			],
+			primaryKey: ["id"],
+			keys: [],
+			mutable: false
+		}
+	],
+	closed: [],
+	containments: [
+		{ from: { relation: "B", fields: ["a"] }, to: { relation: "A", fields: ["id"] } },
+		{ from: { relation: "S", fields: ["k", "r"] }, to: { relation: "T", fields: ["k", "r"] } }
+	]
+}
+
+const intOf = (value: number): TypedLiteral => ({ kind: "int", value: BigInt(value) })
+
+const range = (start: number, end: number): TypedLiteral => ({
+	kind: "range",
+	start: BigInt(start),
+	end: BigInt(end)
+})
+
+/**
+ * The built cases' facts, every containment holding: A's ids 1 and 2; B's 10 and 11 of A's 1 and 12 of its 2; T's one
+ * fact, k 1 over [0, 10); and S's one, k 1 over [2, 3), which T's fact covers and none equals.
+ */
+const builtFacts: GenFacts = canonicalFacts({
+	A: [[intOf(1)], [intOf(2)]],
+	B: [
+		[intOf(10), intOf(1), floatLiteral(0.5)],
+		[intOf(11), intOf(1), floatLiteral(0.25)],
+		[intOf(12), intOf(2), floatLiteral(0.75)]
+	],
+	T: [[intOf(1), range(0, 10)]],
+	S: [[intOf(20), intOf(1), range(2, 3)]]
+})
+
+/** The built cases' schema as the fixture IR reads it. */
+const builtModel = new SchemaModel(ownedFixture(schemaDesc(builtSchema)), {})
+
+/** A plain region binding every column of `relation`, each to the variable of its name. */
+const scanned = (q: Ir, relation: string): RelNode => {
+	const base = q.base(relation)
+	return q.region(
+		[
+			{
+				source: base,
+				bind: Rec.fromEntries(Arr.map(base.heading, (h) => [h.name, h.name] as const)),
+				constants: {}
+			}
+		],
+		conservativeMeta
+	)
+}
+
+/** The case of the built schema and facts whose query `make` builds. */
+const builtCase = (make: (q: Ir) => RelNode): QueryCase => {
+	const q = new Ir(builtModel)
+	return {
+		schema: builtSchema,
+		facts: builtFacts,
+		query: { dag: validateDag(q.b.build([make(q)])), params: {} },
+		spelling: { mode: "drawn", edge: false }
+	}
+}
+
+/** A's rows taken one, by id: at most one row. */
+const takenOne = builtCase((q) =>
+	q.take(scanned(q, "A"), asc("id"), { kind: "literal", k: 1n }, conservativeMeta)
+)
+
+/** A query-local relation of one row, exactly one row, filtered on its value being positive: a filter over one row. */
+const oneRowFiltered = builtCase((q) => {
+	const one = q.b.node({
+		kind: "Closed",
+		closed: "One",
+		rows: [[intOf(1)]],
+		heading: [{ name: "v", type: int4 }],
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	return q.filter(one, q.op("gt", [q.col(one, "v"), q.lit(0, int4)]))
+})
+
+/**
+ * An attachment: B's rows attached to each A by B's id, at most one each (option); by B's a, any number (array); or
+ * A's rows attached to each B by A's id, which B's a is contained in, exactly one each (one). Each is stated an array,
+ * as the checker states it, and judged by the analysis.
+ */
+const attached = (delivered: "option" | "array" | "one"): QueryCase =>
+	builtCase((q) =>
+		delivered === "one"
+			? q.attach(scanned(q, "B"), scanned(q, "A"), "owner", [["a", "id"]], "array", undefined)
+			: q.attach(
+					scanned(q, "A"),
+					scanned(q, "B"),
+					"bs",
+					[["id", delivered === "option" ? "id" : "a"]],
+					"array",
+					undefined
+				)
+	)
+
+/** A region over A with a lateral source reading A's id from outside it: `inner` over B and that outer id. */
+const lateralOverA = (inner: (q: Ir, outerId: ScalarExpr) => RelNode): QueryCase =>
+	builtCase((q) => {
+		const region = q.b.reserve()
+		const a = q.base("A")
+		return q.regionWith(
+			[
+				{ source: a, bind: { id: "id" }, constants: {} },
+				{ source: inner(q, q.outerCol(region, "id", int4)), bind: { x: "x" }, constants: {} }
+			],
+			conservativeMeta,
+			{
+				heading: { kind: "bound" },
+				id: { kind: "reserved", id: region },
+				correlated: [],
+				equalities: []
+			}
+		)
+	})
+
+/** B's first row of each A, by its whole heading, taken under the outer A's id: a correlated take. */
+const lateralTake = lateralOverA((q, outerId) => {
+	const b = scanned(q, "B")
+	return q.b.node({
+		kind: "Take",
+		input: b,
+		orders: [asc("id", "a", "x")],
+		bound: { kind: "literal", k: 1n },
+		correlation: [{ column: "a", expr: outerId }],
+		heading: b.heading,
+		loc: undefined,
+		meta: conservativeMeta
+	})
+})
+
+/** B's rows of each A, a region whose variable a the outer A's id fixes: a correlated region. */
+const lateralRegion = lateralOverA((q, outerId) =>
+	q.regionWith(
+		[{ source: q.base("B"), bind: { a: "a", x: "x" }, constants: {} }],
+		conservativeMeta,
+		{
+			heading: { kind: "named", names: ["x"] },
+			id: { kind: "fresh" },
+			correlated: [{ name: "a", expr: outerId }],
+			equalities: []
+		}
+	)
+)
+
+/** B's nearest row by x: an approximate search. */
+const nearest = builtCase((q) => {
+	const b = scanned(q, "B")
+	return q.b.node({
+		kind: "ApproximateNearest",
+		source: b,
+		score: "x",
+		take: 1n,
+		params: [],
+		sealed: true,
+		heading: b.heading,
+		loc: undefined,
+		meta: conservativeMeta
+	})
+})
+
+/** S's rows attached to each T by its range coverage's fields: a fact of S its target covers and none equals. */
+const covered = builtCase((q) =>
+	q.attach(
+		scanned(q, "S"),
+		scanned(q, "T"),
+		"t",
+		[
+			["k", "k"],
+			["r", "r"]
+		],
+		"array",
+		undefined
+	)
+)
+
+/** Every containment immediate, outside a transaction. */
+const immediately: ContextSketch = {
+	transaction: false,
+	containments: [
+		{ context: "immediate", orphan: false },
+		{ context: "immediate", orphan: false }
+	]
+}
+
+/** Inside a transaction, B's containment checked at commit and its target A's facts lost: an orphaned containment. */
+const orphaning: ContextSketch = {
+	transaction: true,
+	containments: [
+		{ context: "committedSnapshot", orphan: true },
+		{ context: "immediate", orphan: false }
+	]
+}
+
+/** B's containment checked at commit, outside a transaction. */
+const atCommit: ContextSketch = {
+	transaction: false,
+	containments: [
+		{ context: "committedSnapshot", orphan: false },
+		{ context: "immediate", orphan: false }
+	]
+}
+
+/** Every containment immediate, inside a transaction. */
+const inTransaction: ContextSketch = { ...immediately, transaction: true }
+
+/** A built case and the contexts it is read under. */
+type Built = readonly [QueryCase, ContextSketch]
+
+/** What a holdsOn property's aims reach: the situations a built case reaches on every draw. */
+export type HoldsFeature =
+	| "claimed at most one row"
+	| "claimed one row"
+	| "a filter over one row"
+	| "delivered option"
+	| "delivered array"
+	| "delivered one"
+	| "a correlated MatchRegion evaluated per outer tuple"
+	| "a correlated Take evaluated per outer tuple"
+	| "an approximate search"
+	| "execution transaction"
+	| "committedSnapshot containment"
+	| "an orphaned containment inside a transaction"
+	| "a range coverage's fact covered apart from its target's ranges"
+
+/**
+ * A built case that reaches `feature` on every draw: A's rows taken one; one row, filtered; an attachment of each
+ * delivery; a correlated take or region; an approximate search; any case inside a transaction, with a containment
+ * checked at commit, or with its target's facts lost inside a transaction; or S attached to T along its range
+ * coverage.
+ */
+const holdsAim = (feature: HoldsFeature): Built => {
+	switch (feature) {
+		case "claimed at most one row":
+			return [takenOne, immediately]
+		case "claimed one row":
+		case "a filter over one row":
+			return [oneRowFiltered, immediately]
+		case "delivered option":
+			return [attached("option"), immediately]
+		case "delivered array":
+			return [attached("array"), immediately]
+		case "delivered one":
+			return [attached("one"), immediately]
+		case "a correlated MatchRegion evaluated per outer tuple":
+			return [lateralRegion, immediately]
+		case "a correlated Take evaluated per outer tuple":
+			return [lateralTake, immediately]
+		case "an approximate search":
+			return [nearest, immediately]
+		case "execution transaction":
+			return [takenOne, inTransaction]
+		case "committedSnapshot containment":
+			return [attached("one"), atCommit]
+		case "an orphaned containment inside a transaction":
+			return [attached("one"), orphaning]
+		case "a range coverage's fact covered apart from its target's ranges":
+			return [covered, immediately]
+	}
+}
+
+/** A case a property draws: a sketch its draw resolves, or a case built to reach one situation. */
+type Drawn<S> =
+	| { readonly kind: "sketched"; readonly sketch: S }
+	| { readonly kind: "built"; readonly built: QueryCase }
+
+const sketchedOf = <S>(sketch: S): Drawn<S> => ({ kind: "sketched", sketch })
+
+const builtOf = <S>(built: QueryCase): Drawn<S> => ({ kind: "built", built })
+
+/** The case a drawn case is: the sketch resolved from the case's tape, or the built case itself. */
+const caseOf =
+	<S, F extends string>(draw: CaseDraw<S>, c: Case<F>) =>
+	(drawn: Drawn<S>): QueryCase =>
+		drawn.kind === "built" ? drawn.built : c.draw(draw.resolve(drawn.sketch))
+
+/**
+ * `draw`'s space aimed at `situations`: a steered case whose turn aims at a pending situation is the built case `aim`
+ * gives it, under its contexts.
+ */
+const aimedAt = <S, const F extends string>(
+	draw: CaseDraw<S>,
+	situations: ReadonlyArray<F>,
+	aim: (feature: F) => Built
+) =>
+	aimed(
+		map(draw.generator, ([sketch, context]) => [sketchedOf(sketch), context] as const),
+		Arr.map(situations, (feature) => {
+			const [built, context] = aim(feature)
+			return [feature, constant([builtOf<S>(built), context] as const)] as const
+		})
+	)
+
+/**
  * What a suite draws: a sketch and the contexts drawn for it, and how the property resolves the sketch to its case,
  * drawing the swarms' thinning decisions from the case's tape. A failure reports the sketch to keep.
  */
@@ -508,77 +854,6 @@ export const provingCases: CaseDraw<ProvingSketch> = {
 }
 
 /**
- * The context that orphans every containment it can: inside a transaction, each containment a schema may declare checked
- * at commit and its target's facts lost (contexted), so every one no immediate containment reads is orphaned.
- */
-const orphaning: ContextSketch = {
-	transaction: true,
-	containments: Arr.makeBy(4, () => ({ context: "committedSnapshot", orphan: true }))
-}
-
-/** `config` with schemas that most often declare a containment, each a typed foreign key (schema.ts SchemaLimits). */
-const contained = (config: GenConfig): GenConfig => ({
-	...config,
-	schema: { ...config.schema, containments: "often" }
-})
-
-/**
- * The cases of `config` over schemas that most often declare a containment, each under the context that orphans every
- * containment it can: what "an orphaned containment inside a transaction" needs, which drawn schemas and contexts meet
- * about one case in a hundred. `sketchedCases(config)` resolves them, since resolving a sketch reads no schema limit.
- */
-export const orphanedCases = (
-	config: GenConfig
-): Space<readonly [QueryCaseSketch, ContextSketch]> => {
-	const sketch = queryCaseSketchGen(contained(config))
-	return (source) => [source.draw(sketch), orphaning] as const
-}
-
-/** The picks of the range types among the type specs a schema sketch's palette picks from (schema.ts isRangeType). */
-const rangePicks = nonEmptyList(
-	Arr.flatMap(allTypeSpecs, (spec, at) =>
-		spec.carrier === "range4" || spec.carrier === "range8" ? [at] : []
-	),
-	"the range type specs"
-)
-
-/**
- * A drawn schema sketch made to declare a range coverage: `range`, a range type's pick, first in its palette; its first
- * relation keyed by a range key, a column of that type before its drawn ones; its second, that column before its own
- * drawn ones, contained in the first by a typed foreign key (one the first relation's key fields retype the columns of).
- * Every other pick is the drawn sketch's; a sketch of one relation reads it as both.
- */
-const rangeCovered = (schema: SchemaSketch, range: number): SchemaSketch => {
-	const [target, ...rest] = nonEmptyList(schema.relations, "a schema sketch's relations")
-	const [source, ...others] = Arr.isReadonlyArrayNonEmpty(rest) ? rest : [target]
-	return {
-		...schema,
-		palette: [range, ...schema.palette],
-		relations: [
-			{ ...target, columns: [0, ...target.columns], rangeKey: true },
-			{ ...source, columns: [0, ...source.columns], fk: { enabled: true, target: 0, typed: true } },
-			...others
-		]
-	}
-}
-
-/**
- * Proving cases whose schema declares a range coverage (rangeCovered), each under one pick that narrows every range
- * coverage's source facts (narrowedFacts), projects both sides and reads no lookalike, under drawn contexts: what "a
- * range coverage's fact covered apart from its target's ranges" needs, which no drawn proving case of three hundred
- * meets. `provingCases` resolves them.
- */
-export const narrowedProvingCases: Space<readonly [ProvingSketch, ContextSketch]> = (source) => {
-	const sketch = source.draw(provingSketch)
-	const covered = {
-		...sketch,
-		schema: rangeCovered(sketch.schema, source.draw(element(rangePicks)))
-	}
-	const narrowing = source.draw(int(pickOf(1, 2), pickOf(3, 4) - 1))
-	return [[covered, [narrowing]] as const, source.draw(contextSketchGen)] as const
-}
-
-/**
  * The evidence a contexted case is annotated under: its containments under their drawn contexts, and the execution
  * context. Its sources' declared keys are their nodes' own.
  */
@@ -612,15 +887,15 @@ const rebuiltWithMeta = (dag: ValidDag, analysis: LogicalAnalysis): ValidDag => 
  * each node the analysis restated nothing of in its sub-DAG is the analysis's annotated node itself, none built again.
  */
 export const restatedOn = <S>(draw: CaseDraw<S>, stated: Stated<RestatedFeature>): Property =>
-	property.explore(draw.generator, {
+	property.explore(aimedAt(draw, stated.situations, restatedAim), {
 		needs: {},
-		budget: evidenceBudget,
+		budget: { runs: evidenceRuns, steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<RestatedFeature>) =>
 			([drawnSketch, sketch]) =>
 				Effect.sync(() => {
-					const generated = c.draw(draw.resolve(drawnSketch))
+					const generated = caseOf(draw, c)(drawnSketch)
 					const dag = generated.query.dag
 					const analysis = succeeded(
 						analyzeLogical(dag, envOf(contexted(generated, sketch)), everyNode),
@@ -682,44 +957,42 @@ type SharedFeature =
 	| "a DAG rooted inside a shared sub-DAG"
 
 /**
- * The budget each property of evidence.test.ts searches with, holdsOn's and idempotentOn's alike: what its suite
- * stated before it became a property, 1500 runs and as many steered cases (test/unit/analysis/logical/evidence.test.ts:93
- * at 8cad5bce, `const runs = 1500`, which every search read as its runs and as its coverage's cases).
+ * The rotating stream each property of evidence.test.ts searches, holdsOn's and idempotentOn's alike: what its suite
+ * stated before it became a property (test/unit/analysis/logical/evidence.test.ts:93 at 8cad5bce, `const runs = 1500`).
+ * Each property's steered budget is derived beside it, one case per situation: each steered case reaches the situation
+ * its turn aims at by construction (aimedAt, a built case for every situation), and the runner's turns aim a window's
+ * cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ * steered cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/evidence.fixtures.ts, each harness's property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of one property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1500, its suite's stated count; steered, the property's situations, one case each
  */
-const evidenceBudget: Budget = { runs: 1500, steered: 1500 }
+const evidenceRuns = 1500
 
 /**
- * What a property of a harness states beside its draw: the situations its witnesses must reach, its kept cases and
- * the bugs it must kill.
+ * What a property of a harness states beside its draw: the situations its witnesses must reach, each one a built case
+ * reaches, its kept cases and the bugs it must kill.
  */
 interface Stated<F extends string> {
-	readonly situations: ReadonlyArray<Reached<F>>
+	readonly situations: ReadonlyArray<F>
 	readonly kept: ReadonlyArray<Kept>
 	readonly kills: ReadonlyArray<Kill>
 }
 
-/**
- * Where a property's space aims: each situation still pending, and the space of cases constructed to reach it, which
- * the draw's own resolve resolves. None for a property its draw reaches unaimed.
- */
-type Aims<S> = ReadonlyArray<
-	readonly [Reached<EvidenceFeature>, Space<readonly [S, ContextSketch]>]
->
-
-/** Every case of `draw`, aimed by `aims`, annotated and checked against its facts. */
-export const holdsOn = <S>(
-	draw: CaseDraw<S>,
-	stated: Stated<EvidenceFeature> & Readonly<{ aims: Aims<S> }>
-): Property =>
-	property.explore(aimed(draw.generator, stated.aims), {
+/** Every case of `draw`, aimed at its situations by built cases, annotated and checked against its facts. */
+export const holdsOn = <S>(draw: CaseDraw<S>, stated: Stated<HoldsFeature>): Property =>
+	property.explore(aimedAt(draw, stated.situations, holdsAim), {
 		needs: {},
-		budget: evidenceBudget,
+		budget: { runs: evidenceRuns, steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<EvidenceFeature>) =>
 			([drawnSketch, sketch]) =>
 				Effect.sync(() => {
-					const generated = c.draw(draw.resolve(drawnSketch))
+					const generated = caseOf(draw, c)(drawnSketch)
 					const {
 						c: contextedCase,
 						execution,
@@ -802,21 +1075,33 @@ const claimsOf = (props: Props) => ({
  * does: the same annotated and judged DAGs, and the same claims of each node.
  */
 export const sharedOn = <S>(draw: CaseDraw<S>, stated: Stated<SharedFeature>): Property =>
-	property.explore(draw.generator, {
+	property.explore(aimedAt(draw, stated.situations, sharedAim), {
 		needs: {},
-		budget: evidenceBudget,
+		budget: { runs: evidenceRuns, steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<SharedFeature>) =>
 			([drawnSketch, sketch]) =>
 				Effect.sync(() => {
-					const generated = c.draw(draw.resolve(drawnSketch))
+					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const own = generated.query.dag
 					const nodes = topoOrder(own)
 					const size = { min: nodes.length, max: nodes.length }
-					const sharedMarks = c.draw(array(boolean, size))
-					const rootMarks = c.draw(array(boolean, size))
+					/**
+					 * A built case shares its attachments and roots their children, inside the shared sub-DAGs; a sketched one
+					 * draws both from its tape.
+					 */
+					const builtChildren = new Set(
+						Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : []))
+					)
+					const [sharedMarks, rootMarks] =
+						drawnSketch.kind === "built"
+							? [
+									Arr.map(nodes, (n) => n.kind === "Attach"),
+									Arr.map(nodes, (n) => builtChildren.has(n))
+								]
+							: [c.draw(array(boolean, size)), c.draw(array(boolean, size))]
 					const shared = new Set(Arr.filter(nodes, (_, i) => sharedMarks[i] === true))
 					const children = Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : []))
 					const dags: readonly [ValidDag, ValidDag, ValidDag] = [
@@ -894,15 +1179,15 @@ type VersionFeature =
  * through the store and alone: every version's annotated DAG, judged DAG and roots' claims are the analysis alone's.
  */
 export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>): Property =>
-	property.explore(draw.generator, {
+	property.explore(aimedAt(draw, stated.situations, versionsAim), {
 		needs: {},
-		budget: evidenceBudget,
+		budget: { runs: evidenceRuns, steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<VersionFeature>) =>
 			([drawnSketch, sketch]) =>
 				Effect.sync(() => {
-					const generated = c.draw(draw.resolve(drawnSketch))
+					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const analyses = new SharedAnalyses(env, () => true)
 					const through = (dag: ValidDag, what: string) => {
@@ -970,15 +1255,15 @@ export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>)
 
 /** Every case of `draw` annotated twice under the evidence it draws: the second annotation states what the first did. */
 export const idempotentOn = <S>(draw: CaseDraw<S>, stated: Stated<IdempotenceFeature>): Property =>
-	property.explore(draw.generator, {
+	property.explore(aimedAt(draw, stated.situations, idempotentAim), {
 		needs: {},
-		budget: evidenceBudget,
+		budget: { runs: evidenceRuns, steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<IdempotenceFeature>) =>
 			([drawnSketch, sketch]) =>
 				Effect.sync(() => {
-					const generated = c.draw(draw.resolve(drawnSketch))
+					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const once = analyzeLogical(generated.query.dag, env, everyNode)
 					if (!once.ok) {
@@ -1017,3 +1302,55 @@ export const idempotentOn = <S>(draw: CaseDraw<S>, stated: Stated<IdempotenceFea
 		kept: stated.kept,
 		kills: stated.kills
 	})
+
+/** A built case that reaches a restating situation on every draw: an attachment, whose delivery the analysis judges. */
+const restatedAim = (feature: RestatedFeature): Built => {
+	switch (feature) {
+		case "a node the analysis restated":
+		case "a node the analysis restated nothing of":
+			return [attached("option"), immediately]
+	}
+}
+
+/**
+ * A built case that reaches an idempotence situation on every draw: A taken one, one row filtered, or an attachment.
+ */
+const idempotentAim = (feature: IdempotenceFeature): Built => {
+	switch (feature) {
+		case "claimed at most one row":
+		case "claimed a logical key":
+			return [takenOne, immediately]
+		case "claimed one row":
+			return [oneRowFiltered, immediately]
+		case "delivered array":
+			return [attached("array"), immediately]
+		case "delivered option":
+			return [attached("option"), immediately]
+		case "delivered one":
+			return [attached("one"), immediately]
+	}
+}
+
+/**
+ * A built case that reaches a shared-analyses situation on every draw: an attachment, shared, its child a root of the
+ * third DAG.
+ */
+const sharedAim = (feature: SharedFeature): Built => {
+	switch (feature) {
+		case "a recorded annotation read again":
+		case "a shared sub-DAG holding an attachment":
+		case "a DAG rooted inside a shared sub-DAG":
+			return [attached("option"), immediately]
+	}
+}
+
+/** A built case that reaches a versions situation on every draw: an attachment, whose child roots a version. */
+const versionsAim = (feature: VersionFeature): Built => {
+	switch (feature) {
+		case "a version of the case's own nodes":
+		case "a version built from annotated nodes":
+		case "a version rooted at an annotated attachment's child":
+		case "an annotated node read as its own annotation":
+			return [attached("option"), immediately]
+	}
+}

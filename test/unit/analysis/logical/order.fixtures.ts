@@ -281,7 +281,7 @@ const caseOf = (c: CaseDraw) => {
 	return { subject: s, user, rows, kindOf }
 }
 
-export const caseGen = map(caseDrawGen, caseOf)
+const caseGen = map(caseDrawGen, caseOf)
 
 /**
  * The rows of a relation the subject describes: distinct, every key unique, every fixed column one value, the columns
@@ -529,8 +529,8 @@ const casesOf =
 		caseOf({ ...parts, rows: source.draw(rowsGen) })
 
 /**
- * A space that reaches `feature` on every draw: its subject, keys, fixed columns and user order fixed where the policy's
- * verdict is decided, its rows drawn.
+ * A space that reaches `feature` on every draw: its subject, keys, fixed columns and user order fixed where the
+ * policy's verdict is decided, its rows drawn.
  */
 const orderAim = (feature: (typeof orderSituations)[number]): Gen<ReturnType<typeof caseOf>> => {
 	switch (feature) {

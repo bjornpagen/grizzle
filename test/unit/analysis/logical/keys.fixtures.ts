@@ -89,7 +89,7 @@ export interface Classed {
 	readonly projected: boolean
 }
 
-export const classedGen: Gen<Classed> = (source) => {
+const classedGen: Gen<Classed> = (source) => {
 	const sizes = source.draw(array(int(1, 3), { min: 1, max: 12 }))
 	const width = Arr.reduce(sizes, 0, (n, size) => n + size)
 	return {
@@ -136,7 +136,7 @@ export interface UnionCase {
 	readonly arms: ReadonlyArray<UnionArm>
 }
 
-export const unionCaseGen: Gen<UnionCase> = (source) => {
+const unionCaseGen: Gen<UnionCase> = (source) => {
 	const width = source.draw(int(2, 4))
 	const column = int(0, width - 1)
 	return {
@@ -156,7 +156,7 @@ export const unionCaseGen: Gen<UnionCase> = (source) => {
 	}
 }
 
-export type UnionFeature =
+export type KeyUnionFeature =
 	| "an equality every arm holds"
 	| "an equality some arm lacks"
 	| "an equality every arm holds by copying one column"
@@ -212,7 +212,7 @@ const mappingGen: Gen<Mapping> = oneOf<Mapping>([
 /** The first arm's mapping and the others'. */
 export type Mappings = readonly [Mapping, ReadonlyArray<Mapping>]
 
-export const mappingsGen: Gen<Mappings> = (source) => [
+const mappingsGen: Gen<Mappings> = (source) => [
 	source.draw(mappingGen),
 	source.draw(array(mappingGen, { min: 1, max: 2 }))
 ]
@@ -236,7 +236,7 @@ export interface Keeping {
 	readonly filters: ReadonlyArray<boolean>
 }
 
-export const keepingGen: Gen<Keeping> = (source) => ({
+const keepingGen: Gen<Keeping> = (source) => ({
 	region: source.draw(boolean),
 	filters: source.draw(array(boolean, { min: 1, max: 3 }))
 })
@@ -422,7 +422,9 @@ const tableAim = (feature: KeysFeature): Gen<Table> => {
 	}
 }
 
-/** The minimal keys property's space: tableGen, and a steered case whose turn aims at a pending situation drawn at it. */
+/**
+ * The minimal keys property's space: tableGen, and a steered case whose turn aims at a pending situation drawn at it.
+ */
 export const tableSpace: Aimed<Table, KeysFeature> = aimed(
 	tableGen,
 	Arr.map(tableSituations, (feature) => [feature, tableAim(feature)] as const)
@@ -487,7 +489,9 @@ const classedAim = (feature: ClassFeature): Gen<Classed> => {
 	}
 }
 
-/** The class keys property's space: classedGen, and a steered case whose turn aims at a pending situation drawn at it. */
+/**
+ * The class keys property's space: classedGen, and a steered case whose turn aims at a pending situation drawn at it.
+ */
 export const classedSpace: Aimed<Classed, ClassFeature> = aimed(
 	classedGen,
 	Arr.map(classedSituations, (feature) => [feature, classedAim(feature)] as const)
@@ -501,7 +505,7 @@ export const unionSituations = [
 	"an equality every arm holds by its filter",
 	"an equality every arm holds through its group",
 	"three arms"
-] as const satisfies ReadonlyArray<Reached<UnionFeature>>
+] as const satisfies ReadonlyArray<Reached<KeyUnionFeature>>
 
 /** An arm over two columns whose second output copies the first input column. */
 const copyingArm: UnionArm = { copies: [0, 0], equalities: [], grouped: false }
@@ -521,7 +525,7 @@ const apartArm: UnionArm = { copies: [0, 1], equalities: [], grouped: false }
  * copying it and one keeping the columns apart; every arm's filter stating them equal, every arm grouped or not; or
  * three arms.
  */
-const unionAim = (feature: UnionFeature): Gen<UnionCase> => {
+const unionAim = (feature: KeyUnionFeature): Gen<UnionCase> => {
 	switch (feature) {
 		case "an equality every arm holds":
 		case "an equality every arm holds by copying one column":
@@ -538,7 +542,7 @@ const unionAim = (feature: UnionFeature): Gen<UnionCase> => {
 }
 
 /** The union class keys property's space: unionCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const unionSpace: Aimed<UnionCase, UnionFeature> = aimed(
+export const unionSpace: Aimed<UnionCase, KeyUnionFeature> = aimed(
 	unionCaseGen,
 	Arr.map(unionSituations, (feature) => [feature, unionAim(feature)] as const)
 )
@@ -591,7 +595,9 @@ export const keepingSituations = [
 	"a semi-join"
 ] as const satisfies ReadonlyArray<Reached<KeepingFeature>>
 
-/** A keeping that reaches `feature` on every draw: over a region, or a chain that begins with a filter or a semi-join. */
+/**
+ * A keeping that reaches `feature` on every draw: over a region, or a chain that begins with a filter or a semi-join.
+ */
 const keepingAim = (feature: KeepingFeature): Gen<Keeping> => {
 	switch (feature) {
 		case "a region binding every column":

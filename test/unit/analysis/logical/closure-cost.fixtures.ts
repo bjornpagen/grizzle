@@ -32,7 +32,7 @@ export interface Started {
 	readonly start: number
 }
 
-export const startedGen: Gen<Started> = (source) => {
+const startedGen: Gen<Started> = (source) => {
 	const table = source.draw(tableGen)
 	return { table, start: source.draw(int(0, 2 ** table.width - 1)) }
 }
@@ -100,7 +100,7 @@ export interface NamedStart extends Started {
  * neither in the start. The first is asked before y is named and must be asked again once the last names it, at a later
  * pass, so the chain is a naming the passes reach only by asking a row again.
  */
-export const namedStartGen: Gen<NamedStart> = (source) => {
+const namedStartGen: Gen<NamedStart> = (source) => {
 	const drawn = source.draw(startedGen)
 	const width = drawn.table.width
 	const sourceGen: Gen<DrawnSource> = (s) => {
@@ -292,7 +292,7 @@ export interface SharedStarts extends NamedStart {
 	readonly starts: ReadonlyArray<{ readonly start: number; readonly named: boolean }>
 }
 
-export const sharedStartsGen: Gen<SharedStarts> = (source) => {
+const sharedStartsGen: Gen<SharedStarts> = (source) => {
 	const drawn = source.draw(namedStartGen)
 	const width = drawn.table.width
 	const starts = Arr.map(indices(source.draw(int(2, 4))), () => ({
@@ -311,7 +311,7 @@ export interface StagedStart extends Started {
 	readonly through: number
 }
 
-export const stagedStartGen: Gen<StagedStart> = (source) => {
+const stagedStartGen: Gen<StagedStart> = (source) => {
 	const drawn = source.draw(startedGen)
 	return {
 		...drawn,

@@ -289,7 +289,7 @@ export interface ClosedCase {
 	readonly columns: Arr.NonEmptyReadonlyArray<ClosedColumn>
 }
 
-export const closedCaseGen: Gen<ClosedCase> = (source) => {
+const closedCaseGen: Gen<ClosedCase> = (source) => {
 	const facts = source.draw(int(0, 4))
 	const column = (i: number): ClosedColumn => ({
 		copies: source.draw(int(0, Math.max(0, i - 1))),
@@ -331,7 +331,7 @@ export interface LateralCase {
 	]
 }
 
-export const lateralCaseGen: Gen<LateralCase> = (source) => {
+const lateralCaseGen: Gen<LateralCase> = (source) => {
 	const r = source.draw(matchedGen((c) => constant(`r${c}`)))
 	const s = source.draw(matchedGen((c) => constant(`s${c}`)))
 	return {
@@ -371,7 +371,7 @@ export interface JoinCase {
  * first column bound to the variable its predecessor binds its last column to, every other variable its own, so a
  * relation's key can hold a column another relation determines.
  */
-export const joinCaseGen =
+const joinCaseGen =
 	(most: number): Gen<JoinCase> =>
 	(source) => {
 		const k = source.draw(int(1, most))
@@ -428,7 +428,7 @@ const incomparableKeysGen =
  * to `most` relations, each over variables of its own (a product, so no relation's key determines another's columns),
  * each declaring two keys neither of which holds the other.
  */
-export const independentFactorsGen =
+const independentFactorsGen =
 	(most: number): Gen<JoinCase> =>
 	(source) => {
 		const k = source.draw(int(2, most))

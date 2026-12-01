@@ -71,7 +71,7 @@ import {
 	readingProjection,
 	tableSituations,
 	tableSpace,
-	type UnionFeature,
+	type KeyUnionFeature,
 	unionSituations,
 	unionSpace
 } from "#test/unit/analysis/logical/keys.fixtures.ts"
@@ -365,7 +365,7 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 		needs: {},
 		budget: { runs: 300, steered: unionSituations.length },
 		situations: unionSituations,
-		check: (_, c: Case<UnionFeature>) => (drawnCase) =>
+		check: (_, c: Case<KeyUnionFeature>) => (drawnCase) =>
 			Effect.sync(() => {
 				const columns = Arr.map(indices(drawnCase.width), (j) => `c${j}`)
 				const name = (j: number) => defined(columns[j], "a column")

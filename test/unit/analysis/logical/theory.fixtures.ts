@@ -137,7 +137,7 @@ const endpointOf = (desc: FieldDesc): string =>
  * A drawn type's names, each a side's own: a domain `C<side><depth>` but natural, the builtin, and a roster `R<side>`,
  * so two sides share a domain or a roster exactly when one is the other's twin.
  */
-export const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
+const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 	const rename = (desc: FieldDesc, depth: number): FieldDesc => {
 		switch (desc.kind) {
 			case "domain":
@@ -200,7 +200,7 @@ const refinementOf = (a: DeclaredSketch): DeclaredSketch | undefined => {
  * The contained side's type: its twin; another typmod or refinement of it; its roster's handles under a roster of its
  * own; a domain over it, or its base where it is a domain, natural's int8 among them; or a type drawn apart.
  */
-export const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSketch]> =>
+const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSketch]> =>
 	weighted([
 		[1, constant(["a twin", a] as const)],
 		[
@@ -400,7 +400,7 @@ export const model: ReadonlyArray<
 ]
 
 /** Up to three distinct facts of each relation over small domains, so keys collide and references dangle. */
-export const factsGen: Gen<Facts> = (source) => {
+const factsGen: Gen<Facts> = (source) => {
 	const ids = (lo: number, hi: number) => map(int(lo, hi), (n) => uuidOf(n))
 	const facts = <A extends Readonly<Record<string, unknown>>>(fact: Gen<A>) =>
 		map(array(fact, { min: 0, max: 3 }), (drawnFacts) =>
@@ -451,7 +451,7 @@ const firstClosedId = (
  * relation holds a closed id of a roster, a closed relation keyed by that roster's live handles and a containment of
  * the closed id into it.
  */
-export const evidenceSchemaGen: Gen<SchemaDesc> = (source) => {
+const evidenceSchemaGen: Gen<SchemaDesc> = (source) => {
 	const schema = source.draw(
 		resolveSchema(
 			source.draw(schemaSketchGen(defaultSchemaLimits)),
@@ -580,7 +580,9 @@ export const idsNeed = {
 	})
 } as const satisfies Need<unknown>
 
-/** A containment's two sides as the field compatibility property draws them: the containing side, how, and the other. */
+/**
+ * A containment's two sides as the field compatibility property draws them: the containing side, how, and the other.
+ */
 export type PairingCase = readonly [DeclaredSketch, Pairing, DeclaredSketch]
 
 /** The containing side's type, drawn and named its own, and the contained side's against it. */
@@ -656,7 +658,9 @@ const pairingAim = (feature: ClassFeature): Gen<PairingCase> => {
 	}
 }
 
-/** The field compatibility property's space: pairingGen, and a steered case aimed at a pending situation drawn at it. */
+/**
+ * The field compatibility property's space: pairingGen, and a steered case aimed at a pending situation drawn at it.
+ */
 export const pairingSpace: Aimed<PairingCase, ClassFeature> = aimed(
 	pairingGen,
 	Arr.map(pairingSituations, (feature) => [feature, pairingAim(feature)] as const)

@@ -38,8 +38,6 @@ import {
 	holdsOn,
 	idempotentOn,
 	restatedOn,
-	narrowedProvingCases,
-	orphanedCases,
 	provingCases,
 	sharedOn,
 	versionsOn,
@@ -55,7 +53,6 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsKeysAndCardinalityBoundsOver
 			"delivered option",
 			"execution transaction"
 		],
-		aims: [],
 		kept: [],
 		kills: [
 			{
@@ -82,7 +79,6 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsKeysCardinalityAndDeterminis
 			"a correlated Take evaluated per outer tuple",
 			"an approximate search"
 		],
-		aims: [],
 		kept: [
 			{
 				token: ReplayToken(
@@ -149,7 +145,6 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRoote
 			"committedSnapshot containment",
 			"an orphaned containment inside a transaction"
 		],
-		aims: [["an orphaned containment inside a transaction", orphanedCases(attachmentRooted)]],
 		kept: [
 			{
 				token: ReplayToken(
@@ -184,9 +179,6 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 			"a filter over one row",
 			"an orphaned containment inside a transaction",
 			"a range coverage's fact covered apart from its target's ranges"
-		],
-		aims: [
-			["a range coverage's fact covered apart from its target's ranges", narrowedProvingCases]
 		],
 		kept: [
 			{

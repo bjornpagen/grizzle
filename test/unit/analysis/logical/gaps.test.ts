@@ -1,6 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
