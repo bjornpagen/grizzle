@@ -8,7 +8,8 @@
  * the scores, so ties, groups of one row and empty relations come up) as raw text sets, the native run repeating no
  * row; the rewrite applies exactly the rules the catalog's specification admits for the shape (rulesOf), so a dropped
  * condition shows as a wrong answer; and every native target is an overload PostgreSQL has. The compositions of the
- * hand-written suites this search replaced are the aims of the entry kinds they reach (agreement.fixtures.ts keptAims).
+ * hand-written suites this search replaced are the aims of the entry kinds and rules they reach (agreement.fixtures.ts
+ * agreementAims).
  *
  * Oracle: the composition's conservative lowering, and the catalog's specification of each shape's rules.
  *
@@ -16,14 +17,16 @@
  * only zero of its group, whose canonical zero the native form must take as the composition's merged head does.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import {
 	type AgreementFeature,
+	agreementFeatures,
 	agreementSpace,
 	descOf,
-	entryKinds,
 	nativeTargets,
 	rulesOf,
 	selectsNegativeZero
@@ -52,21 +55,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesExactlyTheRulesItsShapeAdmits =
 	property.explore(agreementSpace, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: [
-			...Arr.map(entryKinds, (kind): AgreementFeature => `entry ${kind}`),
-			"applied R26",
-			"applied R27",
-			"applied R28",
-			"applied R29",
-			"applied R30",
-			"applied R31",
-			"applied R41",
-			"applied R42",
-			"applied none",
-			"delivers rows",
-			"R29 selecting -0",
-			"R30 selecting -0"
-		],
+		situations: agreementFeatures satisfies ReadonlyArray<Reached<AgreementFeature>>,
 		check:
 			({ tx }, c: Case<AgreementFeature>) =>
 			({ entry, facts }) =>
@@ -86,7 +75,8 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 							)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
 							const applied = appliedRules(side.last())
-							assertThat(applied, multisetOf([...rulesOf(entry)]), label)
+							const specified = rulesOf(entry)
+							assertThat(applied, multisetOf<CertificateRule>([...specified]), label)
 							for (const op of nativeTargets(side.last())) {
 								const resolved = yield* held.connection.queryValues(
 									"SELECT (to_regprocedure($1) IS NOT NULL)::int4",
@@ -99,9 +89,10 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 								)
 							}
 							c.note(`entry ${entry.kind}`)
+							// The rules applied are the specified ones, as asserted above.
 							c.noteAll(
-								Arr.isReadonlyArrayNonEmpty(applied)
-									? Arr.map(applied, (rule): AgreementFeature => `applied ${rule}`)
+								Arr.isReadonlyArrayNonEmpty(specified)
+									? Arr.map(specified, (rule): AgreementFeature => `applied ${rule}`)
 									: ["applied none"]
 							)
 							if (Arr.some(outcome.right.run.statements, (st) => st.rows.length > 0)) {
@@ -125,7 +116,9 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 			name: "the composition's conservative lowering, as raw text sets, and the catalog's specification of the rules each shape admits"
 		},
 		show: Formatter.format,
-		budget: { floor: 30, steered: 120 },
+		/** Every situation is aimed at by the cases that reach it (agreement.fixtures.ts agreementAims), so its steered
+		 * phase is one case per situation, derived, where its measured cap was 120. */
+		budget: { floor: 30, steered: agreementFeatures.length },
 		kept: [],
 		kills: [
 			{

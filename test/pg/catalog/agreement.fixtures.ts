@@ -1,8 +1,8 @@
 /** What the property of agreement.test.ts reads: the catalog's entries, their space and its aims. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import type { Pending, Reached } from "@bjornpagen/testing/features"
 import {
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -10,31 +10,17 @@ import {
 	type Gen,
 	int,
 	oneOf,
-	steered,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Order } from "effect"
 import type { Direction } from "#compiler/core/order.ts"
-import type { CertificateRule } from "#compiler/ir/certificate.ts"
+import type { CatalogRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type CatalogResult } from "#compiler/lower/shapes/catalog/rewrite.ts"
-import { aimedSteered } from "#test/support/aims.ts"
 import type { QueryDesc } from "#test/support/fixtures/ir/desc.ts"
 import * as Q from "#test/support/pg/catalog/queries.ts"
 import { type Facts, factsGen, labFacts } from "#test/support/pg/catalog/support.ts"
 import * as D from "#test/support/unit/check/dsl.ts"
-
-/** The facts with a price of the first sitting's student, below 105, on the sitting's day and on the day before. */
-const withPricedSitting = (f: Facts, amount: number): Facts => {
-	const [first] = f.sittings
-	const sitting = first ?? ([1000, 1, 6, 1] as const)
-	const [, student, day] = sitting
-	return {
-		...f,
-		sittings: first === undefined ? [sitting] : f.sittings,
-		prices: [...f.prices, [1001, student, day, amount], [1002, student, day - 1, amount]]
-	}
-}
 
 /** How a running aggregate's self-match is written: plainly, its first occurrence above 3, or one student fixed. */
 type Running = "plain" | "first occurrence above 3" | "student 1 on both occurrences"
@@ -236,7 +222,7 @@ export const descOf = (entry: Entry): QueryDesc => {
  *   over a running conditional count, which is a fold and no position;
  * - R30 a continuous percentile; R31 the mode of days, ties to the smallest.
  */
-export const rulesOf = (entry: Entry): ReadonlyArray<CertificateRule> => {
+export const rulesOf = (entry: Entry): ReadonlyArray<CatalogRule> => {
 	switch (entry.kind) {
 		case "ordinal":
 			return ["R26"]
@@ -267,43 +253,6 @@ export const rulesOf = (entry: Entry): ReadonlyArray<CertificateRule> => {
 			return ["R31"]
 	}
 }
-
-/**
- * Whether an entry's answer is empty on most facts, so its cases need not deliver a row: a count bound to another value,
- * parents restricted by a second occurrence or by sitting 1's key, which drawn facts may hold none of, and a selection
- * read through a stage that is no position.
- */
-const mayDeliverNone = (entry: Entry): boolean => {
-	switch (entry.kind) {
-		case "attached neighbor":
-			return entry.parents !== "every"
-		case "bound neighbor":
-		case "as-of":
-			return entry.parents === "keyed"
-		case "grouped share":
-		case "keyed share":
-			return entry.restricted
-		case "discrete percentile":
-			return entry.stage !== "ordinal"
-		case "ordinal":
-		case "running":
-		case "continuous percentile":
-		case "mode":
-			return false
-	}
-}
-
-/**
- * What a case of the catalog search reached: each entry kind, each rule the rewrite applied, none, a delivered row, and
- * R29 and R30 each applied to a percentile selecting -0 (selectsNegativeZero).
- */
-export type AgreementFeature =
-	| `entry ${Entry["kind"]}`
-	| `applied ${CertificateRule}`
-	| "applied none"
-	| "delivers rows"
-	| "R29 selecting -0"
-	| "R30 selecting -0"
 
 /**
  * The ordinals, from 1, a percentile entry selects in a group of n scores: ceil(p · n), at least the first, for each of
@@ -346,20 +295,6 @@ export const selectsNegativeZero = (entry: Entry, facts: Facts): boolean =>
 			Arr.some(selectedOrdinals(entry, scores.length), (k) => Object.is(scores[k - 1], -0))
 		)
 	})
-
-/** The entry kinds, each a feature the search must reach: every kind of Entry, as a record over Entry's kinds requires. */
-export const entryKinds: ReadonlyArray<Entry["kind"]> = Rec.keys({
-	ordinal: null,
-	running: null,
-	"bound neighbor": null,
-	"attached neighbor": null,
-	"as-of": null,
-	"grouped share": null,
-	"keyed share": null,
-	"discrete percentile": null,
-	"continuous percentile": null,
-	mode: null
-} satisfies Readonly<Record<Entry["kind"], null>>)
 
 /** A case of the catalog search: an entry and the lab facts it runs over. */
 type AgreementCase = Readonly<{ entry: Entry; facts: Facts }>
@@ -409,25 +344,62 @@ const keptEntries: Arr.NonEmptyReadonlyArray<Entry> = [
 ]
 
 /**
- * The compositions the hand-written catalog suites ran, over the lab's facts, which 46b817cea kept so none of their
- * coverage was lost (no red in git log -S on the module), aimed at the entry kind each reaches: a case whose turn aims at
- * an entry kind draws one of that kind's compositions over the lab's facts.
+ * What a case of the catalog search reaches: each entry kind, each catalog rule the rewrite applied, none, a delivered
+ * row, and R29 and R30 each applied to a percentile selecting -0 (selectsNegativeZero).
  */
-const keptAims: ReadonlyArray<readonly [Reached<AgreementFeature>, Gen<AgreementCase>]> =
-	Arr.flatMap(entryKinds, (kind) =>
-		Arr.match(
-			Arr.filter(keptEntries, (entry) => entry.kind === kind),
-			{
-				onEmpty: () => [],
-				onNonEmpty: (entries) => [
-					[
-						`entry ${kind}`,
-						oneOf(Arr.map(entries, (entry) => constant<AgreementCase>({ entry, facts: labFacts })))
-					] as const
-				]
-			}
+export const agreementFeatures = [
+	"entry ordinal",
+	"entry running",
+	"entry bound neighbor",
+	"entry attached neighbor",
+	"entry as-of",
+	"entry grouped share",
+	"entry keyed share",
+	"entry discrete percentile",
+	"entry continuous percentile",
+	"entry mode",
+	"applied R26",
+	"applied R27",
+	"applied R28",
+	"applied R29",
+	"applied R30",
+	"applied R31",
+	"applied R41",
+	"applied R42",
+	"applied none",
+	"delivers rows",
+	"R29 selecting -0",
+	"R30 selecting -0"
+] as const satisfies ReadonlyArray<
+	| `entry ${Entry["kind"]}`
+	| `applied ${CatalogRule}`
+	| "applied none"
+	| "delivers rows"
+	| `${CatalogRule} selecting -0`
+>
+
+export type AgreementFeature = (typeof agreementFeatures)[number]
+
+/**
+ * The kept compositions that `holds`, each over the lab's facts, one drawn: the hand-written catalog suites'
+ * compositions, which 46b817cea kept so none of their coverage was lost (no red in git log -S on the module). A
+ * situation no kept composition reaches fails the module at load.
+ */
+const keptWhere = (what: string, holds: (entry: Entry) => boolean): Gen<AgreementCase> =>
+	oneOf(
+		Arr.map(nonEmpty(Arr.filter(keptEntries, holds), `a kept composition ${what}`), (entry) =>
+			constant<AgreementCase>({ entry, facts: labFacts })
 		)
 	)
+
+/** The kept compositions of one entry kind. */
+const keptOfKind = (kind: Entry["kind"]): Gen<AgreementCase> =>
+	keptWhere(`of kind ${kind}`, (entry) => entry.kind === kind)
+
+/** The kept compositions whose rules, as the catalog's specification states them (rulesOf), hold `rule`: the check
+ * holds the rewrite's applied rules to rulesOf, so each reaches the rule it is aimed at. */
+const keptApplying = (rule: CatalogRule): Gen<AgreementCase> =>
+	keptWhere(`applying ${rule}`, (entry) => rulesOf(entry).includes(rule))
 
 /**
  * The facts with student 1's sittings one, on `day`, its score -0: a group of one score, which a percentile selects at
@@ -439,49 +411,53 @@ const withNegativeZeroAlone = (f: Facts, day: number): Facts => ({
 	sittings: [[999, 1, day, -0], ...Arr.filter(f.sittings, ([, student]) => student !== 1)]
 })
 
-/**
- * A case as the generator draws it: an entry and the facts it runs over, aimed at a delivered row while no witness has
- * delivered one (Steered): for an entry that delivers a row on most facts (mayDeliverNone), half its cases, by a draw of
- * their own, are priced for their first sitting (withPricedSitting); and at R29 or R30 selecting -0 while none has, which
- * the drawn facts seldom meet, half its cases are a discrete percentile read at its ordinal (R29) or a continuous one
- * (R30) over facts whose student 1 holds one sitting at -0 (withNegativeZeroAlone); a rotating case is drawn unaimed.
- */
-const agreementCaseOf =
-	(steering: Option.Option<Pending<AgreementFeature>>): Gen<AgreementCase> =>
-	(source) => {
-		const facts = source.draw(factsGen)
-		const pendingZero = Arr.filter(["R29 selecting -0", "R30 selecting -0"] as const, (feature) =>
-			Option.exists(steering, (pending) => pending.has(feature))
-		)
-		if (Arr.isReadonlyArrayNonEmpty(pendingZero) && source.draw(boolean)) {
-			const zeroFacts = withNegativeZeroAlone(facts, source.draw(int(1, 12)))
-			if (source.draw(element(pendingZero)) === "R29 selecting -0") {
-				return {
-					entry: {
-						kind: "discrete percentile",
-						fractions: [source.draw(admittedFraction)],
-						stage: "ordinal"
-					},
-					facts: zeroFacts
-				}
-			}
-			const j = source.draw(int(0, 3))
-			return {
-				entry: { kind: "continuous percentile", p: source.draw(int(0, 2 ** j)) / 2 ** j },
-				facts: zeroFacts
-			}
-		}
-		const entry = source.draw(entryGen)
-		return {
-			entry,
-			facts:
-				!mayDeliverNone(entry) &&
-				Option.exists(steering, (pending) => pending.has("delivers rows")) &&
-				source.draw(boolean)
-					? withPricedSitting(facts, source.draw(int(0, 104)))
-					: facts
-		}
+/** A percentile `entry` over the lab's facts with student 1's one sitting at -0, which the module checks at load
+ * selects -0 (selectsNegativeZero), the model deciding it. */
+const selectingNegativeZero = (entry: Entry): Gen<AgreementCase> => {
+	const facts = withNegativeZeroAlone(labFacts, 1)
+	if (!selectsNegativeZero(entry, facts)) {
+		throw new Error(`${entry.kind} selects no -0 over student 1's one sitting at -0`)
 	}
+	return constant<AgreementCase>({ entry, facts })
+}
+
+/**
+ * Each situation with the cases that reach it by construction: an entry kind its kept compositions; a rule the kept
+ * compositions the specification has apply it (keptApplying), and none those it has apply none; a delivered row an
+ * ordinal, a row per sitting, over the lab's facts, which hold sittings; and R29 and R30 selecting -0 a discrete
+ * percentile read at its ordinal and a continuous one at a whole ordinal over a group of one score at -0.
+ */
+const agreementAims: { readonly [F in AgreementFeature]: Gen<AgreementCase> } = {
+	"entry ordinal": keptOfKind("ordinal"),
+	"entry running": keptOfKind("running"),
+	"entry bound neighbor": keptOfKind("bound neighbor"),
+	"entry attached neighbor": keptOfKind("attached neighbor"),
+	"entry as-of": keptOfKind("as-of"),
+	"entry grouped share": keptOfKind("grouped share"),
+	"entry keyed share": keptOfKind("keyed share"),
+	"entry discrete percentile": keptOfKind("discrete percentile"),
+	"entry continuous percentile": keptOfKind("continuous percentile"),
+	"entry mode": keptOfKind("mode"),
+	"applied R26": keptApplying("R26"),
+	"applied R27": keptApplying("R27"),
+	"applied R28": keptApplying("R28"),
+	"applied R29": keptApplying("R29"),
+	"applied R30": keptApplying("R30"),
+	"applied R31": keptApplying("R31"),
+	"applied R41": keptApplying("R41"),
+	"applied R42": keptApplying("R42"),
+	"applied none": keptWhere("applying no rule", (entry) => rulesOf(entry).length === 0),
+	"delivers rows": constant<AgreementCase>({
+		entry: { kind: "ordinal", dirs: ["asc", "asc"] },
+		facts: { ...labFacts, sittings: nonEmpty(labFacts.sittings, "the lab's sittings") }
+	}),
+	"R29 selecting -0": selectingNegativeZero({
+		kind: "discrete percentile",
+		fractions: [0.5],
+		stage: "ordinal"
+	}),
+	"R30 selecting -0": selectingNegativeZero({ kind: "continuous percentile", p: 0.5 })
+}
 
 /** The native targets a rewrite names: its windows' and ordered-set aggregates' overloads. */
 export const nativeTargets = (rewritten: CatalogResult): ReadonlyArray<string> =>
@@ -489,5 +465,9 @@ export const nativeTargets = (rewritten: CatalogResult): ReadonlyArray<string> =
 		n.kind === "Window" || n.kind === "OrderedSetAggregate" ? [n.op] : []
 	)
 
-/** The catalog's cases, aimed at each entry kind its kept compositions reach and at a delivered row. */
-export const agreementSpace = aimedSteered(steered(agreementCaseOf), keptAims)
+/** The catalog's cases: an entry and drawn lab facts, and while a situation is pending a case that reaches it
+ * (agreementAims). */
+export const agreementSpace = aimed<AgreementCase, AgreementFeature>(
+	(source) => ({ entry: source.draw(entryGen), facts: source.draw(factsGen) }),
+	Arr.map(agreementFeatures, (f) => [f, agreementAims[f]] as const)
+)
