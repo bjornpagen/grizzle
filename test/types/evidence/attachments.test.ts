@@ -23,12 +23,24 @@ import { agreement } from "#test/support/types/batch/agreement.ts"
 
 /**
  * Over drawn attachments, the types admit a stated delivery exactly as the engine proves it, and infer the engine's
- * records under it. It runs the runner's default budget, not the pre-conversion suite's rotating count (200): at
- * TEST_SEED=777, run beside it, the default's whole process tree took 107.8 CPU-s against the old count's 109.4, both
- * reaching every situation and killing its kill
- * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/attachments.*.txt, 2026-11-16, load 470 to 670).
+ * records under it. Its space is aimed (attachAimed): a steered case whose turn aims at a pending situation is an
+ * attachment constructed to reach it, so the steered phase reaches every situation the floor left in at most as many
+ * cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/types/evidence/attachments.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating stream
+ * @derivation runs 150, the runner's default it ran at, which cost no more than the pre-conversion suite's rotating
+ *   count (budgets/attachments.*.txt, ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (attachments.ts attachAim, an attachment for every required situation), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations, where the runner's 200 left one window of 50 past the 150 the floor's misses
+ *   needed, a composite containment's one child drawn by about one case in 75 (a census of 1,500 cases on one stream)
  */
 export const attachments = agreement(attachAimed, {
+	budget: { runs: 150, steered: attachRequired.length },
 	situations: attachRequired,
 	notes: (c) => c.notes,
 	program: attachProgram,
@@ -47,10 +59,10 @@ export const attachments = agreement(attachAimed, {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/attachments.test.ts#attachments:100.8:6.1.0.1.0.1.0.0.1.0.1.1.1.1.2.1"
+				"test/types/evidence/attachments.test.ts#attachments:-:6.1.0.1.0.1.0.0.1.0.1.1.1.1.2.1"
 			),
 			reason:
-				"a parent over AccountTally, Tallies' live derived relation of each account's task count, its child the Account its account keys, stated one: no law touches a derived relation, so Account's key proves at most one child per tally and the stated one is refused by the engine as by the types, where the engine read a live derived relation as an import of its definition and proved the child one from Task.account's containment into Account through it, a proof a stored AccountTally never gave (TEST_SEED=2219874524, trunk red since e1b52df00 made AccountTally live; its token restated at 271ffecf2, which deleted the arm intent, the arm coin a stated delivery drew and the arm requirements, so derived is intent 6 and one into a closed relation requirement 8)",
+				"a parent over AccountTally, Tallies' live derived relation of each account's task count, its child the Account its account keys, stated one: no law touches a derived relation, so Account's key proves at most one child per tally and the stated one is refused by the engine as by the types, where the engine read a live derived relation as an import of its definition and proved the child one from Task.account's containment into Account through it, a proof a stored AccountTally never gave (TEST_SEED=2219874524, trunk red since e1b52df00 made AccountTally live; its token restated at 271ffecf2, which deleted the arm intent, the arm coin a stated delivery drew and the arm requirements, so derived is intent 6, and unsteered once every requirement had an aim of its own, its pending one into a closed relation now drawn by that aim)",
 			since: "2026-11-24"
 		}
 	],

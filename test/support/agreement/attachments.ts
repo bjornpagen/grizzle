@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { defined } from "@bjornpagen/testing/assert"
+import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -1262,27 +1262,187 @@ const caseOf = (spec: AttachSpec): AttachCase => {
 export const attachCases: Gen<AttachCase> = (source) => caseOf(specGen(source))
 
 /**
- * The drawn attachments, aimed where it is pending at a closed relation whose facts decide the delivery, drawn toward
- * that intent.
+ * The one draw a plain attachment is perturbed at, the one a situation reads: none, a second scope joined on a field, a
+ * filter of the child by a field the parent heads beside its plan's, an order or a take, a second rule or heading, a
+ * child over DeliverApart, a name a parent's field holds, or a nested attachment on the child.
  */
-export const attachAimed = aimed(attachCases, [
-	["a closed relation's facts decide the delivery", (source) => caseOf(specOf(source, "facts"))]
-])
+type Perturbation =
+	| Readonly<{ kind: "none" }>
+	| Readonly<{ kind: "peer"; field: string }>
+	| Readonly<{ kind: "filter"; head: string; filter: ChildFilter }>
+	| Readonly<{ kind: "shape"; shape: "ordered" | "first" }>
+	| Readonly<{ kind: "arms"; arms: "twice" | "apart" }>
+	| Readonly<{ kind: "foreign" }>
+	| Readonly<{ kind: "named"; name: string }>
+	| Readonly<{ kind: "nested"; nested: (child: Child) => Attachment }>
 
-/** The refusals the attachment population names, every one of which its witnesses reach. */
-const attachRefusals: Arr.NonEmptyReadonlyArray<Refused> = [
-	"an Option needs a child the evidence proves at most one per parent",
-	"the one child needs a child the evidence proves exactly one per parent",
-	"a new field name for the attachment",
-	"an attached heterogeneous union; one attachment statement delivers one heading"
-]
+const plain: Perturbation = { kind: "none" }
+
+/**
+ * The attachment a plan states plainly, delivered as `stated`: the parent heading the plan's fields of its first scope,
+ * the child binding exactly the plan's bindings and heading its other fields, a set of one rule over the parent's
+ * schema, under a new name; then perturbed at the one draw `perturbation` names.
+ */
+const plainly = (plan: Plan, stated: Delivery, perturbation: Perturbation): AttachSpec => {
+	const heads = perturbation.kind === "filter" ? [...plan.heads, perturbation.head] : plan.heads
+	const head = Arr.map(Arr.dedupe(heads), (name): HeadField => ({
+		name,
+		scope: 0,
+		field: fieldOf(plan.parent, name)
+	}))
+	const parent: Parent = {
+		rel: plan.parent,
+		peer: perturbation.kind === "peer" ? perturbation.field : undefined,
+		head: nonEmpty(head, "a plan's parent heads a field")
+	}
+	const boundTo = (field: string): ChildTerm =>
+		Option.match(
+			Arr.findFirst(plan.bound, ([f]) => f === field),
+			{
+				onNone: (): ChildTerm => ({ kind: "own" }),
+				onSome: ([, p]) => ({ kind: "parent", name: p })
+			}
+		)
+	const bindings = Arr.map(fieldsOf[plan.child], (f) => [f.name, boundTo(f.name)] as const)
+	const own = Arr.flatMap(bindings, ([f, t]) => (t.kind === "own" ? [f] : []))
+	const child: Child = {
+		schema: perturbation.kind === "foreign" ? "DeliverApart" : "Deliver",
+		rel: plan.child,
+		bindings,
+		filter: perturbation.kind === "filter" ? perturbation.filter : undefined,
+		head: { kind: "own", fields: nonEmpty(own, "a plain child heads a field of its own") },
+		shape: perturbation.kind === "shape" ? perturbation.shape : "set",
+		arms: perturbation.kind === "arms" ? perturbation.arms : "one"
+	}
+	return {
+		parent,
+		name: perturbation.kind === "named" ? perturbation.name : "child",
+		child,
+		stated: { kind: stated },
+		nested: perturbation.kind === "nested" ? perturbation.nested(child) : undefined
+	}
+}
+
+/** The reflexive count over `parent` grouped by its field `grouped`, delivered as `stated`. */
+const countedPlainly = (parent: Rel, grouped: string, stated: Delivery): AttachSpec => {
+	const head: ChildHead = { kind: "count", groups: [grouped] }
+	return {
+		parent: {
+			rel: parent,
+			peer: undefined,
+			head: [{ name: grouped, scope: 0, field: fieldOf(parent, grouped) }]
+		},
+		name: "child",
+		child: {
+			schema: "Deliver",
+			rel: parent,
+			bindings: keyed(parent, [[grouped, { kind: "parent", name: grouped }]], head),
+			filter: undefined,
+			head,
+			shape: "set",
+			arms: "one"
+		},
+		stated: { kind: stated },
+		nested: undefined
+	}
+}
+
+/** The plans the aims state plainly: a containment into an ordinary relation, a closed and a composite one, and more. */
+const intoAccount: Plan = Arr.headNonEmpty(fixedPlans.containment)
+const intoPlan: Plan = Arr.headNonEmpty(fixedPlans.closed)
+const intoLabel: Plan = Arr.headNonEmpty(fixedPlans.composite)
+const factsOfBudget: Plan = Arr.headNonEmpty(fixedPlans.facts)
+const ofTally: Plan = Arr.headNonEmpty(fixedPlans.derived)
+const notesOfTask: Plan = Arr.headNonEmpty(fixedPlans.keyed)
+/** Tasks of an account's rank by their score: no key of Task, so many a parent. */
+const tasksByScore: Plan = {
+	parent: "Account",
+	heads: ["rank"],
+	child: "Task",
+	bound: [["score", "rank"]]
+}
+
+/** A nested attachment over a child that heads its plan: its plan to PlanBudget, delivered as `stated`. */
+const nestedPlan =
+	(plan: Plan, stated: Delivery) =>
+	(child: Child): Attachment => {
+		const spec = plainly(plan, stated, plain)
+		return {
+			parent: defined(childAsParent(child), "a plain child is a parent"),
+			child: spec.child,
+			stated: spec.stated
+		}
+	}
+
+/**
+ * The attachment that reaches each situation, by construction: a plan stated plainly (plainly), or perturbed at the one
+ * draw the situation reads. A delivery the engine proves (each containment's one, a closed child's facts, a reflexive
+ * count's one) is admitted; a delivery it does not prove (the one child or an Option of tasks by a score, which no key
+ * holds) is refused for it; a field's name taken, a union of two headings and a child over DeliverApart are refused for
+ * those. The switch is exhaustive over the required situations, so a situation with no attachment does not compile.
+ */
+const attachAim = (note: AttachRequired): AttachSpec => {
+	switch (note) {
+		case "refused: an Option needs a child the evidence proves at most one per parent":
+			return plainly(tasksByScore, "option", plain)
+		case "refused: the one child needs a child the evidence proves exactly one per parent":
+			return plainly(tasksByScore, "one", plain)
+		case "refused: a new field name for the attachment":
+			return plainly(intoAccount, "array", { kind: "named", name: "account" })
+		case "refused: an attached heterogeneous union; one attachment statement delivers one heading":
+			return plainly(intoAccount, "array", { kind: "arms", arms: "apart" })
+		case "array admitted":
+			return plainly(intoAccount, "array", plain)
+		case "option admitted":
+			return plainly(intoAccount, "option", plain)
+		case "one admitted":
+		case "one into an ordinary relation":
+			return plainly(intoAccount, "one", plain)
+		case "one into a closed relation":
+			return plainly(intoPlan, "one", plain)
+		case "one through a composite containment":
+			return plainly(intoLabel, "one", plain)
+		case "one by a reflexive count":
+			return countedPlainly("Task", "account", "one")
+		case "a self-join parent":
+			return plainly(intoAccount, "array", { kind: "peer", field: "kind" })
+		case "a child filter":
+			return plainly(notesOfTask, "array", {
+				kind: "filter",
+				head: "score",
+				filter: { op: "le", field: "note", parent: "score" }
+			})
+		case "an ordered child":
+			return plainly(intoAccount, "array", { kind: "shape", shape: "ordered" })
+		case "a child taken once":
+			return plainly(intoAccount, "array", { kind: "shape", shape: "first" })
+		case "a child of two rules":
+			return plainly(intoAccount, "array", { kind: "arms", arms: "twice" })
+		case "a derived parent":
+			return plainly(ofTally, "array", plain)
+		case "a nested attachment admitted":
+			return plainly(intoAccount, "array", { kind: "nested", nested: nestedPlan(intoPlan, "one") })
+		case "a nested attachment refused":
+			return plainly(intoAccount, "array", {
+				kind: "nested",
+				nested: nestedPlan(tasksByScore, "one")
+			})
+		case "a foreign child refused":
+			return plainly(intoAccount, "array", { kind: "foreign" })
+		case "a closed relation's facts decide the delivery":
+			return plainly(factsOfBudget, "option", plain)
+	}
+}
 
 /**
  * The situations the witnesses reach: every delivery, refusal, proof of the one child and shape of child, a derived
  * parent's and a nested attachment's among them, and a child over no level of its parent's schema, which both refuse.
  */
-export const attachRequired: Arr.NonEmptyReadonlyArray<AttachNote> = [
-	...Arr.map(attachRefusals, (refusal): AttachNote => `refused: ${refusal}`),
+export const attachRequired = [
+	"refused: an Option needs a child the evidence proves at most one per parent",
+	"refused: the one child needs a child the evidence proves exactly one per parent",
+	"refused: a new field name for the attachment",
+	"refused: an attached heterogeneous union; one attachment statement delivers one heading",
 	"array admitted",
 	"option admitted",
 	"one admitted",
@@ -1300,7 +1460,20 @@ export const attachRequired: Arr.NonEmptyReadonlyArray<AttachNote> = [
 	"a nested attachment refused",
 	"a foreign child refused",
 	"a closed relation's facts decide the delivery"
-]
+] as const satisfies Arr.NonEmptyReadonlyArray<AttachNote>
+
+/** A situation the attachment population's witnesses reach. */
+type AttachRequired = (typeof attachRequired)[number]
+
+/**
+ * The drawn attachments, aimed at each required situation: a steered case whose turn aims at a pending situation is
+ * its attachment (attachAim), so the steered phase reaches every situation the floor left in at most as many cases as
+ * there are situations.
+ */
+export const attachAimed = aimed(
+	attachCases,
+	Arr.map(attachRequired, (note) => [note, () => caseOf(attachAim(note))] as const)
+)
 
 /**
  * Where a case's read-back delivery is one the engine does not prove in the transaction context: nowhere, since a read
