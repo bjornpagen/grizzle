@@ -92,18 +92,27 @@ const sorted = (lists: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<stri
 const law = "<law>"
 
 /**
+ * Owner `owner`'s holding reference's target, its key with its first field where the count is above 0; none where the
+ * owner is mutable, an append rewriting its count in place, whose holding axis the family's law judges by its probes
+ * with no foreign key, no such column and no UNIQUE over it (laws/model/plan.ts #holdingAxis).
+ */
+const holdingOf = (spec: FillSpec, owner: number): ReadonlyArray<ReadonlyArray<string>> => {
+	if (defined(spec.relations[owner], `relation ${owner}`).mutable) {
+		return []
+	}
+	const [, ...rest] = keyOfRelation(spec, owner)
+	return [[law, ...rest]]
+}
+
+/**
  * The keys of each relation PostgreSQL enforces, by the specification's names, a law column as `law` (see the header):
  * its primary key; an ordered family's member slot, its group then `i<f>`, and its predecessor's, its group then the
  * predecessor of `i<f>`; a counted family's two, its group then its drawn index, and then that index's predecessor;
  * a tree's two, its root, the parent's start under its members' selection, then `i<f>` or the predecessor of `i<f>`;
  * the successors the predecessor and last axes reference, the slot's columns then the successor, a tree's `end` after
- * it, then a fold's accumulator where it folds; and each owner's holding reference's target, its key with its first
- * field where the count is above 0, a tree's own among them.
+ * it, then a fold's accumulator where it folds; and each immutable owner's holding reference's target, its key with
+ * its first field where the count is above 0, a tree's own among them (`holdingOf`).
  */
-const holdingOf = (spec: FillSpec, owner: number): ReadonlyArray<string> => {
-	const [, ...rest] = keyOfRelation(spec, owner)
-	return [law, ...rest]
-}
 const keysOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> => {
 	const keys = new Map<string, Array<ReadonlyArray<string>>>(
 		Arr.map(spec.relations, (_, r) => [relationName(r), [keyOfRelation(spec, r)]] as const)
@@ -120,19 +129,19 @@ const keysOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<ReadonlyA
 				add(family.member, [...group, `i${f}`])
 				add(family.member, [...group, law])
 				add(family.member, [...group, `i${f}`, law, ...after])
-				add(family.owner, holding)
+				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 			case "counted":
 				add(family.member, [...group, law])
 				add(family.member, [...group, law])
 				add(family.member, [...group, law, law, ...after])
-				add(family.owner, holding)
+				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 			case "tree":
 				add(family.member, [...rootFieldsOf(f), law, `i${f}`])
 				add(family.member, [...rootFieldsOf(f), law, law])
 				add(family.member, [...rootFieldsOf(f), law, `i${f}`, law, "end", ...after])
-				add(family.owner, holding)
+				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 		}
 	}
@@ -145,9 +154,9 @@ const foldedOf = (spec: FillSpec, f: number): ReadonlyArray<string> =>
 
 /**
  * The references of each relation as canonical lines `<target>(<columns>) <action>`, by the specification's names, a
- * law column as `law` (see the header): what each family's foreign keys reference, its owner axis its owner's holding
- * target and its predecessor and last axes its slot and successor, a tree's `end` after them, then its fold's
- * accumulator where it folds.
+ * law column as `law` (see the header): what each family's foreign keys reference, its owner axis its immutable
+ * owner's holding target and its predecessor and last axes its slot and successor, a tree's `end` after them, then its
+ * fold's accumulator where it folds.
  */
 const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<string>> => {
 	const references = new Map<string, Array<string>>()
@@ -162,18 +171,18 @@ const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<str
 		const after = foldedOf(spec, f)
 		switch (family.kind) {
 			case "ordered":
-				add(family.member, family.owner, holding, "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.owner, target, "noAction"))
 				add(family.member, family.member, [...group, `i${f}`, law, ...after], "noAction")
 				add(family.owner, family.member, [...group, `i${f}`, law, ...after], "noAction")
 				break
 			case "counted":
-				add(family.member, family.owner, holding, "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.owner, target, "noAction"))
 				add(family.member, family.member, [...group, law, law, ...after], "noAction")
 				add(family.owner, family.member, [...group, law, law, ...after], "noAction")
 				break
 			case "tree": {
 				const end = [...rootFieldsOf(f), law, `i${f}`, law, "end", ...after]
-				add(family.member, family.member, holding, "noAction")
+				Arr.forEach(holding, (target) => add(family.member, family.member, target, "noAction"))
 				add(family.member, family.member, end, "noAction")
 				add(family.member, family.member, end, "noAction")
 				break
