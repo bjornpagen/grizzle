@@ -10,15 +10,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	committedJudged,
-	type JudgePlan,
-	judgeRun,
-	type JudgeStatement,
-	judgeStatementsOf,
-	raisedRule,
-	scannedWork
-} from "#test/support/judge.ts"
+import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -181,42 +173,11 @@ const packagesSql = (
 
 /**
  * The judge's work at COMMIT of the publish of one package, numbered past every package stored, measured on `session` in
- * a transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement the
+ * a transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeWorkOf): each statement the
  * judge runs over them, each stored relation's upkeep's DELETE and INSERT and each rule's probe, with its work.
  */
 const publishWork = (installed: Installed, session: RawSession, d: KeyedCase, at: number) =>
-	Effect.gen(function* () {
-		yield* session.begin
-		const work = yield* Effect.onError(
-			Effect.gen(function* () {
-				for (const sql of packagesSql(installed, at, at, d.items, d.refs)) {
-					yield* session.query(sql, [])
-				}
-				return yield* judgeRun(
-					(sql, params) => session.values(sql, params),
-					installed.installation,
-					judgeStatementsOf(installed.installation)
-				)
-			}),
-			() => Effect.ignore(session.rollback)
-		)
-		yield* session.rollback
-		return work
-	})
-
-/** A statement of the judge, named for a report: an upkeep's write by its relation, a rule's test by its rule. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return `a test of rule ${Formatter.format(raisedRule(statement.statement))}`
-	}
-}
-
-/** Each statement measured, named (`named`), with its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({ statement: named(p.statement), rows: scannedWork(p.plan) }))
+	judgeWorkOf(installed.installation, session, packagesSql(installed, at, at, d.items, d.refs))
 
 /**
  * One case on a fresh clone, in one session: `few` packages published, committed, and the judge's work at the next
@@ -236,8 +197,8 @@ export const runKeyed = (
 		yield* committedJudged(session, packagesSql(installed, d.few + 1, d.many, d.items, d.refs))
 		const many = yield* publishWork(installed, session, d, d.many + 1)
 		assert.deepEqual(
-			measured(many),
-			measured(few),
+			measuredWork(many, "by its rule"),
+			measuredWork(few, "by its rule"),
 			`${Formatter.format(d)}: each statement the judge runs at a package's publish reads the same rows beside ${d.few} packages and beside ${d.many}`
 		)
 		for (const [relation, feature] of [

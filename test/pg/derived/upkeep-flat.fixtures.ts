@@ -16,11 +16,12 @@ import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/
 import {
 	committedJudged,
 	type JudgePlan,
-	type JudgeStatement,
 	judgeRun,
+	type JudgeStatement,
+	judgeStatementName,
 	judgeStatementsOf,
-	raisedRule,
-	scannedWork
+	judgeWorkOf,
+	measuredWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -217,8 +218,8 @@ const writeSql = (installed: Installed, w: SittingWrite, open: number, per: numb
 
 /**
  * The judge's work at COMMIT of the write `w` over a sitting whose open session is `open`, measured on `session` in a
- * transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement Order's
- * upkeep runs over them under its routine's advice, with its work (`scannedWork`).
+ * transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeWorkOf): each statement Order's
+ * upkeep runs over them under its routine's advice.
  */
 const writeWork = (
 	installed: Installed,
@@ -226,37 +227,7 @@ const writeWork = (
 	w: SittingWrite,
 	open: number,
 	per: number
-) =>
-	Effect.gen(function* () {
-		yield* session.begin
-		const work = yield* Effect.onError(
-			Effect.gen(function* () {
-				yield* session.query(writeSql(installed, w, open, per), [])
-				return yield* judgeRun(
-					(sql, params) => session.values(sql, params),
-					installed.installation,
-					judgeStatementsOf(installed.installation)
-				)
-			}),
-			() => Effect.ignore(session.rollback)
-		)
-		yield* session.rollback
-		return work
-	})
-
-/** A statement of the judge, named for a report: an upkeep's write by its relation, a rule's test by its rule. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return `a test of rule ${Formatter.format(raisedRule(statement.statement))}`
-	}
-}
-
-/** Each statement measured, named (`named`), with its work (`scannedWork`). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({ statement: named(p.statement), rows: scannedWork(p.plan) }))
+) => judgeWorkOf(installed.installation, session, [writeSql(installed, w, open, per)])
 
 /**
  * One case on a fresh clone, in one session: the sitting of `few` candidate sessions, each with `per` presentations, the
@@ -286,15 +257,15 @@ export const runFlat = (
 		])
 		const more = yield* writeWork(installed, session, d.write, many - 1, d.per)
 		assert.deepEqual(
-			measured(more),
-			measured(few),
+			measuredWork(more, "by its rule"),
+			measuredWork(few, "by its rule"),
 			`${Formatter.format(d)}: each statement the judge runs at the write's COMMIT reads the same rows beside ${d.few} candidate sessions of the sitting and beside ${many}`
 		)
 		const order = installed.names.relation("Order").name
 		for (const p of [...few, ...more]) {
 			assert.ok(
 				p.statement.kind !== "upkeep" || !antiJoinReadsPastItsProbes(p.plan, order),
-				`${Formatter.format(d)}: ${named(p.statement)} anti-joins its stored table read past a probe of its key at each row it tests, where an insert's conflict on its primary key is one probe of its index`
+				`${Formatter.format(d)}: ${judgeStatementName(p.statement, "by its rule")} anti-joins its stored table read past a probe of its key at each row it tests, where an insert's conflict on its primary key is one probe of its index`
 			)
 		}
 		assert.ok(
@@ -602,7 +573,10 @@ const checkedWork = (
 const removalsOverProbes = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
 	Arr.flatMap(plans, (p) =>
 		p.statement.kind === "upkeep" && p.statement.statement.kind === "delete"
-			? Arr.map(overProbes(p.plan), (over) => `${named(p.statement)}: ${over}`)
+			? Arr.map(
+					overProbes(p.plan),
+					(over) => `${judgeStatementName(p.statement, "by its rule")}: ${over}`
+				)
 			: []
 	)
 
@@ -644,8 +618,8 @@ export const runLost = (
 			`${Formatter.format(d)}: a checked upkeep's removal reads a table by more than a probe of one row`
 		)
 		assert.deepEqual(
-			measured(more),
-			measured(few),
+			measuredWork(more, "by its rule"),
+			measuredWork(few, "by its rule"),
 			`${Formatter.format(d)}: each statement of a checked upkeep reads the same rows beside ${d.few} sessions of the sitting and beside ${many}`
 		)
 		assert.ok(
@@ -782,8 +756,8 @@ export const runEnd = (
 			`${Formatter.format(d)}: Unended's removal reads a table by more than a probe of one row`
 		)
 		assert.deepEqual(
-			measured(more),
-			measured(few),
+			measuredWork(more, "by its rule"),
+			measuredWork(few, "by its rule"),
 			`${Formatter.format(d)}: each statement of Unended's upkeep reads the same rows beside ${d.few} sessions of the sitting and beside ${many}`
 		)
 		c.note("the checked upkeep of Unended ran at a sitting's end")

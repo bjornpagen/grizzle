@@ -1,7 +1,7 @@
 /** The rule judge's PL/pgSQL, as an installation creates it (physical/ddl/rules.ts addRules). */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import {
 	type PlanNode,
 	parsePlan,
@@ -1018,6 +1018,63 @@ export const readWork = (plan: PlanNode): number =>
  * (rule-aggregate.test.ts's locality).
  */
 export const scannedWork = (plan: PlanNode): number => rowsRead(plan) + rowsGenerated(plan)
+
+/**
+ * The judge's work at COMMIT of `sqls`, run in order on `session` in a transaction rolled back, before the judge reads
+ * its deltas (`judgeRun`): each statement it runs over them, every judge statement of `installation`'s
+ * (`judgeStatementsOf`), as phase A runs them, explained with ANALYZE and BUFFERS.
+ */
+export const judgeWorkOf = (
+	installation: Installation,
+	session: Pick<RawSession, "begin" | "query" | "values" | "rollback">,
+	sqls: ReadonlyArray<string>
+) =>
+	Effect.gen(function* () {
+		yield* session.begin
+		const work = yield* Effect.onError(
+			Effect.gen(function* () {
+				for (const sql of sqls) {
+					yield* session.query(sql, [])
+				}
+				return yield* judgeRun(
+					(sql, params) => session.values(sql, params),
+					installation,
+					judgeStatementsOf(installation)
+				)
+			}),
+			() => Effect.ignore(session.rollback)
+		)
+		yield* session.rollback
+		return work
+	})
+
+/** How a report names a rule's test: each by the rule it raises under (`raisedRule`), or all alike. */
+export type RuleTestNaming = "by its rule" | "alike"
+
+/** A statement of the judge, named for a report: an upkeep's write by its relation, a rule's test as `rules` names it. */
+export const judgeStatementName = (statement: JudgeStatement, rules: RuleTestNaming): string => {
+	switch (statement.kind) {
+		case "upkeep":
+			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
+		case "rule":
+			switch (rules) {
+				case "by its rule":
+					return `a test of rule ${Formatter.format(raisedRule(statement.statement))}`
+				case "alike":
+					return "a rule's test"
+			}
+	}
+}
+
+/** Each statement of a judge's run, named (`judgeStatementName`), with its work (`scannedWork`). */
+export const measuredWork = (
+	plans: ReadonlyArray<JudgePlan<JudgeStatement>>,
+	rules: RuleTestNaming
+) =>
+	Arr.map(plans, (p) => ({
+		statement: judgeStatementName(p.statement, rules),
+		rows: scannedWork(p.plan)
+	}))
 
 /** Statements run as one transaction committed on `session`, the judge run at its COMMIT, rolled back where one fails. */
 export const committedJudged = (

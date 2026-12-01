@@ -19,14 +19,7 @@ import { logOf, touched } from "#test/pg/laws/rule-log.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	committedJudged,
-	type JudgePlan,
-	judgeRun,
-	type JudgeStatement,
-	judgeStatementsOf,
-	scannedWork
-} from "#test/support/judge.ts"
+import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -1450,52 +1443,18 @@ const sittingsSql = (
 
 /**
  * The judge's work at COMMIT of `write`, measured on `session` in a transaction rolled back, before the judge reads its
- * deltas (test/support/judge.ts judgeRun): each statement it runs over them, as phase A runs them, explained with
+ * deltas (test/support/judge.ts judgeWorkOf): each statement it runs over them, as phase A runs them, explained with
  * ANALYZE and BUFFERS.
  */
 const writeWork = (installed: Installed, session: RawSession, write: Write) =>
-	Effect.gen(function* () {
-		yield* session.begin
-		const work = yield* Effect.onError(
-			Effect.gen(function* () {
-				for (const sql of writeSql(installed, write)) {
-					yield* session.query(sql, [])
-				}
-				return yield* judgeRun(
-					(sql, params) => session.values(sql, params),
-					installed.installation,
-					judgeStatementsOf(installed.installation)
-				)
-			}),
-			() => Effect.ignore(session.rollback)
-		)
-		yield* session.rollback
-		return work
-	})
-
-/** A statement of the judge, named: an upkeep's write by its relation, a rule's test by its kind. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return "a rule's test"
-	}
-}
-
-/** Each statement measured, named, with its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({
-		statement: named(p.statement),
-		rows: scannedWork(p.plan)
-	}))
+	judgeWorkOf(installed.installation, session, writeSql(installed, write))
 
 /**
  * One bound case on a fresh clone, in one session: the content founded, the background, learner 1's enrolment, the
  * measured sittings of learners 1 and 0 at stage 1 and their ended sittings at stage 2 committed, and the judge's work
  * at each write of `writes` measured (`writeWork`); then `more` other learners and `more` other sittings of learners 1
  * and 0 committed, and the work measured again, each statement under its routine's own advice (test/support/judge.ts
- * judgeRun). Its work is the same both times: a write's upkeep reads the rows it wrote outward, each stored relation beneath it by an index of its own at the keys the rows bind, the sitting's snapshots at a
+ * judgeWorkOf). Its work is the same both times: a write's upkeep reads the rows it wrote outward, each stored relation beneath it by an index of its own at the keys the rows bind, the sitting's snapshots at a
  * suspension or an end, and each fact it withdraws at the fact or from its own table at the fields the fact's candidate
  * binds, a removed snapshot's facts at the snapshot; never another sitting of the learner or another learner's.
  */
@@ -1527,7 +1486,7 @@ export const runBound = (
 				Effect.map(writeWork(installed, session, write), (plans) => ({
 					write,
 					plans,
-					work: measured(plans)
+					work: measuredWork(plans, "alike")
 				}))
 			)
 		const few = yield* measure()

@@ -25,14 +25,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	committedJudged,
-	type JudgePlan,
-	judgeRun,
-	type JudgeStatement,
-	judgeStatementsOf,
-	scannedWork
-} from "#test/support/judge.ts"
+import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -584,51 +577,17 @@ const attemptsSql = (
 
 /**
  * The judge's work at COMMIT of one answer, learner 1's attempt `n` at package 1's item 1, measured on `session` in a
- * transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement it runs
+ * transaction rolled back, before the judge reads its deltas (test/support/judge.ts judgeWorkOf): each statement it runs
  * over them, each stored relation's upkeep's, as phase A runs them, explained with ANALYZE and BUFFERS.
  */
 const answerWork = (installed: Installed, session: RawSession, n: number) =>
-	Effect.gen(function* () {
-		yield* session.begin
-		const work = yield* Effect.onError(
-			Effect.gen(function* () {
-				for (const sql of attemptsSql(installed, [1, 1], [1, 1], 1, [n, n])) {
-					yield* session.query(sql, [])
-				}
-				return yield* judgeRun(
-					(sql, params) => session.values(sql, params),
-					installed.installation,
-					judgeStatementsOf(installed.installation)
-				)
-			}),
-			() => Effect.ignore(session.rollback)
-		)
-		yield* session.rollback
-		return work
-	})
-
-/** A statement of the judge, named: an upkeep's write by its relation, a rule's test by its kind. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return "a rule's test"
-	}
-}
-
-/** Each statement measured, named, with its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({
-		statement: named(p.statement),
-		rows: scannedWork(p.plan)
-	}))
+	judgeWorkOf(installed.installation, session, attemptsSql(installed, [1, 1], [1, 1], 1, [n, n]))
 
 /**
  * One bound case on a fresh clone, in one session: the background and learner 1's `few` attempts committed, the judge's
  * work at a fresh answer's COMMIT measured (`answerWork`); then `more` packages, `more` attempts of learner 1 at another
  * package and `more` other learners' attempts at package 1 committed, and the work measured again, each statement under
- * its routine's own advice (test/support/judge.ts judgeRun). Its work is the same both times: each upkeep re-derives the one attempt the answer wrote, reading it, its item and its hint by their keys, never
+ * its routine's own advice (test/support/judge.ts judgeWorkOf). Its work is the same both times: each upkeep re-derives the one attempt the answer wrote, reading it, its item and its hint by their keys, never
  * another package's content, another attempt of the learner, or another learner's, and its DELETE reads its table's
  * rows at that attempt by a lookup of their own.
  */
@@ -646,14 +605,14 @@ export const runBound = (
 			...attemptsSql(installed, [1, 1], [1, 1], 1, [1, d.few])
 		])
 		const fewPlans = yield* answerWork(installed, session, d.few + 1)
-		const few = measured(fewPlans)
+		const few = measuredWork(fewPlans, "alike")
 		yield* committedJudged(session, [
 			...packagesSql(installed, first + 1, first + d.more),
 			...attemptsSql(installed, [1, 1], [2, 2], 1, [1, d.more]),
 			...attemptsSql(installed, [first + 1, first + d.more], [1, 1], 1, [1, 1])
 		])
 		const manyPlans = yield* answerWork(installed, session, d.few + 1)
-		const many = measured(manyPlans)
+		const many = measuredWork(manyPlans, "alike")
 		assert.deepEqual(
 			many,
 			few,
