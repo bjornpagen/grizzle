@@ -89,6 +89,9 @@ const wrapped = fn("wrapped", {
  *   equality, the document's variable binding both its fields: den's Requested, a root's own scope at Scope(root, root);
  * - `hidden`: the values of at least 0 alone, which deliver no unit;
  * - `counted by document`: each document's count of places, stored by its count's form where its unit is the document;
+ * - `counted where`, `counted at a value`: each document's count of its places of a value at least 0, of value 0, a
+ *   condition and a bound constant its count's form reads at each written row;
+ * - `counted unlinked`: each document's count of the places no link leaves, a condition reading Link;
  * - `counted across documents`: each value's count of places, over every document;
  * - `joined across documents`: each link with the value at the place it names, in another document;
  * - `negated within`: each place no link leaves;
@@ -132,6 +135,9 @@ export type Shape =
 	| "self-placed"
 	| "hidden"
 	| "counted by document"
+	| "counted where"
+	| "counted at a value"
+	| "counted unlinked"
 	| "counted across documents"
 	| "joined across documents"
 	| "negated within"
@@ -162,6 +168,9 @@ const shapes = [
 	"self-placed",
 	"hidden",
 	"counted by document",
+	"counted where",
+	"counted at a value",
+	"counted unlinked",
 	"counted across documents",
 	"joined across documents",
 	"negated within",
@@ -338,6 +347,9 @@ const ownVerdict: { readonly [S in Shape]: Local } = {
 	"self-placed": keyedAt(["doc"]),
 	hidden: { kind: "lacks", lacks: "hidden" },
 	"counted by document": local(["doc"], "none"),
+	"counted where": local(["doc"], "none"),
+	"counted at a value": local(["doc"], "none"),
+	"counted unlinked": local(["doc"], "none"),
 	"counted across documents": { kind: "lacks", lacks: "aggregate" },
 	"joined across documents": { kind: "lacks", lacks: "split" },
 	"negated within": keyedAt(["doc", "at"]),
@@ -442,10 +454,16 @@ export const holdingOf = (c: StorageCase): Holding => {
 
 /**
  * The shapes that count one relation's rows at their unit, each group a key of their rows: each document's count of
- * places, its places Doc's rows at the document, so each place a write adds or removes moves its document's count by
- * one (analysis/theory/upkeep.ts countedOf). A count in an interior stage is no count of its definition's own rules.
+ * places, of its places of a value at least 0, or of its places of value 0, each place Doc's row at the document and its
+ * being counted a fact of the row alone, so each place a write adds or removes moves its document's count by one
+ * (analysis/theory/upkeep.ts countedOf). A count in an interior stage is no count of its definition's own rules, and a
+ * count of the places no link leaves counts a place again when a link is put, a write of no place.
  */
-const countedShapes: ReadonlySet<Shape> = new Set<Shape>(["counted by document"])
+const countedShapes: ReadonlySet<Shape> = new Set<Shape>([
+	"counted by document",
+	"counted where",
+	"counted at a value"
+])
 
 /**
  * What bounds the upkeep of a case unit-local at `own` inside a declared unit of `width` key fields (`holdingOf`): its
@@ -562,6 +580,33 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 				query(base).rule((r) => {
 					const { doc, at } = v(Doc, "d")
 					return r.match(Doc, { doc, at }).find({ doc, places: r.count() })
+				})
+			)
+		case "counted where":
+			return derived(
+				derivedName,
+				query(base).rule((r) => {
+					const { doc, at, v: x } = v(Doc, "d")
+					return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, places: r.count() })
+				})
+			)
+		case "counted at a value":
+			return derived(
+				derivedName,
+				query(base).rule((r) => {
+					const { doc, at } = v(Doc, "d")
+					return r.match(Doc, { doc, at, v: 0 }).find({ doc, places: r.count() })
+				})
+			)
+		case "counted unlinked":
+			return derived(
+				derivedName,
+				query(base).rule((r) => {
+					const { doc, at } = v(Doc, "d")
+					return r
+						.match(Doc, { doc, at })
+						.where(r.not(Link, { doc, at }))
+						.find({ doc, places: r.count() })
 				})
 			)
 		case "counted across documents":

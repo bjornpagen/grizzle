@@ -10,7 +10,9 @@
  * The box (counted.fixtures.ts): pulls and their tests, open, each test of a kind, in the pull's unit; TestTally, each
  * pull's count of its tests beside 0 at each pull none of whose tests stands, qti-pie's TestTally, its arms telling the
  * pulls apart (ir/keys.ts AbsentSeparation), at the pull's own unit; KindTally, each pull's count of its tests of each
- * kind, at (store, source, kind), a re-kinded test moving from one group to another.
+ * kind, at (store, source, kind), a re-kinded test moving from one group to another; KindOneTally, each pull's count of
+ * its tests of kind 1, a constant its match binds; LaterTally, of its tests numbered 2 or more, a condition its rule
+ * states; KindZeroTally, of its tests of kind 0 at the kind 0 its head fixes.
  *
  * The equality leg: a drawn sequence of transactions of the owner's direct SQL over two pulls of three tests and two
  * kinds, each putting, taking or re-kinding a test, or putting or taking a pull, each committed before the next. The
@@ -102,6 +104,19 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 				why: "Olds read as every row a statement found: a test put and taken in one transaction is taken from its pull's count, which it never added to, and a test put and re-kinded moves out of a kind it never stood in."
 			},
 			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\t\t...rule,\n\t\tvars: [\n",
+				replacement: "\t\t...rule,\n\t\twhere: [],\n\t\tvars: [\n",
+				why: "A count's condition read at no written row: LaterTally counts every test a write puts or takes, test 1 among them."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\t\t\t\t...m.bindings,\n",
+				replacement:
+					'\t\t\t\t...Object.fromEntries(Object.entries(m.bindings).filter(([, e]) => e.kind === "var")),\n',
+				why: "A count's bound constant read at no written row: KindOneTally counts a test of every kind a write puts or takes."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
 					"\t\t\t\t\t\t\t\t: [inserting(headed(zeros.statement, selections), headingOf(zeros))]),\n",
@@ -110,8 +125,9 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: "\t\t\t\t\t\tzero === undefined ? [] : [zeroAbsent(zero)]\n",
-				replacement: "\t\t\t\t\t\t[]\n",
+				original:
+					"\t\t\t\t\t\tzero === undefined ? counting.where : [...counting.where, zeroAbsent(zero)]\n",
+				replacement: "\t\t\t\t\t\tcounting.where\n",
 				why: "A group a removal left at zero deleted though its zero arm's relation holds it: a pull whose last test was taken holds no count where its definition gives 0."
 			},
 			{
@@ -137,6 +153,9 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 		situations: [
 			"TestTally's upkeep ran",
 			"KindTally's upkeep ran",
+			"KindOneTally's upkeep ran",
+			"LaterTally's upkeep ran",
+			"KindZeroTally's upkeep ran",
 			"measured a put",
 			"measured a take",
 			"measured a empty",

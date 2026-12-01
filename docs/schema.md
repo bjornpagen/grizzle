@@ -1420,10 +1420,12 @@ A read of sealed content at a key no such row reaches is live (`reference`).
 
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
 write the upkeep's; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
-{ store, source, test }).find({ store, source, n: r.count() })`, every field the match binds a variable of its own and
-no condition stated), beside at most a rule of zero at each group another relation holds and the counted one holds no
+{ store, source, test }).find({ store, source, n: r.count() })`; its match may bind constants and its rule state
+conditions that read no other relation, each read at the rows a write wrote, and its head may fix a group to a
+literal), beside at most a rule of zero at each group another relation holds and the counted one holds no
 row of (`r.match(Pull, { store, source }).where(r.not(PullTest, { store, source })).find({ store, source, n: 0n })`,
-that relation bound at a key of it), so each row a write adds or removes moves one group's count by one, and its upkeep
+that relation bound at a key of it, beside a count whose match binds each field to a variable of its own and states no
+condition), so each row a write adds or removes moves one group's count by one, and its upkeep
 adds a group's added rows to its count, inserting the group where it held none, takes its removed rows from it, holds
 at zero a group the other relation still holds, and deletes a group left at zero that it does not, one probe of the
 table's key and one write of it for each group a write touched, never a count of the group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit

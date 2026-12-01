@@ -96,14 +96,60 @@ const KindTally = derived(
 	})
 )
 
+/**
+ * Each pull's count of its tests of kind 1, a constant its match binds: a test re-kinded to 1 or away from it moves
+ * into or out of the count, read at each written row.
+ */
+const KindOneTally = derived(
+	"KindOneTally",
+	query(Base).rule((r) => {
+		const { store, source, test } = v(PullTest, "t")
+		return r.match(PullTest, { store, source, test, kind: 1 }).find({ store, source, n: r.count() })
+	})
+)
+
+/** Each pull's count of its tests numbered 2 or more, a condition its rule states, read at each written row. */
+const LaterTally = derived(
+	"LaterTally",
+	query(Base).rule((r) => {
+		const { store, source, test, kind } = v(PullTest, "t")
+		return r
+			.match(PullTest, { store, source, test, kind })
+			.where(r.ge(test, 2))
+			.find({ store, source, n: r.count() })
+	})
+)
+
+/** Each pull's count of its tests of kind 0, at a kind its head fixes: a group of the constant 0 beside the pull. */
+const KindZeroTally = derived(
+	"KindZeroTally",
+	query(Base).rule((r) => {
+		const { store, source, test } = v(PullTest, "t")
+		return r
+			.match(PullTest, { store, source, test, kind: 0 })
+			.find({ store, source, kind: 0, n: r.count() })
+	})
+)
+
 /** The counts' names, each a stored relation whose rows a case compares and whose upkeep it measures. */
-const countNames = ["KindTally", "TestTally"] as const
+const countNames = [
+	"KindOneTally",
+	"KindTally",
+	"KindZeroTally",
+	"LaterTally",
+	"TestTally"
+] as const
 
 /** Each count by its name. */
-const counts = { KindTally, TestTally } as const
+const counts = { KindOneTally, KindTally, KindZeroTally, LaterTally, TestTally } as const
 
 /** The tests and their counts above them. */
-const Counted = schema.extend([Base], "CountedUpkeep_1", [TestTally, KindTally], [])
+const Counted = schema.extend(
+	[Base],
+	"CountedUpkeep_1",
+	[TestTally, KindTally, KindOneTally, LaterTally, KindZeroTally],
+	[]
+)
 
 /** One write of a transaction at pull (1, source): a test put at a kind, taken at every kind, or re-kinded in place
  * where it stands at no row of the new kind; or the pull itself put or taken. */

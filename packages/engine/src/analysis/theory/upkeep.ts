@@ -48,6 +48,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { varsOf } from "#compiler/analysis/theory/leaves.ts"
 import {
 	gainedFacts,
 	isClosedRelation,
@@ -78,13 +79,14 @@ import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { UncheckedDelta } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type {
-	FieldDesc,
-	InferredExpr,
-	InferredHead,
-	InferredQuery,
-	InferredRule,
-	InferredStage
+import {
+	type FieldDesc,
+	type InferredExpr,
+	type InferredHead,
+	type InferredQuery,
+	type InferredRule,
+	type InferredStage,
+	readsRelation
 } from "#compiler/ir/desc.ts"
 import type { StoredDerivedRelation, TheoryRelation } from "#compiler/ir/law.ts"
 import type { StoredUnit } from "#compiler/ir/unit.ts"
@@ -672,6 +674,13 @@ export interface ZeroArm {
 const varOf = (e: InferredExpr | InferredHead | undefined): string | undefined =>
 	e?.kind === "var" ? e.var : undefined
 
+/**
+ * Whether `h`, a head term, reads no variable and folds nothing: a literal or a term of literals and parameters, one
+ * value for every fact, a group the head fixes.
+ */
+const fixedTerm = (h: InferredHead): boolean =>
+	h.kind !== "aggregate" && h.kind !== "producer" && varsOf(h, new Set()).size === 0
+
 /** Whether `vars` are distinct and none is undefined, which narrows them. */
 const distinctVars = (vars: ReadonlyArray<string | undefined>): vars is ReadonlyArray<string> =>
 	vars.every((x) => x !== undefined) && new Set(vars).size === vars.length
@@ -685,8 +694,10 @@ const heldRelation = (known: ReadonlyMap<string, TheoryRelation>, relation: stri
 /**
  * The count `definition` states (CountedShape), none where it states another: one rules stage of the count's rule and
  * at most one other, its zero arm (`zeroOf`). The count's rule matches one relation whose rows a write changes, binding
- * each field it binds to a variable no other binds, and states no condition, its head the count and a variable of the
- * match for each other field, each once; and its groups hold one of `keys`, the keys its rows are proven to have
+ * its fields to any terms, a constant or a variable twice a filter of the rows it counts, and its conditions read no
+ * relation, so a row's being counted is a fact of the row alone, which a delta rule reads at the row: its head the
+ * count and, for each other field, a variable a field of the match binds, or a term of no variable, a group every fact
+ * holds alike; and its groups hold one of `keys`, the keys its rows are proven to have
  * (analysis/derived/analyze.ts DerivedDefinition `read`; a zero arm's by the separation of its arms, ir/keys.ts
  * AbsentSeparation), so each group is one fact. So each of its body's facts is one row of that relation, its group the
  * row's fields at the head's variables, and a row a write adds or removes moves its group's count by one, at the one
@@ -711,7 +722,7 @@ export const countedOf = (
 		match?.source.kind !== "relation" ||
 		!heldRelation(known, match.source.name) ||
 		matches.length > 0 ||
-		rule.where.length > 0 ||
+		rule.where.some(readsRelation) ||
 		rule.interiors.length > 0 ||
 		rule.attach.length > 0
 	) {
@@ -721,15 +732,23 @@ export const countedOf = (
 	const counts = head.flatMap(([f, h]) => (h.kind === "aggregate" && h.fn === "count" ? [f] : []))
 	const [count, ...more] = counts
 	const groups = head.flatMap(([f, h]) => (h.kind === "aggregate" ? [] : [f]))
-	const groupVars = head.flatMap(([, h]) => (h.kind === "aggregate" ? [] : [varOf(h)]))
-	const bound = Object.values(match.bindings).map(varOf)
+	/** Each group's variable, none for a group the head fixes to a term of no variable, a literal. */
+	const groupVars = head.flatMap(([, h]) => {
+		const x = varOf(h)
+		return x === undefined ? [] : [x]
+	})
+	const fixed = head.filter(([, h]) => h.kind !== "aggregate" && h.kind !== "var" && fixedTerm(h))
+	const bound = Object.values(match.bindings).flatMap((e) => {
+		const x = varOf(e)
+		return x === undefined ? [] : [x]
+	})
 	if (
 		count === undefined ||
 		more.length > 0 ||
 		counts.length + groups.length !== head.length ||
+		groupVars.length + fixed.length !== groups.length ||
 		!isNonEmpty(groups) ||
-		!distinctVars(groupVars) ||
-		!distinctVars(bound) ||
+		new Set(groupVars).size !== groupVars.length ||
 		!groupVars.every((x) => bound.includes(x)) ||
 		!keys.some((k) => k.every((f) => groups.includes(f)))
 	) {
@@ -744,7 +763,10 @@ export const countedOf = (
 	return zero === undefined ? undefined : { ...shape, zero }
 }
 
-/** The zero arm `rule` is beside the count `shape` (ZeroArm), none where it is any other. */
+/**
+ * The zero arm `rule` is beside the count `shape` (ZeroArm), none where it is any other: its negation the count's body
+ * exactly, so the count's rule binds each field to a variable no other binds and states no condition.
+ */
 const zeroOf = (
 	rule: InferredRule,
 	shape: Omit<CountedShape, "zero">,
@@ -785,7 +807,10 @@ const zeroOf = (
 		})
 	)
 	const negated = Object.entries(negation.bindings).map(([f, e]) => [f, varOf(e)] as const)
-	return !distinctVars([...zeroVar.values()]) ||
+	const counted = Object.values(shape.counting.matches[0]?.bindings ?? {}).map(varOf)
+	return shape.counting.where.length > 0 ||
+		!distinctVars(counted) ||
+		!distinctVars([...zeroVar.values()]) ||
 		!distinctVars(bound.map(([, x]) => x)) ||
 		![...zeroVars].every((x) => bound.some(([, y]) => y === x)) ||
 		![r.primaryKey, ...r.keys].some((key) => key.every((f) => atGroups.has(f))) ||
@@ -909,7 +934,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 					atGroupsOf(
 						over(counting, holder, "removed"),
 						groups,
-						zero === undefined ? [] : [zeroAbsent(zero)]
+						zero === undefined ? counting.where : [...counting.where, zeroAbsent(zero)]
 					)
 				]
 			: []),

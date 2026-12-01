@@ -94,6 +94,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			"live hidden",
 			"stored hidden",
 			"stored counted by document",
+			"stored counted where",
+			"stored counted at a value",
+			"live counted unlinked",
 			"live counted across documents",
 			"live joined across documents",
 			"stored negated within",
@@ -206,7 +209,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			kind: "specification",
 			name: "analysis/derived/storage.ts: a derived relation whose rows are one relation's own, projected onto a key of it with no condition, is live as a copy; any other is stored at the widest unit its head delivers, or hides and determines through a key of a relation it matches, where its definition is unit-local within one declared unit narrower than that unit, calls only immutable functions and its table holds its rows, else live by the first condition it lacks; a read of a stored one reads its table, a write of a relation it reads its definition"
 		},
-		box: "every shape of twenty-nine, every relation closed under no unit declared, a unit of the document or one of the document and its place, or Doc open inside either, v a key of Doc or not",
+		box: "every shape of thirty-two, every relation closed under no unit declared, a unit of the document or one of the document and its place, or Doc open inside either, v a key of Doc or not",
 		kept: [
 			{
 				token: ReplayToken(
@@ -450,6 +453,12 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				replacement:
 					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit))\n",
 				why: "A relation whose unit key holds a key of every relation it reads kept live, though its upkeep reads one row of each at a key: each place no link leaves under the unit of the document and its place, as rewrite-checks' XsView over T1(doc) under its document, is read through its definition by every reader."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\t\trule.where.some(readsRelation) ||\n",
+				replacement: "",
+				why: "A count whose condition reads another relation kept by its count's form: each document's count of the places no link leaves stored, though a link put moves a place out of it with no write of a place, so its count drifts."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
