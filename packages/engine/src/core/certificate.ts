@@ -257,9 +257,11 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
  *   certifier admits one only over
  *   an immutable fact (an insert-only relation outside every unit) or a relation no role writes, so the lookup and the
  *   member's own read of it see one row;
- * - `held`: the same lookup over a relation every writer of which borrows `under` exclusively, the call holding `under`
- *   at a key the lookup's key covers: the lookup reads a row no other call changes while the call holds it, after the
- *   call's own borrow of `under` (LockOrder ranks `under` before the lock this site keys);
+ * - `held`: a lookup of `relation` over a relation every writer of which borrows `under` exclusively, at a key (`key`)
+ *   that covers `under`'s whole key, the call holding `under` there: the lookup reads, after the call's own borrow of
+ *   `under` (LockOrder ranks `under` before the lock this site keys), rows no other call inserts, changes or deletes
+ *   while the call holds it, the one row at a whole declared key or the set of rows at a key that is none, each row's
+ *   columns one key of the lock this site keys;
  * - `delta`: at the judge alone, the unit key fields of the rows the call wrote to `relation`.
  */
 export type KeySite =

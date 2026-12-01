@@ -520,8 +520,11 @@ const keyOf = (
 }
 
 /**
- * The point lookup of `lookup` as a key site, its row's `columns` the unit key's: `held` of a unit's row it binds the
- * unit's whole key of, whatever its mode, since no other call changes that row while the call holds the unit; `learned`
+ * The lookup of `lookup` as a key site, its rows' `columns` the unit key's: `held` of a unit's rows it binds the
+ * unit's whole key of, whatever its mode, since every write of a unit's rows borrows the unit exclusively, so no other
+ * call inserts, changes or deletes one while the call holds it: one row at a whole declared key that covers the unit's
+ * key, else the set of rows its fixed fields read there, each value found a key of its own, as an input's rows are;
+ * `learned`
  * of an immutable fact or a relation no role writes, read positively where every probe above it is neutral (its base
  * mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
  * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
@@ -552,22 +555,22 @@ const lookupSite = (
 					facts,
 					bound.map((b) => b.field)
 				)
-	if (declared === undefined) {
-		return undefined
-	}
-	const key = declared.flatMap((field) => bound.filter((b) => b.field === field))
-	if (!isNonEmpty(key)) {
-		return undefined
-	}
+	const point = declared?.flatMap((field) => bound.filter((b) => b.field === field))
 	const place = at.units.get(relation)
 	if (place !== undefined) {
-		return place.fields.every((f) => key.some((k) => k.field === f.field))
+		const covers = (key: ReadonlyArray<KeyField>): boolean =>
+			place.fields.every((f) => key.some((k) => k.field === f.field))
+		const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
+		return key !== undefined && isNonEmpty(key)
 			? { kind: "held", relation, key, columns, under: { kind: "unit", unit: place.unit } }
 			: undefined
 	}
-	return at.changed.has(relation) || lookup.read.base !== "positive"
+	return point === undefined ||
+		!isNonEmpty(point) ||
+		at.changed.has(relation) ||
+		lookup.read.base !== "positive"
 		? undefined
-		: { kind: "learned", relation, key, columns }
+		: { kind: "learned", relation, key: point, columns }
 }
 
 /** A borrow being gathered: its lock, its mode, and its key sites, each once by its text. */

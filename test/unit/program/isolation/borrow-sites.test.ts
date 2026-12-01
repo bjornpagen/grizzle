@@ -3,7 +3,8 @@
  * a learner's answer in a sitting, reading a package's documents at the package its stage's session holds, the session
  * a row of the learner's unit or a fact outside every unit; a learner's answer at its buddy's score, read at the child
  * the learner's Buddy row holds; the answer in the learner's current stage, its session read
- * at the stage the learner's Current row holds, a chain of two lookups (qti-pie's ledger reads Package content at a
+ * at the stage the learner's Current row holds, a chain of two lookups; the answer in any of the learner's sessions,
+ * the package read at each session its child holds, a set of the learner's rows (qti-pie's ledger reads Package content at a
  * package so learned); and metis's operator permission (MR-OPS-GAPS G5), a grant
  * read at the person the signed-in clerk's account holds and the constant program "assign". Each login compiles for
  * READ COMMITTED as generate compiles it, and each member's facts are read under the installation the IR alone gives
@@ -85,14 +86,14 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\treturn place.fields.every((f) => key.some((k) => k.field === f.field))\n",
-				replacement: "\t\treturn false\n",
+				original: "\t\t\tplace.fields.every((f) => key.some((k) => k.field === f.field))\n",
+				replacement: "\t\t\tfalse\n",
 				why: "No lookup is held: the learner's session, a row of the unit it borrows, keys no package, so the package's documents are read at no key."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\treturn at.changed.has(relation) || lookup.read.base !== "positive"\n',
-				replacement: '\treturn at.changed.has(relation) || lookup.read.mode !== "positive"\n',
+				original: '\t\tlookup.read.base !== "positive"\n',
+				replacement: '\t\tlookup.read.mode !== "positive"\n',
 				why: "A learned lookup judged by its raw mode: the session read again beneath the insert's refusal probe keys no package, the documents' read beneath it is unsealed, the probe is no longer neutral and the session's read there an absence (the first draft of this landing, red on the session outside every unit)."
 			},
 			{
@@ -101,6 +102,13 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 					'\t\theldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)\n',
 				replacement: "\t\tfalse\n",
 				why: "A lookup read under the very unit it keys is a site: the buddy's score is read at a key held under Learner keying Learner, a cycle of one the lock order refuses for the whole installation (metis's student admitOwnEvents, its PlayerSession found at the clerk's person, keyed the event's Learner read until the earliest lookup was taken), where the rules leave the one read's key."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					"\t\tconst key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined\n",
+				replacement: "\t\tconst key = point !== undefined && covers(point) ? point : undefined\n",
+				why: "A held lookup only at a whole declared key, never the set of a unit's rows at its key: the package each session of the learner's child holds is read at no key, though no other call writes those sessions while the call holds Learner there (qti-pie's ledger: Package content at the packages of a learner's item sessions found at its child and stage, about 70 reads)."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
