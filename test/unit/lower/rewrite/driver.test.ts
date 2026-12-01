@@ -203,9 +203,9 @@ export const theDriversWorkAtAFiringIsTheRegionItsEditsReachNeverTheCellsTheyLea
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/demand/editor.ts",
-					original: "\t\treturn { kept: known, moved: known.patch(this.roots, touched) }\n",
+					original: "\t\tconst moved = known.patch(this.roots, touched)\n",
 					replacement:
-						"\t\tconst kept = new KeptOrder(this.roots, (cell) => this.#entryOf(cell).shape.edges, (cell) => this.#reach.has(cell))\n\t\tthis.#kept = kept\n\t\treturn { kept, moved: kept.cells(kept.generation) }\n",
+						"\t\tconst kept = new KeptOrder(this.roots, (cell) => this.#entryOf(cell).shape.edges, (cell) => this.#reach.has(cell))\n\t\tthis.#kept = kept\n\t\treturn { kept, moved: kept.cells(kept.generation) }\n\t\tconst moved = known.patch(this.roots, touched)\n",
 					why: "Every state walks every cell the roots reach again, as before the order was kept: the shapes read for a firing grow with the regions."
 				},
 				{

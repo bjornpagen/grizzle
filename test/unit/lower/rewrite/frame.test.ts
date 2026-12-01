@@ -50,7 +50,7 @@ import {
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { type CellState, DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
-import type { RewriteCx } from "#compiler/lower/optimize/demand/frame.ts"
+import { type RewriteCx, sequence } from "#compiler/lower/optimize/demand/frame.ts"
 import {
 	relationalRewrites,
 	semanticSimplification
@@ -83,6 +83,8 @@ import {
 	chainNeed,
 	type FinishFeature,
 	type FrameFeature,
+	type HandOverFeature,
+	handOverSites,
 	type PotentialFeature,
 	potentialSites,
 	type ReachFeature,
@@ -282,8 +284,8 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/demand/frame.ts",
-				original: "\teditor.version === 0 ? query : { ...query, dag: editor.finish() }",
-				replacement: "\t({ ...query, dag: editor.finish() })",
+				original: "\teditor.version === 0\n\t\t? { query, held: editor }\n",
+				replacement: "\tfalse\n\t\t? { query, held: editor }\n",
 				why: "A pass that changes nothing delivers a rebuilt copy of its DAG; the frame-delivered search fails."
 			}
 		]
@@ -1075,6 +1077,94 @@ export const aStateOfTheCellsReadsWhatEachNodeReadsOffTheNodeWorkedOutOnceANode 
 				original: "\t\tif (known.node !== cell.current) {\n",
 				replacement: "\t\tif (known.node === known.node) {\n",
 				why: "Every state works out what each reached cell's node reads again, as before cells kept it: the scope readings outnumber the nodes the editor held."
+			}
+		]
+	}
+)
+
+/**
+ * A run of frames builds an editor only where the frame before it changed the DAG (lower/optimize/demand/frame.ts
+ * Framed): over generated queries, the semantic simplification and the relational rewrites run as one sequence build
+ * the cells of an editor (ir/dag.ts cellTable) at most once more than the frames that changed their DAG (each finishing
+ * its edits, editor.ts DagEditor finish), whatever the number of frames, every other frame reopening the editor the
+ * frame before it held; so a run over a DAG none of its frames changes builds one. And the run delivers the DAG and
+ * certificates the two phases run apart deliver, the second's first frame building its own editor where the hand-over
+ * reopens the first's last; and an editor reopened draws the fresh identifiers it drew when it was built.
+ *
+ * Oracle: V8's counts of the frames' openings, reopenings, cell tables and finishes (a specification), and the phases
+ * run apart (a second run of the same frames over editors built anew at the cut).
+ *
+ * Budget: 120 runs and 120 steered cases, the structure property's.
+ */
+export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = property.explore(
+	queryCaseGen(defaultGenConfig),
+	{
+		needs: {},
+		budget: { floor: 30, steered: 120 },
+		situations: [
+			"a frame reopened a held editor",
+			"a run that changed nothing"
+		] satisfies ReadonlyArray<Reached<HandOverFeature>>,
+		check: (_, c: Case<HandOverFeature>) => (generated) =>
+			Effect.gen(function* () {
+				const catalog = genCatalog(generated.schema)
+				const run = sequence("run", [semanticSimplification, relationalRewrites])
+				const input = caseQuery(generated)
+				const ctx = passContext({ catalog, evidence: "snapshot" })
+				const [ran, counts] = yield* callCounts(
+					Effect.sync(() => succeeded(run.run(input, ctx))),
+					handOverSites
+				)
+				const apartCtx = passContext({ catalog, evidence: "snapshot" })
+				const apart = succeeded(
+					runPasses(input, [semanticSimplification, relationalRewrites], apartCtx)
+				)
+				assert.deepEqual(ran.dag, apart.query.dag)
+				assert.deepEqual(ctx.certificates.all(), apart.certificates)
+				assert.equal(
+					counts.built + counts.reopened,
+					counts.frames,
+					`${counts.frames} frames opened ${counts.built} editors built and ${counts.reopened} reopened`
+				)
+				assert.ok(
+					counts.built <= counts.changed + 1,
+					`${counts.built} editors built over ${counts.frames} frames, ${counts.changed} of which changed the DAG`
+				)
+				if (counts.reopened > 0) {
+					c.note("a frame reopened a held editor")
+				}
+				const held = new DagEditor(input.dag)
+				const drawn = (): ReadonlyArray<string> => [
+					held.freshVar(),
+					held.freshOccurrence(),
+					held.freshScope(),
+					held.freshVar()
+				]
+				const first = drawn()
+				held.reopened()
+				assert.deepEqual(drawn(), first, "a reopened editor draws what it drew when built")
+				if (ran.dag === input.dag) {
+					assert.equal(counts.built, 1, "a run that changes nothing builds one editor")
+					c.note("a run that changed nothing")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "an editor built only after a frame that changed the DAG, and the run the phases run apart give"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/demand/frame.ts",
+				original: "\tinput.held?.reopened() ?? new DagEditor(input.query.dag)",
+				replacement: "\tnew DagEditor(input.query.dag)",
+				why: "Every frame builds its editor's cells again over the DAG the frame before it delivered as it was given."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/demand/editor.ts",
+				original: "\t\tf.node.rewind()\n\t\tf.expr.rewind()\n\t\tf.var.rewind()\n\t\tf.occ.rewind()\n\t\tf.scope.rewind()\n",
+				replacement: "",
+				why: "A reopened editor keeps the identifiers the frame before it drew and gave up, so it draws others than an editor built anew: the run apart differs."
 			}
 		]
 	}

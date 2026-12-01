@@ -1,8 +1,5 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CompileError } from "#compiler/core/errors.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { closedPass } from "#compiler/lower/optimize/closed/index.ts"
+import { type FramePass, sequence } from "#compiler/lower/optimize/demand/frame.ts"
 import { eliminatePass } from "#compiler/lower/optimize/eliminate/index.ts"
 import { existencePass } from "#compiler/lower/optimize/existence/index.ts"
 import { fusePass } from "#compiler/lower/optimize/fuse/index.ts"
@@ -11,8 +8,6 @@ import { prunePass } from "#compiler/lower/optimize/prune/index.ts"
 import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
 
 /**
- * Passes run in order over one context, the first failure ending the sequence.
- *
  * The rewrite phases of the optimized pipeline, in their fixed order (lower/optimize/pipeline.ts):
  *
  * - simplify, "semantic simplification": literal and finite folding, equality propagation and branch removal, then
@@ -25,35 +20,19 @@ import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
  * The demanded columns and physical evidence are recomputed by every rewrite that reads them ("recompute evidence after
  * changes"): demand analysis and the physical analysis are pure functions of the current DAG.
  * The CTE policy (../cte-policy) runs at emission, over the DAG dedup placement leaves.
+ *
+ * The passes of the "semantic simplification", in order.
  */
-export const sequence = (
-	name: string,
-	passes: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>
-): Pass<LogicalQuery, LogicalQuery> => ({
-	name,
-	run: (query, ctx) => {
-		let current: Result.Result<LogicalQuery, CompileError> = Result.ok(query)
-		for (const pass of passes) {
-			current = Result.flatMap(current, (q) => pass.run(q, ctx))
-		}
-		return current
-	}
-})
-
-/** The passes of the "semantic simplification", in order. */
-export const semanticSimplificationPasses: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>> = [
+export const semanticSimplificationPasses: ReadonlyArray<FramePass> = [
 	simplifyPass,
 	fusePass,
 	simplifyPass
 ]
 
-export const semanticSimplification: Pass<LogicalQuery, LogicalQuery> = sequence(
-	"simplify",
-	semanticSimplificationPasses
-)
+export const semanticSimplification: FramePass = sequence("simplify", semanticSimplificationPasses)
 
 /** The passes of the "relational rewrites", in order. */
-export const relationalRewritePasses: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>> = [
+export const relationalRewritePasses: ReadonlyArray<FramePass> = [
 	prunePass,
 	eliminatePass,
 	closedPass,
@@ -64,7 +43,4 @@ export const relationalRewritePasses: ReadonlyArray<Pass<LogicalQuery, LogicalQu
 ]
 
 /** The "relational rewrites" pass, under the compilation's catalog (PassContext). */
-export const relationalRewrites: Pass<LogicalQuery, LogicalQuery> = sequence(
-	"rewrites",
-	relationalRewritePasses
-)
+export const relationalRewrites: FramePass = sequence("rewrites", relationalRewritePasses)

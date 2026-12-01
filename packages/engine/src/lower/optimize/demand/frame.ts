@@ -1,8 +1,10 @@
 import { invariant } from "@bjornpagen/grizzle-text/base/invariant"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DemandAnalysis } from "#compiler/analysis/demand/demand.ts"
 import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { PhysicalProps } from "#compiler/analysis/physical/props.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import {
 	type Certificate,
@@ -146,11 +148,73 @@ interface RewritePassSpec {
 }
 
 /**
- * The frame's end: the edited DAG finished. A frame that changed nothing delivers the DAG it started from, which is
- * what finishing it would build again: every node of a DAG is final when it is built.
+ * A query between the passes of a run of them (sequence), and the editor the last of them left over its DAG as it found
+ * it: a frame that changed nothing delivers the DAG it was given and hands its editor on with it, so the next frame over
+ * that DAG reopens it (DagEditor reopened), where it built the editor's cells, their readers and reach, and the labels
+ * they take again, every bit the DAG's alone (metis's suite generate at main 501bb32f: 28.4 s of its 876 s in DagEditor
+ * constructions, most of them over a DAG the last frame delivered as it was given). None after a pass that changed the
+ * DAG, whose next frame builds an editor over the DAG it delivered.
  */
-const settle = (query: LogicalQuery, editor: DagEditor<Rooted>): LogicalQuery =>
-	editor.version === 0 ? query : { ...query, dag: editor.finish() }
+export interface Framed {
+	readonly query: LogicalQuery
+	readonly held: DagEditor<Rooted> | undefined
+}
+
+/**
+ * A pass in a run of passes that hand a held editor on (Framed): run alone, as any pass, or within a run (sequence),
+ * reopening the editor the pass before left over its DAG where there is one.
+ */
+export interface FramePass extends Pass<LogicalQuery, LogicalQuery> {
+	readonly framed: (input: Framed, ctx: PassContext) => Result.Result<Framed, CompileError>
+}
+
+/** A frame pass of `framed`, its run alone a run that holds no editor before it and hands none on. */
+export const framePass = (
+	name: string,
+	framed: (input: Framed, ctx: PassContext) => Result.Result<Framed, CompileError>
+): FramePass => ({
+	name,
+	framed,
+	run: (query, ctx) => Result.map(framed({ query, held: undefined }, ctx), (out) => out.query)
+})
+
+/**
+ * A pass that edits no DAG through a frame's editor, in a run of frames: what it delivers, the editor held over its
+ * input's DAG handed on where it delivers that very DAG, which no edit of this pass touched.
+ */
+export const unframed = (pass: Pass<LogicalQuery, LogicalQuery>): FramePass =>
+	framePass(pass.name, (input, ctx) =>
+		Result.map(pass.run(input.query, ctx), (query) => ({
+			query,
+			held: query.dag === input.query.dag ? input.held : undefined
+		}))
+	)
+
+/**
+ * Passes run in order over one context, the first failure ending the run, each frame reopening the editor the pass
+ * before it left over the DAG it delivered (Framed).
+ */
+export const sequence = (name: string, passes: ReadonlyArray<FramePass>): FramePass =>
+	framePass(name, (input, ctx) => {
+		let current: Result.Result<Framed, CompileError> = Result.ok(input)
+		for (const pass of passes) {
+			current = Result.flatMap(current, (framed) => pass.framed(framed, ctx))
+		}
+		return current
+	})
+
+/** The editor a frame edits its input's DAG through: the one the pass before held over it, reopened, else one made now. */
+const editorOf = (input: Framed): DagEditor<Rooted> =>
+	input.held?.reopened() ?? new DagEditor(input.query.dag)
+
+/**
+ * The frame's end: the edited DAG finished. A frame that changed nothing delivers the DAG it started from, which is
+ * what finishing it would build again: every node of a DAG is final when it is built, and hands its editor on with it.
+ */
+const settle = (query: LogicalQuery, editor: DagEditor<Rooted>): Framed =>
+	editor.version === 0
+		? { query, held: editor }
+		: { query: { ...query, dag: editor.finish() }, held: undefined }
 
 /**
  * The physical properties a pass reads its DAG's physical analyses through, in the pass context's evidence context,
@@ -282,11 +346,10 @@ const measured = (
  *
  * The feedback region of a recursion is the recursive lowering's.
  */
-export const rewritePass = (spec: RewritePassSpec): Pass<LogicalQuery, LogicalQuery> => ({
-	name: spec.name,
-	run: (query, ctx) =>
+export const rewritePass = (spec: RewritePassSpec): FramePass =>
+	framePass(spec.name, (input, ctx) =>
 		catchRefusal(() => {
-			const editor = new DagEditor(query.dag)
+			const editor = editorOf(input)
 			const props = passProps(ctx)
 			const quiet = new QuietCells(editor)
 			let cx = drivenCx(editor, ctx, quiet)
@@ -305,9 +368,9 @@ export const rewritePass = (spec: RewritePassSpec): Pass<LogicalQuery, LogicalQu
 				)
 				start = after
 			}
-			return settle(query, editor)
+			return settle(input.query, editor)
 		})
-})
+	)
 
 /** A rule that fired, and the cell it fired at. */
 interface Fired {
@@ -378,13 +441,12 @@ const fireNext = (
 export const traversalPass = (spec: {
 	readonly name: string
 	readonly step: (cx: RewriteCx) => void
-}): Pass<LogicalQuery, LogicalQuery> => ({
-	name: spec.name,
-	run: (query, ctx) =>
+}): FramePass =>
+	framePass(spec.name, (input, ctx) =>
 		catchRefusal(() => {
-			const editor = new DagEditor(query.dag)
+			const editor = editorOf(input)
 			const cx = rewriteCx(editor, ctx, editor.cellState())
 			spec.step(cx)
-			return settle(query, editor)
+			return settle(input.query, editor)
 		})
-})
+	)

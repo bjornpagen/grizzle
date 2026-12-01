@@ -81,6 +81,21 @@ export const structureSites = Object.freeze({
 	analyzeDemand: { file: "packages/engine/src/analysis/demand/demand.ts", name: "analyzeDemand" }
 } satisfies Readonly<Record<string, CountedFunction>>)
 
+/**
+ * What the hand-over property counts: each frame's opening of its editor (frame.ts editorOf), each held editor reopened
+ * (editor.ts DagEditor reopened), each editor's cells built over a DAG (ir/dag.ts cellTable), and each frame that
+ * changed its DAG finishing its edits (editor.ts DagEditor finish).
+ */
+export const handOverSites = Object.freeze({
+	frames: { file: "packages/engine/src/lower/optimize/demand/frame.ts", name: "editorOf" },
+	reopened: { file: "packages/engine/src/lower/optimize/demand/editor.ts", name: "reopened" },
+	built: { file: "packages/engine/src/ir/dag.ts", name: "cellTable" },
+	changed: { file: "packages/engine/src/lower/optimize/demand/editor.ts", name: "finish" }
+} satisfies Readonly<Record<string, CountedFunction>>)
+
+/** What the hand-over property reaches: a frame that reopened the editor the frame before it held, and a run that changed nothing. */
+export type HandOverFeature = "a frame reopened a held editor" | "a run that changed nothing"
+
 /** What the reach property counts: each reference the editor's reach moves (editor.ts Reach #reachStep). */
 export const reachSites = Object.freeze({
 	step: { file: "packages/engine/src/lower/optimize/demand/editor.ts", name: "#reachStep" }

@@ -147,8 +147,8 @@ export const everyPassOfTheRewritePipelineLeavesTheClaimsAnAnalysisOfItsOutputSt
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/pipeline.ts",
-				original: "\t\t\tout.dag === query.dag ? Result.ok(out) : annotateQuery(out, analyses)\n",
-				replacement: "\t\t\tResult.ok(out)\n",
+				original: "\t\t\tout.query.dag === input.query.dag\n\t\t\t\t? Result.ok(out)\n",
+				replacement: "\t\t\ttrue\n\t\t\t\t? Result.ok(out)\n",
 				why: "The pipeline's passes leave the DAG as they rebuilt it, each rebuilt node holding the claims its cell held: a key R02's new region proves is claimed by none, and a proof names the occurrence R03 eliminated."
 			}
 		]

@@ -1,5 +1,3 @@
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { rewritePass } from "#compiler/lower/optimize/demand/frame.ts"
 import { seedPotential, seedPushdown } from "#compiler/lower/optimize/graph/seed.ts"
 
@@ -30,7 +28,7 @@ import { seedPotential, seedPushdown } from "#compiler/lower/optimize/graph/seed
  * (shapes/recursion). Where no rule applies the pass returns its input unchanged, as every rewrite pass does: a push
  * edits the DAG and certifies the edit together.
  */
-export const graphPass: Pass<LogicalQuery, LogicalQuery> = rewritePass({
+export const graphPass = rewritePass({
 	name: "graph",
 	rules: [seedPushdown],
 	potential: () => seedPotential

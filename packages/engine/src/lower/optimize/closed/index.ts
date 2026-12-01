@@ -3,8 +3,6 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
 import type { ClosedEvidence } from "#compiler/ir/evidence.ts"
 import { columnReads, type OpId, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Cell, EditRefs, KindOver, OccurrenceOver, VarDecl } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { DagEditor, derivedMeta, widenedHeading } from "#compiler/lower/optimize/demand/editor.ts"
@@ -284,7 +282,7 @@ const membershipPotential: Potential = (cx) => {
  * and makes no other one: removing an occurrence only shrinks the variables the others' memberships find bound
  * elsewhere, and its constants read no column, so no source turns uncorrelated.
  */
-export const closedPass: Pass<LogicalQuery, LogicalQuery> = rewritePass({
+export const closedPass = rewritePass({
 	name: "closed",
 	rules: [membershipRuleOf],
 	potential: () => membershipPotential

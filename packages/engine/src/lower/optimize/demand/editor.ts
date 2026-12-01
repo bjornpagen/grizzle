@@ -168,6 +168,8 @@ const readsFeedback = <V>(
 export class FreshIds {
 	readonly #prefix: string
 	readonly #taken: Set<string>
+	/** Each identifier drawn so far, in order: what a rewind gives back (rewind). */
+	#drawnIds: Array<string> = []
 	#counter = 0
 
 	constructor(prefix: string, taken: Iterable<string>) {
@@ -189,11 +191,25 @@ export class FreshIds {
 		for (;;) {
 			this.#counter += 1
 			const id = `${this.#prefix}${this.#counter}`
-			if (!this.#taken.has(id)) {
-				this.#taken.add(id)
-				return id
+			if (this.#taken.has(id)) {
+				continue
 			}
+			this.#taken.add(id)
+			this.#drawnIds.push(id)
+			return id
 		}
+	}
+
+	/**
+	 * The supply as it was before its first draw, where nothing was noted since: every identifier drawn given back, the
+	 * counter at its start, so the next draws are those a supply made anew over the same taken identifiers draws.
+	 */
+	rewind(): void {
+		for (const id of this.#drawnIds) {
+			this.#taken.delete(id)
+		}
+		this.#drawnIds = []
+		this.#counter = 0
 	}
 }
 
@@ -615,6 +631,11 @@ export class DagEditor<R extends Roots = Roots> {
 	#kept: KeptOrder | undefined
 	/** The cells whose node a change set since the kept order was last patched, which the next patch walks again. */
 	#touched = new Set<Cell>()
+	/**
+	 * Whether the editor was reopened (reopened) since the kept order was last read: the next reading hands out every
+	 * cell it holds as placed anew, as the first reading of an editor made over the same DAG does.
+	 */
+	#reopened = false
 	/** The cells whose node is a recursion's feedback scan, which alone start a recursive step (readsFeedback). */
 	readonly #selfRefs = new Set<Cell>()
 	/**
@@ -683,6 +704,26 @@ export class DagEditor<R extends Roots = Roots> {
 			this.#fresh.expr.note(e.id)
 		}
 		this.#reach = new Reach((cell) => this.#entryOf(cell).shape, this.roots)
+	}
+
+	/**
+	 * This editor, which no change touched, as an editor made over its DAG starts (constructor): every fresh identifier
+	 * a rule drew and gave up given back (FreshIds rewind), no reader listening (observe), and the next state of the cells
+	 * handing out every cell as placed anew (#patched). What the editor derives of its DAG, its cells, their readers and
+	 * reach, their kept order and what each node reads, is the DAG's alone, which no change moved, so the next frame over
+	 * the DAG reads it here where it built every bit of it again (frame.ts Framed).
+	 */
+	reopened(): this {
+		invariant(this.#version === 0, "only an editor no change touched is reopened")
+		const f = this.#fresh
+		f.node.rewind()
+		f.expr.rewind()
+		f.var.rewind()
+		f.occ.rewind()
+		f.scope.rewind()
+		this.#reads = unobserved
+		this.#reopened = true
+		return this
 	}
 
 	/** Records the labels a node of `cell` holds as taken, and whether the cell is a recursion's feedback scan. */
@@ -875,9 +916,15 @@ export class DagEditor<R extends Roots = Roots> {
 				(cell) => this.#reach.has(cell)
 			)
 			this.#kept = kept
+			this.#reopened = false
 			return { kept, moved: kept.cells(kept.generation) }
 		}
-		return { kept: known, moved: known.patch(this.roots, touched) }
+		const moved = known.patch(this.roots, touched)
+		if (this.#reopened) {
+			this.#reopened = false
+			return { kept: known, moved: known.cells(known.generation) }
+		}
+		return { kept: known, moved }
 	}
 
 	/** The kept order, patched to the edits since it was last read (#patched). */

@@ -22,9 +22,14 @@ import { type CtePlan, ctePolicyPass } from "#compiler/lower/optimize/cte-policy
 import { dedupPlacement } from "#compiler/lower/optimize/dedup/pass.ts"
 import type { DedupPlan } from "#compiler/lower/optimize/dedup/plan.ts"
 import {
+	type FramePass,
+	framePass,
+	sequence,
+	unframed
+} from "#compiler/lower/optimize/demand/frame.ts"
+import {
 	relationalRewritePasses,
-	semanticSimplificationPasses,
-	sequence
+	semanticSimplificationPasses
 } from "#compiler/lower/optimize/demand/phases.ts"
 import { graphPass } from "#compiler/lower/optimize/graph/index.ts"
 import { propagatePass } from "#compiler/lower/optimize/propagate/index.ts"
@@ -173,7 +178,7 @@ export const annotatedInput = (
  * read as its value. Its catalog pass decides each correlated take(1)'s form by whether keys bound its parents
  * (lower/shapes/catalog/neighbor.ts), whatever the subject.
  */
-export const rewritePipeline = (analyses: SharedAnalyses): Pass<LogicalQuery, LogicalQuery> =>
+export const rewritePipeline = (analyses: SharedAnalyses): FramePass =>
 	sequence("rewrite pipeline", rewritePasses(analyses))
 
 /**
@@ -183,13 +188,11 @@ export const rewritePipeline = (analyses: SharedAnalyses): Pass<LogicalQuery, Lo
  * the claims its cell held before it, a key the rewrite's new structure proves claimed by no node and a proof naming
  * what the rewrite took away (test/unit/lower/rewrite/claims.test.ts).
  */
-export const rewritePasses = (
-	analyses: SharedAnalyses
-): ReadonlyArray<Pass<LogicalQuery, LogicalQuery>> =>
+export const rewritePasses = (analyses: SharedAnalyses): ReadonlyArray<FramePass> =>
 	[
 		...semanticSimplificationPasses,
 		...relationalRewritePasses,
-		catalogPass(analyses),
+		unframed(catalogPass(analyses)),
 		graphPass,
 		propagatePass,
 		sourcePrunePass
@@ -200,16 +203,14 @@ export const rewritePasses = (
  * analysis of the compile annotated as it stands, so the work is the nodes the pass built: a pass that delivers the DAG
  * it was given delivers its claims as they were.
  */
-const claimed = (
-	pass: Pass<LogicalQuery, LogicalQuery>,
-	analyses: SharedAnalyses
-): Pass<LogicalQuery, LogicalQuery> => ({
-	name: pass.name,
-	run: (query, ctx) =>
-		Result.flatMap(pass.run(query, ctx), (out) =>
-			out.dag === query.dag ? Result.ok(out) : annotateQuery(out, analyses)
+const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
+	framePass(pass.name, (input, ctx) =>
+		Result.flatMap(pass.framed(input, ctx), (out) =>
+			out.query.dag === input.query.dag
+				? Result.ok(out)
+				: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: undefined }))
 		)
-})
+	)
 
 /** The shape facts of a placement, their certificates recorded once each in the context's log. */
 const factsOf = (plan: DedupPlan, ctx: PassContext, options: OptimizedOptions): ShapeFacts =>
