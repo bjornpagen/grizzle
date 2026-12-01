@@ -133,8 +133,8 @@ export interface StatementBreak extends WildOperator {
 	readonly rule: BreakRule
 }
 
-export interface FaithfulRewrite {
-	readonly name: string
+export interface FaithfulRewrite<N extends string = FaithfulRewriteName> {
+	readonly name: N
 	/** The print of a variant against the original statement's. */
 	readonly print: "different" | "any"
 	readonly holes: Holes
@@ -1908,7 +1908,7 @@ const plainCalls = (f: (c: Call) => ReadonlyArray<Call>): Holes =>
 const aggregates: ReadonlySet<string> = new Set(["count", ...nullOnEmpty])
 
 /** A list's every item removed: the print differs. */
-const cleared = (name: string, holes: Holes): FaithfulRewrite => ({
+const cleared = <const N extends string>(name: N, holes: Holes): FaithfulRewrite<N> => ({
 	name,
 	print: "different",
 	holes
@@ -1927,11 +1927,12 @@ const ordered = (items: ReadonlyArray<OrderItem>): boolean =>
 	items.length > 0 && orderWithoutParams(items)
 
 /** A faithful rewrite: a derived table made LATERAL may read an earlier FROM entry. */
-const lateralRewrite: FaithfulRewrite = {
-	name: "a later derived FROM entry made LATERAL, reading an earlier one",
-	print: "different",
-	holes: { ...noHoles, core: (c) => siblingReferences(c, true) }
-}
+const lateralRewrite: FaithfulRewrite<"a later derived FROM entry made LATERAL, reading an earlier one"> =
+	{
+		name: "a later derived FROM entry made LATERAL, reading an earlier one",
+		print: "different",
+		holes: { ...noHoles, core: (c) => siblingReferences(c, true) }
+	}
 
 /** Whether `e` is a constant as a query's clauses read one: a literal, or the unary minus of one. */
 const isConstant = (e: Expr): boolean =>
@@ -1940,8 +1941,12 @@ const isConstant = (e: Expr): boolean =>
 /** The constant a rewrite adds to a query's clause: an integer, which PostgreSQL would read bare as a position. */
 const clauseConstant = lit.int(1, types.integer)
 
-/** The faithful rewrites a Live population must reach. */
-export const requiredFaithfulRewrites: Arr.NonEmptyReadonlyArray<FaithfulRewrite> = [
+/** A table of faithful rewrites as written, each name the literal its entry spells: what FaithfulRewriteName unions. */
+const rewriteTable = <const N extends string>(
+	table: Arr.NonEmptyReadonlyArray<FaithfulRewrite<N>>
+) => table
+
+const requiredRewriteTable = rewriteTable([
 	cleared("a query ORDER BY's items removed", {
 		...noHoles,
 		select: (q) =>
@@ -2030,10 +2035,9 @@ export const requiredFaithfulRewrites: Arr.NonEmptyReadonlyArray<FaithfulRewrite
 		}
 	},
 	lateralRewrite
-]
+])
 
-/** The faithful rewrites a Live population may leave unreached: of a form only some statements hold. */
-const unrequiredFaithfulRewrites: ReadonlyArray<FaithfulRewrite> = [
+const unrequiredRewriteTable = rewriteTable([
 	cleared(
 		"an aggregate ORDER BY's items removed",
 		plainCalls((c) => (ordered(c.orderBy) ? [{ ...c, orderBy: [] }] : []))
@@ -2043,7 +2047,19 @@ const unrequiredFaithfulRewrites: ReadonlyArray<FaithfulRewrite> = [
 		statement: (s) =>
 			s.kind === "createIndex" && s.include.length > 0 ? [{ ...s, include: [] }] : []
 	})
-]
+])
+
+/** The name of a faithful rewrite: a misspelt one is a compile error wherever a rewrite is named. */
+export type FaithfulRewriteName =
+	| (typeof requiredRewriteTable)[number]["name"]
+	| (typeof unrequiredRewriteTable)[number]["name"]
+
+/** The faithful rewrites a Live population must reach. */
+export const requiredFaithfulRewrites: Arr.NonEmptyReadonlyArray<FaithfulRewrite> =
+	requiredRewriteTable
+
+/** The faithful rewrites a Live population may leave unreached: of a form only some statements hold. */
+const unrequiredFaithfulRewrites: ReadonlyArray<FaithfulRewrite> = unrequiredRewriteTable
 
 /** Every faithful rewrite: the required ones, then the ones a population may leave unreached. */
 export const faithfulRewrites: Arr.NonEmptyReadonlyArray<FaithfulRewrite> = Arr.appendAll(

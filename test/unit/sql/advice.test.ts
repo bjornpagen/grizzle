@@ -27,14 +27,13 @@
  * one on a join's inner side named as its set.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { type JoinedMember, type JoinMember, levelItems } from "#compiler/sql/plan.ts"
 import {
 	type AdviceFeature,
-	type Atom,
 	adviceFeatures,
 	atomText,
 	parsedAtoms,
@@ -60,9 +59,10 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 		check: (_, c: Case<AdviceFeature>) => (plan) =>
 			Effect.sync(() => {
 				const advice = printAdvice(plan)
-				const sorted = (atoms: ReadonlyArray<Atom>) =>
-					Arr.sort(Arr.map(atoms, atomText), Order.String)
-				assert.deepEqual(sorted(parsedAtoms(advice)), sorted(statedAtoms(plan)))
+				assertThat(
+					Arr.map(parsedAtoms(advice), atomText),
+					multisetOf(Arr.map(statedAtoms(plan), atomText))
+				)
 				for (const level of plan.levels) {
 					const items = levelItems(level)
 					if (items.length > 1) {

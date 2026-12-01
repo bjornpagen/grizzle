@@ -45,7 +45,7 @@ const plainMembers: Arr.NonEmptyReadonlyArray<PlainMember> = nonEmpty(
 )
 
 /** A member's descriptor. */
-export const plainField = (member: PlainMember): FieldBase => plainDescriptors[member]
+const plainField = (member: PlainMember): FieldBase => plainDescriptors[member]
 
 /**
  * A refined text's pattern: the wildcard, or one character class of `width` letters from the `first`-th letter, between

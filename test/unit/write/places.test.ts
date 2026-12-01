@@ -22,8 +22,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, elementsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
@@ -282,8 +283,8 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 					}
 				)
 				const written = succeeded(compiled, "the stamped nesting's insert compiles")
-				assert.deepEqual(
-					Arr.flatMap(written.artifact.steps, (step) => {
+				assertThat(
+					Arr.flatMap(written.artifact.steps, (step): ReadonlyArray<ReadonlyArray<string>> => {
 						switch (step.kind) {
 							case "write":
 							case "single":
@@ -291,12 +292,7 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 							case "familyWrite":
 								return [
 									Arr.dedupe(
-										Arr.sort(
-											Arr.flatMap(step.parts, (p) =>
-												p.rows === "facts" ? [String(p.relation)] : []
-											),
-											Order.String
-										)
+										Arr.flatMap(step.parts, (p) => (p.rows === "facts" ? [String(p.relation)] : []))
 									)
 								]
 							case "carrier":
@@ -305,7 +301,7 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 								return []
 						}
 					}),
-					[Arr.sort(nested.relations, Order.String)],
+					elementsAre([setOf(nested.relations)]),
 					"one family statement inserts the owner and every member, and no other statement writes"
 				)
 				assert.equal(

@@ -15,7 +15,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import {
 	type Drawn,
-	type DrawnFeature,
 	lsw,
 	type Stale,
 	type Wild,
@@ -376,11 +375,20 @@ const otherCarrier: Gen<Stale<unknown, StaleFrom>> = (source) => {
 const drawnFor = (target: Carried): Gen<Drawn<unknown, StaleFrom>> =>
 	lsw({ live: target.live, stale: Option.some(otherCarrier), wild: WILD_KINDS })
 
+/**
+ * What the encoders property notes, a closed roster: a Live value, each wild kind, a stale value (whichever carrier it
+ * comes from), a refusal and an admission from another carrier.
+ */
 export type EncoderFeature =
-	| DrawnFeature<StaleFrom>
+	| "live"
+	| `wild ${WildKind}`
 	| "stale"
 	| "refused"
 	| "admitted from another carrier"
+
+/** The feature of a drawn value, a stale one by its kind alone, never by the carrier it comes from. */
+export const encoderFeatureOf = (drawn: Drawn<unknown, StaleFrom>): EncoderFeature =>
+	drawn.kind === "wild" ? `wild ${drawn.wild.kind}` : drawn.kind
 
 /**
  * Every descriptor whose values have a parameter text: all but bytes, whose value travels in binary and is read back

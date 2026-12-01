@@ -34,6 +34,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { FromSource, Select } from "#compiler/sql/ast.ts"
@@ -87,7 +88,7 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				const sorted = (places: ReadonlyArray<number>): ReadonlyArray<number> =>
 					Arr.sort(places, Order.Number)
 				const named = (places: Iterable<number>) => Arr.join(Arr.map([...places], String), ", ")
-				assert.deepEqual(sorted(placesOf(root)), all, "the tree holds every entry once")
+				assertThat(placesOf(root), setOf(all), "the tree holds every entry once")
 				/** Each problem's own entries, nested past join_collapse_limit: the first's eight, each next's seven. */
 				const problemsOf = (m: JoinMember<unknown>): ReadonlyArray<ReadonlyArray<number>> =>
 					m.kind === "tree" && m.tree.first.kind === "tree"

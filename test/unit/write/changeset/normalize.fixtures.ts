@@ -3,9 +3,10 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, assertVariant, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, element, int, shuffled } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import type { Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
@@ -38,7 +39,6 @@ import {
 	type OracleSchema,
 	oracleState
 } from "#test/support/oracle/addwins.ts"
-import { type FactTexts, identityOrder } from "#test/support/oracle/delta.ts"
 import { codesOf, compiled, cs, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** Pair(k, v, c): primary key k, candidate key c. */
@@ -271,15 +271,14 @@ const sameOutcome = (a: AddWinsOutcome, b: AddWinsOutcome): void => {
 		return
 	}
 	assert.deepEqual(a.counts, b.counts)
-	const facts = (o: typeof a) =>
-		Arr.sort(
-			Arr.map(
-				[...o.state.relations],
-				([r, s]) => [r, Arr.sort([...s.keys()], identityOrder)] as const
-			),
-			Order.mapInput(Order.String, ([r]: readonly [string, ReadonlyArray<FactTexts>]) => r)
-		)
-	assert.deepEqual(facts(a), facts(b))
+	assertThat(
+		[...a.state.relations.keys()],
+		setOf([...b.state.relations.keys()]),
+		"the same relations"
+	)
+	for (const [r, s] of a.state.relations) {
+		assertThat([...s.keys()], setOf([...(b.state.relations.get(r)?.keys() ?? [])]), `${r}'s facts`)
+	}
 }
 
 const pairText = (f: unknown): string => {

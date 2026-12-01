@@ -3,7 +3,8 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { assertThat, multisetOf, unorderedElementsAre } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import type { MemberFacts, StatementFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -80,13 +81,6 @@ const countedOracle = (
 	}
 	return groups
 }
-
-/** Lists of field lists as one sorted list of each list's sorted fields, so two compare as sets of field sets. */
-const sorted = (lists: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(lists, (fields) => Arr.join(Arr.sort(fields, Str.Order), ",")),
-		Str.Order
-	)
 
 /** What the oracles write for a column a law adds, which the specification does not name: the facts' identifier of it,
  * one of its relation's law columns, reads as this. */
@@ -312,26 +306,23 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			if (laws.length > 0) {
 				note("a relation some trigger law reads")
 			}
-			assert.deepEqual(
-				sorted(Arr.map(facts.keys, (k) => Arr.map(k, spelled))),
-				sorted(keys.get(name) ?? []),
+			assertThat(
+				Arr.map(facts.keys, (k) => Arr.map(k, spelled)),
+				unorderedElementsAre(Arr.map(keys.get(name) ?? [], (fields) => multisetOf(fields))),
 				`${name}'s keys are every key it enforces, law columns among them`
 			)
-			assert.deepEqual(
-				sorted(facts.countedGroups),
-				sorted(counted.get(name) ?? []),
+			assertThat(
+				facts.countedGroups,
+				unorderedElementsAre(Arr.map(counted.get(name) ?? [], (fields) => multisetOf(fields))),
 				`${name}'s counted groups`
 			)
-			assert.deepEqual(
-				Arr.sort(
-					Arr.map(
-						facts.references,
-						(r) =>
-							`${r.relation}(${Arr.join(Arr.map(r.columns, spelledIn(r.relation)), ",")}) ${r.onUpdate}`
-					),
-					Str.Order
+			assertThat(
+				Arr.map(
+					facts.references,
+					(r) =>
+						`${r.relation}(${Arr.join(Arr.map(r.columns, spelledIn(r.relation)), ",")}) ${r.onUpdate}`
 				),
-				Arr.sort(references.get(name) ?? [], Str.Order),
+				multisetOf(references.get(name) ?? []),
 				`${name}'s references are every foreign key it holds`
 			)
 			/** Whether the relation holds a family's holding reference, the one whose target leads with a law column, its

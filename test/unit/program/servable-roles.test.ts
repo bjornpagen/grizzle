@@ -39,8 +39,9 @@ import { queryObjects } from "node:v8"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import {
 	type CertifiableEntry,
@@ -63,7 +64,7 @@ import {
 type Situation = "a role with a member lacking a form" | "a formed role"
 
 /** An object's own fields, by name in code point order. */
-const fieldsOf = (o: object): ReadonlyArray<string> => Arr.sort(Rec.keys(o), Order.String)
+const fieldsOf = (o: object): ReadonlyArray<string> => Rec.keys(o)
 
 /** The prepared writes alive, counted by V8 after a full collection. */
 const preparedAlive = (): number => queryObjects(PreparedWrite, { format: "count" })
@@ -149,16 +150,16 @@ const servableRoles = (
 		(compiled) => {
 			for (const variants of compiled.changes.members.values()) {
 				for (const entry of entriesOf(variants)) {
-					assert.deepEqual(
+					assertThat(
 						fieldsOf(entry),
-						compiled.kind === "formed" ? lowerableFields : certifiableFields,
+						setOf(compiled.kind === "formed" ? lowerableFields : certifiableFields),
 						compiled.kind === "formed"
 							? "the entry certification reads of a formed role: its servable fields, its facts and its SERIALIZABLE entry, no prepared write"
 							: "the entry certification reads of an unformed role: its servable fields and its facts, no prepared write or SERIALIZABLE entry"
 					)
-					assert.deepEqual(
+					assertThat(
 						fieldsOf(entry.compiled),
-						servableFields,
+						setOf(servableFields),
 						"the compiled write certification reads: its servable fields alone"
 					)
 				}
@@ -187,19 +188,19 @@ export const aRolesServableChangeMembersHoldTheirWritesSlicesAloneAndNoPreparedW
 						c.note(unformed ? "a role with a member lacking a form" : "a formed role")
 						for (const variants of role.members.values()) {
 							for (const entry of entriesOf(variants)) {
-								assert.deepEqual(
+								assertThat(
 									fieldsOf(entry),
-									servableEntryFields,
+									setOf(servableEntryFields),
 									"the entry's fields, no prepared write"
 								)
-								assert.deepEqual(
+								assertThat(
 									fieldsOf(entry.compiled),
-									servableFields,
+									setOf(servableFields),
 									"the compiled write's servable fields alone"
 								)
-								assert.deepEqual(
+								assertThat(
 									fieldsOf(entry.compiled.frontend),
-									frontendFields,
+									setOf(frontendFields),
 									"the front end's schema, written relations and codes alone"
 								)
 							}

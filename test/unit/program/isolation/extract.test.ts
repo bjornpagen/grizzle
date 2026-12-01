@@ -286,11 +286,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 								Arr.filter(x.reads, (r) => r.mode === "positive" && r.feeds.includes(at))
 							)
 						)
-						assert.deepEqual(
-							Arr.sort(gotWrites, Order.String),
-							Arr.sort(wantWrites, Order.String),
-							`statement ${i}'s writes`
-						)
+						assertThat(gotWrites, multisetOf(wantWrites), `statement ${i}'s writes`)
 						if (
 							Arr.some(x.writes, (_, at) =>
 								Arr.some(x.reads, (r) => r.mode === "positive" && r.feeds.includes(at))

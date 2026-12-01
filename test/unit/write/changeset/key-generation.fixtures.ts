@@ -3,9 +3,10 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { array, element, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import type { Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
@@ -39,7 +40,6 @@ import {
 	type OracleSchema,
 	oracleState
 } from "#test/support/oracle/addwins.ts"
-import { type FactTexts, identityOrder } from "#test/support/oracle/delta.ts"
 import { codesOf, compiled, cs, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** The classes of Bucket's key generation: m is a's remainder modulo them. */
@@ -258,15 +258,14 @@ const sameOutcome = (a: AddWinsOutcome, b: AddWinsOutcome): void => {
 		return
 	}
 	assert.deepEqual(a.counts, b.counts)
-	const facts = (o: typeof a) =>
-		Arr.sort(
-			Arr.map(
-				[...o.state.relations],
-				([r, s]) => [r, Arr.sort([...s.keys()], identityOrder)] as const
-			),
-			Order.mapInput(Order.String, ([r]: readonly [string, ReadonlyArray<FactTexts>]) => r)
-		)
-	assert.deepEqual(facts(a), facts(b))
+	assertThat(
+		[...a.state.relations.keys()],
+		setOf([...b.state.relations.keys()]),
+		"the same relations"
+	)
+	for (const [r, s] of a.state.relations) {
+		assertThat([...s.keys()], setOf([...(b.state.relations.get(r)?.keys() ?? [])]), `${r}'s facts`)
+	}
 }
 
 /** A normalized slot's fact read back as the model's filled fact: its written fields and its key generation. */
@@ -482,11 +481,6 @@ const nestedChangeSetOf = (strata: ReadonlyArray<ReadonlyArray<OwnerFact>>): Cha
 	return Arr.reduce(rest, defined(first, "a first stratum"), (a, b) => ChangeSet.sequence(a, b))
 }
 
-/** Lines in one order, by their texts. */
-const rowOrder = Order.mapInput(Order.String, (row: ReadonlyArray<unknown>) =>
-	Arr.join(Arr.map(row, String), ",")
-)
-
 /** What a nested case reaches. */
 export type NestedKeyFeature =
 	| "two strata"
@@ -555,24 +549,23 @@ export const nestingFillsFirst = (
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
 				cellAt(columns, { relation: Line.name, values: row.values }, columnKeyOf(name))
-			const held = Arr.sort(
-				Arr.map(rows, (row) => [
-					field(row, "m"),
-					field(row, "b"),
-					field(row, "at"),
-					field(row, "body")
-				]),
-				rowOrder
+			const held = Arr.map(rows, (row) => [
+				field(row, "m"),
+				field(row, "b"),
+				field(row, "at"),
+				field(row, "body")
+			])
+			const expected = Arr.flatMap(owners, (o) =>
+				Arr.map(o.bodies, (body, at): ReadonlyArray<unknown> => [
+					generationOf(o.a),
+					o.b,
+					BigInt(at),
+					body
+				])
 			)
-			const expected = Arr.sort(
-				Arr.flatMap(owners, (o) =>
-					Arr.map(o.bodies, (body, at) => [generationOf(o.a), o.b, BigInt(at), body])
-				),
-				rowOrder
-			)
-			assert.deepEqual(
+			assertThat(
 				held,
-				expected,
+				multisetOf(expected),
 				"each Line holds its owner's filled key, copied, at its slot"
 			)
 		}
@@ -739,11 +732,6 @@ export type TreeKeyFeature =
 	| "a node whose key generation is not its root's"
 	| "two trees at one filled key their reads tell apart"
 
-/** Node's rows in one order, by their columns' texts in the order they are listed. */
-const nodeOrder = Order.mapInput(Order.String, (r: Readonly<Record<string, unknown>>) =>
-	Arr.join(Arr.map(Rec.values(r), String), ",")
-)
-
 /**
  * The tree property over one case: each stratum's nested insert is refused, by Node's primary key, exactly where two of
  * its distinct trees share a filled key, the root's or a node's, and their rows there differ, its witness that key; and
@@ -827,24 +815,21 @@ export const treeFillsFirst = (
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
 				cellAt(columns, { relation: Node.name, values: row.values }, columnKeyOf(name))
-			const held = Arr.sort(
-				Arr.map(rows, (row) => ({
-					k: field(row, "k"),
-					d: field(row, "d"),
-					start: field(row, "start"),
-					p: field(row, "p"),
-					label: field(row, "label"),
-					parent: field(row, "parent"),
-					at: field(row, "at"),
-					children: field(row, "children"),
-					end: field(row, "end"),
-					next: cellAt(columns, { relation: Node.name, values: row.values }, successor)
-				})),
-				nodeOrder
-			)
-			assert.deepEqual(
+			const held = Arr.map(rows, (row) => ({
+				k: field(row, "k"),
+				d: field(row, "d"),
+				start: field(row, "start"),
+				p: field(row, "p"),
+				label: field(row, "label"),
+				parent: field(row, "parent"),
+				at: field(row, "at"),
+				children: field(row, "children"),
+				end: field(row, "end"),
+				next: cellAt(columns, { relation: Node.name, values: row.values }, successor)
+			}))
+			assertThat(
 				held,
-				Arr.sort(Arr.dedupeWith(Arr.flatMap(trees, treeRows), sameRow), nodeOrder),
+				multisetOf<(typeof held)[number]>(Arr.dedupeWith(Arr.flatMap(trees, treeRows), sameRow)),
 				"each node holds its root's k and the d its own p generates, at its place"
 			)
 		}

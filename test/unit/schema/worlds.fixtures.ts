@@ -37,7 +37,7 @@ import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import {
 	fieldSketchGen,
-	plainField,
+	type PlainMember,
 	type SketchedField
 } from "#test/support/unit/schema/field-sketch.ts"
 import { rawClosedId, regex } from "#test/support/unit/schema/support.ts"
@@ -654,13 +654,15 @@ export const contextCaseGen: Gen<ContextCase> = (source) => {
 	}
 }
 
-/** The SQL types a claim may be read as (ir/desc.ts contextFieldAdmits). */
-const claimTypes: ReadonlySet<string> = new Set([
-	"smallint",
-	"integer",
-	"bigint",
-	"boolean",
-	"uuid",
+/**
+ * The plain types a claim may be read as, by the names a schema declares them by, PostgreSQL's pg_type names: an
+ * integer, a Boolean, an address or a network (core/causes.ts ClaimRule `claimType`).
+ */
+const claimMembers: ReadonlySet<PlainMember> = new Set([
+	"int2",
+	"int4",
+	"int8",
+	"bool",
 	"inet",
 	"cidr"
 ])
@@ -673,7 +675,7 @@ export const claimable = (f: ContextFieldSketch): boolean =>
 export const claimDescribed = (t: SketchedField): boolean => {
 	switch (t.kind) {
 		case "pg":
-			return claimTypes.has(plainField(t.member).sql)
+			return claimMembers.has(t.member)
 		case "uuid":
 		case "text":
 		case "closedId":

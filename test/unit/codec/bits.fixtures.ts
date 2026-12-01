@@ -11,7 +11,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
 	type Accumulator,
 	add,
@@ -50,8 +50,11 @@ const textOf = (model: Model): string =>
 	)
 
 /** The model's positions, ascending. */
-const ascending = (ones: ReadonlySet<number>): ReadonlyArray<number> =>
-	Arr.sort(Arr.fromIterable(ones), Order.Number)
+const ascending = (model: Model): ReadonlyArray<number> =>
+	Arr.filter(
+		Array.from({ length: model.length }, (_, k) => k),
+		(k) => model.ones.has(k)
+	)
 
 /** The bits of a word. */
 const wordBits = 32
@@ -64,7 +67,7 @@ const agrees = (bits: BitString, model: Model): void => {
 	assert.equal(bits.length, model.length)
 	assert.equal(bits.words.length, Math.ceil(model.length / wordBits))
 	assert.equal(toText(bits), textOf(model))
-	assert.deepEqual(members(bits), ascending(model.ones))
+	assert.deepEqual(members(bits), ascending(model))
 	assert.equal(count(bits), model.ones.size)
 	for (let k = -wordBits - 1; k < model.length + wordBits + 1; k++) {
 		assert.equal(has(bits, k), model.ones.has(k), `position ${k}`)
@@ -142,7 +145,7 @@ export const counted = ({ length, marks, dense }: Marked, c: Case<Block>) =>
 		const model = modelOf(text)
 		const bits = fromText(text)
 		assert.equal(count(bits), model.ones.size)
-		assert.deepEqual(members(bits), ascending(model.ones))
+		assert.deepEqual(members(bits), ascending(model))
 		c.note(dense ? "one zero" : "one one")
 		c.note(length > 16 * wordBits ? "past two blocks" : "past one block")
 	})

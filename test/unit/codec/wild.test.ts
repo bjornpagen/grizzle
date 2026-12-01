@@ -3,7 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
-import { drawnFeature, passed } from "@bjornpagen/testing/lsw"
+import { passed } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, pipe, Record, String as Str } from "effect"
 import { scalarReader } from "#compiler/codec/read.ts"
@@ -18,6 +18,7 @@ import {
 	caseGen,
 	decoded,
 	type EncoderFeature,
+	encoderFeatureOf,
 	encoderSituations,
 	factGen,
 	heading,
@@ -50,7 +51,7 @@ export const theEncodersRefuseEveryValueWithAWordOfTheVocabularyOrAdmitItToAText
 				Effect.sync(() => {
 					const codec = scalarCodec(target.type, kindCodes)
 					const value = passed(drawn)
-					c.note(drawn.kind === "stale" ? "stale" : drawnFeature(drawn))
+					c.note(encoderFeatureOf(drawn))
 					const encoded = codec.encode(value)
 					if (!encoded.ok) {
 						c.note("refused")

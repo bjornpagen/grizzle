@@ -34,8 +34,9 @@
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { nameKey } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
@@ -302,11 +303,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					"T's read is bound as the specification says"
 				)
 				const aliases = Arr.map(Arr.flatMap(bound.plan.levels, scannedItems), (i) => i.alias)
-				assert.deepEqual(
-					Arr.sort(Arr.dedupe(aliases), Order.String),
-					Arr.sort(aliases, Order.String),
-					"every alias the plan names is named once"
-				)
+				assertThat(aliases, setOf(Arr.dedupe(aliases)), "every alias the plan names is named once")
 				for (const a of aliases) {
 					assert.ok(
 						Str.startsWith("r")(a) && Number.isInteger(Number(Str.slice(1)(a))),

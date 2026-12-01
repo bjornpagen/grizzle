@@ -31,6 +31,7 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
@@ -125,12 +126,9 @@ export const eachCallsPreviewIsTheServedWritesBindingOfItsRowsRefusalsIncludedAn
 						if (!("rows" in got) || stated.length === 0) {
 							continue
 						}
-						assert.deepEqual(
-							got.rows[relation],
-							Arr.sort(
-								Arr.map(stated, (row) => Formatter.format(row)),
-								Order.String
-							),
+						assertThat(
+							got.rows[relation] ?? [],
+							multisetOf(Arr.map(stated, (row) => Formatter.format(row))),
 							`each row whose key the database stamps is a fact the call states, its stamped field unknown: ${relation} of ${at}`
 						)
 						c.note("a row whose key the database stamps")

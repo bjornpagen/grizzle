@@ -44,6 +44,7 @@ import {
 	type AuditRule,
 	type BreakRule,
 	type FaithfulRewrite,
+	type FaithfulRewriteName,
 	faithfulRewrites,
 	leadingWords,
 	requiredFaithfulRewrites,
@@ -406,7 +407,7 @@ export type BreakFeature =
 	| `statement ${SqlStatement["kind"]}`
 
 /** What a faithful rewrite case reached: each rewrite. */
-export type FaithfulFeature = `rewrite ${string}`
+export type FaithfulFeature = `rewrite ${FaithfulRewriteName}`
 
 /** What a text break case reached: each break, and each rule beside the leading words of the text it broke. */
 export type TextBreakFeature =

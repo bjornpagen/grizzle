@@ -323,7 +323,7 @@ export const heldKeys = [
 ] as const
 
 /** Clocks of every target, keys of every kind, and results of every target in every shape under every mints. */
-export const heldSpace: Gen<HeldCase> = weighted<HeldCase>([
+const heldDrawn: Gen<HeldCase> = weighted<HeldCase>([
 	[1, (s) => ({ kind: "clock", target: s.draw(element(heldTargets)) })],
 	[1, (s) => ({ kind: "clock keys", keys: s.draw(element(heldKeys)) })],
 	[
@@ -335,6 +335,40 @@ export const heldSpace: Gen<HeldCase> = weighted<HeldCase>([
 			mints: s.draw(element(heldKeys))
 		})
 	]
+])
+
+/** A result of `shape` of `target`, handed drawn mints. */
+const resultAt =
+	(shape: ResultShape, target: HeldTarget): Gen<HeldCase> =>
+	(s) => ({ kind: "result", shape, target, mints: s.draw(element(heldKeys)) })
+
+/** A result of a drawn shape and target, handed `mints`. */
+const mintedWith =
+	(mints: HeldKeys): Gen<HeldCase> =>
+	(s) => ({
+		kind: "result",
+		shape: s.draw(element(resultShapes)),
+		target: s.draw(element(heldTargets)),
+		mints
+	})
+
+/**
+ * The held space, aimed at each situation by construction: a clock of each target, a clock handed each kind of keys,
+ * a result of each shape of each target, and a result handed each kind of mints, the rest of each case drawn.
+ */
+export const heldSpace = aimed<HeldCase, HeldFeature>(heldDrawn, [
+	...Arr.map(
+		heldTargets,
+		(target) => [`a clock of ${target}`, (): HeldCase => ({ kind: "clock", target })] as const
+	),
+	...Arr.map(
+		heldKeys,
+		(keys) => [`clock keys ${keys}`, (): HeldCase => ({ kind: "clock keys", keys })] as const
+	),
+	...Arr.flatMap(resultShapes, (shape) =>
+		Arr.map(heldTargets, (target) => [`${shape} of ${target}`, resultAt(shape, target)] as const)
+	),
+	...Arr.map(heldKeys, (mints) => [`mints ${mints}`, mintedWith(mints)] as const)
 ])
 
 const outerKey = Symbol("Outer")

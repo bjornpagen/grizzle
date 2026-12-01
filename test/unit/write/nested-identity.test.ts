@@ -27,7 +27,7 @@ import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
@@ -110,9 +110,9 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 					atOne.texts.length,
 					"the nested set keeps as many texts at any content length as at length 1"
 				)
-				assert.deepEqual(
-					Arr.sort(keyed.keys, Order.Array(Str.Order)),
-					Arr.sort(atOne.keys, Order.Array(Str.Order)),
+				assertThat(
+					keyed.keys,
+					multisetOf(atOne.keys),
 					"the nested set holds its facts and rows at the same keys at any content length as at length 1"
 				)
 				const distinct = Arr.dedupeWith(box.facts, sameFact)

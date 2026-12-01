@@ -27,8 +27,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record } from "effect"
+import { Array as Arr, Effect, Record } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
@@ -63,20 +64,6 @@ const filledAt = (row: JudgedRow, field: string): unknown => {
 /** A member's row as the walk filled it, by what the property holds it to. */
 const memberRow = (row: JudgedRow, fields: ReadonlyArray<string>): Record<string, unknown> =>
 	Record.fromEntries(Arr.map(fields, (f) => [f, filledAt(row, f)] as const))
-
-/** Rows in one order: by their owner's group, then their slots. */
-const ordered = (
-	rows: ReadonlyArray<Record<string, unknown>>
-): ReadonlyArray<Record<string, unknown>> =>
-	Arr.sort(
-		rows,
-		Order.mapInput(Order.String, (r: Record<string, unknown>) =>
-			Arr.join(
-				Arr.map(["g", "h", "at", "bt"], (f) => String(r[f])),
-				" "
-			)
-		)
-	)
 
 /** The members' rows a case's walk fills, as the case nests them: each M1 its owner's group fields, its slot, its copy of
  * the owner's `x`, its place and the generated field over it its statement's; each M2 its owner's
@@ -184,21 +171,21 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 					return
 				}
 				const rowsOf = (relation: string, fields: ReadonlyArray<string>) =>
-					ordered(
-						Arr.flatMap(program.binding.nested, (n) =>
-							Arr.map(bound.stated.nested(n.stratum, StoredRelationName(relation)), (row) =>
-								memberRow(row, fields)
-							)
+					Arr.flatMap(program.binding.nested, (n) =>
+						Arr.map(bound.stated.nested(n.stratum, StoredRelationName(relation)), (row) =>
+							memberRow(row, fields)
 						)
 					)
 				const expected = expectedRows(c)
-				assert.deepEqual(
-					{
-						M1: rowsOf("M1", ["g", "h", "s", "at", "gs", "cx"]),
-						M2: rowsOf("M2", ["g", "h", "s", "at", "bt"])
-					},
-					{ M1: ordered(expected.M1), M2: ordered(expected.M2) },
-					"every member the walk filled holds its owner's group and its slot, its place left to its statement"
+				assertThat(
+					rowsOf("M1", ["g", "h", "s", "at", "gs", "cx"]),
+					multisetOf<Record<string, unknown>>(expected.M1),
+					"every M1 the walk filled holds its owner's group and its slot, its place left to its statement"
+				)
+				assertThat(
+					rowsOf("M2", ["g", "h", "s", "at", "bt"]),
+					multisetOf<Record<string, unknown>>(expected.M2),
+					"every M2 the walk filled holds its owner's group and its slot, its place left to its statement"
 				)
 			}),
 		oracle: {
