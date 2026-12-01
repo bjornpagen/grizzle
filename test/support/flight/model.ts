@@ -28,7 +28,13 @@ import type { Interruption } from "#test/support/flight/drive.ts"
 import type { PgStatement } from "#test/support/pg.ts"
 import { textsOfParams } from "#test/support/wire.ts"
 
-import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
+import {
+	type Answer,
+	controlText,
+	type Session,
+	type TxControl,
+	type WireQuery
+} from "#adapter/wire/session.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
@@ -49,12 +55,7 @@ import {
 import type { EmittedText, SqlStatement } from "#compiler/sql/ast.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
-import {
-	type Delivered,
-	type Rows,
-	type SentFlight,
-	sentSql
-} from "#test/support/flight/scripted.ts"
+import type { Delivered, Rows, SentFlight } from "#test/support/flight/scripted.ts"
 
 /** What a statement does on the server (scripted.ts): its label is its identity in the case. */
 export type Planned =
@@ -256,9 +257,70 @@ export interface FlightCase {
 }
 
 /** Every statement of a call, in the order the flight sends them. */
-export const plannedOf = (call: Call): ReadonlyArray<Planned> =>
+const plannedOf = (call: Call): ReadonlyArray<Planned> =>
 	call.kind === "framed" ? call.statements : [...call.alone, ...call.statements]
 
+/**
+ * The statements a call sends, each built once from its planned statement's SQL: a framed call's served, as a Db's
+ * call sends them named, an alongside call's one-shot, as admission's. Each stands for its planned statement by the
+ * statement it is, so a server answers it and a committed statement reads back as its label by what was sent, never by
+ * its text.
+ */
+export interface CallStatements {
+	readonly statements: ReadonlyMap<Planned, BatchStatement>
+	readonly planned: ReadonlyMap<BatchStatement, Planned>
+}
+
+/** The statements `call` sends, its planned statements' SQL `sqlOf`'s (CallStatements). */
+export const callStatements = (call: Call, sqlOf: SqlOf): CallStatements => {
+	const built = (planned: Planned): BatchStatement =>
+		call.kind === "framed"
+			? preparedStatement(prepared(sqlOf(planned)), [])
+			: oneShotStatement(sqlOf(planned), [])
+	const pairs = Arr.map(plannedOf(call), (planned) => [planned, built(planned)] as const)
+	return {
+		statements: new Map(pairs),
+		planned: new Map(Arr.map(pairs, ([planned, statement]) => [statement, planned] as const))
+	}
+}
+
+/** What a query of a flight is: a statement the call plans, a step of flightPrologue, or a transaction control. */
+export type QueryRole =
+	| { readonly role: "statement"; readonly planned: Planned }
+	| { readonly role: "prologue"; readonly step: FenceStep }
+	| { readonly role: "control"; readonly control: TxControl }
+
+/**
+ * What `query` is among what the call sends, by the statement it is: one of `sent`'s, flightPrologue's fence (the
+ * lock, sent as the prologue's own statement) or its enter (the guard, its text the prologue's), or a control; none for
+ * a statement the call does not send.
+ */
+export const roleOf =
+	(sent: CallStatements) =>
+	(query: WireQuery): QueryRole | undefined => {
+		if (query._tag === "control") {
+			return { role: "control", control: query.control }
+		}
+		const planned = sent.planned.get(query)
+		if (planned !== undefined) {
+			return { role: "statement", planned }
+		}
+		if (query === flightPrologue.fence) {
+			return { role: "prologue", step: "lock" }
+		}
+		return query._tag === "prepared" && query.text === flightPrologue.enter
+			? { role: "prologue", step: "guard" }
+			: undefined
+	}
+
+/** The statement `sent` built for `planned`, or a defect of the case: a statement the call sends that it does not plan. */
+const plannedFor = (sent: CallStatements, planned: Planned): BatchStatement => {
+	const statement = sent.statements.get(planned)
+	if (statement === undefined) {
+		throw new Error(`the call plans no statement ${planned.label}`)
+	}
+	return statement
+}
 /** What one query of the flight is. */
 export type Slot =
 	| { readonly role: "alone"; readonly planned: Planned }
@@ -304,15 +366,17 @@ const beginText = (frame: Transaction): string => {
 }
 
 /**
- * How the flight frames a call, query by query: BEGIN's and the end's texts and each statement's SQL exactly, and the
- * prologue by what it sets, the call role's name and claims, as its parameters; its text is the adapter's.
+ * How the flight frames a call, query by query: BEGIN's and the end's texts exactly, each statement as the planned
+ * statement it stands for, by its label, and the prologue by what it sets, the call role's name and claims, as its
+ * parameters; its text is the adapter's.
  */
 export type Framed =
 	| { readonly kind: "text"; readonly text: string }
+	| { readonly kind: "statement"; readonly label: string }
 	| { readonly kind: "prologue"; readonly params: ReadonlyArray<string> }
 
 /** One query of a flight in `frame` as framingOf states it. */
-const framedSlot = (frame: Transaction, slot: Slot, sqlOf: SqlOf): Framed => {
+const framedSlot = (frame: Transaction, slot: Slot): Framed => {
 	switch (slot.role) {
 		case "begin":
 			return { kind: "text", text: beginText(frame) }
@@ -327,7 +391,7 @@ const framedSlot = (frame: Transaction, slot: Slot, sqlOf: SqlOf): Framed => {
 			return { kind: "text", text: frame.end }
 		case "alone":
 		case "statement":
-			return { kind: "text", text: sqlOf(slot.planned) }
+			return { kind: "statement", label: slot.planned.label }
 	}
 }
 
@@ -336,13 +400,9 @@ const framedSlot = (frame: Transaction, slot: Slot, sqlOf: SqlOf): Framed => {
  * one flight; statements alone in front of a transaction (runAlongside) send theirs and the transaction's BEGIN and
  * statements in a first flight, and its end in a second where it sends it.
  */
-export const framingOf = (
-	call: Call,
-	sqlOf: SqlOf,
-	endSent: boolean
-): ReadonlyArray<ReadonlyArray<Framed>> => {
+export const framingOf = (call: Call, endSent: boolean): ReadonlyArray<ReadonlyArray<Framed>> => {
 	const frame = frames[call.frame]
-	const framed = Arr.map(layoutOf(call), (slot) => framedSlot(frame, slot, sqlOf))
+	const framed = Arr.map(layoutOf(call), (slot) => framedSlot(frame, slot))
 	if (call.kind === "framed") {
 		return [framed]
 	}
@@ -407,20 +467,27 @@ export const callAnswers = (
 }
 
 /**
- * A sent query as framingOf states it: a control's text, a statement's SQL, and the prologue's two statements, whose
- * SQL none of the call's statements has, by their parameters.
+ * A sent query as framingOf states it, by what it is (roleOf): a control's text, a statement as the planned statement
+ * it stands for, and the prologue's two statements by their parameters; a query the call does not send is a defect of
+ * the run.
  */
 export const framedOf =
-	(call: Call, sqlOf: SqlOf): ((query: WireQuery) => Framed) =>
+	(sent: CallStatements): ((query: WireQuery) => Framed) =>
 	(query: WireQuery): Framed => {
-		if (query._tag === "control") {
-			return { kind: "text", text: controlText(servedSession, query.control) }
+		const role = roleOf(sent)(query)
+		switch (role?.role) {
+			case "control":
+				return { kind: "text", text: controlText(servedSession, role.control) }
+			case "statement":
+				return { kind: "statement", label: role.planned.label }
+			case "prologue":
+				return {
+					kind: "prologue",
+					params: textsOfParams(query._tag === "control" ? [] : query.params)
+				}
+			case undefined:
+				throw new Error("the flight sends a query its call does not")
 		}
-		const sql = sentSql(query)
-		const known = Arr.some(plannedOf(call), (planned) => sqlOf(planned) === sql)
-		return known
-			? { kind: "text", text: sql }
-			: { kind: "prologue", params: textsOfParams(query.params) }
 	}
 
 /** A failure of the wire as plain data, compared structurally. */
@@ -526,15 +593,13 @@ const alongsideValue = (ran: Alongside<undefined, never>): Value => {
 export const callOf = (
 	session: Session,
 	call: Call,
-	sqlOf: SqlOf,
+	sent: CallStatements,
 	prologue: Prologue
 ): Effect.Effect<Value, Failure> => {
 	const frame = frameOf(call.frame, prologue)
-	const served = (planned: Planned): BatchStatement =>
-		preparedStatement(prepared(sqlOf(planned)), [])
-	const oneShot = (planned: Planned): BatchStatement => oneShotStatement(sqlOf(planned), [])
+	const statement = (planned: Planned): BatchStatement => plannedFor(sent, planned)
 	if (call.kind === "framed") {
-		return Effect.mapBoth(runFramed(session, frame, Arr.map(call.statements, served)), {
+		return Effect.mapBoth(runFramed(session, frame, Arr.map(call.statements, statement)), {
 			onSuccess: (outcomes): Value => ({ kind: "outcomes", rows: outcomeRows(outcomes) }),
 			onFailure: failureData
 		})
@@ -542,8 +607,8 @@ export const callOf = (
 	return Effect.mapBoth(
 		runAlongside(
 			session,
-			Arr.map(call.alone, oneShot),
-			Arr.map(call.statements, oneShot),
+			Arr.map(call.alone, statement),
+			Arr.map(call.statements, statement),
 			() => Result.succeed({ statements: [], value: undefined }),
 			alongsideTransactions[call.frame]
 		),

@@ -99,8 +99,8 @@ export interface SentFlight {
 export interface ScriptedSession extends Session {
 	/** Every flight sent, in order. */
 	readonly flights: () => ReadonlyArray<SentFlight>
-	/** The SQL of every statement a committed transaction ran, or that committed alone, in commit order. */
-	readonly committed: () => ReadonlyArray<string>
+	/** Every statement a committed transaction ran, or that committed alone, in commit order. */
+	readonly committed: () => ReadonlyArray<BatchStatement>
 	/** The CancelRequests sent. */
 	readonly cancels: () => number
 	/** The server holds a transaction open. */
@@ -222,7 +222,7 @@ interface Running {
 export const scriptedSession = (script: Script, options: ScriptedOptions): ScriptedSession => {
 	const delivery = options.delivery
 	const flights: Array<SentFlight> = []
-	const committed: Array<string> = []
+	const committed: Array<BatchStatement> = []
 	/**
 	 * Where the session stands as its client sees it (session.ts SessionState), moved only as sessionTransitions says:
 	 * ended once the client read the connection's end, or destroyed it.
@@ -238,7 +238,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	let tx: "idle" | "open" | "aborted" = "idle"
 	let doomed = false
 	/** The statements the open transaction ran. */
-	let pending: Array<string> = []
+	let pending: Array<BatchStatement> = []
 	let running: Running | undefined
 	const statementAnswer = script.statement
 
@@ -249,11 +249,11 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		pending = []
 	}
 
-	const ran = (sql: string): void => {
+	const ran = (query: BatchStatement): void => {
 		if (tx === "open") {
-			pending.push(sql)
+			pending.push(query)
 		} else {
-			committed.push(sql)
+			committed.push(query)
 		}
 	}
 
@@ -308,17 +308,17 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		}
 		switch (answer._tag) {
 			case "rows":
-				ran(sentSql(query))
+				ran(query)
 				return { _tag: "answer", answer: result("SELECT", answer.rows) }
 			case "doomed":
 				if (tx !== "open") {
 					return { _tag: "answer", answer: refusal(deferredViolation) }
 				}
 				doomed = true
-				ran(sentSql(query))
+				ran(query)
 				return { _tag: "answer", answer: result("SELECT", answer.rows) }
 			case "nullCell":
-				ran(sentSql(query))
+				ran(query)
 				return { _tag: "answer", answer: { _tag: "unreadable", command: "SELECT" } }
 			case "refused":
 				if (tx === "open") {
@@ -505,7 +505,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 				? result("SELECT", [[sentSql(query)]])
 				: refusal(cancelled)
 		if (answer._tag === "result" && query !== undefined && query._tag !== "control") {
-			ran(sentSql(query))
+			ran(query)
 		} else if (tx === "open") {
 			tx = "aborted"
 		}

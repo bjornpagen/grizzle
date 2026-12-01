@@ -141,7 +141,7 @@ const runOnce = (
 	k: Case<FlightFeature>
 ): Interruption | undefined => {
 	const run = runScripted(c, timing, sqlOf)
-	const observations = observationsOf(c, run, (sql) => sql)
+	const observations = observationsOf(c, run)
 	if (observations === undefined) {
 		return undefined
 	}
@@ -152,12 +152,12 @@ const runOnce = (
 		)
 	}
 	const session = run.session
-	const framed = framedOf(c.call, sqlOf)
+	const framed = framedOf(run.sent)
 	const sent: ReadonlyArray<ReadonlyArray<Framed>> = Arr.map(session.flights(), (flight) =>
 		Arr.map(flight.pipeline, framed)
 	)
 	const answers = callAnswers(c.call, session.flights())
-	assert.deepEqual(sent, framingOf(c.call, sqlOf, answers.endSent), "the flights' texts")
+	assert.deepEqual(sent, framingOf(c.call, answers.endSent), "the flights' queries")
 	assert.equal(session.open(), false, "the server holds no transaction open")
 	assert.equal(session.deliverable(), false, "every answer was read")
 	/**

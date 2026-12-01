@@ -6,6 +6,7 @@ import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ServedCalls } from "#adapter/db/handles.ts"
 import type { ChangeSource } from "#adapter/live/source.ts"
 import { loadServed } from "#adapter/served/load.ts"
+import type { BatchStatement } from "#adapter/wire/batch.ts"
 import { type CallError, type CallErrorKind } from "#compiler/live/index.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -20,7 +21,6 @@ import {
 	immediateDelivery,
 	rows,
 	scriptedSession,
-	sentSql,
 	type StatementAnswer
 } from "#test/support/flight/scripted.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
@@ -136,10 +136,11 @@ export const retryOf = (kind: CallErrorKind): "safe" | "never" => {
  */
 export const sessionOf = (c: Case, ctx: Pick<ServedDbContext, "prologue">) => {
 	const fault = c.fault
-	const prologue = new Set<string>([ctx.prologue.fence.text.sql, ctx.prologue.enter.sql])
-	const answer = (sql: string): StatementAnswer => {
-		if (prologue.has(sql)) {
-			return fault.kind === "fence refused by a migration" && sql === ctx.prologue.fence.text.sql
+	/** The prologue's fence is its own statement, its enter a served statement of its text. */
+	const answer = (query: BatchStatement): StatementAnswer => {
+		const fence = query === ctx.prologue.fence
+		if (fence || (query._tag === "prepared" && query.text === ctx.prologue.enter)) {
+			return fault.kind === "fence refused by a migration" && fence
 				? {
 						_tag: "refused",
 						error: serverError({ ...nothingReported, sqlstate: fenceRefusal("lock", "migrating") })
@@ -172,7 +173,7 @@ export const sessionOf = (c: Case, ctx: Pick<ServedDbContext, "prologue">) => {
 	return scriptedSession(
 		{
 			...answeringScript,
-			statement: (query) => answer(sentSql(query)),
+			statement: answer,
 			commit: () =>
 				fault.kind === "COMMIT refused"
 					? serverError({ ...nothingReported, sqlstate: "40001" })

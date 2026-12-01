@@ -26,9 +26,10 @@ import {
 	layoutOf,
 	type Observation,
 	observed,
-	prologueIn
+	prologueIn,
+	callStatements
 } from "#test/support/flight/model.ts"
-import { observationsOf, plannedBySql, runScripted } from "#test/support/flight/run.ts"
+import { observationsOf, runScripted } from "#test/support/flight/run.ts"
 import { runAlone } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -113,7 +114,9 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 									if (interruption.at !== undefined) {
 										tapped.gate.hold(interruption.at, { kind: "type", type: "Z" })
 									}
-									const fiber = yield* Effect.forkScoped(callOf(session, c.call, sqlOf, prologue))
+									const fiber = yield* Effect.forkScoped(
+										callOf(session, c.call, callStatements(c.call, sqlOf), prologue)
+									)
 									yield* Effect.addFinalizer(() =>
 										Effect.sync(() => {
 											tapped.gate.release()
@@ -206,10 +209,9 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 						const compare = (c: FlightCase, k: number | undefined, cx: Case<ScriptedFeature>) =>
 							Effect.gen(function* () {
 								const sqlOf = sqlOver(schema, c)
-								const bySql = plannedBySql(c, sqlOf)
 								const writes = writing(c)
 								const run = runScripted(c, { interruptAfter: k }, sqlOf)
-								const observations = observationsOf(c, run, (sql) => bySql.get(sql)?.label ?? sql)
+								const observations = observationsOf(c, run)
 								if (observations === undefined) {
 									return { blocked: true, at: undefined }
 								}

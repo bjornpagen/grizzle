@@ -14,10 +14,12 @@ import {
 	type Observation,
 	observed,
 	type Planned,
-	plannedOf,
 	prologueRefusal,
+	roleOf,
+	type CallStatements,
 	type SqlOf,
 	type StepAnswer,
+	callStatements,
 	stepAnswer,
 	type Value
 } from "#test/support/flight/model.ts"
@@ -26,7 +28,6 @@ import {
 	refusedAnswer,
 	rows,
 	type ScriptedSession,
-	sentSql,
 	type StatementAnswer,
 	scriptedSession
 } from "#test/support/flight/scripted.ts"
@@ -55,10 +56,6 @@ const answerOf = (planned: Planned): StatementAnswer => {
 	}
 }
 
-/** The planned statement of each SQL text the case sends. */
-export const plannedBySql = (c: FlightCase, sqlOf: SqlOf): ReadonlyMap<string, Planned> =>
-	new Map(Arr.map(plannedOf(c.call), (planned) => [sqlOf(planned), planned]))
-
 /**
  * What a prologue step answers on the scripted server, a lock or the guard's statement: a lock no row, the guard's one
  * row when it takes on the role.
@@ -80,27 +77,22 @@ const prologueAnswerOf = (step: FenceStep, answer: StepAnswer): StatementAnswer 
 }
 
 /**
- * A stepped scripted session that answers the case: each statement as its plan says, and the prologue's two
- * statements, whose SQL none of the case's has, as the case's prologue answer says.
+ * A stepped scripted session that answers the case, each statement by what it is (roleOf): one the case sends as its
+ * plan says, and a step of the prologue as the case's prologue answer says.
  */
-const sessionOf = (c: FlightCase, sqlOf: SqlOf): ScriptedSession => {
-	const bySql = plannedBySql(c, sqlOf)
+const sessionOf = (c: FlightCase, sent: CallStatements): ScriptedSession => {
 	const call = c.call
 	return scriptedSession(
 		{
 			statement: (query) => {
-				const sql = sentSql(query)
-				const planned = bySql.get(sql)
-				if (planned !== undefined) {
-					return answerOf(planned)
+				const role = roleOf(sent)(query)
+				if (role?.role === "statement") {
+					return answerOf(role.planned)
 				}
-				if (call.kind === "framed" && sql === flightPrologue.fence.text.sql) {
-					return prologueAnswerOf("lock", stepAnswer(call.prologue, "lock"))
+				if (call.kind === "framed" && role?.role === "prologue") {
+					return prologueAnswerOf(role.step, stepAnswer(call.prologue, role.step))
 				}
-				if (call.kind === "framed" && sql === flightPrologue.enter.sql) {
-					return prologueAnswerOf("guard", stepAnswer(call.prologue, "guard"))
-				}
-				throw new Error(`the case sends no statement ${sql}`)
+				throw new Error("the case sends no such statement")
 			},
 			begin: () =>
 				c.begin === "refused"
@@ -114,6 +106,8 @@ const sessionOf = (c: FlightCase, sqlOf: SqlOf): ScriptedSession => {
 
 export interface ScriptedRun {
 	readonly session: ScriptedSession
+	/** The statements the case sends, each standing for its planned statement (CallStatements). */
+	readonly sent: CallStatements
 	readonly driven: Driven<Value, Failure>
 }
 
@@ -121,22 +115,24 @@ export interface ScriptedRun {
  * One run of a flight case on a scripted session (scripted.ts), driven at a timing (drive.ts), and what it observed.
  */
 export const runScripted = (c: FlightCase, timing: Timing, sqlOf: SqlOf): ScriptedRun => {
-	const session = sessionOf(c, sqlOf)
+	const sent = callStatements(c.call, sqlOf)
+	const session = sessionOf(c, sent)
 	return {
 		session,
-		driven: drive(session, callOf(session, c.call, sqlOf, flightPrologue), timing)
+		sent,
+		driven: drive(session, callOf(session, c.call, sent, flightPrologue), timing)
 	}
 }
 
 /**
  * The run's observation and the model's prediction of it, or undefined for a run that blocked without an
- * interruption. `labelOf` reads a committed statement's SQL back as its label. The prologue enters a role and writes
- * nothing, so what the run committed is the case's statements, as the model states it.
+ * interruption. A committed statement reads back as the label of the planned statement it stands for (roleOf). The
+ * prologue enters a role and writes nothing, so what the run committed is the case's statements, as the model states
+ * it.
  */
 export const observationsOf = (
 	c: FlightCase,
-	run: ScriptedRun,
-	labelOf: (sql: string) => string
+	run: ScriptedRun
 ):
 	| {
 			readonly model: Observation
@@ -155,13 +151,18 @@ export const observationsOf = (
 		model: expected(c, answers.delivered, answers.made, interruption, answers.endSent),
 		run: observed(
 			driven.exit,
-			Arr.map(
-				Arr.filter(
-					session.committed(),
-					(sql) => sql !== flightPrologue.fence.text.sql && sql !== flightPrologue.enter.sql
-				),
-				labelOf
-			),
+			Arr.flatMap(session.committed(), (statement) => {
+				const role = roleOf(run.sent)(statement)
+				switch (role?.role) {
+					case "statement":
+						return [role.planned.label]
+					case "prologue":
+						return []
+					case "control":
+					case undefined:
+						throw new Error("the session committed a statement the case does not send")
+				}
+			}),
 			session.state() !== "open",
 			session.cancels()
 		),
