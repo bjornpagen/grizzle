@@ -194,7 +194,7 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
  * Every roster a type reads codes of: a closed id's and a set's own, a variant's tag's and those of each of its arms'
  * fields, through domains.
  */
-const rostersIn = (type: ScalarType): ReadonlyArray<Roster> => {
+export const rostersIn = (type: ScalarType): ReadonlyArray<Roster> => {
 	const base = baseOf(type)
 	if (base.carrier === "variant") {
 		return [

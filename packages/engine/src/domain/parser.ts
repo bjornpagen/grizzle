@@ -1,101 +1,94 @@
 /**
- * A consumer's domain parsed on the host (domainParserOf): its checked mint, the one parse of a value of its base
- * into its host type at a boundary, where mintOf(key) is the unchecked one. Its checker is a fact of the domain value
- * alone, derived where the parser is built: the domain's type as a schema's compile types it, every level's predicate
- * a host-evaluable table (scalar/compute/total.ts schemaEnvOf, over the roster a closed id below it reads and a pattern
- * table of its own), the codes of that roster, first drawn, and the automata its patterns are matched by; the parse runs
- * the one judgment of a value's domain on the host (runtime/write/witness.ts outsideDomain) over it. No file holds a
- * checker, so a module that builds a parser reads nothing `grizzle generate` writes: a configuration whose modules build
- * parsers loads whatever its migrations directory holds, and the generate that rewrites that directory always runs.
+ * A field's values parsed on the host (fieldParserOf): the checked mint of a consumer's domain and the parse of any
+ * other stored type, the one parse of a value of its base into its host type at a boundary, where mintOf(key) is the
+ * unchecked one. Its checker is a fact of the field value alone, derived where the parser is built: the field's type
+ * as a schema's compile types it, every domain's predicate a host-evaluable table (scalar/compute/total.ts
+ * schemaEnvOf, over the rosters its type reads and a pattern table of its own), the codes of those rosters, first
+ * drawn, and the automata its patterns are matched by; the parse runs the one judgment of a value's domain on the host
+ * (runtime/write/witness.ts outsideDomain) over it. No file holds a checker, so a module that builds a parser reads
+ * nothing `grizzle generate` writes: a configuration whose modules build parsers loads whatever its migrations
+ * directory holds, and the generate that rewrites that directory always runs.
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Result as Public } from "effect"
-import { carrierSpecOf } from "#compiler/codec/scalar.ts"
-import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
+import { carrierSpecOf, rostersIn } from "#compiler/codec/scalar.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import type { CodecFault } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
-import type { PublicResult } from "#compiler/core/public-result.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
-import { rosterOf } from "#compiler/ir/scalar.ts"
-import { outsideDomain, judgeOf } from "#compiler/runtime/write/witness.ts"
+import { typeLabel } from "#compiler/ir/scalar.ts"
+import { judgeOf, outsideDomain } from "#compiler/runtime/write/witness.ts"
 import { schemaEnvOf } from "#compiler/scalar/compute/total.ts"
+import { admitMintKey } from "#compiler/scalar/domain.ts"
 import { describeFieldOrThrow, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { admitValue } from "#compiler/scalar/values/identity.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
-import type { Facts } from "#compiler/types/core/phantom.ts"
-import type { Domain, FieldBase, Infer } from "#compiler/types/fields/field.ts"
-import type { DomainParseRefused } from "#compiler/types/schema/evaluation.ts"
 
 /**
- * A domain's checked mint (domainParserOf): the domain itself, the descriptor a field of it is declared by, so
- * a consumer that stores what it parses (den's step inputs) types its column by the domain, whose domain PostgreSQL
- * holds every write to and whose column delivers the host type; and its parse, a value of its base B as its host value
- * under the key K where the domain holds it, else the domain Name's refusal (DomainParseRefused).
+ * A value a field's type refuses on the host, as PostgreSQL refuses it before it stores it: one of no value of its base
+ * type, which the type's input function refuses, by the codec's fault (ValueRefused); or one outside its domain, a
+ * consumer's domain's predicate, a pattern or a variant's arm check, which a domain's CHECK refuses (23514,
+ * DomainRefused).
  */
-export interface DomainParser<
-	Name extends string,
-	B extends FieldBase,
-	K extends symbol,
-	Proved extends ReadonlyArray<keyof Facts>
-> {
-	readonly domain: Domain<Name, B, K, Proved>
-	readonly parse: (value: Infer<B>) => Public.Result<Marked<Infer<B>, K>, DomainParseRefused<Name>>
+export type FieldRefused =
+	| { readonly _tag: "ValueRefused"; readonly fault: CodecFault }
+	| { readonly _tag: "DomainRefused" }
+
+/**
+ * A field's parse (fieldParserOf): its type as PostgreSQL names it, which a refusal names, and the parse of a value
+ * into its host type H, the value itself where the field's type holds it, else its refusal.
+ */
+interface FieldParser<H> {
+	readonly label: string
+	readonly parse: (value: unknown) => Result.Result<H, FieldRefused>
 }
 
 /**
- * domainParser(domain, key), the shell's runtime entry's, over `answer`, its spelling of a caller's Result: the
- * domain's checked mint, its checker derived once, here (see the header). `parse(value)` reads the value as its
- * base's type by the admission every caller's value of a field meets (scalar/values/identity.ts admitValue), under the
- * codes of the roster a closed id below it reads, holds it to the domain's type by the one judgment of a value's
- * domain on the host, over its patterns' automata (runtime/write/witness.ts outsideDomain), and mints it under `key`
- * (core/brand.ts hostMintOf), or refuses it by the domain's refusal: ValueRefused by the codec's fault, DomainRefused
- * outside its predicate or its base's refinements, each as PostgreSQL refuses it. The key is the one mintOf takes,
- * refused as mintOf refuses it, so only its holder builds a parser; a descriptor that is no domain, which a JavaScript
- * caller may pass, is refused as MalformedDescription, as a builder refuses one, and a domain whose predicate does not
- * type, as its schema's compile refuses it.
+ * The parse of `field`'s values, its checker derived once, here (see the header), under `keys`, the keys a mint into
+ * the field takes (types/fields MintKey), one for each consumer's domain of its chain, its own first, each refused as
+ * mintOf refuses it, so only the holder of a domain's keys builds its parser; a field of no consumer's domain takes
+ * none. `parse(value)` reads the value as its base's type by the admission every caller's value of a field meets
+ * (scalar/values/identity.ts admitValue), under the codes of the rosters its type reads, and holds it to the field's
+ * type by the one judgment of a value's domain on the host, over its patterns' automata (runtime/write/witness.ts
+ * outsideDomain): the value itself where both hold it, its host value H, else its refusal (FieldRefused). A value that
+ * is no descriptor, which a JavaScript caller may pass, is refused as MalformedDescription, as a builder refuses one,
+ * and a domain whose predicate does not type, as its schema's compile refuses it.
  */
-export const domainParserOf = <
-	Name extends string,
-	B extends FieldBase,
-	K extends symbol,
-	Proved extends ReadonlyArray<keyof Facts>
->(
-	domain: Domain<Name, B, K, Proved>,
-	key: NoInfer<K>,
-	answer: PublicResult
-): DomainParser<Name, B, K, Proved> => {
-	const loc = captureLoc("domainParser", [])
-	const mint = hostMintOf(key)
-	const described = describeFieldOrThrow(domain, loc)
-	const { desc } = described
-	if (desc.kind !== "domain") {
-		throw malformedDescription(loc, "a domain, domain<typeof key>()(name, base, predicate)")
-	}
-	const roster = rosterOf(described.scalar)
+export const fieldParserOf = <H>(field: unknown, keys: ReadonlyArray<unknown>): FieldParser<H> => {
+	const loc = captureLoc("schemaOf", [])
+	const described = describeFieldOrThrow(field, loc)
+	admitMintKey(
+		described.scalar,
+		keys,
+		loc,
+		"schemaOf(field): a field of no consumer's domain takes no key",
+		"schemaOf(field, ...keys)"
+	)
+	const rosters = rostersIn(described.scalar)
 	const patterns = new AnalyzedPatterns()
-	const typed = orThrow(
+	const type = orThrow(
 		scalarTypeOf(
-			desc,
-			schemaEnvOf((name) => (roster?.closed === name ? roster : undefined), patterns, new Map()),
+			described.desc,
+			schemaEnvOf((name) => rosters.find((roster) => roster.closed === name), patterns, new Map()),
 			loc
 		)
 	)
-	const type = typed
-	const spec = carrierSpecOf(type, firstCodebook(roster === undefined ? [] : [roster]))
+	const spec = carrierSpecOf(type, firstCodebook(rosters))
 	const judge = judgeOf(new Map(), patterns)
-	const judged = [{ name: domain.name, type, writing: { kind: "caller" } }] as const
-	const parsed = (
-		value: Infer<B>
-	): Result.Result<Marked<Infer<B>, K>, DomainParseRefused<Name>> => {
-		const read = admitValue(spec, value)
-		if (!read.ok) {
-			return Result.err({ _tag: "ValueRefused", domain: domain.name, fault: read.error })
+	const judged = [{ name: "value", type, writing: { kind: "caller" } }] as const
+	/** The claim the parse proves: a value both admission and the judgment hold is one of the field's host type. */
+	const held = nominal<unknown, H>()
+	return Object.freeze({
+		label: typeLabel(type),
+		parse: (value: unknown): Result.Result<H, FieldRefused> => {
+			const read = admitValue(spec, value)
+			if (!read.ok) {
+				return Result.err({ _tag: "ValueRefused", fault: read.error })
+			}
+			return outsideDomain(judge, judged, () => read.value) === undefined
+				? Result.ok(held(value))
+				: Result.err({ _tag: "DomainRefused" })
 		}
-		return outsideDomain(judge, judged, () => read.value) === undefined
-			? Result.ok(mint(value))
-			: Result.err({ _tag: "DomainRefused", domain: domain.name })
-	}
-	return Object.freeze({ domain: domain, parse: (value: Infer<B>) => answer(parsed(value)) })
+	})
 }

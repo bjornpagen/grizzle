@@ -38,6 +38,7 @@ import {
 	type ExactFeature,
 	exactGen,
 	exactImageOf,
+	hostImageOf,
 	narrowBound,
 	identityOf,
 	imageOf,
@@ -539,7 +540,8 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 /**
  * A variant's one equality is its identity, the equality its digest keys (scalar/variant-digest.ts): -0 apart from 0,
  * every NaN one, a text by its bytes. GROUP BY, a self-join and the digest partition a case's cells alike, as the
- * reference model's identity does, and each image is the reference model's; a ratio made of a parameter and of its
+ * reference model's identity does, and each image is the reference model's and the host's digest of the value
+ * (digestOf); a ratio made of a parameter and of its
  * negation have one image exactly where the parameter is NaN.
  */
 export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
@@ -581,6 +583,14 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
 									Arr.map(cells, (cell) => [cell.id, imageOf(cell.value)]),
 									"each cell's image is the reference model's"
+								)
+								assert.deepEqual(
+									Arr.map(cells, (cell) => [
+										cell.id,
+										Sha256.toHex(Result.getOrThrow(hostImageOf(cell.value)))
+									]),
+									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
+									"each cell's image the host computes of its value is PostgreSQL's, byte for byte"
 								)
 								const imaged = yield* writeAnswerOf(
 									db.workload.imaged.once({
@@ -692,6 +702,12 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 			replacement:
 				'\t\t\treturn call("int8send", [floatImage(binary("+", x, lit.float(0, types.double)), floatOf(type))])\n',
 			why: "A float's image is taken of the float plus 0, which IEEE 754 makes 0 of -0: a zero and its negation take one image, -0 no longer apart from 0."
+		},
+		{
+			file: "packages/engine/src/scalar/variant-digest.ts",
+			original: "\t\t\treturn bigEndian(floatBits(Number(value)), 8)\n",
+			replacement: "\t\t\treturn bigEndian(floatBits(Number(value) + 0), 8)\n",
+			why: "The host images a float by its plain IEEE value, which makes 0 of -0: a cell of -0 takes 0's image on the host, where PostgreSQL's digest holds it apart."
 		}
 	]
 })

@@ -1,37 +1,83 @@
+import * as Effect from "effect/Effect"
+import type * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import { toResult } from "#adapter/engine.ts"
 import {
-	type Domain,
-	type DomainParser,
-	domainParserOf,
-	type Facts,
-	type FieldBase
+	type CodecFault,
+	fieldParserOf,
+	type FieldBase,
+	type Infer,
+	type MintKey,
+	type NoWriting,
+	type Sha256,
+	type Unmarked,
+	type VariantField,
+	variantDigestOf,
+	type VariantValueOf
 } from "#compiler/plan/domain.ts"
 
 /**
- * Public barrel: a consumer's domain's checked mint (engine domain/parser.ts), which the domain entry
- * @bjornpagen/grizzle/domain re-exports, apart from the runtime entry, so a process that serves a login and parses no
- * domain's values loads none of the text analysis and the predicate lowering a checker is derived by.
+ * Public barrel: a stored type's host codec (engine domain/parser.ts, domain/digest.ts), which the domain entry
+ * @bjornpagen/grizzle/domain re-exports, apart from the runtime entry, so a process that serves a login and decodes no
+ * stored type's values loads none of the text analysis and the predicate lowering a checker is derived by.
  */
 
 /**
- * domainParser(domain, key): the domain's checked mint, the one parse of a value of its base into its host type at a
- * boundary, where mintOf(key) is the unchecked one. Its checker is derived from the domain itself where the parser is
- * built (engine domain/parser.ts domainParserOf): no file holds it, so a module that builds a parser, and a
- * configuration whose modules import that module, read nothing `grizzle generate` writes. A domain whose predicate
- * does not type is refused, thrown, as its schema's compile refuses it. Its `domain` is the domain, which a consumer
- * storing what it parses types its column by, and `parse(value)` a Result of the value under the key, or the domain's
- * refusal (DomainParseRefused): ValueRefused by the codec's fault, DomainRefused outside its predicate or its base's
- * refinements, as PostgreSQL refuses each. Its key is the domain's own, which mintOf takes, so only its holder builds
- * one, beside its mint: `export const sittingKeyParser = gDomain.domainParser(SittingKey, sittingKeyKey)`.
+ * schemaOf(field, ...keys): the Effect Schema of a stored type's values, the one decode of a value from outside, a
+ * request's, a step input's, a wire's, into the field's host type, where mintOf(key) is the unchecked mint: a
+ * consumer's domain, a closed id, a refined text, a variant, any field a relation declares. Its checker is derived from
+ * the field where the schema is built (engine domain/parser.ts fieldParserOf), so no file holds it, and a module that
+ * builds one reads nothing `grizzle generate` writes. It decodes a value exactly where PostgreSQL would store it in a
+ * column of the field: one of no value of its base's type is refused by the codec's fault, one outside a domain's
+ * predicate, a pattern or an arm's check by the domain, each an InvalidValue naming the type; any other value is
+ * itself, its host type, `Marked<bigint, typeof centsKey>` for a domain over int8. Its encoded side is the host type
+ * under no consumer's key (Unmarked), so `Schema.BigInt.pipe(Schema.decodeTo(schemaOf(Cents, centsKey)))` decodes a
+ * wire's decimal text. `keys` are the keys a mint into the field takes, its own first, then its base's (MintKey), each
+ * refused as mintOf refuses it, so only their holder builds a domain's schema, beside its mint: `export const Cents =
+ * gDomain.schemaOf(CentsField, centsKey)`; a field of no consumer's domain takes none. A domain whose predicate does not
+ * type is refused, thrown, as its schema's compile refuses it.
  */
-export const domainParser = <
-	Name extends string,
-	B extends FieldBase,
-	K extends symbol,
-	Proved extends ReadonlyArray<keyof Facts>
->(
-	domain: Domain<Name, B, K, Proved>,
-	key: NoInfer<K>
-): DomainParser<Name, B, K, Proved> => domainParserOf(domain, key, toResult)
+export const schemaOf = <F extends FieldBase & NoWriting>(
+	field: F,
+	...keys: MintKey<F>
+): Schema.Codec<Infer<F>, Unmarked<Infer<F>>> => {
+	const parser = fieldParserOf<Infer<F>>(field, keys)
+	return Schema.declareConstructor<Infer<F>, Unmarked<Infer<F>>>()(
+		[],
+		() => (input, _, options) => {
+			const parsed = parser.parse(input)
+			if (parsed.ok) {
+				return Effect.succeed(parsed.value)
+			}
+			const refusal = parsed.error
+			return Effect.fail(
+				new SchemaIssue.InvalidValue(
+					{
+						message:
+							refusal._tag === "ValueRefused"
+								? `no value of ${parser.label} (${refusal.fault})`
+								: `a value outside ${parser.label}`
+					},
+					input,
+					options
+				)
+			)
+		},
+		{ expected: parser.label }
+	)
+}
 
-export type { DomainParser, DomainParseRefused } from "#compiler/plan/domain.ts"
+/**
+ * digestOf(variant): a variant's identity image of a host value, `variant.digest` as PostgreSQL computes it
+ * (scalar/variant-digest.ts), byte for byte: the SHA-256 of its arm's handle's digest and each of its fields'
+ * fixed-width images, so a host that holds a value names the row a generated `digest` field keys it by. A value its
+ * column would refuse, a text holding NUL, an int8 past its range, is refused by the codec's fault, as no row holds
+ * it. A variant of an arm whose field has no image is refused, thrown, as its `digest` term is refused.
+ */
+export const digestOf = <Name extends string, C, Arms>(
+	variant: VariantField<Name, C, Arms>
+): ((value: VariantValueOf<Arms>) => Result.Result<Sha256, CodecFault>) => {
+	const digest = variantDigestOf(variant)
+	return (value) => toResult(digest(value))
+}

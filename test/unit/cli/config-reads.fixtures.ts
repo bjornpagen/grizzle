@@ -45,10 +45,11 @@ export const shapes: Gen<Shape> = (source) =>
 	)
 
 /** The project's flow module, which decodes a step's input through the key holder's checked mint where it is declared. */
-const flowsText = (imports: string): string => `${imports}import { centsParser } from "./parsers.ts"
+const flowsText = (imports: string): string => `${imports}import * as Schema from "effect/Schema"
+import { centsSchema } from "./parsers.ts"
 
 /** A step's input decoded through the checked mint where the flow is declared, as den's domainInput decodes it. */
-export const fee = centsParser.parse(5n)
+export const fee = Schema.decodeUnknownSync(centsSchema)(5n)
 `
 
 /** The project's modules, each by its file name within the project, its flow's module importing `imports` first. */
@@ -63,8 +64,8 @@ export const Cents = g.domain<typeof centsKey>()("Cents", g.int8, (c) => g.Num.w
 	"parsers.ts": `import * as gDomain from "@bjornpagen/grizzle/domain"
 import { Cents, centsKey } from "./domains.ts"
 
-/** The key holder's checked mint of Cents. */
-export const centsParser = gDomain.domainParser(Cents, centsKey)
+/** The key holder's checked mint of Cents, its schema. */
+export const centsSchema = gDomain.schemaOf(Cents, centsKey)
 `,
 	"schema.ts": `import * as g from "@bjornpagen/grizzle"
 import { Cents } from "./domains.ts"

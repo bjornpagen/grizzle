@@ -103,7 +103,7 @@ export const domainPredicateTable = (
  * field of the domain types it (domainPredicateTable), by `patterns`, its compile's table, each literal in it typed
  * by this environment; `declared` the tables its compile lowered once already, by domain name, read before any
  * domain's predicate is lowered again. The one environment a schema's fields (analysis/schema.ts) and a domain's
- * host parse (domain/parser.ts domainParserOf) are typed by.
+ * host parse (domain/parser.ts fieldParserOf) are typed by.
  */
 export const schemaEnvOf = (
 	roster: RosterLookup,

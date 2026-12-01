@@ -80,9 +80,9 @@ export const aProgramOverTheDomainEntryLoadsModulesOfTheDomainZonesAlone = prope
 			{
 				file: "packages/engine/src/plan/domain.ts",
 				original:
-					'export { type DomainParser, domainParserOf } from "#compiler/domain/parser.ts"\n',
+					'export { fieldParserOf } from "#compiler/domain/parser.ts"\n',
 				replacement:
-					'export { type DomainParser, domainParserOf } from "#compiler/domain/parser.ts"\nexport { quoteIdent } from "#compiler/plan/common.ts"\n',
+					'export { fieldParserOf } from "#compiler/domain/parser.ts"\nexport { quoteIdent } from "#compiler/plan/common.ts"\n',
 				why: "The domain facade re-exports the compile's facade beside the parser: the domain entry loads the schema's compile, the checker and the install code beneath it."
 			}
 		]

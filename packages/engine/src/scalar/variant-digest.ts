@@ -27,7 +27,8 @@
  *
  * PostgreSQL computes it as `sha256(CASE (x)."tag" WHEN <code> THEN '\x<the handle's digest>'::bytea || <each field's
  * image> … END)` (lower/conservative/expr/variant.ts), every function IMMUTABLE, so the image stands in a generated
- * column, a check and a query; the host computes the same bytes (hostVariantDigest).
+ * column, a check and a query; the host computes the same bytes (hostVariantDigest), a generated field's fill and a
+ * caller's digest of a value it holds (domain/digest.ts variantDigestOf, the domain entry's digestOf).
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { baseOf, type ScalarType, type VariantInfo } from "#compiler/ir/scalar.ts"
@@ -84,6 +85,10 @@ export const digestPartOf = (t: ScalarType): DigestPart | undefined => {
 			return undefined
 	}
 }
+
+/** The refusal of a digest of a variant whose arm holds a field of no image, its term's and its host image's. */
+export const undigestible =
+	"a variant's digest images booleans, integers, floats, texts, digests and closed ids: an arm whose field is of another type has none"
 
 /** Whether every field of every arm of `variant` has an image: what a digest of it is typed over. */
 export const digestible = (variant: VariantInfo): boolean =>

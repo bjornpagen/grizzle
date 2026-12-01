@@ -87,16 +87,6 @@ export interface ValueRefused<R> {
 }
 
 /**
- * A value the domain `domain` refuses on the host (domain/parser.ts domainParserOf), as PostgreSQL refuses it
- * before it stores it: one of no value of its base's type, which the type's input function refuses, by the codec's fault
- * (ValueRefused's); or one outside its domain, its predicate or its base's refinements, a pattern or a domain below
- * it, which the domain's CHECK refuses (23514, DomainRefused's).
- */
-export type DomainParseRefused<Name extends string> =
-	| { readonly _tag: "ValueRefused"; readonly domain: Name; readonly fault: CodecFault }
-	| { readonly _tag: "DomainRefused"; readonly domain: Name }
-
-/**
  * A row's evaluation over S: each generated field of its relation, its value or NULL, null; each row check of its
  * relation, its verdict; and whether its source selects it, the truth of the source's predicate, a relation's being
  * select(R, TRUE). Each item is its own Result, Effect's, so an item the host cannot evaluate leaves the others theirs.

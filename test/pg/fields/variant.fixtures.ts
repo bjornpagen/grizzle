@@ -3,6 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, recorded, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, type Ordering as Ord, String as Str } from "effect"
+import { digestOf } from "#adapter/public/domain.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import {
@@ -57,6 +58,9 @@ const Value = variant(
 
 /** A value of the variant: its tagged union. */
 type Held = VariantValueOf<typeof Value.arms>
+
+/** The variant's identity image of a host value, Value.digest as the host computes it (the domain entry's digestOf). */
+export const hostImageOf = digestOf(Value)
 
 /**
  * One cell per id, the variant's value as a plain field, and its tag as an ordinary field PostgreSQL generates from it

@@ -254,7 +254,6 @@ export type {
 	AdmittedRow,
 	CheckNameOf,
 	CheckVerdict,
-	DomainParseRefused,
 	DomainRefused,
 	EvaluatedRow,
 	GeneratedFieldOf,

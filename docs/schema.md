@@ -142,18 +142,21 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `Marked<Numeric, typeof gradedKey>`, and a write of a grade takes nothing else. A key is a unique symbol, one per
   domain: a key of type `symbol` is a type error, and `mintOf` refuses a registered one, which `Symbol.for` gives any
   module by its name.
-- **A domain's checked mint parses a value from outside.** `domainParser(Cents, centsKey)`
-  (`@bjornpagen/grizzle/domain`) derives the domain's checker from the domain itself, once, where it is built:
-  its type as a schema's compile types it, its predicate a table the host evaluates and the automata of its patterns.
-  It reads a value of the base as PostgreSQL does before it stores it: a value of no value of the base's type is
-  `ValueRefused` by the codec's fault (a bigint past int8), one outside the domain's predicate or its base's
-  refinements `DomainRefused`, each at the domain, and any other value is minted under the key, `Marked<bigint, typeof
-  centsKey>`. Its `domain` is the domain, which a consumer that stores what it parses types its column by. It takes
-  the domain's own key, so only the key's holder builds it, beside the mint, where a boundary decodes the domain's
-  values, a request's or a step input's. The entry is apart from `@bjornpagen/grizzle/runtime`, so a process that
-  serves a login and parses no domain's values loads none of the text analysis a checker is derived by. No file holds
-  a checker, so a module that builds one, and a configuration whose modules reach that module, read nothing `grizzle
-  generate` writes.
+- **A stored type's schema decodes a value from outside.** `schemaOf(Cents, centsKey)`
+  (`@bjornpagen/grizzle/domain`) is the domain's checked mint, an Effect Schema whose checker is derived from the
+  field itself, once, where it is built: its type as a schema's compile types it, its predicates tables the host
+  evaluates and the automata of its patterns. It decodes a value exactly where PostgreSQL would store it in a column of
+  the field: a value of no value of the base's type (a bigint past int8) and one outside a domain's predicate, a
+  pattern or an arm's check are each an InvalidValue naming the type, and any other value is decoded as itself, under
+  the key, `Marked<bigint, typeof centsKey>`. Its encoded side is the base's host type under no key, so
+  `Schema.BigInt.pipe(Schema.decodeTo(schemaOf(Cents, centsKey)))` decodes a wire's decimal text. It takes the keys a
+  mint into the field takes, its own first, then its base's, so only their holder builds a domain's schema, beside the
+  mint, where a boundary decodes the domain's values, a request's or a step input's; a closed id, a refined text or a
+  variant of no consumer's domain takes none (`schemaOf(Email)`). `digestOf(Value)` beside it is a variant's identity
+  image of a host value, `Value.digest` as PostgreSQL computes it, byte for byte, or the codec's fault for a value no
+  column holds. The entry is apart from `@bjornpagen/grizzle/runtime`, so a process that serves a login and decodes no
+  stored type's values loads none of the text analysis a checker is derived by. No file holds a checker, so a module
+  that builds one, and a configuration whose modules reach that module, read nothing `grizzle generate` writes.
 - **A configuration reads nothing `grizzle generate` writes.** Every command refuses a configuration any module of
   which imports a file of its migrations directory (`ConfigReadsGenerated`, naming each file): a configuration that read
   one would stop loading as soon as a format change, a removal or a first generate left the file unreadable, and then the

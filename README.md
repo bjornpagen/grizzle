@@ -863,9 +863,11 @@ export const calls = (workspace: string) =>
 `Micros` above is a `domain`, PostgreSQL's DOMAIN: a type of its own over `int8`, with a check, whose values only the
 holder of `microsKey` can make, through `mintOf(microsKey)`. Two systems' ids, or cents and micros, never mix.
 
-`domainParser(Micros, microsKey)`, from `@bjornpagen/grizzle/domain`, is the checked mint: it parses a value from
-outside, a request's or a step input's, and refuses one PostgreSQL would refuse to store, `ValueRefused` or
-`DomainRefused`. It derives its checker from the domain where it is built, so no generated file holds one. Your
+`schemaOf(Micros, microsKey)`, from `@bjornpagen/grizzle/domain`, is the checked mint, an Effect Schema: it decodes a
+value from outside, a request's, a step input's or a wire's, and refuses one PostgreSQL would refuse to store. It
+takes any field, a closed id or a refined text with no key, and derives its checker from the field where it is built,
+so no generated file holds one. `digestOf(Variant)` beside it computes a variant's `digest` of a host value, byte for
+byte as PostgreSQL does. Your
 configuration never imports a file `grizzle generate` writes: one that does is refused (`ConfigReadsGenerated`), since
 it would stop loading when that file next changed format.
 
