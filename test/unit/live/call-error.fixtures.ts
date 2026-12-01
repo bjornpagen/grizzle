@@ -649,15 +649,18 @@ export const calledWith = (
 				cause._tag !== "ConnectionLost" && cause._tag !== "ServerError",
 				"a read's and a write's lease meets a refusal of a session alone"
 			)
-			return path === "a read"
-				? { error: readCallError(new ReadFailure({ reason: cause })), own: cause.message }
-				: { error: applyCallError(new TransportFailure({ reason: cause })), own: cause.message }
+			if (path === "a read") {
+				const read = new ReadFailure({ reason: cause })
+				return { error: readCallError(read), own: read.message }
+			}
+			const write = new TransportFailure({ reason: cause })
+			return { error: applyCallError(write), own: write.message }
 		}
 		case "a live source":
 		case "a live leader": {
 			assert.ok(cause._tag !== "LayerReleased", "a live source connects outside the pool")
 			const reason = path === "a live source" ? cause : new LeaderFailed({ reason: cause })
-			return { error: sourceCallError(reason, reason.message), own: cause.message }
+			return { error: sourceCallError(reason, reason.message), own: reason.message }
 		}
 	}
 }

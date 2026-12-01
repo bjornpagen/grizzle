@@ -1,10 +1,11 @@
 import { inspect } from "node:util"
 import { assert, lacksText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, eq } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Cause, Effect, Exit, Option, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Exit, Option } from "effect"
 import { startupVariableNames } from "#adapter/connection/environment.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { OpenError, type OpenReason } from "#adapter/errors/execution.ts"
 import {
 	ClaimRefused,
 	ConnectionEnvironmentRefused,
@@ -18,7 +19,7 @@ import { Db } from "#adapter/public/db.ts"
 import { DbLayer } from "#adapter/public/layer.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import { memoryEndpoint, memoryTransport } from "#test/support/memory-tls.ts"
-import { processEnvironment, valueMark } from "#test/support/process-env.ts"
+import { processEnvironment } from "#test/support/process-env.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import {
 	built,
@@ -212,12 +213,11 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 					const error = Cause.squash(exit.cause)
 					assert.ok(error instanceof OpenError, `the environment fails with ${String(error)}`)
 					assert.equal(error.stage, "config")
-					assert.ok(
-						error.reason instanceof ConnectionEnvironmentRefused,
-						`the environment's refusal is ${error.reason._tag}`
+					assertThat(
+						error.reason,
+						eq<OpenReason>(new ConnectionEnvironmentRefused({ variable: "PGREPLICATION" })),
+						"the environment's refusal names PGREPLICATION and carries no value"
 					)
-					assert.equal(error.reason.variable, "PGREPLICATION")
-					assert.ok(!Str.includes(valueMark)(error.message), `${error.message} quotes a value`)
 					k.note("refused PGREPLICATION set")
 					if (options.kind === "text") {
 						k.note("refused PGREPLICATION beside PGOPTIONS set")

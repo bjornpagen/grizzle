@@ -8,7 +8,7 @@
  *
  * - The error is retry `safe` exactly where PostgreSQL rolled the whole transaction back for a concurrent
  *   transaction's work, 40001 or 40P01, so nothing committed and the same call may succeed; every other refusal of a
- *   statement is the statement's own, and retry `never`; its message carries the failure's own. Oracle: PostgreSQL's
+ *   statement is the statement's own, and retry `never`; its message is the failure's own. Oracle: PostgreSQL's
  *   documentation of serialization_failure and deadlock_detected.
  * - A pattern's refusal is `paramRejected`, its `param` the refused place as data (docs/errors-and-concurrency.md "Errors and outcomes"), and
  *   the wire carries every error unchanged (decode after encode, live/codec.ts slotEncoders and slotDecoders).
@@ -49,7 +49,7 @@
  *   invalid_password, the password's; 53300 too_many_connections; 57P01 admin_shutdown, 57P02 crash_shutdown and 57P03
  *   cannot_connect_now; any other SQLSTATE its own code), a session ended by the server or a statement refused by its
  *   SQLSTATE alike, and from docs/errors-and-concurrency.md "Errors and outcomes" for the socket's codes, a session the transport lost
- *   (`sessionLost`) and every other end; its retry is `never` unless it is `unavailable`; its message carries the
+ *   (`sessionLost`) and every other end; its retry is `never` unless it is `unavailable`; its message is the
  *   failure's own; and
  *   the wire carries it unchanged (decode after encode, live/codec.ts slotEncoders and slotDecoders).
  *
@@ -61,11 +61,12 @@ import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/asser
 import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { applyCallError, readCallError, readings } from "#adapter/live/call-error.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
-import { type FailureSource, failures } from "#compiler/live/events.ts"
+import { type CallError, type FailureSource, failures } from "#compiler/live/events.ts"
 import { sources } from "#test/unit/live/call-error.dictionary.ts"
 import {
 	calledWith,
@@ -113,7 +114,11 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 						const error = program === "read" ? readCallError(read) : applyCallError(write)
 						const safe = refusal.kind === "server" && rolledBack.has(refusal.sqlstate)
 						assert.equal(error.retry, safe ? "safe" : "never")
-						assert.ok(Str.includes(refused.message)(error.message), "the failure's own message")
+						assertThat(
+							error,
+							fieldsAre<CallError>({ message: refused.message }),
+							"the failure's own message"
+						)
 						assert.deepEqual(decodedOff(error), error, "the wire carries the error unchanged")
 						if (refusal.kind === "pattern") {
 							assertVariant(error, "_tag", "paramRejected", "a pattern's refusal of a parameter")
@@ -327,7 +332,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 						expected.kind === "unavailable" ? "safe" : "never",
 						"retry safe only where the cause may pass"
 					)
-					assert.ok(Str.includes(own)(error.message), "the failure's own message")
+					assertThat(error, fieldsAre<CallError>({ message: own }), "the failure's own message")
 					assert.deepEqual(decodedOff(error), error, "the wire carries the error unchanged")
 					notes.note(reachedOf(expected))
 					notes.note(path)
