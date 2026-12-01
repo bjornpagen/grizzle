@@ -409,8 +409,9 @@ export const writeOver = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
 
 /**
  * The lock plan a test's write compiles under over `artifacts` (write/program/compile.ts LockPlan): the borrow facts of
- * an installation every stored relation of which some role may insert, update and delete (program/isolation/borrows.ts
- * installedBorrows), the most any installation's roles may write, so a write proves every borrow any installation of
+ * an installation every stored relation of which some role may insert, update and delete by direct SQL
+ * (program/isolation/borrows.ts installedBorrows, core/certificate.ts WrittenBy `direct`), the most any installation's
+ * roles may write, so a write proves every borrow any installation of
  * its schema would make it take, and its facts read back by the artifacts' names (member-facts.ts extractNames).
  */
 export const writeLocks = (artifacts: SchemaArtifacts): LockPlan => {
@@ -419,7 +420,9 @@ export const writeLocks = (artifacts: SchemaArtifacts): LockPlan => {
 		throw new Error(`the names of the artifacts' installation: ${names.error.message}`)
 	}
 	const writes = Arr.flatMap(Rec.values(artifacts.owned.relations), (r) =>
-		r.kind === "relation" ? [{ relation: r.name, privileges: writePrivileges }] : []
+		r.kind === "relation"
+			? [{ relation: r.name, privileges: writePrivileges, by: { kind: "direct" as const } }]
+			: []
 	)
 	return {
 		installation: installedBorrows(artifacts, writes),

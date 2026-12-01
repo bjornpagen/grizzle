@@ -220,7 +220,10 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					}
 				}
 				assert.deepEqual(
-					installation.borrows.writes,
+					Arr.map(installation.borrows.writes, (w) => ({
+						relation: w.relation,
+						privileges: w.privileges
+					})),
 					Arr.map(
 						Arr.sort(
 							Arr.filter([...held], ([, ps]) => ps.size > 0),

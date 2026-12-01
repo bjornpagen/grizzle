@@ -279,7 +279,8 @@ export const installation: BorrowInstallation = borrowInstallation(
 	],
 	new Map(),
 	new Set(),
-	new Set()
+	new Set(),
+	new Map()
 )
 
 /**

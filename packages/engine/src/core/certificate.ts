@@ -210,9 +210,53 @@ export const writePrivileges = ["INSERT", "UPDATE", "DELETE"] as const
 
 /**
  * What some role of the installation may write of one relation (program/isolation/borrows.ts installationWrites): the
- * privileges that write it any role holds, in writePrivileges' order.
+ * privileges that write it any role holds, in writePrivileges' order, and how its calls write it (WrittenBy).
  */
 export interface InstalledWrite {
 	readonly relation: string
 	readonly privileges: ReadonlyArray<(typeof writePrivileges)[number]>
+	readonly by: WrittenBy
+}
+
+/**
+ * How an installation's calls write one relation: `direct`, where a role with no change member holds a privilege that
+ * writes it, so any write that privilege permits, by SQL grizzle never sees; or `served`, every write of it a served
+ * change member's ChangeSet states, each family write it implies among them: whether one inserts a row of it
+ * (`inserts`, an insert of it or of an owner of a family it is the member of, whose rows travel with the owner's),
+ * whether one updates one (`updates`, a put of it or of such an owner, or any write of a member of a family it owns,
+ * which writes its row at the member's group), and each deletion of it (ServedDeletion).
+ */
+export type WrittenBy =
+	| { readonly kind: "direct" }
+	| {
+			readonly kind: "served"
+			readonly inserts: boolean
+			readonly updates: boolean
+			readonly deletes: ReadonlyArray<ServedDeletion>
+	  }
+
+/**
+ * One served change member's deletion of a relation: `whole`, every row of it whose fields `fields` equal values its
+ * call holds once (ChangeSet.deleteWhere), each by its text (EqualedField), with every other relation its ChangeSet
+ * deletes so and writes no row of (`with`), each at its own such fields, so that once its call commits no row of those
+ * is left at those values; or `rows`, any other, some rows of it.
+ */
+export type ServedDeletion =
+	| { readonly kind: "rows" }
+	| {
+			readonly kind: "whole"
+			readonly fields: NonEmptyReadonlyArray<EqualedField>
+			readonly with: ReadonlyArray<{
+				readonly relation: string
+				readonly fields: NonEmptyReadonlyArray<EqualedField>
+			}>
+	  }
+
+/**
+ * A field a whole deletion equates to a value its call holds once, by the value's text: `:name` for a parameter, as a
+ * statement spells it, and `literal <JSON>` for a literal, so two fields of one call equated to one value carry one text.
+ */
+export interface EqualedField {
+	readonly field: string
+	readonly value: string
 }

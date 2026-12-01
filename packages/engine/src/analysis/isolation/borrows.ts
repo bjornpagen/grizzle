@@ -36,7 +36,9 @@
  *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
  *   before the fact's writer, whatever later statement saw that writer's commit.
  * - A law a trigger holds. Of every witness a write breaks (seals.ts breaksAt), every occurrence but the written row
- *   is one no role's write can make true (seals.ts madeBy), or one the write holds (lawFaults' WitnessAt): a row of a
+ *   is one no role's write can make true (seals.ts madeBy), one no writer's whole write can make the law's view gain a
+ *   row through (lawFaults' exposed: its net effect on the view, core/certificate.ts WrittenBy), a row of the call's own
+ *   (ownRows), or one the write holds (lawFaults' WitnessAt): a row of a
  *   unit the write borrows exclusively at the key the witness ties to the written row's (a whole rule's declared unit,
  *   facts.ts LawHolding `unit`, or a unit the write holds at the written row's fields, its own or a family owner's,
  *   writtenPlaces, analysis/theory/query.ts WitnessOccurrence `fields`), which
@@ -74,6 +76,7 @@ import {
 	type FieldBinding,
 	type MemberFacts,
 	type ReadFact,
+	type FamilyGroup,
 	type Reference,
 	type RelationFacts,
 	type StatementFacts,
@@ -107,7 +110,9 @@ import type {
 	LookupSite,
 	BorrowsAt,
 	MemberAt,
-	OrderEdge
+	OrderEdge,
+	ServedDeletion,
+	WrittenBy
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -182,20 +187,28 @@ export interface BorrowInstallation {
 	 * transaction that founds it there, so once any row of it at a key is committed every row there is, and none changes.
 	 */
 	readonly sealed: ReadonlySet<string>
+	/**
+	 * How the installation's calls write each relation (core/certificate.ts WrittenBy), by name: `direct` for one a role
+	 * with no change member writes, for a stored relation, which the judge's upkeep writes, and for one it names no fact
+	 * of. What a law's occurrence is judged by where no borrow holds it (lawFaults' exposed).
+	 */
+	readonly by: (relation: string) => WrittenBy
 }
 
 /**
  * The installation's borrow facts (BorrowInstallation) from each relation's facts, every role's privileges, the units
  * the IR declares by relation, and the stored relations (D11), whose rows the judge deletes and inserts again at a unit
  * as its holders change, so each is changed and made present and absent by its writers whatever the grants say, but
- * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts.
+ * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts; and how the
+ * installation's calls write each relation (`by`), every one it names no fact of `direct`.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
 	privileges: ReadonlyArray<ReadonlyMap<string, ReadonlySet<TablePrivilege>>>,
 	units: ReadonlyMap<string, UnitPlace>,
 	stored: ReadonlySet<string>,
-	sealed: ReadonlySet<string>
+	sealed: ReadonlySet<string>,
+	by: ReadonlyMap<string, WrittenBy>
 ): BorrowInstallation => {
 	const made = new Map<string, Set<Made>>()
 	const changed = new Set<string>()
@@ -225,7 +238,15 @@ export const borrowInstallation = (
 			note(relation, "delete")
 		}
 	}
-	return { relations, units, made, changed, sealed }
+	const direct: WrittenBy = { kind: "direct" }
+	return {
+		relations,
+		units,
+		made,
+		changed,
+		sealed,
+		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct))
+	}
 }
 
 /** The installation as seals.ts's seals read it: a relation no role writes is unwritten, one no role changes insert-only. */
@@ -1110,14 +1131,22 @@ const gateFaults = (
 /**
  * The laws' faults: of each witness a write of a relation breaks, for each occurrence of the written relation the
  * written row may be (`mine`), every other occurrence some role's write can make true that the write's borrows do not
- * hold (WitnessAt `held`), none where another occurrence takes the witness over (WitnessAt `passed`).
+ * hold (WitnessAt `held`, ownRows) and whose writers' writes may expose (exposed), none where another occurrence takes
+ * the witness over (WitnessAt `passed`), and none where the written row is a deletion no served write of its relation
+ * makes a witness by (exposed, its deletions each covered).
  */
 const lawFaults = (
 	member: MemberFacts,
 	at: BorrowInstallation,
 	borrowedAt: (w: WriteFact, written: WitnessOccurrence, o: WitnessOccurrence) => boolean
-): ReadonlyArray<BorrowFault> =>
-	member.statements.flatMap((s, statement) =>
+): ReadonlyArray<BorrowFault> => {
+	const writes = member.statements.flatMap((s) => s.writes)
+	/** Whether every insert of `q`'s relation the member writes borrows the unit `o` sits in at `o`'s key from `q`'s fields, one at least. */
+	const ownBorrowed = (q: WitnessOccurrence, o: WitnessOccurrence): boolean => {
+		const inserts = writes.filter((w) => w.op === "insert" && w.relation === q.relation)
+		return isNonEmpty(inserts) && inserts.every((w) => borrowedAt(w, q, o))
+	}
+	return member.statements.flatMap((s, statement) =>
 		s.writes.flatMap((w) => {
 			const made = new Set(madeBy(w.op))
 			return (at.relations.get(w.relation)?.triggerLaws ?? []).flatMap((law) =>
@@ -1130,17 +1159,32 @@ const lawFaults = (
 							if (o.occurrence.relation !== w.relation || !made.has(o.makes)) {
 								continue
 							}
+							if (o.makes === "absent" && !exposed(at, occurrences, mine)) {
+								continue
+							}
 							const view = witnessAt(at, law, occurrences, mine, w.op, (written, other) =>
 								borrowedAt(w, written, other)
 							)
 							if (view.passed) {
 								continue
 							}
+							const own = ownRows(at, occurrences, mine, w.op)
+							const held = (i: number): boolean => {
+								const n = defined(occurrences[i], "an occurrence of the witness")
+								return (
+									own.has(i) ||
+									view.held(i) ||
+									[...own].some((j) =>
+										ownBorrowed(defined(occurrences[j], "an own row").occurrence, n.occurrence)
+									)
+								)
+							}
 							for (const [i, other] of occurrences.entries()) {
 								if (
 									i !== mine &&
 									(at.made.get(other.occurrence.relation)?.has(other.makes) ?? false) &&
-									!view.held(i)
+									!held(i) &&
+									exposed(at, occurrences, i)
 								) {
 									unheld.add(other.occurrence.relation)
 								}
@@ -1157,6 +1201,149 @@ const lawFaults = (
 			)
 		})
 	)
+}
+
+/**
+ * Whether the installation holds a row of `member`, a member relation of `family`, only where its owner holds a row at
+ * the member's group: a foreign key from the group's fields to the owner's, or a rule (TriggerLaw) one of whose
+ * witnesses is a member's row with no owner's row at its group, each group field of one class with the owner's field.
+ */
+const ownedOnly = (at: BorrowInstallation, member: string, family: FamilyGroup): boolean => {
+	const facts = at.relations.get(member)
+	return (
+		(facts?.references ?? []).some(
+			(r) =>
+				r.relation === family.owner &&
+				family.group.every((g) => {
+					const k = r.columns.indexOf(g.owner)
+					return k >= 0 && r.fields[k] === g.field
+				})
+		) ||
+		(facts?.triggerLaws ?? []).some((law) =>
+			law.witnesses.some((w) => {
+				const [row] = w.rows
+				const [owner] = w.absent
+				return (
+					w.rows.length === 1 &&
+					w.present.length === 0 &&
+					w.absent.length === 1 &&
+					row.relation === member &&
+					owner?.relation === family.owner &&
+					family.group.every((g) => {
+						const c = row.fields.get(g.field)
+						return c !== undefined && c === owner.fields.get(g.owner)
+					})
+				)
+			})
+		)
+	)
+}
+
+/** Whether occurrence `q`, a row of a member of `family` (ownedOnly), sits at the group of the owner's occurrence `o`. */
+const atGroupOf = (q: WitnessOccurrence, family: FamilyGroup, o: WitnessOccurrence): boolean =>
+	family.owner === o.relation &&
+	family.group.every((g) => {
+		const c = q.fields.get(g.field)
+		return c !== undefined && c === o.fields.get(g.owner)
+	})
+
+/**
+ * The occurrences of a witness that are rows of the call's own, where its write inserts the written row `mine`: each
+ * row it needs present of a member relation held only at its owner's row (ownedOnly) whose owner is the written row, at
+ * its group. Where the insert is the row's first, no committed member row is at its group, and every other call that
+ * writes one there writes the owner's row and borrows its unit exclusively (ownerPlaces), after this call, so every
+ * member row the judge finds there is the call's own; where it repeats a committed row, the call changes nothing the
+ * witness reads.
+ */
+const ownRows = (
+	at: BorrowInstallation,
+	needs: ReadonlyArray<Need>,
+	mine: number,
+	op: WriteFact["op"]
+): ReadonlySet<number> => {
+	const written = defined(needs[mine], "the written row's occurrence").occurrence
+	if (op !== "insert") {
+		return new Set()
+	}
+	return new Set(
+		needs.flatMap((n, i) =>
+			i !== mine &&
+			n.makes === "present" &&
+			(at.relations.get(n.occurrence.relation)?.families ?? []).some(
+				(f) => atGroupOf(n.occurrence, f, written) && ownedOnly(at, n.occurrence.relation, f)
+			)
+				? [i]
+				: []
+		)
+	)
+}
+
+/**
+ * Whether a write the borrows do not hold may make occurrence `i` of a witness true with the rest of it (the net view
+ * delta of each writer of its relation, WrittenBy): any `direct` write; an update, which may move any row there; for a
+ * row it needs absent, a deletion but a covered one: a whole deletion whose call deletes, as wholly, a relation of a
+ * row it needs present at values of one class with the deleted row's, under that relation's unit at those values, so
+ * the row it needs present does not survive the write that exposes it; for a row it needs present, an insert, but where
+ * it is the owner of another row it needs present of a member held only at its owner's row (ownedOnly), at its group:
+ * an insert that is the owner's first finds no member row there but the ones its own call writes, each a write of that
+ * other row, which its own occurrence judges, and one that repeats a committed row changes nothing.
+ */
+const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number): boolean => {
+	const n = defined(needs[i], "an occurrence of the witness")
+	const by = at.by(n.occurrence.relation)
+	if (by.kind === "direct") {
+		return true
+	}
+	if (by.updates) {
+		return true
+	}
+	if (n.makes === "absent") {
+		return !by.deletes.every((d) => covered(at, needs, n.occurrence, d))
+	}
+	return (
+		by.inserts &&
+		!needs.some(
+			(q, j) =>
+				j !== i &&
+				q.makes === "present" &&
+				(at.relations.get(q.occurrence.relation)?.families ?? []).some(
+					(f) => atGroupOf(q.occurrence, f, n.occurrence) && ownedOnly(at, q.occurrence.relation, f)
+				)
+		)
+	)
+}
+
+/**
+ * Whether deletion `d` of the relation of `n`, a row a witness needs absent, also deletes a row it needs present: `d`
+ * is whole, and one of the relations its call deletes as wholly (`with`) is that row's, each of its equated fields of
+ * one class there with the field of `n` equated to the same value, under a unit of that relation whose key fields it
+ * equates, which every writer of that relation there borrows exclusively, so no row of it is left there when the
+ * deletion commits.
+ */
+const covered = (
+	at: BorrowInstallation,
+	needs: ReadonlyArray<Need>,
+	n: WitnessOccurrence,
+	d: ServedDeletion
+): boolean =>
+	d.kind === "whole" &&
+	d.with.some((other) => {
+		const place = at.units.get(other.relation)
+		return (
+			place !== undefined &&
+			place.fields.every((f) => other.fields.some((e) => e.field === f.field)) &&
+			needs.some(
+				(p) =>
+					p.makes === "present" &&
+					p.occurrence.relation === other.relation &&
+					other.fields.every((e) => {
+						const equal = d.fields.find((f) => f.value === e.value)
+						const c = p.occurrence.fields.get(e.field)
+						return equal !== undefined && c !== undefined && c === n.fields.get(equal.field)
+					})
+			)
+		)
+	})
 
 /** One occurrence of a witness with what it needs of its row: present (`rows`, `present`) or absent (`absent`). */
 interface Need {
@@ -1174,9 +1361,10 @@ const needsOf = (witness: Witness): ReadonlyArray<Need> => [
  * A witness as one write reads it, its written row the occurrence `mine`:
  *
  * - `held`, of each other occurrence by its place, whether no other call makes it true unseen by the write's judge: a
- *   row of the declared unit that holds a whole rule (facts.ts LawHolding `unit`); a row of the written row's own unit
- *   at its key, each of the unit's key fields of one class in both (WitnessOccurrence `fields`), which the write borrows
- *   exclusively and every other writer of it there too; a row of a unit the call borrows at that row's key, each of the
+ *   row of the declared unit that holds a whole rule (facts.ts LawHolding `unit`); a row whose writes hold a unit the
+ *   written row's write holds (writtenPlaces, each its own unit's or a family owner's) at one key, each of the unit's key
+ *   fields of one class in both (WitnessOccurrence `fields`), which the write borrows exclusively and every other writer
+ *   of that row there too; a row of a unit the call borrows at that row's key, each of the
  *   unit's key fields of one class with a field of the written row the call holds at the borrow's binding (`borrowed`),
  *   which every writer of it there borrows exclusively; or a row it needs present of an insert-only relation that the
  *   written row, or such a held row it needs present, references by a foreign key at a whole declared key
@@ -1201,18 +1389,18 @@ const witnessAt = (
 ): WitnessAt => {
 	const written = defined(needs[mine], "the written row's occurrence").occurrence
 	const homes = writtenPlaces(at, written.relation)
-	const sameUnit = (o: WitnessOccurrence): boolean => {
-		const place = at.units.get(o.relation)
-		return homes.some(
-			(home) =>
-				place?.unit === home.unit &&
-				place.fields.every((f, i) => {
-					const c = o.fields.get(f.field)
-					const w = home.fields[i]
-					return c !== undefined && w !== undefined && c === written.fields.get(w.field)
-				})
+	const sameUnit = (o: WitnessOccurrence): boolean =>
+		writtenPlaces(at, o.relation).some((place) =>
+			homes.some(
+				(home) =>
+					place.unit === home.unit &&
+					place.fields.every((f, i) => {
+						const c = o.fields.get(f.field)
+						const w = home.fields[i]
+						return c !== undefined && w !== undefined && c === written.fields.get(w.field)
+					})
+			)
 		)
-	}
 	const unitHeld = (o: WitnessOccurrence): boolean =>
 		(law.held.kind === "unit" && at.units.get(o.relation)?.unit === law.held.unit) || sameUnit(o)
 	const anchors = [

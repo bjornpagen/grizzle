@@ -116,7 +116,8 @@ const installationOf = (c: Case) =>
 			["Member", { unit: "Holder", fields: [{ key: "id", field: "mid" }] }]
 		]),
 		new Set(),
-		new Set()
+		new Set(),
+		new Map()
 	)
 
 /** The read of Owner at id = :o its update is keyed by, beside a read of Member. */

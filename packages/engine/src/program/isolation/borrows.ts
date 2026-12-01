@@ -4,29 +4,43 @@
  * or lock plan reads another member's compile.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type BorrowInstallation,
 	borrowInstallation,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
-import { type InstalledWrite, writePrivileges } from "#compiler/core/certificate.ts"
+import {
+	type EqualedField,
+	type InstalledWrite,
+	type ServedDeletion,
+	type WrittenBy,
+	writePrivileges
+} from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
 import { triggerLawsOver } from "#compiler/laws/model/model.ts"
 import { checkedRole, grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ChangeLogin } from "#compiler/program/workload/change.ts"
+import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { OwnedUnit } from "#compiler/schema/own.ts"
 
 /**
  * What every role of every login an installation serves may write, by relation, in code point order: the privileges
  * that write (INSERT, UPDATE, DELETE) any role holds on it, as its grant plan holds them over its checked world
- * (physical/ddl/roles.ts grantedPrivileges). What the borrow rules read of the logins (installedBorrows), which the
+ * (physical/ddl/roles.ts grantedPrivileges), and how its calls write it (core/certificate.ts WrittenBy): `direct` where
+ * a role none of whose programs is a ChangeSet holds such a privilege, else every write of it the ChangeSets of the
+ * logins' workloads state (servedWrites). What the borrow rules read of the logins (installedBorrows), which the
  * snapshot records (deploy/snapshot/types.ts SnapshotDerived `borrows`), so a served compile from the snapshot alone,
  * of one login, proves its members over every login's writes as generate did. A role whose world does not check is the
  * CompileError its check refuses with.
@@ -36,17 +50,33 @@ export const installationWrites = <S extends ParamSource>(
 	logins: ReadonlyArray<ChangeLogin<S>>
 ): Result.Result<ReadonlyArray<InstalledWrite>, CompileError> => {
 	const writes = new Map<string, Set<TablePrivilege>>()
+	const direct = new Set<string>()
+	const served = new ServedWrites(artifacts.laws.families)
 	for (const login of logins) {
 		for (const role of login.named.roles) {
 			const checked = checkedRole(artifacts.derived.schema, role)
 			if (!checked.ok) {
 				return checked
 			}
+			const parsed = login.roles.find((r) => r.desc.name === role.owned.name)
+			const running = parsed === undefined ? Result.ok([]) : programsOn(parsed, login.workload)
+			if (!running.ok) {
+				return running
+			}
+			const changes = running.value.flatMap((p) =>
+				p.kind === "changeSet" ? [p.desc.changeSet] : []
+			)
+			for (const change of changes) {
+				served.member(change)
+			}
 			for (const [relation, held] of grantedPrivileges(artifacts.laws, checked.value.checked)) {
 				const at = writes.getOrInsertComputed(relation, () => new Set<TablePrivilege>())
 				for (const p of held) {
 					if (p !== "SELECT") {
 						at.add(p)
+						if (changes.length === 0) {
+							direct.add(relation)
+						}
 					}
 				}
 			}
@@ -58,9 +88,138 @@ export const installationWrites = <S extends ParamSource>(
 			.toSorted(([a], [b]) => compareStrings(a, b))
 			.map(([relation, held]) => ({
 				relation,
-				privileges: writePrivileges.filter((p) => held.has(p))
+				privileges: writePrivileges.filter((p) => held.has(p)),
+				by: direct.has(relation) ? { kind: "direct" as const } : served.of(relation)
 			}))
 	)
+}
+
+/** A field-equality member's fields as a whole deletion states them (EqualedField), in field order. */
+const equaledFields = (
+	fields: Readonly<Record<string, EqualedDesc>>
+): ReadonlyArray<EqualedField> =>
+	Object.entries(fields)
+		.map(([field, e]): EqualedField => ({
+			field,
+			value: e.kind === "param" ? `:${e.name}` : `literal ${JSON.stringify(e.value)}`
+		}))
+		.toSorted((a, b) => compareStrings(a.field, b.field))
+
+/**
+ * Every write the served ChangeSets state of each relation (core/certificate.ts WrittenBy `served`), gathered member by
+ * member: each member's own writes, and the family writes each implies over the law model's families: an insert or a
+ * put of an owner inserts (and a put updates and deletes) the rows of each family it owns, at any depth; a delete of an
+ * owner deletes them; and any write of a member updates its owner's row at the member's group. A whole deletion
+ * (ServedDeletion `whole`) is a field-equality delete; its `with`, every other such delete of its ChangeSet of a
+ * relation the ChangeSet writes no row of by any other write, its own or one implied.
+ */
+export class ServedWrites {
+	readonly #owned = new Map<string, Array<string>>()
+	readonly #ownerOf = new Map<string, Array<string>>()
+	readonly #inserts = new Set<string>()
+	readonly #updates = new Set<string>()
+	readonly #deletes = new Map<string, Array<ServedDeletion>>()
+
+	constructor(
+		families: ReadonlyArray<{
+			readonly member: { readonly name: string }
+			readonly owner: { readonly name: string }
+		}>
+	) {
+		for (const f of families) {
+			this.#owned.getOrInsertComputed(f.owner.name, () => []).push(f.member.name)
+			this.#ownerOf.getOrInsertComputed(f.member.name, () => []).push(f.owner.name)
+		}
+	}
+
+	/** Each family member relation `relation` owns, at any depth. */
+	#membersOf(relation: string): ReadonlyArray<string> {
+		const out: Array<string> = []
+		const walk = (owner: string): void => {
+			for (const m of this.#owned.get(owner) ?? []) {
+				if (!out.includes(m)) {
+					out.push(m)
+					walk(m)
+				}
+			}
+		}
+		walk(relation)
+		return out
+	}
+
+	/** One ChangeSet's writes, its implied family writes among them. */
+	member(change: ChangeSetDesc): void {
+		const inserts = new Set<string>()
+		const updates = new Set<string>()
+		const rows = new Set<string>()
+		const whole: Array<{
+			readonly relation: string
+			readonly fields: NonEmptyReadonlyArray<EqualedField>
+		}> = []
+		for (const m of change.strata.flatMap((st) => st.members)) {
+			const members = this.#membersOf(m.relation)
+			for (const owner of this.#ownerOf.get(m.relation) ?? []) {
+				updates.add(owner)
+			}
+			switch (m.op) {
+				case "insert":
+					inserts.add(m.relation)
+					for (const r of members) {
+						inserts.add(r)
+					}
+					break
+				case "put":
+					for (const r of [m.relation, ...members]) {
+						inserts.add(r)
+						updates.add(r)
+						rows.add(r)
+					}
+					break
+				case "delete": {
+					const fields = m.member.kind === "equal" ? equaledFields(m.member.fields) : []
+					if (isNonEmpty(fields)) {
+						whole.push({ relation: m.relation, fields })
+					} else {
+						rows.add(m.relation)
+					}
+					for (const r of members) {
+						rows.add(r)
+					}
+					break
+				}
+			}
+		}
+		const written = (relation: string): boolean =>
+			inserts.has(relation) || updates.has(relation) || rows.has(relation)
+		for (const r of inserts) {
+			this.#inserts.add(r)
+		}
+		for (const r of updates) {
+			this.#updates.add(r)
+		}
+		for (const r of rows) {
+			this.#deletes.getOrInsertComputed(r, () => []).push({ kind: "rows" })
+		}
+		for (const d of whole) {
+			this.#deletes
+				.getOrInsertComputed(d.relation, () => [])
+				.push({
+					kind: "whole",
+					fields: d.fields,
+					with: whole.filter((o) => o !== d && !written(o.relation))
+				})
+		}
+	}
+
+	/** How the served ChangeSets write `relation` (WrittenBy `served`). */
+	of(relation: string): WrittenBy {
+		return {
+			kind: "served",
+			inserts: this.#inserts.has(relation),
+			updates: this.#updates.has(relation),
+			deletes: this.#deletes.get(relation) ?? []
+		}
+	}
 }
 
 /**
@@ -96,7 +255,8 @@ export const installedBorrows = (
 		[new Map(writes.map((w) => [w.relation, new Set<TablePrivilege>(w.privileges)] as const))],
 		units,
 		new Set(kept.map((r) => r.name)),
-		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : [])))
+		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
+		new Map(writes.map((w) => [w.relation, w.by] as const))
 	)
 }
 

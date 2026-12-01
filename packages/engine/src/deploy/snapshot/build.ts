@@ -16,7 +16,7 @@ import {
 	toJson,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
+import type { BorrowLock, EqualedField, WrittenBy } from "#compiler/core/certificate.ts"
 import {
 	type CompileError,
 	compileReasonText,
@@ -1150,6 +1150,30 @@ class CompactLine {
 
 /** A value of the snapshot's form whose compact units, its installed statements and its levels' laws, are `S`: the units
  * themselves, which the fingerprint digests, or their CompactLines, which snapshot.json is written from. */
+/** How the installation's calls write a relation (WrittenBy) as the snapshot records it, every field equality a plain
+ * record. */
+const writtenByForm = (by: WrittenBy): FormOf<never> => {
+	if (by.kind === "direct") {
+		return { kind: by.kind }
+	}
+	const fields = (fs: ReadonlyArray<EqualedField>): FormOf<never> =>
+		fs.map((f) => ({ field: f.field, value: f.value }))
+	return {
+		kind: by.kind,
+		inserts: by.inserts,
+		updates: by.updates,
+		deletes: by.deletes.map((d): FormOf<never> =>
+			d.kind === "rows"
+				? { kind: d.kind }
+				: {
+						kind: d.kind,
+						fields: fields(d.fields),
+						with: d.with.map((o) => ({ relation: o.relation, fields: fields(o.fields) }))
+					}
+		)
+	}
+}
+
 type FormOf<S> =
 	| string
 	| number
@@ -1570,7 +1594,11 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 		order: d.borrows.order.map((l): BorrowLock =>
 			l.kind === "unit" ? { kind: "unit", unit: l.unit } : { kind: "series", relation: l.relation }
 		),
-		writes: d.borrows.writes.map((w) => ({ relation: w.relation, privileges: [...w.privileges] }))
+		writes: d.borrows.writes.map((w) => ({
+			relation: w.relation,
+			privileges: [...w.privileges],
+			by: writtenByForm(w.by)
+		}))
 	},
 	roles: d.roles.map((r) => ({ login: r.login, role: r.role })),
 	proved: Object.fromEntries(
