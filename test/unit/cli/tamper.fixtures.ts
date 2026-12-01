@@ -765,11 +765,12 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			)
 			const finding: Finding = { kind: "unreadableMeta", where: metaWhere }
 			const [checked] = yield* Effect.orDie(check(resolved, ws, silentPhases))
+			/** migrate's reading covers every installation the directory commits, the edited one's among them. */
 			const committed = yield* committedInstallations(resolved.migrations)
-			const [filed] = yield* checkFiles(committed, ws)
+			const filed = yield* checkFiles(committed, ws)
 			for (const [reader, findings] of [
 				["check", defined(checked, "the schema's check").findings],
-				["migrate", defined(filed, "the schema's files").findings]
+				["migrate", Arr.flatMap(filed, (f) => f.findings)]
 			] as const) {
 				containsEqual(
 					Arr.map(findings, (f) => ({ kind: f.kind, where: entryOf(f.where) })),
