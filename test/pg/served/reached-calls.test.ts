@@ -75,10 +75,9 @@ const features = [
  *   situation: each steered case reaches the situation its turn aims at by construction (reached-calls.fixtures.ts
  *   aims, an aim for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
  *   toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
- *   kill's witness is a kept case's or a situation's: the kept writer of Item from Entry's, whose world view's body
- *   unfolded no more is an internal compiler error at generate; a call in a live, a stored or a nested derived
- *   relation's definition, refused its function where grants follow a program's own calls alone; and a call in a query
- *   entry's definition, refused entryFn where grants follow no entry
+ *   kill's witness is a situation's case: a call in a live, a stored or a nested derived relation's definition, refused
+ *   its function where grants follow a program's own calls alone; and a call in a query entry's definition, refused
+ *   entryFn where grants follow no entry
  */
 export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEveryDefinitionTheyReadAndRunsEachOfThem =
 	property.explore(aimed(caseGen, aims), {
@@ -213,12 +212,6 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t? { ...once, body: readCore(top, once.orderBy) }\n",
-				replacement: "\t\t\t? once\n",
-				why: "A world view's body is kept as its definition stands, its top core unfolded: a reader's quals pushed into it land above its pass-through projection, which the reader's binding keeps as a level of its own, and Entry's writer is an internal compiler error at generate, its view's body minting 2 names where its installation's minted 1."
-			},
 			{
 				file: "packages/engine/src/program/workload/compile.ts",
 				original: "\t\t\t\tdefinitionsOf(loginRole(role, login.named.owned))\n",

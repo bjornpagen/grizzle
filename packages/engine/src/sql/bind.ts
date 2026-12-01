@@ -5767,11 +5767,11 @@ export const costChosenSelect = (query: Select): BoundStatement<Select> =>
 
 /**
  * The body of the `ordinal`-th world view of a role, its definition `definition`, bound under its view scope over
- * `catalog` (sql/naming.ts ViewScope): what its installation creates; its definition after its logical rewrites, its top
- * core as the binding reads it (`readCore`), which a reader binds again (WorldBinding), so a qual a reader pushes in
- * lands in the core the installation created, never above a projection the binding folds away, which a WHERE would keep
- * as a level of its own, its alias one the installation never minted; and how many aliases the binding mints. A view's
- * own DDL carries no advice: each statement that reads it carries the plan of its body (Binder `#world`).
+ * `catalog` (sql/naming.ts ViewScope): what its installation creates; its definition after its logical rewrites, which
+ * a reader binds again (WorldBinding), each binding folding its pass-through projections as it reads its core (Binder
+ * `body`, readCore), and a reader's pushed quals restrictions of its table reads, never conjuncts of its text (Binder
+ * `#world`), so a reader's binding mints the names its installation minted; and how many aliases the binding mints. A
+ * view's own DDL carries no advice: each statement that reads it carries the plan of its body (Binder `#world`).
  */
 export const bindView = (
 	definition: Select,
@@ -5779,14 +5779,9 @@ export const bindView = (
 	catalog: ReadCatalog
 ): { readonly prepared: Select; readonly bound: Select; readonly minted: number } => {
 	const once = selectOnce(definition)
-	const top = once.body
-	const read: OperandSelect =
-		top.kind === "core" && once.limit?.kind !== "access"
-			? { ...once, body: readCore(top, once.orderBy) }
-			: once
-	const prepared = isSetQuery(read)
-		? read
-		: defect("a view's body read as its binding reads it a set still")
+	const prepared = isSetQuery(once)
+		? once
+		: defect("a view's body after its logical rewrites a set still")
 	const scope = new ViewScope(ordinal)
 	const bound = new Binder(scope, catalog, keyedReads).selectOf(prepared)
 	return { prepared, bound, minted: scope.minted() }
