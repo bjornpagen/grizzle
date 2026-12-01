@@ -37,9 +37,10 @@
  *    other order, so a variable two filters fix is fixed to both values, whichever is written first, as the types read
  *    it.
  *
- * The clean space aims cases at an equality across refining types: two variables of Cents and natural, and a variable
- * of either equated with Type.base of a variable, metis's `r.eq(stage, Type.base(number))`, which the types and the
- * engine both admit at the carrier.
+ * The clean space aims a case at each situation it requires (test/support/agreement/queries.ts evidenceAim), an
+ * equality across refining types among them: two variables of Cents and natural, and a variable of either equated with
+ * Type.base of a variable, metis's `r.eq(stage, Type.base(number))`, which the types and the engine both admit at the
+ * carrier.
  *
  * The witnesses of the clean space reach every construct the evidence types reason about, and those of the faulted
  * space every fault refused and each whose site may hold a valid value admitted, so neither program is vacuous; the
@@ -69,12 +70,24 @@ import { argumentBox, admissionBox } from "#test/types/evidence/agreement.dictio
 
 /**
  * Over drawn queries in two orders, the types accept a query, its records and its parameters exactly as the engine
- * does, and its keys. It runs the runner's default budget, not the pre-conversion suite's rotating count (240): at
- * TEST_SEED=777, run beside it, the default's whole process tree took 208.5 CPU-s against the old count's 272.6, the
- * old count's floor needing 200 steered cases where the default's needed 150
- * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/r2/evidence.*.txt, 2026-11-16, load 470 to 670).
+ * does, and its keys. Its space is aimed (evidenceSpace): a steered case whose turn aims at a pending situation is a
+ * query drawn to reach it, so the steered phase reaches every situation the floor left in at most as many cases as
+ * there are situations.
+ *
+ * @limitKind derived
+ * @owner test/types/evidence/agreement.test.ts's evidence property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating stream
+ * @derivation runs 150, the runner's default it ran at, which cost less than the pre-conversion suite's rotating count
+ *   of 240 (budgets/r2/evidence.*.txt, ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure, 2026-11-16); steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at on every draw (queries.ts
+ *   evidenceAim, a swarm keeping exactly the features that reach it and the draws it fixes), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations, where the runner's 200 ran out: a producer over date ranges
+ *   was drawn by about one case in 55 (a census of 1,000 cases on one stream)
  */
 export const evidence = agreement(evidenceSpace, {
+	budget: { runs: 150, steered: evidenceRequired.length },
 	situations: evidenceRequired,
 	notes: agreementReached,
 	program: evidenceProgram,
@@ -114,18 +127,18 @@ export const evidence = agreement(evidenceSpace, {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:800002180008004000000000.33:0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.3.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.3.0.3.1.0.1.0.2.0.2.0.2.0.2.0.0.0.0.2.0.0.0.1.0.2.0.0.0.0.0.0.0.1.p.0.0.0.0.0"
+				"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.3.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.3.0.3.1.0.1.0.2.0.2.0.2.0.2.0.0.0.0.2.0.0.0.1.0.2.0.0.0.0.0.0.0.1.p.0.0.0.0.0"
 			),
 			reason:
-				"an approximate search over a region of Item, a relation parameter, Owned bound and Slot that negates OwnerCounts at the parameter's id: OwnerCounts is computed at the keys the region reads, a key set of the statement's WITH that reads the region's own sources, Slot among them, which its first read defined inside the scope that reads Slot through the search's ordered stream, so the key set read that very stream again, its query spliced into the WITH a second time under a column list of Slot's heading, short of the stream's distance, and a second search that may find fewer rows than the region's, the negation then missing keys; the key set reads Slot itself (TEST_SEED=2219874524, trunk red since 7c0f2c554)",
+				"an approximate search over a region of Item, a relation parameter, Owned bound and Slot that negates OwnerCounts at the parameter's id: OwnerCounts is computed at the keys the region reads, a key set of the statement's WITH that reads the region's own sources, Slot among them, which its first read defined inside the scope that reads Slot through the search's ordered stream, so the key set read that very stream again, its query spliced into the WITH a second time under a column list of Slot's heading, short of the stream's distance, and a second search that may find fewer rows than the region's, the negation then missing keys; the key set reads Slot itself (TEST_SEED=2219874524, trunk red since 7c0f2c554; its token restated unsteered once every situation had an aim of its own, its turn's situation, intersection, now drawn by its aim)",
 			since: "2026-11-24"
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:1ffffffffffffffffffffffff.1a:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
+				"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
 			),
 			reason:
-				"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4)",
+				"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4; its token restated unsteered once every situation had an aim of its own, its turn's situation, constantBinding, now drawn by its aim)",
 			since: "2026-11-27"
 		}
 	],

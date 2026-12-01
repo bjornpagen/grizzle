@@ -3,7 +3,7 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
-import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
+import { fullSwarm, keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Data, Effect, Option, pipe, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { headingsOf } from "#compiler/core/decoder.ts"
@@ -271,8 +271,8 @@ type Planted = "clean" | Fault
  * (faultCases), a pair one rangeEndpoints case in about ten draws of itself; or a negation across refining types, a
  * variable of one domain over int8 negated at a field of the other (negationOver), an equality across
  * refining types, two such variables equated, or a variable of one such domain equated to a computed term of its base
- * carrier, the other variable's Type.base (`computedRefining`, filtersOver), which the clean space aims a case at while
- * no witness has reached each (evidenceSpace).
+ * carrier, the other variable's Type.base (`computedRefining`, filtersOver), or a variable two filters fix, its fixing
+ * equality stated twice, to two values (`fixedTwice`, filtersOver), each of which an evidence aim reaches (evidenceAim).
  */
 type EndpointAim =
 	| "drawn"
@@ -280,46 +280,80 @@ type EndpointAim =
 	| "refiningNegation"
 	| "refiningEquality"
 	| "computedRefining"
+	| "fixedTwice"
+
+/**
+ * The draws an evidence aim fixes beside its swarm (evidenceAim), each read at the one place it decides, where a drawn
+ * case draws it: the relations of the rule's first matches, in order; the kind of the variable a fix, a head field, a
+ * range construct or a fold draws, where one of the kind is bound; whether a plain query is its rule, a union of
+ * constants, or a union of these rules of constants; how many facts a search takes; and the keyed get. A drawn case's
+ * steer fixes none (drawnSteer), so it draws each as it always has.
+ */
+interface Steer {
+	readonly matched: ReadonlyArray<Rel>
+	readonly kind: Kind | undefined
+	readonly union: "drawn" | "rule" | Arr.NonEmptyReadonlyArray<RuleSpec>
+	readonly searched: 1 | 3 | undefined
+	readonly keyed: KeyedGet | undefined
+}
+
+/** The steer that fixes no draw. */
+const drawnSteer: Steer = {
+	matched: [],
+	kind: undefined,
+	union: "drawn",
+	searched: undefined,
+	keyed: undefined
+}
+
+/**
+ * What an admitted or refused clean case reaches beside its constructs, each a situation the evidence agreement requires
+ * (evidenceRequired) and an aim reaches (evidenceAim).
+ */
+const evidenceNotes = [
+	"at most one row proved",
+	"many rows",
+	"a key below the heading",
+	"a variable two filters fix",
+	"a negation across refining types",
+	"an equality across refining types",
+	"an equality of a variable and a computed term of its base carrier",
+	"a domain in the head",
+	"an unordered page refused",
+	"a range parameter opposite r.allen",
+	"a range parameter opposite r.pointIn",
+	"a producer over a range parameter",
+	"a distance to a vector parameter",
+	"a search proves at most one row",
+	"a closed relation matched",
+	"r.allen over date ranges",
+	"a date's point test",
+	"a producer over date ranges",
+	"a date range parameter",
+	"a width in days",
+	"a width over integer endpoints",
+	"a roster matched",
+	"a derived relation's read proved at most one row",
+	"an extension's Db read a base query",
+	"a base Db refused an extension query",
+	"a keyed get admitted",
+	"a keyed get naming a field beside its key admitted",
+	"a keyed get missing a key field refused",
+	"a keyed get naming a field in a key field's place refused",
+	"a keyed get through a candidate key",
+	"a keyed get of a closed relation",
+	"a keyed get of a roster",
+	"a union lookup pinned by one of several separators",
+	"a union of three rules looked up and pinned"
+] as const
+type EvidenceNote = (typeof evidenceNotes)[number]
 
 /** What a drawn case reached: its constructs, and the engine's verdict on it. */
 export type AgreementNote =
 	| AgreementFeature
-	| "at most one row proved"
-	| "many rows"
-	| "a key below the heading"
-	| "a variable two filters fix"
-	| "a negation across refining types"
-	| "an equality across refining types"
-	| "an equality of a variable and a computed term of its base carrier"
+	| EvidenceNote
 	| "a flag whose readings each prove more than both state"
-	| "a domain in the head"
-	| "an unordered page refused"
-	| "a range parameter opposite r.allen"
-	| "a range parameter opposite r.pointIn"
-	| "a producer over a range parameter"
-	| "a distance to a vector parameter"
-	| "a search proves at most one row"
 	| "a domain's range refused against its base's"
-	| "a closed relation matched"
-	| "r.allen over date ranges"
-	| "a date's point test"
-	| "a producer over date ranges"
-	| "a date range parameter"
-	| "a width in days"
-	| "a width over integer endpoints"
-	| "a roster matched"
-	| "a derived relation's read proved at most one row"
-	| "an extension's Db read a base query"
-	| "a base Db refused an extension query"
-	| "a keyed get admitted"
-	| "a keyed get naming a field beside its key admitted"
-	| "a keyed get missing a key field refused"
-	| "a keyed get naming a field in a key field's place refused"
-	| "a keyed get through a candidate key"
-	| "a keyed get of a closed relation"
-	| "a keyed get of a roster"
-	| "a union lookup pinned by one of several separators"
-	| "a union of three rules looked up and pinned"
 	| typeof closedDistinct
 
 /** What a faulted case reached: its fault, and whether its site's drawn value was refused or admitted. */
@@ -341,9 +375,10 @@ type MisbindingNote = (typeof misbindingNotes)[number]
  * The pairs of notes one case must reach together: a self-join whose get the engine proves, which pinnedSelfJoin
  * draws by construction.
  */
-const agreementPairs: ReadonlyArray<readonly [AgreementNote, AgreementNote]> = [
-	["repeat", "at most one row proved"]
-]
+const agreementPairs = [["repeat", "at most one row proved"]] as const satisfies ReadonlyArray<
+	readonly [AgreementNote, AgreementNote]
+>
+type AgreementPair = (typeof agreementPairs)[number]
 
 type Rel = "Item" | "Tag" | "Note" | "Slot" | "Tone" | "ToneWeight" | "ItemTones" | "OwnerCounts"
 /** Rollup's derived relations, which a query matching or negating one is over Rollup to read. */
@@ -774,16 +809,66 @@ type Form<A> = readonly [AgreementFeature, () => A]
 class Drawing {
 	readonly #source: Source
 	readonly #swarm: Swarm<AgreementFeature>
+	readonly #steer: Steer
 	readonly fault: Planted
 	readonly aim: EndpointAim
 	#params = 0
 	readonly reached = new Set<AgreementFeature>()
 
-	constructor(source: Source, drawn: Swarm<AgreementFeature>, fault: Planted, aim: EndpointAim) {
+	constructor(
+		source: Source,
+		drawn: Swarm<AgreementFeature>,
+		fault: Planted,
+		aim: EndpointAim,
+		steer: Steer
+	) {
 		this.#source = source
 		this.#swarm = drawn
+		this.#steer = steer
 		this.fault = fault
 		this.aim = aim
+	}
+
+	/** The relation the rule's `index`-th drawn match reads: the steer's, where it names one, else one of `options`. */
+	relation(index: number, options: Arr.NonEmptyReadonlyArray<Rel>): Rel {
+		return this.#steer.matched[index] ?? this.from(options)
+	}
+
+	/** A variable of `bound`: one of the steer's kind, where it names one and `bound` holds one, else any. */
+	variable(bound: Arr.NonEmptyReadonlyArray<Var>): Var {
+		const kind = this.#steer.kind
+		const ofKind = Arr.filter(bound, (v) => v.field.kind === kind)
+		return this.from(Arr.isReadonlyArrayNonEmpty(ofKind) ? ofKind : bound)
+	}
+
+	/**
+	 * Whether a plain query is a union of constants in place of its drawn rule: as the steer says, else a quarter of the
+	 * draws.
+	 */
+	constants(): boolean {
+		const union = this.#steer.union
+		return union === "drawn" ? this.from([0, 1, 2, 3]) === 0 : union !== "rule"
+	}
+
+	/** The union of constants a plain query is: the steer's rules, where it states them, else drawn (constantUnion). */
+	constantArms(): Arr.NonEmptyReadonlyArray<RuleSpec> {
+		const union = this.#steer.union
+		return typeof union === "string" ? constantUnion(this) : union
+	}
+
+	/** How many facts an approximate search takes: the steer's, where it names it, else one or three. */
+	searchTake(): 1 | 3 {
+		return this.#steer.searched ?? this.from([1, 3] as const)
+	}
+
+	/** The keyed get a clean case states: the steer's, where it names one, else drawn. */
+	keyedGet(): KeyedGet {
+		return (
+			this.#steer.keyed ?? {
+				target: this.from(keyTargets),
+				shape: this.from(["key", "beside", "short", "instead"] as const)
+			}
+		)
 	}
 
 	/** Whether `feature` appears at this place, as the swarm keeps it; noted when it does. */
@@ -1108,7 +1193,7 @@ const drawnMatches = (d: Drawing, anchor: Anchor | undefined, second: boolean): 
 	let bound: ReadonlyArray<Var> = []
 	const matches: Array<Match> = []
 	for (let i = 0; i < count; i++) {
-		const drawn = i === 0 && anchor !== undefined ? "Item" : d.from(rels)
+		const drawn = i === 0 && anchor !== undefined ? "Item" : d.relation(i, rels)
 		const unmatched = Arr.filter(rels, (rel) => !Arr.contains(matched, rel))
 		const rel =
 			Arr.contains(matched, drawn) && Arr.isReadonlyArrayNonEmpty(unmatched) && !d.keep("repeat")
@@ -1130,7 +1215,7 @@ const drawnMatches = (d: Drawing, anchor: Anchor | undefined, second: boolean): 
  */
 const pinnedMatches = (d: Drawing, anchor: Anchor | undefined): Matched => {
 	d.note("repeat")
-	const rel = anchor === undefined ? d.from(rels) : "Item"
+	const rel = anchor === undefined ? d.relation(0, rels) : "Item"
 	const first = bindingsOf(d, fieldsOf[rel], 0, [], anchor, d.from(keysOf[rel]))
 	const second = bindingsOf(d, fieldsOf[rel], 1, first.bound, undefined, d.from(keysOf[rel]))
 	return {
@@ -1533,7 +1618,7 @@ const rangeFilters = (d: Drawing, plan: Plan, bound: ReadonlyArray<Var>): Readon
 		if (!plan.allen || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 			return []
 		}
-		const left = d.from(ranges)
+		const left = d.variable(ranges)
 		return [
 			{ kind: "allen", left: varTerm(left), mask: maskOf(d), right: oppositeOf(d, left, ranges) }
 		]
@@ -1542,7 +1627,7 @@ const rangeFilters = (d: Drawing, plan: Plan, bound: ReadonlyArray<Var>): Readon
 		if (!plan.pointIn || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 			return []
 		}
-		const range = d.from(ranges)
+		const range = d.variable(ranges)
 		const of = pointKind(range.field.kind)
 		if (of === undefined) {
 			return []
@@ -1563,7 +1648,7 @@ const producerOf = (
 	fn: "intersection" | "difference" | "pack",
 	ranges: Arr.NonEmptyReadonlyArray<Var>
 ): HeadTerm => {
-	const left = d.from(ranges)
+	const left = d.variable(ranges)
 	return fn === "pack"
 		? { kind: "pack", of: varTerm(left) }
 		: { kind: "produce", fn, left: varTerm(left), right: oppositeOf(d, left, ranges) }
@@ -1592,7 +1677,7 @@ const widthOf = (d: Drawing, plan: Plan, ranges: ReadonlyArray<Var>): ReadonlyAr
 	if (!plan.width || !Arr.isReadonlyArrayNonEmpty(ranges)) {
 		return []
 	}
-	const range = d.from(ranges)
+	const range = d.variable(ranges)
 	const kind = rangeKindOf(range.field.kind)
 	return kind === undefined ? [] : [{ kind: "width", of: varTerm(range), range: kind }]
 }
@@ -1932,8 +2017,11 @@ const tonesConstant = (d: Drawing): Term => {
 const filtersOver = (d: Drawing, bound: ReadonlyArray<Var>): ReadonlyArray<Pred> => {
 	const simple: Array<Pred> = []
 	if (Arr.isReadonlyArrayNonEmpty(bound) && d.keep("fixFilter")) {
-		const v = d.from(bound)
+		const v = d.variable(bound)
 		simple.push({ kind: "cmp", op: "eq", a: varTerm(v), b: inputOf(d, v.field), via: viaOf(d) })
+		if (d.aim === "fixedTwice") {
+			simple.push({ kind: "cmp", op: "eq", a: varTerm(v), b: inputOf(d, v.field), via: viaOf(d) })
+		}
 	}
 	const equated = Arr.flatMap(bound, (a, i) =>
 		Arr.flatMap(bound.slice(i + 1), (b) =>
@@ -2121,7 +2209,7 @@ const foldsOver = (d: Drawing, bound: ReadonlyArray<Var>): ReadonlyArray<HeadTer
 	if (!Arr.isReadonlyArrayNonEmpty(folded)) {
 		return []
 	}
-	const of = (): Term => varTerm(d.from(folded))
+	const of = (): Term => varTerm(d.variable(folded))
 	return [
 		...(d.keep("sum") ? [{ kind: "fold", fold: "sum", of: of() } as const] : []),
 		...(d.keep("minMax")
@@ -2161,7 +2249,7 @@ const headOver = (
 			]
 			const forms: Arr.NonEmptyReadonlyArray<Form<HeadTerm>> = Arr.isReadonlyArrayNonEmpty(bound)
 				? [
-						["headVar", () => ({ kind: "term", t: varTerm(d.from(bound)) })],
+						["headVar", () => ({ kind: "term", t: varTerm(d.variable(bound)) })],
 						...(Arr.isReadonlyArrayNonEmpty(ints)
 							? [
 									[
@@ -2308,22 +2396,28 @@ const itemId: Var = { field: Arr.headNonEmpty(fieldsOf.Item), copy: 0 }
  */
 const constantUnion = (d: Drawing): Arr.NonEmptyReadonlyArray<RuleSpec> => {
 	const fields = d.from(constantFieldSets)
-	const arm = (): RuleSpec => ({
-		matches: [{ rel: "Item", copy: 0, bindings: [["id", { kind: "var", v: itemId }]] }],
-		filters: [],
-		flagged: undefined,
-		head: Arr.map(fields, ([name, kind]): readonly [string, HeadTerm] =>
-			kind === "text"
-				? [name, { kind: "literal", value: d.from(["x", "y", "z"]) }]
-				: [name, { kind: "term", t: { kind: "handle", value: d.from([0, 1, 2]) } }]
-		),
-		rows: undefined,
-		owned: [],
-		stages: [],
-		spellings: []
-	})
+	const arm = (): RuleSpec =>
+		constantRule(
+			Arr.map(fields, ([name, kind]): readonly [string, HeadTerm] =>
+				kind === "text"
+					? [name, { kind: "literal", value: d.from(["x", "y", "z"]) }]
+					: [name, { kind: "term", t: { kind: "handle", value: d.from([0, 1, 2]) } }]
+			)
+		)
 	return d.from([2, 3]) === 2 ? [arm(), arm()] : [arm(), arm(), arm()]
 }
+
+/** A rule of a union of constants: Item matched by its key, its head `head`'s constants. */
+const constantRule = (head: Arr.NonEmptyReadonlyArray<readonly [string, HeadTerm]>): RuleSpec => ({
+	matches: [{ rel: "Item", copy: 0, bindings: [["id", { kind: "var", v: itemId }]] }],
+	filters: [],
+	flagged: undefined,
+	head,
+	rows: undefined,
+	owned: [],
+	stages: [],
+	spellings: []
+})
 
 const discriminated = (arm: RuleSpec, value: HeadTerm): RuleSpec => ({
 	...arm,
@@ -2369,7 +2463,7 @@ const drawQuery = (d: Drawing): QuerySpec => {
 		(d.fault === "clean" && d.keep("nearest"))
 	const { rule: first, pinned } = drawRule(d, "h", "rows", search)
 	const plain = d.fault === "clean" && !pinned && !search
-	const constants = plain && d.from([0, 1, 2, 3]) === 0
+	const constants = plain && d.constants()
 	const handled = plain && !constants && d.keep("handleDiscriminant")
 	if (handled) {
 		d.note("union")
@@ -2393,7 +2487,7 @@ const drawQuery = (d: Drawing): QuerySpec => {
 			: [first, second()]
 		: [first]
 	const arms = constants
-		? constantUnion(d)
+		? d.constantArms()
 		: tagged === undefined
 			? rules
 			: Arr.map(rules, (rule, i) => discriminated(rule, Arr.getUnsafe(tagged, i)))
@@ -2417,13 +2511,7 @@ const drawQuery = (d: Drawing): QuerySpec => {
 		paged: take === undefined && !heterogeneous && !search,
 		nearest: search ? nearestOf(d, first) : undefined,
 		db: d.keep("reporterDb") ? "Reporter" : "Reader",
-		keyed:
-			d.fault === "clean"
-				? {
-						target: d.from(keyTargets),
-						shape: d.from(["key", "beside", "short", "instead"] as const)
-					}
-				: undefined
+		keyed: d.fault === "clean" ? d.keyedGet() : undefined
 	}
 }
 
@@ -2439,7 +2527,7 @@ const nearestOf = (d: Drawing, rule: RuleSpec): Nearest => {
 			Option.isNone(distance) || (d.fault === "nearestBy" && d.from([0, 1]) === 0)
 				? d.from(names)
 				: distance.value[0],
-		take: d.from([1, 3] as const)
+		take: d.searchTake()
 	}
 }
 
@@ -4042,7 +4130,7 @@ interface Drawn {
 const drawnGen =
 	(fault: Planted, aim: EndpointAim): Gen<Drawn> =>
 	(source) => {
-		const d = new Drawing(source, source.draw(swarm(agreementFeatures)), fault, aim)
+		const d = new Drawing(source, source.draw(swarm(agreementFeatures)), fault, aim, drawnSteer)
 		return { spec: drawQuery(d), reached: d.reached }
 	}
 
@@ -4331,24 +4419,215 @@ export const agreementCases: Gen<AgreementCase> = (source) =>
 	caseOf(drawnGen("clean", "drawn")(source))
 
 /**
- * The clean space the evidence agreement draws: agreementCases, and while no witness has negated a field at a variable
- * of another refining type, equated two variables of two such types, or equated a variable of one with a computed term
- * of its base carrier, a case aimed at each (EndpointAim `refiningNegation`, `refiningEquality`, `computedRefining`).
+ * A case aimed at one situation: its swarm keeps exactly `features`, each at every place it could appear, so every gate
+ * and choice of them is decided without a draw; its drawing aimed as `at` says; and the draws `steer` fixes fixed.
  */
-export const evidenceSpace: Aimed<AgreementCase, AgreementNote> = aimed(agreementCases, [
+interface Aim {
+	readonly features: ReadonlyArray<AgreementFeature>
+	readonly at: EndpointAim
+	readonly steer: Steer
+}
+
+/**
+ * An aim drawn as `at` says, keeping `features`, its steer `steer` over the aims' own: one rule, no union of constants,
+ * whose first match is Item, which binds a key, a second uuid, two integers, a code and Cents, so every construct over
+ * a bound variable has one of its kind to read.
+ */
+const levered = (
+	at: EndpointAim,
+	steer: Partial<Steer>,
+	...features: ReadonlyArray<AgreementFeature>
+): Aim => ({
+	features,
+	at,
+	steer: { ...drawnSteer, matched: ["Item"], union: "rule", ...steer }
+})
+
+/** An aim keeping `features` under the steer `steer` (levered), its drawing aimed at nothing more. */
+const steered = (steer: Partial<Steer>, ...features: ReadonlyArray<AgreementFeature>): Aim =>
+	levered("drawn", steer, ...features)
+
+/** An aim keeping `features` over the aims' rule (levered). */
+const kept = (...features: ReadonlyArray<AgreementFeature>): Aim => steered({}, ...features)
+
+/**
+ * A self-join the engine proves at most one row (pinnedMatches): two scopes of one relation, Item unless `steer` names
+ * another, each binding a key to a parameter, which pins every variable the rule binds.
+ */
+const pinnedAim = (steer: Partial<Steer>): Aim => steered(steer, "secondMatch", "pinnedSelfJoin")
+
+/** A keyed get through `target`, its values named as `shape` says, beside a plain rule over Item. */
+const keyedAim = (target: KeyTarget, shape: KeyedGet["shape"]): Aim =>
+	steered({ keyed: { target, shape } })
+
+/** A rule's construct over a range of dates: `features` and dateRange, each range construct reading Slot's when. */
+const datesAim = (...features: ReadonlyArray<AgreementFeature>): Aim =>
+	steered({ kind: "dateRange" }, ...features, "dateRange")
+
+/**
+ * A union of three rules of constants over Item, d x, y, z and b x, x, y: d tells the three apart and b only the third
+ * from the rest, so a lookup by d is pinned at most one row and one by b is not (lookupsOf).
+ */
+const separatedUnion: Arr.NonEmptyReadonlyArray<RuleSpec> = Arr.map(
 	[
-		"a negation across refining types",
-		(source) => caseOf(drawnGen("clean", "refiningNegation")(source))
-	],
-	[
-		"an equality across refining types",
-		(source) => caseOf(drawnGen("clean", "refiningEquality")(source))
-	],
-	[
-		"an equality of a variable and a computed term of its base carrier",
-		(source) => caseOf(drawnGen("clean", "computedRefining")(source))
-	]
-])
+		["x", "x"],
+		["y", "x"],
+		["z", "y"]
+	] as const,
+	([d, b]) =>
+		constantRule([
+			["d", { kind: "literal", value: d }],
+			["b", { kind: "literal", value: b }]
+		])
+)
+
+/**
+ * The aim of each construct a drawn query may use: its feature kept, beside the features it is drawn under (a second
+ * match beside a third, an aggregate beside its folds, an Allen predicate beside its operand's form, a producer beside
+ * its function, a distance beside what it is to, a take beside its name), over the aims' rule (levered). A repeat is the
+ * pinned self-join's (pinnedAim), whose two scopes match one relation.
+ */
+const featureAims: { readonly [F in AgreementFeature]: Aim } = {
+	ownVar: kept(),
+	join: kept("join"),
+	foreignVar: kept("foreignVar"),
+	param: kept("param"),
+	literal: kept("literal"),
+	omit: kept("omit"),
+	computedBinding: kept("computedBinding"),
+	secondMatch: kept("secondMatch"),
+	thirdMatch: kept("secondMatch", "thirdMatch"),
+	repeat: pinnedAim({}),
+	pinnedSelfJoin: pinnedAim({}),
+	fixFilter: kept("fixFilter"),
+	computedFix: steered({ kind: "int" }, "fixFilter", "computedFix"),
+	varEquality: kept("varEquality"),
+	rangeFilter: kept("rangeFilter"),
+	computeFilter: kept("fixFilter", "computeFilter"),
+	conjunction: kept("fixFilter", "varEquality", "conjunction"),
+	disjunction: kept("fixFilter", "varEquality", "disjunction"),
+	negation: kept("negation"),
+	flaggedEither: kept("flaggedEither"),
+	flaggedSpread: kept("flaggedSpread"),
+	headVar: kept(),
+	computedHead: kept("computedHead"),
+	condHead: kept("condHead"),
+	literalHead: kept("literalHead"),
+	paramHead: kept("paramHead"),
+	constantBinding: kept("constantBinding"),
+	constantFirst: kept("constantFirst"),
+	constantFilter: kept("constantFilter"),
+	constantHead: kept("constantHead"),
+	handleDiscriminant: kept("handleDiscriminant"),
+	constantAtUnionSource: kept("constantAtUnionSource"),
+	relationParam: kept("relationParam"),
+	rowsRelation: kept("relationParam", "rowsRelation"),
+	boundImport: kept("boundImport"),
+	interiorStage: kept("interiorStage"),
+	aggregate: kept("aggregate"),
+	groupTerm: kept("aggregate", "groupTerm"),
+	sum: kept("aggregate", "sum"),
+	minMax: kept("aggregate", "minMax"),
+	mean: kept("aggregate", "mean"),
+	union: kept("union"),
+	discriminant: kept("union", "discriminant"),
+	heterogeneous: kept("heterogeneous"),
+	take: kept("take"),
+	namedTake: kept("take", "namedTake"),
+	allen: kept("allen"),
+	pointIn: kept("pointIn"),
+	rangeOperand: kept("allen", "rangeOperand"),
+	rangeParam: kept("allen", "rangeParam"),
+	producer: kept("producer"),
+	intersection: kept("producer", "intersection"),
+	difference: kept("producer", "difference"),
+	pack: kept("producer", "pack"),
+	cosine: kept("cosine"),
+	cosineParam: kept("cosine", "cosineParam"),
+	cosineVector: kept("cosine", "cosineVector"),
+	cosineColumns: kept("cosine", "cosineColumns"),
+	vectorHead: kept("vectorHead"),
+	nearest: kept("nearest"),
+	reporterDb: kept("reporterDb"),
+	dateRange: kept("dateRange"),
+	width: kept("width")
+}
+
+/**
+ * The aim of each note an admitted or refused case reaches: at most one row and a key below the heading by a pinned
+ * self-join, which its derived relation's read proves too when it pins ItemTones; many rows and an unordered page by a
+ * plain rule; a variable two filters fix by its fixing equality stated twice (`fixedTwice`); the refining aims over
+ * Item's Cents cost, OwnerCounts' natural count beside it for an equality; a domain in the head by Item's cost there;
+ * each range parameter and range of dates by the construct over it, its range Slot's when; a search taking one fact;
+ * each closed relation, roster and derived relation matched first; each Db by its role; each keyed get by its target and
+ * shape; and the union lookups by a union of constants one of whose fields tells its three rules apart and one does not.
+ */
+const noteAims: { readonly [N in EvidenceNote]: Aim } = {
+	"at most one row proved": pinnedAim({}),
+	"many rows": kept(),
+	"a key below the heading": pinnedAim({}),
+	"a variable two filters fix": levered("fixedTwice", {}, "fixFilter"),
+	"a negation across refining types": levered("refiningNegation", {}),
+	"an equality across refining types": levered(
+		"refiningEquality",
+		{ matched: ["Item", "OwnerCounts"] },
+		"secondMatch"
+	),
+	"an equality of a variable and a computed term of its base carrier": levered(
+		"computedRefining",
+		{}
+	),
+	"a domain in the head": steered({ kind: "cents" }),
+	"an unordered page refused": kept(),
+	"a range parameter opposite r.allen": kept("allen", "rangeParam"),
+	"a range parameter opposite r.pointIn": kept("pointIn", "rangeParam"),
+	"a producer over a range parameter": kept("producer", "intersection", "rangeParam"),
+	"a distance to a vector parameter": kept("cosine", "cosineParam"),
+	"a search proves at most one row": steered({ searched: 1 }, "nearest"),
+	"a closed relation matched": steered({ matched: ["ToneWeight"] }),
+	"r.allen over date ranges": datesAim("allen"),
+	"a date's point test": datesAim("pointIn"),
+	"a producer over date ranges": datesAim("producer", "pack"),
+	"a date range parameter": datesAim("allen", "rangeParam"),
+	"a width in days": datesAim("width"),
+	"a width over integer endpoints": kept("width"),
+	"a roster matched": steered({ matched: ["Tone"] }),
+	"a derived relation's read proved at most one row": pinnedAim({ matched: ["ItemTones"] }),
+	"an extension's Db read a base query": kept("reporterDb"),
+	"a base Db refused an extension query": steered({ matched: ["ItemTones"] }),
+	"a keyed get admitted": keyedAim("Item", "key"),
+	"a keyed get naming a field beside its key admitted": keyedAim("Item", "beside"),
+	"a keyed get missing a key field refused": keyedAim("Item", "short"),
+	"a keyed get naming a field in a key field's place refused": keyedAim("Item", "instead"),
+	"a keyed get through a candidate key": keyedAim("byOwner", "key"),
+	"a keyed get of a closed relation": keyedAim("ToneWeight", "key"),
+	"a keyed get of a roster": keyedAim("Tone", "key"),
+	"a union lookup pinned by one of several separators": steered({ union: separatedUnion }),
+	"a union of three rules looked up and pinned": steered({ union: separatedUnion })
+}
+
+/**
+ * The aim of each pair one case must reach together, by its first: a repeat proved at most one row, a pinned self-join.
+ */
+const pairAims: { readonly [P in AgreementPair as P[0]]: Aim } = { repeat: pinnedAim({}) }
+
+/** The aim of each construct and note the evidence agreement requires. */
+const situationAims: { readonly [S in AgreementFeature | EvidenceNote]: Aim } = {
+	...featureAims,
+	...noteAims
+}
+
+/** The aim of a situation the evidence agreement requires: its construct's or its note's, or its pair's. */
+const evidenceAim = (situation: EvidenceSituation): Aim =>
+	typeof situation === "string" ? situationAims[situation] : pairAims[situation[0]]
+
+/** A case drawn as `aim` says: its swarm the aim's features, its fault none. */
+const aimedCase =
+	(aim: Aim): Gen<AgreementCase> =>
+	(source) => {
+		const d = new Drawing(source, fullSwarm(aim.features), "clean", aim.at, aim.steer)
+		return caseOf({ spec: drawQuery(d), reached: d.reached })
+	}
 
 /** One faulted case: a fault drawn among every fault, then a query planting it. */
 export const faultCases: Gen<AgreementCase> = (source) =>
@@ -4413,44 +4692,24 @@ export const agreementReached = (
  * looked up by each field its rules fix to a constant, pinned by one of them and not by another. A case of the declared
  * class (closedDistinct) is no witness's: the evidence agreement's kept case holds one.
  */
-export const evidenceRequired: ReadonlyArray<Reached<AgreementNote>> = [
+export const evidenceRequired = [
 	...agreementFeatures,
-	"at most one row proved",
-	"many rows",
-	"a key below the heading",
-	"a variable two filters fix",
-	"a negation across refining types",
-	"an equality across refining types",
-	"an equality of a variable and a computed term of its base carrier",
-	"a domain in the head",
-	"an unordered page refused",
-	"a range parameter opposite r.allen",
-	"a range parameter opposite r.pointIn",
-	"a producer over a range parameter",
-	"a distance to a vector parameter",
-	"a search proves at most one row",
-	"a closed relation matched",
-	"r.allen over date ranges",
-	"a date's point test",
-	"a producer over date ranges",
-	"a date range parameter",
-	"a width in days",
-	"a width over integer endpoints",
-	"a roster matched",
-	"a derived relation's read proved at most one row",
-	"an extension's Db read a base query",
-	"a base Db refused an extension query",
-	"a keyed get admitted",
-	"a keyed get naming a field beside its key admitted",
-	"a keyed get missing a key field refused",
-	"a keyed get naming a field in a key field's place refused",
-	"a keyed get through a candidate key",
-	"a keyed get of a closed relation",
-	"a keyed get of a roster",
-	"a union lookup pinned by one of several separators",
-	"a union of three rules looked up and pinned",
+	...evidenceNotes,
 	...agreementPairs
-]
+] as const satisfies ReadonlyArray<Reached<AgreementNote>>
+
+/** A situation the evidence agreement requires. */
+type EvidenceSituation = (typeof evidenceRequired)[number]
+
+/**
+ * The clean space the evidence agreement draws: agreementCases, aimed at each required situation: a steered case whose
+ * turn aims at a pending situation is drawn as its aim says (evidenceAim), a query that reaches it on every draw, so
+ * the steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ */
+export const evidenceSpace: Aimed<AgreementCase, AgreementNote> = aimed(
+	agreementCases,
+	Arr.map(evidenceRequired, (situation) => [situation, aimedCase(evidenceAim(situation))] as const)
+)
 
 /**
  * What the faulted space's witnesses must reach: every fault refused, each whose site may hold a valid value admitted
