@@ -14,10 +14,9 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import type { WriteOutcome } from "#compiler/live/index.ts"
-import { ChangeSet, type Law } from "#compiler/public/changeset.ts"
+import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
 import {
@@ -33,10 +32,10 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { PredicateLike, Term } from "#compiler/types/core/phantom.ts"
-import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import { lawVerdict } from "#test/support/laws/verdict.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
-import { refusedLaws } from "#test/support/refused.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -489,55 +488,6 @@ export const situations: NonEmptyReadonlyArray<Feature> = [
 	])
 ]
 
-/** Whether a law is `relation`'s one law. */
-const namesLaw = (law: Law, relation: string): boolean => {
-	switch (law.kind) {
-		case "check":
-		case "generated":
-			return law.relation === relation
-		case "contained":
-			return law.from.relation === relation
-		case "key":
-			return law.side.relation === relation
-		case "primaryKey":
-		case "coverage":
-		case "family":
-		case "tree":
-		case "above":
-		case "fold":
-		case "domain":
-		case "pattern":
-		case "variant":
-		case "sealed":
-			return false
-	}
-}
-
-/** Holds a write's outcome to the model's verdict: accepted where lawful, else refused by `relation`'s one law. */
-const verdict = (
-	applied: Result.Result<WriteAnswer<WriteOutcome<unknown>>, unknown>,
-	relation: string,
-	lawful: boolean,
-	where: string
-): void => {
-	if (!Result.isSuccess(applied)) {
-		return assert.fail(
-			`${where}: the write is an outcome, not ${Formatter.format(applied.failure)}`
-		)
-	}
-	const outcome = applied.success
-	if (lawful) {
-		return assert.equal(outcome._tag, "accepted", `${where} is lawful`)
-	}
-	if (outcome._tag !== "refused") {
-		return assert.fail(`${where} is unlawful, so refused, not ${outcome._tag}`)
-	}
-	assert.ok(
-		Arr.every(refusedLaws(outcome.refused), (law) => namesLaw(law, relation)),
-		`${where} is refused by ${relation}'s law, not ${Formatter.format(refusedLaws(outcome.refused))}`
-	)
-}
-
 /** One case: its schema installed, each row written into each relation, and the generated values read back. */
 export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 	Effect.gen(function* () {
@@ -574,7 +524,7 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(genCond, "GenCond", true, where("GenCond", id))
+				lawVerdict(genCond, "GenCond", true, where("GenCond", id), "its laws")
 				conds.push(`${id} ${t === "true" ? item.n : item.m}`)
 				notes.note(`a constant ${constTruth(c, c.generated.constant)} in a generated field`)
 				const genText = yield* Effect.result(
@@ -585,7 +535,7 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(genText, "GenText", text !== undefined, where("GenText", id))
+				lawVerdict(genText, "GenText", text !== undefined, where("GenText", id), "its laws")
 				if (text === undefined) {
 					notes.note("a NULL constant text generated, refused by its NOT NULL")
 				} else {
@@ -600,7 +550,13 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(checked, "Checked", phiTruth(c, c.checked, item) === "true", where("Checked", id))
+				lawVerdict(
+					checked,
+					"Checked",
+					phiTruth(c, c.checked, item) === "true",
+					where("Checked", id),
+					"its laws"
+				)
 				notes.note(`a constant ${constTruth(c, c.checked.constant)} in a row check`)
 				const inside = c.allowed[item.kind] === true
 				const containedRow = yield* Effect.result(
@@ -611,11 +567,12 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(
+				lawVerdict(
 					containedRow,
 					"Contained",
 					phiTruth(c, c.contained, item) !== "true" || inside,
-					where("Contained", id)
+					where("Contained", id),
+					"its laws"
 				)
 				notes.note(`a constant ${constTruth(c, c.contained.constant)} in a containment's selection`)
 			}
@@ -631,7 +588,7 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(keyed, "Keyed", !taken, where("Keyed", id))
+				lawVerdict(keyed, "Keyed", !taken, where("Keyed", id), "its laws")
 				if (t === "true" && !taken) {
 					selected.push(item.n)
 				}

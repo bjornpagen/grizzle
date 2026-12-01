@@ -14,10 +14,9 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import type { WriteOutcome } from "#compiler/live/index.ts"
-import { ChangeSet, type Law } from "#compiler/public/changeset.ts"
+import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import {
 	accumulated,
@@ -53,11 +52,11 @@ import {
 import { str } from "#compiler/public/text.ts"
 import type { Predicate, PredicateLike } from "#compiler/types/core/phantom.ts"
 import type { RowScalars } from "#compiler/types/schema/statements.ts"
-import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { writeAnswerOf } from "#test/support/calls.ts"
 import { setText } from "#test/support/closed/bit-text.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import { lawVerdict } from "#test/support/laws/verdict.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
-import { refusedLaws } from "#test/support/refused.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -1153,59 +1152,6 @@ export const situations: NonEmptyReadonlyArray<Feature> = [
 	"the fold's CHECK refuses the stepped after of a member its selection leaves unknown"
 ]
 
-/** Whether a law is the one `relation` holds: its check, its selection's containment or key, or its generated field. */
-const namesLaw = (law: Law, relation: string): boolean => {
-	switch (law.kind) {
-		case "check":
-		case "generated":
-			return law.relation === relation
-		case "contained":
-			return law.from.relation === relation
-		case "key":
-			return law.side.relation === relation
-		case "primaryKey":
-		case "coverage":
-		case "family":
-		case "tree":
-		case "above":
-		case "fold":
-		case "domain":
-		case "pattern":
-		case "variant":
-		case "sealed":
-			return false
-	}
-}
-
-/**
- * Holds a write's outcome to the model's verdict: accepted where the row is lawful, and otherwise refused naming the
- * one law `relation` holds, never a domain's or a pattern's domain, and never a defect.
- */
-const verdict = (
-	applied: Result.Result<WriteAnswer<WriteOutcome<unknown>>, unknown>,
-	relation: string,
-	lawful: boolean,
-	where: string
-): void => {
-	if (!Result.isSuccess(applied)) {
-		return assert.fail(
-			`${where}: the write is an outcome, not ${Formatter.format(applied.failure)}`
-		)
-	}
-	const outcome = applied.success
-	if (lawful) {
-		return assert.equal(outcome._tag, "accepted", `${where} is lawful`)
-	}
-	if (outcome._tag !== "refused") {
-		return assert.fail(`${where} is unlawful, so refused, not ${outcome._tag}`)
-	}
-	assert.equal(refusedLaws(outcome.refused).length, 1, `${where} breaks one law`)
-	assert.ok(
-		Arr.every(refusedLaws(outcome.refused), (law) => namesLaw(law, relation)),
-		`${where} is refused by ${relation}'s law, not ${Formatter.format(refusedLaws(outcome.refused))}`
-	)
-}
-
 /** A generated value as PostgreSQL prints it: a code, an integer, a numeric, a text, or a set's bits. */
 const storedText = (w: World, read: Read, value: Value): string =>
 	typeof value === "object"
@@ -1297,7 +1243,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 									})
 								)
 					)
-					verdict(applied, relation.name, t === "true", where(relation.name, id))
+					lawVerdict(applied, relation.name, t === "true", where(relation.name, id), "one law")
 					const reads = Arr.map(readsOf(pred), (read) => readOf(w, item, read))
 					if (t === "true" && Arr.some(reads, (value) => value === undefined)) {
 						notes.note("a check holds of a row with a NULL read")
@@ -1383,7 +1329,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(applied, "Contained", t !== "true" || inside, where("Contained", id))
+				lawVerdict(applied, "Contained", t !== "true" || inside, where("Contained", id), "one law")
 				if (!inside) {
 					notes.note(
 						t === "true"
@@ -1407,7 +1353,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(applied, "Keyed", t !== "true" || !taken, where("Keyed", id))
+				lawVerdict(applied, "Keyed", t !== "true" || !taken, where("Keyed", id), "one law")
 				if (taken && t === "true") {
 					notes.note("a key refuses a selected row at a selected row's value")
 				}
@@ -1441,7 +1387,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 							})
 						)
 					)
-					verdict(applied, name, value !== undefined, where(name, id))
+					lawVerdict(applied, name, value !== undefined, where(name, id), "one law")
 					if (read.kind === "atOr" || read.kind === "weightOr") {
 						const held =
 							read.kind === "atOr"
@@ -1494,7 +1440,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 					})
 				)
 			)
-			verdict(together, "Member", true, where("Member", 0))
+			lawVerdict(together, "Member", true, where("Member", 0), "one law")
 			const stored = yield* Effect.result(
 				writeAnswerOf(
 					db.workload.insertOwner.once({
@@ -1503,7 +1449,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 					})
 				)
 			)
-			verdict(stored, "Owner", true, where("Owner", 1))
+			lawVerdict(stored, "Owner", true, where("Owner", 1), "one law")
 			for (const [i, item] of c.items.entries()) {
 				const one = yield* Effect.result(
 					writeAnswerOf(
@@ -1513,7 +1459,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 						})
 					)
 				)
-				verdict(one, "Member", true, where("Member", memberOfLater(i)))
+				lawVerdict(one, "Member", true, where("Member", memberOfLater(i)), "one law")
 			}
 			const deleted = yield* Effect.result(
 				writeAnswerOf(
@@ -1523,7 +1469,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 					})
 				)
 			)
-			verdict(deleted, "Member", true, where("Member", 0))
+			lawVerdict(deleted, "Member", true, where("Member", 0), "one law")
 			for (const item of c.items) {
 				if (item.n > 0 && truth(w, item, c.folded) === "true") {
 					notes.note("a fold steps a member its selection makes true")
