@@ -1,10 +1,11 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type {
 	AlterDomain,
 	AlterDomainAction,
 	AlterTable,
 	AlterTableAction,
+	ArrayColumn,
 	Assignment,
 	Call,
 	ClockInstant,
@@ -76,6 +77,7 @@ import type {
 	With
 } from "#compiler/sql/ast.ts"
 import { isSetBody, isSetQuery, isValuesTarget } from "#compiler/sql/ast.ts"
+import { arrayOf, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
 
 /**
@@ -1727,15 +1729,46 @@ export const transformStatement = (s: SqlStatement, hooks: AstHooks): SqlStateme
 	new Transform(hooks).statement(s)
 
 /**
- * The hooks that note each placeholder a walk meets by its number: a value's `$n`, and a relation input's array or
- * count, a FROM source of arrays. Every hook returns the node it sees, so nothing is rebuilt. The one reading of where a
- * statement's placeholders stand (statementParams, holdsPlaceholder).
+ * A placeholder as a statement's text reads it: its number, and `read`, an expression reading it at the type the text
+ * casts it to, so a reading placed anywhere else in the statement keeps it a slot the text uses at that type: a value's
+ * `$n` itself; a relation input's array as its unnest reads it, `$n::<its domain's array>::<its column's array>` where
+ * its check is a domain's, `$n::<its column's array>` where it is the base's (sql/print.ts printArrayColumn); an input
+ * of no column's count, `$n::bigint` (sql/print.ts printArrays).
  */
-const placeholderHooks = (note: (n: number) => void): AstHooks => ({
+export interface PlaceholderReading {
+	readonly number: number
+	readonly read: Expr
+}
+
+/**
+ * The type of an array of a relation input column's values (sql/print.ts arrayOf): the column's type made an array,
+ * unless it is one; a relation input holds no bit(n) column, whose arrays grizzle never names (sql/build.ts arrayOf).
+ */
+const arrayType = (type: TypeRef): TypeRef =>
+	type.array ? type : defined(arrayOf(type), "a relation input's column of a type with an array")
+
+/** The reading of a relation input's array, as its unnest reads it (PlaceholderReading). */
+const arrayReading = ({ definition, array, check }: ArrayColumn): Expr => {
+	const column = arrayType(definition.type)
+	return check.kind === "domain"
+		? {
+				kind: "cast",
+				expr: { kind: "param", slot: array, type: arrayType(check.domain) },
+				type: column
+			}
+		: { kind: "param", slot: array, type: column }
+}
+
+/**
+ * The hooks that note each placeholder a walk meets (PlaceholderReading): a value's `$n`, and a relation input's array
+ * or count, a FROM source of arrays. Every hook returns the node it sees, so nothing is rebuilt. The one reading of
+ * where a statement's placeholders stand (statementParams, holdsPlaceholder, placeholderReadings).
+ */
+const placeholderHooks = (note: (p: PlaceholderReading) => void): AstHooks => ({
 	...identityHooks,
 	expr: (e) => {
 		if (e.kind === "param") {
-			note(e.slot.number)
+			note({ number: e.slot.number, read: e })
 		}
 		return e
 	},
@@ -1743,17 +1776,39 @@ const placeholderHooks = (note: (n: number) => void): AstHooks => ({
 		if (source.kind === "arrays") {
 			const arrays = source.source
 			if (arrays.kind === "count") {
-				note(arrays.count.number)
+				note({
+					number: arrays.count.number,
+					read: { kind: "param", slot: arrays.count, type: types.bigint }
+				})
 			}
 			if (arrays.kind === "columns") {
 				for (const c of arrays.columns) {
-					note(c.array.number)
+					note({ number: c.array.number, read: arrayReading(c) })
 				}
 			}
 		}
 		return source
 	}
 })
+
+/**
+ * Each placeholder a query reads, at any depth, a relation input's arrays among them, once, at its first reading in the
+ * walk's order (placeholderHooks): what a level its conditions prove empty reads beside its `false`, so each stays a
+ * slot the text uses (sql/bind.ts emptyWhere), and whether an arm proven empty may leave the text (sql/bind.ts pruned).
+ */
+export const placeholderReadings = (q: OperandSelect): ReadonlyArray<PlaceholderReading> => {
+	const out: Array<PlaceholderReading> = []
+	const seen = new Set<number>()
+	new Transform(
+		placeholderHooks((p) => {
+			if (!seen.has(p.number)) {
+				seen.add(p.number)
+				out.push(p)
+			}
+		})
+	).select(q)
+	return out
+}
 
 /**
  * The parameters a statement binds: its highest placeholder, a value's `$n` or a relation input's array or count, 0 for
@@ -1764,8 +1819,8 @@ const placeholderHooks = (note: (n: number) => void): AstHooks => ({
 export const statementParams = (statement: SqlStatement): number => {
 	let highest = 0
 	new Transform(
-		placeholderHooks((n) => {
-			highest = Math.max(highest, n)
+		placeholderHooks((p) => {
+			highest = Math.max(highest, p.number)
 		})
 	).statement(statement)
 	return highest

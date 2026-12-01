@@ -163,6 +163,7 @@ import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
 	identityHooks,
 	inertVisitor,
+	placeholderReadings,
 	Transform,
 	visitExpr,
 	visitLevelExpr
@@ -2669,20 +2670,12 @@ const constantFalse = (where: Expr | undefined): boolean =>
 	})
 
 /**
- * Whether a body reads a placeholder, at any depth: a statement's every placeholder is a parameter slot its text uses,
- * so an arm reading one is never pruned from the text, only read as `WHERE false` (`emptied`).
+ * Whether a body reads a placeholder, at any depth, a relation input's arrays among them (sql/transform.ts
+ * placeholderReadings): a statement's every placeholder is a parameter slot its text uses, so an arm reading one is
+ * never pruned from the text, only read as `WHERE false` (`emptied`).
  */
-const readsPlaceholder = (b: OperandBody): boolean => {
-	let reads = false
-	new Transform({
-		...identityHooks,
-		expr: (e) => {
-			reads ||= e.kind === "param"
-			return e
-		}
-	}).select(b.kind === "select" ? b : operandSelect(b))
-	return reads
-}
+const readsPlaceholder = (b: OperandBody): boolean =>
+	placeholderReadings(b.kind === "select" ? b : operandSelect(b)).length > 0
 
 /**
  * The one prune of an arm proven empty (`pushedCore`'s folded false and its `emptyArm`, Binder `body`'s): `noRow`, the
@@ -2694,23 +2687,13 @@ const pruned = (b: OperandBody): typeof noRow | undefined =>
 
 /**
  * The WHERE of a level its own conditions prove empty: `false`, and beside it, where its conditions read placeholders,
- * `num_nonnulls(<each of them>) >= 0`, which reads each placeholder at its cast and no relation, so every placeholder
- * stays a slot the text uses and typed, while PostgreSQL folds the conjunction to false and plans a Result of a false
+ * `num_nonnulls(<each of them>) >= 0`, each read at the type its text casts it to, a relation input's arrays a sub-query
+ * of them reads among them (sql/transform.ts placeholderReadings), which reads no relation, so every placeholder stays
+ * a slot the text uses and typed, while PostgreSQL folds the conjunction to false and plans a Result of a false
  * one-time filter, reading nothing the conditions read (no relation, no sublink).
  */
 const emptyWhere = (where: Expr | undefined): Expr => {
-	const placeholders: Array<Expr> = []
-	const seen = new Set<number>()
-	new Transform({
-		...identityHooks,
-		expr: (e) => {
-			if (e.kind === "param" && !seen.has(e.slot.number)) {
-				seen.add(e.slot.number)
-				placeholders.push(e)
-			}
-			return e
-		}
-	}).select(operandSelect(core([], [], where)))
+	const placeholders = placeholderReadings(operandSelect(core([], [], where))).map((p) => p.read)
 	return isNonEmpty(placeholders)
 		? and([
 				lit.bool(false),

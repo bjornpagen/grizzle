@@ -404,9 +404,23 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 			reason:
 				"Tone, Item at its owner pinned to a handle, Owned bound at the item's owner and matched at its n, and Slot under a range filter, where item.owner = slot.item: Slot binds the owner's class, so the semi-join rewrite took Item out, and Owned, still correlated on the item's owner, which the region no longer bound, had no order to follow it in (UnsupportedOperation at the lowering); a remaining source reads the class's kept member instead, Slot's item (lower/optimize/existence redirectReads; seed 0x437f2318)",
 			since: "2026-11-27"
+		},
+		{
+			token: ReplayToken(
+				"test/types/evidence/agreement.test.ts#reordered:-:1.e.18.0.1.0.1.1.1.0.0.1.0.0.0.3.0.0.3.1.0.0.0.3.0.0.1.0.0.0.1.1.3.0.0.3.3.1.1.3.0.0.0.0.0.0.0.0.2.3.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.3.0.2.0.0.0.1.0.2.1.0.1.0.0.1.0.1.1.0.0.0.1.2.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.0.1.0.0"
+			),
+			reason:
+				"Item matched at Rows, the relation input, bound at a parameter, beside Slot and the Tones union, under filters pinning the item's tone to two handles: the binding reads the level empty, WHERE false beside num_nonnulls of the placeholders its conditions read, which read the WHERE's value placeholders alone and left out the arrays of the input the EXISTS over Rows unnests, so two parameter slots stood in no text (census 9, seed 0x3c5fc926, case 63)",
+			since: "2026-11-30"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/sql/transform.ts",
+			original: "\t\t\t\t\tnote({ number: c.array.number, read: arrayReading(c) })\n",
+			replacement: "",
+			why: "The placeholders a level read empty keeps beside its false are its conditions' value placeholders alone, as before: the kept case's EXISTS over Rows unnests $3 and $4 in a FROM of arrays, which no expression reads, so the emptied level reads neither and the lowering leaves two parameter slots its text never uses"
+		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
 			original:
