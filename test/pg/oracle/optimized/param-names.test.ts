@@ -11,56 +11,41 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { ReplayToken } from "@bjornpagen/testing/property"
 import { Function } from "effect"
-import {
-	type OptimizedFeature,
-	differentialProperty,
-	optimizedSpace
-} from "#test/pg/oracle/optimized/suite.ts"
-import { paramNameGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
+import { namedSpace } from "#test/pg/oracle/optimized/param-names.fixtures.ts"
+import { type OptimizedFeature, differentialProperty } from "#test/pg/oracle/optimized/suite.ts"
 import { namedPlacement } from "#test/support/oracle/runner.ts"
+
+const paramSituations = [
+	"relation parameter named from the dictionary",
+	"R17.placement"
+] as const satisfies ReadonlyArray<Reached<OptimizedFeature>>
 
 /** The optimized lowering agrees with the conservative on cases whose parameters are named from the dictionary. */
 export const paramNames = differentialProperty(
-	optimizedSpace(queryCaseGen(paramNameGenConfig)),
+	namedSpace,
 	Function.identity,
 	namedPlacement("optp"),
 	{
-		situations: ["relation parameter named from the dictionary"] satisfies ReadonlyArray<
-			Reached<OptimizedFeature>
-		>,
+		situations: paramSituations,
 		/**
-		 * Its search budget: the fewest runs at which each kill it declares still fails a witness, the cull rule's measure
-		 * (grizzle main, 2026-11-23).
+		 * Its budget:
 		 *
-		 * @limitKind measured
+		 * @limitKind derived
 		 * @owner test/pg/oracle/optimized/param-names.test.ts paramNames
-		 * @unit cases
-		 * @scope one search of this property: `runs` cases of its rotating stream and a quarter of them, rounded up, of its
-		 *   floor stream; `steered` the most its steered phase runs while a required situation is unreached
-		 * @evidence `toolchain-test kills` and `toolchain-test run` of test/pg/oracle's test files at TEST_SEED=2219874524
-		 *   (a property's witnesses, its kept cases, floor and steered phase, are fixed by its identity, the same on every
-		 *   seed), each killed kill's failing witness printed by an uncommitted line in vendor/toolchain's
-		 *   mutate/commands.ts; the logs kills0.log (the pre-conversion budgets), run1.log, kills2.log, run3.log,
-		 *   kills4.log, v1at5.log, fs5.log, fs9.log, fs13.log and run5.log in ~/.cache/grizzle/CULL-ORACLE-out on
-		 *   cassowary, uncommitted
-		 * @observed 2026-11-23 03:12 to 04:36 UTC
-		 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load average 130 to 410 from other
-		 *   lanes; vendor/toolchain 2cc48172; the budgets measured on grizzle f87b2aaab with 47748474c's change and
-		 *   verified on dff9200ef (run5.log, every property green and every kill killed); lane CULL-ORACLE's in-memory
-		 *   family of two PostgreSQL 19 members
-		 * @workload its witnesses with each of its kills applied, every kill on workers of its own, and its full run, at
-		 *   runs 1250, 25 and 21, steered 1250
-		 * @result runs 1250 (pre-conversion): the dedup/place.ts kill fails floor case 6, the share.ts kill its kept case;
-		 *   runs 25 (a floor of seven): both killed, its situations reached on the floor, 32 cases in all where f1bf91a2f's
-		 *   gate ran 1,704; runs 21 (a floor of six): the dedup/place.ts kill survives
-		 * @decision runs 25, the fewest whose floor holds case 6. steered stays its pre-conversion 1250: the phase stops
-		 *   once every required situation is reached, so a green run spends only its need, none here, and the cap only
-		 *   bounds a run whose situation went unreached
-		 * @revalidate a change of its generator, its check or a kill's file, a kill added, or a change of how the testing
-		 *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
-		 *   survives
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its kept case, its floor, its steered phase and
+		 *   its rotating stream
+		 * @derivation runs 25, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction (param-names.fixtures.ts
+		 *   namedSpace, an aim for every situation: a relation parameter named from the dictionary, and suite.ts
+		 *   owedDistinctGen for R17.placement), and the runner's turns aim a window's cases at distinct pending situations
+		 *   (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations,
+		 *   where it was 1250 and the dedup kill's witness the floor's case 6. Each kill's witness is the kept case's or a
+		 *   situation's: the kept split of a guarded remainder, which the sharing rewrite takes where it raises; and
+		 *   R17.placement's, a DISTINCT placed over rows that repeat, which no placement leaves repeated and its
+		 *   situation unreached
 		 */
-		budget: { runs: 25, steered: 1250 },
+		budget: { runs: 25, steered: paramSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

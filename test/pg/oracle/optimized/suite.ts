@@ -450,13 +450,64 @@ const sharedJoinGen: Gen<QueryCase> = (source) => {
 }
 
 /**
+ * The case R17.placement names, a DISTINCT placed where its rows repeat: one relation R0(k integer, a integer) keyed
+ * by k, holding `facts`, each an a stored at k its position, the first two of one value, and the query the a of
+ * every row, a region that binds a alone. Its rows repeat a, so the set it delivers owes a DISTINCT, which no key and
+ * no fact discharges: the optimized lowering places one (lower/optimize/dedup/place.ts), and an optimized artifact
+ * that places none delivers the first two rows' a twice.
+ */
+const owedDistinctCase = (facts: Arr.NonEmptyReadonlyArray<SpelledValue>): QueryCase => {
+	const r0: GenRelation = {
+		name: "R0",
+		columns: [
+			{ name: "k", type: int4Type },
+			{ name: "a", type: int4Type }
+		],
+		primaryKey: ["k"],
+		keys: [],
+		mutable: false
+	}
+	const q = new Q()
+	const base = q.base(
+		{ name: r0.name, heading: r0.columns, primaryKey: r0.primaryKey },
+		conservativeMeta
+	)
+	const root = q.region([{ source: base, bind: { a: "a" }, constants: {} }])
+	const first = Arr.headNonEmpty(facts)
+	return {
+		schema: { name: schemaName, relations: [r0], closed: [], containments: [] },
+		facts: {
+			R0: Arr.map([first, ...facts], (a, k) => [
+				canonicallySpelled(literalOfValue(BigInt(k), int4Type)),
+				a
+			])
+		},
+		query: { dag: normalQuery(q.b.build(Arr.of(root))), params: {} },
+		spelling: { mode: "drawn", edge: false }
+	}
+}
+
+/** A case owedDistinctCase builds, drawn: one to four values of R0's a, each one of three, in a spelling of its own, the first stored twice. */
+export const owedDistinctGen: Gen<QueryCase> = (source) => {
+	const values = valueClasses(int4Type, false)
+	const pick = (s: typeof source): SpelledValue =>
+		spelledAt(
+			int4Type,
+			elementAt(values, s.draw(int(0, Math.min(2, values.length - 1))), "an int4 value"),
+			s.draw(int(0, 3))
+		)
+	return owedDistinctCase([pick(source), ...source.draw(array(pick, { min: 0, max: 3 }))])
+}
+
+/**
  * The required situations the drawn populations seldom reach, each with the case built to reach it: a case whose turn
  * aims at one draws that case in place of the population's (resolved), the case it runs, prints and keeps. A suite
  * that does not require a situation never aims at it.
  */
 export const optimizedAims: ReadonlyArray<readonly [OptimizedFeature, Gen<QueryCase>]> = [
 	["a fold key correlated with two parent columns", foldKeyTwiceGen],
-	["cte.notMaterialized", sharedJoinGen]
+	["cte.notMaterialized", sharedJoinGen],
+	["R17.placement", owedDistinctGen]
 ]
 
 /** The oracle every optimized differential is checked against. */

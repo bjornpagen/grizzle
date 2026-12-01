@@ -40,12 +40,14 @@ import {
 } from "#test/pg/oracle/optimized/support.ts"
 import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
+const constantSituations = [...constantColumnsCases, ...passRules] as const satisfies ReadonlyArray<
+	Reached<ConstantColumnsFeature>
+>
+
 /** A reference reads a parameter in a column's place only where every row holds that very value, both lowerings alike. */
 export const aReferenceReadsAParameterInAColumnsPlaceOnlyWhereEveryRowHoldsThatVeryValue =
 	oracleProperty(casesSpace, {
-		situations: [...constantColumnsCases, ...passRules] satisfies ReadonlyArray<
-			Reached<ConstantColumnsFeature>
-		>,
+		situations: constantSituations,
 		perturb: "planner",
 		oracle: {
 			kind: "second-implementation",
@@ -53,27 +55,22 @@ export const aReferenceReadsAParameterInAColumnsPlaceOnlyWhereEveryRowHoldsThatV
 		},
 		kept: [],
 		/**
-		 * Its search budget: the fewest runs at which its kill still fails a witness and every situation is reached.
+		 * Its budget:
 		 *
-		 * @limitKind measured
+		 * @limitKind derived
 		 * @owner test/pg/oracle/optimized/constant-columns.test.ts
 		 *   aReferenceReadsAParameterInAColumnsPlaceOnlyWhereEveryRowHoldsThatVeryValue
-		 * @unit cases
-		 * @scope one search of this property: `runs` cases of its rotating stream and a quarter of them, rounded up, of its
-		 *   floor stream; `steered` the most its steered phase runs while a required situation is unreached
-		 * @evidence EVIDENCE_LINE
-		 * @observed OBSERVED_LINE
-		 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, grizzle.slice's 16-CPU cap, other
-		 *   lanes' load beside it; lane PROPAGATE's in-memory family of PostgreSQL 19 members
-		 * @workload its run and its kill's, at TEST_SEED=2219874524
-		 * @result RESULT_LINE
-		 * @decision runs 3 and steered 12: its box is five cases, each drawn under a plan perturbation, and each
-		 *   situation is aimed at the case that reaches it, so the floor case and the steered phase reach all seven within
-		 *   as many steered cases as situations, and each kill fails the case it names
-		 * @revalidate a change of its box, its check or its kill's file, or of how the testing library draws a floor or
-		 *   steered case; the kill gate (toolchain-test kills, affected) reports a kill that survives
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 3, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: its box is five cases, each a situation, and each situation is aimed at the case that reaches it
+		 *   (constant-columns.fixtures.ts casesSpace), and the runner's turns aim a window's cases at distinct pending
+		 *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+		 *   situations, where it was 12. Each kill's witness is a situation's case, the one its reason names: fenced's,
+		 *   the first-arm union's, and zero's
 		 */
-		budget: { runs: 3, steered: 12 },
+		budget: { runs: 3, steered: constantSituations.length },
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",

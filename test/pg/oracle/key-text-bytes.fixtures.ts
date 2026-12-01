@@ -10,6 +10,7 @@ import {
 	element,
 	type Gen,
 	int,
+	map,
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
@@ -324,8 +325,70 @@ const withCompanion =
 		return { companions: [{ type, reading }, ...Arr.drop(companions, 1)], textLast }
 	}
 
-/** The cases, each aimed at a kind of field a companion is handed as while it is pending, over a type that has it. */
+/** A drawn case with the text at `at` of its key's order, every companion keeping its order around it. */
+const textAt =
+	(at: (companions: number) => number): Gen<KeyCase> =>
+	(source) => {
+		const c = source.draw(caseGen)
+		const others = Arr.filter(c.order, (p) => p !== c.companions.length)
+		const place = Math.min(at(c.companions.length), others.length)
+		return {
+			...c,
+			order: [...Arr.take(others, place), c.companions.length, ...Arr.drop(others, place)]
+		}
+	}
+
+/** A drawn case whose companions are at least two, a second boolean added where it holds one. */
+const twoCompanions: Gen<KeyCase> = (source) => {
+	const c = source.draw(caseGen)
+	if (c.companions.length > 1) {
+		return c
+	}
+	const added: Companion = { type: "boolean", reading: "caller" }
+	return {
+		...c,
+		companions: [...c.companions, added],
+		order: [
+			...Arr.map(c.order, (p) => (p === c.companions.length ? p + 1 : p)),
+			c.companions.length
+		]
+	}
+}
+
+/** A drawn case whose text's values end in a code point of `width` bytes. */
+const endingIn = (width: Width): Gen<KeyCase> => map(caseGen, (c) => ({ ...c, last: width }))
+
+/**
+ * The cases, each aimed at a situation by a case constructed to reach it: the text first, last, or between two
+ * companions of its key's order; the tight layout (tightFieldsGen); a closed id beside it; each width of the last code
+ * point; and each kind of field a companion is handed as, over a type that has it.
+ */
 export const caseSpace: Aimed<KeyCase, BytesFeature> = aimed(caseGen, [
+	["text first", textAt(() => 0)],
+	["text last", textAt((companions) => companions)],
+	[
+		"text between",
+		(source) => {
+			const c = source.draw(twoCompanions)
+			const others = Arr.filter(c.order, (p) => p !== c.companions.length)
+			return { ...c, order: [...Arr.take(others, 1), c.companions.length, ...Arr.drop(others, 1)] }
+		}
+	],
+	["tight budget", caseOver(tightFieldsGen)],
+	[
+		"a closed id beside it",
+		caseOver((source) => {
+			const { companions, textLast } = source.draw(freeFieldsGen)
+			return {
+				companions: [source.draw(companionOf("closedId")), ...Arr.drop(companions, 1)],
+				textLast
+			}
+		})
+	],
+	["last code point of 1 bytes", endingIn(1)],
+	["last code point of 2 bytes", endingIn(2)],
+	["last code point of 3 bytes", endingIn(3)],
+	["last code point of 4 bytes", endingIn(4)],
 	["accumulated companion", caseOver(withCompanion("integer", "accumulated"))],
 	["generated companion", caseOver(withCompanion("uuid", "generated"))],
 	["drawn companion", caseOver(withCompanion("natural", "drawn"))],

@@ -1,7 +1,8 @@
 import type { Reached } from "@bjornpagen/testing/features"
-import type { Gen } from "@bjornpagen/testing/gen"
+import { aimed, type Gen } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, family } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { owedDistinctGen } from "#test/pg/oracle/optimized/suite.ts"
 import {
 	agrees,
 	baselineIsSet,
@@ -25,8 +26,11 @@ import { mutantLowering, mutationSites } from "#test/support/oracle/mutants/inde
 import { type MutantId, mutants } from "#test/support/oracle/mutants/mutants.ts"
 import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
-/** What a population's case reaches: a case the mutant rewrote, and one on which the mutant was told apart. */
-type NonReproductionFeature = "mutant rewrote" | "mutant killed"
+/**
+ * What a population's case reaches: a case the mutant rewrote, one on which the mutant was told apart, and a DISTINCT
+ * the optimized lowering placed over rows that repeat (R17.placement).
+ */
+type NonReproductionFeature = "mutant rewrote" | "mutant killed" | "R17.placement"
 
 interface Population {
 	readonly id: MutantId
@@ -100,59 +104,71 @@ const populations: ReadonlyArray<Population> = [
 const nonReproduction = (population: Population) => {
 	const mutant = mutants[population.id]
 	const lowering = mutantLowering(mutant)
-	return oracleProperty(population.gen, {
-		situations: ["mutant rewrote", "mutant killed"] satisfies ReadonlyArray<
-			Reached<NonReproductionFeature>
-		>,
-		perturb: "planner",
-		oracle: {
-			kind: "second-implementation",
-			name: "the conservative lowering's raw text sets, the invalid mutant beside the optimized artifact"
-		},
-		kept: [],
-		/** Its population's measured runs (populations), and a steered phase of 500, its pre-conversion one. */
-		budget: { runs: population.runs, steered: 500 },
-		kills: [
-			{
-				file: "packages/engine/src/lower/optimize/dedup/place.ts",
-				original: "\t\tconst outstanding = a.obligations.flatMap((o) => (o.discharged ? [] : [o]))",
-				replacement: "\t\tconst outstanding = a.obligations.flatMap(() => [])",
-				why: "The dedup placement discharges no obligation (lower/optimize/dedup/place.ts), so a DISTINCT owed is never placed and the optimized artifact repeats rows."
-			}
-		],
-		show: Formatter.format,
-		check: (k: PropertyCase<NonReproductionFeature>) => (c) =>
-			Effect.gen(function* () {
-				const placement = yield* namedPlacement("counter")
-				const sites = mutationSites(mutant, c)
-				if (sites.kind === "refused") {
-					return yield* new PropertyFailed({
-						report: `mutant ${mutant.id} refused at ${sites.stage}: ${sites.message}`
-					})
+	return oracleProperty(
+		aimed<QueryCase, NonReproductionFeature>(population.gen, [["R17.placement", owedDistinctGen]]),
+		{
+			situations: ["mutant rewrote", "mutant killed", "R17.placement"] satisfies ReadonlyArray<
+				Reached<NonReproductionFeature>
+			>,
+			perturb: "planner",
+			oracle: {
+				kind: "second-implementation",
+				name: "the conservative lowering's raw text sets, the invalid mutant beside the optimized artifact"
+			},
+			kept: [],
+			/**
+			 * Its population's runs (populations), and a steered phase of 500, its pre-conversion one. The kill's witness is
+			 * R17.placement's case on every member (suite.ts owedDistinctGen, aimed), a DISTINCT placed over rows that
+			 * repeat, which no placement leaves repeated and its situation unreached, where it was a floor or steered case
+			 * of each member's population, I6's the floor's case 8 and I8's case 15.
+			 */
+			budget: { runs: population.runs, steered: 500 },
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/dedup/place.ts",
+					original:
+						"\t\tconst outstanding = a.obligations.flatMap((o) => (o.discharged ? [] : [o]))",
+					replacement: "\t\tconst outstanding = a.obligations.flatMap(() => [])",
+					why: "The dedup placement discharges no obligation (lower/optimize/dedup/place.ts), so a DISTINCT owed is never placed and the optimized artifact repeats rows."
 				}
-				const o = yield* differentialCase(c, {
-					...plainDifferential,
-					placement,
-					others: sites.sites > 0 ? [lowering] : []
-				})
-				if (sites.sites > 0) {
-					k.note("mutant rewrote")
-					if (Arr.some(o.others, (m) => !m.comparison.equal)) {
-						k.note("mutant killed")
+			],
+			show: Formatter.format,
+			check: (k: PropertyCase<NonReproductionFeature>) => (c) =>
+				Effect.gen(function* () {
+					const placement = yield* namedPlacement("counter")
+					const sites = mutationSites(mutant, c)
+					if (sites.kind === "refused") {
+						return yield* new PropertyFailed({
+							report: `mutant ${mutant.id} refused at ${sites.stage}: ${sites.message}`
+						})
 					}
-				}
-				if (!baselineIsSet(o)) {
-					return yield* new PropertyFailed({
-						report: `the conservative baseline repeats a row\n${printDifferential(o)}`
+					const o = yield* differentialCase(c, {
+						...plainDifferential,
+						placement,
+						others: sites.sites > 0 ? [lowering] : []
 					})
-				}
-				if (!agrees(o)) {
-					return yield* new PropertyFailed({
-						report: `the optimized lowering reproduces ${mutant.id}'s counterexample\n${printDifferential(o)}`
-					})
-				}
-			})
-	})
+					if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
+						k.note("R17.placement")
+					}
+					if (sites.sites > 0) {
+						k.note("mutant rewrote")
+						if (Arr.some(o.others, (m) => !m.comparison.equal)) {
+							k.note("mutant killed")
+						}
+					}
+					if (!baselineIsSet(o)) {
+						return yield* new PropertyFailed({
+							report: `the conservative baseline repeats a row\n${printDifferential(o)}`
+						})
+					}
+					if (!agrees(o)) {
+						return yield* new PropertyFailed({
+							report: `the optimized lowering reproduces ${mutant.id}'s counterexample\n${printDifferential(o)}`
+						})
+					}
+				})
+		}
+	)
 }
 
 /** Every population's non-reproduction (nonReproduction), one member of a family each, keyed by its mutant. */

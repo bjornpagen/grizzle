@@ -227,12 +227,38 @@ export const agreed = (template: OracleTemplate) =>
 export const sorted = (rows: ReadonlyArray<string>): ReadonlyArray<string> =>
 	Arr.sort(rows, Order.String)
 
+/** A case of zero to three open tasks in their id order, and a take one past their number, so it cuts nothing. */
+const takePastGen: Gen<UnionCase> = (source) => {
+	const n = source.draw(int(0, 3))
+	return {
+		tasks: Array.from({ length: n }, () => ({ kind: "Open" as const, memo: false })),
+		stored: Array.from({ length: n }, (_, i) => i),
+		k: n + 1
+	}
+}
+
+/** A drawn case beside a done task of no memo, stored last. */
+const doneWithoutMemoGen: Gen<UnionCase> = (source) => {
+	const c = source.draw(caseGen)
+	return {
+		...c,
+		tasks: [...c.tasks, { kind: "Done", memo: false }],
+		stored: [...c.stored, c.tasks.length]
+	}
+}
+
 /**
- * The situation a drawn case seldom reaches, with the case built to reach it: a witness whose turn aims at a cut group
- * stored out of its order draws cutOutOfOrderGen's case (aimed), the case it runs, prints and keeps.
+ * Each situation, with the case built to reach it, which a witness whose turn aims at it draws (aimed), the case it
+ * runs, prints and keeps: open tasks stored in the reverse of their id order and a take below their number
+ * (cutOutOfOrderGen), which cuts the open group below the union's size, its first rows as stored its last by id; a take
+ * past the union's size (takePastGen); and a done task of no memo (doneWithoutMemoGen).
  */
 export const aims: ReadonlyArray<readonly [Feature, Gen<UnionCase>]> = [
-	["a cut group stored out of its order", cutOutOfOrderGen]
+	["a take below the union's size", cutOutOfOrderGen],
+	["a take past the union's size", takePastGen],
+	["a heading group the take cuts", cutOutOfOrderGen],
+	["a cut group stored out of its order", cutOutOfOrderGen],
+	["a done task without a memo", doneWithoutMemoGen]
 ]
 
 /**

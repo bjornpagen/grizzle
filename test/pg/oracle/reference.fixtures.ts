@@ -1,15 +1,25 @@
-import { element, type Steered, steered } from "@bjornpagen/testing/gen"
+import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
-import type { HeadingColumn } from "#compiler/ir/rel.ts"
+import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
 import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
 import { type AttachedTree, mapTree, type StatementTree } from "#compiler/runtime/lower/tree.ts"
 import { labeledStatements, type StructuralDifference } from "#test/support/oracle/compare.ts"
 import { defaultGenConfig, type QueryCase } from "#test/support/oracle/gen/case.ts"
-import { float4Type } from "#test/support/oracle/gen/domain.ts"
-import { defaultQueryConfig, queryGenerators } from "#test/support/oracle/gen/query.ts"
+import {
+	canonicallySpelled,
+	float4Type,
+	float8Type,
+	int4Type,
+	valueClasses
+} from "#test/support/oracle/gen/domain.ts"
+import { defaultQueryConfig, normalQuery, queryGenerators } from "#test/support/oracle/gen/query.ts"
+import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { rootedCaseGen } from "#test/support/oracle/mutants/cases.ts"
+import { elementAt } from "#test/support/oracle/pick.ts"
+import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { reference, type SentProgram } from "#test/support/oracle/runner.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
+import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /** A fault a lowering may make in a program's structure, each planted in the conservative program. */
 export type StructureFault =
@@ -27,7 +37,7 @@ const structureFaults: readonly [StructureFault, ...ReadonlyArray<StructureFault
 export type PlantFeature = StructureFault | "no fault"
 
 /** Every plant feature: no fault, then each fault. */
-export const plantFeatures: readonly [PlantFeature, ...ReadonlyArray<PlantFeature>] = [
+const plantFeatures: readonly [PlantFeature, ...ReadonlyArray<PlantFeature>] = [
 	"no fault",
 	...structureFaults
 ]
@@ -191,15 +201,102 @@ interface StructureSketch {
 }
 
 /**
- * The structure cases: a generated case with an attaching root, its target's pick, and the fault it plants, drawn among
- * the faults still pending where the case's turn is steered and some is, among every fault otherwise.
+ * What a structure case reaches: the fault its planted lowering plants, or none, and an attachment whose parent's
+ * statement delivers one column.
  */
-export const structureSpace: Steered<StructureSketch, PlantFeature> = steered((steering) => {
-	const pending = Arr.filter(plantFeatures, (fault) => Option.exists(steering, (p) => p.has(fault)))
-	const faults = Arr.isReadonlyArrayNonEmpty(pending) ? pending : plantFeatures
-	return (source) => ({
-		case: source.draw(rootedCaseGen(attachedRoot, defaultGenConfig)),
-		pick: source.draw(pickGen),
-		fault: source.draw(element(faults))
-	})
+export type StructureFeature = PlantFeature | "an attachment of a parent of one column"
+
+/** The situations a structure case must reach: each plant, and an attachment of a parent of one column. */
+export const structureSituations: ReadonlyArray<StructureFeature> = [
+	...plantFeatures,
+	"an attachment of a parent of one column"
+]
+
+/** Whether a case's root attaches a child to a parent of one column, whose statement delivers that column alone. */
+export const oneColumnParent = (c: QueryCase): boolean =>
+	Arr.some(c.query.dag.roots, (root) => root.kind === "Attach" && root.parent.heading.length === 1)
+
+/** The doubles R1's v holds, by place. */
+const doubles = valueClasses(float8Type, false)
+
+/** An integer of R0 or R1 in its canonical spelling. */
+const integer = (v: number) => canonicallySpelled(literalOfValue(BigInt(v), int4Type))
+
+/**
+ * An attachment of a parent of one column: R0(k integer) keyed by k, holding `parents`, its rows the parents, and
+ * R1(k integer, v double precision) keyed by (k, v), its v the `doubles` at each place, holding `children`, attached to each parent at its k, as an array. Its
+ * program delivers the parent's statement, one column, and the child's part, which each fault has a target in: an
+ * attachment to drop or rename, a double precision column to narrow.
+ */
+const oneColumnParentCase = (
+	parents: ReadonlyArray<number>,
+	children: ReadonlyArray<readonly [number, number]>
+): QueryCase => {
+	const r0: GenRelation = {
+		name: "R0",
+		columns: [{ name: "k", type: int4Type }],
+		primaryKey: ["k"],
+		keys: [],
+		mutable: false
+	}
+	const r1: GenRelation = {
+		name: "R1",
+		columns: [
+			{ name: "k", type: int4Type },
+			{ name: "v", type: float8Type }
+		],
+		primaryKey: ["k", "v"],
+		keys: [],
+		mutable: false
+	}
+	const q = new Q()
+	const base = (r: GenRelation) =>
+		q.base({ name: r.name, heading: r.columns, primaryKey: r.primaryKey }, conservativeMeta)
+	const parent = q.region([{ source: base(r0), bind: { k: "k" }, constants: {} }])
+	const child = q.region([{ source: base(r1), bind: { k: "k", v: "v" }, constants: {} }])
+	const root = q.attach(parent, child, "child", [["k", "k"]], "array", undefined)
+	return {
+		schema: { name: schemaName, relations: [r0, r1], closed: [], containments: [] },
+		facts: {
+			R0: Arr.map(Arr.dedupe(parents), (k) => [integer(k)]),
+			R1: Arr.map(
+				Arr.dedupeWith(children, (a, b) => a[0] === b[0] && a[1] === b[1]),
+				([k, v]) => [
+					integer(k),
+					canonicallySpelled(elementAt(doubles, v % doubles.length, "a double"))
+				]
+			)
+		},
+		query: { dag: normalQuery(q.b.build(Arr.of(root))), params: {} },
+		spelling: { mode: "drawn", edge: false }
+	}
+}
+
+/** An attachment of a parent of one column (oneColumnParentCase), its facts drawn, small. */
+const oneColumnParentGen: Gen<QueryCase> = (source) =>
+	oneColumnParentCase(
+		source.draw(array(int(0, 3), { min: 0, max: 3 })),
+		source.draw(array((s) => [s.draw(int(0, 3)), s.draw(int(0, 3))] as const, { min: 0, max: 4 }))
+	)
+
+/** A structure case over an attachment of a parent of one column, planting `fault`, its target's pick drawn. */
+const plantingOver =
+	(fault: PlantFeature): Gen<StructureSketch> =>
+	(source) => ({ case: source.draw(oneColumnParentGen), pick: source.draw(pickGen), fault })
+
+/** A generated case with an attaching root, its target's pick, and a fault drawn among every fault. */
+const drawnSketch: Gen<StructureSketch> = (source) => ({
+	case: source.draw(rootedCaseGen(attachedRoot, defaultGenConfig)),
+	pick: source.draw(pickGen),
+	fault: source.draw(element(plantFeatures))
 })
+
+/**
+ * The structure cases: a generated case with an attaching root, its target's pick and the fault it plants (drawnSketch),
+ * aimed at each situation by a case built to reach it: an attachment of a parent of one column (oneColumnParentGen),
+ * which offers each fault a target, planting the fault the situation names, or none.
+ */
+export const structureSpace = aimed<StructureSketch, StructureFeature>(drawnSketch, [
+	...Arr.map(plantFeatures, (fault) => [fault, plantingOver(fault)] as const),
+	["an attachment of a parent of one column", plantingOver("no fault")]
+])

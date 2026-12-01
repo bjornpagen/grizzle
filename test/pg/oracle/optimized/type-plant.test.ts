@@ -12,7 +12,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import type { Case } from "@bjornpagen/testing/property"
+import { type Case, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { typedPlants } from "#test/pg/oracle/optimized/support.ts"
 import { type PlantFeature, plantsOf } from "#test/pg/oracle/optimized/type-plant.fixtures.ts"
@@ -27,37 +27,30 @@ export const typePlant = oracleProperty(queryCaseGen(optimizerGenConfig), {
 		kind: "specification",
 		name: "the type oracle (test/support/oracle/verify/types.ts) over each part as lowered"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/oracle/optimized/type-plant.test.ts#typePlant:-:~p1.0.2.0.1.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.a.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.6.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1/s"
+			),
+			reason:
+				"the ir/decimal.ts kill's witness, shrunk from its steered case 11 (seed 0x610e6f62): a case whose facts hold a numeric of a fraction, which a parse that leaves the point unread refuses as the space draws it, where the kill's witness was a floor or steered case its draw fixed",
+			since: "2026-12-01"
+		}
+	],
 	/**
-	 * Its search budget: the fewest runs at which each kill it declares still fails a witness, the cull rule's measure
-	 * (grizzle main, 2026-11-23).
+	 * Its budget: runs 1, the rotating stream's exploration as it stood, which no claim reads; the kill's witness is the
+	 * kept case, every run's, where it was the floor's case 4. The steered phase's cap:
 	 *
-	 * @limitKind measured
+	 * @limitKind provisional
 	 * @owner test/pg/oracle/optimized/type-plant.test.ts typePlant
-	 * @unit cases
-	 * @scope one search of this property: `runs` cases of its rotating stream and a quarter of them, rounded up, of its
-	 *   floor stream; `steered` the most its steered phase runs while a required situation is unreached
-	 * @evidence `toolchain-test kills` and `toolchain-test run` of test/pg/oracle's test files at TEST_SEED=2219874524 (a
-	 *   property's witnesses, its kept cases, floor and steered phase, are fixed by its identity, the same on every
-	 *   seed), each killed kill's failing witness printed by an uncommitted line in vendor/toolchain's
-	 *   mutate/commands.ts; the logs kills0.log (the pre-conversion budgets), run1.log, kills2.log, run3.log, kills4.log,
-	 *   v1at5.log, fs5.log, fs9.log, fs13.log and run5.log in ~/.cache/grizzle/CULL-ORACLE-out on cassowary, uncommitted
-	 * @observed 2026-11-23 03:12 to 04:36 UTC
-	 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load average 130 to 410 from other
-	 *   lanes; vendor/toolchain 2cc48172; the budgets measured on grizzle f87b2aaab with 47748474c's change and verified
-	 *   on dff9200ef (run5.log, every property green and every kill killed); lane CULL-ORACLE's in-memory family of two
-	 *   PostgreSQL 19 members
-	 * @workload its witnesses with its kill applied, on workers of its own, and its full run, at runs 150, 17, 13 and 1,
-	 *   steered 150
-	 * @result runs 150 (pre-conversion): the ir/decimal.ts kill fails floor case 4; runs 17: killed; runs 13: steered
-	 *   case 11; runs 1: killed, its situation reached with 96 steered cases, 98 cases in all where f1bf91a2f's gate ran
-	 *   188
-	 * @decision runs 1, the fewest that keeps a floor case and a fresh one each run. steered stays its pre-conversion
-	 *   150: the phase stops once every required situation is reached, so a green run spends only its need, 96 here, and
-	 *   the cap only bounds a run whose situation went unreached
-	 * @revalidate a change of its generator, its check or a kill's file, a kill added, or a change of how the testing
-	 *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
-	 *   survives
+	 * @unit cases of the steered phase
+	 * @scope one search of this property in one run, while its one situation is pending
+	 * @guards a steered phase drawn from the optimizer's population, unaimed, which without a cap would draw until some
+	 *   case offered an attachment's part to plant
+	 * @measure aim "a part planted" at a case built to reach it (an attachment's part of a statement of tagged parts),
+	 *   then the cap is one case a situation, derived
+	 * @origin its pre-conversion 150 (lane CULL-ORACLE, 2026-11-23), measured at 96 cases
+	 * @recorded 2026-12-01
 	 */
 	budget: { runs: 1, steered: 150 },
 	kills: [

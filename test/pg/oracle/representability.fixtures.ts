@@ -1,6 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import {
+	aimed,
 	array,
 	boolean,
 	element,
@@ -17,8 +18,14 @@ import { btreeMaxItemSize, keyLayout } from "#compiler/schema/representability.t
 import { textDesc } from "#test/support/fixtures/ir/desc.ts"
 import { wideOctets, wideText } from "#test/support/wide-text.ts"
 
-/** What a case of the population reached: a key the compiler accepts, and one sized within a word of the item limit. */
-export type ReprFeature = "accepted key" | "key at the computed maximum"
+/**
+ * What a case of the population reached: a key the compiler accepts, one sized within a word of the item limit, and
+ * one so sized by a text whose domain bounds its characters, each counted at four bytes.
+ */
+export type ReprFeature =
+	| "accepted key"
+	| "key at the computed maximum"
+	| "a text bounded by its characters at the computed maximum"
 
 /** How a text field's length is bounded: by its pattern, or by a domain's charLength or octetLength predicate. */
 type TextBound = "pattern" | "charLength" | "octetLength"
@@ -70,11 +77,29 @@ const fieldGen: Gen<FieldSketch> = weighted<FieldSketch>([
 	]
 ])
 
-export const keyGen: Gen<KeySketch> = (source) => ({
+const drawnKey: Gen<KeySketch> = (source) => ({
 	fields: source.draw(array(fieldGen, { min: 1, max: 5 })),
 	fill: source.draw(boolean),
 	salt: source.draw(int(0, 0xffff))
 })
+
+/** A key of `fields` alone, sized (`fill`) as asked, its salt drawn. */
+const keyOf =
+	(fields: ReadonlyArray<FieldSketch>, fill: boolean): Gen<KeySketch> =>
+	(source) => ({ fields, fill, salt: source.draw(int(0, 0xffff)) })
+
+/**
+ * The drawn keys, aimed at each situation by a key constructed to reach it: an int4 alone, which the compiler accepts;
+ * a text bounded by its octets, sized to the computed maximum; and one bounded by its characters, so sized.
+ */
+export const keyGen = aimed<KeySketch, ReprFeature>(drawnKey, [
+	["accepted key", keyOf([{ kind: "int4" }], false)],
+	["key at the computed maximum", keyOf([{ kind: "text", bound: "octetLength", length: 0 }], true)],
+	[
+		"a text bounded by its characters at the computed maximum",
+		keyOf([{ kind: "text", bound: "charLength", length: 0 }], true)
+	]
+])
 
 /** A domain over the wildcard pattern bounding its value's `measure` at `length`. */
 const lengthDomain = (measure: "charLength" | "octetLength", length: number): FieldDesc => ({

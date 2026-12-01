@@ -1,6 +1,7 @@
 /** What the property of fact-sets.test.ts reads: its observers, the case each builds and the count it must deliver. */
 
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { Array as Arr } from "effect"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import { countOverload } from "#compiler/scalar/aggregate.ts"
@@ -17,7 +18,7 @@ import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
  */
 export type Observer = "count" | "take" | "result"
 
-export const observers = ["count", "take", "result"] as const satisfies ReadonlyArray<Observer>
+const observers = ["count", "take", "result"] as const satisfies ReadonlyArray<Observer>
 
 /** A real column's carrier: real or double precision. */
 export type Carrier = "float4" | "float8"
@@ -28,10 +29,31 @@ export interface FactSetCase {
 	readonly carrier: Carrier
 }
 
-export const factSetCaseGen: Gen<FactSetCase> = (source) => ({
+/** What a case reaches: its observer over its carrier. */
+export type FactSetFeature = `${Observer} over ${Carrier}`
+
+const carriers = ["float4", "float8"] as const satisfies ReadonlyArray<Carrier>
+
+/** Every observer over every carrier, each a situation. */
+export const factSetSituations: ReadonlyArray<FactSetFeature> = Arr.flatMap(observers, (observer) =>
+	Arr.map(carriers, (carrier): FactSetFeature => `${observer} over ${carrier}`)
+)
+
+const drawnCase: Gen<FactSetCase> = (source) => ({
 	observer: source.draw(element(observers)),
-	carrier: source.draw(element(["float4", "float8"] as const))
+	carrier: source.draw(element(carriers))
 })
+
+/** The drawn cases, aimed at each situation by its one case: its observer over its carrier. */
+export const factSetCaseGen = aimed<FactSetCase, FactSetFeature>(
+	drawnCase,
+	Arr.flatMap(observers, (observer) =>
+		Arr.map(
+			carriers,
+			(carrier) => [`${observer} over ${carrier}`, constant({ observer, carrier })] as const
+		)
+	)
+)
 
 /** The parameter's facts: (0, 1) and (-0, 1), two facts by their identity, natively equal. */
 const facts: ReadonlyArray<LiteralRow> = [
