@@ -51,6 +51,16 @@ import type { ServingFeature } from "#test/pg/physical/serving.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
+ * What a generated workload must reach: its installation, an equality probe served, and a membership beside an Allen
+ * read, which the space aims a witness at (serving.fixtures.ts workloadSpace).
+ */
+const workloadSituations = [
+	"a workload installed",
+	"equality probe served",
+	"a membership beside an Allen read"
+] as const satisfies ReadonlyArray<Reached<ServingFeature | WorkloadFeature>>
+
+/**
  * Every served read and routine of a generated workload holds the plan laws, every request it plans is served, and
  * every index it creates is needed, in every pg_class state, each case installing its workload on its own substrate
  * (Substrate.fresh).
@@ -60,9 +70,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded =
 	property.explore(workloadSpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: ["a workload installed", "equality probe served"] satisfies ReadonlyArray<
-			Reached<ServingFeature | WorkloadFeature>
-		>,
+		situations: workloadSituations,
 		check:
 			({ substrate }, c: Case<ServingFeature | WorkloadFeature>) =>
 			(sketch) =>
@@ -75,7 +83,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			kind: "postgresql",
 			name: "PostgreSQL 19's plans under the carried advice in every pg_class state: each served read's and routine's, and each planned request's probe through the index it resolves to, its generated advice, feedback, index conditions and buffers; every created index needed"
 		},
-		budget: { floor: 3, steered: 10 },
+		budget: { floor: 3, steered: workloadSituations.length },
 		show: Formatter.format,
 		kept: [
 			{
@@ -165,6 +173,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"two identical rules of Rel0x0, each a count of no group over `r.in(v1, [])` beside a NOT EXISTS of Rel0x0: the empty list is false whatever v1 is, which only the lowering decided, printing `false` in a level above the anti join's, so the binding advised the NOT EXISTS's read, SEQ_SCAN(v1@r6) and NO_GATHER(v1@r6), which PostgreSQL never plans, matched and failed under every pg_class state (TC21). The simplifier decides the empty IN false (registry.ts inMembers, simplify/boolean.ts), so the filter is the empty relation, and the anti join, the fold and the union over it with it: the read reads no stored relation and carries no advice",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.3.1.1.1.2.1.0.1.0.0.1.2.1.0.1.1.0.1.0.0.1.1.1.0.1.1.1.0.1.1.1.1.1.0.0.1.2.1.1.0.1.1.0.1.0.1.0.1.0.1.2.1.1.1.1.1.1.1.0.0.0.1.1.0.1.1.1.0.4.1.4.4.2.9.93.89e.kze.1.pnz.4.1eaa.geo.n0h.p31.omt.cob.68q.69p.rxk.16xe.6ro.zw7.10on.3.hsr.2ef.7em.2ol.78.17wh.u7p.4np.10qa.14wg.nrl.p6w.1bj6.14a7.ek0.w7b.im1.nt.gja.2kr.1ap5.b08.14m8.297.d2r.p83.fwx.1d2f.9bu.0.19m2.ljr.1cm.140q.7zw.1845.hcr.7dg.136g.iiz.dzk.12ng.1.2.173b.1cld.167x.xfx.7oc.4s.17te.2y4.12wj.gy3.5d.15m4.q06.d3l.7hv.1bx8.r71.uoj.1ekc.3sc.r4z.20x.7x1.19ij.uob.cew.ywo.q0q.1e1i.129n.2ub.f9v.eyc.s82.0.l6.bk0.nmw.1g5.zr8.mzc.1a75.15ys.1ek4.e9i.57v.2.2d.84t.tzd.pbl.1jc.5cl.8n0.1081.y44.107k.kk.1bnc.vr8.glh.tcs.0.1.16az.17nk.sy2.fdg.ivg.a29.1byu.1.ys7.1.1.tua.kwo.n2.0.0.1.14a.78u.1eei.3.asp.qrq.k95.ios.p7e.1723.cru.d9m.at7.1.hk.8zt.1aah.165j.27z.aac.6sh.1.5w5.93g.6ga.141u.1.70p.192p.3k5.hij.kau.91r.1cnb.pt0.buz.zkf.lhs.14yl.s14.1974.13dw.126y.4t6.nwf.lus.11hh.13sm.70d.lt6.1cvz.kve.cx7.17w8.qki.12h0.nna.5yk.1.b3q.n5w.163a.xfd.dzd.yui.uoa.1ehx.2.185n.101q.c71.1a7p.1c7q.18yo.fzp.9c4.1.hv6.58s.17fq.dth.9em.lqq.8vj.wwe.br.g.nph.yyd.phx.6th.x4b.z2g.8cm.ys2.1ek8.161l.2.77d.1egz.ggt.19j5.bja.rp5.21m.bsf.3hb.1bp0.znc.1co6.2lz.62x.823.uto.9q3.1dp1.gsh.unq.bel.ua.cic.pdl.1eke.b49.1egn.10fp.zer.pgk.ayw.1.erd.10tq.cma.5im.2.9.4.1bjv.190k.15sp.sjb.9g1.lmf.10dv.glw.ntd.1ejt.ngz.41f.x0o.hmk.b3o.1bm8.vqc.144w.sbs.3.25g.96m.1cel.1081.8bk.12w6.12ew.342.1dj9.8z1.19gf.2am.by7.m7b.czf.ddr.mep.19gn.g47.ya6.1ekf.f9o.uej.b.tzj.qxs.1az.18mf.svk.898.1ekf.wup.197n.qna.svp.bk9.fgf.1dtn.1av8.kbg.1.5g8.1d0.1a.16zh.jx8.1.11u5.1.19yy.1b04.v7j.2j.1air.1.5ww.0.1.108i.1a2a.1.1b3b.sxk.19no.0.1.1ekf.0.2.534.1fc.8xg.o49.gkj.yap.1byn.gir.ri3.f2p.0.6vx.jty.x1b.1.wlg.11mj.64k.xkx.1di7.1ecb.1159.2.rdh.fkf.tbu.1bj8.m0i.1588.ia6.uus.2.sm8.fmo.dn4.hiu.u0p.9bn.oc3.ijo.dax.81.eg0.ay9.1cpu.sb4.15g6.s.1a2h.12le.e3.1ek3.1clw.lac.h5q.t8n.j82.a9r.1a7c.0.1a6l.log.1cbg.bxa.1anq.1.18x7.qng.11wu.fzg.1.15hw.fq0.1afc.uod.b.f7l.8l5.xwa.efm.c9i.zgv.1d7u.wq3.17vb.1ejs.xja.pbk.l7r.yr9.95e.zc4.12ku.1aw.2.1842.fvk.cim.3t2.p4b.lzk.1a1w.ehf.eh2.1ekf.1869.18vt.14ll.2.1bl.1agm.p81.p0a.11g.if5.10d8.vqa.1.17fe.y6n.o0r.eu2.du7.11me.6vz.14q3.ve0.gye.td6.x2r.lhb.2.auz.130o.fdr.i75.75.1abb.7az.14x5.18lr.12v1.kzc.13py.iwc.41i.hjy.rse.a.f9f.139h.stm.jhy.tsp.14qu.cie.13mh.rky.6g.fi6.zvc.ndj.13me.5gy.hw7.zn7.179.1c8t.yfk.1n4.xad.1a58.141r.gw7.1e4x.ual.eb.r8o.6ij.sah.nvv.139m.h4d.aj5.n4l.1ei4.fhf.10uv.da2.1182.2b.anf.g2m.rzc.0.0.1.12dw.0.2.13pw.1ekf.xkl.fv6.1.q1t.1ek9.1ati.1.wgz.11e5.0.2.n4v.10bg.9i4.14we.1cm1.gsf.g3n.u99.vti.1j5.3em.em0.bvu.3kr.f0q.z08.s.s59.3u2.x6c.3gg.1e2n.103m.3.8z7.1ek4.19hl.cq7.ttx.i9p.150g.yz0.zzp.2.1ru.3kl.rln.3f1.1eke.1lw.rn5.vzx.1.6wo.k4q.j.m74.prh.2.94n.19f8.1asa.ydx.10d2.b1z.oet.jlg.5j.p2f.l5g.1bk2.179r.z61.2fk.5.lta.msc.4k2.ped.pfz.817.1avr.vwm.a8i.1.56g.vhp.soh.vke.a3y.1bah.lfd.1e71.2.1ekf.dd3.enj.5ba.14x4.2c1.13he.1c9v.2.byy.err.ha.12nr.1e1u.bqh.18ap.7ey.b58.a6k.9g3.12t6.1j.9r1.4bk.164t.5y7.9t.h32.h32.14bu.1cfu.gxp.1eke.e41.cvi.1bmb.t8l.1dqc.1b4l.xi5.hmd.171k.1j6.16y8.81y.14ho.aq4.6ot.166h.w4k.1ei5.izn.tp8.ib6.1cl5.1avy.1ab4.t8e.1chh.bqv.12lr.1dvn.nu6.88p.163l.2yq.4vb.17ls.sy.13xj.7xq.bv.1bt6.al.3jl.10r1.k59.fhc.1004.1bem.9jj.c8m.f44.1e0p.514.ba1.9e.unb.16t2.te1.1eiu.beo.ihx.1.0.1.1.1.0.0.1.0.1.0.0.1.0.0.0.1.1.1.0.1.0.1.0.1.1.1.1.0.1.0.1.1.1.3.1.3.1.0.1.0.1.1.0.0.0.1.0.0.0.1.1.0.1.0.1"
+				),
+				reason:
+					"a range read beside a membership on the GiST index both bind: TimestampSortsupport keyed (Order, Hashoidvectorextended), Bool a range4 and AnyrangeIn a closed handle, its nested attachment ToBin reading a second occurrence at `r.in(AnyrangeIn, [Green, Green])` beside `r.allen(Bool, before, <the first occurrence's Bool>)`, a range the level fixes, on the GiST index of (Bool, AnyrangeIn) its requests create: the read binds its Allen relation through that index and its membership as its filter, since GiST searches no array (sql/bind.ts classified `allen`, its equalities alone). Re-derived from the kill after the kept case of Overlaps' JsonbPretty no longer drew it: the property's own space drawn under 3,000 seeded choosers at 82b56871 (source.ts randomChooser of random.ts wordsOf 1 to 3,000), the binder instrumented at that equality filter, reached a non-equality binding beside an Allen read in this one case, seed 643 (TC21, 2026-12-01)",
+				since: "2026-12-01"
 			}
 		],
 		kills: [
@@ -202,7 +218,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
 				replacement: "\t\t\t\teq: bindings,\n",
-				why: "A range's read binds a membership through its GiST index, which searches no array: DatetimePl's read at its range's equality bound bool IN (0, 1, 0) as an index condition of the GiST index of (pg_create_physical_replication_slot, range_40, tick_0, fixed_0, bool), where PostgreSQL filtered it (Law 2, the kept case of Overlaps' JsonbPretty)."
+				why: "A range's read binds a membership through its GiST index, which searches no array: TimestampSortsupport's ToBin read at its Allen relation bound `anyrange_in IN (Green, Green)` as an index condition of the GiST index of (bool, anyrange_in), where PostgreSQL read it in the Index Only Scan's filter (Law 2, the kept case of its ToBin attachment)."
 			}
 		]
 	})

@@ -5,6 +5,7 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	boolean,
 	element,
@@ -14,11 +15,22 @@ import {
 	recorded,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
+import {
+	type Expr,
+	type FromItem,
+	type FromSource,
+	type OperandBody,
+	overRowsOf,
+	type SelectCore,
+	type SetOperation
+} from "#compiler/sql/ast.ts"
+import { operandSelect } from "#compiler/sql/build.ts"
 import type { AccessUse } from "#compiler/sql/requests.ts"
+import { placeholderReadings } from "#compiler/sql/transform.ts"
 import {
 	drawnRequests,
 	inEveryState,
@@ -36,6 +48,7 @@ import {
 	lawsOver,
 	plannedScope,
 	routineScopes,
+	type ServedRead,
 	servedRead
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -56,6 +69,7 @@ import { installFullWorld } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { fixedTypmod } from "#test/support/oracle/gen/domain.ts"
 import { installRealSchema, type RealInstallPlan } from "#test/support/oracle/install/real.ts"
+import { allenMembershipCaseGen } from "#test/support/oracle/public/aims.ts"
 import { buildMixed, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
 	type CaseSketch,
@@ -131,9 +145,118 @@ const fieldSql = (
 	}
 }
 
+/** Whether `e` is a conjunction one conjunct of which is the literal `false`. */
+const statesFalse = (e: Expr | undefined): boolean =>
+	e !== undefined &&
+	(e.kind === "and"
+		? Arr.some(e.args, statesFalse)
+		: e.kind === "literal" && e.value.kind === "bool" && !e.value.value)
+
+/** The sources a core's FROM joins inner: its items, and each step of a join chain but a LEFT JOIN's. */
+const innerSources = (from: ReadonlyArray<FromItem>): ReadonlyArray<FromSource> =>
+	Arr.flatMap(from, (item) =>
+		item.kind === "joins"
+			? [item.first, ...Arr.flatMap(item.steps, (s) => (s.kind === "left" ? [] : [s.source]))]
+			: [item]
+	)
+
+/**
+ * Whether a query body delivers no row: a core whose WHERE states `false` or that joins inner a derived table
+ * delivering none, and which aggregates nothing outside a GROUP BY (an aggregate of no rows is one row); a parenthesized
+ * query of one; a union every arm of which delivers none.
+ */
+const noRow = (body: OperandBody): boolean => {
+	switch (body.kind) {
+		case "select":
+			return noRow(body.body)
+		case "setOp":
+			return (body.op === "UNION" || body.op === "UNION ALL") && Arr.every(body.arms, noRow)
+		case "core":
+			return (
+				(statesFalse(body.where) ||
+					Arr.some(innerSources(body.from), (s) => s.kind === "derived" && noRow(s.query.body))) &&
+				(Arr.isReadonlyArrayNonEmpty(body.groupBy) ||
+					(body.having === undefined &&
+						!Arr.some(body.targets, (t) => overRowsOf(t.expr) === "aggregate")))
+			)
+	}
+}
+
+/**
+ * Whether a union's arm is dead: it delivers no row (`noRow`) and reads no placeholder, a slot its text keeps typed
+ * (sql/bind.ts emptyWhere), so nothing of it is needed.
+ */
+const deadArm = (arm: OperandBody): boolean =>
+	noRow(arm) &&
+	!Arr.isReadonlyArrayNonEmpty(
+		placeholderReadings(arm.kind === "select" ? arm : operandSelect(arm))
+	)
+
+/** Every record `node` holds, itself first, at any depth: a statement's every node, in its body, CTEs, derived tables
+ * and sublinks. */
+const recordsIn = (node: unknown): ReadonlyArray<unknown> =>
+	Arr.isArray(node)
+		? Arr.flatMap(node, recordsIn)
+		: Predicate.isReadonlyObject(node)
+			? [node, ...Arr.flatMap(Rec.values(node), recordsIn)]
+			: []
+
+const isSetOperation = (node: unknown): node is SetOperation =>
+	Predicate.isReadonlyObject(node) && node["kind"] === "setOp" && Arr.isArray(node["arms"])
+
+const isCore = (node: unknown): node is SelectCore =>
+	Predicate.isReadonlyObject(node) && node["kind"] === "core" && Arr.isArray(node["from"])
+
+/**
+ * The dead-arm law over a served read's statement as it was bound (sql/ast.ts EmittedSql `bound`): no arm of a UNION
+ * or a UNION ALL delivers no row while holding nothing its text needs (`deadArm`), so no arm PostgreSQL proves empty is
+ * sent, parsed and planned for nothing.
+ */
+const deadArms = (read: ServedRead): ReadonlyArray<string> => {
+	const sql = read.template.run.statement.sql
+	const unions: ReadonlyArray<SetOperation> =
+		"bound" in sql
+			? Arr.flatMap(recordsIn(sql.bound), (n): ReadonlyArray<SetOperation> =>
+					isSetOperation(n) && (n.op === "UNION" || n.op === "UNION ALL") ? [n] : []
+				)
+			: []
+	return Arr.flatMap(unions, (union) =>
+		Arr.flatMap(union.arms, (arm: OperandBody, at) =>
+			deadArm(arm)
+				? [
+						`${read.scope.label}: arm ${at + 1} of its ${union.op} delivers no row and reads no placeholder, sent and planned for nothing`
+					]
+				: []
+		)
+	)
+}
+
 export type WorkloadFeature =
 	| "a workload installed"
 	| "a workload refused for an unrepresentable key"
+	| "a membership beside an Allen read"
+
+/**
+ * Whether a statement as it was bound reads a stored table by an Allen relation (sql/ast.ts LevelAccess `allen`) in a
+ * level whose WHERE holds a membership of a column of that read, `<alias>.<column> IN (...)`.
+ */
+const allenBesideMembership = (node: unknown): boolean =>
+	Arr.some(
+		Arr.flatMap(recordsIn(node), (n): ReadonlyArray<SelectCore> => (isCore(n) ? [n] : [])),
+		(core) => {
+			const allens = new Set(
+				Arr.flatMap(innerSources(core.from), (s) =>
+					s.kind === "read" && s.access.kind === "allen" ? [s.alias] : []
+				)
+			)
+			const member = (e: Expr | undefined): boolean =>
+				e !== undefined &&
+				(e.kind === "and"
+					? Arr.some(e.args, member)
+					: e.kind === "inList" && e.expr.kind === "column" && allens.has(e.expr.table ?? ""))
+			return member(core.where)
+		}
+	)
 
 /**
  * The generated case's reads as a workload, installed with its full world's login, whose workload holds them, as
@@ -192,6 +315,15 @@ export const workloadCase = (
 			servedRead(installed, role, program, `the served read ${name}`)
 		)
 		const scopes = [...Arr.map(reads, (r) => r.scope), ...routineScopes(judged.installation)]
+		const dead = Arr.flatMap(reads, deadArms)
+		if (
+			Arr.some(reads, (r) => {
+				const sql = r.template.run.statement.sql
+				return "bound" in sql && allenBesideMembership(sql.bound)
+			})
+		) {
+			note("a membership beside an Allen read")
+		}
 		const domain = rosterDomainSql(judged, c.schema.roster.name)
 		const codec = defined(
 			judged.installation.names.codes.rosters.get(parsedName(c.schema.roster.name)),
@@ -240,7 +372,7 @@ export const workloadCase = (
 				})
 		)
 		assert.deepEqual(
-			problems,
+			[...dead, ...problems],
 			[],
 			`every served read and routine holds the plan laws, every request is served and every created index needed\n${printCase(c)}`
 		)
@@ -583,15 +715,25 @@ export const requestCase = (sketch: RequestSketch, note: (feature: RequestFeatur
 	})
 
 /**
- * A workload case's sketch: the program its case sketch resolves to, with its drawn reads. The property resolves it on
+ * The reads a workload case runs: its program's drawn reads, or one read constructed over its program's schema and
+ * facts to reach a membership beside an Allen read (oracle/public/aims.ts allenMembershipCaseGen), which a drawn case
+ * reaches about once in three thousand.
+ */
+const workloadReads = ["drawn", "a membership beside an Allen read"] as const
+
+type WorkloadReads = (typeof workloadReads)[number]
+
+/**
+ * A workload case's sketch: the program its case sketch resolves to, and the reads it runs. The property resolves it on
  * the case's own tape (workloadGen), so a kept sketch installs the reads its case ran.
  */
 export interface WorkloadSketch {
 	readonly program: CaseSketch
+	readonly reads: WorkloadReads
 }
 
 /** A workload of `program` with its drawn reads. */
-const drawnReads = (program: CaseSketch): WorkloadSketch => ({ program })
+const drawnReads = (program: CaseSketch): WorkloadSketch => ({ program, reads: "drawn" })
 
 /**
  * The generated workloads kept from failure reports whose fix was the index engine's (physical/indexes/engine.ts),
@@ -9573,12 +9715,34 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
 	})
 ]
 
-/** The case a workload sketch installs, resolved on the case's own tape: its program with its drawn reads. */
+/**
+ * The case a workload sketch installs, resolved on the case's own tape: its program with its drawn reads, or with the
+ * read constructed to reach a membership beside an Allen read, its drawn reads' where its schema holds no relation it
+ * can read.
+ */
 export const workloadGen =
 	(sketch: WorkloadSketch): Gen<ProgramCase> =>
-	(source) =>
-		source.draw(resolveCase(sketch.program))
+	(source) => {
+		const drawn = source.draw(resolveCase(sketch.program))
+		switch (sketch.reads) {
+			case "drawn":
+				return drawn
+			case "a membership beside an Allen read":
+				return Option.getOrElse(source.draw(allenMembershipCaseGen(drawn)), () => drawn)
+		}
+	}
 
-/** The workloads a case draws: a program with its drawn reads, and the regressions recorded beside them
- * (workloadRegressions). */
-export const workloadSpace = recorded(map(caseSketchGen, drawnReads), workloadRegressions)
+/**
+ * The workloads a case draws: a program with its drawn reads, the regressions recorded beside them
+ * (workloadRegressions), and, where a witness's turn aims at a membership beside an Allen read, a program read by the
+ * read constructed to reach it.
+ */
+export const workloadSpace = aimed(recorded(map(caseSketchGen, drawnReads), workloadRegressions), [
+	[
+		"a membership beside an Allen read",
+		map(caseSketchGen, (program): WorkloadSketch => ({
+			program,
+			reads: "a membership beside an Allen read"
+		}))
+	]
+])
