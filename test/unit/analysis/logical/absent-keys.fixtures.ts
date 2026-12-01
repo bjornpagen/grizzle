@@ -15,15 +15,18 @@ import { workModel } from "#test/support/fixtures/ir/work.ts"
 /**
  * What the zero arm's anti-join reads on its right: `whole`, every task's account, a match of Task alone; `projected`,
  * the same read under a projection of its account; `filtered`, the accounts of the tasks of one kind, a match that
- * fixes Task's kind, some of Task's rows; `other`, the tasks of AutomaticTask, another relation.
+ * fixes Task's kind, some of Task's rows; `other`, the tasks of AutomaticTask, another relation; `twice`, a whole read of
+ * Task paired with the account at two of its fields, its account and its id: an absence at the account of the tasks
+ * whose account and id are both it, one column absent at two fields.
  */
-export type Right = "whole" | "projected" | "filtered" | "other"
+export type Right = "whole" | "projected" | "filtered" | "other" | "twice"
 
 /**
  * What the count arm counts: `tasks`, every task by its account; `kind`, the tasks of one kind, some of Task's rows,
- * each drawn from a row of Task still; `automatic`, AutomaticTask's tasks by their task, a field of another relation.
+ * each drawn from a row of Task still; `own`, the tasks whose id is their account, one variable bound at both fields,
+ * the account drawn from a row of Task at either; `automatic`, AutomaticTask's tasks by their task, a field of another relation.
  */
-export type Drawing = "tasks" | "kind" | "automatic"
+export type Drawing = "tasks" | "kind" | "own" | "automatic"
 
 /** A case: the zero arm's right side, the count arm's rows, and which arm the union states first. */
 export interface AbsentCase {
@@ -33,8 +36,8 @@ export interface AbsentCase {
 }
 
 export const absentCaseGen: Gen<AbsentCase> = (s) => ({
-	right: s.draw(element(["whole", "projected", "filtered", "other"] as const)),
-	drawing: s.draw(element(["tasks", "kind", "automatic"] as const)),
+	right: s.draw(element(["whole", "projected", "filtered", "other", "twice"] as const)),
+	drawing: s.draw(element(["tasks", "kind", "own", "automatic"] as const)),
 	first: s.draw(element(["count", "zero"] as const))
 })
 
@@ -49,10 +52,12 @@ export type AbsentFeature =
  * The rule restated: the union is keyed by the account exactly where the zero arm's anti-join reads every row of the
  * relation the count arm draws its account from, at the field it draws it at, so no account of the one arm is an
  * account of the other: a whole read of Task, or its projection, beside a count of tasks of any kind (Task's account);
- * AutomaticTask's tasks beside a count of them (AutomaticTask's task).
+ * AutomaticTask's tasks beside a count of them (AutomaticTask's task); the tasks whose account and id are one value
+ * beside a count of exactly those (Task's account and id at once).
  */
 export const keyedByAccount = (c: AbsentCase): boolean =>
 	((c.right === "whole" || c.right === "projected") && c.drawing !== "automatic") ||
+	(c.right === "twice" && c.drawing === "own") ||
 	(c.right === "other" && c.drawing === "automatic")
 
 /** The case's DAG: the union, and the model's builder. */
@@ -78,6 +83,11 @@ export const absentDag = (c: AbsentCase): { readonly q: Ir; readonly union: RelN
 				)
 				return q.filter(tasks, q.eq(q.col(tasks, "kind"), q.litFor(tasks, "kind", "Manual")))
 			}
+			case "own":
+				return q.region(
+					[{ source: q.base("Task"), bind: { id: "account", account: "account" }, constants: {} }],
+					conservativeMeta
+				)
 			case "automatic":
 				return q.region(
 					[{ source: q.base("AutomaticTask"), bind: { task: "account" }, constants: {} }],
@@ -130,6 +140,11 @@ export const absentDag = (c: AbsentCase): { readonly q: Ir; readonly union: RelN
 					[{ source: q.base("AutomaticTask"), bind: { task: "account" }, constants: {} }],
 					conservativeMeta
 				)
+			case "twice":
+				return q.region(
+					[{ source: q.base("Task"), bind: { id: "id", account: "account" }, constants: {} }],
+					conservativeMeta
+				)
 		}
 	})()
 	const accounts = q.region(
@@ -137,7 +152,16 @@ export const absentDag = (c: AbsentCase): { readonly q: Ir; readonly union: RelN
 		conservativeMeta
 	)
 	const zero = q.project(
-		q.anti(accounts, right, [["account", "account"]]),
+		q.anti(
+			accounts,
+			right,
+			c.right === "twice"
+				? [
+						["account", "account"],
+						["account", "id"]
+					]
+				: [["account", "account"]]
+		),
 		[
 			["account", "account"],
 			["n", q.lit(0n, nType)]

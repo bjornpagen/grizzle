@@ -238,21 +238,24 @@ export interface LiteralSeparation {
 }
 
 /**
- * Two union arms told apart on `columns`: the arm `drawing` (an index of `arms`) reads them from one row of `relation`,
- * at its fields `fields`, column by column, and the other's rows are an anti-join's of a complete read of `relation` at
- * those fields (logical/absence.ts Absence), so every row of the one agrees there with a row of the relation and every
- * row of the other with none. qti-pie's TestTally: each pull's count of its tests, its pulls drawn from PullTest, beside
- * 0 at each pull PullTest holds no row of.
+ * Two union arms told apart at the columns of `at`: the arm `drawing` (an index of `arms`) reads each column from one
+ * row of `relation`, the same row for every column, at each of the column's fields, and the other's rows are an
+ * anti-join's of a complete read of `relation` at those fields (logical/absence.ts Absence), so every row of the one
+ * agrees there with a row of the relation and every row of the other with none. Keyed by column, each column once with
+ * every field it is absent at. qti-pie's TestTally: each pull's count of its tests, its pulls drawn from PullTest,
+ * beside 0 at each pull PullTest holds no row of.
  */
 export interface AbsentSeparation {
 	readonly kind: "absent"
 	/** The arms' indexes in the union's arm order, the first the lower. */
 	readonly arms: readonly [number, number]
-	/** Which of `arms` draws `columns` from the relation: 0, the first, or 1, the second. */
+	/** Which of `arms` draws the columns from the relation: 0, the first, or 1, the second. */
 	readonly drawing: 0 | 1
 	readonly relation: string
-	readonly columns: NonEmptyReadonlyArray<string>
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly at: NonEmptyReadonlyArray<{
+		readonly column: string
+		readonly fields: NonEmptyReadonlyArray<string>
+	}>
 }
 
 /** Why the key's columns are a key of the node. */

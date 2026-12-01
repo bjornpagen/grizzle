@@ -7,17 +7,49 @@
  * tests stands, `Pull where not PullTest at (store, source)`, so its arms partition the pulls and (store, source) is its
  * key.
  */
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	appendNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import type { AbsentSeparation } from "#compiler/ir/keys.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
 
 /**
- * That no row of `relation` holds, at its fields `fields`, the values a row of the node holds at `columns`, column by
- * column: the node's rows are its input's rows a complete read of the relation met none of at them.
+ * That no row of `relation` holds, at each field of an entry of `at`, the value a row of the node holds at the entry's
+ * column: the node's rows are its input's rows a complete read of the relation met none of there. Keyed by column, each
+ * column once with every field it was paired against (an anti-join on (c = a, c = b) states no row holding c's value
+ * at both a and b), so a repeated column is no state an Absence can hold.
  */
 export interface Absence {
 	readonly relation: string
-	readonly columns: NonEmptyReadonlyArray<string>
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly at: NonEmptyReadonlyArray<AbsentAt>
+}
+
+/** A column of an Absence and the fields of its relation it is absent at, together, each once (ir/keys.ts). */
+export type AbsentAt = AbsentSeparation["at"][number]
+
+/**
+ * `pairs`, each a column against a field, keyed by column (`Absence`): each column once, in the order it is first
+ * paired, with each field it is paired against once, in that order.
+ */
+const keyedByColumn = (
+	pairs: NonEmptyReadonlyArray<{ readonly column: string; readonly field: string }>
+): NonEmptyReadonlyArray<AbsentAt> => {
+	const [first, ...rest] = pairs
+	return rest.reduce<NonEmptyReadonlyArray<AbsentAt>>(
+		(at, { column, field }) => {
+			const held = at.find((e) => e.column === column)
+			return held === undefined
+				? appendNonEmpty(at, { column, fields: [field] })
+				: held.fields.includes(field)
+					? at
+					: mapNonEmpty(at, (e) =>
+							e.column === column ? { column, fields: appendNonEmpty(e.fields, field) } : e
+						)
+		},
+		[{ column: first.column, fields: [first.field] }]
+	)
 }
 
 /**
@@ -117,13 +149,7 @@ export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 			const own =
 				right === undefined || first === undefined || paired.length !== node.on.length
 					? []
-					: [
-							{
-								relation: right.relation,
-								columns: mapNonEmpty([first, ...rest], (p) => p.column),
-								fields: mapNonEmpty([first, ...rest], (p) => p.field)
-							}
-						]
+					: [{ relation: right.relation, at: keyedByColumn([first, ...rest]) }]
 			return [...absencesOf(node.left), ...own]
 		}
 		case "SemiJoin":
@@ -141,14 +167,14 @@ export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 				}
 			}
 			return absencesOf(node.input).flatMap((a) => {
-				const columns = a.columns.flatMap((c) => {
-					const to = renamed.get(c)
-					return to === undefined ? [] : [to]
+				const at = a.at.flatMap((e) => {
+					const column = renamed.get(e.column)
+					return column === undefined ? [] : [{ ...e, column }]
 				})
-				const [first, ...rest] = columns
-				return first === undefined || columns.length !== a.columns.length
+				const [first, ...rest] = at
+				return first === undefined || at.length !== a.at.length
 					? []
-					: [{ ...a, columns: [first, ...rest] as const }]
+					: [{ ...a, at: [first, ...rest] }]
 			})
 		}
 		case "Base":

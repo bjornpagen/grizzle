@@ -3628,18 +3628,26 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 								.map((v) => v.scan)
 						)
 				)
-				const [first, ...rest] = absent.pairs
 				const shared = [...(scans[0] ?? new Set())].some((scan) =>
 					scans.every((held) => held.has(scan))
 				)
-				if (first !== undefined && shared && absent.pairs.every((p) => cs.includes(p.column))) {
+				/** The absence keyed by column: each column once, as it is first paired, with each field once. */
+				const fieldsOf = new Map<string, Set<string>>()
+				for (const { column, field } of absent.pairs) {
+					fieldsOf.getOrInsertComputed(column, () => new Set()).add(field)
+				}
+				const at = [...fieldsOf].flatMap(([column, fields]) => {
+					const [f0, ...fs] = fields
+					return f0 === undefined ? [] : [{ column, fields: [f0, ...fs] as const }]
+				})
+				const [a0, ...as] = at
+				if (a0 !== undefined && shared && at.every((e) => cs.includes(e.column))) {
 					return {
 						kind: "absent",
 						arms: [i, j],
 						drawing,
 						relation: absent.relation,
-						columns: [first.column, ...rest.map((p) => p.column)],
-						fields: [first.field, ...rest.map((p) => p.field)]
+						at: [a0, ...as]
 					}
 				}
 			}

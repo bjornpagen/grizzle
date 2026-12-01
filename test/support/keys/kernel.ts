@@ -1774,31 +1774,36 @@ const absentFaults = (
 	[drawer, excluder]: readonly [RelNode, RelNode],
 	columns: ReadonlyArray<string>
 ): ReadonlyArray<string> => {
-	const at = new Map(Arr.zip(s.columns, s.fields))
+	const named = Arr.map(s.at, (e) => e.column)
+	const at = new Map(Arr.map(s.at, (e) => [e.column, e.fields] as const))
 	return [
-		...(Arr.every(s.columns, (c) => columns.includes(c))
+		...(Arr.every(named, (c) => columns.includes(c)) && at.size === named.length
 			? []
-			: [`arms ${s.arms[0]} and ${s.arms[1]} told apart on columns not all its own`]),
-		...(s.columns.length === s.fields.length && drawnAt(drawer, s.relation, at)
+			: [`arms ${s.arms[0]} and ${s.arms[1]} told apart on columns not all its own, each once`]),
+		...(drawnAt(drawer, s.relation, at)
 			? []
 			: [
-					`arm ${s.arms[s.drawing]} draws [${Arr.join(s.columns, ", ")}] from no one row of ${s.relation}`
+					`arm ${s.arms[s.drawing]} draws [${Arr.join(named, ", ")}] from no one row of ${s.relation}`
 				]),
 		...(excludedAt(excluder, s.relation, at)
 			? []
 			: [
-					`arm ${s.arms[1 - s.drawing]} is no anti-join's of all of ${s.relation} at [${Arr.join(s.columns, ", ")}]`
+					`arm ${s.arms[1 - s.drawing]} is no anti-join's of all of ${s.relation} at [${Arr.join(named, ", ")}]`
 				])
 	]
 }
 
 /**
- * Whether every row of `node` holds, at each column of `at`, the value one row of `relation` holds at the field `at`
- * maps it to: a group's at its keys, a projection's at the columns it copies, each node keeping some of its input's
+ * Whether every row of `node` holds, at each column of `at`, the value one row of `relation` holds at each field `at`
+ * maps it to, the same row for every column: a group's at its keys, a projection's at the columns it copies, each node keeping some of its input's
  * rows its input's, a region's where one occurrence of a Base of the relation binds each column's variable at its field,
  * and a Base of the relation's at the fields themselves.
  */
-const drawnAt = (node: RelNode, relation: string, at: ReadonlyMap<string, string>): boolean => {
+const drawnAt = (
+	node: RelNode,
+	relation: string,
+	at: ReadonlyMap<string, ReadonlyArray<string>>
+): boolean => {
 	switch (node.kind) {
 		case "Group":
 			return (
@@ -1821,12 +1826,17 @@ const drawnAt = (node: RelNode, relation: string, at: ReadonlyMap<string, string
 				(o) =>
 					o.source.kind === "Base" &&
 					o.source.relation === relation &&
-					Arr.every([...at], ([column, field]) =>
-						Arr.some(o.bindings, (b) => b.column === field && b.var.name === column)
+					Arr.every([...at], ([column, fields]) =>
+						Arr.every(fields, (field) =>
+							Arr.some(o.bindings, (b) => b.column === field && b.var.name === column)
+						)
 					)
 			)
 		case "Base":
-			return node.relation === relation && Arr.every([...at], ([column, field]) => column === field)
+			return (
+				node.relation === relation &&
+				Arr.every([...at], ([column, fields]) => Arr.every(fields, (field) => column === field))
+			)
 		case "Closed":
 		case "Context":
 		case "InputSet":
@@ -1849,19 +1859,26 @@ const drawnAt = (node: RelNode, relation: string, at: ReadonlyMap<string, string
 }
 
 /**
- * Whether no row of `node` holds, at the columns of `at`, the values a row of `relation` holds at the fields `at` maps
- * them to: some anti-join on the spine of nodes keeping some of their input's rows, its every pair a column of `at`
- * against the field it names of a read of every row of the relation (`wholeOf`); a projection read at the columns it
- * copies.
+ * Whether no row of `node` holds, at each column of `at`, the value a row of `relation` holds at every field `at` maps
+ * the column to: some anti-join on the spine of nodes keeping some of their input's rows, its every pair a column of
+ * `at` against one of that column's fields, of a read of every row of the relation (`wholeOf`), so a relation row
+ * agreeing with all of `at` agrees with all its pairs; a projection read at the columns it copies.
  */
-const excludedAt = (node: RelNode, relation: string, at: ReadonlyMap<string, string>): boolean => {
+const excludedAt = (
+	node: RelNode,
+	relation: string,
+	at: ReadonlyMap<string, ReadonlyArray<string>>
+): boolean => {
 	switch (node.kind) {
 		case "AntiJoin": {
 			const whole = wholeOf(node.right, relation)
 			return (
 				(whole !== undefined &&
 					node.on.length > 0 &&
-					Arr.every(node.on, (p) => at.has(p.left) && whole.get(p.right) === at.get(p.left))) ||
+					Arr.every(node.on, (p) => {
+						const field = whole.get(p.right)
+						return field !== undefined && (at.get(p.left) ?? []).includes(field)
+					})) ||
 				excludedAt(node.left, relation, at)
 			)
 		}
@@ -1932,11 +1949,11 @@ const wholeOf = (node: RelNode, relation: string): ReadonlyMap<string, string> |
 }
 
 /** `at` read at the input of the projection `node`: each column's input column it copies, none where one is no copy. */
-const copiedThrough = (
+const copiedThrough = <T>(
 	node: NodeOf<"ProjectSet">,
-	at: ReadonlyMap<string, string>
-): ReadonlyMap<string, string> | undefined => {
-	const inner = new Map<string, string>()
+	at: ReadonlyMap<string, T>
+): ReadonlyMap<string, T> | undefined => {
+	const inner = new Map<string, T>()
 	for (const [column, field] of at) {
 		const o = Arr.findFirst(node.out, (x) => x.name === column).pipe(Option.getOrUndefined)
 		if (o?.expr.kind !== "column" || o.expr.column.node !== node.input.id) {

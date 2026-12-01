@@ -27,6 +27,7 @@ import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { analyzeLogical, checkerEvidence, everyNode } from "#compiler/logical/annotate.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { KeyKernel } from "#test/support/keys/kernel.ts"
+import { validateDag } from "#test/support/oracle/dag-validate.ts"
 import {
 	type AbsentCase,
 	type AbsentFeature,
@@ -46,8 +47,10 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 			"projected right",
 			"filtered right",
 			"other right",
+			"twice right",
 			"tasks drawn",
 			"kind drawn",
+			"own drawn",
 			"automatic drawn",
 			"keyed by the account",
 			"keyed by its whole heading"
@@ -57,6 +60,7 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 				const { q, union } = absentDag(drawn)
 				const what = Formatter.format(drawn)
 				const analysis = succeeded(analyzeLogical(q.build(union).dag, checkerEvidence, everyNode))
+				validateDag(analysis.dag)
 				const props = analysis.props.get(union)
 				assert.ok(props !== undefined, "the union's properties, kept")
 				const keys = Arr.map(props.keys, (k) => Arr.join(Arr.sort([...k.key], Order.String), ","))
@@ -113,7 +117,7 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 			kind: "specification",
 			name: "logical/props.ts unionProps: keyed by the columns an absence tells the arms apart at, where one arm's anti-join reads every row of the relation the other draws them from; the key kernel and the reference props agree"
 		},
-		box: "a count of tasks by account (every task, one kind's, or AutomaticTask's) beside the accounts an anti-join of Task (whole, projected, one kind's, or AutomaticTask) finds none at, either arm first",
+		box: "a count of tasks by account (every task, one kind's, or AutomaticTask's) beside the accounts an anti-join of Task (whole, projected, one kind's, paired at two of its fields, or AutomaticTask) finds none at, either arm first",
 		kept: [],
 		kills: [
 			{
@@ -121,6 +125,13 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 				original: "\t\t\t\tseparation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)\n",
 				replacement: "\t\t\t\tseparation(at, i, j, a, b)\n",
 				why: "A union told apart by literals alone: qti-pie's TestTally, each pull's count of its tests beside 0 at each pull with none, keyed by its whole heading, so its count is no key of its rows and it stays live, recounted at every close."
+			},
+			{
+				file: "packages/engine/src/logical/absence.ts",
+				original: "\t\t\t\t? appendNonEmpty(at, { column, fields: [field] })\n",
+				replacement:
+					"\t\t\t\t? appendNonEmpty(at, { column, fields: [field] })\n\t\t\t\t: true\n\t\t\t\t? appendNonEmpty(at, { column, fields: [field] })\n",
+				why: "An anti-join pairing one left column with two fields states the column twice, a separation of repeated columns no key proof's shape admits (test/unit/check/meaning's form-directed population, seeds 0xd0bea05c and 0x24eb1f1f: an absent separation's columns, \"Bool\" repeating)."
 			},
 			{
 				file: "packages/engine/src/logical/absence.ts",
@@ -144,8 +155,7 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 			},
 			{
 				file: "test/support/keys/kernel.ts",
-				original:
-					"\t\t...(s.columns.length === s.fields.length && drawnAt(drawer, s.relation, at)\n",
+				original: "\t\t...(drawnAt(drawer, s.relation, at)\n",
 				replacement: "\t\t...(true\n",
 				why: "The kernel takes an absent separation's word for which arm draws its columns from the relation: a count of AutomaticTask's tasks beside the accounts no task stands at passes as told apart, though an automatic task's account may hold no task of Task."
 			}

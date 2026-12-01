@@ -2290,8 +2290,16 @@ const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 		arms: S.pairShape(S.nonNegativeInteger),
 		drawing: S.literalsShape([0, 1] as const),
 		relation: S.nonEmptyString,
-		columns: S.nonEmptyUniqueStrings("an absent separation's columns"),
-		fields: S.nonEmptyArray(S.nonEmptyString)
+		at: S.refine(
+			S.nonEmptyArray(
+				S.struct({
+					column: S.nonEmptyString,
+					fields: S.nonEmptyUniqueStrings("an absent column's fields")
+				})
+			),
+			(at) => new Set(Arr.map(at, (e) => e.column)).size === at.length,
+			"an absent separation's columns, each once"
+		)
 	})
 })
 

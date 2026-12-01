@@ -3596,9 +3596,9 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	}
 	/**
 	 * The separation of two arms on `cs` by an absence (ir/keys.ts AbsentSeparation): one arm's rows hold an Absence of a
-	 * relation at columns among `cs` (logical/absence.ts absencesOf), and the other reads each of those columns from one
-	 * occurrence of the relation, at the absence's field there (its provenance, Props `provenance`), so every row of the
-	 * one agrees there with a row of the relation and every row of the other with none. The first arm drawing, then the
+	 * relation at columns among `cs` (logical/absence.ts absencesOf), and the other reads each of those columns, at each
+	 * of its fields, from one occurrence of the relation (its provenance, Props `provenance`), so every row of the one
+	 * agrees there with a row of the relation and every row of the other with none. The first arm drawing, then the
 	 * second; each absence in its node's order.
 	 */
 	const absentSeparation = (
@@ -3609,30 +3609,33 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		b: Props
 	): AbsentSeparation | undefined => {
 		const draws = (p: Props, absence: Absence): boolean => {
-			const [first, ...rest] = mapNonEmpty(
-				absence.columns,
-				(c, k) =>
-					new Set(
-						provenanceOf(p, c).flatMap((v) =>
-							v.relation === absence.relation && v.field === absence.fields[k] ? [v.scan] : []
+			const [first, ...rest] = absence.at.flatMap((e) =>
+				mapNonEmpty(
+					e.fields,
+					(field) =>
+						new Set(
+							provenanceOf(p, e.column).flatMap((v) =>
+								v.relation === absence.relation && v.field === field ? [v.scan] : []
+							)
 						)
-					)
+				)
 			)
-			return [...first].some((scan) => rest.every((scans) => scans.has(scan)))
+			return (
+				first !== undefined && [...first].some((scan) => rest.every((scans) => scans.has(scan)))
+			)
 		}
 		for (const [drawing, drawer, excluder] of [
 			[0, a, b],
 			[1, b, a]
 		] as const) {
 			for (const absence of absencesOf(excluder.node)) {
-				if (absence.columns.every((c) => cs.includes(c)) && draws(drawer, absence)) {
+				if (absence.at.every((e) => cs.includes(e.column)) && draws(drawer, absence)) {
 					return {
 						kind: "absent",
 						arms: [i, j],
 						drawing,
 						relation: absence.relation,
-						columns: absence.columns,
-						fields: absence.fields
+						at: absence.at
 					}
 				}
 			}
