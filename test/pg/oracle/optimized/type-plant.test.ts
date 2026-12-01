@@ -15,15 +15,20 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, ReplayToken, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { typedPlants } from "#test/pg/oracle/optimized/support.ts"
-import { type PlantFeature, plantsOf } from "#test/pg/oracle/optimized/type-plant.fixtures.ts"
-import { optimizerGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
+import {
+	type PlantFeature,
+	plantsOf,
+	typePlantSpace
+} from "#test/pg/oracle/optimized/type-plant.fixtures.ts"
 import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+
+const plantSituations = ["a part planted"] as const satisfies ReadonlyArray<Reached<PlantFeature>>
 
 /** Every part as lowered passes the type oracle, and an attachment's part planted another column type is reported there alone. */
 export const typePlant = oracleProperty(
-	queryCaseGen(optimizerGenConfig),
+	typePlantSpace,
 	{
-		situations: ["a part planted"] satisfies ReadonlyArray<Reached<PlantFeature>>,
+		situations: plantSituations,
 		perturb: "none",
 		oracle: {
 			kind: "specification",
@@ -40,21 +45,18 @@ export const typePlant = oracleProperty(
 			}
 		],
 		/**
-		 * Its budget: runs 1, the rotating stream's exploration as it stood, which no claim reads; the kill's witness is the
-		 * kept case, every run's, where it was the floor's case 4. The steered phase's cap:
+		 * Its budget:
 		 *
-		 * @limitKind provisional
+		 * @limitKind derived
 		 * @owner test/pg/oracle/optimized/type-plant.test.ts typePlant
-		 * @unit cases of the steered phase
-		 * @scope one search of this property in one run, while its one situation is pending
-		 * @guards a steered phase drawn from the optimizer's population, unaimed, which without a cap would draw until some
-		 *   case offered an attachment's part to plant
-		 * @measure aim "a part planted" at a case built to reach it (an attachment's part of a statement of tagged parts),
-		 *   then the cap is one case a situation, derived
-		 * @origin its pre-conversion 150 (lane CULL-ORACLE, 2026-11-23), measured at 96 cases
-		 * @recorded 2026-12-01
+		 * @unit cases: the floor stream's, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its kept case, its floor and its steered phase
+		 * @derivation floor 1, as it stood, which no claim reads; steered, one case per situation: its one situation is
+		 *   aimed at an attachment's part to plant (type-plant.fixtures.ts typePlantSpace, attachedGen), where it was 150
+		 *   and the situation reached after 96 steered cases. The kill's witness is the kept case, every run's, where it
+		 *   was the floor's case 4
 		 */
-		budget: { floor: 1, steered: 150 },
+		budget: { floor: 1, steered: plantSituations.length },
 		kills: [
 			{
 				file: "packages/engine/src/ir/decimal.ts",
