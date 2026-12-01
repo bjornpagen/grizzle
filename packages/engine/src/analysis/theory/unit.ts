@@ -1346,6 +1346,20 @@ export interface FieldContainment {
 export interface RegionFacts {
 	readonly containments: ReadonlyArray<FieldContainment>
 	/**
+	 * The containments by their target, each target's in their order among `containments`: what an occurrence's proof
+	 * reads (`witnessesOf`), indexed once with the facts, O(1) an occurrence where each occurrence scanned every
+	 * containment of the schema, O(occurrences x containments) over a theory: 5,171,760 tests over the 2,612 occurrences
+	 * of edullm's QTI schema's whole rules (qti-pie 1bf7dcc).
+	 */
+	readonly into: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
+	/**
+	 * The containments over every row of their source, of no selection, by the source, each source's in their order among
+	 * `containments`: what navigation orders a chain by (analysis/theory/navigate.ts Navigation), indexed once with the
+	 * facts, where each navigation, one for each judged statement and each ChangeSet's front end, filtered and grouped
+	 * every containment of the schema again (metis's suite installation at grizzle 501bb32f: 11 s of its judge's CPU).
+	 */
+	readonly over: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
+	/**
 	 * Each stored relation's keys over every row, by the relation: its primary key, then each candidate key a statement
 	 * of the schema states of it, each once. A lookup bound at every field of one reads one row at most.
 	 */
@@ -1363,6 +1377,25 @@ export interface RegionFacts {
 	 */
 	readonly members: ReadonlyMap<string, DeclaredMember>
 }
+
+/**
+ * Region facts of `parts`, their containments indexed by target and, over every row, by source (RegionFacts `into`,
+ * `over`), each index derived here of the containments it indexes, so no facts value holds an index of other
+ * containments than its own.
+ */
+export const regionFacts = (
+	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members">
+): RegionFacts => ({
+	containments: parts.containments,
+	into: Map.groupBy(parts.containments, (c) => c.to),
+	over: Map.groupBy(
+		parts.containments.filter((c) => c.selection.length === 0),
+		(c) => c.from
+	),
+	keys: parts.keys,
+	roots: parts.roots,
+	members: parts.members
+})
 
 /**
  * The containments derived relation `name`'s definition states of it into a relation it reads (`regionFactsOf`): D(F) ⊆
@@ -1592,7 +1625,7 @@ export const regionFactsOf = (
 			return [[r.name, held] as const]
 		})
 	)
-	return { containments, roots, keys, members }
+	return regionFacts({ containments, roots, keys, members })
 }
 
 /** E ⊆ N from E ⊆ M (`first`) and M ⊆ N (`second`), a containment over every row of M (`regionFactsOf` reads each
@@ -1712,35 +1745,6 @@ interface FixedAt {
 	readonly fields: NonEmptyReadonlyArray<string>
 }
 
-/** A containment's target: what the containments into a relation are grouped by (`containmentsInto`). */
-const targetOf = (c: FieldContainment): string => c.to
-
-/**
- * Each region facts value's containments by their target, each target's in their order among the facts' containments,
- * made where a proof first reads the facts: the one place a region's state attaches to its facts, which are immutable,
- * so a value read again reads its index. A WeakMap holds nothing alive and is never enumerated.
- */
-const containmentsByTarget = new WeakMap<
-	RegionFacts,
-	ReadonlyMap<string, ReadonlyArray<FieldContainment>>
->()
-
-/**
- * The containments of `facts` into `relation`, in their order among its containments: what an occurrence's proof reads
- * (`witnessesOf`), from the facts' index by target (`containmentsByTarget`), O(1) an occurrence where each occurrence
- * scanned every containment of the schema, O(occurrences × containments) over a theory: 5,171,760 tests over the 2,612
- * occurrences of edullm's QTI schema's whole rules (qti-pie 1bf7dcc).
- */
-const containmentsInto = (
-	facts: RegionFacts,
-	relation: string
-): ReadonlyArray<FieldContainment> => {
-	const known = containmentsByTarget.get(facts)
-	const index = known ?? Map.groupBy(facts.containments, targetOf)
-	containmentsByTarget.set(facts, index)
-	return index.get(relation) ?? []
-}
-
 /** A witness of an occurrence (`witnessesOf`): what it fixes N's rows at, and the place of the occurrence beside it the
  * proof rests on. */
 interface Witness extends FixedAt {
@@ -1809,7 +1813,7 @@ const witnessesOf = (
 	}
 	/** Each containment into N of the relation of an occurrence beside `r`, by the occurrence's place, at the fields of N
 	 * it fixes N's rows at (`fixedAt`) among the pairs both bind alike, with the selection it holds over. */
-	const held = [...containmentsInto(facts, n.name), identity].flatMap((c) =>
+	const held = [...(facts.into.get(n.name) ?? []), identity].flatMap((c) =>
 		r.beside.flatMap((beside) => {
 			const e = defined(regions[beside], "an occurrence beside another")
 			if (e.relation !== c.from) {

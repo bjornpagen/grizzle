@@ -334,19 +334,15 @@ export class Navigation {
 	/** Whether each rule this navigation asked about reads a chain of steps (`overSteps`), by the rule. */
 	readonly #overSteps = new Map<InferredRule, boolean>()
 	/**
-	 * The containments the schema states over every row of their source (RegionFacts `containments`, no selection), by
-	 * the source: a containment over the rows a selection admits says nothing of the rows a read of the whole relation
-	 * reads.
+	 * The containments the schema states over every row of their source, by the source (RegionFacts `over`): a
+	 * containment over the rows a selection admits says nothing of the rows a read of the whole relation reads.
 	 */
-	readonly #containments: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
+	readonly #containments: RegionFacts["over"]
 	/** Each stored relation's keys over every row, its primary key first (RegionFacts `keys`). */
 	readonly #keys: RegionFacts["keys"]
 
 	constructor(facts: RegionFacts) {
-		this.#containments = Map.groupBy(
-			facts.containments.filter((c) => c.selection.length === 0),
-			(c) => c.from
-		)
+		this.#containments = facts.over
 		this.#keys = facts.keys
 	}
 

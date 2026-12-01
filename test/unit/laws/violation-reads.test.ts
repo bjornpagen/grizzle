@@ -441,9 +441,9 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 				why: "A chain starts at the first declared of two reads alike, Item, every item read where Rare's few marks, each beside an item, would do; it fails the case of Item read whole and matched first beside Rare contained in it."
 			},
 			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\t\tfacts.containments.filter((c) => c.selection.length === 0),",
-				replacement: "\t\t\tfacts.containments,",
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: "\t\tparts.containments.filter((c) => c.selection.length === 0),",
+				replacement: "\t\tparts.containments,",
 				why: "A containment over a selection orders a chain over every row of its source, as if each row outside the selection were beside a row of the target; it fails the case of a selection of Rare contained in Item."
 			},
 			{

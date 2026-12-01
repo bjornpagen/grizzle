@@ -19,6 +19,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, type Kill, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Navigation } from "#compiler/analysis/theory/navigate.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
@@ -225,8 +226,8 @@ export const aWholeRuleOverTwoNodesReadsEveryDocumentATransitionBreaksItInAndEve
 		[
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "[...containmentsInto(facts, n.name), identity]",
-				replacement: "containmentsInto(facts, n.name)",
+				original: "[...(facts.into.get(n.name) ?? []), identity]",
+				replacement: "(facts.into.get(n.name) ?? [])",
 				why: "Two occurrences of a relation at one key do not witness each other, so a plain node read again at its key is read whole twice."
 			},
 			{
@@ -338,6 +339,65 @@ export const aWholeRuleOverAChainOfKeyedRelationsReadsEveryDocumentATransitionBr
 /** Every function of the region's module (analysis/theory/unit.ts), whose calls are a region's work. */
 const isRegionModule = (file: string): boolean => Str.endsWith("analysis/theory/unit.ts")(file)
 
+/** Whether a module is navigation's (analysis/theory/navigate.ts), whose calls a navigation's count reads. */
+const isNavigationModule = (file: string): boolean =>
+	Str.endsWith("analysis/theory/navigate.ts")(file)
+
+/**
+ * A navigation reads the containments over every row by their source as its facts index them (unit.ts RegionFacts
+ * `over`): made over a theory's region facts and over those facts with one to sixty-four containments more among
+ * relations it reads none of (region-proofs.fixtures.ts withUnrelated), navigation's module makes as many calls,
+ * counted (kernel/calls.ts everyCallCount), where each navigation, one for each judged statement and each ChangeSet's
+ * front end, filtered and grouped every containment of its facts again (metis's suite installation at grizzle
+ * 501bb32f: 11 s of its judge's CPU over its 6,330 judged statements).
+ */
+export const aNavigationDoesTheSameWorkHoweverManyContainmentsItsFactsHold = property.exhaust(
+	finite((s) => ({
+		box: s.draw(nodeBoxGen(["parent beside child", "a node beside its kind"])),
+		unrelated: s.draw(element([1, 8, 64]))
+	})),
+	{
+		needs: {},
+		box: "the region facts of node boxes of two shapes, each with 1, 8 or 64 containments more among relations no rule reads",
+		situations: [],
+		check:
+			() =>
+			({ box, unrelated }) =>
+				Effect.gen(function* () {
+					const facts = nodeTheoryOf(box).regionFacts
+					const work = (over: typeof facts) =>
+						Effect.map(
+							everyCallCount(
+								Effect.sync(() => new Navigation(over)),
+								isNavigationModule
+							),
+							([, counts]) => Arr.reduce([...counts.values()], 0, (n, k) => n + k)
+						)
+					const own = yield* work(facts)
+					const more = yield* work(withUnrelated(facts, unrelated))
+					assert.equal(
+						more,
+						own,
+						`a navigation over ${String(unrelated)} unrelated containments more works as one over the theory's own`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "navigation's module's calls, counted (kernel/calls.ts everyCallCount), alike over facts with containments it reads none of"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\t\tthis.#containments = facts.over\n",
+				replacement:
+					"\t\tthis.#containments = Map.groupBy(\n\t\t\tfacts.containments.filter((c) => c.selection.length === 0),\n\t\t\t(c) => c.from\n\t\t)\n",
+				why: "Each navigation filters and groups every containment of its facts again: its work grows with every containment of the schema, one judged statement's and one ChangeSet's front end's alike, and the property fails."
+			}
+		]
+	}
+)
+
 /** What a reads box reaches: its import read once, or again. */
 type RegionReads = "an import read once" | "an import read again"
 
@@ -350,8 +410,7 @@ type RegionWork = "an occurrence proved" | "no occurrence proved"
  * (region-proofs.fixtures.ts withUnrelated), its region is the same and the calls of the region's module, counted (kernel/calls.ts
  * everyCallCount), are the same, where each occurrence's proof scanned every containment of the facts, its work growing
  * with them, O(occurrences × containments) over a theory (5,171,760 tests over edullm's QTI schema's 2,612 occurrences).
- * Each facts value's index is made before the count begins, as a theory's is by its first region (unit.ts
- * containmentsInto). Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ * Each facts value's index is made with it (unit.ts regionFacts), before the count begins. Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHoldAmongRelationsItReadsNoneOf =
 	property.explore(
@@ -411,7 +470,7 @@ export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHold
 			kills: [
 				{
 					file: "packages/engine/src/analysis/theory/unit.ts",
-					original: "[...containmentsInto(facts, n.name), identity]",
+					original: "[...(facts.into.get(n.name) ?? []), identity]",
 					replacement: "[...facts.containments.filter((c) => c.to === n.name), identity]",
 					why: "Each occurrence's proof scans every containment of the facts for those into its relation, as it did before the index: its work grows with every containment among relations the rule reads none of, and the property fails."
 				}

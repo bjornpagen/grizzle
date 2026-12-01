@@ -12,6 +12,7 @@ import type { WholeRule } from "#compiler/analysis/theory/query.ts"
 import {
 	type FieldContainment,
 	type RegionFacts,
+	regionFacts,
 	wholeRule
 } from "#compiler/analysis/theory/unit.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -634,18 +635,19 @@ export const wholeRuleOver = (t: TestTheory, facts: RegionFacts): WholeRule => {
  * `facts` with `n` containments more, each among relations no node theory names, `U0` into `V0` and so on, at their key:
  * facts no occurrence of a node theory's rule reads, whose proofs read the containments into T, Tag and K alone.
  */
-export const withUnrelated = (facts: RegionFacts, n: number): RegionFacts => ({
-	...facts,
-	containments: [
-		...facts.containments,
-		...Array.from({ length: n }, (_, i): FieldContainment => ({
-			from: `U${i}`,
-			to: `V${i}`,
-			pairs: [{ from: "k", to: "k" }],
-			selection: []
-		}))
-	]
-})
+export const withUnrelated = (facts: RegionFacts, n: number): RegionFacts =>
+	regionFacts({
+		...facts,
+		containments: [
+			...facts.containments,
+			...Array.from({ length: n }, (_, i): FieldContainment => ({
+				from: `U${i}`,
+				to: `V${i}`,
+				pairs: [{ from: "k", to: "k" }],
+				selection: []
+			}))
+		]
+	})
 
 /** A kind or a count of 0, 1 or 2, 1 the likeliest, the value each rule refuses. */
 const smallGen: Gen<bigint> = weighted([
