@@ -756,8 +756,9 @@ type ConfigFault =
 	| { readonly kind: "an unknown setting"; readonly setting: "poolSize" | "migration" | "schema" }
 	| {
 			readonly kind: "a setting left out"
-			readonly setting: "schemas" | "logins" | "migrations" | "rolePrefixBytes" | "connection"
+			readonly setting: "installations" | "migrations" | "rolePrefixBytes" | "connection"
 	  }
+	| { readonly kind: "an export left out"; readonly export: "schemas" | "logins" }
 	| { readonly kind: "an empty migrations path" }
 	| { readonly kind: "a rolePrefixBytes no bound"; readonly value: MalformedBound }
 	| { readonly kind: "a role past the limit under the prefix"; readonly of: number }
@@ -798,67 +799,98 @@ const entryGen: Gen<Omit<SchemaEntry, "name">> = (source) => ({
 	workload: source.draw(element<ShopWorkload>(["full", "withoutByName", "none"]))
 })
 
-/** The faults that apply to a configuration of `schemas` schemas whose listed logins are `logins`. */
-const configFaultGen = (schemas: number, logins: ReadonlyArray<number>): Gen<ConfigFault> => {
-	const schemaAt = int(0, schemas - 1)
-	const loginAt = int(0, logins.length)
-	return weighted<ConfigFault>([
-		[6, constant({ kind: "none" })],
-		[
-			1,
-			map(element<Nonobject>(["undefined", "a list", "a text", "a number"]), (value) => ({
-				kind: "not an object",
-				value
-			}))
-		],
-		[1, constant({ kind: "a plain object" })],
-		[
-			1,
-			map(element(["poolSize", "migration", "schema"] as const), (setting) => ({
-				kind: "an unknown setting",
+/** Each fault a configuration is planted with, in the order its situations are listed. */
+export const configFaultKinds = [
+	"not an object",
+	"a plain object",
+	"an unknown setting",
+	"a setting left out",
+	"an export left out",
+	"an empty migrations path",
+	"a rolePrefixBytes no bound",
+	"a role past the limit under the prefix",
+	"no schema",
+	"a schema entry no schema value",
+	"a schema at a second version",
+	"a login over an unlisted schema",
+	"a login over another version",
+	"a login named as a role",
+	"a login listed twice",
+	"a login entry no login value"
+] as const satisfies ReadonlyArray<ConfigFaultKind>
+
+/** A fault of kind `K`, drawn for a configuration of `schemas` schemas whose listed logins are `logins`. */
+type FaultGen<K extends ConfigFaultKind> = (
+	schemas: number,
+	logins: ReadonlyArray<number>
+) => Gen<Extract<ConfigFault, { readonly kind: K }>>
+
+/** Each planted fault's draw, by its kind: the space aims a case at each (sketchSpace), and a free case draws any. */
+const faultGens: { readonly [K in Exclude<ConfigFaultKind, "none">]: FaultGen<K> } = {
+	"not an object": () =>
+		map(element<Nonobject>(["undefined", "a list", "a text", "a number"]), (value) => ({
+			kind: "not an object",
+			value
+		})),
+	"a plain object": () => constant({ kind: "a plain object" }),
+	"an unknown setting": () =>
+		map(element(["poolSize", "migration", "schema"] as const), (setting) => ({
+			kind: "an unknown setting",
+			setting
+		})),
+	"a setting left out": () =>
+		map(
+			element(["installations", "migrations", "rolePrefixBytes", "connection"] as const),
+			(setting) => ({
+				kind: "a setting left out",
 				setting
-			}))
-		],
-		[
-			1,
-			map(
-				element(["schemas", "logins", "migrations", "rolePrefixBytes", "connection"] as const),
-				(setting) => ({ kind: "a setting left out", setting })
-			)
-		],
-		[1, constant({ kind: "an empty migrations path" })],
-		[
-			1,
-			map(element<MalformedBound>(["-1", "past the most", "a fraction", "a text"]), (value) => ({
-				kind: "a rolePrefixBytes no bound",
-				value
-			}))
-		],
-		[1, map(schemaAt, (of) => ({ kind: "a role past the limit under the prefix", of }))],
-		[1, constant({ kind: "no schema" })],
-		[
-			1,
-			(source) => ({
-				kind: "a schema entry no schema value",
-				at: source.draw(int(0, schemas)),
-				entry: source.draw(element(["a relation", "an object", "a login"] as const))
 			})
-		],
-		[1, map(schemaAt, (of) => ({ kind: "a schema at a second version", of }))],
-		[1, map(loginAt, (at) => ({ kind: "a login over an unlisted schema", at }))],
-		[
-			1,
-			(source) => ({
-				kind: "a login over another version",
-				of: source.draw(schemaAt),
-				at: source.draw(loginAt)
-			})
-		],
-		[1, map(schemaAt, (of) => ({ kind: "a login named as a role", of }))],
-		[1, map(schemaAt, (of) => ({ kind: "a login listed twice", of }))],
-		[1, map(loginAt, (at) => ({ kind: "a login entry no login value", at }))]
-	])
+		),
+	"an export left out": () =>
+		map(element(["schemas", "logins"] as const), (exported) => ({
+			kind: "an export left out",
+			export: exported
+		})),
+	"an empty migrations path": () => constant({ kind: "an empty migrations path" }),
+	"a rolePrefixBytes no bound": () =>
+		map(element<MalformedBound>(["-1", "past the most", "a fraction", "a text"]), (value) => ({
+			kind: "a rolePrefixBytes no bound",
+			value
+		})),
+	"a role past the limit under the prefix": (schemas) =>
+		map(int(0, schemas - 1), (of) => ({ kind: "a role past the limit under the prefix", of })),
+	"no schema": () => constant({ kind: "no schema" }),
+	"a schema entry no schema value": (schemas) => (source) => ({
+		kind: "a schema entry no schema value",
+		at: source.draw(int(0, schemas)),
+		entry: source.draw(element(["a relation", "an object", "a login"] as const))
+	}),
+	"a schema at a second version": (schemas) =>
+		map(int(0, schemas - 1), (of) => ({ kind: "a schema at a second version", of })),
+	"a login over an unlisted schema": (_, logins) =>
+		map(int(0, logins.length), (at) => ({ kind: "a login over an unlisted schema", at })),
+	"a login over another version": (schemas, logins) => (source) => ({
+		kind: "a login over another version",
+		of: source.draw(int(0, schemas - 1)),
+		at: source.draw(int(0, logins.length))
+	}),
+	"a login named as a role": (schemas) =>
+		map(int(0, schemas - 1), (of) => ({ kind: "a login named as a role", of })),
+	"a login listed twice": (schemas) =>
+		map(int(0, schemas - 1), (of) => ({ kind: "a login listed twice", of })),
+	"a login entry no login value": (_, logins) =>
+		map(int(0, logins.length), (at) => ({ kind: "a login entry no login value", at }))
 }
+
+/** The faults that apply to a configuration of `schemas` schemas whose listed logins are `logins`: none, or any one. */
+const configFaultGen = (schemas: number, logins: ReadonlyArray<number>): Gen<ConfigFault> =>
+	weighted<ConfigFault>([
+		[6, constant({ kind: "none" })],
+		...Arr.map(configFaultKinds, (kind): Weighted<ConfigFault> => [
+			1,
+			faultGens[kind](schemas, logins)
+		])
+	])
 
 /**
  * What a sketch is drawn toward, each left to its draw where absent: its planted fault, drawn from `fault`; and a
@@ -916,27 +948,14 @@ const sketchOf =
 	}
 
 /**
- * The configurations a case draws: any sketch, and one aimed at each situation of the declared role prefix, so the
- * cases that reach them are constructed, never left to a draw.
+ * The configurations a case draws: any sketch, and one aimed at each planted fault's kind and each situation of the
+ * declared role prefix, so the cases that reach them are constructed, never left to a draw.
  */
 export const sketchSpace: Aimed<ConfigSketch, ConfigFeature> = aimed(sketchOf({}), [
-	[
-		"a rolePrefixBytes no bound",
-		sketchOf({
-			fault: () =>
-				map(element<MalformedBound>(["-1", "past the most", "a fraction", "a text"]), (value) => ({
-					kind: "a rolePrefixBytes no bound",
-					value
-				}))
-		})
-	],
-	[
-		"a role past the limit under the prefix",
-		sketchOf({
-			fault: (schemas) =>
-				map(int(0, schemas - 1), (of) => ({ kind: "a role past the limit under the prefix", of }))
-		})
-	],
+	...Arr.map(configFaultKinds, (kind): readonly [ConfigFeature, Gen<ConfigSketch>] => [
+		kind,
+		sketchOf({ fault: faultGens[kind] })
+	]),
 	[
 		"a role at the limit under the prefix",
 		sketchOf({ connection: { prefix: "none", atLimit: true } })
@@ -1025,7 +1044,9 @@ const inserted = (
 
 /**
  * A configuration's value as a sketch builds it, through defineConfig, its fault planted as JavaScript would plant it
- * past defineConfig's type: a key set, deleted or replaced on the value it typed, or a value it never typed.
+ * past defineConfig's type: a key set, deleted or replaced on the value it typed, or a value it never typed. A fault of
+ * its schemas or logins is planted in what its installations' import answers, the module that exports them
+ * (cli/installations.ts loadedWith), never in the configuration file, where neither is a setting.
  */
 export const valueOf = (
 	s: ConfigSketch
@@ -1059,6 +1080,11 @@ export const valueOf = (
 	})
 	const listed = (of: number): ReadonlyArray<unknown> =>
 		Arr.contains(s.logins, of) ? logins : [...logins, at(of).server]
+	/** The configuration whose installations' import answers `exports`, a module of exports defineConfig never typed. */
+	const answering = (exports: { readonly schemas?: unknown; readonly logins?: unknown }) => {
+		Reflect.set(config, "installations", () => Promise.resolve(exports))
+		return { value: config, connection }
+	}
 	const f = s.fault
 	switch (f.kind) {
 		case "none":
@@ -1076,6 +1102,8 @@ export const valueOf = (
 		case "a setting left out":
 			Reflect.deleteProperty(config, f.setting)
 			return { value: config, connection }
+		case "an export left out":
+			return answering(f.export === "schemas" ? { logins } : { schemas })
 		case "an empty migrations path":
 			Reflect.set(config, "migrations", "")
 			return { value: config, connection }
@@ -1084,51 +1112,42 @@ export const valueOf = (
 			return { value: config, connection }
 		case "a role past the limit under the prefix": {
 			const e = defined(s.schemas[f.of], "the schema of the planted login")
-			Reflect.set(config, "logins", [
-				...listed(f.of),
-				loginUnderPrefix(e, s.rolePrefixBytes, 1, "examiner")
-			])
-			return { value: config, connection }
+			return answering({
+				schemas,
+				logins: [...listed(f.of), loginUnderPrefix(e, s.rolePrefixBytes, 1, "examiner")]
+			})
 		}
 		case "no schema":
-			Reflect.set(config, "schemas", [])
-			return { value: config, connection }
+			return answering({ schemas: [], logins })
 		case "a schema entry no schema value": {
 			const entry = { "a relation": at(0).Customer, "an object": {}, "a login": at(0).server }[
 				f.entry
 			]
-			Reflect.set(config, "schemas", inserted(schemas, f.at, entry))
-			return { value: config, connection }
+			return answering({ schemas: inserted(schemas, f.at, entry), logins })
 		}
 		case "a schema at a second version": {
 			const e = defined(s.schemas[f.of], "the schema at two versions")
-			Reflect.set(config, "schemas", [
-				...schemas,
-				built({ ...e, version: e.version === 1 ? 2 : 1 }).schema
-			])
-			return { value: config, connection }
+			return answering({
+				schemas: [...schemas, built({ ...e, version: e.version === 1 ? 2 : 1 }).schema],
+				logins
+			})
 		}
 		case "a login over an unlisted schema":
-			Reflect.set(config, "logins", inserted(logins, f.at, shop("CfgZ", 1, "none").server))
-			return { value: config, connection }
+			return answering({ schemas, logins: inserted(logins, f.at, shop("CfgZ", 1, "none").server) })
 		case "a login over another version": {
 			const e = defined(s.schemas[f.of], "the schema of another version")
 			const other = built({ ...e, version: e.version === 1 ? 2 : 1 }).server
-			Reflect.set(config, "logins", inserted(logins, f.at, other))
-			return { value: config, connection }
+			return answering({ schemas, logins: inserted(logins, f.at, other) })
 		}
 		case "a login named as a role": {
 			const v = at(f.of)
 			const named = login(v.schema, "Reader", [role(v.schema, "auditor", v.schema.relations)])
-			Reflect.set(config, "logins", [...listed(f.of), named])
-			return { value: config, connection }
+			return answering({ schemas, logins: [...listed(f.of), named] })
 		}
 		case "a login listed twice":
-			Reflect.set(config, "logins", [...listed(f.of), at(f.of).server])
-			return { value: config, connection }
+			return answering({ schemas, logins: [...listed(f.of), at(f.of).server] })
 		case "a login entry no login value":
-			Reflect.set(config, "logins", inserted(logins, f.at, at(0).reader))
-			return { value: config, connection }
+			return answering({ schemas, logins: inserted(logins, f.at, at(0).reader) })
 	}
 }
 
@@ -1161,6 +1180,7 @@ export const expectedOf = (
 				fault: f.setting === "connection" ? "unconnected" : "malformed",
 				index: undefined
 			}
+		case "an export left out":
 		case "an empty migrations path":
 		case "a rolePrefixBytes no bound":
 		case "no schema":
@@ -1235,24 +1255,6 @@ export type ConfigFeature =
 	| "a role at the limit under the prefix"
 	| "a connection prefix at the bound"
 	| "a connection prefix past the bound"
-
-export const configFaultKinds = [
-	"not an object",
-	"a plain object",
-	"an unknown setting",
-	"a setting left out",
-	"an empty migrations path",
-	"a rolePrefixBytes no bound",
-	"a role past the limit under the prefix",
-	"no schema",
-	"a schema entry no schema value",
-	"a schema at a second version",
-	"a login over an unlisted schema",
-	"a login over another version",
-	"a login named as a role",
-	"a login listed twice",
-	"a login entry no login value"
-] as const satisfies ReadonlyArray<ConfigFaultKind>
 
 /** How importing a configuration file fails: a throw at its top, a syntax error, an import of a module that does
  * not exist, or a rejected top-level await. */
