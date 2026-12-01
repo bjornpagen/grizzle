@@ -3,11 +3,16 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, map } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { exact } from "@bjornpagen/testing/oracle"
 import type { Space, Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { type BatchStatement, type Flight, preparedStatement } from "#adapter/wire/batch.ts"
+import {
+	type BatchStatement,
+	type FenceStep,
+	type Flight,
+	preparedStatement
+} from "#adapter/wire/batch.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import { type CaseSpace, caseGen } from "#test/support/flight/cases.ts"
@@ -17,13 +22,18 @@ import {
 	type FlightCase,
 	type FlightFeature,
 	type Framed,
+	type FrameName,
+	fatalStates,
 	framedOf,
 	framingOf,
 	interruptionPoint,
 	layoutOf,
 	type Observation,
 	type Planned,
-	type PrologueAnswer
+	type PrologueAnswer,
+	type PrologueFault,
+	refusalStates,
+	type StatementKind
 } from "#test/support/flight/model.ts"
 import { observationsOf, runScripted } from "#test/support/flight/run.ts"
 import { firstCells } from "#test/support/flight/scripted.ts"
@@ -260,7 +270,74 @@ const framedUnder = (prologue: PrologueAnswer): Space<FlightCase> =>
 		call: { kind: "framed", frame: c.call.frame, prologue, statements: c.call.statements }
 	}))
 
-/** The drawn flights, aimed at each fault of the prologue. */
+/** A statement of `kind` labelled `s<i>`, a refusal or FATAL report carrying the first SQLSTATE of its dictionary. */
+const plannedAt = (kind: StatementKind, i: number): Planned => {
+	const label = `s${i}`
+	switch (kind) {
+		case "refused":
+			return { kind, label, sqlstate: refusalStates[0] }
+		case "fatal":
+			return { kind, label, sqlstate: fatalStates[0] }
+		case "rows":
+		case "doomed":
+		case "nullCell":
+		case "hold":
+		case "late":
+		case "stuck":
+		case "lose":
+			return { kind, label }
+	}
+}
+
+/**
+ * A framed call of a frame `frame` draws, its prologue `prologue`'s, up to two statements that answer their rows and
+ * then the statements `last` draws, BEGIN answered or refused as `begin` says and COMMIT answered or lost as `commit`.
+ */
+const framedCase =
+	(
+		frame: Gen<FrameName>,
+		prologue: PrologueAnswer,
+		last: ReadonlyArray<StatementKind>,
+		begin: FlightCase["begin"],
+		commit: FlightCase["commit"]
+	): Gen<FlightCase> =>
+	(source) => {
+		const rows = source.draw(int(last.length === 0 ? 1 : 0, 2))
+		const kinds: ReadonlyArray<StatementKind> = [
+			...Array.from({ length: rows }, () => "rows" as const),
+			...last
+		]
+		return {
+			call: {
+				kind: "framed",
+				frame: source.draw(frame),
+				prologue,
+				statements: Arr.map(kinds, plannedAt)
+			},
+			begin,
+			commit
+		}
+	}
+
+const answered: PrologueAnswer = { kind: "answered" }
+
+const anyFrame = element<FrameName>(["read", "write", "readCommittedWrite", "rollback"])
+
+/** A framed call whose prologue faults as `fault` says at `step`, its statements answering their rows. */
+const prologueFault = (step: FenceStep, fault: PrologueFault): Gen<FlightCase> =>
+	framedCase(anyFrame, { kind: "fault", step, fault }, [], "answered", "answered")
+
+/**
+ * The drawn flights, aimed at each situation by the model (test/support/flight/model.ts): a call framed with each fault
+ * of the prologue (framedUnder); a read of rows, which ends with them; a refused statement, BatchRefused, and in
+ * flight under the interruption after no answer; the prologue refused, PrologueRefused, and fenced, StaleSnapshot; a
+ * write of rows its COMMIT dooms, CommitRefused, and one whose COMMIT's connection is lost, CommitLost and retired; BEGIN
+ * refused, ConnectionLost, and in flight or draining under an interruption; a NULL cell read, UnreadableAnswer; a write
+ * of rows interrupted after no answer, in flight, and after its statements', awaiting COMMIT, which then commits; a
+ * rollback interrupted past its statements, draining; a statement that holds until a CancelRequest, which blocks
+ * without an interruption and sends one under it; a stuck one on a server no CancelRequest reaches, which its
+ * destruction drains; and a change of a role certified READ COMMITTED.
+ */
 export const drawnFlights = aimed<FlightCase, FlightFeature>(caseGen(space), [
 	["prologue lock refused", framedUnder({ kind: "fault", step: "lock", fault: "refused" })],
 	["prologue lock migrating", framedUnder({ kind: "fault", step: "lock", fault: "migrating" })],
@@ -270,7 +347,74 @@ export const drawnFlights = aimed<FlightCase, FlightFeature>(caseGen(space), [
 	["prologue guard migrating", framedUnder({ kind: "fault", step: "guard", fault: "migrating" })],
 	["prologue guard migrated", framedUnder({ kind: "fault", step: "guard", fault: "migrated" })],
 	["prologue guard fatal", framedUnder({ kind: "fault", step: "guard", fault: "fatal" })],
-	["prologue guard lost", framedUnder({ kind: "fault", step: "guard", fault: "lost" })]
+	["prologue guard lost", framedUnder({ kind: "fault", step: "guard", fault: "lost" })],
+	["ending value", framedCase(constant("read"), answered, [], "answered", "answered")],
+	["ending BatchRefused", framedCase(anyFrame, answered, ["refused"], "answered", "answered")],
+	[
+		"ending PrologueRefused",
+		(source) =>
+			source.draw(prologueFault(source.draw(element(["lock", "guard"] as const)), "refused"))
+	],
+	[
+		"ending StaleSnapshot",
+		(source) => {
+			const [step, fault] = source.draw(
+				element([
+					["lock", "migrating"],
+					["guard", "migrating"],
+					["guard", "migrated"]
+				] as const)
+			)
+			return source.draw(prologueFault(step, fault))
+		}
+	],
+	[
+		"ending CommitRefused",
+		framedCase(constant("write"), answered, ["doomed"], "answered", "answered")
+	],
+	["ending CommitLost", framedCase(constant("write"), answered, [], "answered", "lost")],
+	["ending ConnectionLost", framedCase(anyFrame, answered, [], "refused", "answered")],
+	[
+		"ending UnreadableAnswer",
+		framedCase(constant("read"), answered, ["nullCell"], "answered", "answered")
+	],
+	["ending interrupted", framedCase(anyFrame, answered, [], "answered", "answered")],
+	["interrupted in flight", framedCase(constant("write"), answered, [], "answered", "answered")],
+	[
+		"interrupted awaiting COMMIT",
+		framedCase(constant("write"), answered, [], "answered", "answered")
+	],
+	["interrupted draining", framedCase(constant("rollback"), answered, [], "answered", "answered")],
+	["cancel sent", framedCase(constant("write"), answered, ["hold"], "answered", "answered")],
+	["retired", framedCase(constant("write"), answered, [], "answered", "lost")],
+	[
+		"blocked without an interruption",
+		framedCase(constant("write"), answered, ["hold"], "answered", "answered")
+	],
+	[
+		"committed after an interruption",
+		framedCase(constant("write"), answered, [], "answered", "answered")
+	],
+	[
+		["interrupted draining", "begin refused"],
+		framedCase(anyFrame, answered, [], "refused", "answered")
+	],
+	[
+		["interrupted in flight", "begin refused"],
+		framedCase(anyFrame, answered, [], "refused", "answered")
+	],
+	[
+		["interrupted in flight", "statement refused"],
+		framedCase(anyFrame, answered, ["refused"], "answered", "answered")
+	],
+	[
+		"drained by its destruction",
+		framedCase(constant("write"), answered, ["stuck"], "answered", "answered")
+	],
+	[
+		"call framed readCommittedWrite",
+		framedCase(constant("readCommittedWrite"), answered, [], "answered", "answered")
+	]
 ])
 
 /** A part of a joined flight: `width` statements named for the part, reading their outcomes' first cells. */

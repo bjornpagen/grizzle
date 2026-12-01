@@ -2,6 +2,7 @@
 
 import net from "node:net"
 import {
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -158,7 +159,7 @@ interface Drawn<C extends DbConfigShape<typeof Plain> = DbConfigShape<typeof Pla
 }
 
 /** A valid config over the network. */
-export const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Plain>>> = (
+const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Plain>>> = (
 	source
 ) => {
 	const host = source.draw(hostGen)
@@ -339,60 +340,91 @@ const networkOnly: Arr.NonEmptyReadonlyArray<readonly [string, unknown]> = [
 	["servername", "localhost"]
 ]
 
+/** A fault's arm: the feature its refusal reaches, and the faults it draws. */
+type FaultArm = readonly [LayerFeature, Gen<Fault>]
+
 /** The faults of a transport's own settings, by its kind, and those of the other kind's settings beside it. */
-const transportFaults = (kind: Transport["kind"]): ReadonlyArray<Gen<Fault>> => {
+const transportFaults = (kind: Transport["kind"]): ReadonlyArray<FaultArm> => {
 	switch (kind) {
 		case "sslRequest":
 			return [
-				map(element<unknown>(["", 7, undefined, null]), (host) =>
-					fault(setting("transport.host"), "transport", { host })
-				),
-				map(element(["/", "/tmp", "/var/run/postgresql", "/tmp/.s.PGSQL.5432"]), pathHost),
-				map(element<unknown>(["socket", 1, null, undefined]), (open) =>
-					fault(setting("transport.open"), "transport", { open })
-				),
-				map(element<unknown>(["", [], [""], 42, undefined]), (ca) =>
-					fault(setting("transport.ca"), "transport", { ca })
-				),
-				map(element<unknown>(["", 7, null, undefined]), (servername) =>
-					fault(setting("transport.servername"), "transport", { servername })
-				),
-				map(element<unknown>(["/run/postgresql", "relative"]), (directory) =>
-					otherKindSetting("directory", directory)
-				)
+				[
+					"refused DbConfig.transport.host",
+					map(element<unknown>(["", 7, undefined, null]), (host) =>
+						fault(setting("transport.host"), "transport", { host })
+					)
+				],
+				[
+					"refused a host that is a path",
+					map(element(["/", "/tmp", "/var/run/postgresql", "/tmp/.s.PGSQL.5432"]), pathHost)
+				],
+				[
+					"refused DbConfig.transport.open",
+					map(element<unknown>(["socket", 1, null, undefined]), (open) =>
+						fault(setting("transport.open"), "transport", { open })
+					)
+				],
+				[
+					"refused DbConfig.transport.ca",
+					map(element<unknown>(["", [], [""], 42, undefined]), (ca) =>
+						fault(setting("transport.ca"), "transport", { ca })
+					)
+				],
+				[
+					"refused DbConfig.transport.servername",
+					map(element<unknown>(["", 7, null, undefined]), (servername) =>
+						fault(setting("transport.servername"), "transport", { servername })
+					)
+				],
+				[
+					"refused a setting of the other transport",
+					map(element<unknown>(["/run/postgresql", "relative"]), (directory) =>
+						otherKindSetting("directory", directory)
+					)
+				]
 			]
 		case "unixSocket":
 			return [
-				map(
-					element<unknown>([
-						"",
-						"run/postgresql",
-						"./run",
-						"~/run",
-						"/run/post\0gresql",
-						7,
-						undefined,
-						null
-					]),
-					(directory) => fault(setting("transport.directory"), "transport", { directory })
-				),
-				map(element(networkOnly), ([key, value]) => otherKindSetting(key, value)),
-				(source) => ({
-					place: "top",
-					override: { password: Redacted.make(`pw-${source.draw(textGen)}`) },
-					names: setting("password"),
-					reaches: "refused a password beside a Unix socket"
-				})
+				[
+					"refused DbConfig.transport.directory",
+					map(
+						element<unknown>([
+							"",
+							"run/postgresql",
+							"./run",
+							"~/run",
+							"/run/post\0gresql",
+							7,
+							undefined,
+							null
+						]),
+						(directory) => fault(setting("transport.directory"), "transport", { directory })
+					)
+				],
+				[
+					"refused a setting of the other transport",
+					map(element(networkOnly), ([key, value]) => otherKindSetting(key, value))
+				],
+				[
+					"refused a password beside a Unix socket",
+					(source) => ({
+						place: "top",
+						override: { password: Redacted.make(`pw-${source.draw(textGen)}`) },
+						names: setting("password"),
+						reaches: "refused a password beside a Unix socket"
+					})
+				]
 			]
 	}
 }
 
 /**
- * Each fault a JavaScript caller can pass to a config over a transport of `kind`. The last: a login one of whose roles
- * reads a context, without a verify, so no Db of it could turn a token into claims.
+ * Each fault a JavaScript caller can pass to a config over a transport of `kind`, by the feature its refusal reaches.
+ * The last: a login one of whose roles reads a context, without a verify, so no Db of it could turn a token into claims.
  */
-export const faultGen = (kind: Transport["kind"]): Gen<Fault> =>
-	oneOf<Fault>([
+const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm> => [
+	[
+		"refused an unknown setting",
 		map(
 			element([
 				"role",
@@ -407,21 +439,36 @@ export const faultGen = (kind: Transport["kind"]): Gen<Fault> =>
 				"attachPool"
 			]),
 			(key) => fault(unknownKey(key), "top", { [key]: "x" })
-		),
+		)
+	],
+	[
+		"refused DbConfig.driver",
 		map(
 			element<unknown>([undefined, null, 42, {}, { Client: 1, Pool: 1, DatabaseError: 1 }]),
 			(driver) => fault(setting("driver"), "top", { driver })
-		),
+		)
+	],
+	[
+		"refused DbConfig.transport",
 		map(element<unknown>([undefined, null, "sslRequest", []]), (transport) =>
 			fault(setting("transport"), "top", { transport })
-		),
+		)
+	],
+	[
+		"refused an unknown setting",
 		map(element(["mode", "sslmode", "rejectUnauthorized", "tls"]), (key) =>
 			fault(unknownKey(key), "transport", { [key]: "x" })
-		),
+		)
+	],
+	[
+		"refused DbConfig.transport.kind",
 		map(element<unknown>(["tls", "unix", "socket", "", undefined]), (transportKind) =>
 			fault(setting("transport.kind"), "transport", { kind: transportKind })
-		),
-		...transportFaults(kind),
+		)
+	],
+	...transportFaults(kind),
+	[
+		"refused DbConfig.transport.port",
 		map(
 			element<unknown>([
 				0,
@@ -434,35 +481,137 @@ export const faultGen = (kind: Transport["kind"]): Gen<Fault> =>
 				undefined
 			]),
 			(port) => fault(setting("transport.port"), "transport", { port })
-		),
+		)
+	],
+	[
+		"refused DbConfig.database",
 		(source) => {
 			const value = source.draw(element<unknown>(["", 1, undefined, null]))
 			return fault(setting("database"), "top", { database: value })
-		},
-		...(kind === "sslRequest"
-			? [
+		}
+	],
+	...(kind === "sslRequest"
+		? [
+				[
+					"refused DbConfig.password",
 					map(element<unknown>(["plain text", undefined, 42, { value: "x" }, null]), (password) =>
 						fault(setting("password"), "top", { password })
 					)
-				]
-			: []),
+				] as const
+			]
+		: []),
+	[
+		"refused DbConfig.pool",
 		map(element<unknown>([undefined, null, 10, []]), (pool) =>
 			fault(setting("pool"), "top", { pool })
-		),
+		)
+	],
+	[
+		"refused an unknown setting",
 		map(element(["min", "idleTimeoutMs", "size", "connectionTimeoutMillis"]), (key) =>
 			fault(unknownKey(key), "pool", { [key]: 1 })
-		),
+		)
+	],
+	[
+		"refused DbConfig.pool.max",
 		map(element<unknown>([0, -1, 1.5, "10", Number.NaN, undefined]), (max) =>
 			fault(setting("pool.max"), "pool", { max })
-		),
+		)
+	],
+	[
+		"refused DbConfig.login",
 		map(element<unknown>(["", 1, undefined, null, {}, Shelf, "plain"]), (value) =>
 			fault(setting("login"), "top", { login: value })
-		),
+		)
+	],
+	[
+		"refused DbConfig.verify",
 		map(element<unknown>(["verify", 1, null, {}]), (value) =>
 			fault(setting("verify"), "top", { verify: value })
-		),
+		)
+	],
+	[
+		"refused DbConfig.verify",
 		constant(fault(setting("verify"), "top", { login: ClaimingServed, verify: undefined }))
-	])
+	]
+]
+
+/** Each fault a JavaScript caller can pass to a config over a transport of `kind` (faultArms). */
+const faultGen = (kind: Transport["kind"]): Gen<Fault> =>
+	oneOf<Fault>(Arr.map(faultArms(kind), ([, arm]) => arm))
+
+/** A valid config and a fault of it. */
+type ConfigCase = readonly [Drawn, Fault]
+
+const configCaseGen: Gen<ConfigCase> = (source) => {
+	const drawn = source.draw(drawnGen)
+	return [drawn, source.draw(faultGen(drawn.config.transport.kind))] as const
+}
+
+/** The situations the config property must reach: each config shape built, and each fault's refusal. */
+export const configSituations: Arr.NonEmptyReadonlyArray<LayerFeature> = [
+	"valid built",
+	"valid built over a Unix socket",
+	"refused DbConfig.driver",
+	"refused DbConfig.transport",
+	"refused DbConfig.transport.kind",
+	"refused DbConfig.transport.host",
+	"refused DbConfig.transport.directory",
+	"refused DbConfig.transport.port",
+	"refused DbConfig.transport.open",
+	"refused DbConfig.transport.ca",
+	"refused DbConfig.transport.servername",
+	"refused DbConfig.database",
+	"refused DbConfig.password",
+	"refused DbConfig.pool",
+	"refused DbConfig.pool.max",
+	"refused DbConfig.login",
+	"refused DbConfig.verify",
+	"refused an unknown setting",
+	"refused a setting of the other transport",
+	"refused a host that is a path",
+	"refused a password beside a Unix socket"
+]
+
+/** A valid config of each transport kind. */
+const drawnOf = (kind: Transport["kind"]): Gen<Drawn> =>
+	kind === "sslRequest" ? networkDrawnGen : socketDrawnGen
+
+/**
+ * The case that reaches `feature` on every draw: a config over a Unix socket for its built feature; for a refusal, a
+ * config over a transport whose faults reach it, and a fault of an arm that does (faultArms).
+ */
+const configAt = (feature: LayerFeature): Gen<ConfigCase> => {
+	if (feature === "valid built over a Unix socket") {
+		return (source) => {
+			const drawn = source.draw(socketDrawnGen)
+			return [drawn, source.draw(faultGen("unixSocket"))] as const
+		}
+	}
+	if (feature === "valid built") {
+		return configCaseGen
+	}
+	const kinds = nonEmpty(
+		Arr.filter(["sslRequest", "unixSocket"] as const, (kind) =>
+			Arr.some(faultArms(kind), ([f]) => f === feature)
+		),
+		`a transport whose faults reach ${feature}`
+	)
+	return (source) => {
+		const kind = source.draw(element(kinds))
+		const arms = nonEmpty(
+			Arr.flatMap(faultArms(kind), ([f, arm]) => (f === feature ? [arm] : [])),
+			`a fault reaching ${feature}`
+		)
+		return [source.draw(drawnOf(kind)), source.draw(oneOf(arms))] as const
+	}
+}
+
+/** The valid configs and their faults, aimed at each situation (configAt). */
+export const configSpace = aimed(
+	configCaseGen,
+	Arr.map(configSituations, (feature) => [feature, configAt(feature)] as const)
+)
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
 export const built = (
@@ -584,7 +733,7 @@ const payloadGen: Gen<Payload> = oneOf<Payload>([
 	})
 ])
 
-export const tokenCaseGen: Gen<TokenCase> = (source) => ({
+const tokenCaseGen: Gen<TokenCase> = (source) => ({
 	token: source.draw(textGen),
 	verify: source.draw(
 		weighted<VerifyBehaviour>([
@@ -603,6 +752,110 @@ export const tokenCaseGen: Gen<TokenCase> = (source) => ({
 		])
 	)
 })
+
+/** The situations the token property must reach: each verdict of the README's stages and each throw. */
+export const tokenSituations: Arr.NonEmptyReadonlyArray<TokenFeature> = [
+	"a token that is no token68",
+	"verify refuses",
+	"verify's verifier unavailable",
+	"verify throws an Error",
+	"verify throws a TypeError",
+	"verify throws a RangeError",
+	"verify throws an Error with a cause",
+	"refused notAnObject",
+	"refused missing",
+	"refused refused",
+	"claims decoded"
+]
+
+/** A token68: letters, digits and the punctuation of plainCharacters, which token68 holds. */
+const token68Gen: Gen<string> = string(element(plainCharacters), { min: 1, max: 6 })
+
+/** A token of `token` and a verify of `verify`. */
+const tokenCaseOf =
+	(token: Gen<string>, verify: Gen<VerifyBehaviour>): Gen<TokenCase> =>
+	(source) => ({ token: source.draw(token), verify: source.draw(verify) })
+
+/** A verify that returns a payload of `kind`, as payloadGen draws one. */
+const returning =
+	(kind: Payload["kind"]): Gen<VerifyBehaviour> =>
+	(source) => {
+		switch (kind) {
+			case "a claim of sub":
+				return {
+					kind: "returns",
+					payload: { kind, sub: source.draw(uuidValue(4)), more: source.draw(boolean) }
+				}
+			case "no sub":
+				return { kind: "returns", payload: { kind } }
+			case "a sub its field refuses":
+				return {
+					kind: "returns",
+					payload: {
+						kind,
+						value: source.draw(element(["a text", "a number", "null", "a boolean"] as const))
+					}
+				}
+			case "no object":
+				return {
+					kind: "returns",
+					payload: {
+						kind,
+						value: source.draw(
+							element(["a text", "a number", "a list", "null", "undefined"] as const)
+						)
+					}
+				}
+		}
+	}
+
+/**
+ * The case that reaches `feature` on every draw: a token holding a space, which token68 holds none of; else a token68
+ * and the verify that reaches it: refusing, unavailable, throwing it, or returning a payload no object, without sub,
+ * with a sub its field refuses, or with a claim of sub.
+ */
+const tokenAt = (feature: TokenFeature): Gen<TokenCase> => {
+	switch (feature) {
+		case "a token that is no token68":
+			return tokenCaseOf(
+				(source) => `${source.draw(textGen)} ${source.draw(textGen)}`,
+				(source) => source.draw(tokenCaseGen).verify
+			)
+		case "verify refuses":
+			return tokenCaseOf(token68Gen, constant({ kind: "refuses" }))
+		case "verify's verifier unavailable":
+			return tokenCaseOf(token68Gen, constant({ kind: "unavailable" }))
+		case "verify throws an Error":
+			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "an Error" }))
+		case "verify throws a TypeError":
+			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "a TypeError" }))
+		case "verify throws a RangeError":
+			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "a RangeError" }))
+		case "verify throws an Error with a cause":
+			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "an Error with a cause" }))
+		case "refused notAnObject":
+			return tokenCaseOf(token68Gen, returning("no object"))
+		case "refused missing":
+			return tokenCaseOf(token68Gen, returning("no sub"))
+		case "refused refused":
+			return tokenCaseOf(token68Gen, returning("a sub its field refuses"))
+		case "claims decoded":
+			return tokenCaseOf(token68Gen, returning("a claim of sub"))
+	}
+}
+
+/** A valid config over the network and a token case, aimed at each situation (tokenAt). */
+export const tokenSpace = aimed(
+	(source) => [source.draw(networkDrawnGen), source.draw(tokenCaseGen)] as const,
+	Arr.map(tokenSituations, (feature) => {
+		const at = tokenAt(feature)
+		return [
+			feature,
+			(source: Parameters<Gen<TokenCase>>[0]) =>
+				[source.draw(networkDrawnGen), source.draw(at)] as const
+		] as const
+	})
+)
 
 /** The error a verify that throws throws. */
 export const thrownValue = (thrown: Thrown): Error => {

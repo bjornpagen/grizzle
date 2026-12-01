@@ -12,6 +12,7 @@ import {
 	depthOf,
 	installedJson,
 	type PlanFeature,
+	planSituations,
 	printed,
 	projected
 } from "#test/unit/adapter/explain.fixtures.ts"
@@ -20,25 +21,14 @@ import {
  * EXPLAIN (FORMAT JSON, VERBOSE) decoding keeps each node's type, estimates and children, names what it reads by the
  * served file, and refuses what the file does not name.
  *
- * Budget: its suite's count before the conversion (unit/adapter/explain-plan: 300 independent cases and 112 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 300 independent cases from before the conversion
+ * (unit/adapter/explain-plan, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (caseGen), so
+ * its steered phase is one case per situation, derived.
  */
 export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChildrenNamesWhatItReadsByTheServedFileAndRefusesWhatTheFileDoesNotName =
 	property.explore(caseGen, {
 		needs: {},
-		situations: [
-			"a leaf",
-			"a node with several children",
-			"nested three deep",
-			"members dropped",
-			"a table read whole",
-			"an index scan",
-			"a bitmap index scan under its heap",
-			"a scan of one function",
-			"a scan of several functions",
-			"a plan refused",
-			"a temporary table refused"
-		] satisfies ReadonlyArray<Reached<PlanFeature>>,
+		situations: planSituations satisfies ReadonlyArray<Reached<PlanFeature>>,
 		check: (_, k: CaseOf<PlanFeature>) => (c) =>
 			Effect.sync(() => {
 				const nodes = all(c.root)
@@ -98,7 +88,7 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 			kind: "specification",
 			name: "the plan tree's projection onto the Plan's documented fields, its targets named by the drawn installed tables"
 		},
-		budget: { runs: 300, steered: 112 },
+		budget: { runs: 300, steered: planSituations.length },
 		kept: [],
 		kills: [
 			{

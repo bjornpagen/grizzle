@@ -23,7 +23,8 @@ import {
 	delivered,
 	factsOf,
 	headingOf,
-	inputCaseGen,
+	inputSituations,
+	inputSpace,
 	type InputFeature,
 	Pinned,
 	pinnedCodes,
@@ -136,27 +137,14 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
  * A read's relation input is its distinct facts, in arrays of every column order a slot reads, from any delivery and
  * any number of facts; a codec's refusal names its slot.
  *
- * Budget: its suite's count before the conversion (unit/adapter/reader-inputs: 120 independent cases and 80 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 120 independent cases from before the conversion
+ * (unit/adapter/reader-inputs, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (inputSpace),
+ * so its steered phase is one case per situation, derived.
  */
 export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlotReadsFromAnyDeliveryAndAnyNumberOfFactsACodecsRefusalNamesItsSlot =
-	property.explore(inputCaseGen, {
+	property.explore(inputSpace, {
 		needs: {},
-		situations: [
-			"an array",
-			"a Stream",
-			"an iterable read once",
-			"a Stream that fails",
-			"no fact",
-			"a repeated fact",
-			"more facts than a statement binds parameters",
-			"columns read in another order",
-			"refused: a field no uuid",
-			"refused: a null field",
-			"refused: a null fact",
-			"refused: no iterable",
-			"refused: a failing Stream"
-		] satisfies ReadonlyArray<Reached<InputFeature>>,
+		situations: inputSituations satisfies ReadonlyArray<Reached<InputFeature>>,
 		check: (_2, k: Case<InputFeature>) => (c) =>
 			Effect.gen(function* () {
 				const heading = headingOf(c.width)
@@ -270,7 +258,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 			kind: "specification",
 			name: "the input's distinct facts, projected onto each column order a slot reads"
 		},
-		budget: { runs: 120, steered: 80 },
+		budget: { runs: 120, steered: inputSituations.length },
 		kept: [],
 		kills: [
 			{

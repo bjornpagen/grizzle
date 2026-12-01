@@ -64,8 +64,9 @@ import {
  * The session pool keeps exactly the open connections and recovers from every interruption, loss and refusal, over
  * drawn sequences.
  *
- * Budget: its suite's count before the conversion (unit/adapter/pool: 40 independent cases and 16 steered, Vitest at
- * grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 40 independent cases from before the conversion (unit/adapter/pool,
+ * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (sequenceSpace), so its steered phase is one
+ * case per situation, derived.
  */
 export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInterruptionLossAndRefusalOverDrawnSequences =
 	property.explore(sequenceSpace, {
@@ -363,7 +364,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 			kind: "second-implementation",
 			name: "a model of the leases held, against the server's open connections and pg's Pool's counts"
 		},
-		budget: { runs: 40, steered: 16 },
+		budget: { runs: 40, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(

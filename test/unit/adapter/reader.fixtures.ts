@@ -2,11 +2,13 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
+	map,
 	shuffled,
 	weighted
 } from "@bjornpagen/testing/gen"
@@ -174,64 +176,178 @@ interface InputCase {
 	readonly account: number
 }
 
-export const inputCaseGen: Gen<InputCase> = (source) => {
-	const width = source.draw(int(1, columnNames.length))
-	const positions = upTo(width, (i) => i)
-	return {
-		width,
-		facts: source.draw(
-			weighted<Facts>([
-				[
-					40,
-					(inner) => ({
-						kind: "few",
-						facts: inner.draw(
-							array(array(int(0, 2), { min: width, max: width }), { min: 0, max: 8 })
-						)
-					})
-				],
-				[4, (inner) => ({ kind: "many", count: inner.draw(int(9, 400)) })],
-				[1, (inner) => ({ kind: "many", count: inner.draw(int(65_536, 80_000)) })]
-			])
-		),
-		delivery: source.draw(
-			element<Delivery>(["an array", "a Stream", "an iterable read once", "a Stream that fails"])
-		),
-		fault: source.draw(
-			weighted<Fault>([
-				[4, constant({ kind: "none" })],
-				[
-					1,
-					(inner) => ({
-						kind: "a field no uuid",
-						at: inner.draw(int(0, 0xffff)),
-						field: inner.draw(int(0, width - 1))
-					})
-				],
-				[
-					1,
-					(inner) => ({
-						kind: "a null field",
-						at: inner.draw(int(0, 0xffff)),
-						field: inner.draw(int(0, width - 1))
-					})
-				],
-				[1, (inner) => ({ kind: "a null fact", at: inner.draw(int(0, 0xffff)) })],
-				[
-					1,
-					(inner) => ({
-						kind: "no iterable",
-						value: inner.draw(
-							element<NotFacts>(["a text", "a number", "undefined", "null", "an object"])
-						)
-					})
-				]
-			])
-		),
-		order: source.draw(shuffled(positions, { min: width, max: width })),
-		account: source.draw(int(0, 0xffff))
-	}
+/** The facts as inputCaseGen draws them for a fact of `width` columns. */
+const factsGen = (width: number): Gen<Facts> =>
+	weighted<Facts>([
+		[
+			40,
+			(inner) => ({
+				kind: "few",
+				facts: inner.draw(array(array(int(0, 2), { min: width, max: width }), { min: 0, max: 8 }))
+			})
+		],
+		[4, (inner) => ({ kind: "many", count: inner.draw(int(9, 400)) })],
+		[1, (inner) => ({ kind: "many", count: inner.draw(int(65_536, 80_000)) })]
+	])
+
+const deliveries: Arr.NonEmptyReadonlyArray<Delivery> = [
+	"an array",
+	"a Stream",
+	"an iterable read once",
+	"a Stream that fails"
+]
+
+/** The deliveries that hand the facts over whole. */
+const wholeDelivery = element<Delivery>(["an array", "a Stream", "an iterable read once"])
+
+/** A fault of each kind planted in facts of `width` columns. */
+const faultArms = (
+	width: number
+): { readonly [K in Exclude<Fault["kind"], "none">]: Gen<Fault> } => ({
+	"a field no uuid": (inner) => ({
+		kind: "a field no uuid",
+		at: inner.draw(int(0, 0xffff)),
+		field: inner.draw(int(0, width - 1))
+	}),
+	"a null field": (inner) => ({
+		kind: "a null field",
+		at: inner.draw(int(0, 0xffff)),
+		field: inner.draw(int(0, width - 1))
+	}),
+	"a null fact": (inner) => ({ kind: "a null fact", at: inner.draw(int(0, 0xffff)) }),
+	"no iterable": (inner) => ({
+		kind: "no iterable",
+		value: inner.draw(element<NotFacts>(["a text", "a number", "undefined", "null", "an object"]))
+	})
+})
+
+const noFault = (): Gen<Fault> => constant({ kind: "none" })
+
+/** What an aimed case holds fixed: its width, its facts, its delivery, its fault, and an order other than its own. */
+interface CaseAim {
+	readonly width: Gen<number>
+	readonly facts: (width: number) => Gen<Facts>
+	readonly delivery: Gen<Delivery>
+	readonly fault: (width: number) => Gen<Fault>
+	readonly reordered: boolean
 }
+
+/** A case drawn under `aim`: an order in declared order reversed where it must be another. */
+const inputCaseOf =
+	(aim: CaseAim): Gen<InputCase> =>
+	(source) => {
+		const width = source.draw(aim.width)
+		const positions = upTo(width, (i) => i)
+		const facts = source.draw(aim.facts(width))
+		const delivery = source.draw(aim.delivery)
+		const fault = source.draw(aim.fault(width))
+		const order = source.draw(shuffled(positions, { min: width, max: width }))
+		return {
+			width,
+			facts,
+			delivery,
+			fault,
+			order:
+				aim.reordered && Arr.every(order, (position, i) => position === i)
+					? Arr.reverse(order)
+					: order,
+			account: source.draw(int(0, 0xffff))
+		}
+	}
+
+const inputCaseGen: Gen<InputCase> = inputCaseOf({
+	width: int(1, columnNames.length),
+	facts: factsGen,
+	delivery: element(deliveries),
+	fault: (width) => {
+		const arms = faultArms(width)
+		return weighted<Fault>([
+			[4, constant({ kind: "none" })],
+			[1, arms["a field no uuid"]],
+			[1, arms["a null field"]],
+			[1, arms["a null fact"]],
+			[1, arms["no iterable"]]
+		])
+	},
+	reordered: false
+})
+
+/** The situations the input property must reach: each delivery, each shape of facts, each refusal. */
+export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
+	"an array",
+	"a Stream",
+	"an iterable read once",
+	"a Stream that fails",
+	"no fact",
+	"a repeated fact",
+	"more facts than a statement binds parameters",
+	"columns read in another order",
+	"refused: a field no uuid",
+	"refused: a null field",
+	"refused: a null fact",
+	"refused: no iterable",
+	"refused: a failing Stream"
+]
+
+/** A case admitted whole: facts as drawn, handed over whole, no fault. */
+const admitted: CaseAim = {
+	width: int(1, columnNames.length),
+	facts: factsGen,
+	delivery: wholeDelivery,
+	fault: noFault,
+	reordered: false
+}
+
+/**
+ * The input cases, aimed at each situation: its delivery, no fault; no fact; a fact twice; more facts than a statement
+ * binds parameters; two columns or three in an order reversed where drawn in their own; each fault, handed over whole;
+ * no iterable; and a Stream that fails, no fault.
+ */
+export const inputSpace = aimed<InputCase, InputFeature>(inputCaseGen, [
+	...Arr.map(
+		deliveries,
+		(delivery) => [delivery, inputCaseOf({ ...admitted, delivery: constant(delivery) })] as const
+	),
+	["no fact", inputCaseOf({ ...admitted, facts: () => constant({ kind: "few", facts: [] }) })],
+	[
+		"a repeated fact",
+		inputCaseOf({
+			...admitted,
+			facts: (width) =>
+				map(array(int(0, 2), { min: width, max: width }), (fact): Facts => ({
+					kind: "few",
+					facts: [fact, fact]
+				}))
+		})
+	],
+	[
+		"more facts than a statement binds parameters",
+		inputCaseOf({
+			...admitted,
+			facts: () => map(int(65_536, 80_000), (count): Facts => ({ kind: "many", count }))
+		})
+	],
+	[
+		"columns read in another order",
+		inputCaseOf({ ...admitted, width: int(2, columnNames.length), reordered: true })
+	],
+	...Arr.map(
+		["a field no uuid", "a null field", "a null fact"] as const,
+		(kind) =>
+			[
+				`refused: ${kind}`,
+				inputCaseOf({ ...admitted, fault: (width) => faultArms(width)[kind] })
+			] as const
+	),
+	[
+		"refused: no iterable",
+		inputCaseOf({ ...admitted, fault: (width) => faultArms(width)["no iterable"] })
+	],
+	[
+		"refused: a failing Stream",
+		inputCaseOf({ ...admitted, delivery: constant("a Stream that fails") })
+	]
+])
 
 /** The declared heading's columns, the first `width` of a, b and c. */
 export const headingOf = (width: number): ReadonlyArray<ColumnName> => columnNames.slice(0, width)

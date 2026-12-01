@@ -79,8 +79,9 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 /**
  * A flight keeps its promise at every interruption point of drawn flights.
  *
- * Budget: its suite's count before the conversion (unit/adapter/flight: 500 independent cases and 224 steered, Vitest
- * at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 500 independent cases from before the conversion (unit/adapter/flight,
+ * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (drawnFlights), so its steered phase is one
+ * case per situation, derived.
  */
 export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = property.explore(
 	drawnFlights,
@@ -95,7 +96,7 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			kind: "second-implementation",
 			name: "the flight model (test/support/flight/model.ts) over the answers made and given"
 		},
-		budget: { runs: 500, steered: 224 },
+		budget: { runs: 500, steered: drawnRequired.length },
 		kept: [
 			{
 				token: ReplayToken(

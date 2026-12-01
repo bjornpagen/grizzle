@@ -1,6 +1,17 @@
 /** What the properties of explain.test.ts read: its spaces, models and helpers. */
 
-import { array, element, type Gen, int, oneOf, recursive, subset } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	oneOf,
+	recursive,
+	subset
+} from "@bjornpagen/testing/gen"
 import { double } from "@bjornpagen/testing/values"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Plan, PlanTarget } from "#adapter/types/db.ts"
@@ -169,27 +180,47 @@ const estimatesGen: Gen<Estimates> = (source) => ({
 	width: source.draw(int(0, 4096))
 })
 
+const scanGen: Gen<Read> = (source) => ({
+	kind: "scan",
+	schema: source.draw(place),
+	table: source.draw(place)
+})
+
+const indexGen: Gen<Read> = (source) => ({
+	kind: "index",
+	schema: source.draw(place),
+	table: source.draw(place),
+	index: source.draw(place)
+})
+
+const heapGen: Gen<Read> = (source) => ({
+	kind: "heap",
+	schema: source.draw(place),
+	table: source.draw(place),
+	bitmaps: source.draw(array(place, { min: 1, max: 2 }))
+})
+
+const temporaryGen: Gen<Read> = (source) => ({
+	kind: "temporary",
+	access: source.draw(element(["whole", "key", "bitmap"] as const))
+})
+
+const functionGen: Gen<Read> = (source) => ({
+	kind: "function",
+	schema: source.draw(int(0, 2)),
+	name: source.draw(place)
+})
+
+const functionsGen: Gen<Read> = () => ({ kind: "functions" })
+
 const readGen: Gen<Read> = oneOf<Read>([
 	() => ({ kind: "none" }),
-	(source) => ({ kind: "scan", schema: source.draw(place), table: source.draw(place) }),
-	(source) => ({
-		kind: "index",
-		schema: source.draw(place),
-		table: source.draw(place),
-		index: source.draw(place)
-	}),
-	(source) => ({
-		kind: "heap",
-		schema: source.draw(place),
-		table: source.draw(place),
-		bitmaps: source.draw(array(place, { min: 1, max: 2 }))
-	}),
-	(source) => ({
-		kind: "temporary",
-		access: source.draw(element(["whole", "key", "bitmap"] as const))
-	}),
-	(source) => ({ kind: "function", schema: source.draw(int(0, 2)), name: source.draw(place) }),
-	() => ({ kind: "functions" })
+	scanGen,
+	indexGen,
+	heapGen,
+	temporaryGen,
+	functionGen,
+	functionsGen
 ])
 
 /** The types PostgreSQL names a node reading a temporary table by, by how it reads it. */
@@ -218,16 +249,31 @@ const typeOf = (read: Read): Gen<string> => {
 	}
 }
 
-const leaf: Gen<Node> = (source) => {
-	const read = source.draw(readGen)
-	return {
-		...source.draw(estimatesGen),
-		type: source.draw(typeOf(read)),
-		read,
-		dropped: source.draw(subset(droppedMembers, { min: 0, max: droppedMembers.length })),
-		children: []
+const leaf: Gen<Node> = (source) => source.draw(leafOf(readGen, 0))
+
+/** A leaf reading what `reads` draws, at least `dropped` of the members the Plan drops beside its own. */
+const leafOf =
+	(reads: Gen<Read>, dropped: number): Gen<Node> =>
+	(source) => {
+		const read = source.draw(reads)
+		return {
+			...source.draw(estimatesGen),
+			type: source.draw(typeOf(read)),
+			read,
+			dropped: source.draw(subset(droppedMembers, { min: dropped, max: droppedMembers.length })),
+			children: []
+		}
 	}
-}
+
+/** A node of no read over `children`'s children, as nodeGen draws one. */
+const innerOf =
+	(children: Gen<ReadonlyArray<Node>>): Gen<Node> =>
+	(source) => ({
+		...source.draw(leaf),
+		read: { kind: "none" },
+		type: source.draw(element(nodeTypes)),
+		children: source.draw(children)
+	})
 
 const nodeGen: Gen<Node> = recursive(
 	leaf,
@@ -247,11 +293,78 @@ interface Case {
 	readonly bitmap: Estimates
 }
 
-export const caseGen: Gen<Case> = (source) => ({
+const anyCaseGen: Gen<Case> = (source) => ({
 	tables: source.draw(tablesGen),
 	root: source.draw(nodeGen),
 	bitmap: source.draw(estimatesGen)
 })
+
+/** A case of `tables` and the tree `root` draws. */
+const caseOf =
+	(tables: Gen<ReadonlyArray<TableDraw>>, root: Gen<Node>): Gen<Case> =>
+	(source) => ({
+		tables: source.draw(tables),
+		root: source.draw(root),
+		bitmap: source.draw(estimatesGen)
+	})
+
+/** Every table the file may name, with both its indexes: a read of any of them is named. */
+const everyTable: ReadonlyArray<TableDraw> = Arr.flatMap([0, 1], (schema) =>
+	Arr.map([0, 1], (table) => ({ schema, table, indexes: [0, 1] }))
+)
+
+/** The situations the property must reach: each of PlanFeature. */
+export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = [
+	"a leaf",
+	"a node with several children",
+	"nested three deep",
+	"members dropped",
+	"a table read whole",
+	"an index scan",
+	"a bitmap index scan under its heap",
+	"a scan of one function",
+	"a scan of several functions",
+	"a plan refused",
+	"a temporary table refused"
+]
+
+/**
+ * The case that reaches `feature` on every draw: a leaf; a node over two or three; a node over a node over a leaf; a
+ * leaf beside a member it drops; a leaf that reads a table whole, through an index or by a bitmap where the file names
+ * every table and index; a leaf that scans one function or several; a leaf that reads a temporary table, which the
+ * file names none of.
+ */
+const planAt = (feature: PlanFeature): Gen<Case> => {
+	switch (feature) {
+		case "a leaf":
+			return caseOf(tablesGen, leaf)
+		case "a node with several children":
+			return caseOf(tablesGen, innerOf(array(leaf, { min: 2, max: 3 })))
+		case "nested three deep":
+			return caseOf(tablesGen, innerOf(map(innerOf(map(leaf, (l) => [l])), (n) => [n])))
+		case "members dropped":
+			return caseOf(tablesGen, leafOf(readGen, 1))
+		case "a table read whole":
+			return caseOf(constant(everyTable), leafOf(scanGen, 0))
+		case "an index scan":
+			return caseOf(constant(everyTable), leafOf(indexGen, 0))
+		case "a bitmap index scan under its heap":
+			return caseOf(constant(everyTable), leafOf(heapGen, 0))
+		case "a scan of one function":
+			return caseOf(tablesGen, leafOf(functionGen, 0))
+		case "a scan of several functions":
+			return caseOf(tablesGen, leafOf(functionsGen, 0))
+		case "a plan refused":
+		case "a temporary table refused":
+			return caseOf(tablesGen, leafOf(temporaryGen, 0))
+	}
+}
+
+/** The cases, aimed at each situation (planAt). */
+export const caseGen = aimed(
+	anyCaseGen,
+	Arr.map(planSituations, (feature) => [feature, planAt(feature)] as const)
+)
 
 const estimatesJson = (e: Estimates): Readonly<Record<string, Json>> => ({
 	"Startup Cost": e.startup,

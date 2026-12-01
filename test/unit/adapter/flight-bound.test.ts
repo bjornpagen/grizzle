@@ -60,10 +60,10 @@ import {
  * The flight bound refuses a flight longer than one write carries before any byte of it is written, and writes every
  * other whole.
  *
- * Budget: its suite's count before the conversion (unit/adapter/flight-bound: 160 independent cases and 16 steered,
- * Vitest at grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (refused one byte
- * past the bound; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which
- * it stops short of once every situation is reached.
+ * Budget: its rotating stream runs its suite's 160 independent cases from before the conversion
+ * (unit/adapter/flight-bound, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (caseGen), so
+ * its steered phase is one case per situation, derived, where the runner's cap of 200 stood since refused one byte past
+ * the bound went unreached at TEST_SEED=1 under 16 (2026-11-16 08:21Z).
  */
 export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteOfItIsWrittenAndWritesEveryOtherWhole =
 	property.explore(caseGen, {
@@ -120,7 +120,7 @@ export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteO
 			kind: "second-implementation",
 			name: "the wire: every message a twin session's server reads of the same call under the production bound"
 		},
-		budget: { runs: 160, steered: 200 },
+		budget: { runs: 160, steered: features.length },
 		kept: [],
 		kills: [
 			{
@@ -150,9 +150,9 @@ export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteO
  * A flight whose connection is reset is a lost connection when its write failed before its last byte left, and a
  * commit of unknown fate only once COMMIT could have run.
  *
- * Budget: its suite's count before the conversion (unit/adapter/flight-reset: 120 independent cases and 32 steered,
- * Vitest at grizzle 4ca3036a). Its steered phase keeps the runner's cap of 200, which it stops short of once every
- * situation is reached.
+ * Budget: its rotating stream runs its suite's 120 independent cases from before the conversion
+ * (unit/adapter/flight-reset, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (resetGen), so
+ * its steered phase is one case per situation, derived.
  */
 export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBeforeItsLastByteLeftAndACommitOfUnknownFateOnlyOnceCOMMITCouldHaveRun =
 	property.explore(resetGen, {
@@ -219,7 +219,7 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 			kind: "second-implementation",
 			name: "the wire: whether the server read the call's COMMIT whole and ran it"
 		},
-		budget: { runs: 120, steered: 200 },
+		budget: { runs: 120, steered: resetFeatures.length },
 		kept: [],
 		kills: [
 			{

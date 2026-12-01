@@ -187,8 +187,83 @@ export const situations: Arr.NonEmptyReadonlyArray<PoolFeature> = [
  * The sequences, aimed at a cut mid-acquisition while it is pending: a cut lands there only at the first few of its 25
  * turns, so the drawn sequences seldom reach it.
  */
+/**
+ * A sequence on a fresh pool of one to three sessions whose first steps are `prefix`'s, drawn for its size, then up to
+ * four steps drawn as sequenceGen draws them.
+ */
+const sequenceFrom =
+	(prefix: (max: number) => Gen<ReadonlyArray<StepSketch>>): Gen<Sequence> =>
+	(source) => {
+		const max = source.draw(int(1, 3))
+		return {
+			max,
+			steps: [...source.draw(prefix(max)), ...source.draw(array(stepGen(max), { min: 0, max: 4 }))]
+		}
+	}
+
+/** Steps of no draw. */
+const stepsOf = (steps: ReadonlyArray<StepSketch>) => (): Gen<ReadonlyArray<StepSketch>> =>
+	constant(steps)
+
+/** A lease, then its release: the pool holds one idle session. */
+const idled: ReadonlyArray<StepSketch> = [{ kind: "lease" }, { kind: "release", pick: 0 }]
+
+/**
+ * The sequences, aimed at each situation by the steps that reach it from a fresh pool (pool.test.ts's walk): a lease,
+ * which opens a session, and a lease after a session idles, which takes it; a release; a connection lost while leased
+ * and while idle; a pause; leases taken at once of one, one past the size and two or more past it; a lease abandoned
+ * on a fresh pool, which connects, and on an idle session; a cut early in a fresh lease's acquisition (earlyCutGen), late
+ * in an idle session's, and as a release hands its lease the permit a turn or three before; a refused startup and one
+ * without a cancellation key.
+ */
 export const sequenceSpace: Aimed<Sequence, PoolFeature> = aimed(sequenceGen, [
-	["cut mid-acquisition", earlyCutGen]
+	["cut mid-acquisition", earlyCutGen],
+	["leased a new session", sequenceFrom(stepsOf([{ kind: "lease" }]))],
+	["leased an idle session", sequenceFrom(stepsOf(Arr.append(idled, { kind: "lease" })))],
+	["released", sequenceFrom(stepsOf(idled))],
+	[
+		"lost a leased connection",
+		sequenceFrom(stepsOf([{ kind: "lease" }, { kind: "lose", pick: 0 }]))
+	],
+	["lost an idle connection", sequenceFrom(stepsOf(Arr.append(idled, { kind: "lose", pick: 0 })))],
+	["a released session kept open while idle", sequenceFrom(stepsOf([{ kind: "pause" }]))],
+	["no waiter", sequenceFrom(stepsOf([{ kind: "starve", leases: { kind: "one" } }]))],
+	[
+		"a waiter queued",
+		sequenceFrom(stepsOf([{ kind: "starve", leases: { kind: "one past the size" } }]))
+	],
+	[
+		"a waiter queued behind another waiter",
+		sequenceFrom((max) =>
+			map(int(2, max + 1), (by): ReadonlyArray<StepSketch> => [
+				{ kind: "starve", leases: { kind: "past the size", by } }
+			])
+		)
+	],
+	["abandoned while connecting", sequenceFrom(stepsOf([{ kind: "abandon" }]))],
+	[
+		"abandoned while pg handed over an idle session",
+		sequenceFrom(stepsOf(Arr.append(idled, { kind: "abandon" })))
+	],
+	[
+		"cut holding its session",
+		sequenceFrom(() => (source) => [
+			...idled,
+			{ kind: "cut", at: source.draw(int(12, 24)), ops: source.draw(opsGen) }
+		])
+	],
+	[
+		"cut as a release handed it the permit",
+		sequenceFrom(() => (source) => {
+			const freeAt = source.draw(turnGen)
+			return [{ kind: "race", at: freeAt + source.draw(leadGen), freeAt, ops: source.draw(opsGen) }]
+		})
+	],
+	["a refused connection", sequenceFrom(stepsOf([{ kind: "refuse", startup: "refused" }]))],
+	[
+		"a connection without a cancellation key",
+		sequenceFrom(stepsOf([{ kind: "refuse", startup: "no key" }]))
+	]
 ])
 
 /** A backend message: its type byte, its length counting itself, and its body. */

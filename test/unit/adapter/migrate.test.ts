@@ -48,13 +48,15 @@ import {
 	type ControlFeature,
 	emptyShop,
 	gaps,
-	inputCaseGen,
+	inputSituations,
+	inputSpace,
 	type InputFeature,
 	lossFiles,
 	marked,
 	type PartialFolder,
 	partialOf,
 	planCases,
+	planSituations,
 	type PlanFeature,
 	plantedFolders,
 	type PlanVerdict,
@@ -141,25 +143,14 @@ export const transactionControlInAMigrationFileRefusesExactlyTheStatementsPostgr
  * The input check before any connection orders the folders by name and the files by ordinal with each one's mode, and
  * refuses each fault planted in them at stage input, naming it.
  *
- * Budget: its suite's count before the conversion (unit/adapter/migrate-input: 150 independent cases and 16 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 150 independent cases from before the conversion
+ * (unit/adapter/migrate-input, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (inputSpace), so
+ * its steered phase is one case per situation, derived.
  */
 export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesByOrdinalWithEachOnesModeAndRefusesEachFaultPlantedInThemAtStageInputNamingIt =
-	property.explore(inputCaseGen, {
+	property.explore(inputSpace, {
 		needs: {},
-		situations: [
-			"the empty snapshot with no folders",
-			"folders handed over out of order",
-			"a file outside a transaction",
-			"refused folderName",
-			"refused repeatedFolder",
-			"refused malformedMeta",
-			"refused foreignMeta",
-			"refused repeatedFile",
-			"refused metaAmongFiles",
-			"refused fileNames",
-			"refused transactionControl"
-		] satisfies ReadonlyArray<Reached<InputFeature>>,
+		situations: inputSituations satisfies ReadonlyArray<Reached<InputFeature>>,
 		check: (_, k: Case<InputFeature>) => (c) =>
 			Effect.sync(() => {
 				const drafts = Arr.take(shopChain, c.versions)
@@ -220,7 +211,7 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 			kind: "specification",
 			name: "the chain's drafts in name order, each fault's refusal planted at its folder"
 		},
-		budget: { runs: 150, steered: 16 },
+		budget: { runs: 150, steered: inputSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -236,31 +227,14 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
  * The plan: skip, resume, run, or refuse before any statement runs exactly the folders the ledger has not applied,
  * resuming the partial one, or refuses in the documented order.
  *
- * Budget: its suite's count before the conversion (unit/adapter/migrate-plan: 200 independent cases and 64 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 200 independent cases from before the conversion
+ * (unit/adapter/migrate-plan, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (planCases), so
+ * its steered phase is one case per situation, derived.
  */
 export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFoldersTheLedgerHasNotAppliedResumingThePartialOneOrRefusesInTheDocumentedOrder =
 	property.explore(planCases, {
 		needs: {},
-		situations: [
-			"every folder run from the empty snapshot",
-			"the applied folders skipped",
-			"a partial folder resumed",
-			"a partial folder resumed under a redraft of another target",
-			"a partial folder resumed under a redraft of its target",
-			"a partial folder resumed under a redraft past a database-wide statement",
-			"a redraft of another source refused",
-			"a redraft not recording a completed file refused",
-			"a partial folder of another file count refused",
-			"a redraft resuming at a no-transaction file refused",
-			"a folder started after a resumed one",
-			"nothing to run",
-			"refused AppliedEdited",
-			"refused FolderRefused",
-			"refused SnapshotUnreached",
-			"refused MarkersUnresolved",
-			"refused LossesUndecided"
-		] satisfies ReadonlyArray<Reached<PlanFeature>>,
+		situations: planSituations satisfies ReadonlyArray<Reached<PlanFeature>>,
 		check: (_2, k: Case<PlanFeature>) => (c) =>
 			Effect.sync(() => {
 				const chain = chainOf(c.chain)
@@ -338,6 +312,13 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					edit.kind === "a recorded file edited" && recordedFiles.length > 0
 						? defined(recordedFiles[edit.pick % recordedFiles.length])
 						: undefined
+				if (
+					edited !== undefined &&
+					partial !== undefined &&
+					edited.folder === defined(ran[partial.index], "the partial folder").name
+				) {
+					k.note("a partial folder's completed file edited")
+				}
 				const added =
 					edit.kind === "a file added to a complete folder" && c.complete > 0
 						? defined(ran[edit.pick % c.complete]).name
@@ -542,7 +523,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			kind: "specification",
 			name: "the planner's documented order, restated over the chain's positions"
 		},
-		budget: { runs: 200, steered: 64 },
+		budget: { runs: 200, steered: planSituations.length },
 		kept: [],
 		kills: [
 			{

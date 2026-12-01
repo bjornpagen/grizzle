@@ -5,6 +5,7 @@ import { createServer, type Server, Socket } from "node:net"
 import { TLSSocket } from "node:tls"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	bytes,
 	codePoint,
@@ -409,13 +410,21 @@ interface FlightCase {
 	readonly distance: number
 }
 
-export const caseGen: Gen<FlightCase> = (source) => ({
-	runner: source.draw(element(runners)),
-	first: [source.draw(statementGen), ...source.draw(array(statementGen, { min: 0, max: 3 }))],
-	second: source.draw(array(statementGen, { min: 0, max: 3 })),
-	at: source.draw(element<LimitAt>(["short of", "at", "past"])),
-	distance: source.draw(int(1, 64))
-})
+const flightCaseGen: Gen<FlightCase> = (source) =>
+	source.draw(
+		flightCaseOf(element(runners), element<LimitAt>(["short of", "at", "past"]), int(1, 64))
+	)
+
+/** A case of a runner `runner` draws, its bound where `at` draws it, `distance` bytes from the flight's. */
+const flightCaseOf =
+	(runner: Gen<Runner>, at: Gen<LimitAt>, distance: Gen<number>): Gen<FlightCase> =>
+	(source) => ({
+		runner: source.draw(runner),
+		first: [source.draw(statementGen), ...source.draw(array(statementGen, { min: 0, max: 3 }))],
+		second: source.draw(array(statementGen, { min: 0, max: 3 })),
+		at: source.draw(at),
+		distance: source.draw(distance)
+	})
 
 /** A statement of the case as a login's own flight sends it, one-shot. */
 const statementOfSpec = (spec: StatementSpec): BatchStatement =>
@@ -519,6 +528,29 @@ export const features: Arr.NonEmptyReadonlyArray<BoundFeature> = [
 ]
 
 /**
+ * The flight cases, aimed at each of features: a bound at the flight's bytes, which admits it; one byte short of them,
+ * which refuses it one byte past its bound; and for each runner, its call under a bound short of the flight, which
+ * refuses it, or at or past it, which admits it.
+ */
+export const caseGen = aimed<FlightCase, BoundFeature>(flightCaseGen, [
+	["admitted at exactly the bound", flightCaseOf(element(runners), constant("at"), int(1, 64))],
+	[
+		"refused one byte past the bound",
+		flightCaseOf(element(runners), constant("short of"), constant(1))
+	],
+	...Arr.flatMap(runners, (runner) => [
+		[
+			`${runner}: refused`,
+			flightCaseOf(constant(runner), constant("short of"), int(1, 64))
+		] as const,
+		[
+			`${runner}: admitted`,
+			flightCaseOf(constant(runner), element<LimitAt>(["at", "past"]), int(1, 64))
+		] as const
+	])
+])
+
+/**
  * Where the server resets the connection from its end: before the call's flight is written, so its write fails before
  * any byte of it left the process, or once it has read the call's COMMIT whole and run it, before answering it.
  */
@@ -540,8 +572,8 @@ const resets: Arr.NonEmptyReadonlyArray<Reset> = [
 	"reset after COMMIT ran"
 ]
 
-export const resetGen: Gen<ResetCase> = (source) => ({
-	flight: source.draw(caseGen),
+const resetCaseGen: Gen<ResetCase> = (source) => ({
+	flight: source.draw(flightCaseGen),
 	reset: source.draw(element(resets))
 })
 
@@ -583,6 +615,30 @@ export type ResetFeature = `${Runner}: ${Reset}`
 
 export const resetFeatures: Arr.NonEmptyReadonlyArray<ResetFeature> = Arr.flatMap(resets, (b) =>
 	Arr.map(runners, (r): ResetFeature => `${r}: ${b}`)
+)
+
+/** The reset cases, aimed at each of resetFeatures: its runner's call, broken its way. */
+export const resetGen = aimed(
+	resetCaseGen,
+	Arr.flatMap(resets, (reset) =>
+		Arr.map(
+			runners,
+			(runner) =>
+				[
+					`${runner}: ${reset}` satisfies ResetFeature,
+					(source: Parameters<Gen<ResetCase>>[0]): ResetCase => ({
+						flight: source.draw(
+							flightCaseOf(
+								constant(runner),
+								element<LimitAt>(["short of", "at", "past"]),
+								int(1, 64)
+							)
+						),
+						reset
+					})
+				] as const
+		)
+	)
 )
 
 /**
