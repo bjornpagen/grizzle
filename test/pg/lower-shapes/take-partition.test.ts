@@ -36,7 +36,9 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A sitting's sessions, each with its latest attempt's score in force attached as a take of one, read through the
  * sitting, read that stage's rows alone however many children the store holds beside it, in any pg_class state: each
- * session's take reads its input, the union of the scores in force, at the session's key.
+ * session's take reads its input, the union of the scores in force, at the session's key; and where the take's input
+ * reads the union twice, the take holds it once at the session's key, its input reached by the session's restriction
+ * (share/keys.ts restrictionWalk), and reads it there at both reads.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -60,7 +62,7 @@ export const aTakeRankedPerParentKeyReadsItsInputAtThatKeyAlone = property.explo
 			}),
 	oracle: {
 		kind: "universal",
-		name: "bound: the latest read's scans read at most three times the stage's stored rows, stored relations' and CTE scans' with what their filters removed, beside a few dozen children and beside a few hundred, in any pg_class state"
+		name: "bound: the latest read's scans read at most three times the stage's stored rows, and the held read's, whose take reads the union twice, three times them and each session's scores in force again, stored relations' and CTE scans' with what their filters removed, beside a few dozen children and beside a few hundred, in any pg_class state"
 	},
 	kept: [],
 	kills: [
@@ -69,7 +71,7 @@ export const aTakeRankedPerParentKeyReadsItsInputAtThatKeyAlone = property.explo
 			original:
 				'\t\t\tcase "Take":\n\t\t\t\tdeliver(\n\t\t\t\t\tat,\n\t\t\t\t\tat.input,\n\t\t\t\t\tequalities.filter((e) => inPartition(at, e.column)),\n\t\t\t\t\ttrue\n\t\t\t\t)\n\t\t\t\treturn\n',
 			replacement: '\t\t\tcase "Take":\n\t\t\t\treturn\n',
-			why: "A parent key stops at the take: its input, the union of the scores in force, is read whole for every child stored and ranked inside each session's evaluation."
+			why: "A parent key stops at the take: the held read's take input, which reads the union of the scores in force twice, holds no restriction at the session's key, so the union is the statement's CTE, derived whole for every child stored, read twice for each session."
 		},
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",

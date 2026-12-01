@@ -1,8 +1,7 @@
 /** What take-partition.test.ts reads: its schema, its reads and one case's run. */
 
-import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { assertThat, atMost, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
@@ -91,6 +90,38 @@ const latestRead = query(Ledger)
 		"option"
 	)
 
+/**
+ * The sessions of `latestRead`, each with its latest attempt's score in force attached where the take's input reads the
+ * union twice, at each attempt's key: a node read twice under the attachment's take, which the take holds once at the
+ * session's key (share/keys.ts restrictionWalk into the take's input at its partition, heldOnce), its derivation read at
+ * both. Where the walk stopped at the take, the union was the statement's CTE, derived whole for every child stored and
+ * read twice for each session.
+ */
+const heldLatestRead = query(Ledger)
+	.rule((r) => {
+		const { child, n, stage } = v(ItemSession, "session")
+		return r
+			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(ItemSession, { child, n, stage })
+			.find({ child, n, stage })
+	})
+	.attach(
+		"latest",
+		(head) =>
+			query(Ledger)
+				.rule((r) => {
+					const { at, score } = v(inForce, "inForce")
+					const again = v(inForce, "again")
+					return r
+						.match(inForce, { child: head.child, n: head.n, at, score })
+						.match(inForce, { child: head.child, n: head.n, at, score: again.score })
+						.find({ at, score })
+				})
+				.orderBy(["at", "desc"])
+				.take(1),
+		"option"
+	)
+
 /** Each child's total score in force. */
 const totals = query(Ledger).rule((r) => {
 	const { child, n, at, score } = v(inForce, "counted")
@@ -114,7 +145,7 @@ export const partitionTemplate = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "take partition",
 	fixture: Ledger,
-	programs: { latestRead, leaderRead },
+	programs: { latestRead, heldLatestRead, leaderRead },
 	contexts: [],
 	label: "take_partition",
 	ambient: ordinarySession
@@ -238,12 +269,15 @@ const besideChildren = (
  * (`besideChildren`) stored, then children 1 to `children`, its tables stood in the case's pg_class state, the read of
  * child 1's stage 0 through its sitting run under its carried advice once the plan laws hold over it
  * (test/support/advice.ts servedRun); then `more` children stored beside them, stood again, and the read run again.
- * Both times its work (test/support/judge.ts readWork) is at most three times the stage's stored rows, its sitting, its sessions, their attempts, snapshots and assertions: each
- * session's take reads that session's attempts by its key, the union's arms each at it, and the asserted scores one
- * probe a snapshot. A take ranked beside its parents, over the union derived for every child, reads every child's
- * rows; one ranked inside each session over the union derived at the sitting's keys and read beside each session, a
- * CTE no index reads, reads the stage's every attempt once for each of its sessions, past three times its rows from
- * twelve sessions on.
+ * Both times its work (test/support/judge.ts readWork) is at most three times the stage's stored rows, its sitting, its
+ * sessions, their attempts, snapshots and assertions: each session's take reads that session's attempts by its key, the
+ * union's arms each at it, and the asserted scores one probe a snapshot. A take ranked beside its parents, over the
+ * union derived for every child, reads every child's rows; one ranked inside each session over the union derived at the
+ * sitting's keys and read beside each session, a CTE no index reads, reads the stage's every attempt once for each of
+ * its sessions, past three times its rows from twelve sessions on. And the held read (`heldLatestRead`) is run beside
+ * it, its work at most three times the stage's rows and each session's scores in force read again, the union held once
+ * at each session's key and read twice: where the restriction stopped at the take, the union is derived whole, every
+ * child's, for each session.
  */
 export const runLatest = (
 	installed: Installed,
@@ -255,25 +289,34 @@ export const runLatest = (
 		const session = caseTransaction(connection)
 		/** The stage's stored rows: its sitting, its sessions, their attempts and snapshots, and at most one assertion each. */
 		const own = 1 + c.sessions * (2 + 2 * c.attempts)
-		const bound = 3 * own
-		for (const sql of besideChildren(installed, c, bound + 1)) {
+		/** The held read's own rows: the stage's, and each session's scores in force read a second time where held. */
+		const heldOwn = own + c.sessions * c.attempts
+		const reads = [
+			{ query: latestRead, label: "the read of child 1's stage", own },
+			{ query: heldLatestRead, label: "the held read of child 1's stage", own: heldOwn }
+		] as const
+		for (const sql of besideChildren(installed, c, 3 * heldOwn + 1)) {
 			yield* connection.query(sql, [])
 		}
 		yield* standIn(session, storing(installed, connection, c, 1, c.children), c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Ledger, []),
-			latestRead,
-			"the read of child 1's stage"
+		const served = yield* Effect.forEach(reads, (r) =>
+			Effect.map(
+				servedRead(installed, fullWorldRole(installed, Ledger, []), r.query, r.label),
+				(read) => ({ ...r, read })
+			)
 		)
-		const explained = Effect.map(servedRun(session, read, { sitting: c.stages }), readWork)
 		const bounded = (children: number) =>
-			Effect.map(explained, (work) => {
-				assert.ok(
-					work <= bound,
-					`${Formatter.format(c)}: the read of child 1's stage beside ${String(children)} children reads ${String(work)} rows, past its bound ${String(bound)} (the stage's ${String(own)})\n${read.statement.sql}`
-				)
-			})
+			Effect.forEach(served, ({ read, label, own: rows }) =>
+				Effect.map(servedRun(session, read, { sitting: c.stages }), (plan) => {
+					const work = readWork(plan)
+					const bound = 3 * rows
+					assertThat(
+						work,
+						atMost(bound),
+						`${Formatter.format(c)}: ${label} beside ${String(children)} children reads ${String(work)} rows, past its bound ${String(bound)} (the stage's ${String(rows)})\n${read.statement.sql}`
+					)
+				})
+			)
 		yield* bounded(c.children)
 		yield* standIn(session, storing(installed, connection, c, c.children + 1, c.more), c.state)
 		yield* bounded(c.children + c.more)
