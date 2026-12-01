@@ -277,7 +277,11 @@ type KeyBinding =
  * the member, or a use it does not make. Every instance of one query CTE's walk holds one list of reads (facts.ts
  * CteFacts), and each of its uses reaches an instance of one walk whichever instance reads it, so a body's reads name it.
  */
-type Reach = (reads: ReadonlyArray<ReadFact>, use: number) => ReadonlyArray<ReadFact> | undefined
+interface Reach {
+	readonly use: (reads: ReadonlyArray<ReadFact>, use: number) => ReadonlyArray<ReadFact> | undefined
+	/** The reads of the member's statement at `place` itself, the body an `earlier` binding's fields stand in. */
+	readonly statement: (place: number) => ReadonlyArray<ReadFact> | undefined
+}
 
 /** The bodies of a member's statements, each by its reads (Reach). */
 const reachOf = (member: MemberFacts): Reach => {
@@ -290,10 +294,13 @@ const reachOf = (member: MemberFacts): Reach => {
 			bodies.getOrInsert(body.reads, { uses: body.uses, statement })
 		}
 	}
-	return (reads, use) => {
-		const body = bodies.get(reads)
-		const cte = body?.uses[use]?.cte
-		return body === undefined || cte === undefined ? undefined : body.statement.ctes[cte]?.reads
+	return {
+		use: (reads, use) => {
+			const body = bodies.get(reads)
+			const cte = body?.uses[use]?.cte
+			return body === undefined || cte === undefined ? undefined : body.statement.ctes[cte]?.reads
+		},
+		statement: (place) => member.statements[place]?.reads
 	}
 }
 
@@ -305,7 +312,7 @@ const storedRead = (
 	by: StoredField
 ): SiteRead | undefined => {
 	const body = by.uses.reduce<ReadonlyArray<ReadFact> | undefined>(
-		(at, use) => (at === undefined ? undefined : reach(at, use)),
+		(at, use) => (at === undefined ? undefined : reach.use(at, use)),
 		reads
 	)
 	const read = body?.[by.read]
@@ -343,6 +350,20 @@ const fieldAts = (
 	const visited = new Set(seen)
 	const sources: Array<FieldAt> = []
 	const lookups: Array<FieldAt> = []
+	const visitStored = (body: ReadonlyArray<ReadFact>, at: ReadonlyArray<StoredField>): void => {
+		for (const stored of at) {
+			const lookup = storedRead(reach, body, stored)
+			if (lookup === undefined || visited.has(lookup.read)) {
+				continue
+			}
+			visited.add(lookup.read)
+			const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
+			if (learned !== undefined) {
+				visit(lookup.reads, learned)
+			}
+			lookups.push({ kind: "lookup", lookup, field: stored.field })
+		}
+	}
 	const visit = (body: ReadonlyArray<ReadFact>, one: FieldBinding["by"]): void => {
 		switch (one.kind) {
 			case "param":
@@ -355,19 +376,15 @@ const fieldAts = (
 				sources.push({ kind: "sources", sources: one.members })
 				return
 			case "stored":
-				for (const stored of one.at) {
-					const lookup = storedRead(reach, body, stored)
-					if (lookup === undefined || visited.has(lookup.read)) {
-						continue
-					}
-					visited.add(lookup.read)
-					const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
-					if (learned !== undefined) {
-						visit(lookup.reads, learned)
-					}
-					lookups.push({ kind: "lookup", lookup, field: stored.field })
+				visitStored(body, one.at)
+				return
+			case "earlier": {
+				const from = reach.statement(one.statement)
+				if (from !== undefined) {
+					visitStored(from, one.at)
 				}
 				return
+			}
 			case "own":
 			case "proposed":
 			case "computed":

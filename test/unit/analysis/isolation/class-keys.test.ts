@@ -171,8 +171,8 @@ export const aUnitKeyReadAtAClassHoldingALearnedLookupIsHeldThereWhicheverColumn
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tfor (const stored of one.at) {\n",
-				replacement: "\t\t\t\tfor (const stored of one.at.slice(0, 1)) {\n",
+				original: "\t\tfor (const stored of at) {\n",
+				replacement: "\t\tfor (const stored of at.slice(0, 1)) {\n",
 				why: "A unit key follows the class's anchor alone, as before GREEN4: anchored on Open.child, whose read binds no child, Assignment faults `key` at Learner; the property fails."
 			}
 		]

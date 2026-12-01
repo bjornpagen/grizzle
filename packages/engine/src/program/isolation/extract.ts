@@ -1152,6 +1152,7 @@ const heldByCall = (by: ReadBinding): boolean => {
 		case "own":
 		case "proposed":
 		case "stored":
+		case "earlier":
 			return false
 	}
 }
@@ -1182,6 +1183,7 @@ const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined 
 			case "proposed":
 			case "computed":
 			case "column":
+			case "earlier":
 				return undefined
 		}
 	}
@@ -1238,23 +1240,26 @@ const stashedColumn = (value: Expr): Expr | undefined => {
 
 /**
  * A binding a carrier's rows carry to every later statement of the flight: one the call holds by itself, a declared
- * parameter's, a context's field's, a relation input's field's, a constant or a generation's over those alone; none for one of a statement's own
- * sources, which names an alias of its statement alone, a proposed row's or a stored row's.
+ * parameter's, a context's field's, a relation input's field's, a constant or a generation's over those alone; a stored
+ * row's field, which its statement's facts state as the row its read finds (statementFacts, ReadBinding `earlier` to
+ * every later statement), or one an earlier statement's read found; none for one of a statement's own sources, which
+ * names an alias of its statement alone, or a proposed row's.
  */
-const settingBinding = (by: BoundTo | undefined): CallBinding | undefined => {
+const settingBinding = (by: BoundTo | undefined): BoundTo | undefined => {
 	switch (by?.kind) {
 		case "param":
 		case "context":
 		case "input":
 		case "constant":
 		case "union":
+		case "column":
+		case "earlier":
 			return by
 		case "computed":
 			return heldByCall(by) ? by : undefined
 		case undefined:
 		case "own":
 		case "proposed":
-		case "column":
 			return undefined
 	}
 }
@@ -2162,7 +2167,11 @@ export class Statement {
 	 * The binding each carrier setting this statement fills carries in every row (settingBinding), none where a fill of
 	 * it carries none or two fills carry two: what the flight's later statements read the setting as.
 	 */
-	readonly stashed = new Map<string, CallBinding | undefined>()
+	readonly stashed = new Map<string, BoundTo | undefined>()
+	/** What each carrier setting the statement fills brings every later statement (`stashed` as its facts state it): a
+	 * stored row's field as the row an earlier statement's read finds (ReadBinding `earlier`), none where its rows carry
+	 * nothing; set by statementFacts once the statement is walked. */
+	readonly carried = new Map<string, CallBinding | undefined>()
 	readonly #keyed = new TupleMap<InstanceKey, number>()
 	readonly #templates = new TupleMap<TemplateKey, Template>()
 	/** The query CTEs each walk of a query CTE's query in progress reads, the innermost last (Template `nested`). */
@@ -2188,12 +2197,12 @@ export class Statement {
 	}
 
 	/** A fill of the carrier setting `setting` whose every row carries `by` (`stashed`). */
-	stash(setting: string, by: CallBinding | undefined): void {
+	stash(setting: string, by: BoundTo | undefined): void {
 		const before = this.stashed.get(setting)
 		this.stashed.set(
 			setting,
 			!this.stashed.has(setting) ||
-				(before !== undefined && by !== undefined && sameBinding(before, by))
+				(before !== undefined && by !== undefined && sameBoundTo(before, by))
 				? by
 				: undefined
 		)
@@ -2588,7 +2597,11 @@ const modeOf = (c: Context, arbiter: boolean): ReadFact["mode"] => {
 }
 
 /** One statement's facts (analysis/isolation/facts.ts StatementFacts). */
-const statementFacts = (sent: SqlStatement, statement: Statement): StatementFacts => {
+const statementFacts = (
+	sent: SqlStatement,
+	statement: Statement,
+	position: number
+): StatementFacts => {
 	const { names, slotOf } = statement
 	const walk = new Walk<undefined>(statement, [])
 	walk.statement(sent)
@@ -2749,6 +2762,15 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 		}
 	}
 	const reads = walk.found.map((f) => readOf(walk, f))
+	for (const [setting, by] of statement.stashed) {
+		const carried = by === undefined ? undefined : resolved(walk, by)
+		statement.carried.set(
+			setting,
+			carried?.kind === "stored"
+				? { kind: "earlier", statement: position, at: carried.at }
+				: carried
+		)
+	}
 	/** Each query CTE walk's reads, read once for every instance of it (Template). */
 	const walked = new Map<Template, ReadonlyArray<Placed>>()
 	const readsOf = (t: Template): ReadonlyArray<Placed> =>
@@ -2958,8 +2980,8 @@ export const memberFacts = (
 		name,
 		statements: mapNonEmpty(statements, (s, i) => {
 			const statement = new Statement(names, (n) => slots(i, n), new Map(settings))
-			const facts = statementFacts(s, statement)
-			for (const [setting, by] of statement.stashed) {
+			const facts = statementFacts(s, statement, i)
+			for (const [setting, by] of statement.carried) {
 				if (by === undefined) {
 					settings.delete(setting)
 				} else {

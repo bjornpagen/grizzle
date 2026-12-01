@@ -228,7 +228,11 @@ export type SiteCore = number | "site" | undefined
  *   body the one before it reaches, none for a read of that body itself), and its place in the `reads` of the body they
  *   reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
  *   carries such a field where it is that read's column itself, through the CTE's targets and the derived tables and
- *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none.
+ *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none;
+ * - `earlier`: a `stored` field of a row a read of an earlier statement of the member finds (`statement`, its place in
+ *   the member's statements), each StoredField from that statement's own body, which a carrier setting brings to this
+ *   one (program/isolation/extract.ts settingBinding): every row the carrier holds is a row that statement's read
+ *   found, so a key the borrow rules prove of that read holds here, where the carrier's rows would key nothing.
  */
 export type ReadBinding =
 	| KeySource
@@ -253,6 +257,11 @@ export type ReadBinding =
 			readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: ReadBinding }>
 	  }
 	| { readonly kind: "stored"; readonly at: NonEmptyReadonlyArray<StoredField> }
+	| {
+			readonly kind: "earlier"
+			readonly statement: number
+			readonly at: NonEmptyReadonlyArray<StoredField>
+	  }
 
 /**
  * A field of the row another read of the statement finds (ReadBinding `stored`): the query CTE uses it is reached
@@ -306,9 +315,14 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
 		}
 		case "stored":
+		case "earlier":
 			return "stored"
 	}
 }
+
+/** The fields of rows reads find, each by its uses, its read and its field, joined as one class. */
+const storedText = (at: ReadonlyArray<StoredField>): string =>
+	at.map((f) => `${[...f.uses.map((u) => `use ${u}`), f.read].join(" ")}.${f.field}`).join(" = ")
 
 /** Whether two bindings bind one value: the same parameter, context field, input field, own column, proposed column, or
  * field of the read at one place of one body. */
@@ -335,7 +349,9 @@ export const bindingText = (b: ReadBinding): string => {
 		case "computed":
 			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":
-			return `read ${b.at.map((f) => `${[...f.uses.map((u) => `use ${u}`), f.read].join(" ")}.${f.field}`).join(" = ")}`
+			return `read ${storedText(b.at)}`
+		case "earlier":
+			return `statement ${b.statement} read ${storedText(b.at)}`
 	}
 }
 
