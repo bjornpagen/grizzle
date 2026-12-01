@@ -437,9 +437,23 @@ const code: Carrier = {
 		)
 }
 
+/** Each fold spec's label (FOLD_SPECS), the name its properties and situations know it by. */
+const foldLabels = [
+	"count over a selection",
+	"sum of int4",
+	"or of a set",
+	"twos of a set",
+	"max of int4",
+	"max of a closed id",
+	"sum of int4 over a counted family",
+	"or of a set over a counted family"
+] as const
+
+export type FoldLabel = (typeof foldLabels)[number]
+
 /** One fold seat's specification: its schema, monoid, shape, carrier, step domain and accumulator roles. */
 export interface FoldSpec {
-	readonly label: string
+	readonly label: FoldLabel
 	readonly schema: AnySchema
 	readonly monoid: FoldMonoid
 	readonly shape: Shape

@@ -13,7 +13,12 @@ import {
 	identityOf,
 	type Planes
 } from "#test/support/families/fold.ts"
-import { FOLD_SPECS, type FoldSpec, type FoldVerdict } from "#test/support/pg/fin/folds.ts"
+import {
+	FOLD_SPECS,
+	type FoldLabel,
+	type FoldSpec,
+	type FoldVerdict
+} from "#test/support/pg/fin/folds.ts"
 import { type EndFeature, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -171,7 +176,7 @@ export const storedOf = (spec: FoldSpec, sketch: Sketch): FoldStored => {
 	}
 }
 
-export type FoldFeature = `${string} ${JunkAxis} ${FoldVerdict}` | EndFeature
+export type FoldFeature = `${FoldLabel} ${JunkAxis} ${FoldVerdict}` | EndFeature
 
 export const ORACLE: Oracle = {
 	kind: "second-implementation",

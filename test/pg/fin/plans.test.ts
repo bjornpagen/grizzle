@@ -22,17 +22,22 @@
  *   successor key UNIQUE (g, ‹p›), each led by the group, reading exactly its members, whether the planner sorts them
  *   after a bitmap scan or reads them in order.
  *
+ * - **the holding reference's reverse index** over a closed owner, where the reference is a foreign key of the group
+ *   into the owner's key (plans.fixtures.ts closedMemberReverseIndexes): over the group alone, the law model's plan;
+ *   a mutable owner's reference is judged by the rules' probes, which plan no index of their own.
+ *
  * - **Oracles:** EXPLAIN's plan shape (bench/harness/explain.ts), its index named by the installed catalog's role
  *   (installed.ts), never by an allocated name; and each read's rows against the tree's parent links
  *   (families/tree.ts descendantsOf) or the family as written, a second implementation that reads no interval.
  */
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { assertThat, containsElement, elementsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { explain, explainServerStatement, type PlanMode } from "#bench/harness/explain.ts"
 import {
 	byDepth,
+	closedMemberReverseIndexes,
 	load,
 	type PlanFeature,
 	planFacts,
@@ -142,6 +147,11 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 								(c) => c.name
 							)
 						]
+						assertThat(
+							closedMemberReverseIndexes,
+							containsElement(elementsAre(["g"])),
+							"over a closed owner, the holding reference's reverse index, which a referenced owner's delete reads its members by, is over the group alone"
+						)
 						const t = (role: string) => trees.column("Node", role)
 						const mode: PlanMode = sketch.generic ? "generic" : "custom"
 						const read = sketch.read
@@ -256,7 +266,7 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 				original: "\t\tconst keyed = tree === undefined ? memberGroup : group\n",
 				replacement:
 					"\t\tconst keyed = tree === undefined ? appendNonEmpty(memberGroup, next) : group\n",
-				why: "An ordered family's owner axis, its holding reference, plans its reverse index over its group and a column of the member it does not reference by, its successor: the index (g, ‹s›) it adds beside the family key is the index (g, ‹n›) of 3adc7e172, which this property's red there found the planner reading a family's members through (fixed by 9ebfb08ca)."
+				why: "An ordered family's owner axis, its holding reference, plans its reverse index over its group and a column of the member it does not reference by, its successor: the index (g, ‹s›) it adds beside the family key is the index (g, ‹n›) of 3adc7e172, which this property's red there found the planner reading a family's members through (fixed by 9ebfb08ca); over a closed owner, where the holding reference is a foreign key, its reverse index is over the group alone no more."
 			}
 		]
 	})

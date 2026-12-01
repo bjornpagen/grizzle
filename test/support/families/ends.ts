@@ -78,7 +78,10 @@ export type FamilyKind = "counted" | "ordered" | "tree"
 export const familyKinds: Arr.NonEmptyReadonlyArray<FamilyKind> = ["counted", "ordered", "tree"]
 
 /** The widths of the rosters a set is drawn over: one code to nine, the box a set's hex spelling turns on. */
-const setWidths: Arr.NonEmptyReadonlyArray<number> = nonEmpty(Arr.range(1, 9))
+const setWidths = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
+
+/** A set's roster width (setWidths). */
+type SetWidth = (typeof setWidths)[number]
 
 /** The plain plane kinds a monoid's admission and identity branch on, each one field kind. */
 type PlainKind = "int2" | "int4" | "int8" | "natural" | "numeric" | "money" | "code" | "text"
@@ -97,10 +100,10 @@ const plainKinds: Arr.NonEmptyReadonlyArray<PlainKind> = [
 /** A plane's kind: a plain one, or a set over the roster of `width` codes. */
 export type PlaneKind =
 	| { readonly kind: PlainKind }
-	| { readonly kind: "bits"; readonly width: number }
+	| { readonly kind: "bits"; readonly width: SetWidth }
 
 /** A plane kind's name in field names and situations. */
-export type PlaneLabel = PlainKind | `bits${number}`
+export type PlaneLabel = PlainKind | `bits${SetWidth}`
 
 const planeLabel = (p: PlaneKind): PlaneLabel => (p.kind === "bits" ? `bits${p.width}` : p.kind)
 

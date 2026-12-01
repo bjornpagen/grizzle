@@ -32,6 +32,7 @@ import { type FoldStatement } from "#test/support/families/fold.ts"
  */
 import {
 	FOLD_SPECS,
+	type FoldLabel,
 	type FoldVerdict,
 	orCountedOf,
 	type Standing,
@@ -107,8 +108,8 @@ export const sent = (
 export type Position = "the last slot" | "a slot before the last"
 
 export type CountedFeature =
-	| `${string} ${Position} ${Sending} ${FoldVerdict}`
-	| `${string} immutable ${Position} ${Sending} ${FoldVerdict | "refused immutable guard"}`
+	| `${FoldLabel} ${Position} ${Sending} ${FoldVerdict}`
+	| `${FoldLabel} immutable ${Position} ${Sending} ${FoldVerdict | "refused immutable guard"}`
 	| EndFeature
 
 export const COUNTED = Object.freeze(Arr.filter(FOLD_SPECS, (s) => s.shape === "counted"))

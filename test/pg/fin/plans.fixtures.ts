@@ -12,11 +12,19 @@ import {
 	type PlanNode,
 	rowsRead
 } from "#bench/harness/explain.ts"
+import { firstCodebook } from "#compiler/ir/codes.ts"
+import { completeInstallOptions } from "#compiler/physical/complete.ts"
+import { compileInstallation } from "#compiler/program/install.ts"
+import { drawn as drawnField, int4, natural } from "#compiler/public/fields.ts"
+import { fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
+import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { nodeBatchParams, nodeBatchSql, RELATIONS, Trees } from "#test/pg/fin/tree.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { seededFamilyTemplate } from "#test/support/pg/fin/family.ts"
 import { seededSeatTemplate } from "#test/support/pg/fin/installed.ts"
 import { loadTree, rowsByDepth, type TreeRow } from "#test/support/pg/substrate/tree.ts"
 import { pickGen } from "#test/support/pick.ts"
+import { ownedInput } from "#test/support/policy.ts"
 import { attempt } from "#test/support/substrate.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -171,3 +179,34 @@ export const plansFamily = seededFamilyTemplate(import.meta, "ordered", "plans f
 		yield* s.admin.query(`VACUUM ${f.table("Owner")}, ${f.table("Member")}`, [])
 	})
 )
+
+/**
+ * An ordered family over a closed owner: its holding reference is a foreign key of the member's group into the owner's
+ * key, which PostgreSQL checks at a referenced owner's delete through the reverse index the law model plans for it.
+ */
+const closedOwner = relation("Owner", { id: int4, n: drawnField(natural) }, ["id"])
+const closedMember = relation("Member", { member: int4, g: int4, at: drawnField(natural) }, [
+	"member"
+])
+const closedFamily = schema(
+	"plans_closed",
+	[closedOwner, closedMember],
+	[ordered(on(closedMember, "g", "at"), fin(closedOwner, "n"))]
+)
+
+/** The column lists of the reverse indexes the law model plans on the closed family's member, each by its columns' names. */
+export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = (() => {
+	const owned = succeeded(ownedInput(closedFamily), "the closed family's schema")
+	const installation = succeeded(
+		compileInstallation(
+			owned,
+			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+		),
+		"the closed family compiles"
+	)
+	return Arr.flatMap(installation.laws.natives, (n) =>
+		n.object.kind === "ReverseIndex" && n.object.relation.name === "Member"
+			? [Arr.map(n.object.columns, (c) => (c.kind === "field" ? c.field.name : c.column))]
+			: []
+	)
+})()
