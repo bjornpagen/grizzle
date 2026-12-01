@@ -1,7 +1,15 @@
 /** What the properties of facts.test.ts read: its spaces, models and helpers. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen
+} from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { GuardTest } from "#compiler/core/errors.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
@@ -126,7 +134,7 @@ interface FactCase {
 	readonly form: Form
 }
 
-export const caseGen: Gen<FactCase> = (source) => {
+const caseGen: Gen<FactCase> = (source) => {
 	const base = source.draw(element(bases))
 	const atoms = nonEmpty(
 		source.draw(array(atomGen, { min: 1, max: 3 })),
@@ -181,20 +189,84 @@ export type Feature =
 	| "a declaration its predicate implies, compiled"
 	| "a declaration its predicate does not imply, refused"
 
-export const situations: Arr.NonEmptyReadonlyArray<Feature> = [
-	"over integer",
-	"over bigint",
-	"over numeric",
-	"over a column",
-	"over a parameter",
-	"over a conditional",
-	"a declared fact a conditional drops",
-	...Arr.flatMap(factNames, (f): ReadonlyArray<Feature> => [
-		`${f} admitted by its declaration`,
-		`${f} refused, its declaration named`,
-		`${f} refused, its guard named`
+/** The base of `name`. */
+const baseNamed = (name: Base["name"]): Base => {
+	const [base] = Arr.filter(bases, (b) => b.name === name)
+	return base ?? bases[0]
+}
+
+/** A comparison implying `fact` (atomFacts): above zero, at or above it, at or below five. */
+const implying: { readonly [F in Fact]: Atom } = {
+	nonzero: { op: "gt", value: 0 },
+	nonnegative: { op: "ge", value: 0 },
+	finite: { op: "le", value: 5 }
+}
+
+/** A comparison not implying `fact` (atomFacts): at or above zero, not zero, at or above zero. */
+const notImplying: { readonly [F in Fact]: Atom } = {
+	nonzero: { op: "ge", value: 0 },
+	nonnegative: { op: "ne", value: 0 },
+	finite: { op: "ge", value: 0 }
+}
+
+/** The case of these parts, drawn by nothing. */
+const factCase = (
+	name: Base["name"],
+	atom: Atom,
+	declared: ReadonlyArray<Fact>,
+	needs: Fact,
+	form: Form
+): Gen<FactCase> =>
+	constant<FactCase>({ base: baseNamed(name), atoms: [atom], declared, needs, form })
+
+/**
+ * Each situation of the facts property beside the case that reaches it on every draw: a sound declaration of nothing
+ * over each base and in each form; a declared nonzero a conditional drops; each fact declared over a numeric whose
+ * predicate implies it, admitted, and undeclared, refused naming the declaration it implies or, where it does not
+ * imply it, the guard; finite over an integer; and a declaration of nonzero its predicate does not imply. The
+ * situations are read off it, so none lacks its aim.
+ */
+const aims = [
+	["over integer", factCase("integer", implying.nonzero, [], "nonzero", "column")],
+	["over bigint", factCase("bigint", implying.nonzero, [], "nonzero", "column")],
+	["over numeric", factCase("numeric", implying.nonzero, [], "nonzero", "column")],
+	["over a column", factCase("integer", implying.nonzero, [], "nonzero", "column")],
+	["over a parameter", factCase("integer", implying.nonzero, [], "nonzero", "parameter")],
+	["over a conditional", factCase("integer", implying.nonzero, [], "nonzero", "conditional")],
+	[
+		"a declared fact a conditional drops",
+		factCase("integer", implying.nonzero, ["nonzero"], "nonzero", "conditional")
+	],
+	...Arr.flatMap(factNames, (f) => [
+		[
+			`${f} admitted by its declaration` as const,
+			factCase("numeric", implying[f], [f], f, "column")
+		] as const,
+		[
+			`${f} refused, its declaration named` as const,
+			factCase("numeric", implying[f], [], f, "column")
+		] as const,
+		[
+			`${f} refused, its guard named` as const,
+			factCase("numeric", notImplying[f], [], f, "column")
+		] as const
 	]),
-	"finite by its type",
-	"a declaration its predicate implies, compiled",
-	"a declaration its predicate does not imply, refused"
-]
+	["finite by its type", factCase("integer", implying.nonzero, [], "finite", "column")],
+	[
+		"a declaration its predicate implies, compiled",
+		factCase("integer", implying.nonzero, [], "nonzero", "column")
+	],
+	[
+		"a declaration its predicate does not imply, refused",
+		factCase("integer", notImplying.nonzero, ["nonzero"], "nonzero", "column")
+	]
+] as const satisfies ReadonlyArray<readonly [Feature, Gen<FactCase>]>
+
+/** The facts property's situations, one per aim. */
+export const situations: ReadonlyArray<Feature> = Arr.map(aims, ([f]) => f)
+
+/**
+ * The facts property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aims),
+ * so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const factSpace: Aimed<FactCase, Feature> = aimed(caseGen, aims)

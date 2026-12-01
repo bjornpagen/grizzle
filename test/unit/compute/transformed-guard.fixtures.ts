@@ -7,6 +7,7 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { sourceSet } from "@bjornpagen/grizzle-text/regex/print"
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import { defined } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
 import {
 	type Aimed,
 	aimed,
@@ -87,7 +88,7 @@ type Route = Transform["kind"]
 
 export type Feature = `${Route} admitted` | `${Route} refused`
 
-export const routes: Arr.NonEmptyReadonlyArray<Route> = [
+const routes: Arr.NonEmptyReadonlyArray<Route> = [
 	"collapse",
 	"translate",
 	"lowerAscii",
@@ -151,7 +152,7 @@ interface Case {
 	readonly operation: Operation
 }
 
-export const caseGen: Gen<Case> = (source) => ({
+const caseGen: Gen<Case> = (source) => ({
 	transform: source.draw(transformGen),
 	guard: source.draw(guardGen),
 	operation: source.draw(operationGen)
@@ -409,7 +410,7 @@ export type ByteFeature =
 	| "a chain of two"
 	| "an admission by a guard of its bytes alone"
 
-export const byteRoutes: Arr.NonEmptyReadonlyArray<ByteRoute> = [
+const byteRoutes: Arr.NonEmptyReadonlyArray<ByteRoute> = [
 	"collapse",
 	"translate",
 	"lowerAscii",
@@ -515,10 +516,102 @@ const guardAdmitsGen: Gen<ByteCase> = (source) => {
 	}
 }
 
-/** The byte cases, aimed at a collapse only a guard of its bytes admits, which a drawn case reaches rarely. */
-export const byteCaseSpace: Aimed<ByteCase, ByteFeature> = aimed(byteCaseGen, [
+/** Each route's one step: a collapse, a translation of `a` to itself, a lowering, a white space replacement, `|| t`. */
+const stepOf = (route: ByteRoute): Step => {
+	switch (route) {
+		case "collapse":
+			return { kind: "collapse" }
+		case "translate":
+			return { kind: "translate", from: [0x61], to: [0x61] }
+		case "lowerAscii":
+			return { kind: "lowerAscii" }
+		case "replaceWhitespace":
+			return { kind: "replaceWhitespace" }
+		case "concat":
+			return { kind: "concat", suffix: { kind: "operand" } }
+	}
+}
+
+/**
+ * A chain over an operand of every text of 2 to 12 bytes, bare, cast into the target of every text `slack` bytes past
+ * its bound: whatever the chain's language, it lies inside every text, and its longest text within the bound is the
+ * bound itself (a text of one-byte characters), so a slack of 0 or more admits it at or past its bound, and one of -1
+ * refuses it by its bound alone.
+ */
+const everyTextCast =
+	(steps: Arr.NonEmptyReadonlyArray<Step>, slack: number): Gen<ByteCase> =>
+	(source) => ({
+		operand: { bytes: source.draw(int(2, 12)), over: { kind: "every" }, count: { kind: "any" } },
+		steps,
+		target: { pattern: 0, slack },
+		values: source.draw(valuesGen),
+		guard: { kind: "bare" }
+	})
+
+/**
+ * Each situation of the byte bound property beside the case that reaches it on every draw: each route alone, cast into
+ * every text with room to spare or a byte short of its bound; `a` translated to U+1F600, four bytes for one; a lowering
+ * of at most one character in four bytes; a collapse cast into the texts of no capital letter, which it keeps, with
+ * room to spare; a cast at the bound; a chain of two lowerings; and a collapse only a guard of its bytes admits. The
+ * situations are read off it, so none lacks its aim.
+ */
+const byteAims = [
+	...Arr.flatMap(byteRoutes, (route) => [
+		[`${route} admitted` as const, everyTextCast([stepOf(route)], 3)] as const,
+		[`${route} refused` as const, everyTextCast([stepOf(route)], -1)] as const
+	]),
+	[
+		"a translation to wider characters",
+		(source) => ({
+			operand: {
+				bytes: source.draw(int(1, 12)),
+				over: { kind: "listed", points: [0x61] },
+				count: { kind: "any" }
+			},
+			steps: [{ kind: "translate", from: [0x61], to: [0x1f600] }],
+			target: { pattern: 0, slack: source.draw(int(-3, 3)) },
+			values: source.draw(valuesGen),
+			guard: { kind: "bare" }
+		})
+	],
+	[
+		"fewer characters than bytes",
+		(source) => ({
+			operand: {
+				bytes: source.draw(int(2, 12)),
+				over: { kind: "every" },
+				count: { kind: "atMost", chars: 1 }
+			},
+			steps: [{ kind: "lowerAscii" }],
+			target: { pattern: 0, slack: source.draw(int(-3, 3)) },
+			values: source.draw(valuesGen),
+			guard: { kind: "bare" }
+		})
+	],
+	["a refusal by the bound alone", everyTextCast([{ kind: "lowerAscii" }], -1)],
+	[
+		"a refusal by the pattern alone",
+		(source) => ({
+			operand: { bytes: source.draw(int(2, 12)), over: { kind: "every" }, count: { kind: "any" } },
+			steps: [{ kind: "collapse" }],
+			target: { pattern: 1, slack: 3 },
+			values: source.draw(valuesGen),
+			guard: { kind: "bare" }
+		})
+	],
+	["an admission at its bound", everyTextCast([{ kind: "lowerAscii" }], 0)],
+	["a chain of two", everyTextCast([{ kind: "lowerAscii" }, { kind: "lowerAscii" }], 3)],
 	[["collapse admitted", "an admission by a guard of its bytes alone"], guardAdmitsGen]
-])
+] as const satisfies ReadonlyArray<readonly [Reached<ByteFeature>, Gen<ByteCase>]>
+
+/** The byte bound property's situations, one per aim. */
+export const byteSituations: ReadonlyArray<Reached<ByteFeature>> = Arr.map(byteAims, ([f]) => f)
+
+/**
+ * The byte cases, and a steered case whose turn aims at a pending situation drawn at it (byteAims), so the steered
+ * phase reaches every situation in at most as many cases as there are.
+ */
+export const byteCaseSpace: Aimed<ByteCase, ByteFeature> = aimed(byteCaseGen, byteAims)
 
 /**
  * The cast of S(t) into `Target`, bare or under the guard of S(t)'s byte count within `high` bytes, whose otherwise is
@@ -1160,3 +1253,51 @@ export const tokenCastSchema = (c: TokenCase) => {
 		[]
 	)
 }
+
+/**
+ * A case of `transform` guarded by the integer form and cast into an integer, which the guard proves alone, or guarded
+ * by the lowercase letters, digits and spaces and cast into an integer, which no letter is: admitted, or refused, under
+ * every transform, each image holding digits and letters.
+ */
+const guardCase =
+	(transform: Transform, admitted: boolean): Gen<Case> =>
+	() => ({
+		transform,
+		guard: admitted ? integerForm : "^[0-9a-z ]*$",
+		operation: { kind: "integer" }
+	})
+
+/** Each route's transform: a translation of `x` to `A`, which keeps every digit and the other letters. */
+const transformOf = (route: Route): Transform => {
+	switch (route) {
+		case "collapse":
+			return { kind: "collapse" }
+		case "translate":
+			return { kind: "translate", from: "x", to: "A" }
+		case "lowerAscii":
+			return { kind: "lowerAscii" }
+		case "replaceWhitespace":
+			return { kind: "replaceWhitespace" }
+		case "cast":
+			return { kind: "cast" }
+	}
+}
+
+/**
+ * Each situation of the guard property beside the case that reaches it on every draw: each route's transform under a
+ * guard that proves the integer form alone, and under one no letter of which is an integer; the situations are read
+ * off it, so none lacks its aim.
+ */
+const guardAims = Arr.flatMap(routes, (route) => [
+	[`${route} admitted` as const, guardCase(transformOf(route), true)] as const,
+	[`${route} refused` as const, guardCase(transformOf(route), false)] as const
+])
+
+/** The guard property's situations, one per aim. */
+export const guardSituations: ReadonlyArray<Feature> = Arr.map(guardAims, ([f]) => f)
+
+/**
+ * The guard property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (guardAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const guardSpace: Aimed<Case, Feature> = aimed(caseGen, guardAims)

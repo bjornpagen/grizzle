@@ -18,18 +18,33 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { powerWork } from "#test/support/oracle/evaluate/power.ts"
-import { costliest, edges, powerBatch, powerWorkLimit } from "#test/support/power-pairs.ts"
-import { admitted, type WorkFeature } from "#test/unit/compute/power-work.fixtures.ts"
+import { costliest, edges, powerWorkLimit } from "#test/support/power-pairs.ts"
+import {
+	admitted,
+	batchSpace,
+	situations,
+	type WorkFeature
+} from "#test/unit/compute/power-work.fixtures.ts"
 
-/** Numeric power's evaluation does no more digit work than numeric.c does, within the measured limit, for every power the suites draw. Its budget is its suite's before it was a property (test/unit/compute/power-work.test.ts at 4ca3036a): 4 runs and 8 steered cases. */
+/**
+ * Numeric power's evaluation does no more digit work than numeric.c does, within the measured limit, for every power
+ * the suites draw.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/power-work.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 4, its suite's before it was a property (test/unit/compute/power-work.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (power-work.fixtures.ts batchSpace: the costliest admitted power every case runs, and a pair just below exp(6000)
+ *   beside it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const numericPowersEvaluationDoesNoMoreDigitWorkThanNumericCDoesWithinTheMeasuredLimitForEveryPowerTheSuitesDraw =
-	property.explore(powerBatch, {
+	property.explore(batchSpace, {
 		needs: {},
-		budget: { runs: 4, steered: 8 },
-		situations: [
-			"an admitted power evaluated",
-			"a power next to exp(6000) evaluated"
-		] satisfies ReadonlyArray<Reached<WorkFeature>>,
+		budget: { runs: 4, steered: situations.length },
+		situations: situations satisfies ReadonlyArray<Reached<WorkFeature>>,
 		check: (_, c: Case<WorkFeature>) => (batch) =>
 			Effect.gen(function* () {
 				const pairs = [

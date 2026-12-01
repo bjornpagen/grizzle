@@ -2,6 +2,8 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
+	type Aimed,
 	boolean,
 	constant,
 	element,
@@ -107,18 +109,18 @@ export const vars: Readonly<Record<string, LeafBinding>> = Rec.fromEntries(
 
 const compareOps: Arr.NonEmptyReadonlyArray<CompareOp> = ["eq", "ne", "lt", "le", "gt", "ge"]
 
-export const opGen = element(compareOps)
+const opGen = element(compareOps)
 
 /** A literal of each kind the rule types, within a box both integer types hold. */
-export const untypedLiteralGen: Gen<UntypedLiteral> = oneOf([
+const untypedLiteralGen: Gen<UntypedLiteral> = oneOf([
 	map(int(-1000, 1000), (value): UntypedLiteral => ({ kind: "number", value })),
 	map(bigint(-1000n, 1000n), (value): UntypedLiteral => ({ kind: "bigint", value }))
 ])
 
-export const numberColumns: Arr.NonEmptyReadonlyArray<string> = ["i", "b", "n", "n52"]
+const numberColumns: Arr.NonEmptyReadonlyArray<string> = ["i", "b", "n", "n52"]
 
 /** A JavaScript fraction: a whole number and a dyadic part of it, never whole, by construction. */
-export const fractionGen: Gen<number> = (source) =>
+const fractionGen: Gen<number> = (source) =>
 	source.draw(int(-1_000_000, 999_999)) + source.draw(int(1, 2 ** 20 - 1)) / 2 ** 20
 
 export const literalOf = (l: UntypedLiteral): ExprDesc => ({
@@ -224,7 +226,7 @@ export const domains: { readonly [C in DomainColumn]: TestField } = {
 	tag: Tag
 }
 
-export const castCaseGen: Gen<CastCase> = oneOf<CastCase>([
+const castCaseGen: Gen<CastCase> = oneOf<CastCase>([
 	map(termSketchGen(3), (term): CastCase => ({ kind: "generated", term })),
 	(source) => ({
 		kind: "conditional",
@@ -360,7 +362,7 @@ const scope: TermScope = {
 	param: () => "unused"
 }
 
-export const combinedCaseGen: Gen<CombinedCase> = weighted([
+const combinedCaseGen: Gen<CombinedCase> = weighted([
 	[
 		2,
 		map(compareSketchGen(2), (compare): CombinedCase => ({
@@ -474,3 +476,213 @@ export const combined = (
 	}
 	return true
 }
+
+/** An untyped leaves case: a form, a column of a number type, a comparison, two untyped literals and a fraction. */
+export interface UntypedCase {
+	readonly form: UntypedForm
+	readonly column: string
+	readonly op: CompareOp
+	readonly literals: readonly [UntypedLiteral, UntypedLiteral]
+	readonly fraction: number
+}
+
+/** An untyped leaves case of `form`, its literals drawn by `first` and `second`. */
+const untypedCaseOf =
+	(
+		form: Gen<UntypedForm>,
+		first: Gen<UntypedLiteral>,
+		second: Gen<UntypedLiteral>
+	): Gen<UntypedCase> =>
+	(source) => ({
+		form: source.draw(form),
+		column: source.draw(element(numberColumns)),
+		op: source.draw(opGen),
+		literals: [source.draw(first), source.draw(second)] as const,
+		fraction: source.draw(fractionGen)
+	})
+
+const untypedForms = [
+	"literal first",
+	"parameter first",
+	"two untyped branches",
+	"fraction for numeric"
+] as const satisfies ReadonlyArray<UntypedForm>
+
+const numberLiteral: Gen<UntypedLiteral> = map(int(-1000, 1000), (value): UntypedLiteral => ({
+	kind: "number",
+	value
+}))
+
+const bigintLiteral: Gen<UntypedLiteral> = map(bigint(-1000n, 1000n), (value): UntypedLiteral => ({
+	kind: "bigint",
+	value
+}))
+
+const literalOfKind = { number: numberLiteral, bigint: bigintLiteral } as const satisfies {
+	readonly [K in UntypedLiteral["kind"]]: Gen<UntypedLiteral>
+}
+
+/** Two untyped branches whose literals are of kinds `a` and `b`. */
+const branches = (a: UntypedLiteral["kind"], b: UntypedLiteral["kind"]): Gen<UntypedCase> =>
+	untypedCaseOf(constant<UntypedForm>("two untyped branches"), literalOfKind[a], literalOfKind[b])
+
+/** A case of `form`, which notes it on every draw. */
+const ofForm = (form: UntypedForm): Gen<UntypedCase> =>
+	untypedCaseOf(constant(form), untypedLiteralGen, untypedLiteralGen)
+
+/**
+ * Each situation of the untyped leaves property beside the case that reaches it on every draw: each form a case notes
+ * by its name, and two untyped branches of each pair of literal kinds; the situations are read off it, so none lacks
+ * its aim.
+ */
+const untypedAims = [
+	["form literal first", ofForm("literal first")],
+	["form parameter first", ofForm("parameter first")],
+	["form fraction for numeric", ofForm("fraction for numeric")],
+	["branches number and number", branches("number", "number")],
+	["branches bigint and bigint", branches("bigint", "bigint")],
+	["branches number and bigint", branches("number", "bigint")],
+	["branches bigint and number", branches("bigint", "number")]
+] as const satisfies ReadonlyArray<readonly [UntypedFeature, Gen<UntypedCase>]>
+
+/** The untyped leaves property's situations, one per aim. */
+export const untypedSituations: ReadonlyArray<UntypedFeature> = Arr.map(untypedAims, ([f]) => f)
+
+/**
+ * The untyped leaves property's space: every form over drawn literals, and a steered case whose turn aims at a pending
+ * situation drawn at it (untypedAims), so the steered phase reaches every situation in at most as many cases as there
+ * are.
+ */
+export const untypedSpace: Aimed<UntypedCase, UntypedFeature> = aimed(
+	untypedCaseOf(element(untypedForms), untypedLiteralGen, untypedLiteralGen),
+	untypedAims
+)
+
+/**
+ * A column of the heading as the compute generator reads a leaf: no literal and no parameter, its pick the column's
+ * place among the heading's plain columns, so it resolves to the column, a term, and builds.
+ */
+const columnLeaf = (pick: number): TermSketch => ({
+	tag: "leaf",
+	pick,
+	literal: false,
+	param: false,
+	value: { cls: 0, sp: 0 }
+})
+
+/**
+ * A conditional over a domain column of `domain`, its other branch a parameter of the domain, cast into it where it is
+ * emitted: the branch whose lowering emits the domain cast, where the column itself and its identity cast emit none.
+ */
+const domainCast =
+	(domain: Gen<DomainColumn>): Gen<CastCase> =>
+	(source) => ({
+		kind: "conditional",
+		domain: source.draw(domain),
+		other: "parameter",
+		domainFirst: source.draw(boolean)
+	})
+
+/**
+ * Each situation of the casts property beside the case that reaches it on every draw: a generated column, which builds,
+ * and a domain column beside a parameter of its domain, checked (Cents, Rate) or unchecked (Tag); the situations are
+ * read off it, so none lacks its aim.
+ */
+const castAims = [
+	[
+		"generated term",
+		(source) => ({
+			kind: "generated",
+			term: columnLeaf(source.draw(int(0, castHeading.length - 1)))
+		})
+	],
+	["domain cast into a checked domain", domainCast(element<DomainColumn>(["cents", "rate"]))],
+	["domain cast into an unchecked domain", domainCast(constant<DomainColumn>("tag"))]
+] as const satisfies ReadonlyArray<readonly [CastFeature, Gen<CastCase>]>
+
+/** The casts property's situations, one per aim. */
+export const castSituations: ReadonlyArray<CastFeature> = Arr.map(castAims, ([f]) => f)
+
+/**
+ * The casts property's space: castCaseGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (castAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const castSpace: Aimed<CastCase, CastFeature> = aimed(castCaseGen, castAims)
+
+/**
+ * A generated comparison of the integer column with itself, as the compute generator reads two column leaves: the
+ * heading's plain columns are f then i, and i is the first of them meeting i's type, so either order of the
+ * conditional, LEAST and GREATEST combine it.
+ */
+const integerCompare: Gen<CombinedCase> = (source) => ({
+	kind: "generated",
+	compare: { op: source.draw(int(0, 5)), left: columnLeaf(1), right: columnLeaf(0) }
+})
+
+/** sign over a typmod column against a typmod column, each drawn by its generator. */
+const signOver =
+	(x: Gen<string>, y: Gen<string>): Gen<CombinedCase> =>
+	(source) => ({ kind: "sign", x: source.draw(x), y: source.draw(y) })
+
+/** sign over one typmod column against the same column. */
+const signOverItself: Gen<CombinedCase> = (source) => {
+	const x = source.draw(element(typmods))
+	return { kind: "sign", x, y: x }
+}
+
+/** sign over a typmod column against another, each order of the two distinct. */
+const signOverAnother: Gen<CombinedCase> = (source) => {
+	const [x, y] = source.draw(
+		element([
+			["n52", "n22"],
+			["n22", "n3m2"],
+			["n3m2", "n52"],
+			["n22", "n52"]
+		] as const)
+	)
+	return { kind: "sign", x, y }
+}
+
+const exactCase: Gen<CombinedCase> = (source) => ({
+	kind: "exact",
+	column: source.draw(element(["i", "m"] as const))
+})
+
+/**
+ * Each situation of the common type property beside the case that reaches it on every draw, each order of a pair
+ * combined in one case: a generated comparison of two columns of one type, sign over the other branch's typmod, over
+ * another and over the negative scale, the plain range against the based fixed-width one, and an exact sum beside its
+ * column; the situations are read off it, so none lacks its aim.
+ */
+const combinedAims = [
+	["generated cond", integerCompare],
+	["generated least or greatest", integerCompare],
+	["sign over the other branch's typmod, sign first", signOverItself],
+	["sign over the other branch's typmod, sign second", signOverItself],
+	["sign over another typmod, sign first", signOverAnother],
+	["sign over another typmod, sign second", signOverAnother],
+	["sign over a negative scale, sign first", signOver(constant("n3m2"), element(typmods))],
+	["sign over a negative scale, sign second", signOver(constant("n3m2"), element(typmods))],
+	[
+		"a plain range against a based fixed-width range, base first",
+		constant<CombinedCase>({ kind: "range" })
+	],
+	[
+		"a plain range against a based fixed-width range, base second",
+		constant<CombinedCase>({ kind: "range" })
+	],
+	["an exact value beside a plain value of its family refused, exact first", exactCase],
+	["an exact value beside a plain value of its family refused, plain first", exactCase]
+] as const satisfies ReadonlyArray<readonly [CombinedFeature, Gen<CombinedCase>]>
+
+/** The common type property's situations, one per aim. */
+export const combinedSituations: ReadonlyArray<CombinedFeature> = Arr.map(combinedAims, ([f]) => f)
+
+/**
+ * The common type property's space: combinedCaseGen, and a steered case whose turn aims at a pending situation drawn
+ * at it (combinedAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const combinedSpace: Aimed<CombinedCase, CombinedFeature> = aimed(
+	combinedCaseGen,
+	combinedAims
+)

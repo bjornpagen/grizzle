@@ -4,6 +4,8 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { codePoints, codePointsText, collapsed } from "@bjornpagen/grizzle-text/text"
 import { assert, assertNot, defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
+	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -136,7 +138,7 @@ export type TranslationFeature =
 	| "a capital lowered"
 	| "a non-ASCII letter kept"
 
-export const translationCase: Gen<TranslationCase> = (source) => ({
+const translationCase: Gen<TranslationCase> = (source) => ({
 	map: source.draw(mapOver(translationAlphabet)),
 	texts: source.draw(array(stringsOver(element(translationAlphabet), 8), { min: 1, max: 16 }))
 })
@@ -176,7 +178,7 @@ const deep =
 		"u"
 	]
 
-export const imageCase: Gen<ImageCase> = (source) => {
+const imageCase: Gen<ImageCase> = (source) => {
 	const family = source.draw(int(0, families.length - 1))
 	const f = defined(families[family], "a family")
 	const declared: Gen<readonly [string, Flags]> = weighted([
@@ -268,9 +270,10 @@ interface Planted {
 	readonly unheld: number
 }
 
-export const plantedGen: Gen<Planted> = (source) => {
-	const fault = source.draw(element(faults))
-	return {
+/** The planted case of `fault`, the rest of its parts drawn. */
+const plantedOf =
+	(fault: Fault): Gen<Planted> =>
+	(source) => ({
 		fault,
 		term: translateFaults.has(fault)
 			? "translate"
@@ -280,8 +283,17 @@ export const plantedGen: Gen<Planted> = (source) => {
 		point: source.draw(element(translationAlphabet)),
 		other: source.draw(element(translationAlphabet)),
 		unheld: source.draw(element([0x0, 0xd800, 0xdfff]))
-	}
-}
+	})
+
+/**
+ * The planted faults' space: each fault drawn, and a steered case whose turn aims at a pending fault planted with it
+ * (plantedOf), which the property notes on every draw, so the steered phase reaches every situation in at most as many
+ * cases as there are.
+ */
+export const plantedSpace: Aimed<Planted, Fault> = aimed(
+	(source) => source.draw(plantedOf(source.draw(element(faults)))),
+	Arr.map(faults, (fault) => [fault, plantedOf(fault)] as const)
+)
 
 export const vars: Readonly<Record<string, LeafBinding>> = {
 	v: textColumn,
@@ -295,8 +307,11 @@ export const vars: Readonly<Record<string, LeafBinding>> = {
 
 /**
  * The operand of a cast: the image of a finite language under a drawn map (its members mapped, which its exact image
- * type holds and nothing else), a collapse of a finite language or of any text, any text, or a language whose own
- * automaton passes the analysis bounds, `^[xy]*x[xy]{n}$`, x and y two code points.
+ * type holds and nothing else), a collapse of a finite language or of any text, any text, a language whose own
+ * automaton passes the analysis bounds, `^[xy]*x[xy]{n}$`, x and y two code points, or a periodic language of no
+ * bound, `^(?:xy)*x$`, whose every value reads `^(?:xy)*$`'s automaton along live states and ends one short of
+ * accepting: an inclusion over a language of no byte bound (regex/inclusion.ts included) that took a live state for an
+ * accepting one would never refute it.
  */
 type Operand =
 	| {
@@ -313,6 +328,13 @@ type Operand =
 			readonly y: number
 			readonly count: number
 	  }
+	| { readonly kind: "a periodic language"; readonly x: number; readonly y: number }
+
+/** A periodic language's pattern, `^(?:xy)*x$`, and the target it falls outside of by one character, `^(?:xy)*$`. */
+export const periodicSources = (x: number, y: number): readonly [string, string] => [
+	`^(?:${escapedPoint(x)}${escapedPoint(y)})*${escapedPoint(x)}$`,
+	`^(?:${escapedPoint(x)}${escapedPoint(y)})*$`
+]
 
 /**
  * What it is cast to: a text type, a domain over one whose predicate bounds the length below the image's longest
@@ -339,6 +361,7 @@ export const imageMembers = (operand: Operand): ReadonlyArray<string> | undefine
 		case "a collapse of any text":
 		case "any text":
 		case "a language past the bounds":
+		case "a periodic language":
 			return undefined
 	}
 }
@@ -395,7 +418,7 @@ export const longestOf = (members: ReadonlyArray<string>): number =>
  */
 const castMembers = 64
 
-export const castGen: Gen<readonly [Operand, Target]> = (source) => {
+const castGen: Gen<readonly [Operand, Target]> = (source) => {
 	const language = source.draw(finiteLanguageOver(translationAlphabet, castMembers))
 	const operand = source.draw(
 		weighted<Operand>([
@@ -452,6 +475,7 @@ export type TranslatedInclusion =
 	| "a collapse inside the collapsed texts"
 	| "a refinement past the analysis bounds"
 	| "a parse past the analysis bounds"
+	| "a periodic language outside the target"
 
 /** XML's four white space characters beside no-break space and line separator, which XML does not count, and letters. */
 const spaceAlphabet: Arr.NonEmptyReadonlyArray<number> = [
@@ -459,7 +483,7 @@ const spaceAlphabet: Arr.NonEmptyReadonlyArray<number> = [
 ]
 
 /** A character of the alphabet, the space twice as often as each other one. */
-export const spaceCharacter: Gen<number> = proportional(
+const spaceCharacter: Gen<number> = proportional(
 	Arr.map(spaceAlphabet, (point) => [point === 0x20 ? 2 : 1, constant(point)] as const)
 )
 
@@ -500,7 +524,7 @@ export type CollapseImageFeature =
 	| "a bounded image"
 	| "an image with no white space"
 
-export const collapseCase: Gen<CollapseCase> = (source) => {
+const collapseCase: Gen<CollapseCase> = (source) => {
 	const declared: Gen<readonly [string, Flags]> = weighted([
 		[4, map(patternOver(spaceAlphabet), (p): readonly [string, Flags] => [p, "u"])],
 		[1, (s): readonly [string, Flags] => ["^.*$", s.draw(boolean) ? "su" : "u"]],
@@ -521,3 +545,251 @@ export const collapseCase: Gen<CollapseCase> = (source) => {
 		texts: source.draw(array(stringsOver(spaceCharacter, 8), { min: 1, max: 16 }))
 	}
 }
+
+/** A translation case of the map `from` to `to` over the texts `texts`. */
+const translationOf = (
+	from: ReadonlyArray<number>,
+	to: ReadonlyArray<number>,
+	texts: ReadonlyArray<string>
+): Gen<TranslationCase> => constant<TranslationCase>({ map: { from, to }, texts })
+
+/**
+ * Each situation of the translation property beside the case that reaches it on every draw: `a` mapped to `z` over
+ * `a`, no map over `a`, U+1F600 mapped to `a` over itself, a capital, and É; the situations are read off it, so none
+ * lacks its aim.
+ */
+const translationAims = [
+	["a character replaced", translationOf([0x61], [0x7a], ["a"])],
+	["a character kept", translationOf([], [], ["a"])],
+	["a supplementary character replaced", translationOf([0x1f600], [0x61], ["\u{1f600}"])],
+	["a capital lowered", translationOf([], [], ["A"])],
+	["a non-ASCII letter kept", translationOf([], [], ["\u00c9"])]
+] as const satisfies ReadonlyArray<readonly [TranslationFeature, Gen<TranslationCase>]>
+
+/** The translation property's situations, one per aim. */
+export const translationSituations: ReadonlyArray<TranslationFeature> = Arr.map(
+	translationAims,
+	([f]) => f
+)
+
+/**
+ * The translation property's space: translationCase, and a steered case whose turn aims at a pending situation drawn
+ * at it (translationAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const translationSpace: Aimed<TranslationCase, TranslationFeature> = aimed(
+	translationCase,
+	translationAims
+)
+
+/** An image case of the first family over `source` under `flags`, the map `from` to `to`, probed at `texts`. */
+const imageCaseOf = (
+	source: string,
+	flags: Flags,
+	from: ReadonlyArray<number>,
+	to: ReadonlyArray<number>,
+	texts: ReadonlyArray<string>
+): Gen<ImageCase> => constant<ImageCase>({ family: 0, source, flags, map: { from, to }, texts })
+
+/**
+ * Each situation of the image property beside the case that reaches it on every draw: every text over `a`, a member;
+ * `a` alone over `b`, a non-member of a bounded operand; `a` mapped to `b` over `b`, a member through the moved `a`,
+ * and over `a`, which the operand matches and the image does not hold; every text under the flags su, a wildcard; and
+ * the deep chain with `a` moved to `b`, whose exact image, written out around the moved character, passes the measures.
+ * The situations are read off it, so none lacks its aim.
+ */
+const imageAims = [
+	["an image member", imageCaseOf("^.*$", "u", [], [], ["a"])],
+	["a non-member", imageCaseOf("^a$", "u", [], [], ["b"])],
+	["a member through a moved character", imageCaseOf("^a$", "u", [0x61], [0x62], ["b"])],
+	["a match of the operand outside the image", imageCaseOf("^a$", "u", [0x61], [0x62], ["a"])],
+	["a bounded operand", imageCaseOf("^a$", "u", [], [], ["a"])],
+	["a wildcard operand", imageCaseOf("^.*$", "su", [], [], ["a"])],
+	[
+		"an exact image past the measures",
+		(source) => {
+			const f = defined(families[0], "a family")
+			const [pattern, flags] = source.draw(deep(f.alphabet))
+			return { family: 0, source: pattern, flags, map: { from: [0x61], to: [0x62] }, texts: ["a"] }
+		}
+	]
+] as const satisfies ReadonlyArray<readonly [ImageFeature, Gen<ImageCase>]>
+
+/** The image property's situations, one per aim. */
+export const imageSituations: ReadonlyArray<ImageFeature> = Arr.map(imageAims, ([f]) => f)
+
+/**
+ * The image property's space: imageCase, and a steered case whose turn aims at a pending situation drawn at it
+ * (imageAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const imageSpace: Aimed<ImageCase, ImageFeature> = aimed(imageCase, imageAims)
+
+/** A one-member language of a drawn code point, its member a text of one character. */
+const oneCharacter: Gen<FiniteLanguage> = (source) => {
+	const point = source.draw(element(translationAlphabet))
+	return { source: `^${escapedPoint(point)}$`, members: [String.fromCodePoint(point)] }
+}
+
+/**
+ * A drawn map's image of a one-character language, cast into every text over the image's characters, which holds it,
+ * or into the one text of its member and a drawn character more, which does not.
+ */
+const translatedOne =
+	(inside: boolean): Gen<readonly [Operand, Target]> =>
+	(source) => {
+		const operand: Operand = {
+			kind: "a translated language",
+			language: source.draw(oneCharacter),
+			map: source.draw(mapOver(translationAlphabet))
+		}
+		const image = imageMembers(operand) ?? []
+		const points = Arr.flatMap(image, codePoints)
+		const more = source.draw(element(translationAlphabet))
+		return [
+			operand,
+			{
+				kind: "a text type",
+				source: inside
+					? `^[${Arr.join(Arr.map(points, escapedPoint), "")}]*$`
+					: `^${Arr.join(Arr.map(image, spelled), "")}${escapedPoint(more)}$`
+			}
+		] as const
+	}
+
+/** The language past the analysis bounds over two drawn code points, cast into `target`. */
+const pastBounds =
+	(target: Target): Gen<readonly [Operand, Target]> =>
+	(source) => {
+		const [x, y] = source.draw(shuffled(translationAlphabet, { min: 2, max: 2 }))
+		return [
+			{
+				kind: "a language past the bounds",
+				x: defined(x, "a first code point"),
+				y: defined(y, "a second code point"),
+				count: source.draw(int(11, 13))
+			},
+			target
+		] as const
+	}
+
+/**
+ * Each situation of the cast property beside the case that reaches it on every draw: one character's image cast into
+ * every text over its characters, and into the one text of it and a character more; any text cast into a domain whose
+ * predicate nothing proves, and into the texts of `a`; the collapse of any text into the collapsed texts; and the
+ * language past the bounds cast into a text type and into a numeric. The situations are read off it, so none lacks its
+ * aim.
+ */
+const castAims = [
+	["an image inside the target", translatedOne(true)],
+	["an image outside the target", translatedOne(false)],
+	[
+		"a domain's predicate unproved",
+		constant<readonly [Operand, Target]>([
+			{ kind: "any text" },
+			{ kind: "a domain over a text type", source: "^a*$", below: 0 }
+		])
+	],
+	[
+		"any text outside the target",
+		constant<readonly [Operand, Target]>([
+			{ kind: "any text" },
+			{ kind: "a text type", source: "^a*$" }
+		])
+	],
+	[
+		"a collapse inside the collapsed texts",
+		constant<readonly [Operand, Target]>([
+			{ kind: "a collapse of any text" },
+			{ kind: "the collapsed texts" }
+		])
+	],
+	["a refinement past the analysis bounds", pastBounds({ kind: "a text type", source: "^a*$" })],
+	["a parse past the analysis bounds", pastBounds({ kind: "a numeric", precision: 20, scale: 0 })],
+	[
+		"a periodic language outside the target",
+		(source) => {
+			const [x, y] = source.draw(shuffled(translationAlphabet, { min: 2, max: 2 }))
+			const operand: Operand = {
+				kind: "a periodic language",
+				x: defined(x, "a first code point"),
+				y: defined(y, "a second code point")
+			}
+			return [
+				operand,
+				{ kind: "a text type", source: periodicSources(operand.x, operand.y)[1] }
+			] as const
+		}
+	]
+] as const satisfies ReadonlyArray<readonly [TranslatedInclusion, Gen<readonly [Operand, Target]>]>
+
+/** The cast property's situations, one per aim. */
+export const castSituations: ReadonlyArray<TranslatedInclusion> = Arr.map(castAims, ([f]) => f)
+
+/**
+ * The cast property's space: castGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (castAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const castSpace: Aimed<readonly [Operand, Target], TranslatedInclusion> = aimed(
+	castGen,
+	castAims
+)
+
+/**
+ * Each situation of the XML white space property beside the texts that reach it on every draw: a run of two spaces, a
+ * leading space, a no-break space between letters, and a tab; the situations are read off it, so none lacks its aim.
+ */
+const spaceAims = [
+	["a run folded", constant(["a  b"])],
+	["an end trimmed", constant([" a"])],
+	["a no-break space kept", constant(["a\u00a0b"])],
+	["a character replaced", constant(["a\tb"])]
+] as const satisfies ReadonlyArray<readonly [CollapseFeature, Gen<ReadonlyArray<string>>]>
+
+/** The XML white space property's situations, one per aim. */
+export const spaceSituations: ReadonlyArray<CollapseFeature> = Arr.map(spaceAims, ([f]) => f)
+
+/**
+ * The XML white space property's space: up to 24 texts of up to 10 characters dense in white space, and a steered case
+ * whose turn aims at a pending situation drawn at it (spaceAims), so the steered phase reaches every situation in at
+ * most as many cases as there are.
+ */
+export const spaceTexts: Aimed<ReadonlyArray<string>, CollapseFeature> = aimed(
+	array(stringsOver(spaceCharacter, 10), { min: 1, max: 24 }),
+	spaceAims
+)
+
+/**
+ * One to six of `a` and `b`, a bounded language of no white space whose collapse is itself, its image exact, probed at
+ * `a`, a member, and at é, which it does not hold.
+ */
+const lettersCase = constant<CollapseCase>({
+	source: "^[ab]{1,6}$",
+	flags: "u",
+	texts: ["a", "\u00e9"]
+})
+
+/**
+ * Each situation of the collapse image property beside the case that reaches it on every draw (lettersCase, which
+ * reaches all five); the situations are read off it, so none lacks its aim.
+ */
+const collapseAims = [
+	["an image member", lettersCase],
+	["an image non-member", lettersCase],
+	["an exact image", lettersCase],
+	["a bounded image", lettersCase],
+	["an image with no white space", lettersCase]
+] as const satisfies ReadonlyArray<readonly [CollapseImageFeature, Gen<CollapseCase>]>
+
+/** The collapse image property's situations, one per aim. */
+export const collapseSituations: ReadonlyArray<CollapseImageFeature> = Arr.map(
+	collapseAims,
+	([f]) => f
+)
+
+/**
+ * The collapse image property's space: collapseCase, and a steered case whose turn aims at a pending situation drawn
+ * at it (collapseAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const collapseSpace: Aimed<CollapseCase, CollapseImageFeature> = aimed(
+	collapseCase,
+	collapseAims
+)

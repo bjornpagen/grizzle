@@ -38,7 +38,7 @@ import {
 	v
 } from "#test/support/unit/compute/support.ts"
 import {
-	caseGen,
+	factSpace,
 	type Feature,
 	guardKinds,
 	impliedFacts,
@@ -47,11 +47,23 @@ import {
 	situations
 } from "#test/unit/compute/facts.fixtures.ts"
 
-/** A domain's facts are exactly the facts its proves declares, each of which its predicate implies. Its budget is its suite's before it was a property (test/unit/compute/facts.test.ts at 4ca3036a): 400 runs and 600 steered cases. */
+/**
+ * A domain's facts are exactly the facts its proves declares, each of which its predicate implies.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/facts.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/facts.test.ts at 4ca3036a); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction (facts.fixtures.ts
+ *   factSpace: a base, predicate, declaration, need and form fixed for each situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
+ */
 export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredicateImplies =
-	property.explore(caseGen, {
+	property.explore(factSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 600 },
+		budget: { runs: 400, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, c: Case<Feature>) =>

@@ -19,7 +19,6 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Result } from "effect"
 import { ParamId } from "#compiler/core/ids.ts"
@@ -30,23 +29,34 @@ import { constantEnv, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
 import { baseParams, lowerWith, param, spelledExpr, v } from "#test/support/unit/compute/support.ts"
 import {
 	declaring,
-	guardedOperations,
+	guardedSpace,
 	type GuardFeature,
 	guardSituations,
-	literalCaseGen,
+	literalSpace,
 	literalOf,
 	preconditionOf,
 	type RefusalFeature,
 	refusalSituations,
-	type Subject,
 	violates
 } from "#test/support/unit/compute/totality.fixtures.ts"
 
-/** Totality refuses a partial operation over literals exactly where their values leave it undefined. Its budget is its suite's before it was a property (test/unit/compute/totality.test.ts at 4ca3036a): 600 runs and 600 steered cases. */
+/**
+ * Totality refuses a partial operation over literals exactly where their values leave it undefined.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/totality.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 600, its suite's before it was a property (test/unit/compute/totality.test.ts at 4ca3036a); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (test/support/unit/compute/totality.fixtures.ts literalSpace: each operation over literal ones or a parameter, and each source), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const totalityRefusesAPartialOperationOverLiteralsExactlyWhereTheirValuesLeaveItUndefined =
-	property.explore(literalCaseGen, {
+	property.explore(literalSpace, {
 		needs: {},
-		budget: { runs: 600, steered: 600 },
+		budget: { runs: 600, steered: refusalSituations.length },
 		situations: refusalSituations satisfies ReadonlyArray<Reached<RefusalFeature>>,
 		check:
 			(_, c: Case<RefusalFeature>) =>
@@ -122,96 +132,94 @@ export const totalityRefusesAPartialOperationOverLiteralsExactlyWhereTheirValues
 		]
 	})
 
-/** Totality computes a guard's branch exactly where the guard holds, over columns and parameters. Its budget is its suite's before it was a property (test/unit/compute/totality.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * Totality computes a guard's branch exactly where the guard holds, over columns and parameters.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/totality.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/compute/totality.test.ts at 4ca3036a); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (test/support/unit/compute/totality.fixtures.ts guardedSpace: each form over operands its guard holds over and fails over, and each subject),
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
+ */
 export const totalityComputesAGuardsBranchExactlyWhereTheGuardHoldsOverColumnsAndParameters =
-	property.explore(
-		(source) => {
-			const form = source.draw(element(guardedOperations))
-			return {
-				form,
-				subject: source.draw(element<Subject>(["columns", "parameters"])),
-				a: source.draw(form.field.literals),
-				b: source.draw(form.field.literals)
-			}
+	property.explore(guardedSpace, {
+		needs: {},
+		budget: { runs: 300, steered: guardSituations.length },
+		situations: guardSituations satisfies ReadonlyArray<Reached<GuardFeature>>,
+		check:
+			(_, c: Case<GuardFeature>) =>
+			({ form, subject, a, b }) =>
+				Effect.sync(() => {
+					c.note(`over ${subject}`)
+					const columns = {
+						a: { kind: "column", type: form.field.scalar } as const,
+						b: { kind: "column", type: form.field.scalar } as const
+					}
+					const operand = (name: string) =>
+						subject === "parameters" ? param(name, form.field) : v(name, form.field)
+					const term = form.build(operand("a"), operand("b")).expr
+					const lowered = succeeded(
+						lowerWith("query", spelledExpr(term), columns, false, baseParams),
+						`${form.name} compiles over ${subject}`
+					)
+					const literal = (x: LiteralDesc) =>
+						lowerWith(
+							"query",
+							spelledExpr(v("a", form.field).expr),
+							{ a: literalOf(form.field, x) },
+							false,
+							baseParams
+						)
+					const [la, lb] = [literal(a), literal(b)]
+					if (!la.ok || !lb.ok) {
+						return
+					}
+					const values = [
+						evaluate(la.value.root.expr, constantEnv),
+						evaluate(lb.value.root.expr, constantEnv)
+					]
+					const [va, vb] = values
+					if (
+						va === undefined ||
+						vb === undefined ||
+						!Result.isSuccess(va) ||
+						!Result.isSuccess(vb)
+					) {
+						return
+					}
+					const row = evaluate(lowered.root.expr, {
+						kind: "row",
+						column: (ref) =>
+							ref.name === "a" ? va.success : ref.name === "b" ? vb.success : undefined,
+						param: (id) =>
+							id === ParamId("a") ? va.success : id === ParamId("b") ? vb.success : undefined,
+						regexMember: () => false
+					})
+					const holds = form.holds(a, b)
+					c.note(`${form.name}: the guard ${holds ? "holds" : "fails"}`)
+					assert.ok(
+						Result.isSuccess(row) || row.failure.kind !== "undefined",
+						`${form.name}: the host meets an undefined operation`
+					)
+					if (!holds) {
+						assert.ok(Result.isSuccess(row), `${form.name}: the other value where the guard fails`)
+					}
+				}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the reference evaluator over each row (test/support/oracle/evaluate/catalog.ts)"
 		},
-		{
-			needs: {},
-			budget: { runs: 300, steered: 300 },
-			situations: guardSituations satisfies ReadonlyArray<Reached<GuardFeature>>,
-			check:
-				(_, c: Case<GuardFeature>) =>
-				({ form, subject, a, b }) =>
-					Effect.sync(() => {
-						c.note(`over ${subject}`)
-						const columns = {
-							a: { kind: "column", type: form.field.scalar } as const,
-							b: { kind: "column", type: form.field.scalar } as const
-						}
-						const operand = (name: string) =>
-							subject === "parameters" ? param(name, form.field) : v(name, form.field)
-						const term = form.build(operand("a"), operand("b")).expr
-						const lowered = succeeded(
-							lowerWith("query", spelledExpr(term), columns, false, baseParams),
-							`${form.name} compiles over ${subject}`
-						)
-						const literal = (x: LiteralDesc) =>
-							lowerWith(
-								"query",
-								spelledExpr(v("a", form.field).expr),
-								{ a: literalOf(form.field, x) },
-								false,
-								baseParams
-							)
-						const [la, lb] = [literal(a), literal(b)]
-						if (!la.ok || !lb.ok) {
-							return
-						}
-						const values = [
-							evaluate(la.value.root.expr, constantEnv),
-							evaluate(lb.value.root.expr, constantEnv)
-						]
-						const [va, vb] = values
-						if (
-							va === undefined ||
-							vb === undefined ||
-							!Result.isSuccess(va) ||
-							!Result.isSuccess(vb)
-						) {
-							return
-						}
-						const row = evaluate(lowered.root.expr, {
-							kind: "row",
-							column: (ref) =>
-								ref.name === "a" ? va.success : ref.name === "b" ? vb.success : undefined,
-							param: (id) =>
-								id === ParamId("a") ? va.success : id === ParamId("b") ? vb.success : undefined,
-							regexMember: () => false
-						})
-						const holds = form.holds(a, b)
-						c.note(`${form.name}: the guard ${holds ? "holds" : "fails"}`)
-						assert.ok(
-							Result.isSuccess(row) || row.failure.kind !== "undefined",
-							`${form.name}: the host meets an undefined operation`
-						)
-						if (!holds) {
-							assert.ok(
-								Result.isSuccess(row),
-								`${form.name}: the other value where the guard fails`
-							)
-						}
-					}),
-			oracle: {
-				kind: "second-implementation",
-				name: "the reference evaluator over each row (test/support/oracle/evaluate/catalog.ts)"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/scalar/compute/typing.ts",
-					original: "\t\treturn this.conditional(guard.predicate, onTrue, onFalse, at)",
-					replacement: "\t\treturn this.conditional(guard.predicate, onFalse, onTrue, at)",
-					why: "A computeCore.when lowers its branches swapped, so the guard's branch is computed where the guard fails; the guarded forms' property fails."
-				}
-			]
-		}
-	)
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\treturn this.conditional(guard.predicate, onTrue, onFalse, at)",
+				replacement: "\t\treturn this.conditional(guard.predicate, onFalse, onTrue, at)",
+				why: "A computeCore.when lowers its branches swapped, so the guard's branch is computed where the guard fails; the guarded forms' property fails."
+			}
+		]
+	})

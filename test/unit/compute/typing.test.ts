@@ -23,6 +23,7 @@ import {
 	descriptions,
 	type Feature,
 	recorded,
+	situations,
 	vars
 } from "#test/unit/compute/typing.fixtures.ts"
 
@@ -30,16 +31,21 @@ import {
  * Two recorded nodes compute one value one way exactly where their emissions state one computation: one kind, one
  * source, one overload, one literal and the same arguments.
  *
- * Budget: 600 runs and 1000 steered cases, at well under a millisecond each.
+ * @limitKind derived
+ * @owner test/unit/compute/typing.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 600, as the property stated them, at well under a millisecond each; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (typing.fixtures.ts
+ *   descriptions: one computation twice in a sum, and two operations over one argument list), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const twoRecordedNodesComputeOneValueOneWayExactlyWhereTheirEmissionsStateOneComputation =
 	property.explore(descriptions, {
 		needs: {},
-		budget: { runs: 600, steered: 1000 },
-		situations: [
-			"a computation recorded twice",
-			"two computations of one kind over one argument list"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 600, steered: situations.length },
+		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (desc) =>
 			Effect.sync(() => {
 				const lowered = lowerWith("query", desc, vars, false, baseParams)

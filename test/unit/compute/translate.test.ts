@@ -35,7 +35,6 @@ import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/reg
 import { codePoints, codePointsText, collapsed } from "@bjornpagen/grizzle-text/text"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -58,11 +57,12 @@ import {
 	testPg,
 	v
 } from "#test/support/unit/compute/support.ts"
-import { stringsOver } from "#test/support/unit/text/generators.ts"
 import {
 	byDefinition,
-	castGen,
-	collapseCase,
+	castSituations,
+	castSpace,
+	collapseSituations,
+	collapseSpace,
 	collapsedTexts,
 	type CollapseFeature,
 	type CollapseImageFeature,
@@ -70,7 +70,8 @@ import {
 	escapedPoint,
 	type Fault,
 	faults,
-	imageCase,
+	imageSituations,
+	imageSpace,
 	type ImageFeature,
 	imageMembers,
 	type TranslatedInclusion,
@@ -78,31 +79,40 @@ import {
 	isXmlSpace,
 	longestOf,
 	mapped,
-	plantedGen,
+	periodicSources,
+	plantedSpace,
 	preimages,
-	spaceCharacter,
+	spaceSituations,
+	spaceTexts,
 	text,
 	textColumn,
 	translation,
-	translationCase,
+	translationSituations,
+	translationSpace,
 	type TranslationFeature,
 	values,
 	variable,
 	vars
 } from "#test/unit/compute/translate.fixtures.ts"
 
-/** Text.translate and Text.lowerAscii translate and lowerAscii agree with the map on the host and in the reference. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii translate and lowerAscii agree with the map on the host and in the reference.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts translationSpace: a map and a text built for each situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMapOnTheHostAndInTheReference =
-	property.explore(translationCase, {
+	property.explore(translationSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a character replaced",
-			"a character kept",
-			"a supplementary character replaced",
-			"a capital lowered",
-			"a non-ASCII letter kept"
-		] satisfies ReadonlyArray<Reached<TranslationFeature>>,
+		budget: { runs: 300, steered: translationSituations.length },
+		situations: translationSituations satisfies ReadonlyArray<Reached<TranslationFeature>>,
 		check: (_, k: Case<TranslationFeature>) => (c) =>
 			Effect.sync(() => {
 				const from = codePointsText(c.map.from)
@@ -177,20 +187,24 @@ export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMap
 		]
 	})
 
-/** Text.translate and Text.lowerAscii types a translation as text of exactly the image of its operand's language. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii types a translation as text of exactly the image of its operand's language.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts imageSpace: an operand, a map and a text built for each situation), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheImageOfItsOperandsLanguage =
-	property.explore(imageCase, {
+	property.explore(imageSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"an image member",
-			"a non-member",
-			"a member through a moved character",
-			"a match of the operand outside the image",
-			"a bounded operand",
-			"a wildcard operand",
-			"an exact image past the measures"
-		] satisfies ReadonlyArray<Reached<ImageFeature>>,
+		budget: { runs: 400, steered: imageSituations.length },
+		situations: imageSituations satisfies ReadonlyArray<Reached<ImageFeature>>,
 		check: (_, k: Case<ImageFeature>) => (c) =>
 			Effect.sync(() => {
 				const declared = analyzeText(
@@ -291,11 +305,24 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
 		]
 	})
 
-/** Text.translate and Text.lowerAscii refuses each fault planted in a valid translation or collapse by its reason and place, and compiles the term without it. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 300 runs and 400 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii refuses each fault planted in a valid translation or collapse by its reason and
+ * place, and compiles the term without it.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts plantedSpace: the fault planted, which the property notes), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTranslationOrCollapseByItsReasonAndPlaceAndCompilesTheTermWithoutIt =
-	property.explore(plantedGen, {
+	property.explore(plantedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 400 },
+		budget: { runs: 300, steered: faults.length },
 		situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 		check: (_, k: Case<Fault>) => (p) =>
 			Effect.sync(() => {
@@ -448,20 +475,25 @@ export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTransl
 		]
 	})
 
-/** Text.translate and Text.lowerAscii proves a cast into a refined text exactly by the image's inclusion, and names the analysis bounds it cannot pass. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 200 runs and 400 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii proves a cast into a refined text exactly by the image's inclusion, and names the
+ * analysis bounds it cannot pass.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts castSpace: an operand and a target built for each situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByTheImagesInclusionAndNamesTheAnalysisBoundsItCannotPass =
-	property.explore(castGen, {
+	property.explore(castSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
-		situations: [
-			"an image inside the target",
-			"an image outside the target",
-			"a domain's predicate unproved",
-			"any text outside the target",
-			"a collapse inside the collapsed texts",
-			"a refinement past the analysis bounds",
-			"a parse past the analysis bounds"
-		] satisfies ReadonlyArray<Reached<TranslatedInclusion>>,
+		budget: { runs: 200, steered: castSituations.length },
+		situations: castSituations satisfies ReadonlyArray<Reached<TranslatedInclusion>>,
 		check:
 			(_, k: Case<TranslatedInclusion>) =>
 			([operand, target]) =>
@@ -470,7 +502,9 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 					const past =
 						operand.kind === "a language past the bounds"
 							? `^[${escapedPoint(operand.x)}${escapedPoint(operand.y)}]*${escapedPoint(operand.x)}[${escapedPoint(operand.x)}${escapedPoint(operand.y)}]{${operand.count}}$`
-							: "^.*$"
+							: operand.kind === "a periodic language"
+								? periodicSources(operand.x, operand.y)[0]
+								: "^.*$"
 					const finite =
 						operand.kind === "a translated language" || operand.kind === "a collapsed language"
 							? operand.language
@@ -565,6 +599,14 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 						k.note("any text outside the target")
 						return
 					}
+					if (operand.kind === "a periodic language") {
+						const [, period] = periodicSources(operand.x, operand.y)
+						if (target.source === period) {
+							refused(cast, "PartialOperation", label)
+							k.note("a periodic language outside the target")
+						}
+						return
+					}
 					const image = imageMembers(operand)
 					if (image === undefined) {
 						return
@@ -611,17 +653,24 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 		]
 	})
 
-/** Text.translate and Text.lowerAscii collapse and replaceWhitespace agree with XML Schema's definition. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii collapse and replaceWhitespace agree with XML Schema's definition.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts spaceTexts: a text built for each situation), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWithXMLSchemasDefinition =
-	property.explore(array(stringsOver(spaceCharacter, 10), { min: 1, max: 24 }), {
+	property.explore(spaceTexts, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: [
-			"a run folded",
-			"an end trimmed",
-			"a no-break space kept",
-			"a character replaced"
-		] satisfies ReadonlyArray<Reached<CollapseFeature>>,
+		budget: { runs: 200, steered: spaceSituations.length },
+		situations: spaceSituations satisfies ReadonlyArray<Reached<CollapseFeature>>,
 		check: (_, k: Case<CollapseFeature>) => (texts) =>
 			Effect.sync(() => {
 				const lowered = (term: { readonly expr: OpenExpr }) =>
@@ -680,18 +729,24 @@ export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWith
 		]
 	})
 
-/** Text.translate and Text.lowerAscii types a collapse as text holding its image within the operand's length bound. Its budget is its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * Text.translate and Text.lowerAscii types a collapse as text holding its image within the operand's length bound.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/translate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (translate.fixtures.ts collapseSpace: one to six of a and b, probed at a member and a non-member), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
+ */
 export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWithinTheOperandsLengthBound =
-	property.explore(collapseCase, {
+	property.explore(collapseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"an image member",
-			"an image non-member",
-			"an exact image",
-			"a bounded image",
-			"an image with no white space"
-		] satisfies ReadonlyArray<Reached<CollapseImageFeature>>,
+		budget: { runs: 400, steered: collapseSituations.length },
+		situations: collapseSituations satisfies ReadonlyArray<Reached<CollapseImageFeature>>,
 		check: (_, k: Case<CollapseImageFeature>) => (c) =>
 			Effect.sync(() => {
 				if (!analyzeText([{ source: c.source, flags: c.flags }], SourceLoc("str.regex", [])).ok) {

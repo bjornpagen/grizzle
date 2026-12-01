@@ -14,23 +14,35 @@ import { Array as Arr, Effect } from "effect"
 import { describeOp } from "#compiler/ir/expr.ts"
 import {
 	atLibmEnd,
-	caseGen,
 	evaluated,
 	isDeclined,
 	libmUlps,
 	numericPower,
 	outcome,
-	type PowerFeature
+	type PowerFeature,
+	powerSpace,
+	situations
 } from "#test/unit/compute/evaluation.fixtures.ts"
 
-/** The oracle's classes of evaluation claims numeric power's outcome only where both ends of the libm error model give it. Its budget is its suite's before it was a property (test/unit/compute/evaluation.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * The oracle's classes of evaluation claims numeric power's outcome only where both ends of the libm error model give
+ * it.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/evaluation.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/compute/evaluation.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (evaluation.fixtures.ts powerSpace: a small power of two, or a planted decline), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
+ */
 export const theOraclesClassesOfEvaluationClaimsNumericPowersOutcomeOnlyWhereBothEndsOfTheLibmErrorModelGiveIt =
-	property.explore(caseGen, {
+	property.explore(powerSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: ["outcome claimed at both ends", "declined"] satisfies ReadonlyArray<
-			Reached<PowerFeature>
-		>,
+		budget: { runs: 300, steered: situations.length },
+		situations: situations satisfies ReadonlyArray<Reached<PowerFeature>>,
 		check: (_, c: Case<PowerFeature>) => (power) =>
 			Effect.sync(() => {
 				const result = evaluated(power)

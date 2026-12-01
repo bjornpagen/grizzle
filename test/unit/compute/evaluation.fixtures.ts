@@ -1,6 +1,6 @@
 /** What the properties of evaluation.test.ts read: its spaces, models and helpers. */
 
-import { type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, String as Str } from "effect"
 import { ParamId } from "#compiler/core/ids.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -102,7 +102,7 @@ const plantedDeclineGen: Gen<PowerCase> = (source) => {
 	}
 }
 
-export const caseGen: Gen<PowerCase> = weighted([
+const caseGen: Gen<PowerCase> = weighted([
 	[5, drawnCaseGen],
 	[1, plantedDeclineGen]
 ])
@@ -174,3 +174,38 @@ export const outcome = (r: CatalogResult): string => {
 }
 
 export type PowerFeature = "outcome claimed at both ends" | "declined"
+
+/** The property's situations: an outcome claimed at both ends of the libm error model, and a declined one. */
+export const situations = [
+	"outcome claimed at both ends",
+	"declined"
+] as const satisfies ReadonlyArray<PowerFeature>
+
+/**
+ * A small power of two at a small integer exponent, 2^1 to 2^6: an exact result whose estimate is far from any
+ * integer's boundary at either libm end, so its outcome is claimed at both.
+ */
+const exactPowerGen: Gen<PowerCase> = (source) => ({
+	base: succeeded(Numeric.fromBigInt(2n)),
+	exponent: succeeded(Numeric.fromBigInt(BigInt(source.draw(int(1, 6))))),
+	planted: false
+})
+
+/** A case that reaches `feature` on every draw. */
+const aimOf = (feature: PowerFeature): Gen<PowerCase> => {
+	switch (feature) {
+		case "outcome claimed at both ends":
+			return exactPowerGen
+		case "declined":
+			return plantedDeclineGen
+	}
+}
+
+/**
+ * The power property's space: drawn operands and planted declines, and a steered case whose turn aims at a pending
+ * situation drawn at it (aimOf), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const powerSpace: Aimed<PowerCase, PowerFeature> = aimed(
+	caseGen,
+	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
+)

@@ -41,9 +41,8 @@ import {
 	boundedTargets,
 	byteCaseSpace,
 	type ByteFeature,
-	byteRoutes,
+	byteSituations,
 	bytesOf,
-	caseGen,
 	castUnder,
 	chained,
 	type Feature,
@@ -64,7 +63,8 @@ import {
 	operandPattern,
 	projected,
 	relationOf,
-	routes,
+	guardSituations,
+	guardSpace,
 	stepped,
 	type TokenCase,
 	tokenCastSchema,
@@ -80,15 +80,25 @@ import {
 /** A pattern automaton's minimization at the text analysis's bounds, what an inclusion compares. */
 const minimal = (nfa: Nfa): DfaOutcome => minimalDfa(nfa, regexDfaLimits)
 
-/** A guard over a transformed text proves a partial operation exactly when the transform's image and the guard's pattern together lie inside its form. Its budget is its suite's before it was a property (test/unit/compute/transformed-guard.test.ts at 4ca3036a): 800 runs and 800 steered cases. */
+/**
+ * A guard over a transformed text proves a partial operation exactly when the transform's image and the guard's pattern
+ * together lie inside its form.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/transformed-guard.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 800, its suite's before it was a property (test/unit/compute/transformed-guard.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (transformed-guard.fixtures.ts guardSpace: each route under a guard that proves the integer form alone, and under
+ *   one of letters), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTransformsImageAndTheGuardsPatternTogetherLieInsideItsForm =
-	property.explore(caseGen, {
+	property.explore(guardSpace, {
 		needs: {},
-		budget: { runs: 800, steered: 800 },
-		situations: Arr.flatMap(routes, (r): Arr.NonEmptyReadonlyArray<Feature> => [
-			`${r} admitted`,
-			`${r} refused`
-		]) satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 800, steered: guardSituations.length },
+		situations: guardSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, run: CaseOf<Feature>) => (c) =>
 			Effect.sync(() => {
 				if (!analyzeText([{ source: c.guard, flags: "u" }], SourceLoc("guard", [])).ok) {
@@ -136,24 +146,25 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 		]
 	})
 
-/** A transformed text's byte bound admits a cast into a bounded text exactly when the bound its operations prove and their language fit it. Its budget is its suite's before it was a property (test/unit/compute/transformed-guard.test.ts at 4ca3036a): 400 runs and 800 steered cases. */
+/**
+ * A transformed text's byte bound admits a cast into a bounded text exactly when the bound its operations prove and
+ * their language fit it.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/transformed-guard.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/transformed-guard.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (transformed-guard.fixtures.ts byteCaseSpace: each route cast into every text with room or a byte short, and a case
+ *   built for each other situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenTheBoundItsOperationsProveAndTheirLanguageFitIt =
 	property.explore(byteCaseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 800 },
-		situations: [
-			...Arr.flatMap(byteRoutes, (r): Arr.NonEmptyReadonlyArray<ByteFeature> => [
-				`${r} admitted`,
-				`${r} refused`
-			]),
-			"a translation to wider characters",
-			"fewer characters than bytes",
-			"a refusal by the bound alone",
-			"a refusal by the pattern alone",
-			"an admission at its bound",
-			"a chain of two",
-			["collapse admitted", "an admission by a guard of its bytes alone"]
-		] satisfies ReadonlyArray<Reached<ByteFeature>>,
+		budget: { runs: 400, steered: byteSituations.length },
+		situations: byteSituations satisfies ReadonlyArray<Reached<ByteFeature>>,
 		check: (_, run: CaseOf<ByteFeature>) => (c) =>
 			Effect.sync(() => {
 				const operand = operandPattern(c.operand)

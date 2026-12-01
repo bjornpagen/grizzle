@@ -1,7 +1,8 @@
 /** What the properties of total.test.ts read: its spaces, models and helpers. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type Aimed, aimed, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { type Aimed, aimed, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr } from "effect"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -257,15 +258,6 @@ const resourceBoundGen: Gen<PredicateCase> = (source) =>
 		}))
 	)
 
-/**
- * The predicates, aimed at the verdicts a drawn term reaches about one case in a hundred: a zero divisor, and a product
- * past numeric's digits.
- */
-export const predicateSpace: Aimed<PredicateCase, FragmentFeature> = aimed(predicateGen, [
-	["a zero divisor refused", zeroDivisorGen],
-	["agreed: ResourceBound", resourceBoundGen]
-])
-
 const literalExpr = (value: LiteralDesc): ExprDesc => ({ kind: "literal", value })
 
 /** A term with VALUE rendered as `leaf`. */
@@ -449,3 +441,133 @@ export const verdictOf = (r: Result.Result<unknown, CompileError>): Verdict =>
 			: r.error.reason._tag
 
 export const Cents = testDomain("Cents", testPg.bigint, (x) => computeCore.ge(x, 0n))
+
+const value: Term = { kind: "value" }
+
+/** VALUE of `base` under `op` beside a literal of it, `value op literal`. */
+const besideLiteral =
+	(base: Base, fn: Binary): Gen<Term> =>
+	(source) => ({
+		kind: "binary",
+		fn,
+		left: value,
+		right: { kind: "literal", value: source.draw(element(literalsOf(base))) }
+	})
+
+/** `fn` of VALUE and VALUE: least and greatest take two terms of one type, where a literal beside VALUE is no term. */
+const ofValueTwice = (fn: "least" | "greatest"): Term => ({
+	kind: "binary",
+	fn,
+	left: value,
+	right: value
+})
+
+/** A predicate over `base` reading `read`, its term VALUE: both modes admit it over VALUE, a check refuses the read. */
+const readingCase =
+	(read: Read): Gen<PredicateCase> =>
+	(source) => ({
+		base: "bigint",
+		op: source.draw(element(compareOps)),
+		left: value,
+		right: source.draw(element(literalsOf("bigint"))),
+		read
+	})
+
+/**
+ * Each situation of the check fragment's property beside the case that reaches it on every draw: VALUE compared with a
+ * literal of bigint, admitted by both modes; a zero divisor; a product past numeric's digits; least of VALUE and a
+ * literal, which is no term of its type; a conditional over bigint, and least and greatest of VALUE with itself; abs
+ * and sign of a float; round of a numeric; float and money arithmetic over VALUE; and a parameter and a variable read
+ * where VALUE is. The situations are read off it, so none lacks its aim.
+ */
+const fragmentAims = [
+	["agreed: admitted", valuePredicate("bigint", constant(value))],
+	["agreed: PartialOperation", zeroDivisorGen],
+	["agreed: ResourceBound", resourceBoundGen],
+	["agreed: MalformedDescription", valuePredicate("bigint", besideLiteral("bigint", "least"))],
+	["a zero divisor refused", zeroDivisorGen],
+	[
+		"a conditional admitted",
+		valuePredicate("bigint", (source) => ({
+			kind: "cond",
+			op: source.draw(element(["lt", "eq"] as const)),
+			left: value,
+			whenTrue: { kind: "literal", value: 1n },
+			whenFalse: value
+		}))
+	],
+	["least admitted", valuePredicate("bigint", constant(ofValueTwice("least")))],
+	["greatest admitted", valuePredicate("bigint", constant(ofValueTwice("greatest")))],
+	[
+		"abs and sign of a float admitted",
+		valuePredicate("double", (source) => ({
+			kind: "unary",
+			fn: source.draw(element(["abs", "sign"] as const)),
+			arg: value
+		}))
+	],
+	[
+		"round refused in a check",
+		valuePredicate("numeric", constant<Term>({ kind: "unary", fn: "round", arg: value }))
+	],
+	["float arithmetic refused in a check", valuePredicate("double", besideLiteral("double", "add"))],
+	["money arithmetic refused in a check", valuePredicate("money", besideLiteral("money", "add"))],
+	["a parameter refused in a check", readingCase("parameter")],
+	["a variable refused in a check", readingCase("variable")]
+] as const satisfies ReadonlyArray<readonly [FragmentFeature, Gen<PredicateCase>]>
+
+/** The check fragment's property's situations, one per aim. */
+export const fragmentSituations: ReadonlyArray<FragmentFeature> = Arr.map(fragmentAims, ([f]) => f)
+
+/**
+ * The predicates, and a steered case whose turn aims at a pending situation drawn at it (fragmentAims), so the steered
+ * phase reaches every situation in at most as many cases as there are.
+ */
+export const predicateSpace: Aimed<PredicateCase, FragmentFeature> = aimed(
+	predicateGen,
+	fragmentAims
+)
+
+/** Where the DomainLiteral property's literal stands: opposite Cents in a comparison, or beside it in arithmetic. */
+type LiteralSite = "compare" | "arithmetic"
+
+/** A DomainLiteral case: a bigint literal at a site beside a Cents term. */
+export interface LiteralCase {
+	readonly n: bigint
+	readonly site: LiteralSite
+}
+
+export type LiteralFeature = `${LiteralSite} ${"admitted" | "refused"}`
+
+/** A literal drawn by `n` at a site drawn by `site`. */
+const literalCase =
+	(n: Gen<bigint>, site: Gen<LiteralSite>): Gen<LiteralCase> =>
+	(source) => ({ n: source.draw(n), site: source.draw(site) })
+
+const admittedLiteral = bigint(0n, 1000n)
+
+const refusedLiteral = bigint(-1000n, -1n)
+
+/**
+ * Each situation of the DomainLiteral property beside the case that reaches it on every draw: a literal Cents admits,
+ * at least zero, or one it refuses, below, at each site; the situations are read off it, so none lacks its aim.
+ */
+const literalAims = [
+	["compare admitted", literalCase(admittedLiteral, constant<LiteralSite>("compare"))],
+	["compare refused", literalCase(refusedLiteral, constant<LiteralSite>("compare"))],
+	["arithmetic admitted", literalCase(admittedLiteral, constant<LiteralSite>("arithmetic"))],
+	["arithmetic refused", literalCase(refusedLiteral, constant<LiteralSite>("arithmetic"))]
+] as const satisfies ReadonlyArray<readonly [LiteralFeature, Gen<LiteralCase>]>
+
+/** The DomainLiteral property's situations, one per aim. */
+export const literalSituations: ReadonlyArray<LiteralFeature> = Arr.map(literalAims, ([f]) => f)
+
+/**
+ * The DomainLiteral property's space: a literal of -1000 to 1000 at either site, and a steered case whose turn aims at
+ * a pending situation drawn at it (literalAims), so the steered phase reaches every situation in at most as many cases
+ * as there are.
+ */
+export const literalSpace: Aimed<LiteralCase, LiteralFeature> = aimed(
+	literalCase(bigint(-1000n, 1000n), element<LiteralSite>(["compare", "arithmetic"])),
+	literalAims
+)

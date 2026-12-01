@@ -16,9 +16,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, oneOf } from "@bjornpagen/testing/gen"
-import { drawnFeature, passed, WILD_KINDS } from "@bjornpagen/testing/lsw"
+import { drawnFeature, passed } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { int8Max, int8Min } from "#compiler/ir/carriers.ts"
 import { sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -28,7 +28,8 @@ import { testPg, testRange, v } from "#test/support/unit/compute/support.ts"
 import {
 	binary,
 	type BinaryOp,
-	boundaryCaseGen,
+	boundarySituations,
+	boundarySpace,
 	type BoundaryFeature,
 	type BuilderCase,
 	type BuilderFeature,
@@ -200,18 +201,25 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 	}
 )
 
-/** A JavaScript caller's operands build from a descriptor and an int8 literal, and refuse every wild descriptor and value as malformed. Its budget is its suite's before it was a property (test/unit/compute/builders.test.ts at 4ca3036a): 1000 runs and 1000 steered cases. */
+/**
+ * A JavaScript caller's operands build from a descriptor and an int8 literal, and refuse every wild descriptor and
+ * value as malformed.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/builders.test.ts's boundary property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1000, its suite's before it was a property (test/unit/compute/builders.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (builders.fixtures.ts boundarySpace: the live descriptor, a wild value of the kind, a value at the site), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const aJavaScriptCallersOperandsBuildFromADescriptorAndAnInt8LiteralAndRefuseEveryWildDescriptorAndValueAsMalformed =
-	property.explore(boundaryCaseGen, {
+	property.explore(boundarySpace, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
-		situations: [
-			"live",
-			...Arr.map(WILD_KINDS, (kind): BoundaryFeature => `wild ${kind}`),
-			"site literal type",
-			"site cast target",
-			"site literal value"
-		] satisfies ReadonlyArray<Reached<BoundaryFeature>>,
+		budget: { runs: 1000, steered: boundarySituations.length },
+		situations: boundarySituations satisfies ReadonlyArray<Reached<BoundaryFeature>>,
 		check:
 			(_, c: Case<BoundaryFeature>) =>
 			([d, site]) =>

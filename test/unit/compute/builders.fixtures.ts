@@ -1,8 +1,15 @@
 /** What the properties of builders.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { constant, element, type Gen, oneOf } from "@bjornpagen/testing/gen"
-import { type Drawn, type DrawnFeature, lsw, WILD_KINDS } from "@bjornpagen/testing/lsw"
+import { aimed, type Aimed, constant, element, type Gen, oneOf } from "@bjornpagen/testing/gen"
+import {
+	type Drawn,
+	type DrawnFeature,
+	lsw,
+	wild,
+	WILD_KINDS,
+	type WildKind
+} from "@bjornpagen/testing/lsw"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Option } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -239,7 +246,9 @@ export type BoundaryFeature = DrawnFeature<never> | `site ${ComputeSite}`
  * A descriptor (live int8, or wild) at a descriptor site, or a value (a live int8 bigint, or wild) at the literal
  * value.
  */
-export const boundaryCaseGen: Gen<readonly [Drawn<unknown, never>, ComputeSite]> = oneOf([
+type BoundaryCase = readonly [Drawn<unknown, never>, ComputeSite]
+
+const boundaryCaseGen: Gen<BoundaryCase> = oneOf([
 	(source) =>
 		[
 			source.draw(
@@ -263,3 +272,60 @@ export const boundaryCaseGen: Gen<readonly [Drawn<unknown, never>, ComputeSite]>
 			"literal value"
 		] as const
 ])
+
+/** The live int8 descriptor, or a live int8 bigint at the literal value. */
+const liveAt = (site: ComputeSite): Gen<Drawn<unknown, never>> =>
+	site === "literal value"
+		? (source) => ({ kind: "live", value: source.draw(bigint(int8Min, int8Max)) })
+		: constant<Drawn<unknown, never>>({ kind: "live", value: int8 })
+
+const sites = [
+	"literal type",
+	"cast target",
+	"literal value"
+] as const satisfies ReadonlyArray<ComputeSite>
+
+/** A wild value of `kind` at a drawn site. */
+const wildCase =
+	(kind: WildKind): Gen<BoundaryCase> =>
+	(source) =>
+		[{ kind: "wild", wild: source.draw(wild([kind])) }, source.draw(element(sites))] as const
+
+/** A live or wild value at `site`, each as boundaryCaseGen weighs it. */
+const atSite =
+	(site: ComputeSite): Gen<BoundaryCase> =>
+	(source) =>
+		[
+			source.draw(
+				oneOf<Drawn<unknown, never>>([
+					liveAt(site),
+					(s) => ({ kind: "wild", wild: s.draw(wild(WILD_KINDS)) })
+				])
+			),
+			site
+		] as const
+
+/**
+ * Each situation of the boundary property beside the case that reaches it on every draw: a live descriptor, each wild
+ * kind at a drawn site, and each site; the situations are read off it, so none lacks its aim.
+ */
+const boundaryAims = [
+	["live", (source) => [source.draw(liveAt("literal type")), "literal type"] as const],
+	...Arr.map(WILD_KINDS, (kind) => [`wild ${kind}` as const, wildCase(kind)] as const),
+	...Arr.map(sites, (site) => [`site ${site}` as const, atSite(site)] as const)
+] as const satisfies ReadonlyArray<readonly [BoundaryFeature, Gen<BoundaryCase>]>
+
+/** The boundary property's situations, one per aim. */
+export const boundarySituations: ReadonlyArray<BoundaryFeature> = Arr.map(
+	boundaryAims,
+	([feature]) => feature
+)
+
+/**
+ * The boundary property's space: boundaryCaseGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (boundaryAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const boundarySpace: Aimed<BoundaryCase, BoundaryFeature> = aimed(
+	boundaryCaseGen,
+	boundaryAims
+)

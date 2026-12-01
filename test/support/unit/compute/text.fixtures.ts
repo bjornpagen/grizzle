@@ -4,6 +4,8 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { assert, assertNot, defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
+	type Aimed,
 	array,
 	boolean,
 	element,
@@ -149,7 +151,7 @@ export const tableOf = (
 /** Code points either side of the surrogates, where UTF-16 code unit order and code point order part. */
 const orderEdge = [0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff] as const
 
-export const matchCase: Gen<MatchCase> = (source) => {
+const matchCase: Gen<MatchCase> = (source) => {
 	const fi = source.draw(int(0, families.length - 1))
 	const family = defined(families[fi], "a family")
 	const body: Gen<string> = weighted([
@@ -213,7 +215,7 @@ const alphabet = [0x61, 0x62, 0xffff, 0x1f600, 0x1f601, 0x10ffff] as const
 
 const affixText = stringsOver(element(alphabet), 4)
 
-export const affix: Gen<Affix> = (source) => {
+const affix: Gen<Affix> = (source) => {
 	const kind = source.draw(element(["prefix", "suffix", "infix", "drawn"] as const))
 	const part = source.draw(affixText)
 	const rest = source.draw(affixText)
@@ -324,10 +326,10 @@ interface Planted {
 	readonly emptying: Emptying
 }
 
-export const plantedGen: Gen<Planted> = (source) => {
-	const { alphabet } = source.draw(element(families))
-	const fault = source.draw(element(faults))
-	return {
+/** The planted case of `fault` over a family's alphabet, the rest of its parts drawn. */
+const plantedOver =
+	(alphabet: Arr.NonEmptyReadonlyArray<number>, fault: Fault): Gen<Planted> =>
+	(source) => ({
 		fault,
 		site: source.draw(element<Site>(["matches", "when"])),
 		mode: source.draw(element(["check", "query"] as const)),
@@ -346,8 +348,28 @@ export const plantedGen: Gen<Planted> = (source) => {
 				"an empty class"
 			])
 		)
-	}
+	})
+
+const plantedGen: Gen<Planted> = (source) => {
+	const { alphabet } = source.draw(element(families))
+	return source.draw(plantedOver(alphabet, source.draw(element(faults))))
 }
+
+/** The planted case of `fault`, over a drawn family's alphabet. */
+const plantedAt =
+	(fault: Fault): Gen<Planted> =>
+	(source) =>
+		source.draw(plantedOver(source.draw(element(families)).alphabet, fault))
+
+/**
+ * The planted faults' space: plantedGen, and a steered case whose turn aims at a pending fault planted with it
+ * (plantedAt), which the property notes on every draw, so the steered phase reaches every situation in at most as many
+ * cases as there are.
+ */
+export const plantedSpace: Aimed<Planted, Fault> = aimed(
+	plantedGen,
+	Arr.map(faults, (fault) => [fault, plantedAt(fault)] as const)
+)
 
 export const vars: Readonly<Record<string, LeafBinding>> = {
 	v: textColumn,
@@ -401,7 +423,7 @@ const spellingOver = (
 }
 
 /** A pattern over one admitted pattern or two distinct ones, two conditionals deep at most. */
-export const spellingGen: Gen<PatternSpelling> = (source) => {
+const spellingGen: Gen<PatternSpelling> = (source) => {
 	const { alphabet } = source.draw(element(families))
 	const [first, ...rest] = source.draw(
 		uniqueKeys(admittedPatternOver(alphabet), { min: 1, max: 2 })
@@ -412,3 +434,122 @@ export const spellingGen: Gen<PatternSpelling> = (source) => {
 /** The ARE str.regex prints for an admitted pattern. */
 export const areOf = (source: string): string =>
 	matchAre(succeeded(matchPattern(source, SourceLoc("pattern", []))).spelling)
+
+/**
+ * A matches case of one literal pattern or two, `a` or `a` and `b`, over the first family, its batch the texts
+ * `strings`: an ASCII letter is admitted and matches itself and no other letter.
+ */
+const letterCase = (
+	sources: Arr.NonEmptyReadonlyArray<string>,
+	strings: Arr.NonEmptyReadonlyArray<string>
+): Gen<MatchCase> => map(boolean, (pick): MatchCase => ({ family: 0, sources, strings, pick }))
+
+/**
+ * Each situation of the matches property beside the case that reaches it on every draw: a letter's pattern over that
+ * letter, and over another; a dictionary of two letters; and an anchor between two letters, `a^b`, whose language holds
+ * no text. The situations are read off it, so none lacks its aim.
+ */
+const matchAims = [
+	["match", letterCase(["a"], ["a"])],
+	["no match", letterCase(["a"], ["b"])],
+	["dictionary of two", letterCase(["a", "b"], ["a", "b"])],
+	["the empty language", letterCase(["a^b"], ["a", "ab"])]
+] as const satisfies ReadonlyArray<readonly [MatchFeature, Gen<MatchCase>]>
+
+/** The matches property's situations, one per aim. */
+export const matchSituations: ReadonlyArray<MatchFeature> = Arr.map(matchAims, ([f]) => f)
+
+/**
+ * The matches property's space: matchCase, and a steered case whose turn aims at a pending situation drawn at it
+ * (matchAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const matchSpace: Aimed<MatchCase, MatchFeature> = aimed(matchCase, matchAims)
+
+/** A text built to begin or to end with a drawn part, which holds it, and is the part's concatenation with the rest. */
+const builtAffix =
+	(kind: "prefix" | "suffix"): Gen<Affix> =>
+	(source) => {
+		const part = source.draw(affixText)
+		const rest = source.draw(affixText)
+		return { kind, whole: kind === "prefix" ? `${part}${rest}` : `${rest}${part}`, part, rest }
+	}
+
+/**
+ * The empty text against a part of at least one code point: it neither begins nor ends with the part, holds it, nor is
+ * its concatenation with the rest.
+ */
+const emptyAgainstPart: Gen<Affix> = (source) => ({
+	kind: "drawn",
+	whole: "",
+	part: `${String.fromCodePoint(source.draw(element(alphabet)))}${source.draw(affixText)}`,
+	rest: source.draw(affixText)
+})
+
+/**
+ * Each situation of the affix property beside the case that reaches it on every draw: a text built from its part,
+ * which begins, ends with or holds it, and the empty text, which holds no part of a code point; the situations are read
+ * off it, so none lacks its aim.
+ */
+const affixAims = [
+	["prefix held", builtAffix("prefix")],
+	["suffix held", builtAffix("suffix")],
+	["prefix refused", emptyAgainstPart],
+	["suffix refused", emptyAgainstPart],
+	["containment held", builtAffix("prefix")],
+	["containment refused", emptyAgainstPart],
+	["equation held", builtAffix("prefix")],
+	["equation refused", emptyAgainstPart]
+] as const satisfies ReadonlyArray<readonly [AffixFeature, Gen<Affix>]>
+
+/** The affix property's situations, one per aim. */
+export const affixSituations: ReadonlyArray<AffixFeature> = Arr.map(affixAims, ([f]) => f)
+
+/**
+ * The affix property's space: affix, and a steered case whose turn aims at a pending situation drawn at it (affixAims),
+ * so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const affixSpace: Aimed<Affix, AffixFeature> = aimed(affix, affixAims)
+
+/** A literal pattern of `source`, and a conditional between two literals of `first` and `second`. */
+const literalSpelling = (source: string): PatternSpelling => ({
+	desc: pattern(source),
+	sources: [source]
+})
+
+const condSpelling = (first: string, second: string): PatternSpelling => ({
+	desc: { kind: "cond", pred: variable("p"), onTrue: pattern(first), onFalse: pattern(second) },
+	sources: [first, second]
+})
+
+/** Two distinct admitted patterns over a drawn family's alphabet. */
+const twoPatterns: Gen<readonly [string, string]> = (source) => {
+	const { alphabet } = source.draw(element(families))
+	const [first, second] = source.draw(uniqueKeys(admittedPatternOver(alphabet), { min: 2, max: 2 }))
+	return [
+		defined(first, "an admitted pattern"),
+		defined(second, "a second admitted pattern")
+	] as const
+}
+
+/**
+ * Each situation of the spelling property beside the case that reaches it on every draw: a literal, a conditional of
+ * one pattern in both arms, and a conditional of two distinct patterns; the situations are read off it, so none lacks
+ * its aim.
+ */
+const spellingAims = [
+	["a literal's ARE", map(twoPatterns, ([first]) => literalSpelling(first))],
+	["a conditional of one value", map(twoPatterns, ([first]) => condSpelling(first, first))],
+	[
+		"a conditional of two values",
+		map(twoPatterns, ([first, second]) => condSpelling(first, second))
+	]
+] as const satisfies ReadonlyArray<readonly [Spelling, Gen<PatternSpelling>]>
+
+/** The spelling property's situations, one per aim. */
+export const spellingSituations: ReadonlyArray<Spelling> = Arr.map(spellingAims, ([f]) => f)
+
+/**
+ * The spelling property's space: spellingGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (spellingAims), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const spellingSpace: Aimed<PatternSpelling, Spelling> = aimed(spellingGen, spellingAims)

@@ -60,7 +60,8 @@ import {
 	v
 } from "#test/support/unit/compute/support.ts"
 import {
-	affix,
+	affixSituations,
+	affixSpace,
 	type AffixFeature,
 	areOf,
 	boolColumn,
@@ -70,16 +71,18 @@ import {
 	escaped,
 	type Fault,
 	faults,
-	matchCase,
+	matchSituations,
+	matchSpace,
 	type MatchFeature,
 	matchNode,
 	casePattern,
 	pathOf,
 	patternLiteral,
-	plantedGen,
+	plantedSpace,
 	type Row,
 	type Spelling,
-	spellingGen,
+	spellingSituations,
+	spellingSpace,
 	tableOf,
 	text,
 	textColumn,
@@ -88,17 +91,24 @@ import {
 	vars
 } from "#test/support/unit/compute/text.fixtures.ts"
 
-/** Text's terms matches agrees with ECMAScript on the host and in the reference evaluator. Its budget is its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * Text's terms matches agrees with ECMAScript on the host and in the reference evaluator.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/text.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a); steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction (text.fixtures.ts
+ *   matchSpace: a letter's pattern over itself and another, a dictionary of two and an anchor between letters), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const computesTextTermsMatchesAgreesWithECMAScriptOnTheHostAndInTheReferenceEvaluator =
-	property.explore(matchCase, {
+	property.explore(matchSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"match",
-			"no match",
-			"dictionary of two",
-			"the empty language"
-		] satisfies ReadonlyArray<Reached<MatchFeature>>,
+		budget: { runs: 400, steered: matchSituations.length },
+		situations: matchSituations satisfies ReadonlyArray<Reached<MatchFeature>>,
 		check: (_, k: Case<MatchFeature>) => (c) =>
 			Effect.sync(() => {
 				/** A source str.regex refuses for what it is, not for the empty language, which a match holds of no text. */
@@ -191,21 +201,24 @@ export const computesTextTermsMatchesAgreesWithECMAScriptOnTheHostAndInTheRefere
 		]
 	})
 
-/** Text's terms concat, startsWith, endsWith and contains agree between the host and the reference's code points. Its budget is its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a): 600 runs and 600 steered cases. */
+/**
+ * Text's terms concat, startsWith, endsWith and contains agree between the host and the reference's code points.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/text.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 600, its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a); steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction (text.fixtures.ts
+ *   affixSpace: a text built from its part, or the empty text against a part), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
+ */
 export const computesTextTermsConcatStartsWithEndsWithAndContainsAgreeBetweenTheHostAndTheReferencesCodePoints =
-	property.explore(affix, {
+	property.explore(affixSpace, {
 		needs: {},
-		budget: { runs: 600, steered: 600 },
-		situations: [
-			"prefix held",
-			"suffix held",
-			"prefix refused",
-			"suffix refused",
-			"containment held",
-			"containment refused",
-			"equation held",
-			"equation refused"
-		] satisfies ReadonlyArray<Reached<AffixFeature>>,
+		budget: { runs: 600, steered: affixSituations.length },
+		situations: affixSituations satisfies ReadonlyArray<Reached<AffixFeature>>,
 		check: (_, k: Case<AffixFeature>) => (a) =>
 			Effect.sync(() => {
 				const row: Row = new Map<string, string | boolean>([
@@ -288,11 +301,23 @@ export const computesTextTermsConcatStartsWithEndsWithAndContainsAgreeBetweenThe
 		]
 	})
 
-/** Text's terms refuses each fault planted in a valid term by its reason and fields, and compiles the term without it. Its budget is its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * Text's terms refuses each fault planted in a valid term by its reason and fields, and compiles the term without it.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/text.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a); steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction (text.fixtures.ts
+ *   plantedSpace: the fault planted, which the property notes), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
+ *   there are situations
+ */
 export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndFieldsAndCompilesTheTermWithoutIt =
-	property.explore(plantedGen, {
+	property.explore(plantedSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { runs: 400, steered: faults.length },
 		situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 		check: (_, k: Case<Fault>) => (p) =>
 			Effect.sync(() => {
@@ -516,17 +541,26 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 		]
 	})
 
-/** Text's terms hands `~` the ARE of every value its pattern takes, never a source: a literal's ARE, and a conditional of them each arm's ARE in its place, no CASE of sources. Its budget is its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+/**
+ * Text's terms hands `~` the ARE of every value its pattern takes, never a source: a literal's ARE, and a conditional
+ * of them each arm's ARE in its place, no CASE of sources.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/text.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, its suite's before it was a property (test/unit/compute/text.test.ts at 4ca3036a); steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction (text.fixtures.ts
+ *   spellingSpace: a literal, a conditional of one pattern in both arms, and one of two distinct patterns), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource = property.explore(
-	spellingGen,
+	spellingSpace,
 	{
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"a literal's ARE",
-			"a conditional of one value",
-			"a conditional of two values"
-		] satisfies ReadonlyArray<Reached<Spelling>>,
+		budget: { runs: 100, steered: spellingSituations.length },
+		situations: spellingSituations satisfies ReadonlyArray<Reached<Spelling>>,
 		check: (_, k: Case<Spelling>) => (spelling) =>
 			Effect.sync(() => {
 				const node = matchNode(

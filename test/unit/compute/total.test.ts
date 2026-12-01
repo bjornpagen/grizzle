@@ -14,9 +14,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { bigint } from "@bjornpagen/testing/values"
 import { Effect } from "effect"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -31,33 +29,35 @@ import {
 	isRound,
 	isValueArithmetic,
 	lossy,
+	fragmentSituations,
+	literalSituations,
+	literalSpace,
+	type LiteralFeature,
 	predicateSpace,
 	queryMode,
 	type Verdict,
 	verdictOf
 } from "#test/unit/compute/total.fixtures.ts"
 
-/** Domain predicate tables agree with the query mode's lowering of the same predicate, but for the reads, round and the float and money arithmetic a check refuses. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 400 runs and 1200 steered cases. */
+/**
+ * Domain predicate tables agree with the query mode's lowering of the same predicate, but for the reads, round and the
+ * float and money arithmetic a check refuses.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/total.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction (total.fixtures.ts
+ *   predicateSpace: a term of each verdict's form at its base and read), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
+ */
 export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredicateButForTheReadsRoundAndTheFloatAndMoneyArithmeticACheckRefuses =
 	property.explore(predicateSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 1200 },
-		situations: [
-			"agreed: admitted",
-			"agreed: PartialOperation",
-			"agreed: ResourceBound",
-			"agreed: MalformedDescription",
-			"a zero divisor refused",
-			"a conditional admitted",
-			"least admitted",
-			"greatest admitted",
-			"abs and sign of a float admitted",
-			"round refused in a check",
-			"float arithmetic refused in a check",
-			"money arithmetic refused in a check",
-			"a parameter refused in a check",
-			"a variable refused in a check"
-		] satisfies ReadonlyArray<Reached<FragmentFeature>>,
+		budget: { runs: 400, steered: fragmentSituations.length },
+		situations: fragmentSituations satisfies ReadonlyArray<Reached<FragmentFeature>>,
 		check: (_, k: Case<FragmentFeature>) => (c) =>
 			Effect.sync(() => {
 				const check = verdictOf(checkMode(c))
@@ -108,70 +108,72 @@ export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredica
 		]
 	})
 
-/** The DomainLiteral check checks a literal opposite a domain's term against its predicate, compared with it or beside it in arithmetic. Its budget is its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+/**
+ * The DomainLiteral check checks a literal opposite a domain's term against its predicate, compared with it or beside
+ * it in arithmetic.
+ *
+ * @limitKind derived
+ * @owner test/unit/compute/total.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, its suite's before it was a property (test/unit/compute/total.test.ts at 4ca3036a); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction (total.fixtures.ts
+ *   literalSpace: a literal at least zero or below it, at each site), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
+ */
 export const theDomainLiteralCheckChecksALiteralOppositeADomainsTermAgainstItsPredicateComparedWithItOrBesideItInArithmetic =
-	property.explore(
-		(source) => ({
-			n: source.draw(bigint(-1000n, 1000n)),
-			site: source.draw(element(["compare" as const, "arithmetic" as const]))
-		}),
-		{
-			needs: {},
-			budget: { runs: 100, steered: 100 },
-			situations: [
-				"compare admitted",
-				"compare refused",
-				"arithmetic admitted",
-				"arithmetic refused"
-			] satisfies ReadonlyArray<Reached<`${"compare" | "arithmetic"} ${"admitted" | "refused"}`>>,
-			check:
-				(_, c: Case<`${"compare" | "arithmetic"} ${"admitted" | "refused"}`>) =>
-				({ n, site }) =>
-					Effect.sync(() => {
-						const vars = { c: { kind: "column", type: Cents.scalar } } as const
-						const result =
-							site === "arithmetic"
-								? lowerWith(
-										"query",
-										spelledExpr(computeCore.add(v("c", Cents), n).expr),
-										vars,
-										false,
-										baseParams
-									)
-								: lowerWith(
-										"query",
-										{
-											kind: "compare",
-											op: "ge",
-											left: { kind: "var", var: "c" },
-											right: { kind: "literal", value: n }
-										},
-										vars,
-										true,
-										baseParams
-									)
-						if (n >= 0n) {
-							c.note(`${site} admitted`)
-							succeeded(result)
-						} else {
-							c.note(`${site} refused`)
-							refused(result, "DomainLiteral")
-						}
-					}),
-			oracle: {
-				kind: "specification",
-				name: "README: a value opposite a term is a value of its type, so the domain judges it wherever it stands"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/ir/shape.ts",
-					original:
-						"\tfor (const key of keys) {\n\t\tconst child = key === skip ? undefined : value[key]\n\t\tif (child === undefined) {",
-					replacement:
-						"\tfor (const key of keys) {\n\t\tconst child = key !== skip ? undefined : value[key]\n\t\tif (child === undefined) {",
-					why: "Operator mutant 22ac258f7b at packages/engine/src/ir/shape.ts:950 in readRequired: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
-				}
-			]
-		}
-	)
+	property.explore(literalSpace, {
+		needs: {},
+		budget: { runs: 100, steered: literalSituations.length },
+		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
+		check:
+			(_, c: Case<LiteralFeature>) =>
+			({ n, site }) =>
+				Effect.sync(() => {
+					const vars = { c: { kind: "column", type: Cents.scalar } } as const
+					const result =
+						site === "arithmetic"
+							? lowerWith(
+									"query",
+									spelledExpr(computeCore.add(v("c", Cents), n).expr),
+									vars,
+									false,
+									baseParams
+								)
+							: lowerWith(
+									"query",
+									{
+										kind: "compare",
+										op: "ge",
+										left: { kind: "var", var: "c" },
+										right: { kind: "literal", value: n }
+									},
+									vars,
+									true,
+									baseParams
+								)
+					if (n >= 0n) {
+						c.note(`${site} admitted`)
+						succeeded(result)
+					} else {
+						c.note(`${site} refused`)
+						refused(result, "DomainLiteral")
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "README: a value opposite a term is a value of its type, so the domain judges it wherever it stands"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/shape.ts",
+				original:
+					"\tfor (const key of keys) {\n\t\tconst child = key === skip ? undefined : value[key]\n\t\tif (child === undefined) {",
+				replacement:
+					"\tfor (const key of keys) {\n\t\tconst child = key !== skip ? undefined : value[key]\n\t\tif (child === undefined) {",
+				why: "Operator mutant 22ac258f7b at packages/engine/src/ir/shape.ts:950 in readRequired: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+			}
+		]
+	})

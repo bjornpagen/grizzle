@@ -13,7 +13,15 @@
 
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { boolean, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	boolean,
+	element,
+	type Gen,
+	int,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import {
@@ -644,13 +652,64 @@ const rootGen: Gen<ExprDesc> = (source) => {
 	return resolveAt(source.draw(sketchGen(3)), family, headingLeaves)
 }
 
-/** The descriptions the properties draw: sketches of at most three operations, resolved at a family over the heading. */
-export const descriptions: Gen<ExprDesc> = rootGen
-
 /** The features the property notes. */
 export type Feature =
 	| "a computation recorded twice"
 	| "two computations of one kind over one argument list"
+
+/** `fn` over a drawn integer column read twice, its two operands one computation. */
+const overColumnTwice =
+	(fn: "add" | "sub"): ((column: string) => ExprDesc) =>
+	(column) => ({
+		kind: "compute",
+		fn,
+		args: [
+			{ kind: "var", var: column },
+			{ kind: "var", var: column }
+		]
+	})
+
+const integerColumn = element(["s", "i", "b"] as const)
+
+/**
+ * Each situation of the property beside the description that reaches it on every draw: abs of an integer column twice
+ * in one sum, one computation recorded twice; and the sum and the difference of a column with itself, two operations
+ * over one argument list; the situations are read off it, so none lacks its aim.
+ */
+const aims = [
+	[
+		"a computation recorded twice",
+		(source) => {
+			const abs: ExprDesc = {
+				kind: "compute",
+				fn: "abs",
+				args: [{ kind: "var", var: source.draw(integerColumn) }]
+			}
+			return { kind: "compute", fn: "add", args: [abs, abs] }
+		}
+	],
+	[
+		"two computations of one kind over one argument list",
+		(source) => {
+			const column = source.draw(integerColumn)
+			return {
+				kind: "compute",
+				fn: "add",
+				args: [overColumnTwice("add")(column), overColumnTwice("sub")(column)]
+			}
+		}
+	]
+] as const satisfies ReadonlyArray<readonly [Feature, Gen<ExprDesc>]>
+
+/** The property's situations, one per aim. */
+export const situations: ReadonlyArray<Feature> = Arr.map(aims, ([f]) => f)
+
+/**
+ * The descriptions the property draws: sketches of at most three operations, resolved at a family over the heading, and
+ * a steered case whose turn aims at a pending situation drawn at it (aims), so the steered phase reaches every
+ * situation in at most as many cases as there are.
+ */
+export const descriptions: Aimed<ExprDesc, Feature> = aimed(rootGen, aims)
 
 /** The nodes a typed term's tape records, in its order: every node its lowering emits. */
 export const recorded = (term: TermTyping<Spelled>): ReadonlyArray<TypedNode> =>
