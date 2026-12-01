@@ -487,7 +487,10 @@ const entriesOf = (
 type Fields = ReadonlyMap<string, KeyHost>
 
 /** Every row a state holds of a relation, by key. */
-const rowsOf = (state: State, rel: "A" | "B" | "S"): ReadonlyArray<readonly [number, Fields]> => {
+const listedRows = (
+	state: State,
+	rel: "A" | "B" | "S"
+): ReadonlyArray<readonly [number, Fields]> => {
 	switch (rel) {
 		case "A":
 			return Arr.map([...state.A], ([k, row]) => [k, new Map(Rec.toEntries(row))] as const)
@@ -781,14 +784,14 @@ const keyJudgement = (
 			}
 			const key = o.kind === "insert" ? keyOfRow(o) : o.key
 			return Option.map(
-				Arr.findFirst(rowsOf(sqlAfter(before, [o]), o.rel), ([k]) => k === key),
+				Arr.findFirst(listedRows(sqlAfter(before, [o]), o.rel), ([k]) => k === key),
 				([, fields]) =>
 					duplicatedOn(
 						seat,
 						o.rel,
 						fields,
 						Arr.map(
-							Arr.filter(rowsOf(before, o.rel), ([k]) => o.kind === "insert" || k !== key),
+							Arr.filter(listedRows(before, o.rel), ([k]) => o.kind === "insert" || k !== key),
 							([, other]) => other
 						)
 					)
@@ -845,7 +848,7 @@ const brokenKeysOf = (
 	)
 	return Arr.flatMap(RELATIONS, (rel) => {
 		const inserted = insertedOf(facts, rel)
-		const stored = Arr.map(rowsOf(kept, rel), ([, fields]) => fields)
+		const stored = Arr.map(listedRows(kept, rel), ([, fields]) => fields)
 		return Arr.filter(declaredKeysOf(installed.installation, rel), (k) =>
 			Arr.some(inserted, (row, i) =>
 				Arr.some([...stored, ...Arr.filter(inserted, (_, j) => j !== i)], (other) =>
@@ -886,7 +889,7 @@ const witnessJudgement = (
 	witness: Witness
 ): WitnessJudgement => {
 	const inserted = insertedOf(facts, key.relation)
-	const stored = Arr.map(rowsOf(state, key.relation), ([, fields]) => fields)
+	const stored = Arr.map(listedRows(state, key.relation), ([, fields]) => fields)
 	const values: Fields = new Map(witness.kind === "key" ? Rec.toEntries(witness.values) : [])
 	const row = Arr.findFirst(
 		Arr.map(inserted, (fields, i) => ({

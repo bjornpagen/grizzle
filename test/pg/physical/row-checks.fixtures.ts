@@ -81,8 +81,8 @@ export const rowChecksSchema = (name: string): Version => {
 			[Kind, Flag, Position, Allowed, Model, Slotted, T],
 			[
 				contained(on(T, "kind", "flag"), on(Allowed, "kind", "flag")),
-				check("Admitted", T, (r) => r.eq(Bit.subset(r.flags, Allowed.row(r.kind)), true)),
-				check("Placed", T, (r) => r.eq(Bit.subset(Slotted.row(r.kind), r.positions), true)),
+				check("Admitted", T, (r) => Bit.subset(r.flags, Allowed.row(r.kind))),
+				check("Placed", T, (r) => Bit.subset(Slotted.row(r.kind), r.positions)),
 				check("Worded", T, (r) => Text.matches(r.word, Text.pattern<string>("^a")))
 			]
 		),

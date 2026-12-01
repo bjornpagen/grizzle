@@ -58,7 +58,7 @@ import type {
 	ShownOrigins,
 	VSource
 } from "#compiler/types/query/terms.ts"
-import type { FactOfFields } from "#compiler/types/schema/relation.ts"
+import type { AnyRelation, FactOfFields } from "#compiler/types/schema/relation.ts"
 import type {
 	AnyFragment,
 	AnySchema,
@@ -1311,6 +1311,40 @@ export type VConstructor = <R extends VSource, const N extends string, F extends
 	source: R & HeadedBy<F> & SourceNamed<RN>,
 	name: ScopeName<N>
 ) => ShownVars<HeadingIn<R>, F, RN, ShownOrigins<R, N, RN, F>>
+
+/**
+ * The query of every fact of the relation R, its whole heading, over S (rowsOf): the rule `r.match(R, row).find(row)`
+ * over `v(R, "row")`, typed by R's own heading, which a rule generic over relations of different headings is not (a
+ * generic source is read by the heading its relations share). Its records are R's facts, its carriers R's fields, and
+ * its evidence R's primary key over many facts; it takes no parameter and reads no context.
+ */
+export type RowsOf<S, R extends AnyRelation> = Query<
+	S,
+	FactOfFields<R["fields"]>,
+	{ readonly keys: readonly [ReadonlyArray<R["primaryKey"][number]>]; readonly card: "many" },
+	unknown,
+	FactOfFields<R["fields"]>,
+	RelationCarriers<R>,
+	never,
+	readonly [ArmOf<FactOfFields<R["fields"]>, RelationCarriers<R>>]
+>
+/** A relation's fields as a heading's record of carriers. */
+type RelationCarriers<R extends AnyRelation> = R["heading"] extends infer C extends Carriers
+	? C
+	: Carriers
+
+/**
+ * rowsOf(S, relations): each relation of the record `relations` under its own key, as the query of every fact of it
+ * over S (RowsOf), so `query(S).reads(rowsOf(S, relations))` reads every row of each in one statement, each under its
+ * name and typed by its own heading.
+ */
+export type RowsOfConstructor = <
+	S extends AnySchema | AnyFragment | AnyRole,
+	const Rs extends Readonly<Record<string, AnyRelation>>
+>(
+	schema: S,
+	relations: Rs
+) => { readonly [K in keyof Rs]: RowsOf<S, Rs[K]> }
 
 /**
  * The records a query, ordered query or finished arm delivers: its rows decoder's, read by key. A match of the query

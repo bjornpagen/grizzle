@@ -505,9 +505,10 @@ export interface VisitsParams {
 }
 
 /** The visits a `billable` value selects, and the rota and roster facts an `open` value selects. */
-const billableVisits = (billable: boolean) => select(Visit, (v) => v.eq(v.billable, billable))
-const openRota = (open: boolean) => select(Rota, (r) => r.eq(r.open, open))
-const openRoster = (open: boolean) => select(ShiftRoster, (r) => r.eq(r.open, open))
+const billableVisits = (billable: boolean) =>
+	select(Visit, (v) => (billable ? v.billable : v.not(v.billable)))
+const openRota = (open: boolean) => select(Rota, (r) => (open ? r.open : r.not(r.open)))
+const openRoster = (open: boolean) => select(ShiftRoster, (r) => (open ? r.open : r.not(r.open)))
 
 /** The source side of the coverage: every visit, or the visits a selector picks. */
 const visitSide = (p: VisitsParams) =>
@@ -933,7 +934,8 @@ export interface TimekeepingParams {
 }
 
 /** The shifts the selector picks, which both laws read. */
-const approvedShifts = (p: TimekeepingParams) => select(Shift, (s) => s.eq(s.approved, p.selector))
+const approvedShifts = (p: TimekeepingParams) =>
+	select(Shift, (s) => (p.selector ? s.approved : s.not(s.approved)))
 
 const shiftTimesheet = (p: TimekeepingParams) =>
 	contained(on(approvedShifts(p), "employee", "week"), on(Timesheet, "employee", "week"))

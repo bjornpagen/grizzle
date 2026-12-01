@@ -59,7 +59,7 @@ interface StaffingParams {
 const staffed = (selector: boolean) =>
 	contained(
 		on(
-			select(Assignment, (a) => a.eq(a.active, selector)),
+			select(Assignment, (a) => (selector ? a.active : a.not(a.active))),
 			"worker"
 		),
 		on(Worker, "id")
@@ -68,7 +68,7 @@ const staffed = (selector: boolean) =>
 const issued = (selector: boolean) =>
 	contained(
 		on(
-			select(Badge, (b) => b.eq(b.issued, selector)),
+			select(Badge, (b) => (selector ? b.issued : b.not(b.issued))),
 			"desk"
 		),
 		on(Desk, "id")
@@ -156,7 +156,7 @@ interface TreeParams {
 const nodeParent = (live: boolean) =>
 	contained(
 		on(
-			select(Node, (n) => n.eq(n.live, live)),
+			select(Node, (n) => (live ? n.live : n.not(n.live))),
 			"parent"
 		),
 		on(Node, "id")
@@ -181,7 +181,7 @@ interface ReasonsParams {
 
 const offCycleLines = (selector: boolean) =>
 	on(
-		select(Line, (l) => l.eq(l.offCycle, selector)),
+		select(Line, (l) => (selector ? l.offCycle : l.not(l.offCycle))),
 		"id"
 	)
 /** A reason explains one line: the mirrors' child side is a candidate key of Reason, beside its id. */
@@ -216,7 +216,7 @@ interface BatchesParams {
 
 const urgentBatches = (selector: boolean) =>
 	on(
-		select(Batch, (b) => b.eq(b.urgent, selector)),
+		select(Batch, (b) => (selector ? b.urgent : b.not(b.urgent))),
 		"id",
 		"tenant"
 	)

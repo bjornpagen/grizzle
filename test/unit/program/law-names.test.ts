@@ -1,7 +1,7 @@
 /**
  * A law whose author declares no entry is named, and its source spelled, with each conjunct of its selection as the
- * author's predicate (runtime/law-entry.ts derivedEntry): `key Member(id) where Logic.eq(captain, true)`, its source
- * `key(on(select(Member, (r) => Logic.eq(r.captain, true)), "id"))`, where both spelled each conjunct as its canonical
+ * author's predicate (runtime/law-entry.ts derivedEntry): `key Member(id) where captain`, its source
+ * `key(on(select(Member, (r) => r.captain), "id"))`, where both spelled each conjunct as its canonical
  * JSON (`where {"kind":"compare",…}`), which no author wrote and every refusal naming the law showed. A connective is
  * spelled over the one list its builder takes, `Logic.or([p, q])`, where it was spelled over its operands one by one,
  * `Logic.or(p, q)`, the variadic form the connectives no longer take, so a source no author could run.
@@ -29,7 +29,7 @@ import { Logic, Num, Text } from "#compiler/public/compute.ts"
 import { bool, float8, int4, int8 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { PredicateBase } from "#compiler/types/core/phantom.ts"
+import type { PredicateLike } from "#compiler/types/core/phantom.ts"
 import { Id } from "#test/support/ids.ts"
 
 const Member = relation(
@@ -95,10 +95,10 @@ const shapeGen = (depth: number): Gen<Shape> =>
 /** The selection a shape builds through the public builders. */
 const selected = (shape: Shape) =>
 	select(Member, (m) => {
-		const build = (x: Shape): PredicateBase => {
+		const build = (x: Shape): PredicateLike => {
 			switch (x.kind) {
 				case "captain":
-					return Logic.eq(m.captain, x.is)
+					return x.is ? m.captain : Logic.not(m.captain)
 				case "compare":
 					return Logic[x.op](m.number, x.value)
 				case "and":
@@ -112,7 +112,7 @@ const selected = (shape: Shape) =>
 				case "between":
 					return Logic.between(m.number, x.low, x.high)
 				case "startsWith":
-					return Logic.eq(Text.startsWith(m.code, x.prefix), true)
+					return Text.startsWith(m.code, x.prefix)
 				case "sum":
 					return Logic.ge(Num.add(m.total, x.add), x.atLeast)
 				case "cond":
@@ -155,7 +155,7 @@ const written = (shape: Shape, field: (name: string) => string): ReadonlyArray<s
 	const w = (s: Shape): ReadonlyArray<string> => written(s, field)
 	switch (shape.kind) {
 		case "captain":
-			return [`Logic.eq(${field("captain")}, ${String(shape.is)})`]
+			return [shape.is ? field("captain") : `Logic.not(${field("captain")})`]
 		case "compare":
 			return [`Logic.${shape.op}(${field("number")}, ${String(shape.value)})`]
 		case "and":
@@ -178,7 +178,7 @@ const written = (shape: Shape, field: (name: string) => string): ReadonlyArray<s
 		case "between":
 			return [`Logic.between(${field("number")}, ${String(shape.low)}, ${String(shape.high)})`]
 		case "startsWith":
-			return [`Logic.eq(Text.startsWith(${field("code")}, "${shape.prefix}"), true)`]
+			return [`Text.startsWith(${field("code")}, "${shape.prefix}")`]
 		case "sum":
 			return [
 				`Logic.ge(Num.add(${field("total")}, ${String(shape.add)}n), ${String(shape.atLeast)}n)`

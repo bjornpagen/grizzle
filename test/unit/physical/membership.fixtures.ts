@@ -98,25 +98,20 @@ const T = relation(
 const checkOf = (asked: Asked) =>
 	check("asked", T, (r) => {
 		if (asked.kind === "subset") {
-			return r.eq(Bit.subset(Allowed.row(r.kind), r.flags), true)
+			return Bit.subset(Allowed.row(r.kind), r.flags)
 		}
 		if (asked.set === "slotted row") {
 			const row = Slotted.row(r.kind)
 			switch (asked.code) {
 				case "own":
-					return r.eq(Bit.subset(Bit.singleton(r.at), row), true)
+					return Bit.subset(Bit.singleton(r.at), row)
 				case "picked":
-					return r.eq(
-						Bit.subset(
-							Bit.singleton(
-								Logic.cond(r.eq(r.flag, Flag.handle("a")), r.at, Position.handle("p2"))
-							),
-							row
-						),
-						true
+					return Bit.subset(
+						Bit.singleton(Logic.cond(r.eq(r.flag, Flag.handle("a")), r.at, Position.handle("p2"))),
+						row
 					)
 				case "handle":
-					return r.eq(Bit.subset(Bit.singleton(Position.handle("p1")), row), true)
+					return Bit.subset(Bit.singleton(Position.handle("p1")), row)
 			}
 		}
 		const singleton =
@@ -127,13 +122,13 @@ const checkOf = (asked: Asked) =>
 					: Bit.singleton(Flag.handle("c"))
 		switch (asked.set) {
 			case "stored":
-				return r.eq(Bit.subset(singleton, r.flags), true)
+				return Bit.subset(singleton, r.flags)
 			case "row":
-				return r.eq(Bit.subset(singleton, Allowed.row(r.kind)), true)
+				return Bit.subset(singleton, Allowed.row(r.kind))
 			case "value":
-				return r.eq(Bit.subset(singleton, Bit.of(Flag, ["a", "c"])), true)
+				return Bit.subset(singleton, Bit.of(Flag, ["a", "c"]))
 			case "union":
-				return r.eq(Bit.subset(singleton, Bit.union(r.flags, Allowed.row(r.kind))), true)
+				return Bit.subset(singleton, Bit.union(r.flags, Allowed.row(r.kind)))
 		}
 	})
 

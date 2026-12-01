@@ -63,7 +63,7 @@ import {
 	pastEntryLimit,
 	StimulusRef
 } from "#test/pg/write/generated-pk/generated-pk.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedEntries } from "#test/support/refused.ts"
@@ -173,10 +173,10 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 									return yield* Effect.gen(function* () {
 										const db = yield* Db.open(o.served.login.roles.app, {})
 										const readFlat = Effect.gen(function* () {
-											const refs = yield* rowsOf(
+											const refs = yield* listedRows(
 												db.workload.stimulusRefs.once({ params: {}, facts: {} })
 											)
-											const folded = yield* rowsOf(
+											const folded = yield* listedRows(
 												db.workload.foldedRefs.once({ params: {}, facts: {} })
 											)
 											const sorted = (
@@ -439,10 +439,14 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 									): ReadonlyArray<ReadonlyArray<string>> =>
 										Arr.sort(rows, Arr.makeOrder(Order.String))
 									const readFamilies = Effect.gen(function* () {
-										const docs = yield* rowsOf(db.workload.docs.once({ params: {}, facts: {} }))
-										const lines = yield* rowsOf(db.workload.lines.once({ params: {}, facts: {} }))
-										const notes = yield* rowsOf(db.workload.notes.once({ params: {}, facts: {} }))
-										const treeNodes = yield* rowsOf(
+										const docs = yield* listedRows(db.workload.docs.once({ params: {}, facts: {} }))
+										const lines = yield* listedRows(
+											db.workload.lines.once({ params: {}, facts: {} })
+										)
+										const notes = yield* listedRows(
+											db.workload.notes.once({ params: {}, facts: {} })
+										)
+										const treeNodes = yield* listedRows(
 											db.workload.treeNodes.once({ params: {}, facts: {} })
 										)
 										return {
@@ -749,7 +753,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									const readSet = Effect.map(
-										rowsOf(db.workload.setStrings.once({ params: {}, facts: {} })),
+										listedRows(db.workload.setStrings.once({ params: {}, facts: {} })),
 										(rows): ReadonlyArray<ReadonlyArray<string>> =>
 											Arr.sort(
 												Arr.map(rows, (r) => [
@@ -838,7 +842,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 										}
 										state = expected.state
 										for (const head of c.lookups) {
-											const found = yield* rowsOf(
+											const found = yield* listedRows(
 												db.workload.setByKey.once({
 													params: { child: head.child, variable: head.variable, value: head.value },
 													facts: {}

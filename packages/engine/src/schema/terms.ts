@@ -17,8 +17,11 @@ import {
 } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import { Roster, type RosterHandles } from "#compiler/ir/scalar.ts"
+import { booleanLiteralRefusal } from "#compiler/scalar/compute/builders.ts"
 import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import {
+	heldPredicate,
+	negatedPredicate,
 	predicateExpr,
 	registerTerm,
 	registerUntyped,
@@ -145,6 +148,7 @@ const literalList = (values: unknown, type: TermType | undefined) => {
 	if (!isList(values)) {
 		throw malformed("in", "a finite list of literals")
 	}
+	booleanOperands("in", values)
 	return values.map((v) => comparedLiteral(v, type, "in"))
 }
 
@@ -176,12 +180,24 @@ const termOver = (expr: OpenExpr, type: TermType | undefined, typing: HeadingTyp
 	return registerTerm(term, expr, typing.scalar)
 }
 
-const predicateOperand = (value: unknown, label: string): OpenExpr => {
-	const expr = predicateExpr(value)
+/**
+ * A predicate, or a boolean term, as what it states where it `holds`, or its negation where it `fails`
+ * (scalar/compute/term.ts heldPredicate, negatedPredicate); a term the schema's compilation types as a predicate.
+ */
+const predicateOperand = (value: unknown, label: string, polarity: "holds" | "fails"): OpenExpr => {
+	const expr = polarity === "fails" ? negatedPredicate(value) : heldPredicate(value)
 	if (expr === undefined) {
-		throw malformed(label, "a predicate built from comparisons")
+		throw malformed(label, "a predicate built from comparisons, or a boolean term")
 	}
 	return expr
+}
+
+/** Refuses a comparison of a boolean term with a literal, as Logic's do (builders.ts booleanLiteralRefusal). */
+const booleanOperands = (label: string, operands: ReadonlyArray<unknown>): void => {
+	const refusal = booleanLiteralRefusal(operands)
+	if (refusal !== undefined) {
+		throw builderRefusal(label, refusal)
+	}
 }
 
 /** A row check's and and or, over one list of predicates, total: of none the constant true and false, of one that
@@ -195,7 +211,7 @@ const connective =
 		return predicateValue(
 			connectiveExpr(
 				kind,
-				ps.map((p) => predicateOperand(p, kind))
+				ps.map((p) => predicateOperand(p, kind, "holds"))
 			)
 		)
 	}
@@ -215,6 +231,7 @@ const integerType: TermType = {
 const helperCompare =
 	(op: CompareOp) =>
 	(a: unknown, b: unknown): PredicateValue => {
+		booleanOperands(op, [b])
 		const left = termOperand(a, op)
 		return predicateValue({
 			kind: "compare",
@@ -233,6 +250,7 @@ export const rowHelpers = Object.freeze({
 	gt: helperCompare("gt"),
 	ge: helperCompare("ge"),
 	between: (a: unknown, low: unknown, high: unknown): PredicateValue => {
+		booleanOperands("between", [low, high])
 		const arg = termOperand(a, "between")
 		return predicateValue({
 			kind: "between",
@@ -251,8 +269,7 @@ export const rowHelpers = Object.freeze({
 	},
 	and: connective("and"),
 	or: connective("or"),
-	not: (p: unknown): PredicateValue =>
-		predicateValue({ kind: "not", arg: predicateOperand(p, "not") }),
+	not: (p: unknown): PredicateValue => predicateValue(predicateOperand(p, "not", "fails")),
 	/** char_length over text: admitted in domain predicates and row checks only, never in a query. */
 	charLength: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "charLength")
@@ -352,9 +369,9 @@ export const derivedRowScalars = (
  * (rowExpr), never decoded again.
  */
 export const checkPredicate = (built: unknown, label: string): ExprDesc => {
-	const expr = predicateExpr(built)
+	const expr = heldPredicate(built)
 	if (expr === undefined) {
-		throw malformed(label, "a predicate built from the row's comparisons")
+		throw malformed(label, "a predicate built from the row's comparisons, or a boolean term")
 	}
 	const closed = rowExpr(expr)
 	if (closed instanceof ForeignInput) {

@@ -12,7 +12,7 @@ import { defect } from "#compiler/plan/runtime.ts"
  *
  * The rows of a read's value, in its order (a set's in the order its keys arrived, a list's the program's).
  */
-export const rowsOf = <Row, E, R>(
+export const listedRows = <Row, E, R>(
 	value: Effect.Effect<Iterable<Row>, E, R>
 ): Effect.Effect<ReadonlyArray<Row>, E, R> => Effect.map(value, (rows) => [...rows])
 
@@ -53,7 +53,7 @@ export const readOnce =
 		switch (calls.shape) {
 			case "list":
 			case "answeredList":
-				return rowsOf(calls.once(input))
+				return listedRows(calls.once(input))
 			case "write":
 				return Effect.sync(() => defect("a read of a write member"))
 		}

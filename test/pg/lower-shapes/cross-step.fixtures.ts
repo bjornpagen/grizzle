@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { Logic, Text } from "#compiler/public/compute.ts"
+import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
@@ -56,7 +56,7 @@ const listed = query(Content).rule((r) => {
 	return r
 		.match(Media, { package: pkg, path })
 		.match(MediaType, { suffix, type })
-		.where(Logic.eq(Text.endsWith(Text.lowerAscii(path), suffix), true))
+		.where(Text.endsWith(Text.lowerAscii(path), suffix))
 		.find({ package: pkg, path, type })
 })
 

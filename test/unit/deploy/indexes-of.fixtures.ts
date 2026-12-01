@@ -52,7 +52,7 @@ const lawsOf = (c: Case) => [
 		? [
 				contained(
 					on(
-						select(R, (r) => r.eq(r.flag, true)),
+						select(R, (r) => r.flag),
 						"other"
 					),
 					on(B, "id")

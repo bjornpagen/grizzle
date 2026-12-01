@@ -187,7 +187,7 @@ const schemaOf = (shape: Shape, version: "first" | "second") => {
 			contained(on(TierNext, "next"), on(TierRank, "tier")),
 			check("Capped", D3, (d) => d.le(d.b, Cap.at("cap", d.tier))),
 			check("Listed", D3, (d) => Cap.has(d.tier)),
-			check("Covered", D3, (d) => d.eq(Bit.subset(Bit.singleton(d.tier), Cap.row()), true))
+			check("Covered", D3, (d) => Bit.subset(Bit.singleton(d.tier), Cap.row()))
 		]
 	)
 }

@@ -224,12 +224,12 @@ export const buildOf = (spec: Spec): Built => {
 			case "owners with one member":
 				return selectBuilder(O, (o: Row) => o.eq(defined(o["n"], "n"), 1n))
 			case "flagged owners":
-				return selectBuilder(O, (o: Row) => o.eq(defined(o["flag"], "flag"), true))
+				return selectBuilder(O, (o: Row) => defined(o["flag"], "flag"))
 		}
 	})()
 	const target =
 		spec.law === "into a selected key"
-			? selectBuilder(M, (m: Row) => m.eq(defined(m["flag"], "flag"), true))
+			? selectBuilder(M, (m: Row) => defined(m["flag"], "flag"))
 			: M
 	const key =
 		spec.byOwner && spec.law !== "into a selected key"

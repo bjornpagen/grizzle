@@ -392,6 +392,15 @@ export type FirstTerm<A> = A extends FirstValue
 	: OwnTerm<A> & NotStoredOnly<SqlOfTerm<A>>
 
 /**
+ * A comparison's other operands B, refused where one is a JavaScript boolean: the term opposite it is boolean, a
+ * predicate itself, written where it holds and under Logic.not where it fails (scalar/compute/builders.ts
+ * booleanLiteralRefusal).
+ */
+export type NoBooleanLiteral<B> = true extends (B extends boolean ? true : false)
+	? Refusal<"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal">
+	: unknown
+
+/**
  * The first operand an operation reads whole, Crypto.sha256's: a term as FirstTerm reads one, of any SQL type, bytes
  * among them. A JavaScript value or a head literal there is refused as FirstTerm refuses it, the Refusal written in
  * place, never under an alias, so a diagnostic prints its text.

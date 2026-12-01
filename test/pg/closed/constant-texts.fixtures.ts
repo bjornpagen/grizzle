@@ -32,7 +32,7 @@ import {
 	select
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { Predicate, Term } from "#compiler/types/core/phantom.ts"
+import type { PredicateLike, Term } from "#compiler/types/core/phantom.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
@@ -385,16 +385,16 @@ const schemaOf = (c: ConstantCase) => {
 				return Logic.greatest(atomOf(t.a), atomOf(t.b))
 		}
 	}
-	const constOf = (p: Const): Predicate => {
+	const constOf = (p: Const): PredicateLike => {
 		switch (p.kind) {
 			case "compare":
 				return Logic[p.op](termOf(p.a), termOf(p.b))
 			case "in":
 				return Logic.in(termOf(p.a), p.values)
 			case "startsWith":
-				return Logic.eq(Text.startsWith(termOf(p.a), termOf(p.b)), true)
+				return Text.startsWith(termOf(p.a), termOf(p.b))
 			case "endsWith":
-				return Logic.eq(Text.endsWith(termOf(p.a), termOf(p.b)), true)
+				return Text.endsWith(termOf(p.a), termOf(p.b))
 			case "and":
 				return Logic.and([constOf(p.args[0]), constOf(p.args[1])])
 			case "or":
@@ -406,7 +406,7 @@ const schemaOf = (c: ConstantCase) => {
 	const fields = { id: int4, kind: closedId(Kind), n: int4, m: int4 }
 	const itemOf = <const N extends string>(name: RelationName<N>) => relation(name, fields, ["id"])
 	type Row = { readonly n: Term<number, unknown, unknown, "int4"> }
-	const phiOf = (phi: Phi, r: Row): Predicate => {
+	const phiOf = (phi: Phi, r: Row): PredicateLike => {
 		const constant = constOf(phi.constant)
 		switch (phi.mixed.kind) {
 			case "alone":

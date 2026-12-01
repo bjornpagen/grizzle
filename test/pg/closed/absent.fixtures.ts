@@ -51,7 +51,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { Predicate } from "#compiler/types/core/phantom.ts"
+import type { Predicate, PredicateLike } from "#compiler/types/core/phantom.ts"
 import type { RowScalars } from "#compiler/types/schema/statements.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { setText } from "#test/support/closed/bit-text.ts"
@@ -860,21 +860,18 @@ const schemaOf = (c: AbsentCase) => {
 				return r.eq(orWeight(r, read.of), typeof literal === "number" ? literal : r.n)
 		}
 	}
-	const predicate = (p: Pred, r: ItemRow): Predicate => {
+	const predicate = (p: Pred, r: ItemRow): PredicateLike => {
 		switch (p.kind) {
 			case "eq":
 				return eqRead(r, p.read, p.against)
 			case "subset":
-				return r.eq(Bit.subset(FlagRel.row(flagTerm(r, p.of)), r.flags), true)
+				return Bit.subset(FlagRel.row(flagTerm(r, p.of)), r.flags)
 			case "admits":
-				return r.eq(Bit.subset(r.flags, FlagRel.row(flagTerm(r, p.of))), true)
+				return Bit.subset(r.flags, FlagRel.row(flagTerm(r, p.of)))
 			case "member":
-				return r.eq(
-					Bit.subset(
-						Bit.singleton(flagTerm(r, p.of)),
-						p.within.kind === "flags" ? r.flags : FlagRel.row(flagTerm(r, p.within.of))
-					),
-					true
+				return Bit.subset(
+					Bit.singleton(flagTerm(r, p.of)),
+					p.within.kind === "flags" ? r.flags : FlagRel.row(flagTerm(r, p.within.of))
 				)
 			case "has":
 				return presence(r, p.key)

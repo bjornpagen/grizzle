@@ -34,7 +34,7 @@ import {
 	restated,
 	sameBytes
 } from "#test/pg/fields/bytes-edits.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -107,7 +107,9 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 										"a described put counts each row whose value its digest says changed"
 									)
 								}
-								const heldRows = yield* rowsOf(db.workload.heldRows.once({ params: {}, facts: {} }))
+								const heldRows = yield* listedRows(
+									db.workload.heldRows.once({ params: {}, facts: {} })
+								)
 								const held = Arr.sort(heldRows, byId)
 								assert.deepEqual(
 									Arr.map(held, (row) => row.id),
@@ -188,7 +190,9 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 									}),
 									byId
 								)
-								const blobRows = yield* rowsOf(db.workload.blobRows.once({ params: {}, facts: {} }))
+								const blobRows = yield* listedRows(
+									db.workload.blobRows.once({ params: {}, facts: {} })
+								)
 								const blobs = Arr.sort(blobRows, byId)
 								assert.deepEqual(
 									Arr.map(blobs, (row) => row.id),

@@ -177,7 +177,7 @@ export const schemaOf = (c: BeyondCase) => {
 	})
 	const containments: ReadonlyArray<Statement> = Arr.map(c.containments, (d) => {
 		const from = defined(sources[d.from], "a source relation")
-		const side = d.selected ? selectBuilder(from, (r: SRow) => r.eq(r.live, true)) : from
+		const side = d.selected ? selectBuilder(from, (r: SRow) => r.live) : from
 		const target =
 			d.to.kind === "K" ? K : d.to.kind === "T" ? T : defined(sources[d.to.at], "a target")
 		return containedBuilder(onBuilder(side, ["t"]), onBuilder(target, ["id"]))

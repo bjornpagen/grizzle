@@ -7,9 +7,13 @@ import { isList } from "#compiler/core/record.ts"
 import { type CompareOp, connectiveExpr, type LiteralDesc } from "#compiler/ir/desc.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
-import { type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
 import { type AggregateName, aggregateOverload } from "#compiler/scalar/aggregate.ts"
-import { computeCore, scalarTerm } from "#compiler/scalar/compute/builders.ts"
+import {
+	booleanLiteralRefusal,
+	computeCore,
+	scalarTerm
+} from "#compiler/scalar/compute/builders.ts"
 import {
 	type AvgSql,
 	avgSql,
@@ -26,6 +30,7 @@ import {
 	predicateValue,
 	headOf,
 	headOnlyOperand,
+	heldPredicate,
 	registerCarried,
 	registerHead,
 	registerUntyped,
@@ -47,7 +52,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
-import { malformed } from "#compiler/schema/protocol.ts"
+import { builderRefusal, malformed } from "#compiler/schema/protocol.ts"
 import type { HeadValue } from "#compiler/types/query/terms.ts"
 
 /**
@@ -291,12 +296,21 @@ const computable = (first: unknown, others: ReadonlyArray<unknown>): boolean =>
 	termOf(first)?.typing.kind === "typed" &&
 	!others.some((o) => isUntypedTerm(o) || headValueOf(o) !== undefined)
 
+/** Refuses a comparison of a boolean term with a literal, as Logic's do (builders.ts booleanLiteralRefusal). */
+const booleanOperands = (label: string, operands: ReadonlyArray<unknown>): void => {
+	const refusal = booleanLiteralRefusal(operands)
+	if (refusal !== undefined) {
+		throw builderRefusal(label, refusal)
+	}
+}
+
 export const compare =
 	(op: CompareOp) =>
 	(a: unknown, b: unknown): PredicateValue => {
 		if (computable(a, [b])) {
 			return computeCore[op](a, b)
 		}
+		booleanOperands(`r.${op}`, [b])
 		const left = firstTerm(a, `r.${op}`)
 		return predicateValue({
 			kind: "compare",
@@ -310,6 +324,7 @@ export const between = (a: unknown, low: unknown, high: unknown): PredicateValue
 	if (computable(a, [low, high])) {
 		return computeCore.between(a, low, high)
 	}
+	booleanOperands("r.between", [low, high])
 	const x = firstTerm(a, "r.between")
 	return predicateValue({
 		kind: "between",
@@ -327,19 +342,31 @@ export const membership = (a: unknown, values: unknown): PredicateValue => {
 	if (!isList(values)) {
 		throw malformed("r.in", "a finite list of literals")
 	}
+	booleanOperands("r.in", values)
 	const literals = values.map((v) => literalAgainst(x.typing, v, "r.in"))
 	return predicateValue({ kind: "in", arg: x.expr, values: literals })
 }
 
+/**
+ * A predicate, or a boolean term, which holds where its value is true (scalar/compute/term.ts heldPredicate). A term
+ * whose type the builder knows is refused here unless it is boolean; an untyped one the checker types as a predicate.
+ */
 export const predicateOperand = (value: unknown, label: string): OpenExpr => {
-	const expr = predicateExpr(value)
+	const term = termOf(value)
+	if (term?.typing.kind === "typed" && baseOf(term.typing.type).carrier !== "bool") {
+		throw malformed(
+			label,
+			`a predicate, or a boolean term: this term is ${typeLabel(term.typing.type)}`
+		)
+	}
+	const expr = heldPredicate(value)
 	if (expr !== undefined) {
 		return expr
 	}
-	if (isTerm(value)) {
-		throw malformed(label, "a predicate: compare a boolean term with r.eq(flag, true)")
-	}
-	throw malformed(label, "a predicate built from comparisons, r.and, r.or, r.not or Logic")
+	throw malformed(
+		label,
+		"a predicate built from comparisons, r.and, r.or, r.not or Logic, or a boolean term"
+	)
 }
 
 /** r.and and r.or, over one list of predicates, total: of none the constant true and false, of one that predicate

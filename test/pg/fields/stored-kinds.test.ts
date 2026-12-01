@@ -41,7 +41,7 @@ import {
 	Stored,
 	withinKept
 } from "#test/pg/fields/stored-kinds.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -113,7 +113,9 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 								)
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-									const sourced = yield* rowsOf(db.workload.sources.once({ params: {}, facts: {} }))
+									const sourced = yield* listedRows(
+										db.workload.sources.once({ params: {}, facts: {} })
+									)
 									const read = Arr.sort(sourced, byId)
 									const keep = Arr.filter(read, (row) => within.has(row.id))
 									for (const row of read) {
@@ -143,7 +145,9 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 										)
 										assert.equal(kept._tag, "accepted", "every row within the bound is kept")
 									}
-									const keptRows = yield* rowsOf(db.workload.kept.once({ params: {}, facts: {} }))
+									const keptRows = yield* listedRows(
+										db.workload.kept.once({ params: {}, facts: {} })
+									)
 									const back = Arr.sort(keptRows, byId)
 									assert.deepEqual(
 										Arr.map(back, (row) => [row.id, row.at, row.doc, row.amount.text]),
@@ -161,7 +165,9 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 											db.workload.rekeep.once({ params: {}, facts: { put: { Kept: rotated } } })
 										)
 										assert.equal(put._tag, "accepted", "the put is accepted")
-										const putRows = yield* rowsOf(db.workload.kept.once({ params: {}, facts: {} }))
+										const putRows = yield* listedRows(
+											db.workload.kept.once({ params: {}, facts: {} })
+										)
 										const after = Arr.sort(putRows, byId)
 										assert.deepEqual(
 											Arr.map(after, (row) => [row.id, row.at, row.doc]),
@@ -173,7 +179,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 										db.workload.copy.once({ params: {}, facts: {} })
 									)
 									assert.equal(copy._tag, "accepted", "Copied is filled from Source")
-									const copiedRows = yield* rowsOf(
+									const copiedRows = yield* listedRows(
 										db.workload.copied.once({ params: {}, facts: {} })
 									)
 									const copied = Arr.sort(copiedRows, byId)

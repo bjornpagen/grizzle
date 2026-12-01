@@ -76,6 +76,7 @@ import type {
 	OriginOfTerm,
 	Parameterless,
 	Predicate,
+	PredicateLike,
 	Refusal
 } from "#compiler/types/core/phantom.ts"
 import type {
@@ -357,7 +358,7 @@ export const domain: DomainConstructor = <K extends symbol>(...first: ReadonlyAr
 	return <
 		const Name extends string,
 		B extends FieldBase,
-		Pr extends Predicate<never> = Predicate,
+		Pr extends PredicateLike = Predicate,
 		const Proved extends ReadonlyArray<keyof Facts> = readonly []
 	>(
 		name: Name,

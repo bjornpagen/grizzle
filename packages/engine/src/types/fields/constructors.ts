@@ -11,6 +11,7 @@ import type {
 	OriginOfTerm,
 	Parameterless,
 	Predicate,
+	PredicateLike,
 	Refusal,
 	Repeats
 } from "#compiler/types/core/phantom.ts"
@@ -80,7 +81,7 @@ import type { VectorField } from "#compiler/types/vector/vector.ts"
 export type DomainConstructor = <K extends symbol>() => <
 	const Name extends string,
 	B extends FieldBase,
-	Pr extends Predicate<never> = Predicate,
+	Pr extends PredicateLike = Predicate,
 	const Proved extends ReadonlyArray<keyof Facts> = readonly []
 >(
 	name: Name,

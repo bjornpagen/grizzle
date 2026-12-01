@@ -31,7 +31,7 @@ import {
 	type Situation,
 	situationOf
 } from "#test/pg/fields/set-checks.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { byCodePoints } from "#test/support/key-order.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -76,7 +76,7 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 							)
 							if (!Arr.isReadonlyArrayNonEmpty(named)) {
 								assert.equal(outcome._tag, "accepted", `${Formatter.format(flags)} is accepted`)
-								const read = yield* rowsOf(db.workload.readBack.once({ params: {}, facts: {} }))
+								const read = yield* listedRows(db.workload.readBack.once({ params: {}, facts: {} }))
 								assertThat(
 									read,
 									elementsAre([

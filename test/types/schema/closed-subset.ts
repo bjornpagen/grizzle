@@ -143,7 +143,7 @@ const cellLines = (use: Use, c: SubsetCell, at: number): ReadonlyArray<string> =
 					`\tconst held = v(${c.relation}, "held")`,
 					`\treturn r`,
 					`\t\t.match(${c.relation}, { mark: held.mark, n: held.n })`,
-					`\t\t.where(r.eq(Bit.subset(Bit.singleton(held.mark), Bit.of(Mark, [${handle}])), true))`,
+					`\t\t.where(Bit.subset(Bit.singleton(held.mark), Bit.of(Mark, [${handle}])))`,
 					"\t\t.find({ n: held.n })",
 					"})"
 				]

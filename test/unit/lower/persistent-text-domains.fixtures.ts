@@ -118,7 +118,7 @@ const schemaOf = (c: PersistentTextCase) => {
 				[base],
 				"Images",
 				[Image],
-				[check("Pattern_language", Image, (p) => p.eq(Xml.isPattern(p.image), true))]
+				[check("Pattern_language", Image, (p) => Xml.isPattern(p.image))]
 			)
 		}
 		case "generated cast":

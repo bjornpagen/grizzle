@@ -1,6 +1,7 @@
 import type { FieldHost } from "#compiler/core/decoder.ts"
 import type { Built, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
 import type {
+	BooleanTerm,
 	ComputedOrigin,
 	ConstantOrigin,
 	HeldAt,
@@ -313,8 +314,16 @@ type OneValue<V> = [V] extends [never]
 						: V
 			: unknown
 		: unknown
+/**
+ * What one predicate states: its phantom's statements, and of a boolean term, which a predicate position reads as its
+ * equality with true (scalar/compute/term.ts heldPredicate), what that equality states (EqualityStates).
+ */
 type StatesOfEach<X> =
-	X extends Phantom<{ readonly states: (stated: infer St) => void }> ? St : never
+	X extends Phantom<{ readonly states: (stated: infer St) => void }>
+		? St
+		: X extends BooleanTerm
+			? EqualityStates<X, true>
+			: never
 type FixedKeys<St> = St extends Fixed<infer K, unknown> ? K : never
 type EqualitiesOf<St> = St extends Dep<string, string> ? St : never
 /**
@@ -1679,7 +1688,13 @@ export interface Opaque<out Terms> {
 export interface Negation {
 	readonly negation: true
 }
-type ShapeOf<P> = P extends Phantom<{ readonly shape: infer Sh }> ? Sh : Unshaped
+/** A predicate's shape, and a boolean term's, its equality with true (StatesOfEach). */
+type ShapeOf<P> =
+	P extends Phantom<{ readonly shape: infer Sh }>
+		? Sh
+		: P extends BooleanTerm
+			? Comparison<"eq", P, true>
+			: Unshaped
 interface Unshaped {
 	readonly unshaped: true
 }

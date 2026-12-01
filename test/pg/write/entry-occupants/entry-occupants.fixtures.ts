@@ -65,7 +65,7 @@ export const codeKey = key(on(Seat, "code"))
 
 export const oneLead = key(
 	on(
-		select(Seat, (x) => x.eq(x.lead, true)),
+		select(Seat, (x) => x.lead),
 		"grp"
 	)
 )

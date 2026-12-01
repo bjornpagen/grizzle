@@ -34,7 +34,7 @@ import {
 	schemaOf,
 	sorted
 } from "#test/pg/fields/set-padding.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
@@ -102,7 +102,7 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 									"accepted",
 									`every computed set meets the domain: ${Formatter.format(d)}`
 								)
-								const read = yield* rowsOf(db.workload.sets.once({ params: {}, facts: {} }))
+								const read = yield* listedRows(db.workload.sets.once({ params: {}, facts: {} }))
 								assertThat(
 									Arr.map(read, (row) => ({
 										id: row.id,

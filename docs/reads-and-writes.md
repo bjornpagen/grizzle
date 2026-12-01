@@ -62,7 +62,7 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 | To | Write |
 | --- | --- |
 | join | one variable in two matches |
-| filter | `r.eq`, `r.ne`, `r.lt`, `r.le`, `r.gt`, `r.ge`, `r.between`, `r.in`, `r.and`, `r.or`; an empty `r.in` list or `r.or([])` matches no row, `r.and([])` every row |
+| filter | `r.eq`, `r.ne`, `r.lt`, `r.le`, `r.gt`, `r.ge`, `r.between`, `r.in`, `r.and`, `r.or`; an empty `r.in` list or `r.or([])` matches no row, `r.and([])` every row; a boolean term is a predicate itself, `.where(flag)`, and `Logic.not(flag)` its negation, so a boolean is never compared with a literal |
 | exclude | `r.not(Table, { ... })`: no matching row exists |
 | take a parameter | `r.param("name", type)`: a term of that type |
 | pass a row list | `r.relation("name", fields)`: a parameter that is a list of rows, matched like a table; `Q.bind({ name: rows })` binds it to a query's rows, of a level above among them ([Levels](schema.md#levels)) |
@@ -70,6 +70,7 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 | combine | a second `.rule(...)`, the union of both rules' rows. Rules of different columns need a constant that tells them apart; a rule with an attachment shares its columns with no other. A take or attachment over a union of several headings is no rule of a further union, takes once and is never paged |
 | nest | `.attach(name, (parent) => child, delivery)`, delivery `"array"`, `"option"` or `"one"` |
 | read several queries at once | `query(S).reads({ name: query, ... })`: one row holding each query's rows under its name, in one statement ([Nearest rows](#nearest-rows)) |
+| read whole relations | `g.rowsOf(S, { R, ... })`: each relation under its key as the query of every fact of it, its whole heading, `r.match(R, row).find(row)`; `query(S).reads(g.rowsOf(S, relations))` reads every row of each in one statement |
 | order and limit | `.orderBy(["title", "asc"])`, then `.take(10)`, `.take("batch")` for an integer parameter, or a `paged(query)` member's windows |
 | recurse | `query(S).recursive(...)` |
 | compare ranges | `r.allen` with `ALLEN` masks, `r.pointIn`, `r.intersection`, `r.difference`, `r.pack` |
@@ -145,9 +146,9 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
   its haystack in none. It is defined on every pair of texts, so it stands in a query, a check, a domain predicate
   and a generated field alike, over texts of any length. A query filters by it, with no index: a B-tree serves no
   containment, so each row the query's other terms find is tested, and grizzle drafts no index for it. Like the prefix
-  and suffix tests it is a boolean term, so a query filters by it as `Logic.eq(Text.contains(name, term), true)`. It
-  folds no case: a search blind to ASCII's case folds both sides,
-  `Logic.eq(Text.contains(Text.lowerAscii(name), Text.lowerAscii(term)), true)`, and like `Text.lowerAscii` it folds
+  and suffix tests it is a boolean term, which is a predicate itself, so a query filters by it as
+  `.where(Text.contains(name, term))`. It folds no case: a search blind to ASCII's case folds both sides,
+  `Text.contains(Text.lowerAscii(name), Text.lowerAscii(term))`, and like `Text.lowerAscii` it folds
   no letter past ASCII, so `É` and `é` stay apart.
 - **`Xml.pattern(source)`** is a `Text.pattern` written in XML Schema 1.0's dialect, a pattern facet (Part 2, Appendix F), anchored at both ends as XML Schema reads every facet, its escapes XML Schema's own: `\s` the four XML spaces, `\i` and `\c` XML 1.0 Second Edition's name characters, `\p{IsBasicLatin}` a block of XML Schema's table. A repetition count may be any whole number, as Appendix F sets none: PostgreSQL's RE_DUP_MAX of 255 binds only the ARE grizzle prints, which spells `x{300}` as `x{255}x{45}`, and the host counts a repetition, never copying its body, so a count costs it no state. A facet past PostgreSQL's regex compile space is refused where it is written, as `Text.pattern` refuses one, before it is printed.
 - **`Xml.isPattern(x)`** is whether `x` is an XML Schema 1.0 pattern, a string of Appendix F's `regExp` production, the language of QTI 3.0.1's `pattern-mask`, as `Xml.pattern` reads one: groups and class subtractions nested to any depth and counts of any size, refused at `(?`, a back-reference, an unclosed `[` or `(`, a `{` that opens no count, a count whose greatest is below its least, a range whose end is below its start, and a category or block escape the tables do not name. PostgreSQL judges it by the installation's own IMMUTABLE STRICT function, NULL over a NULL text as every operation is, the reader's moves as a table that a recursive query reads once over the text's characters, with no state budget and no bound on a count, so it is defined on every text and stands in checks, domain predicates, generated fields and queries alike: `domain<typeof patternMaskKey>()("PatternMask", Prose, (v) => Xml.isPattern(v))` is a text type of patterns.

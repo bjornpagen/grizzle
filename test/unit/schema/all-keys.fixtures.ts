@@ -193,7 +193,7 @@ const unitParts = (u: DrawnUnit): UnitParts => {
 				statements: [
 					key(
 						on(
-							select(P, (r) => r.eq(r.live, true)),
+							select(P, (r) => r.live),
 							"t"
 						)
 					)

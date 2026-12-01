@@ -294,7 +294,7 @@ const itemsWhere = (phi: ItemPhi): Selection<typeof Item> => {
 	switch (phi.kind) {
 		case "a boolean field": {
 			const { live } = phi
-			return select(Item, (i) => i.eq(i.live, live))
+			return select(Item, (i) => (live ? i.live : i.not(i.live)))
 		}
 		case "a comparison": {
 			const { code } = phi
@@ -302,7 +302,7 @@ const itemsWhere = (phi: ItemPhi): Selection<typeof Item> => {
 		}
 		case "a conjunction": {
 			const { live, code } = phi
-			return select(Item, (i) => i.and([i.eq(i.live, live), codeCompared(i, code)]))
+			return select(Item, (i) => i.and([live ? i.live : i.not(i.live), codeCompared(i, code)]))
 		}
 	}
 }
@@ -322,7 +322,7 @@ const ownersWhere = (phi: OwnerPhi): Selection<typeof Owner> => {
 
 /** Owner's facts of one live. */
 const ownersLive = (live: boolean): Selection<typeof Owner> =>
-	select(Owner, (o) => o.eq(o.live, live))
+	select(Owner, (o) => (live ? o.live : o.not(o.live)))
 
 /** An Item side's source: the relation, or its selection. */
 const itemSource = (s: ItemSelection): typeof Item | Selection<typeof Item> =>

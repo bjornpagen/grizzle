@@ -305,3 +305,56 @@ export const predicateExpr = (value: unknown): OpenExpr | undefined => {
 
 export const predicateValue = (expr: OpenExpr): PredicateValue =>
 	registerPredicate(Object.freeze({ ...builtMark, predicate: true, expr }), expr)
+
+/**
+ * A boolean term where a predicate stands: its equality with `value`, `b = true`, or `b = false` where a negation reads
+ * it. A boolean is a predicate itself, so `r.where(flag)`, `Logic.and([flag, …])` and `Logic.not(flag)` are the one
+ * spelling of "flag holds" and "flag fails", and every builder that reads a term as a predicate (heldPredicate) writes
+ * it as the one Description an equality of a boolean with a constant is, which every analysis reads as fixing the
+ * boolean's value (a key it pins, a constant an index seeks), and no builder takes that comparison from a caller
+ * (scalar/compute/builders.ts booleanLiteral). Under three-valued logic the forms agree: neither holds of NULL.
+ */
+export const booleanHolds = <E>(
+	expr: E,
+	value: boolean
+): {
+	readonly kind: "compare"
+	readonly op: "eq"
+	readonly left: E
+	readonly right: { readonly kind: "literal"; readonly value: boolean }
+} => ({
+	kind: "compare",
+	op: "eq",
+	left: expr,
+	right: { kind: "literal", value }
+})
+
+/**
+ * The expression of `value` where a predicate stands: a predicate's own, or a term's as booleanHolds reads it, holding
+ * where its value is true; undefined where it is neither. Whether a term is boolean is its builder's to check where it
+ * knows the type, and the checker's otherwise, which types a predicate as boolean (scalar/compute/typing.ts predicate).
+ */
+export const heldPredicate = (value: unknown): OpenExpr | undefined => {
+	const entry = registeredOf(value)
+	if (entry === undefined || entry.kind === "head") {
+		return undefined
+	}
+	return entry.kind === "predicate" || entry.kind === "guard"
+		? entry.expr
+		: booleanHolds(entry.expr, true)
+}
+
+/**
+ * The negation of what `value` states where a predicate stands: a predicate's NOT, or a term's equality with false
+ * (booleanHolds), so `Logic.not(flag)` is the Description an equality of the boolean with false is; undefined where it
+ * is neither.
+ */
+export const negatedPredicate = (value: unknown): OpenExpr | undefined => {
+	const entry = registeredOf(value)
+	if (entry === undefined || entry.kind === "head") {
+		return undefined
+	}
+	return entry.kind === "predicate" || entry.kind === "guard"
+		? { kind: "not", arg: entry.expr }
+		: booleanHolds(entry.expr, false)
+}

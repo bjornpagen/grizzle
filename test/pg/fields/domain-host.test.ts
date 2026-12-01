@@ -31,7 +31,7 @@ import {
 	notes,
 	space
 } from "#test/pg/fields/domain-host.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { exactValue } from "#test/support/equivalence.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -68,7 +68,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 								const outcome = yield* writeAnswerOf(
 									db.workload.store.once({ params: {}, facts: { insert: { Held: facts } } })
 								)
-								const read = yield* rowsOf(db.workload.held.once({ params: {}, facts: {} }))
+								const read = yield* listedRows(db.workload.held.once({ params: {}, facts: {} }))
 								const stored = Arr.sort(read, byId)
 								if (Arr.some(holdings, (h) => h.amount < 0n)) {
 									assert.equal(
@@ -85,7 +85,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 									"every holding reads back as written, each value the one its mint was given"
 								)
 								for (const fact of facts) {
-									const found = yield* rowsOf(
+									const found = yield* listedRows(
 										db.workload.byAmount.once({ params: { amount: fact.amount }, facts: {} })
 									)
 									assertThat(

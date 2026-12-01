@@ -626,6 +626,15 @@ export type Minted<F, Origins> = {
 	>
 }
 
+/**
+ * A boolean term, which stands wherever a predicate does and holds there where its value is true: `r.where(flag)`,
+ * `Logic.not(flag)` where it fails (scalar/compute/term.ts heldPredicate), never its comparison with a literal.
+ */
+export type BooleanTerm = Meets<boolean, "bool">
+
+/** What a predicate position takes: a predicate, or a boolean term (BooleanTerm). */
+export type PredicateLike = Predicate<never> | BooleanTerm
+
 /** Any predicate: the members every runtime predicate has. */
 export interface PredicateBase extends Built {
 	readonly predicate: true

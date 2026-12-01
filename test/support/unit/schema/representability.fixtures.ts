@@ -1296,7 +1296,7 @@ const keyArm = (s: Extract<BudgetCase, { readonly arm: KeyArm }>): Arm => {
 			const statements: ReadonlyArray<Statement> = [
 				keyBuilder(
 					onBuilder(
-						selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.eq(r.live, true)),
+						selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live),
 						names
 					)
 				)
@@ -1523,7 +1523,7 @@ export const guardedTextSchemaOf = (c: GuardedTextCase) => {
 		[
 			keyBuilder(
 				onBuilder(
-					selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.eq(r.live, true)),
+					selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live),
 					["t", ...Arr.map(named, ([n]) => n)]
 				)
 			)

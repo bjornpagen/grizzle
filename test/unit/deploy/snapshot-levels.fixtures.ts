@@ -71,7 +71,7 @@ const selectedKey = (literal: Literal) => {
 		case "boolean":
 			return key(
 				on(
-					select(R, (r) => r.eq(r.flag, true)),
+					select(R, (r) => r.flag),
 					"other"
 				)
 			)

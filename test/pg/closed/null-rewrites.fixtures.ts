@@ -33,8 +33,8 @@ import {
 	select
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { Predicate, Term } from "#compiler/types/core/phantom.ts"
-import { writeAnswerOf, rowsOf, type WriteAnswer } from "#test/support/calls.ts"
+import type { PredicateLike, Term } from "#compiler/types/core/phantom.ts"
+import { writeAnswerOf, listedRows, type WriteAnswer } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -345,7 +345,7 @@ const patternOf = (o: PatternOperand, r: Reads) => {
 }
 
 /** A predicate over a row's reads, in the scalar catalogue's vocabulary alone, so a check, a selection and a filter share it. */
-const predicateOf = (p: Pred, r: Reads): Predicate => {
+const predicateOf = (p: Pred, r: Reads): PredicateLike => {
 	const operand = (o: Operand): TextTerm => {
 		switch (o.kind) {
 			case "row":
@@ -371,9 +371,9 @@ const predicateOf = (p: Pred, r: Reads): Predicate => {
 					: Logic.eq(cat, whole)
 		}
 		case "startsWith":
-			return Logic.eq(Text.startsWith(operand(p.a), operand(p.b)), true)
+			return Text.startsWith(operand(p.a), operand(p.b))
 		case "endsWith":
-			return Logic.eq(Text.endsWith(operand(p.a), operand(p.b)), true)
+			return Text.endsWith(operand(p.a), operand(p.b))
 		case "matches":
 			return Text.matches(operand(p.subject), patternOf(p.pattern, r))
 		case "between":
@@ -843,7 +843,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 				verdict(queried, "Queried", true, where("Queried", id))
 				met("a query's filter", c.queried, item)
 			}
-			const rows = yield* rowsOf(db.workload.filtered.once({ params: {}, facts: {} }))
+			const rows = yield* listedRows(db.workload.filtered.once({ params: {}, facts: {} }))
 			return { conds, ids: Arr.map(rows, (row) => row.id) }
 		}).pipe(Effect.scoped, withLayer(o.served.layer))
 		assertThat(

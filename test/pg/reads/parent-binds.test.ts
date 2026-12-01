@@ -32,7 +32,7 @@ import {
 	parentBindsInstall,
 	parentBindsTemplate
 } from "#test/pg/reads/parent-binds.fixtures.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { ParentBinds } from "#test/support/unit/check/parent-binds.fixtures.ts"
@@ -90,7 +90,7 @@ export const anAttachmentChildsImportBoundToAParentVariableReadsTheRowsTheParent
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const model = expected(facts)
 								for (const read of bindReads) {
-									const rows = yield* rowsOf(
+									const rows = yield* listedRows(
 										defined(db.workload[read.name], `the read ${read.name}`).once({
 											params: {},
 											facts: {}

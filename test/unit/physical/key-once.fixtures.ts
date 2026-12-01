@@ -93,9 +93,9 @@ const checkOf = (chain: Chain) =>
 			case "equality":
 				return r.eq(last, r.b)
 			case "member of a row":
-				return r.eq(Bit.subset(Bit.singleton(r.b), Admits.row(last)), true)
+				return Bit.subset(Bit.singleton(r.b), Admits.row(last))
 			case "a row read whole":
-				return r.eq(Bit.subset(Admits.row(last), r.codes), true)
+				return Bit.subset(Admits.row(last), r.codes)
 		}
 	})
 

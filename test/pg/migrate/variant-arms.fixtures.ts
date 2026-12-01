@@ -17,7 +17,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { type AnyRoster, closed, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { refused } from "#test/support/assert.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import {
 	expectFreshCatalog,
 	type GeneratedDraft,
@@ -403,7 +403,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 				})
 			)
 			assert.equal(added._tag, "accepted", "a value of each appended arm is written")
-			const cells = yield* rowsOf(db.workload.allCells.once({ params: {}, facts: {} }))
+			const cells = yield* listedRows(db.workload.allCells.once({ params: {}, facts: {} }))
 			assert.deepEqual(
 				Arr.map(cells, (row) => `${row.id} ${keyOf(row.value)}`),
 				Arr.map(
@@ -420,7 +420,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 				})
 			)
 			assert.equal(wrote._tag, "accepted", "the appended arms' values are seen")
-			const values = yield* rowsOf(db.workload.allSeen.once({ params: {}, facts: {} }))
+			const values = yield* listedRows(db.workload.allSeen.once({ params: {}, facts: {} }))
 			assertThat(
 				Arr.map(values, (row) => keyOf(row.value)),
 				setOf(Arr.map([...Arr.map(seen, renamed), ...appended], keyOf)),
@@ -683,7 +683,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 				})
 			)
 			assert.equal(added._tag, "accepted", "a value of each arm taken in is written")
-			const values = yield* rowsOf(db.workload.allHeld.once({ params: {}, facts: {} }))
+			const values = yield* listedRows(db.workload.allHeld.once({ params: {}, facts: {} }))
 			assert.deepEqual(
 				Arr.map(values, (row) => `${row.id} ${subKeyOf(row.value)}`),
 				Arr.map([...k.held, ...takenIn], (value, id) => `${id} ${subKeyOf(value)}`),

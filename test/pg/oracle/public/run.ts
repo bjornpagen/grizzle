@@ -71,7 +71,7 @@ import {
 import { storedInput } from "#test/support/oracle/runner.ts"
 
 import { scalarReader } from "#compiler/codec/read.ts"
-import { rowsOf, writeOnce } from "#test/support/calls.ts"
+import { listedRows, writeOnce } from "#test/support/calls.ts"
 import {
 	type BuiltSchema,
 	buildMixed,
@@ -1007,8 +1007,8 @@ const queryAgain = (
 ): Reading =>
 	Effect.gen(function* () {
 		const shape = shapeOf(read.query)
-		const plain = yield* answered(rowsOf(members.plain(name).read(params)), shape)
-		const planned = yield* answered(rowsOf(members.strict(name).read(params)), shape)
+		const plain = yield* answered(listedRows(members.plain(name).read(params)), shape)
+		const planned = yield* answered(listedRows(members.strict(name).read(params)), shape)
 		yield* agreeing(
 			c,
 			`${label}, read again over its facts stored otherwise`,
@@ -1134,7 +1134,7 @@ const queryRead = (
 				report: `${label}: delivered in an order, its ${Arr.join(unordered, " and ")} statements state no ORDER BY\n${printCase(c)}`
 			})
 		}
-		const executed = (calls: ReadCalls) => answered(rowsOf(calls.read(params)), shape)
+		const executed = (calls: ReadCalls) => answered(listedRows(calls.read(params)), shape)
 		const executedAgain = yield* executed(plain)
 		/**
 		 * The member over the Db's context with the case's planner settings set in every transaction it opens, every
@@ -1286,7 +1286,7 @@ const mixedRead = (
 				(exit): Result.Result<ReadonlyArray<ReadonlyArray<Nested>>, string> =>
 					Exit.isSuccess(exit) ? mixedRows(read.root, exit.value) : Result.fail(ended(exit.cause))
 			)
-		const rows = (calls: ReadCalls) => calls.read({}).pipe(rowsOf, grouped)
+		const rows = (calls: ReadCalls) => calls.read({}).pipe(listedRows, grouped)
 		const executed = yield* rows(members.plain(name))
 		const sides = [
 			{ side: "once", output: executed },

@@ -464,7 +464,7 @@ const storedNamed = (shape: Shape, name: StoredName): Stored =>
 const emptyState = (shape: Shape): State =>
 	new Map(Arr.map(storedOf(shape), (s) => [s.name, new Map<string, Row>()] as const))
 
-const rowsOf = (state: State, name: StoredName): ReadonlyArray<Row> => [
+const listedRows = (state: State, name: StoredName): ReadonlyArray<Row> => [
 	...(state.get(name)?.values() ?? [])
 ]
 
@@ -513,7 +513,7 @@ const adaptive = (state: State, item: number): boolean =>
  */
 const aggregateOf = (shape: Shape, state: State): ReadonlyArray<Fact> => {
 	const groups = new Map<string, { readonly groups: ReadonlyArray<number>; folded: number }>()
-	for (const row of rowsOf(state, "Attempt")) {
+	for (const row of listedRows(state, "Attempt")) {
 		const [child, item, n, , score] = Arr.map(row, num)
 		const topic = shape.join ? state.get("Topic")?.get(String(item))?.[1] : 0
 		if (topic === undefined || (shape.negation === "body" && adaptive(state, num(item)))) {
@@ -565,7 +565,7 @@ const readOf = (shape: Shape, state: State): ReadonlyArray<Fact> => {
 		const held = new Set(
 			Arr.map(aggregateOf(shape, state), (f) => Arr.join(Arr.map(f.groups, String), ","))
 		)
-		return Arr.flatMap(rowsOf(state, "Extra"), (row): ReadonlyArray<Fact> => {
+		return Arr.flatMap(listedRows(state, "Extra"), (row): ReadonlyArray<Fact> => {
 			const f: Fact = { groups: Arr.map(row, num), folded: 0 }
 			return held.has(Arr.join(Arr.map(f.groups, String), ",")) ||
 				(shape.negation === "reader" && adaptive(state, groupValue(shape, f, "item")))
@@ -583,7 +583,7 @@ const readOf = (shape: Shape, state: State): ReadonlyArray<Fact> => {
 		const cap = state.get("Cap")?.get(String(f.groups[0]))?.[1]
 		return cap !== undefined && f.folded < num(cap)
 	})
-	const extra = Arr.flatMap(rowsOf(state, "Extra"), (row): ReadonlyArray<Fact> => {
+	const extra = Arr.flatMap(listedRows(state, "Extra"), (row): ReadonlyArray<Fact> => {
 		const f: Fact = {
 			groups: Arr.map(row.slice(0, shape.groups.length), num),
 			folded: shape.keepsFold ? num(row[shape.groups.length]) : 0
@@ -613,7 +613,7 @@ const holds = (shape: Shape, state: State, law: LawSpec): boolean => {
 		case "into": {
 			const terms: ReadonlyArray<HeadColumn> = law.fact ? [...shape.groups, "folded"] : shape.groups
 			const held = new Set(Arr.map(read, (f) => termsText(shape, f, terms)))
-			return Arr.every(rowsOf(state, "Expect"), (row) =>
+			return Arr.every(listedRows(state, "Expect"), (row) =>
 				held.has(Arr.join(Arr.map(row, String), ","))
 			)
 		}
@@ -859,14 +859,14 @@ const opGen =
 				case "relation":
 					return storedNamed(shape, focus.relation)
 				case "deletes": {
-					const holding = Arr.filter(stored, (r) => rowsOf(state, r.name).length > 0)
+					const holding = Arr.filter(stored, (r) => listedRows(state, r.name).length > 0)
 					return s.draw(element([holding[0] ?? stored[0], ...holding]))
 				}
 				case "scores":
 					return stored[0]
 			}
 		})()
-		const rows = rowsOf(state, relation.name)
+		const rows = listedRows(state, relation.name)
 		const kind = !shape.mutable
 			? "insert"
 			: focus.kind === "deletes"
@@ -1406,7 +1406,7 @@ const modelRows = (shape: Shape, state: State) =>
 			[
 				stored.name,
 				Arr.sort(
-					Arr.map(rowsOf(state, stored.name), (r) => Arr.join(Arr.map(r, String), ",")),
+					Arr.map(listedRows(state, stored.name), (r) => Arr.join(Arr.map(r, String), ",")),
 					Order.String
 				)
 			] as const

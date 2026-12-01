@@ -33,7 +33,7 @@ import { handlerClient } from "#client/handler.ts"
 import { admitCidr, admitInet, type Cidr, type Inet } from "#compiler/scalar/values/net.ts"
 import { httpHandler } from "#http/index.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -200,8 +200,10 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 											insert: { Network: Arr.map(cidrs, ({ id, held }) => ({ id, network: held })) }
 										}
 									})
-									const hostRows = yield* rowsOf(db.workload.hosts.once({ params: {}, facts: {} }))
-									const networkRows = yield* rowsOf(
+									const hostRows = yield* listedRows(
+										db.workload.hosts.once({ params: {}, facts: {} })
+									)
+									const networkRows = yield* listedRows(
 										db.workload.networks.once({ params: {}, facts: {} })
 									)
 									const hosts = byId(hostRows)
@@ -347,10 +349,10 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										token,
 										attested: c.source === "attested" ? { Origin: { address } } : {}
 									})
-									const whereRows = yield* rowsOf(
+									const whereRows = yield* listedRows(
 										db.workload.whereIn.once({ params: {}, facts: {} })
 									)
-									const originRows = yield* rowsOf(
+									const originRows = yield* listedRows(
 										db.workload.originIn.once({ params: {}, facts: {} })
 									)
 									const whereIds = Arr.map(byId(whereRows), (r) => r.id)

@@ -37,6 +37,7 @@ import type {
 	HasOrder,
 	Holds,
 	Literal,
+	NoBooleanLiteral,
 	NoLiteralPattern,
 	Operand,
 	Precondition,
@@ -68,6 +69,7 @@ import type {
 } from "#compiler/types/compute/call.ts"
 import type {
 	BindMapParams,
+	BooleanTerm,
 	Carriers,
 	ColumnFacts,
 	ComputedOrigin,
@@ -289,7 +291,7 @@ type Bounds<A, Lo, Hi, F extends SqlTag, L> = Every<
 /** Whether a conditional takes its test C, its first branch A, of type (X, S, L), and its other branch. */
 type Conditional<C, A, Otherwise, X, S extends SqlTag, L> = Every<
 	[
-		Takes<C, PredicateBase | Meets<boolean, "bool">>,
+		Takes<C, PredicateBase | BooleanTerm>,
 		TakesFirst<A, SqlTag>,
 		Takes<Otherwise, ValueOperand<X, S, L>>
 	]
@@ -993,7 +995,7 @@ export interface LogicApi {
 	 * r.sum(Logic.cond(passed, Type.literal(int4, 1), 0)) is a conditional count.
 	 */
 	cond<
-		C extends PredicateBase | Meets<boolean, "bool">,
+		C extends PredicateBase | BooleanTerm,
 		A extends TermBase | FirstValue,
 		X,
 		PT,
@@ -1066,17 +1068,19 @@ export interface LogicApi {
 		>
 	>
 	/** A negation holds no relational negation, which is a rule-level filter (Negating). */
-	not<Q extends PredicateBase>(p: Q & NegationFree<Q>): Predicate<P<Q>, ComputedOrigin<O<Q>>>
+	not<Q extends PredicateBase | BooleanTerm>(
+		p: Q & NegationFree<Q>
+	): Predicate<P<Q>, ComputedOrigin<O<Q>>>
 	/**
 	 * A conjunction states what each conjunct states, as the rule's does, and holds a relational negation where one of
 	 * them does; a disjunction states nothing and holds none.
 	 */
-	and<const Qs extends ReadonlyArray<PredicateBase>>(
+	and<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
 		ps: Qs
 	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>> &
 		Stating<StatesOf<Qs>> &
 		NegatesIn<Qs>
-	or<const Qs extends ReadonlyArray<PredicateBase>>(
+	or<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
 		ps: NegationFreeEach<Qs>
 	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>>
 	/**
@@ -1086,35 +1090,51 @@ export interface LogicApi {
 	 */
 	eq<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
-		b: Fit<B, NoInfer<Equated<A, B>>> & DomainAdmits<Equates<A, B>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Equated<A, B>>> &
+			DomainAdmits<Equates<A, B>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<
 		Every<[Equates<A, B>, Not<RefutedAt<A, B>>]>,
 		Compared<A, B> & Stating<EqualityStates<A, B>>
 	>
 	ne<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
-		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, SqlTag>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> &
+			DomainAdmits<Compares<A, B, SqlTag>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<Every<[Compares<A, B, SqlTag>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	lt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> &
+			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	le<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> &
+			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	gt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> &
+			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	ge<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
-		b: Fit<B, NoInfer<Opposite<A>>> & DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B>
+		b: Fit<B, NoInfer<Opposite<A>>> &
+			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
+			NoBooleanLiteral<B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
 	between<A extends TermBase | FirstValue, const Lo, const Hi>(
 		a: A & First<A, [Lo, Hi]> & Ordered<A, Between<A, Lo, Hi>>,
-		low: Fit<Lo, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Lo>,
-		high: Fit<Hi, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi>
+		low: Fit<Lo, NoInfer<Opposite<A>>> &
+			DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Lo> &
+			NoBooleanLiteral<Lo>,
+		high: Fit<Hi, NoInfer<Opposite<A>>> &
+			DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi> &
+			NoBooleanLiteral<Hi>
 	): Admitted<
 		Every<[Between<A, Lo, Hi>, HasOrder<A>, Not<RefutedAt<A, Lo | Hi>>]>,
 		Predicate<P<A> & P<Lo> & P<Hi>, ComputedOrigin<O<A> | O<Lo> | O<Hi>>>
@@ -1130,7 +1150,8 @@ export interface LogicApi {
 		values: AnyRefused<[A]> extends true
 			? Vs
 			: Fit<Vs, NoInfer<ReadonlyArray<LiteralOf<LanguageOf<A>>>>> &
-					DomainAdmits<Listed<A, Vs>, ColumnFacts<A>, MembersOf<Vs>>
+					DomainAdmits<Listed<A, Vs>, ColumnFacts<A>, MembersOf<Vs>> &
+					NoBooleanLiteral<MembersOf<Vs>>
 	): Admitted<
 		Every<[Listed<A, Vs>, Not<RefutedAt<A, MembersOf<Vs>>>]>,
 		Predicate<P<A>, ComputedOrigin<O<A>>> & Stating<MembershipStates<A, MembersOf<Vs>>>

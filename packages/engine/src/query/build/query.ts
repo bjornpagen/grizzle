@@ -81,6 +81,7 @@ import {
 import {
 	mint,
 	record,
+	rowsRecord,
 	sameHeadingRecord,
 	emptyHeading,
 	carrierUnion as unionCarriers
@@ -99,6 +100,7 @@ import type {
 	ReadsCarriers,
 	ReadsChildren,
 	ReadsQuery,
+	RowsOfConstructor,
 	SelfSource,
 	UnionArms,
 	VConstructor
@@ -748,6 +750,40 @@ export const query: QueryConstructor = (schema, ...extra: ReadonlyArray<unknown>
 /** query(S) for a JavaScript caller, whose schema is known only at run time: the same builder, under the view. */
 export const queryOver = (schema: unknown, ...extra: ReadonlyArray<unknown>): QueryBuilderValue =>
 	builderOf(querySchema(schema, extra))
+
+/**
+ * rowsOf(schema, relations) (types/query RowsOfConstructor): each relation of the record under its key, as the query
+ * of every fact of it over `schema`, the one rule `r.match(R, row).find(row)` over its variables in the scope `row`,
+ * built here through the rule builder as a caller writes it, so its Description, SQL and records are that rule's. Every
+ * value of the record is a relation relation(...) built; the query's own compilation admits the relation at its
+ * schema's levels, as it admits a match's.
+ */
+export const rowsOf: RowsOfConstructor = (schema, relations, ...extra: ReadonlyArray<unknown>) => {
+	const label = "rowsOf"
+	hostArguments(label, [schema, relations, ...extra])
+	if (extra.length > 0) {
+		throw malformed(label, "rowsOf(schema, relations): two arguments")
+	}
+	if (!isPlainRecord(relations)) {
+		throw malformed(label, "a record of relations, each under its name: rowsOf(S, { R })")
+	}
+	const builder = queryOver(schema)
+	return rowsRecord(
+		Object.entries(relations).map(([name, relation]) => {
+			if (ownedKind(relation) !== "relation") {
+				throw malformed(`${label} ${name}`, "a relation relation(...) built")
+			}
+			return [
+				name,
+				builder.rule((r: RuleValue) => {
+					const { match } = r
+					const row = varsOver(relation, "row")
+					return match(relation, row).find(row)
+				})
+			] as const
+		})
+	)
+}
 
 /** The builder over a schema, implementing QueryBuilder<S>. */
 const builderOf = <S>(info: SchemaInfo): QueryBuilder<S> => {

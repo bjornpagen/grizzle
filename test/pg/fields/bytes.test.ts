@@ -35,7 +35,7 @@ import {
 	blobsInstall,
 	blobsTemplate
 } from "#test/pg/fields/bytes.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -107,7 +107,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 												)
 												assert.equal(outcome._tag, "accepted", "every bytes value is written")
 											}
-											const collected = yield* rowsOf(
+											const collected = yield* listedRows(
 												db.workload.blobs.once({ params: {}, facts: {} })
 											)
 											const read = Arr.sort(collected, byId)
@@ -134,7 +134,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 												ownBuffers(Arr.map(read, (row) => row.body)),
 												"every value read back is an array over a buffer of its own"
 											)
-											const ordered = yield* rowsOf(
+											const ordered = yield* listedRows(
 												db.workload.descending.once({ params: {}, facts: {} })
 											)
 											assert.deepEqual(
@@ -148,7 +148,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 												),
 												"the ordered read delivers each value whole"
 											)
-											const onShelves = yield* rowsOf(
+											const onShelves = yield* listedRows(
 												db.workload.onShelf.once({ params: {}, facts: {} })
 											)
 											for (const row of onShelves) {

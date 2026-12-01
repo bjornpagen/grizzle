@@ -22,7 +22,7 @@ import {
 	seriesInstall,
 	seriesTemplate
 } from "#test/pg/compute/series.fixtures.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -45,7 +45,7 @@ export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhere
 							const o = yield* openedIn(Series, {}, seriesInstall, taken)
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
-								const rows = yield* rowsOf(
+								const rows = yield* listedRows(
 									db.workload.elements.once({
 										params: { lo: BigInt(lo), hi: BigInt(hi) },
 										facts: {}

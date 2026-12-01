@@ -12,14 +12,14 @@ import type { Case, Resources } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Layer } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Logic, Text } from "#compiler/public/compute.ts"
+import { Text } from "#compiler/public/compute.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { query, v as variable } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { asciiFolded } from "#test/pg/text/lower-ascii.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
 import { codeInfix } from "#test/support/oracle/evaluate/catalog.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
@@ -190,14 +190,14 @@ const staffWorld = (name: string) => {
 			const term = r.param("term", anyText)
 			return r
 				.match(Staff, { at, name: named })
-				.where(Logic.eq(Text.contains(Text.lowerAscii(named), Text.lowerAscii(term)), true))
+				.where(Text.contains(Text.lowerAscii(named), Text.lowerAscii(term)))
 				.find({ at })
 		}),
 		exact: query(S).rule((r) => {
 			const { at, name: named } = variable(Staff, "s")
 			return r
 				.match(Staff, { at, name: named })
-				.where(Logic.eq(Text.contains(named, r.param("term", anyText)), true))
+				.where(Text.contains(named, r.param("term", anyText)))
 				.find({ at })
 		})
 	}
@@ -289,8 +289,8 @@ export const searchCaseRun =
 				assert.equal(written._tag, "accepted", "the staff are written")
 				for (const term of k.terms) {
 					const shown = Formatter.format({ names: k.names, term })
-					const search = yield* rowsOf(db.workload.search.once({ params: { term }, facts: {} }))
-					const exact = yield* rowsOf(db.workload.exact.once({ params: { term }, facts: {} }))
+					const search = yield* listedRows(db.workload.search.once({ params: { term }, facts: {} }))
+					const exact = yield* listedRows(db.workload.exact.once({ params: { term }, facts: {} }))
 					const folded = foundBy(k.names, term, asciiFolded)
 					const asWritten = foundBy(k.names, term, (text) => text)
 					assertThat(

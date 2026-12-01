@@ -3,7 +3,7 @@
 
 import { element, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { Crypto, Logic, Text, Xml } from "#compiler/public/compute.ts"
+import { Crypto, Text, Xml } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, sha256, int4 } from "#compiler/public/fields.ts"
 import { check, closed, key, login, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -83,7 +83,7 @@ const librarySchemaOf = (use: LibraryUse, name: string) => {
 				: relation("R", fields, ["id"])
 	const statements =
 		use === "Xml.isPattern in a CHECK"
-			? [check("Patterned", R, (r) => Logic.eq(Xml.isPattern(r.p), true))]
+			? [check("Patterned", R, (r) => Xml.isPattern(r.p))]
 			: use === "a key over a generated Crypto.sha256 of a text of no byte bound"
 				? [key(on(digested, "digest"))]
 				: []

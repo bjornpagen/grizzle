@@ -43,7 +43,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { type ParamMap } from "#compiler/types/core/phantom.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
-import { writeAnswerOf, rowsOf, writeOnce } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows, writeOnce } from "#test/support/calls.ts"
 import { type Generated } from "#test/support/install-migrate.ts"
 import { namesOf, type LawNames, lawNamesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -1018,11 +1018,11 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 			const texts = (row: ReadonlyArray<unknown>): ReadonlyArray<string> =>
 				Arr.map(row, (x) => String(x))
 			const readState = Effect.gen(function* () {
-				const mapKeys = yield* rowsOf(db.workload.mapKeys.once({ params: {}, facts: {} }))
-				const uses = yield* rowsOf(db.workload.uses.once({ params: {}, facts: {} }))
-				const tags = yield* rowsOf(db.workload.tags.once({ params: {}, facts: {} }))
-				const mappings = yield* rowsOf(db.workload.mappings.once({ params: {}, facts: {} }))
-				const entryRows = yield* rowsOf(db.workload.entries.once({ params: {}, facts: {} }))
+				const mapKeys = yield* listedRows(db.workload.mapKeys.once({ params: {}, facts: {} }))
+				const uses = yield* listedRows(db.workload.uses.once({ params: {}, facts: {} }))
+				const tags = yield* listedRows(db.workload.tags.once({ params: {}, facts: {} }))
+				const mappings = yield* listedRows(db.workload.mappings.once({ params: {}, facts: {} }))
+				const entryRows = yield* listedRows(db.workload.entries.once({ params: {}, facts: {} }))
 				const rows: ReadRows = Arr.map(
 					[
 						Arr.map(mapKeys, (k) => texts([k.mapping, k.text, k.value, k.negative])),
@@ -1149,7 +1149,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 				const changes = Arr.reduce(members, changeSetOver.empty(S), (joined, w) =>
 					changeSetOver.union(joined, w.changes)
 				)
-				const rowsOf = (op: Edit, relation: Write["relation"]): ReadonlyArray<unknown> =>
+				const listedRows = (op: Edit, relation: Write["relation"]): ReadonlyArray<unknown> =>
 					Arr.flatMap(
 						Arr.filter(arrays, (w) => w.op === op && w.relation === relation),
 						(w: ArrayWritten) => w.rows
@@ -1164,7 +1164,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 									Arr.filter(slots, (s) => s.op === op),
 									(s): readonly [string, ReadonlyArray<unknown>] => [
 										s.relation,
-										rowsOf(op, s.relation)
+										listedRows(op, s.relation)
 									]
 								)
 							)

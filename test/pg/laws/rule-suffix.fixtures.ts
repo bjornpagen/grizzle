@@ -7,7 +7,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { explainServerStatement, planNodes } from "#bench/harness/explain.ts"
-import { Logic, Text } from "#compiler/public/compute.ts"
+import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -52,7 +52,7 @@ const schemaOf = (name: string) => {
 			return r
 				.match(Forbidden, { suffix })
 				.match(Ref, { id, kind, target })
-				.where(Logic.eq(Text.endsWith(target, suffix), true))
+				.where(Text.endsWith(target, suffix))
 				.find({ id, kind })
 		})
 	)

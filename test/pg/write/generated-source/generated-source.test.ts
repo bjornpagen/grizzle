@@ -41,7 +41,7 @@ import {
 	genqueryInstall,
 	genqueryTemplate
 } from "#test/pg/write/generated-source/generated-source.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -77,8 +77,8 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 									/** The rows of `target` as grizzle reads them. */
 									const read = (target: Target) =>
 										target === "Item"
-											? rowsOf(db.workload.itemRows.once({ params: {}, facts: {} }))
-											: rowsOf(db.workload.spotRows.once({ params: {}, facts: {} }))
+											? listedRows(db.workload.itemRows.once({ params: {}, facts: {} }))
+											: listedRows(db.workload.spotRows.once({ params: {}, facts: {} }))
 									/** `rows` inserted into `target`. */
 									const seed = (target: Target, rows: ReadonlyArray<Row>) =>
 										target === "Item"

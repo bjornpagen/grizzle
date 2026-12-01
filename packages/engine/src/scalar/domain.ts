@@ -10,7 +10,7 @@ import { instantName, isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import { type Fact, factNames } from "#compiler/ir/proof.ts"
 import { naturalName, rosterOf, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
-import { predicateExpr, registerTerm, type TermCarrier } from "#compiler/scalar/compute/term.ts"
+import { heldPredicate, registerTerm, type TermCarrier } from "#compiler/scalar/compute/term.ts"
 
 import {
 	domainType,
@@ -54,11 +54,11 @@ const buildPredicate = (predicate: unknown, base: Described, name: string): Expr
 	const built: unknown = Reflect.apply(predicate, undefined, [
 		scalarTerm({ kind: "value" }, base.scalar, base)
 	])
-	const expr = predicateExpr(built)
+	const expr = heldPredicate(built)
 	if (expr === undefined) {
 		throw malformedDescription(
 			captureLoc(`domain ${name} predicate`, []),
-			"a predicate built from Logic's comparisons over the value"
+			"a predicate built from Logic's comparisons over the value, or a boolean term"
 		)
 	}
 	const owned = orThrow(decodeDesc("expr", expr))

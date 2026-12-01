@@ -46,7 +46,7 @@ const memberOfClub = contained(
 
 export const captainKey = key(
 	on(
-		select(Member, (m) => m.eq(m.captain, true)),
+		select(Member, (m) => m.captain),
 		"region",
 		"number",
 		"code"
@@ -62,7 +62,7 @@ const positiveSeatsCheck = check("PositiveSeats", Club, (x) => x.gt(x.seats, 0))
  * a club is keyed by a closed id, a bigint and a refined text. Every law is native, so each refusal names its law's
  * constraint and a key witness only where grizzle's own insert protocol reads the requested fact.
  *
- * - `key(on(select(Member, (m) => m.eq(m.captain, true)), "region", "number", "code"))`: at most one captain per club,
+ * - `key(on(select(Member, (m) => m.captain), "region", "number", "code"))`: at most one captain per club,
  *   a key of the selected side, a UNIQUE over its generated law columns and no function, so a second captain is a 23505
  *   on it, whose name maps to the law;
  * - the containment of a member's club into Club: a foreign key, deferred or immediate as the law model's deferral rule

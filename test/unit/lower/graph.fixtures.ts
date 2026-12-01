@@ -327,8 +327,8 @@ export const alikeQuery = (part: Part, conjuncts: Conjuncts): unknown =>
 					return [r.eq(Weight.at("light", origin), 1), r.eq(Weight.at("heavy", origin), 1)] as const
 				case "completions":
 					return [
-						r.eq(Bit.subset(Bit.singleton(origin), Allowed.row("north")), true),
-						r.eq(Bit.subset(Bit.singleton(origin), Allowed.row("south")), true)
+						Bit.subset(Bit.singleton(origin), Allowed.row("north")),
+						Bit.subset(Bit.singleton(origin), Allowed.row("south"))
 					] as const
 				case "presence":
 					return [Allowed.has("north", origin), Allowed.has("south", origin)] as const

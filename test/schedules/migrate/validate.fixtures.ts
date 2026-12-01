@@ -117,7 +117,7 @@ export const assignmentWorker = contained(on(Assignment, "worker"), on(Worker, "
 
 export const issuedDesk = contained(
 	on(
-		select(ValidatedBadge, (b) => b.eq(b.issued, true)),
+		select(ValidatedBadge, (b) => b.issued),
 		"desk"
 	),
 	on(Desk, "id")
@@ -133,7 +133,7 @@ export const tightened = (name: string) => {
 		contained(on(r.Assignment, "worker"), on(r.Worker, "id")),
 		contained(
 			on(
-				select(r.ValidatedBadge, (b) => b.eq(b.issued, true)),
+				select(r.ValidatedBadge, (b) => b.issued),
 				"desk"
 			),
 			on(r.Desk, "id")
@@ -144,7 +144,7 @@ export const tightened = (name: string) => {
 /** A selected side's containment alone. */
 export const staffing = contained(
 	on(
-		select(Assignment, (a) => a.eq(a.active, true)),
+		select(Assignment, (a) => a.active),
 		"worker"
 	),
 	on(Worker, "id")

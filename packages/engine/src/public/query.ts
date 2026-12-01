@@ -1,14 +1,14 @@
 /**
- * Public barrel: query, v, param, and the typed query facade. packages/grizzle/src/index.ts re-exports it.
+ * Public barrel: query, v, param, rowsOf, and the typed query facade. packages/grizzle/src/index.ts re-exports it.
  *
  * query, v and param are the query builder runtime (query/build), typed by their public signatures (types/query). The
  * query building blocks (Source, SelfSource, BoundSource, Carriers, Bindings, CarriersOf, ParamOrigin,
  * ConstantOrigin, LiteralOrigin, ComputedOrigin, Literal, Aggregate, Producer, ResultOf, ParamsOf, ParamType,
  * ParamArg, DeliveredKeys, DeliveredHeading), a union's arms (UnionArm, ArmStage), a record of reads as one query
- * (ReadsQuery over ReadsChildren, query(S).reads(R)'s type) and the evidence vocabulary (Evidence, EvidenceOf) are the
- * public supporting types. Term and Predicate are the compute barrel's, ALLEN the allen barrel's.
+ * (ReadsQuery over ReadsChildren, query(S).reads(R)'s type), a relation's whole-row query (RowsOf, rowsOf's) and the
+ * evidence vocabulary (Evidence, EvidenceOf) are the public supporting types. Term and Predicate are the compute barrel's, ALLEN the allen barrel's.
  */
-export { query, v } from "#compiler/query/build/query.ts"
+export { query, rowsOf, v } from "#compiler/query/build/query.ts"
 export { param } from "#compiler/query/build/rule.ts"
 export type {
 	Carrier,
@@ -42,6 +42,7 @@ export type {
 	QueryBuilder,
 	ReadsChildren,
 	ReadsQuery,
+	RowsOf,
 	SelfSource,
 	UnionArm
 } from "#compiler/types/query/query.ts"

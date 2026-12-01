@@ -33,7 +33,7 @@ import {
 	armFieldTerm as armField,
 	variantTag
 } from "#compiler/scalar/compute/builders.ts"
-import { predicateExpr, typedTermOf } from "#compiler/scalar/compute/term.ts"
+import { heldPredicate, typedTermOf } from "#compiler/scalar/compute/term.ts"
 import {
 	carrierSql,
 	type Described,
@@ -245,11 +245,11 @@ export const armChecks = (
 			)
 		}
 		const built = callback(Object.freeze(row))
-		const expr = predicateExpr(built)
+		const expr = heldPredicate(built)
 		if (expr === undefined) {
 			throw malformed(
 				childLoc(loc, arm.handle),
-				"a predicate built from the arm's fields' comparisons"
+				"a predicate built from the arm's fields' comparisons, or a boolean term"
 			)
 		}
 		const owned = orThrow(decodeDesc("expr", expr))

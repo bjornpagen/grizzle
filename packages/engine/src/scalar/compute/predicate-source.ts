@@ -116,8 +116,9 @@ const guardSource = (guard: GuardDesc, subject: string, pattern: PatternPrinting
 /**
  * A row predicate as its author writes it, each field read as `field` spells it: each scalar builder by its public
  * spelling (scalar/compute/spelling.ts), a connective over the one list of its operands, `Logic.or([p, q])`, each
- * closed read as its relation's method, each literal as written. A
- * Logic.when branch's parameter prints as the subject it stands in for. A node no row predicate an author writes holds
+ * closed read as its relation's method, each literal as written. A boolean's equality with a constant, the form a
+ * predicate position holds a boolean term in (term.ts booleanHolds), prints as the term where it holds and Logic.not of
+ * it where it fails, the one spelling of each. A Logic.when branch's parameter prints as the subject it stands in for. A node no row predicate an author writes holds
  * (a rule's existence, a variable, a parent column, a parameter, a range relation, which only a query states) keeps its
  * canonical text.
  */
@@ -165,6 +166,9 @@ export const predicateSource = (
 				go(e.otherwise)
 			])
 		case "compare":
+			if (e.op === "eq" && e.right.kind === "literal" && typeof e.right.value === "boolean") {
+				return e.right.value ? go(e.left) : call(spelling.not, [go(e.left)])
+			}
 			return call(spelling[e.op], [go(e.left), go(e.right)])
 		case "between":
 			return call(spelling.between, [go(e.arg), go(e.low), go(e.high)])

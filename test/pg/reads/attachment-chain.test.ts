@@ -34,7 +34,7 @@ import {
 	featuresOf,
 	nameOf
 } from "#test/pg/reads/attachment-chain.fixtures.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -95,7 +95,7 @@ export const aChainOfAttachmentsWhoseLinksImportALookupAtTheirParentsIdReadsTheR
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								for (const chain of chains) {
-									const rows = yield* rowsOf(
+									const rows = yield* listedRows(
 										defined(db.workload[nameOf(chain)], `the read ${nameOf(chain)}`).once({
 											params: {},
 											facts: {}

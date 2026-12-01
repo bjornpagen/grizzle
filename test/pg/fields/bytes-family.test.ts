@@ -28,7 +28,7 @@ import {
 	filesInstall,
 	filesTemplate
 } from "#test/pg/fields/bytes-family.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -78,7 +78,9 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 										})
 									)
 									assert.equal(inserted._tag, "accepted", "the owner and its members are written")
-									const owners = yield* rowsOf(db.workload.owners.once({ params: {}, facts: {} }))
+									const owners = yield* listedRows(
+										db.workload.owners.once({ params: {}, facts: {} })
+									)
 									assert.ok(
 										owners.length === 1 && sameBytes(defined(owners[0], "the owner").badge, badge),
 										"the owner's own bytes, admitted with its nested members, read back whole"
@@ -89,7 +91,7 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 									)
 									const readBack = (expected: ReadonlyArray<(typeof members)[number]>) =>
 										Effect.gen(function* () {
-											const collected = yield* rowsOf(
+											const collected = yield* listedRows(
 												db.workload.members.once({ params: {}, facts: {} })
 											)
 											const rows = Arr.sort(collected, bySlot)

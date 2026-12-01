@@ -35,7 +35,7 @@ import {
 	shownRow,
 	storedTexts
 } from "#test/pg/fields/exact.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -106,7 +106,9 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 										})
 									)
 									assert.equal(stored._tag, "accepted", "every ledger row is written")
-									const readRows = yield* rowsOf(db.workload.ledger.once({ params: {}, facts: {} }))
+									const readRows = yield* listedRows(
+										db.workload.ledger.once({ params: {}, facts: {} })
+									)
 									const read = Arr.sort(readRows, byId)
 									assert.deepEqual(
 										Arr.map(read, shownLedger),
@@ -124,7 +126,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 										assert.equal(put._tag, "accepted", "every restated row is put")
 										c.note("a put restating a row")
 									}
-									const afterRows = yield* rowsOf(
+									const afterRows = yield* listedRows(
 										db.workload.ledger.once({ params: {}, facts: {} })
 									)
 									const after = Arr.sort(afterRows, byId)
@@ -141,7 +143,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 										"accepted",
 										"the doubled rows are written from the query"
 									)
-									const twiceRows = yield* rowsOf(
+									const twiceRows = yield* listedRows(
 										db.workload.doubled.once({ params: {}, facts: {} })
 									)
 									const twice = Arr.sort(twiceRows, byId)
@@ -174,7 +176,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 										"the count's refusal names NotOne, the row check over the exact field"
 									)
 									c.note("a count refused by its row check")
-									const offsetRows = yield* rowsOf(
+									const offsetRows = yield* listedRows(
 										db.workload.offset.once({ params: { by: d.by }, facts: {} })
 									)
 									const offset = Arr.sort(offsetRows, byId)

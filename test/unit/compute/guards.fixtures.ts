@@ -74,7 +74,7 @@ const Named: Keyed = {
 }
 
 const Truth: Keyed = {
-	domain: testDomain("Truth", testPg.boolean, (x) => computeCore.eq(x, true)),
+	domain: testDomain("Truth", testPg.boolean, (x) => x),
 	key: Symbol("Truth")
 }
 

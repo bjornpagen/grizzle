@@ -46,7 +46,7 @@ import {
 	type Facts,
 	factsGen,
 	nodesOf,
-	rowsOf,
+	rowsUnder,
 	type Shape,
 	shapeGen,
 	shapes,
@@ -141,8 +141,8 @@ export const theInternedProgramReadsTheRowsOfItsImportsBuiltApart = property.exp
 		Effect.sync(() => {
 			noteShape(drawn.shape, c)
 			assert.deepEqual(
-				rowsOf(checkedOf(drawn.shape, "a factory per import"), drawn.facts),
-				rowsOf(checkedOf(drawn.shape, "a factory per import, each apart"), drawn.facts),
+				rowsUnder(checkedOf(drawn.shape, "a factory per import"), drawn.facts),
+				rowsUnder(checkedOf(drawn.shape, "a factory per import, each apart"), drawn.facts),
 				"the interned program reads the rows of its imports built apart"
 			)
 		}),

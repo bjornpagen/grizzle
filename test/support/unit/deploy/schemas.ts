@@ -223,12 +223,9 @@ export const setsSchema = (version: "first" | SetChange) => {
 		[Flag, Tagged],
 		[
 			api.check("Admitted", Tagged, (t) =>
-				t.eq(
-					version === "its CHECK"
-						? Bit.subset(Bit.singleton(t.other), Bit.singleton(t.flag))
-						: Bit.subset(Bit.singleton(t.flag), Bit.singleton(t.other)),
-					true
-				)
+				version === "its CHECK"
+					? Bit.subset(Bit.singleton(t.other), Bit.singleton(t.flag))
+					: Bit.subset(Bit.singleton(t.flag), Bit.singleton(t.other))
 			)
 		]
 	)

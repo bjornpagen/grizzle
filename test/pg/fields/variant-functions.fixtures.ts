@@ -20,7 +20,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { closed, fn, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { installedName } from "#test/support/declared-functions.ts"
 import { installGenerated, type Version } from "#test/support/install-migrate.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
@@ -217,7 +217,7 @@ export const applicationCase = (application: Application, k: FunctionsCase) =>
 				"accepted",
 				`the ${application} application's Db writes a value of each arm`
 			)
-			const rows = yield* rowsOf(db.workload.all.once({ params: {}, facts: {} }))
+			const rows = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
 			return Arr.map(rows, (row) => `${row.id} ${valueText(row.value)}`)
 		}).pipe(Effect.scoped, withLayer(served.layer))
 		const read = yield* m.owner.values(
@@ -348,11 +348,11 @@ export const exactArmCase = (w: ExactArmWrite) =>
 		return yield* Effect.gen(function* () {
 			const db = yield* Db.open(served.login.roles.writer, {})
 			if (w.by === "direct") {
-				const rows = yield* rowsOf(db.workload.all.once({ params: {}, facts: {} }))
+				const rows = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
 				return Option.some(Arr.map(rows, (row): unknown => row.amount))
 			}
 			const answered = yield* Effect.result(
-				rowsOf(db.workload.amountOf.once({ params: { x: Numeric.of(w.value) }, facts: {} }))
+				listedRows(db.workload.amountOf.once({ params: { x: Numeric.of(w.value) }, facts: {} }))
 			)
 			if (Result.isSuccess(answered)) {
 				return Option.some(Arr.map(answered.success, (row): unknown => row.amount))

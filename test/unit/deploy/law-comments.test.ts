@@ -25,7 +25,7 @@ import { Logic } from "#compiler/public/compute.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import { closed, contained, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import type { Comment, SqlStatement } from "#compiler/sql/ast.ts"
-import type { PredicateBase } from "#compiler/types/core/phantom.ts"
+import type { PredicateBase, PredicateLike } from "#compiler/types/core/phantom.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -130,10 +130,10 @@ const built = <N, B>(
 	via: {
 		readonly compare: (op: CompareOp, n: N, value: number) => PredicateBase
 		readonly between: (n: N, low: number, high: number) => PredicateBase
-		readonly flag: (flag: B, is: boolean) => PredicateBase
+		readonly flag: (flag: B, is: boolean) => PredicateLike
 	}
-): PredicateBase => {
-	const go = (x: Shape): PredicateBase => {
+): PredicateLike => {
+	const go = (x: Shape): PredicateLike => {
 		switch (x.kind) {
 			case "compare":
 				return via.compare(x.op, n, x.value)
@@ -158,7 +158,7 @@ const written = (shape: Shape, n: string): ReadonlyArray<string> => {
 		case "between":
 			return [`Logic.between(${n}, ${String(shape.low)}, ${String(shape.high)})`]
 		case "flag":
-			return [`Logic.eq(flag, ${String(shape.is)})`]
+			return [shape.is ? "flag" : "Logic.not(flag)"]
 		case "not":
 			return Arr.map(written(shape.arg, n), (a) => `Logic.not(${a})`)
 		case "or":
@@ -185,7 +185,7 @@ const overU = (shape: Shape) => {
 			built(shape, t.u, t.flag, {
 				compare: (op, n, value) => Logic[op](n, value),
 				between: (n, low, high) => Logic.between(n, low, high),
-				flag: (f, is) => Logic.eq(f, is)
+				flag: (f, is) => (is ? f : Logic.not(f))
 			})
 		)
 	return schema(
@@ -203,7 +203,7 @@ const overV = (shape: Shape) => {
 			built(shape, t.v, t.flag, {
 				compare: (op, n, value) => Logic[op](n, value),
 				between: (n, low, high) => Logic.between(n, low, high),
-				flag: (f, is) => Logic.eq(f, is)
+				flag: (f, is) => (is ? f : Logic.not(f))
 			})
 		)
 	return schema(

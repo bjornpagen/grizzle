@@ -30,7 +30,7 @@ import {
 	parsedOf,
 	rowsGen
 } from "#test/pg/compute/exact-casts.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -65,7 +65,7 @@ export const aCastIntoAnExactIntegerOnPostgreSQLAgreesWithTheHostAndXsIntegersMa
 										db.workload.insert.once({ params: {}, facts: { insert: { Digits: facts } } })
 									)
 									assert.equal(written._tag, "accepted", "every row is written")
-									const stored = yield* rowsOf(db.workload.all.once({ params: {}, facts: {} }))
+									const stored = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
 									for (const [id, row] of rows.entries()) {
 										const read = defined(
 											Option.getOrUndefined(Arr.findFirst(stored, (s) => s.id === id)),

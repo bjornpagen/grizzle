@@ -87,7 +87,7 @@ const definitionsOf = (name: string) => {
 	const Outer = domain<typeof outerKey>()("Outer", Inner, (v) => Logic.le(v, 10n))
 	const Handle = domain<typeof handleKey>()("Handle", closedId(K), undefined)
 	const Patterned = domain<typeof patternedKey>()("Patterned", str.regex("^.*$", "su"), (v) =>
-		Logic.eq(Xml.isPattern(v), true)
+		Xml.isPattern(v)
 	)
 	const T = relation.generated(
 		"T",

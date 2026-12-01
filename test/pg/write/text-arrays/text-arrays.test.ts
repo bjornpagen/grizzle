@@ -38,7 +38,7 @@ import {
 	textsInstall,
 	textsTemplate
 } from "#test/pg/write/text-arrays/text-arrays.fixtures.ts"
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -67,11 +67,11 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									const bodies = Effect.map(
-										rowsOf(db.workload.notes.once({ params: {}, facts: {} })),
+										listedRows(db.workload.notes.once({ params: {}, facts: {} })),
 										(rows) => sorted(Arr.map(rows, (row) => row.body))
 									)
 									const values = Effect.map(
-										rowsOf(db.workload.recorded.once({ params: {}, facts: {} })),
+										listedRows(db.workload.recorded.once({ params: {}, facts: {} })),
 										(rows) => sorted(Arr.map(rows, (row) => row.value))
 									)
 									/** The texts PostgreSQL reads from the text array literal of `written`, in code unit order. */
@@ -131,7 +131,7 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 										"the delete removes exactly the facts it names"
 									)
 									const echoRows = Arr.map(texts, (body) => ({ body }))
-									const echoes = yield* rowsOf(
+									const echoes = yield* listedRows(
 										db.workload.echoed.once({ params: { rows: echoRows }, facts: {} })
 									)
 									const echoedLiteral = yield* literal(Arr.dedupe(texts))

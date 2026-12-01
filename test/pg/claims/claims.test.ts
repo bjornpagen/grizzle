@@ -71,7 +71,7 @@ import {
 	plannedScope,
 	servedRead
 } from "#test/support/advice.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedEntries } from "#test/support/refused.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
@@ -228,7 +228,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									const readOf = <Row, E, R>(
 										rows: Effect.Effect<Iterable<Row>, E, R>,
 										values: (row: Row) => ReadonlyArray<unknown>
-									) => Effect.map(rowsOf(rows), (read) => text(read, values))
+									) => Effect.map(listedRows(rows), (read) => text(read, values))
 									const actual: Readonly<Record<string, ReadonlyArray<string>>> = {
 										assignments: yield* readOf(
 											w.assignments.once({ params: {}, facts: {} }),

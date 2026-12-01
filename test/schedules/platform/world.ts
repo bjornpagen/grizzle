@@ -30,7 +30,7 @@ import {
 	viewOf
 } from "#test/support/platform/generate.ts"
 
-import { writeAnswerOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { type IdValue } from "#test/support/ids.ts"
 import {
 	deleteOp,
@@ -237,7 +237,7 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 			kind: "read",
 			read: (db) =>
 				Effect.map(
-					rowsOf(
+					listedRows(
 						db.workload.quote.once({
 							params: {
 								model: ids.model,

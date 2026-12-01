@@ -547,7 +547,7 @@ export const monoidSeats = [
 						family,
 						Monoid.count,
 						on(
-							select(Member, (r) => r.eq(r.on, true)),
+							select(Member, (r) => r.on),
 							"g",
 							"before",
 							"after"

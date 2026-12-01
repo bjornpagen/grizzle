@@ -9,12 +9,14 @@ import {
 	malformedDescription,
 	prose,
 	resourceBound,
+	ruleRefused,
 	unsupported
 } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList } from "#compiler/core/record.ts"
+import type { Refused } from "#compiler/core/refusals.ts"
 import {
 	booleanField,
 	type CompareOp,
@@ -63,6 +65,7 @@ import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import type { TextSearchRead } from "#compiler/scalar/compute/registry.ts"
 import { type CatalogueName, spelling } from "#compiler/scalar/compute/spelling.ts"
 import {
+	booleanHolds,
 	type GuardTest,
 	type GuardValue,
 	guarded,
@@ -322,15 +325,36 @@ class Call {
 		}
 	}
 
-	/** A predicate, or a boolean term, a parameter among them, which is a predicate here. */
-	predicate(value: unknown, what: string): { readonly real: OpenExpr; readonly ph: ExprDesc } {
+	/**
+	 * A predicate, or a boolean term, a parameter among them, which is a predicate here: what it states where it
+	 * `holds`, or its negation where it `fails`, a boolean term's the Description of its equality with true or with
+	 * false (term.ts booleanHolds).
+	 */
+	predicate(
+		value: unknown,
+		what: string,
+		polarity: "holds" | "fails"
+	): { readonly real: OpenExpr; readonly ph: ExprDesc } {
+		const negated = polarity === "fails"
 		const expr = predicateExpr(value)
 		if (expr !== undefined) {
-			return { real: expr, ph: this.placeholder(plainType("bool")) }
+			const ph = this.placeholder(plainType("bool"))
+			return negated
+				? { real: { kind: "not", arg: expr }, ph: { kind: "not", arg: ph } }
+				: { real: expr, ph }
 		}
 		const term = termOf(value)
 		if (term?.typing.kind === "typed") {
-			return { real: term.expr, ph: this.placeholder(term.typing.type) }
+			if (baseOf(term.typing.type).carrier !== "bool") {
+				return malformed(
+					this.loc,
+					`a predicate as ${what}, or a boolean term: this term is ${typeLabel(term.typing.type)}`
+				)
+			}
+			return {
+				real: booleanHolds(term.expr, !negated),
+				ph: booleanHolds(this.placeholder(term.typing.type), !negated)
+			}
 		}
 		return malformed(this.loc, `a predicate as ${what}`)
 	}
@@ -476,11 +500,30 @@ class Call {
 	}
 }
 
+/**
+ * The refusal of a comparison any of whose literal operands is a JavaScript boolean: the term it would meet is boolean,
+ * which is a predicate itself, and `Logic.not` of it its negation (term.ts booleanHolds), the one spelling of each; a
+ * comparison of two boolean terms stays one. Every builder of a comparison, Logic's, a rule's and a row check's,
+ * refuses by it.
+ */
+export const booleanLiteralRefusal = (operands: ReadonlyArray<unknown>): Refused | undefined =>
+	operands.some((o) => typeof o === "boolean")
+		? "a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
+		: undefined
+
+const booleanLiteral = (loc: SourceLoc, operands: ReadonlyArray<unknown>): void => {
+	const refusal = booleanLiteralRefusal(operands)
+	if (refusal !== undefined) {
+		throw ruleRefused(loc, refusal)
+	}
+}
+
 const comparison =
 	(op: CompareOp) =>
 	(a: unknown, b: unknown): PredicateValue => {
 		const call = new Call(spelling[op])
 		const left = call.term(a, `${op}'s first operand`)
+		booleanLiteral(call.loc, [b])
 		const right = call.operand(b, left.type, "literal")
 		return call.finishPredicate(
 			{ kind: "compare", op, left: left.real, right: right.real },
@@ -491,6 +534,7 @@ const comparison =
 const between = (a: unknown, low: unknown, high: unknown): PredicateValue => {
 	const call = new Call(spelling.between)
 	const x = call.term(a, "between's operand")
+	booleanLiteral(call.loc, [low, high])
 	const lo = call.operand(low, x.type, "literal")
 	const hi = call.operand(high, x.type, "literal")
 	return call.finishPredicate(
@@ -505,6 +549,7 @@ const inList = (a: unknown, values: unknown): PredicateValue => {
 	if (!isList(values)) {
 		return malformed(call.loc, "a finite list of literals")
 	}
+	booleanLiteral(call.loc, values)
 	const list: ReadonlyArray<unknown> = values
 	const literals: ReadonlyArray<LiteralDesc> = list.map((v) => call.literal(v, x.type))
 	return call.finishPredicate(
@@ -661,7 +706,7 @@ const boolean =
 		if (!isList(ps)) {
 			return malformed(call.loc, `one list of predicates: ${spelling[kind]}([p, q])`)
 		}
-		const operands = ps.map((p, i) => call.predicate(p, `${kind}'s operand ${i + 1}`))
+		const operands = ps.map((p, i) => call.predicate(p, `${kind}'s operand ${i + 1}`, "holds"))
 		return call.finishPredicate(
 			connectiveExpr(
 				kind,
@@ -682,7 +727,7 @@ const boolean =
  */
 const cond = (p: unknown, then: unknown, otherwise: unknown): CarriedChecked => {
 	const call = new Call(spelling.cond)
-	const pred = call.predicate(p, "cond's condition")
+	const pred = call.predicate(p, "cond's condition", "holds")
 	const t = call.term(then, "cond's first branch")
 	const e = call.operand(otherwise, t.type, "literal")
 	return call.finishCarried(
@@ -1230,10 +1275,11 @@ const cast = (x: unknown, to: unknown, key: ReadonlyArray<unknown>): Checked => 
 	)
 }
 
+/** A negation: of a predicate its NOT, of a boolean term its equality with false (Call.predicate). */
 const not = (p: unknown): PredicateValue => {
 	const call = new Call(spelling.not)
-	const x = call.predicate(p, "not's operand")
-	return call.finishPredicate({ kind: "not", arg: x.real }, { kind: "not", arg: x.ph })
+	const x = call.predicate(p, "not's operand", "fails")
+	return call.finishPredicate(x.real, x.ph)
 }
 
 const widthBucket = (x: unknown, low: unknown, high: unknown, count: unknown): PlainChecked => {

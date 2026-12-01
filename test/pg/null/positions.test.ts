@@ -105,7 +105,7 @@ export const nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRule
 						"test/pg/null/positions.test.ts#nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:-:1"
 					),
 					reason:
-						"a domain that refused NULL: a check or(eq(n, n), eq(subset(Next.row(Pick.at(flag, kind)), flags), true)) holds of a row of kind k1, and a generated set Next.row(Pick.at(flag, kind)) is refused by its NOT NULL, never by the set's domain",
+						"a domain that refused NULL: a check or(eq(n, n), subset(Next.row(Pick.at(flag, kind)), flags)) holds of a row of kind k1, and a generated set Next.row(Pick.at(flag, kind)) is refused by its NOT NULL, never by the set's domain",
 					since: "2026-11-19"
 				},
 				{

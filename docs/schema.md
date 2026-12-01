@@ -649,7 +649,7 @@ export const Place = g.relation(
 )
 
 /** The places whose holder has not been called yet. */
-const waiting = g.select(Place, (p) => p.eq(p.called, false))
+const waiting = g.select(Place, (p) => p.not(p.called))
 
 export const Waitlist = g.schema.extend(
 	[BoxOffice],
@@ -767,7 +767,7 @@ export const ContentPackage = g.schema.extend(
 	[TypedHref],
 	[
 		g.check("ItemsInside", TypedHref, (t) =>
-			t.not(t.and([t.eq(t.type, "item"), t.eq(t.internal, false)]))
+			t.not(t.and([t.eq(t.type, "item"), t.not(t.internal)]))
 		),
 		g.contained(g.on(items, "path"), g.on(PackageFile, "path")),
 		g.contained(

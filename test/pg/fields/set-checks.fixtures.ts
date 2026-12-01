@@ -16,13 +16,10 @@ const R = relation("R", { id: int4, flags: bit(Flag) }, ["id"])
 const apartFrom: ReadonlyArray<Handle> = ["a"]
 const withinOf: ReadonlyArray<Handle> = ["a", "b"]
 const otherSide: ReadonlyArray<Handle> = ["b", "c"]
-const apart = check("Apart", R, (r) => r.eq(Bit.disjoint(r.flags, Bit.of(Flag, apartFrom)), true))
-const within = check("Within", R, (r) => r.eq(Bit.subset(r.flags, Bit.of(Flag, withinOf)), true))
+const apart = check("Apart", R, (r) => Bit.disjoint(r.flags, Bit.of(Flag, apartFrom)))
+const within = check("Within", R, (r) => Bit.subset(r.flags, Bit.of(Flag, withinOf)))
 const split = check("Split", R, (r) =>
-	r.or([
-		r.eq(Bit.subset(r.flags, Bit.of(Flag, withinOf)), true),
-		r.eq(Bit.subset(r.flags, Bit.of(Flag, otherSide)), true)
-	])
+	r.or([Bit.subset(r.flags, Bit.of(Flag, withinOf)), Bit.subset(r.flags, Bit.of(Flag, otherSide))])
 )
 export const Sets = schema("SetChecks", [Flag, R], [apart, within, split])
 

@@ -464,9 +464,7 @@ const reverseParts = (
 		)
 		const side = c.selected
 			? onBuilder(
-					selectBuilder(A, (r: { readonly live: RowTerm } & typeof rowHelpers) =>
-						r.eq(r.live, true)
-					),
+					selectBuilder(A, (r: { readonly live: RowTerm } & typeof rowHelpers) => r.live),
 					names
 				)
 			: onBuilder(A, names)

@@ -79,7 +79,7 @@ export interface WContainment {
 }
 
 /**
- * A projected key, key(on(select(R, (r) => r.eq(r[selector], true)), ...fields)): among the facts of `relation` whose
+ * A projected key, key(on(select(R, (r) => r[selector]), ...fields)): among the facts of `relation` whose
  * boolean field `selector` is true, at most one per value of `fields`.
  */
 export interface WProjectedKey {

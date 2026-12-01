@@ -212,7 +212,7 @@ const keyLaw = (
 /** Selected-source containment points: each a native foreign key from the selected side's generated columns. */
 const containmentI2 = contained(
 	on(
-		select(ChildI2, (c) => c.eq(c.flag, true)),
+		select(ChildI2, (c) => c.flag),
 		"parent"
 	),
 	on(ParentI2, "id")
@@ -236,7 +236,7 @@ const childParentKey = key(on(ChildI4, "parent"))
 const taggedLong = contained(
 	on(ChildLong, "parent"),
 	on(
-		select(ParentLong, (r) => r.eq(r[longSelector], true)),
+		select(ParentLong, (r) => r[longSelector]),
 		"id"
 	)
 )
@@ -430,14 +430,14 @@ const containmentPoints: Arr.NonEmptyReadonlyArray<Point> = [
 /** Range coverage points. */
 const coverageI2 = contained(
 	on(
-		select(VisitI2, (v) => v.eq(v.billable, true)),
+		select(VisitI2, (v) => v.billable),
 		"site",
 		"during"
 	),
 	on(RotaI2, "site", "during")
 )
 
-const openRotasI8 = select(RotaI8, (r) => r.eq(r.open, true))
+const openRotasI8 = select(RotaI8, (r) => r.open)
 
 const coverageI8 = contained(on(VisitI8, "site", "during"), on(openRotasI8, "site", "during"))
 

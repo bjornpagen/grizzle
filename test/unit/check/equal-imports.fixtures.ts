@@ -337,7 +337,7 @@ const genFactsOf = (facts: Facts): GenFacts => {
  * The rows a checked program reads over `facts` by the reference evaluator, each row one text of its cells by column
  * name, sorted.
  */
-export const rowsOf = (checked: LogicalQuery, facts: Facts): ReadonlyArray<string> => {
+export const rowsUnder = (checked: LogicalQuery, facts: Facts): ReadonlyArray<string> => {
 	const params: Record<string, GenParam> = {}
 	for (const decl of checked.params) {
 		if (decl.kind === "scalar") {

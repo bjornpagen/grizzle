@@ -37,7 +37,7 @@ import {
 	space,
 	wrongLength
 } from "#test/pg/fields/sha256.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { probe } from "#test/support/pg/physical/checks.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -93,7 +93,9 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 										)
 										assert.equal(outcome._tag, "accepted", "every medium is written at its digest")
 									}
-									const stored = yield* rowsOf(db.workload.media.once({ params: {}, facts: {} }))
+									const stored = yield* listedRows(
+										db.workload.media.once({ params: {}, facts: {} })
+									)
 									const read = Arr.sort(stored, byDigest)
 									assert.deepEqual(
 										Arr.map(read, (row) => [hexOf(row.digest), row.path, row.size]),
@@ -111,7 +113,7 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 										"every digest read back is an array over a buffer of its own"
 									)
 									for (const m of media) {
-										const found = yield* rowsOf(
+										const found = yield* listedRows(
 											db.workload.byDigest.once({ params: { digest: m.digest }, facts: {} })
 										)
 										assert.deepEqual(

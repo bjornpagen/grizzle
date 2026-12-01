@@ -191,7 +191,7 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		[
 			check("Capped", Gs, (d) => d.le(d.g, 25)),
 			check("Plain", Xs, (d) => d.ge(d.x, 0)),
-			check("Unsigned", Hs, (d) => d.eq(d.h, false)),
+			check("Unsigned", Hs, (d) => d.not(d.h)),
 			check("Bounded", Totals, (d) => d.le(d.total, 1000n)),
 			check("Kept", Kepts, (d) => d.le(d.kept, 1000n))
 		]

@@ -29,7 +29,7 @@ import {
 	eventsTemplate
 } from "#test/pg/dates/range.fixtures.ts"
 import { bareRecord, succeeded } from "#test/support/assert.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -67,7 +67,7 @@ export const aDateColumnHoldsTheDaysACalendarDateSpellsAgainstPostgreSQL19ADirec
 
 								const text = textOf(d)
 								const written = yield* Effect.result(writer.query(insert, ["1", text]))
-								const stored = yield* rowsOf(db.workload.days.once({ params: {}, facts: {} }))
+								const stored = yield* listedRows(db.workload.days.once({ params: {}, facts: {} }))
 								if (inRange(d)) {
 									assert.ok(Result.isSuccess(written), `${text} is stored`)
 									assert.deepEqual(stored, [

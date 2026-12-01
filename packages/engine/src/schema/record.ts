@@ -351,6 +351,10 @@ export const wholeEntries = <const Rs extends AnySchema["relations"]>(
 		)
 	)
 
+/** rowsOf's record of whole-relation queries, each under its relation's key (see the header). */
+export const rowsRecord = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>
+	assembled<R>(entries)
+
 /** A root level's record over its list (see the header): `names` each declaration's name and value, in list order. */
 export const levelRecord = <Rs extends ReadonlyArray<unknown>>(
 	names: ReadonlyArray<readonly [string, unknown]>

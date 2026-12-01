@@ -55,7 +55,7 @@ import {
 	treeId,
 	treeRows
 } from "#test/pg/fin/fold-digests.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { attemptChecked, refusalText } from "#test/support/substrate.ts"
 import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
@@ -127,9 +127,9 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 								lines: Effect.forEach(modelLines, lineDigested),
 								nodes: Effect.forEach(modelNodes, nodeDigested)
 							}).pipe(Effect.provideContext(digests))
-							const readDocs = yield* rowsOf(db.workload.docs.once({ params: {}, facts: {} }))
-							const readLines = yield* rowsOf(db.workload.lines.once({ params: {}, facts: {} }))
-							const readNodes = yield* rowsOf(db.workload.nodes.once({ params: {}, facts: {} }))
+							const readDocs = yield* listedRows(db.workload.docs.once({ params: {}, facts: {} }))
+							const readLines = yield* listedRows(db.workload.lines.once({ params: {}, facts: {} }))
+							const readNodes = yield* listedRows(db.workload.nodes.once({ params: {}, facts: {} }))
 							const storedDocs = Arr.map(readDocs, (d) => ({
 								id: d.id,
 								n: String(d.n),

@@ -54,7 +54,7 @@ import {
 	variantsInstall,
 	variantsTemplate
 } from "#test/pg/fields/variant.fixtures.ts"
-import { rowsOf, writeAnswerOf } from "#test/support/calls.ts"
+import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -89,20 +89,22 @@ export const aVariantRoundTrips = property.explore(space, {
 									db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
 								)
 								assert.equal(outcome._tag, "accepted", "every cell is written")
-								const stored = yield* rowsOf(db.workload.allCells.once({ params: {}, facts: {} }))
+								const stored = yield* listedRows(
+									db.workload.allCells.once({ params: {}, facts: {} })
+								)
 								assert.deepEqual(
 									Arr.map(stored, (row) => [row.id, row.value, row.kind]),
 									Arr.map(cells, (c) => [c.id, c.value, c.value.tag]),
 									"every cell reads back as written, its generated tag its value's arm"
 								)
-								const sizes = yield* rowsOf(db.workload.sizes.once({ params: {}, facts: {} }))
+								const sizes = yield* listedRows(db.workload.sizes.once({ params: {}, facts: {} }))
 								assert.deepEqual(
 									Arr.map(sizes, (row) => [row.id, row.size]),
 									Arr.map(cells, (c) => [c.id, sizeOf(c.value)]),
 									"each cell's cases term is its arm's branch over its arm's fields"
 								)
 								const probe = defined(cells[0], "a cell").value
-								const equal = yield* rowsOf(
+								const equal = yield* listedRows(
 									db.workload.equalTo.once({ params: { value: probe }, facts: {} })
 								)
 								assert.deepEqual(
@@ -113,7 +115,7 @@ export const aVariantRoundTrips = property.explore(space, {
 									),
 									"a variant parameter equals exactly the cells the reference model holds equal"
 								)
-								const made = yield* rowsOf(
+								const made = yield* listedRows(
 									db.workload.made.once({ params: { x: cells.length }, facts: {} })
 								)
 								assert.deepEqual(
@@ -121,13 +123,15 @@ export const aVariantRoundTrips = property.explore(space, {
 									[{ tag: "point", x: cells.length, y: 70 }],
 									"a made value is its arm's handle and the fields it was made of"
 								)
-								const named = yield* rowsOf(db.workload.named.once({ params: {}, facts: {} }))
+								const named = yield* listedRows(db.workload.named.once({ params: {}, facts: {} }))
 								assert.deepEqual(
 									Arr.map(named, (row) => [row.id, row.text]),
 									Arr.flatMap(cells, (c) => (c.value.tag === "name" ? [[c.id, c.value.text]] : [])),
 									"an arm's source is one row of its fields for each cell of that arm, none for another arm's"
 								)
-								const feedback = yield* rowsOf(db.workload.feedback.once({ params: {}, facts: {} }))
+								const feedback = yield* listedRows(
+									db.workload.feedback.once({ params: {}, facts: {} })
+								)
 								assert.deepEqual(
 									Arr.map(feedback, (row) => [row.id, Option.map(row.text, (t) => t.text)]),
 									Arr.map(cells, (c) => [
@@ -192,7 +196,7 @@ export const aVariantRoundTrips = property.explore(space, {
 									})
 								)
 								assert.equal(bagged._tag, "accepted", "a bag's distinct members are written")
-								const bags = yield* rowsOf(db.workload.allBags.once({ params: {}, facts: {} }))
+								const bags = yield* listedRows(db.workload.allBags.once({ params: {}, facts: {} }))
 								assertThat(
 									Arr.map(bags, (row) => row.member),
 									allOf([isSortedBy(Order.make(compareHeld)), multisetOf(members)]),
@@ -315,15 +319,15 @@ export const anEmptyRelationOfAVariantAnswersNoRow = property.exhaust(finite(emp
 								const rows: ReadonlyArray<unknown> = yield* (() => {
 									switch (e.read) {
 										case "noLiterals":
-											return rowsOf(db.workload.noLiterals.once(none))
+											return listedRows(db.workload.noLiterals.once(none))
 										case "noSomes":
-											return rowsOf(db.workload.noSomes.once(none))
+											return listedRows(db.workload.noSomes.once(none))
 										case "noPicks":
-											return rowsOf(db.workload.noPicks.once(none))
+											return listedRows(db.workload.noPicks.once(none))
 										case "noWides":
-											return rowsOf(db.workload.noWides.once(none))
+											return listedRows(db.workload.noWides.once(none))
 										case "noReplies":
-											return rowsOf(db.workload.noReplies.once(none))
+											return listedRows(db.workload.noReplies.once(none))
 										case "insertedRemoved":
 											return Effect.map(
 												db.workload.insertedRemoved.once({
@@ -422,7 +426,9 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 									somes.length > 0 ? "accepted" : "unchanged",
 									"every value of the subset's arms is written"
 								)
-								const stored = yield* rowsOf(db.workload.allSomes.once({ params: {}, facts: {} }))
+								const stored = yield* listedRows(
+									db.workload.allSomes.once({ params: {}, facts: {} })
+								)
 								assert.deepEqual(
 									Arr.map(stored, (row) => [row.id, row.value, row.kind]),
 									Arr.map(somes, (s) => [s.id, s.value, s.value.tag]),
@@ -564,13 +570,13 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 									"every cell is written"
 								)
 								const partition = partitionOf(d.cells)
-								const groups = yield* rowsOf(db.workload.groups.once({ params: {}, facts: {} }))
+								const groups = yield* listedRows(db.workload.groups.once({ params: {}, facts: {} }))
 								assertThat(
 									Arr.map(groups, (row) => `${identityOf(row.value)} ${row.n}`),
 									multisetOf(Arr.map(Arr.fromIterable(partition), ([key, n]) => `${key} ${n}`)),
 									"GROUP BY a variant groups its cells by their identity"
 								)
-								const images = yield* rowsOf(db.workload.images.once({ params: {}, facts: {} }))
+								const images = yield* listedRows(db.workload.images.once({ params: {}, facts: {} }))
 								assert.deepEqual(
 									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
 									Arr.map(cells, (cell) => [cell.id, imageOf(cell.value)]),
@@ -591,7 +597,9 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 									cells.length > 0 ? "accepted" : "unchanged",
 									"each cell's value is written by its facts under its image, a key generation"
 								)
-								const stored = yield* rowsOf(db.workload.allImaged.once({ params: {}, facts: {} }))
+								const stored = yield* listedRows(
+									db.workload.allImaged.once({ params: {}, facts: {} })
+								)
 								assert.deepEqual(
 									Arr.map(stored, (row) => [row.owner, Sha256.toHex(row.image)]),
 									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
@@ -607,7 +615,7 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 									countsOf(partition),
 									"the images partition the cells as their identity does"
 								)
-								const pairs = yield* rowsOf(db.workload.pairs.once({ params: {}, facts: {} }))
+								const pairs = yield* listedRows(db.workload.pairs.once({ params: {}, facts: {} }))
 								assert.equal(
 									pairs.length,
 									Arr.reduce(Arr.fromIterable(partition.values()), 0, (n, k) => n + k * k),
@@ -623,7 +631,7 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 								if (Arr.filter(ratios, (h) => Number.isNaN(h.value)).length > 1) {
 									c.note("two cells of NaN grouped as one")
 								}
-								const [negation] = yield* rowsOf(
+								const [negation] = yield* listedRows(
 									db.workload.negations.once({ params: { x: d.ratio }, facts: {} })
 								)
 								const one = Sha256.equals(
@@ -712,7 +720,7 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
 							yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
-								const [wide] = yield* rowsOf(
+								const [wide] = yield* listedRows(
 									db.workload.wideImage.once({ params: { x }, facts: {} })
 								)
 								assert.equal(
@@ -730,7 +738,7 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 									c.note("an integer of 825 digits")
 								}
 								if (x < narrowBound && x > -narrowBound) {
-									const [narrow] = yield* rowsOf(
+									const [narrow] = yield* listedRows(
 										db.workload.narrowImage.once({ params: { x }, facts: {} })
 									)
 									assert.ok(

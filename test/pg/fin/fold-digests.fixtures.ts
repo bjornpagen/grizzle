@@ -120,7 +120,7 @@ export const Digests = schema(
 			nodes,
 			Monoid.concat,
 			on(
-				select(Node, (n) => n.eq(n.stepped, true)),
+				select(Node, (n) => n.stepped),
 				"doc",
 				"parent",
 				"piece",

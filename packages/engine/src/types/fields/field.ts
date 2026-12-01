@@ -32,7 +32,7 @@ import type { ValueOperand } from "#compiler/types/compute/scalar.ts"
 import type {
 	BaseOf,
 	BindMapParams,
-	Predicate,
+	PredicateLike,
 	DeclaresAll,
 	DomainOf,
 	Facts,
@@ -654,7 +654,7 @@ export interface VariantField<Name extends string, C, Arms> extends Field<
 export type ArmChecks<Name extends string, Arms> = {
 	readonly [H in ArmsWithFields<Arms>]?: (
 		arm: RowScalars<Shows<`${Name}.${H}`, Arms[H]>>
-	) => Predicate<never>
+	) => PredicateLike
 }
 
 /** The handles of the arms of `Arms` that hold a field: those V.arm reads a source of. */

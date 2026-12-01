@@ -5145,7 +5145,7 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 		],
 		key: ["doc", "start"]
 	}
-	const selected = (r: string): string => `Sc.select(${r}, (t) => t.eq(t.flag, true))`
+	const selected = (r: string): string => `Sc.select(${r}, (t) => t.flag)`
 	return {
 		construct: "familyProbe",
 		refused: fault,
@@ -5170,9 +5170,7 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 		judge: (env) =>
 			building(() => {
 				const selection = (r: AnyRelation) =>
-					selectBuilder(r, (row: Readonly<Record<string, unknown>>) =>
-						rowHelpers.eq(row["flag"], true)
-					)
+					selectBuilder(r, (row: Readonly<Record<string, unknown>>) => row["flag"])
 				const o = relationValue(owner, env.rosters, env.domains)
 				const m = relationValue(member, env.rosters, env.domains)
 				const t = relationValue(node, env.rosters, env.domains)
@@ -7720,7 +7718,7 @@ const fixedTargetText = (form: FixedTargetForm, src: string, tgt: string): Fixed
 	switch (form.kind === "valid" ? form.form : form.planted) {
 		case "fixedByValue":
 			return {
-				line: `Sc.contained(Sc.on(${src}, "t"), Sc.on(Sc.select(${tgt}, (r) => r.eq(r.flag, true)), "id"))`,
+				line: `Sc.contained(Sc.on(${src}, "t"), Sc.on(Sc.select(${tgt}, (r) => r.flag), "id"))`,
 				type
 			}
 		case "fixedByTerm":
@@ -7735,7 +7733,7 @@ const fixedTargetText = (form: FixedTargetForm, src: string, tgt: string): Fixed
 			}
 		case "unkeyedTarget":
 			return {
-				line: `Sc.contained(Sc.on(${src}, "m"), Sc.on(Sc.select(${tgt}, (r) => r.eq(r.flag, true)), "n"))`,
+				line: `Sc.contained(Sc.on(${src}, "m"), Sc.on(Sc.select(${tgt}, (r) => r.flag), "n"))`,
 				type: undefined
 			}
 	}
@@ -7743,8 +7741,7 @@ const fixedTargetText = (form: FixedTargetForm, src: string, tgt: string): Fixed
 
 /** A fixed-target form's statement over the relations `src` and `tgt`, built through the engine's cores. */
 const fixedTargetValue = (form: FixedTargetForm, src: AnyRelation, tgt: AnyRelation): Statement => {
-	const flagged = () =>
-		selectBuilder(tgt, (row: Readonly<Record<string, unknown>>) => rowHelpers.eq(row["flag"], true))
+	const flagged = () => selectBuilder(tgt, (row: Readonly<Record<string, unknown>>) => row["flag"])
 	switch (form.kind === "valid" ? form.form : form.planted) {
 		case "fixedByValue":
 			return containedBuilder(onBuilder(src, ["t"]), onBuilder(flagged(), ["id"]))

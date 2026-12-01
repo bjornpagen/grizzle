@@ -57,7 +57,7 @@ import {
 	walk
 } from "#test/pg/adapter/login-ambient.fixtures.ts"
 import { ambientFeatures } from "#test/support/ambient.ts"
-import { writeAnswerOf, oneOf, rowsOf } from "#test/support/calls.ts"
+import { writeAnswerOf, oneOf, listedRows } from "#test/support/calls.ts"
 import { installedSchemas, replaceMigrated } from "#test/support/install-migrate.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { pickFrom } from "#test/support/pick.ts"
@@ -169,12 +169,16 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 								]
 								return {
 									writes,
-									linked: yield* rowsOf(db.workload.linkedNotes.once({ params: {}, facts: {} })),
-									amounts: yield* rowsOf(db.workload.everyAmount.once({ params: {}, facts: {} })),
-									at: yield* rowsOf(
+									linked: yield* listedRows(
+										db.workload.linkedNotes.once({ params: {}, facts: {} })
+									),
+									amounts: yield* listedRows(
+										db.workload.everyAmount.once({ params: {}, facts: {} })
+									),
+									at: yield* listedRows(
 										db.workload.atAmount.once({ params: { at: Money.of(p.at) }, facts: {} })
 									),
-									from: yield* rowsOf(
+									from: yield* listedRows(
 										db.workload.fromExact.once({ params: { from: p.from }, facts: {} })
 									),
 									probed: yield* oneOf(

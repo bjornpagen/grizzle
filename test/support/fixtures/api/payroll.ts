@@ -318,7 +318,7 @@ export const Payroll = schema(
 		mirrors(on(Employee, "id"), on(TaxProfile, "employee")),
 		mirrors(
 			on(
-				select(PayLine, (r) => r.eq(r.offCycle, true)),
+				select(PayLine, (r) => r.offCycle),
 				"id"
 			),
 			on(OffCycleReason, "line")
@@ -389,7 +389,7 @@ export const Payroll = schema(
 		key(on(Reissue, "replaces")),
 		key(
 			on(
-				select(Deposit, (r) => r.eq(r.remainder, true)),
+				select(Deposit, (r) => r.remainder),
 				"line"
 			)
 		),

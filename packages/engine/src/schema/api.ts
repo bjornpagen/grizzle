@@ -41,7 +41,7 @@ import type {
 	MembersTyped,
 	Hosted,
 	Parameterless,
-	Predicate,
+	PredicateLike,
 	Refusal,
 	Simplify
 } from "#compiler/types/core/phantom.ts"
@@ -708,7 +708,7 @@ export const check = <
 	R extends AnyRelation | RuleReadDerived,
 	N extends string,
 	C,
-	Pr extends Predicate<never>
+	Pr extends PredicateLike
 >(
 	name: Name,
 	target: R & Showing<N, C>,
@@ -748,7 +748,7 @@ export const select = <
 	R extends AnyRelation | AnyClosed | RuleReadDerived,
 	N extends string,
 	C,
-	Pr extends Predicate<never>
+	Pr extends PredicateLike
 >(
 	target: R & Showing<N, C>,
 	predicate: (row: RowScalars<Shows<N, C>>) => Pr & Parameterless<Pr>

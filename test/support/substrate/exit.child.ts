@@ -15,7 +15,7 @@ import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -61,7 +61,7 @@ const work = (c: ExitCase) =>
 					Effect.gen(function* () {
 						const db = yield* Db.open(o.served.login.roles.app, {})
 						if (c.read) {
-							yield* rowsOf(db.workload.notes.once({ params: {}, facts: {} }))
+							yield* listedRows(db.workload.notes.once({ params: {}, facts: {} }))
 						}
 					}).pipe(withLayer(o.served.layer))
 				)

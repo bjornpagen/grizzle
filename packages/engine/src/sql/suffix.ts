@@ -112,9 +112,10 @@ const suffixTestOf = (e: Expr): { readonly text: Expr; readonly suffix: Expr } |
 
 /**
  * What a condition holds true: `x` of `x = TRUE`, which a condition reads as `x` (PostgreSQL's
- * simplify_boolean_equality); any other condition itself. A suffix test the lowering states held equal to true
- * (Logic.eq(Text.endsWith(t, s), true)) is the test, so its range stands as the condition's conjuncts, each a bound of
- * the key the binding ranges (sql/bind.ts), never one operand of an equality.
+ * simplify_boolean_equality); any other condition itself. A suffix test a predicate position holds,
+ * `where(Text.endsWith(t, s))`, its equality with true (scalar/compute/term.ts booleanHolds), is the test, so its range
+ * stands as the condition's conjuncts, each a bound of the key the binding ranges (sql/bind.ts), never one operand of
+ * an equality.
  */
 const heldTrue = (e: Expr): Expr =>
 	e.kind === "binary" &&

@@ -36,7 +36,7 @@ import {
 	patternsTemplate
 } from "#test/pg/parameters/pattern.fixtures.ts"
 import { bareRecord } from "#test/support/assert.ts"
-import { rowsOf } from "#test/support/calls.ts"
+import { listedRows } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -103,7 +103,7 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 									CallError
 								> = k.via === "relation"
 									? yield* Effect.result(
-											rowsOf(
+											listedRows(
 												db.workload.echoed.once({
 													params: {
 														rows: Arr.map(rows, (b, n) => ({ slug: b.slug, code: b.code, n }))
@@ -113,7 +113,7 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 											)
 										)
 									: yield* Effect.result(
-											rowsOf(
+											listedRows(
 												db.workload.tagged.once({
 													params: {
 														slug: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).slug,

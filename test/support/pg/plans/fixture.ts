@@ -37,7 +37,7 @@ export const Plans = schema(
 		),
 		key(
 			on(
-				select(Note, (x) => x.eq(x.open, true)),
+				select(Note, (x) => x.open),
 				"ticket"
 			)
 		)

@@ -16,6 +16,7 @@ import type {
 	FirstValue,
 	HasOrder,
 	IsRange,
+	NoBooleanLiteral,
 	OfFamily,
 	Operand,
 	OrderedOperand,
@@ -32,6 +33,7 @@ import type {
 } from "#compiler/types/compute/call.ts"
 import type {
 	BindMapParams,
+	BooleanTerm,
 	Carriers,
 	ComputedOrigin,
 	Facts as ProvedFacts,
@@ -556,7 +558,14 @@ type RuleMatch = <
 >
 
 /** Rule.where: filters of the rule it is called on (Rule). */
-type RuleWhere = <S, Params, Sole, Facts, Cx, const Ps extends ReadonlyArray<Predicate<never>>>(
+type RuleWhere = <
+	S,
+	Params,
+	Sole,
+	Facts,
+	Cx,
+	const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>
+>(
 	this: Rule<S, Params, Sole, Facts, Cx>,
 	...predicates: Ps
 ) => Rule<
@@ -916,27 +925,27 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>> | RefinedTerm<A>
 	>(
 		a: A & FirstTerm<A>,
-		b: B & RefinedEquality<A, B>
+		b: B & RefinedEquality<A, B> & NoBooleanLiteral<B>
 	): Compared<"eq", A, B> & Stating<EqualityStates<A, B>>
 	ne<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
 		a: A & FirstTerm<A>,
-		b: B
+		b: B & NoBooleanLiteral<B>
 	): Compared<"ne", A, B>
 	lt<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
 		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B
+		b: B & NoBooleanLiteral<B>
 	): Compared<"lt", A, B>
 	le<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
 		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B
+		b: B & NoBooleanLiteral<B>
 	): Compared<"le", A, B>
 	gt<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
 		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B
+		b: B & NoBooleanLiteral<B>
 	): Compared<"gt", A, B>
 	ge<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
 		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B
+		b: B & NoBooleanLiteral<B>
 	): Compared<"ge", A, B>
 	between<
 		A extends TermBase | FirstValue,
@@ -944,8 +953,8 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		const H extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>
 	>(
 		a: A & FirstTerm<A> & OrderedOperand<A>,
-		low: L,
-		high: H
+		low: L & NoBooleanLiteral<L>,
+		high: H & NoBooleanLiteral<H>
 	): Predicate<P<A> & P<L> & P<H>, Reads<readonly [A, L, H]>> & Shaped<Opaque<readonly [A, L, H]>>
 	/**
 	 * A membership test: over a roster variable it keeps the variable to the handles it lists, which the head that finds
@@ -953,12 +962,12 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 	 */
 	in<A extends TermBase | FirstValue, const Vs extends ReadonlyArray<LiteralOf<LanguageOf<A>>>>(
 		a: A & FirstTerm<A>,
-		values: Vs
+		values: Vs & NoBooleanLiteral<Vs[number]>
 	): Predicate<P<A>, Reads<readonly [A]>> &
 		Shaped<Opaque<readonly [A]>> &
 		Stating<MembershipStates<A, Vs[number]>>
 	/** A conjunction states what each conjunct states; a disjunction states nothing. */
-	and<const Ps extends ReadonlyArray<Predicate<never>>>(
+	and<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
 		predicates: Ps
 	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
 		Stating<StatesOf<Ps>> &
@@ -966,7 +975,7 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		ReadsContexts<PredicateContexts<Ps>> &
 		NegatesIn<Ps>
 	/** A disjunction holds no relational negation: r.not is a rule-level filter (Negating). */
-	or<const Ps extends ReadonlyArray<Predicate<never>>>(
+	or<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
 		predicates: NegationFreeEach<Ps>
 	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
 		Shaped<Disjunction<Ps>> &

@@ -12,6 +12,7 @@ export const refusals = [
 	"a ChangeSet writes only the ordinary relations of its schema and the world relations its role writes",
 	"a bind map names only the imported query's parameters",
 	"a bound query's parameter is the ChangeSet's parameter of its name, at its one type",
+	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal",
 	"a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles",
 	"a closed id's subset holds some handle: except leaves none",
 	"a closed id's subset lists each handle once",
