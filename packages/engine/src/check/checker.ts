@@ -4091,8 +4091,8 @@ class RuleCheck {
 	 */
 	readonly #parentBindings = new Map<VarId, Binding>()
 	/**
-	 * The matches that bind each rule variable without their bind maps reading it, by the description's variable id
-	 * (#matches): the bindings its type settles on.
+	 * The matches that bind each rule variable, by the description's variable id (#matches): the bindings its type
+	 * settles on, of those resolved before a term first reads it.
 	 */
 	readonly #binders = new Map<string, Array<number>>()
 	/** The matches resolved so far, by index (#matches). */
@@ -4502,30 +4502,64 @@ class RuleCheck {
 	}
 
 	/**
-	 * Matches: sources are resolved in order, a source whose bind map reads a variable waiting until every other match
-	 * that binds it without reading it is resolved, so the variable's type is settled when a term first reads it
-	 * (#settle); variable and parent bindings first, then every variable settled, then the constants, which may read any
-	 * variable. A match whose bind map reads a variable it binds as well reads it before it binds it, so its binding
-	 * settles nothing and is held to the type the read settled (#rebind), and no reader waits on it: navigation's
-	 * steps over a float's variable each read it and deliver it again (analysis/theory/navigate.ts #chain `rebound`,
-	 * 4b24278ad9), and waiting on one another none could be resolved.
+	 * Matches: sources are resolved in order, the first ready match first. A match waits on each other match that binds a
+	 * variable this match's bind map reads; it is ready once each variable its bind map reads has a resolved binder and
+	 * each of the variable's other binders is resolved or waits on this match in turn, directly or through matches it
+	 * waits on. So the variable's type is settled when a term first reads it
+	 * (#settle), on the columns of every binder that can precede the reader, and a binder that waits on the reader, and
+	 * so is resolved after it, is held to that type (#rebind). Then variable and parent bindings, then every variable
+	 * settled, then the constants, which may read any variable. A rule whose waits close no cycle is resolved with each
+	 * reader after every binder of what it reads; one two of whose imports each bind a variable the other's bind map
+	 * reads, a stored match binding one of them as well, is resolved the stored match, the import reading its variable,
+	 * the other import, whose binding is held to the stored column's type (census 9, seed 0x7860ce86, case 587, refused
+	 * when a reader waited on every other binder). A match whose bind map reads a variable it binds as well reads it
+	 * before it binds it, so its binding is held to the type the read settled (#rebind): navigation's steps over a
+	 * float's variable each read it and deliver it again (analysis/theory/navigate.ts #chain `rebound`, 4b24278ad9), so
+	 * each waits on the others in turn, and each is resolved once the match binding it first is.
 	 */
 	#matches(): void {
 		const pending = this.rule.matches.map((match, index) => ({ match, index }))
+		/** The variables each match's bind map reads, by the match's index. */
+		const reads = pending.map(({ match }) =>
+			bindTerms(match.source).flatMap(([, e]) => exprVars(e))
+		)
 		for (const { match, index } of pending) {
-			const read = new Set(bindTerms(match.source).flatMap(([, e]) => exprVars(e)))
 			for (const [, e] of entries(match.bindings)) {
-				if (e.kind === "var" && !read.has(e.var)) {
+				if (e.kind === "var") {
 					this.#binders.getOrInsertComputed(e.var, () => []).push(index)
 				}
 			}
 		}
-		/** Whether every match but `index` that binds `x` is resolved, and one is. */
+		/** The unresolved matches but `index` that bind a variable match `index`'s bind map reads. */
+		const awaited = (index: number): ReadonlyArray<number> =>
+			(reads[index] ?? []).flatMap((x) =>
+				(this.#binders.get(x) ?? []).filter((j) => j !== index && !this.#resolved.has(j))
+			)
+		/** Whether unresolved match `j` waits on match `index`, directly or through matches it waits on. */
+		const waitsOn = (j: number, index: number): boolean => {
+			const seen = new Set<number>([j])
+			const frontier = [j]
+			for (const at of frontier) {
+				for (const k of awaited(at)) {
+					if (k === index) {
+						return true
+					}
+					if (!seen.has(k)) {
+						seen.add(k)
+						frontier.push(k)
+					}
+				}
+			}
+			return false
+		}
+		/** Whether a match binding `x` is resolved, and every other but `index` is resolved or waits on `index`. */
 		const complete = (x: string, index: number): boolean =>
 			!this.#unbound(x) &&
-			(this.#binders.get(x) ?? []).every((j) => j === index || this.#resolved.has(j))
+			(this.#binders.get(x) ?? []).every(
+				(j) => j === index || this.#resolved.has(j) || waitsOn(j, index)
+			)
 		const waiting = (q: { readonly match: ResolvedMatch; readonly index: number }) =>
-			bindTerms(q.match.source).flatMap(([, e]) => exprVars(e).filter((x) => !complete(x, q.index)))
+			(reads[q.index] ?? []).filter((x) => !complete(x, q.index))
 		while (isNonEmpty(pending)) {
 			const [p] = pending
 			const found = pending.find((q) => waiting(q).length === 0)
@@ -4538,7 +4572,7 @@ class RuleCheck {
 					p.match.loc,
 					isNonEmpty(unbound)
 						? `a bind map reading variables some match binds; ${unbound.join(", ")} ${unbound.length === 1 ? "is" : "are"} bound by no match before a bind map reads ${unbound.length === 1 ? "it" : "them"}`
-						: `an order of the rule's matches in which a bind map reads each variable once every other match binding it is resolved; ${waiting(p).join(", ")} ${waiting(p).length === 1 ? "waits" : "wait"} on matches that wait on it in turn`
+						: `an order of the rule's matches in which a bind map reads each variable once a match binding it is resolved, and every other binding it that does not wait on the bind map in turn; ${waiting(p).join(", ")} ${waiting(p).length === 1 ? "waits" : "wait"} on matches that wait on it in turn`
 				)
 			}
 			const ready = found

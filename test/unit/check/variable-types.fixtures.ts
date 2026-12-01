@@ -62,28 +62,43 @@ const deliveredChild = (template: OracleTemplate): ScalarType =>
 		"the read delivers its child"
 	).type
 
-/** A pair of holders one variable binds, and the order the rule matches them in. */
+/**
+ * A pair of holders one variable binds, the order the rule matches them in, and whether an import whose bind map reads
+ * the variable is matched between them.
+ */
 export interface BindingCase {
 	readonly first: Refinement
 	readonly second: Refinement
+	readonly reader: "none" | "between"
 }
 
-export const bindingCaseGen: Gen<BindingCase> = element<BindingCase>([
-	{ first: "learner", second: "person" },
-	{ first: "person", second: "learner" },
-	{ first: "learner", second: "learner" },
-	{ first: "lower", second: "upper" },
-	{ first: "upper", second: "lower" }
-])
+export const bindingCaseGen: Gen<BindingCase> = element<BindingCase>(
+	Arr.flatMap(["none", "between"] as const, (reader) =>
+		Arr.map(
+			[
+				{ first: "learner", second: "person" },
+				{ first: "person", second: "learner" },
+				{ first: "learner", second: "learner" },
+				{ first: "lower", second: "upper" },
+				{ first: "upper", second: "lower" }
+			] as const,
+			(pair) => ({ ...pair, reader })
+		)
+	)
+)
 
-export type BindingFeature =
+/** Which order a case binds its variable in, or that neither refinement holds the other. */
+export type BindingOrder =
 	| "the narrower first"
 	| "the wider first"
 	| "one refinement"
 	| "incomparable"
 
-/** A case's feature: which order it binds its variable in, or that neither refinement holds the other. */
-export const bindingFeature = (c: BindingCase): BindingFeature =>
+/** A case's features: its order, and whether an import reads the variable between its binders. */
+export type BindingFeature = BindingOrder | "read between its binders"
+
+/** A case's order: which order it binds its variable in, or that neither refinement holds the other. */
+export const bindingFeature = (c: BindingCase): BindingOrder =>
 	c.first === c.second
 		? "one refinement"
 		: c.first === "lower" || c.first === "upper"
@@ -92,17 +107,26 @@ export const bindingFeature = (c: BindingCase): BindingFeature =>
 				? "the narrower first"
 				: "the wider first"
 
+/** The numbers a person's id is held at: the import whose bind map reads the variable between its binders. */
+const personsOf = query(Held).rule((r) => {
+	const { n } = v(holders.person, "persons")
+	return r.match(holders.person, { n, child: r.param("person", refinements.person) }).find({ n })
+})
+
 /**
- * What a read binding one variable to both holders' ids delivers, matched in the case's order: the variable's type,
- * or the refusal of a variable no one of whose columns' types guarantees the others'.
+ * What a read binding one variable to both holders' ids delivers, matched in the case's order, an import reading it
+ * between them where the case has one: the variable's type, or the refusal of a variable no one of whose columns'
+ * types guarantees the others'; a reader waits for both binders, so the type it reads is the one they settle on.
  */
 export const boundOf = (c: BindingCase): Result.Result<ScalarType, CompileError> => {
 	const read = query(Held).rule((r) => {
 		const { child } = v(holders[c.first], "first")
-		return r
-			.match(holders[c.first], { n: r.param("n", int8), child })
-			.match(holders[c.second], { n: r.param("n", int8), child })
-			.find({ child })
+		const first = r.match(holders[c.first], { n: r.param("n", int8), child })
+		const read =
+			c.reader === "none"
+				? first
+				: first.match(personsOf.bind({ person: child }), { n: v(holders.person, "read").n })
+		return read.match(holders[c.second], { n: r.param("n", int8), child }).find({ child })
 	})
 	return Result.map(compileTemplate(read, undefined, testCompile), deliveredChild)
 }

@@ -112,7 +112,7 @@ export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheChecke
 						"test/unit/analysis/navigation.test.ts#navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheCheckedIR:7f.4:2.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.2.0.1.0.1.0.1.0.1.0.0.1.0.1.2.1.0.1.2.1.0.1.0.0.1.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0"
 					),
 					reason:
-						"a read matching Rel0x0 three times, each binding field0, a double precision, to v1: navigated, each step after the first reads v1 as its input and delivers it again, bound to v1 (analysis/theory/navigate.ts #chain `rebound`, 4b24278ad9), and the checker made a bind map reading v1 wait on every other match binding it (31664c74c6), so the two later steps waited on each other and the navigated read was refused (the merged tree's floor stream, seed 0x3029bc12, case 11). A bind map now waits on the matches that bind a variable without reading it (check/checker.ts #matches)",
+						"a read matching Rel0x0 three times, each binding field0, a double precision, to v1: navigated, each step after the first reads v1 as its input and delivers it again, bound to v1 (analysis/theory/navigate.ts #chain `rebound`, 4b24278ad9), and the checker made a bind map reading v1 wait on every other match binding it (31664c74c6), so the two later steps waited on each other and the navigated read was refused (the merged tree's floor stream, seed 0x3029bc12, case 11). A bind map now waits on each match binding a variable that does not wait on it in turn, and the steps each wait on the others (check/checker.ts #matches)",
 					since: "2026-11-26"
 				}
 			],
@@ -142,12 +142,6 @@ export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheChecke
 					original: "\t\t\t\t\t\trebound.set(e.var, passed)",
 					replacement: "\t\t\t\t\t\trebound.delete(e.var)",
 					why: "A step reads a float variable an earlier step bound as its input alone: the navigated rule binds it once and delivers the -0 the first step read, where the written rule's merge delivers +0; the kept case fails."
-				},
-				{
-					file: "packages/engine/src/check/checker.ts",
-					original: '\t\t\t\tif (e.kind === "var" && !read.has(e.var)) {\n',
-					replacement: '\t\t\t\tif (e.kind === "var") {\n',
-					why: "A match whose bind map reads a variable it binds again counts among its binders: the navigated steps over a float variable, each reading it and delivering it again, wait on one another, and the checker refuses the kept case's navigated read."
 				},
 				{
 					file: "packages/engine/src/analysis/theory/navigate.ts",

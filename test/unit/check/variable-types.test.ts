@@ -11,14 +11,15 @@
  * and its `sittings` parameter of LearnerId took that wider type for its own, its declared refinement lost.
  *
  * The boxes, exhausted: one variable bound to two holders of a learner's id, a LearnerId's and a person's in either
- * order, one refinement twice, or two that neither holds the other's values of; and a relation parameter declared at a
- * LearnerId or a person's id, bound to a query delivering either (variable-types.fixtures.ts).
+ * order, one refinement twice, or two that neither holds the other's values of, with or without an import between them
+ * whose bind map reads the variable, which waits for both, so reads the type they settle on; and a relation parameter
+ * declared at a LearnerId or a person's id, bound to a query delivering either (variable-types.fixtures.ts).
  *
  * Oracles: specification, a variable delivers the narrower holder's own type in either order, and two incomparable
  * holders are refused; a parameter delivers its declared type, and a wider delivery is refused.
  *
- * Features: the narrower first, the wider first, one refinement and incomparable; one refinement, a narrower one
- * delivered and a wider one delivered.
+ * Features: the narrower first, the wider first, one refinement and incomparable, and read between its binders; one
+ * refinement, a narrower one delivered and a wider one delivered.
  */
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
@@ -45,11 +46,20 @@ export const aVariableTakesTheTypeItsColumnsSettleOnWhateverTheOrderOfItsMatches
 	finite(bindingCaseGen),
 	{
 		needs: {},
-		situations: ["the narrower first", "the wider first", "one refinement", "incomparable"],
+		situations: [
+			"the narrower first",
+			"the wider first",
+			"one refinement",
+			"incomparable",
+			"read between its binders"
+		],
 		check: (_, k: Case<BindingFeature>) => (c) =>
 			Effect.sync(() => {
 				const feature = bindingFeature(c)
 				k.note(feature)
+				if (c.reader === "between") {
+					k.note("read between its binders")
+				}
 				const bound = boundOf(c)
 				if (feature === "incomparable") {
 					refused(
@@ -70,7 +80,7 @@ export const aVariableTakesTheTypeItsColumnsSettleOnWhateverTheOrderOfItsMatches
 			kind: "specification",
 			name: "a variable delivers the narrower holder's own type in either order, and two incomparable holders are refused"
 		},
-		box: "one variable bound to a LearnerId's and a person's holder in either order, to one refinement twice, or to two incomparable refinements",
+		box: "one variable bound to a LearnerId's and a person's holder in either order, to one refinement twice, or to two incomparable refinements, with or without an import reading it between its binders",
 		kept: [],
 		kills: [
 			{
@@ -80,6 +90,13 @@ export const aVariableTakesTheTypeItsColumnsSettleOnWhateverTheOrderOfItsMatches
 				replacement:
 					"\t\tif (this.#settled.has(slot.id) || true) {\n\t\t\treturn\n\t\t}\n\t\tthis.#settled.add(slot.id)\n",
 				why: "A variable takes its first binding's type: a sitting's child bound first to a person's id delivers the wider type, by the order of the matches alone, and two incomparable refinements pass."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original:
+					"\t\t\t!this.#unbound(x) &&\n\t\t\t(this.#binders.get(x) ?? []).every(\n\t\t\t\t(j) => j === index || this.#resolved.has(j) || waitsOn(j, index)\n\t\t\t)\n",
+				replacement: "\t\t\t!this.#unbound(x)\n",
+				why: "A bind map reads a variable once one match binding it is resolved, waiting for no other: the import between a person's holder and a LearnerId's reads the child at the person's type, settled before the LearnerId's binding, which that type does not guarantee, and the read is refused."
 			}
 		]
 	}

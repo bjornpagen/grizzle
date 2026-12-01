@@ -85,6 +85,14 @@ export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionRe
 				),
 				reason: "the range case broken at pageParentVar",
 				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:-:0.18.0.1.1.1.1.1.0.1.1.0.1.0.1.0.1.0.0.1.1.0.0.0.1.1.0.3.1.0.0.0.0.0.0.3.3.3.3.1.1.0.0.1.0.0.1.2.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.uca.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.4.0.4.4.0.0.1.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"read 2 matches Rel0x0, binding range40 to v8, then two imports of read 0, each binding a variable the other's bind map reads: the first reads v8 and binds v10, the second reads v10 and binds Bool to v8 again. The checker made a bind map reading a variable wait on every other match binding it, so the imports waited on each other and the live read was refused (census 9, seed 0x7860ce86, case 587). A bind map now waits on each binder that does not wait on it in turn, so the stored match settles v8 and the second import's binding is held to its type (check/checker.ts #matches)",
+				since: "2026-11-30"
 			}
 		],
 		kills: [
@@ -93,6 +101,12 @@ export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionRe
 				original: "\ttransportJson(desc, everyProperty)",
 				replacement: '\ttransportJson(desc, { omit: (key) => key === "dir" })',
 				why: "A description's JSON drops every order's direction (ir/desc.ts descToJson); the round trip property fails."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\t\t\t(j) => j === index || this.#resolved.has(j) || waitsOn(j, index)\n",
+				replacement: "\t\t\t\t(j) => j === index || this.#resolved.has(j)\n",
+				why: "A bind map reading a variable waits on every other match binding it, those that wait on it in turn among them: the kept case's two imports, each binding a variable the other's bind map reads, wait on each other, and its live read is refused."
 			}
 		]
 	})
