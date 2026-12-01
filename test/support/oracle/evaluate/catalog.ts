@@ -184,6 +184,17 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 }
 
 /**
+ * The nodes the oracle declines for every value (evaluation "database"), each by its function and its first operand's
+ * carrier, as `power/float8`: what a suite labelling its entries so reads PostgreSQL alone computes.
+ */
+export const declinedForEveryValue: ReadonlySet<string> = new Set(
+	Arr.map(
+		Arr.filter(nativeOps, (op) => evaluationOf(op) === "database"),
+		(op) => `${op.fn}/${firstOperand(op.operands)}`
+	)
+)
+
+/**
  * The nodes the oracle declines by design for some or all values (evaluation "estimated" or "database"): its declined
  * stop names one, and PostgreSQL alone computes it.
  */

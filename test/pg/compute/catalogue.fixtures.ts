@@ -24,7 +24,11 @@ import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { Numeric, type FiniteDecimal, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { constantEnv, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
+import {
+	constantEnv,
+	declinedForEveryValue,
+	evaluate
+} from "#test/support/oracle/evaluate/catalog.ts"
 import { numericPaddings } from "#test/support/oracle/gen/domain.ts"
 import type { EvalCase } from "#test/support/pg/compute/support.ts"
 import { evaluatorTemplate } from "#test/support/pg/compute/support.ts"
@@ -638,9 +642,6 @@ const gateCarriers: ReadonlyArray<Gate> = [
 
 const operandNames = ["a", "b", "c"] as const
 
-/** The entries the host declines for every value by design (a float's pow, evaluation "database"): no verdict. */
-const declinedEntries: ReadonlySet<string> = new Set(["power/float8", "power/float4"])
-
 /** An entry agreeing with PostgreSQL on a value. */
 type ValueSituation = `${string} value`
 
@@ -684,10 +685,10 @@ const spelledOf = (label: string, c: Gate): ReadonlyArray<SpelledSituation> => {
 
 /**
  * The situations a case of the entry `label` over operands of carrier `c` must reach: declined by the host, for an
- * entry it declines by design; otherwise agreeing on a value, at each class of the carrier, and through each spelling.
+ * entry the oracle declines for every value (declinedForEveryValue: a float's pow, evaluation "database"); otherwise agreeing on a value, at each class of the carrier, and through each spelling.
  */
 const situationsOf = (label: string, c: Gate): Arr.NonEmptyReadonlyArray<CatalogueFeature> =>
-	declinedEntries.has(label)
+	declinedForEveryValue.has(label)
 		? [`${label} declined by the host`]
 		: [
 				`${label} value`,
