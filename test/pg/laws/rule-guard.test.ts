@@ -173,7 +173,7 @@ export const aProbesGuardReadsOneRowOfItsRelationHoweverManyStandAtTheWrittenUni
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "each guard over Value explained as the judge runs it (EXPLAIN ANALYZE): the rows it reads of the stored relations and the index entries its bitmaps read, against the one row an existence reads"
+			name: "each guard over Value explained as the judge runs it (EXPLAIN ANALYZE): the rows it reads of the stored relations and the index entries its bitmaps read, against the one row an existence reads, and its scan of Value planned for its first row, under a Limit of one row"
 		},
 		box: "the content of three packages written beside 200 or 2,000 learners' values at each of them and at a fourth, Value keyed by the learner first",
 		kept: [
@@ -192,7 +192,7 @@ export const aProbesGuardReadsOneRowOfItsRelationHoweverManyStandAtTheWrittenUni
 				original:
 					'\t\t: {\n\t\t\t\t...operandSelect(provedCore("oneRow", unitTargets, [input], where)),\n\t\t\t\tlimit: lit.int(1, types.integer)\n\t\t\t}\n',
 				replacement: "\t\t: fencedRead(unitTargets, input, where)\n",
-				why: "A read of no column reads every row of its input, as the fence of a step does: the guard's read of Value at each written package is planned for every value there, which PostgreSQL reads by a bitmap of every index entry before the EXISTS takes the first; the judge reads every value of the first package it seeks."
+				why: "A read of no column reads every row of its input, as the fence of a step does: the guard's read of Value at each written package is planned for every value there, no Limit of one row over its scan, which PostgreSQL may read by a bitmap of every index entry before the EXISTS takes the first, where here its index-only scan streams and stops at the first."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",

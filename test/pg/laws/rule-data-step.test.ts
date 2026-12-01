@@ -6,9 +6,13 @@
  * writes the sentinel's row, whose trigger fires it, after them. Written before them, the judge read no row of the step,
  * and only the Validate file's full violation check refused it.
  *
+ * A step a reviewer writes before the slot runs deferred, and the slot's SET CONSTRAINTS ALL IMMEDIATE runs the judge
+ * over every capture since the step's, each later capture's row linked behind the one before it, so a breaking step
+ * followed by a lawful write is refused there, in the Structure file all the same.
+ *
  * Over a mutable P and Small, a check over a query of P's rows, a second version adds a column to P with a placeholder,
- * its Structure file holding a reviewer's UPDATE of a stored row's v: one Small keeps applies; one it breaks is refused
- * at that statement of the Structure file with check_violation and Small's law.
+ * its Structure file holding a reviewer's UPDATE of a stored row's v, at the slot or before it beside a later lawful
+ * UPDATE: one Small keeps applies; one it breaks is refused in the Structure file with check_violation and Small's law.
  */
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -23,7 +27,8 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"a data step that keeps the rule applied",
-			"a data step that breaks the rule refused at it"
+			"a data step that breaks the rule refused at it",
+			"a data step before the slot that breaks the rule refused at the slot beside a later write"
 		],
 		check:
 			({ substrate }, c) =>
@@ -35,9 +40,9 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 				),
 		oracle: {
 			kind: "postgresql",
-			name: "the migration's outcome over the data step's value: applied under 10, refused at the data step's statement of the Structure file by check_violation and Small's law at 99"
+			name: "the migration's outcome over the data step's value and place: applied under 10, refused in the Structure file by check_violation and Small's law at 99, at the data step's statement at the slot and at the slot's SET CONSTRAINTS ALL IMMEDIATE before it"
 		},
-		box: "a data step of a reviewed migration writing v 5 or 99 into a stored row of a mutable relation under a check over a query of it",
+		box: "a data step of a reviewed migration writing v 5 or 99 into a stored row of a mutable relation under a check over a query of it, at the Structure file's data-step slot or before it beside a later lawful write",
 		kept: [],
 		kills: [
 			{
@@ -45,7 +50,7 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 				original: 'source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }',
 				replacement:
 					'source: { kind: "values", rows: [[variable(captureNames.row), ...ownValues]] }',
-				why: "A capture's row beside the slot links to none, so the judge the data step fires walks its newest row alone, and the breaking step runs on, refused only by the Validate file's full violation check."
+				why: "A capture's row beside the slot links to none, so the judge the slot's SET CONSTRAINTS ALL IMMEDIATE runs walks the later write's row alone, and the breaking step written before the slot runs on, refused only by the Validate file's full violation check."
 			}
 		]
 	}

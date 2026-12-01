@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, containsElement } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -13,22 +14,35 @@ import { check, derived, mutable, relation, schema, unit } from "#compiler/publi
 import { migrated } from "#test/support/installed.ts"
 import { lawIdOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
-import type { Placeholder } from "#test/support/migrate/review.ts"
+import { dataStepSlot, type Placeholder } from "#test/support/migrate/review.ts"
 import { migrationRefusedLaws } from "#test/support/pg/migrate/support.ts"
 
 /** The value the data step gives P's row 1: one Small keeps, under 10, and one it breaks. */
 const values = [5, 99] as const
 
-/** A case: the value a reviewer's data step of the second version's migration writes into P's row 1. */
+/**
+ * Where the reviewer writes the step in the Structure file: at its data-step slot, right after its SET CONSTRAINTS ALL
+ * IMMEDIATE (migrate/review.ts dataStepSlot), judged at its statement; or before the slot, followed there by a lawful
+ * UPDATE of row 2, both deferred until the slot's SET CONSTRAINTS ALL IMMEDIATE runs the judge over the transaction's
+ * two captures, the step's the older.
+ */
+const placements = ["at the slot", "before the slot, beside a later write"] as const
+
+/** A case: the value a reviewer's data step of the second version's migration writes into P's row 1, and where. */
 export interface DataStep {
 	readonly value: (typeof values)[number]
+	readonly placed: (typeof placements)[number]
 }
 
-export const dataStepGen: Gen<DataStep> = (s) => ({ value: s.draw(element(values)) })
+export const dataStepGen: Gen<DataStep> = (s) => ({
+	value: s.draw(element(values)),
+	placed: s.draw(element(placements))
+})
 
 export type DataStepFeature =
 	| "a data step that keeps the rule applied"
 	| "a data step that breaks the rule refused at it"
+	| "a data step before the slot that breaks the rule refused at the slot beside a later write"
 
 /** P, mutable, and the rule over a query Small: every row's v is under 10, a check over Seen, a query of P's rows. */
 const relationsOf = (withW: boolean) =>
@@ -62,37 +76,32 @@ const wPlaceholder = (_: Placeholder): string => "0"
 
 /**
  * One case: the first version installed with P's rows 1 and 2 of v 1 and 2, then the second migrated over them, its
- * Structure file holding, right after its SET CONSTRAINTS ALL IMMEDIATE (deploy/diff/diff.ts checkedAtOnce), which
- * precedes every data step, a reviewer's UPDATE of row 1's v to the case's value. One Small breaks is refused at that
- * statement of the Structure file by the judge, with Small's check_violation and law: P's capture writes its rows,
- * then the sentinel's row, whose trigger fires the judge at the end of that insert in the immediate transaction, after
- * the rows; written before them, the judge read none, and the full violation check of the Validate file refused the
- * rows instead. One Small keeps is applied.
+ * Structure file holding a reviewer's UPDATE of row 1's v to the case's value: right after its SET CONSTRAINTS ALL
+ * IMMEDIATE (deploy/diff/diff.ts checkedAtOnce), which precedes every data step, or before it, followed by a lawful
+ * UPDATE of row 2. One Small breaks is refused in the Structure file by the judge, with Small's check_violation and law:
+ * at the slot, at its statement, P's capture writing its rows, then the slot's row, whose trigger fires the judge at the
+ * end of that insert in the immediate transaction, after the rows (written before them, the judge read none, and the
+ * full violation check of the Validate file refused the rows instead); before the slot, at the slot's SET CONSTRAINTS
+ * ALL IMMEDIATE, which runs the judge deferred since the step's capture, over every capture since, the step's linked
+ * behind the later write's. One Small keeps is applied.
  */
 export const runDataStep = (d: DataStep, c: Case<DataStepFeature>) =>
 	Effect.gen(function* () {
 		const state = { declared: "" }
 		const edit = (version: number, file: { readonly name: string; readonly text: string }) => {
-			if (version !== 1 || !Str.endsWith("-structure.sql")(file.name)) {
+			const [head, ...tail] = Str.split(dataStepSlot)(file.text)
+			if (version !== 1 || tail.length === 0) {
 				return file.text
 			}
-			const { table, column } = namesOf(state.declared)
-			const marker = "SET CONSTRAINTS ALL IMMEDIATE;"
-			const [head, ...tail] = Str.split(marker)(file.text)
 			if (tail.length !== 1) {
-				throw new Error(
-					"the second version's Structure file sets its constraints immediate once, before its data steps"
-				)
+				throw new Error("the second version's Structure file holds its data-step slot once")
 			}
-			return Arr.join(
-				[
-					head,
-					marker,
-					`\n\nUPDATE ${table("P")} SET ${column("v")} = ${d.value} WHERE ${column("id")} = 1;`,
-					...tail
-				],
-				""
-			)
+			const { table, column } = namesOf(state.declared)
+			const set = (v: number, id: number) =>
+				`\n\nUPDATE ${table("P")} SET ${column("v")} = ${v} WHERE ${column("id")} = ${id};\n\n`
+			return d.placed === "at the slot"
+				? Arr.join([head, dataStepSlot, set(d.value, 1), ...tail], "")
+				: Arr.join([head, set(d.value, 1), set(3, 2), dataStepSlot, ...tail], "")
 		}
 		const outcome = yield* Effect.result(
 			migrated({
@@ -141,9 +150,14 @@ export const runDataStep = (d: DataStep, c: Case<DataStepFeature>) =>
 			`a data step that breaks Small is refused at its statement of the Structure file by check_violation, the judge's: ${failure.message}`
 		)
 		const second = versionOf(state.declared, true)
-		assert.ok(
-			Arr.contains(migrationRefusedLaws(failure), lawIdOf(second.schema, second.small)),
+		assertThat(
+			migrationRefusedLaws(failure),
+			containsElement<string>(lawIdOf(second.schema, second.small)),
 			`the refusal names Small's law: ${failure.message}`
 		)
-		c.note("a data step that breaks the rule refused at it")
+		c.note(
+			d.placed === "at the slot"
+				? "a data step that breaks the rule refused at it"
+				: "a data step before the slot that breaks the rule refused at the slot beside a later write"
+		)
 	})

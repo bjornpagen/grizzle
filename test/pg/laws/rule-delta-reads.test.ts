@@ -77,12 +77,6 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
-				original: "\t\t\tif (into.size === 0) {\n\t\t\t\treturn core\n\t\t\t}\n",
-				replacement: "",
-				why: "A pass-through projection over a delta is read from the whole delta's array before the core over it, which holds the selection's conjunct, meets it, so no conjunct moves into a selection: each of the three upkeeps reads every row of T's delta and keeps its kind's itself; the property fails."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original:
 					'\t\t\t\t\t\tisIn(col("r1", column), [first0.values[0], ...ws.map((w) => w.values[0])])\n',
 				replacement: "\t\t\t\t\t\tundefined\n",

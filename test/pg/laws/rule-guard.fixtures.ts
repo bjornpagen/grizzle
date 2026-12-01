@@ -2,6 +2,14 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import {
+	assertThat,
+	containsElement,
+	eq,
+	fieldsAre,
+	isEmpty,
+	where
+} from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import {
@@ -30,6 +38,7 @@ import {
 	boundQuery,
 	type JudgeFunction,
 	judgeFunctionsOf,
+	scannedTableOf,
 	storedTablesReadBy
 } from "#test/support/judge.ts"
 import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
@@ -333,18 +342,22 @@ const runReady = (
 			`${Formatter.format(learner)}: the judge refuses the unready item's session`
 		)
 		const docTable = installed.installation.names.relation("Doc").name
-		assert.ok(
-			refusal !== undefined &&
-				Option.contains(refusal.table, docTable) &&
-				Arr.contains(
-					lawsOfConstraint(
-						installed.installation.constraintToLaw,
-						{ kind: "table", name: docTable },
-						String(refusal.constraint)
-					) ?? [],
-					law
-				),
-			`${Formatter.format(learner)}: the refusal is the rule's own, raised by its block over Doc's rows, its containment of Sess in Ready (no foreign key holds it): ${String(refusal?.constraint)} on ${String(Option.getOrUndefined(refusal?.table ?? Option.none()))}`
+		assertThat(
+			refusal,
+			fieldsAre<PgErrorFields>({
+				table: eq(Option.some(docTable)),
+				constraint: where(
+					"the laws it serves",
+					(constraint: string | undefined) =>
+						lawsOfConstraint(
+							installed.installation.constraintToLaw,
+							{ kind: "table", name: docTable },
+							String(constraint)
+						) ?? [],
+					containsElement(law)
+				)
+			}),
+			`${Formatter.format(learner)}: the refusal is the rule's own, raised by its block over Doc's rows, its containment of Sess in Ready (no foreign key holds it)`
 		)
 		c.note("refused on the added side by a session of the document")
 	})
@@ -524,6 +537,20 @@ const guardsOf = (
 	return Arr.flatMap(judgeFunctionsOf(installation), (routine) => guards(routine, routine.body))
 }
 
+/**
+ * The scans of a stored relation in `plan` that PostgreSQL planned for every row they match: those no Limit of one row
+ * stands over, between them and the plan's root (planner.c preprocess_limit plans a LIMIT 1's input for its first row,
+ * a scan of startup cost), where a read planned for every row costs a bitmap of every entry before its first wherever
+ * PostgreSQL finds that cheaper.
+ */
+const scansForEveryRow = (plan: PlanNode): ReadonlyArray<PlanNode> =>
+	plan.nodeType === "Limit" && plan.planRows <= 1
+		? []
+		: [
+				...(Option.isSome(scannedTableOf(plan)) ? [plan] : []),
+				...Arr.flatMap(plan.children, scansForEveryRow)
+			]
+
 /** The rows a guard's plan reads of the stored relations, and the index entries its bitmaps read beside them. */
 const valueWork = (plan: PlanNode): number =>
 	rowsRead(plan) +
@@ -557,7 +584,9 @@ const writtenPackages = [1, 2, 3] as const
  * guard over Value explained as the judge runs it (EXPLAIN ANALYZE, `guardsOf`, under its block's advice), before the
  * judge runs, reads one row
  * of the stored relations and no index entry beside them (`valueWork`) at every population, where a guard read to its
- * every row reads every value of each written package, 600 at 1x and 6,000 at 10x. The judge then accepts the content,
+ * every row reads every value of each written package, 600 at 1x and 6,000 at 10x, and its scan of Value stands under
+ * a Limit of one row (`scansForEveryRow`): a read planned for every row streams here, its index-only scan stopping at
+ * the first row the existence takes, but is one a bitmap of every entry may serve. The judge then accepts the content,
  * every value lawful.
  */
 export const runGuardWork = (
@@ -592,6 +621,7 @@ export const runGuardWork = (
 		)
 		assert.ok(guards.length > 0, "a guard of the judge reads Value")
 		let read = 0
+		const forEveryRow: Array<ReadonlyArray<PlanNode>> = []
 		for (const guard of guards) {
 			const bound = yield* boundQuery(
 				(sql, params) => connection.queryValues(sql, params),
@@ -604,7 +634,9 @@ export const runGuardWork = (
 				`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) ${bound.sql}`,
 				bound.params
 			)
-			read += valueWork(succeeded(parsePlan(explained?.[0]), "one EXPLAIN plan").plan)
+			const plan = succeeded(parsePlan(explained?.[0]), "one EXPLAIN plan").plan
+			read += valueWork(plan)
+			forEveryRow.push(scansForEveryRow(plan))
 		}
 		const [judged] = yield* connection.exchange([
 			{ sql: "SET CONSTRAINTS ALL IMMEDIATE", params: [] }
@@ -617,6 +649,13 @@ export const runGuardWork = (
 			read,
 			1,
 			`population ${population}x: the guard reads one value, where it read ${read} rows and index entries, the written packages holding ${learners * writtenPackages.length} values`
+		)
+		assertThat(
+			Arr.filter(Arr.flatten(forEveryRow), (n) =>
+				Option.contains(n.relation, installed.installation.names.relation("Value").name)
+			),
+			isEmpty(),
+			`population ${population}x: each guard's read of Value is planned for its first row, under a Limit of one row`
 		)
 		c.note(population === 1 ? "at one population" : "at ten times it")
 	})
