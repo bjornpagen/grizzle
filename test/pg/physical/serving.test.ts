@@ -63,7 +63,14 @@ const workloadSituations = [
 /**
  * Every served read and routine of a generated workload holds the plan laws, every request it plans is served, and
  * every index it creates is needed, in every pg_class state, each case installing its workload on its own substrate
- * (Substrate.fresh).
+ * (Substrate.fresh). And every served read, a parameterized one as much as one of no parameter, holds the page law
+ * (page-law.ts), run at values drawn from the stored rows it compares and at the values its program drew: each scan of
+ * its plan reads at most 2 × (S × h + R) pages where the read keys its occurrence, S the searches a keyed path makes (one
+ * an evaluation of its own conditions, one a row of the other input of a join whose conditions read it), h the tallest
+ * index of its relation, R the rows it matches; the 2 is one leaf page and one heap page a matched row, and the descent's
+ * h pages with the one leaf a search ends on past its rows within 2h, h ≥ 1. Where the read keys it by nothing, or no
+ * index stands on its relation, at most the smallest structure that holds its columns an evaluation: the heap's pages,
+ * since no state holds an all-visible page and a covering index read index-only also reads every heap page.
  *
  * Its pre-conversion budget: runs 10, coverage cases 10 (test/pg/physical/serving.test.ts at fa10bca50).
  */

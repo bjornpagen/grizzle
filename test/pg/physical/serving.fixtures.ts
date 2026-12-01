@@ -42,6 +42,7 @@ import {
 	type VolumeLoad,
 	volumeState
 } from "#test/pg/physical/serving.ts"
+import { pageLaw, type RelationPages, runValues } from "#test/pg/physical/page-law.ts"
 import {
 	budgetOfScope,
 	fullWorldRole,
@@ -77,7 +78,7 @@ import {
 	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
-import type { FieldKind, ProgramCase } from "#test/support/oracle/public/program.ts"
+import type { FieldKind, ProgramCase, ProgramRead } from "#test/support/oracle/public/program.ts"
 import { sha256Uuid, spread } from "#test/support/plans.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -272,13 +273,16 @@ export const workloadCase = (
 	Effect.gen(function* () {
 		const built = buildSchema(c.schema)
 		const programs: Record<string, unknown> = {}
+		const programReads = new Map<string, ProgramRead>()
 		for (const [at, read] of c.reads.entries()) {
 			switch (read.kind) {
 				case "query":
 					programs[`read${at}`] = buildRoot(built, built.schema, read.query)
+					programReads.set(`read${at}`, read)
 					break
 				case "mixed":
 					programs[`read${at}`] = buildMixed(built, built.schema, read.root)
+					programReads.set(`read${at}`, read)
 					break
 				case "key":
 				case "handle":
@@ -312,13 +316,16 @@ export const workloadCase = (
 		}
 		const role = fullWorldRole(installed, built.schema, [])
 		const reads = yield* Effect.forEach(Rec.toEntries(programs), ([name, program]) =>
-			servedRead(installed, role, program, `the served read ${name}`)
+			Effect.map(servedRead(installed, role, program, `the served read ${name}`), (served) => ({
+				served,
+				program: defined(programReads.get(name), `the program read ${name}`)
+			}))
 		)
-		const scopes = [...Arr.map(reads, (r) => r.scope), ...routineScopes(judged.installation)]
-		const dead = Arr.flatMap(reads, deadArms)
+		const scopes = [...Arr.map(reads, (r) => r.served.scope), ...routineScopes(judged.installation)]
+		const dead = Arr.flatMap(reads, (r) => deadArms(r.served))
 		if (
 			Arr.some(reads, (r) => {
-				const sql = r.template.run.statement.sql
+				const sql = r.served.template.run.statement.sql
 				return "bound" in sql && allenBesideMembership(sql.bound)
 			})
 		) {
@@ -360,11 +367,25 @@ export const workloadCase = (
 			(session, read) =>
 				Effect.gen(function* () {
 					const found: Array<string> = []
+					const valued = yield* Effect.forEach(reads, (r) =>
+						Effect.map(
+							runValues(session, judged, c, r.program),
+							(values) => [r.served.scope, { served: r.served, values }] as const
+						)
+					)
+					const runs = new Map(valued)
+					const pages = new Map<string, RelationPages>()
 					for (const scope of scopes) {
 						const planned = yield* plannedScope(session, scope)
 						const budget = yield* budgetOfScope(session, read, scope, planned)
 						for (const problem of [...lawsOver(scope, planned), ...budget]) {
 							found.push(problem)
+						}
+						const served = runs.get(scope)
+						for (const values of served?.values ?? []) {
+							for (const problem of yield* pageLaw(session, read, defined(served).served, values, pages)) {
+								found.push(problem)
+							}
 						}
 					}
 					const serving = yield* judgeServing(session, read, judged, note)
