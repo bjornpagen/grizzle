@@ -1896,7 +1896,7 @@ export type RecursiveFeature =
 	| "left-linear"
 	| "right-linear"
 	| "relation roots over text"
-	| `length:${number}`
+	| `length:${FixedLength}`
 
 export interface RecursiveCase extends QueryCase {
 	readonly graph: GenGraph
@@ -2113,9 +2113,14 @@ interface FixedLengthCase extends RecursiveCase {
 	readonly length: number
 }
 
+/** The lengths a fixed-length case walks, one to six hops: the roster its `length:` features name. */
+const fixedLengths = [1, 2, 3, 4, 5, 6] as const
+
+type FixedLength = (typeof fixedLengths)[number]
+
 interface FixedLengthSketch {
 	readonly graph: GraphSketch
-	readonly length: number
+	readonly length: FixedLength
 	readonly allRoots: boolean
 	readonly rootPick: number
 	readonly exists: boolean
@@ -2127,7 +2132,7 @@ interface FixedLengthSketch {
 
 const fixedLengthSketchGen: Gen<FixedLengthSketch> = (source) => ({
 	graph: source.draw(graphSketchGen),
-	length: source.draw(int(1, 6)),
+	length: source.draw(map(int(1, fixedLengths.length), (k) => at(fixedLengths, k - 1))),
 	allRoots: source.draw(boolean),
 	rootPick: source.draw(int(0, 15)),
 	exists: source.draw(boolean),
