@@ -277,9 +277,12 @@ const deltaSource = (
  * (ir/dag.ts topoOrder), each node's kind, the delta source each Delta node reads, its relation and side as `deltas`
  * gives it, and each Attach's judged type, which its delivered attachment carries (runtime/lower/tree.ts AttachedTree)
  * and a delivery reads (served/read.ts servedAttach); its parameters' declarations; where its names start and which
- * statement admits its parameters (ReadBackAt); the schema of the refusal function a breach raises through; and its
- * catalog's views. Its context is the transaction's for every
- * read-back. Two read-backs of one query have one surroundings where the rest is one, and two of other kinds in that
+ * statement admits its parameters (ReadBackAt); and the schema of the refusal function a breach raises through. Its
+ * catalog's views, which its lowering reads beside its law model, are no part of it: they are its law model's derived
+ * relations' evidence (laws/model/catalog.ts derivedEvidence of the analysis its basis fixes, program/schema.ts
+ * baseArtifacts), so the law model its programs are kept under (`Lowered`) fixes them, where each read-back digested
+ * every view's keys and containments again (metis's suite generate: 29 s of its change members' CPU). Its context is
+ * the transaction's for every read-back. Two read-backs of one query have one surroundings where the rest is one, and two of other kinds in that
  * order are of two queries, told apart here with no digest of either.
  */
 const surroundings = (
@@ -304,8 +307,7 @@ const surroundings = (
 			at.start.relationStart,
 			at.start.columnStart,
 			at.admission,
-			options.names.schema,
-			options.schema.views
+			options.names.schema
 		],
 		everyProperty
 	)
