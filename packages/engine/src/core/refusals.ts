@@ -5,7 +5,7 @@
  * a named refusal from an incidental mismatch.
  */
 export const refusals = [
-	"ChangeSet.over takes a ChangeSet over a level of its role",
+	"ChangeSet.over takes a ChangeSet over one of its target's levels",
 	"PostgreSQL has no cast between these types that grizzle admits",
 	"a ChangeSet writes a family's members in one stratum: each stratum's family statements are proved against one stratum's edits alone",
 	"a ChangeSet writes only relations its role's write list names",
