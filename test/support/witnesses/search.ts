@@ -26,8 +26,14 @@ import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 
-/** A witnesses table: each situation's witness, by the situation's key (features.ts keyOf). */
-export type Witnesses<A> = Readonly<Record<string, A>>
+/**
+ * A witnesses table: each distinct witness once, in `cases`, and each situation's witness by the situation's key
+ * (features.ts keyOf) as its place in `cases`, so a case that is several situations' witness is written once.
+ */
+export type Witnesses<A> = Readonly<{
+	cases: ReadonlyArray<A>
+	situations: Readonly<Record<string, number>>
+}>
 
 /** What a search reads of a property: its space, the situations it finds witnesses for, and its check. */
 export type WitnessSearch<A, F extends string, E> = Readonly<{
@@ -153,7 +159,8 @@ export const witnessAim = <A, F extends string>(
 	situation: Reached<F>,
 	module: string
 ): Gen<A> => {
-	const witness = table[keyOf(situation)]
+	const place = table.situations[keyOf(situation)]
+	const witness = place === undefined ? undefined : table.cases[place]
 	if (witness === undefined) {
 		throw new Error(
 			`${module}: no witness for ${keyOf(situation)}; rerun test/unit/witnesses/write.child.ts`
@@ -225,17 +232,39 @@ const jsdoc = (text: string, indent: number): string => {
 		: Arr.join([`${pad}/**`, ...Arr.map(lines, (line) => `${pad} * ${line}`), `${pad} */`], "\n")
 }
 
-/** A witness's entry: its comment, naming its situation and what else the case reached, and its value. */
-const entryOf = (found: Found): string => {
-	const others = Arr.filter(found.notes, (note) => note !== found.key)
-	const reached = Arr.isReadonlyArrayNonEmpty(others)
-		? `it also reaches ${Arr.join(others, "; ")}`
-		: "it reaches nothing else"
-	const doc = jsdoc(
-		`${found.key}: case ${found.index} of the search's stream, the shortest reaching it; ${reached}.`,
-		1
+/** A table's distinct witnesses, each once, in the order of the first situation it is the witness of. */
+const distinctOf = (found: ReadonlyArray<Found>): ReadonlyArray<Found> =>
+	Arr.dedupeWith(found, (a, b) => a.printed === b.printed)
+
+/** A distinct witness's entry: its comment, naming its place in the stream and all it reaches, and its value. */
+const caseEntryOf = (found: Found): string =>
+	`${jsdoc(`case ${found.index} of the search's stream; it reaches ${Arr.join(found.notes, "; ")}.`, 2)}\n\t\t${found.printed},`
+
+/** A situation's entry: its comment, naming the situation and its witness, and the witness's place in `cases`. */
+const situationEntryOf = (distinct: ReadonlyArray<Found>, found: Found): string => {
+	const place = Arr.findFirstIndex(distinct, (d) => d.printed === found.printed).pipe(
+		Option.getOrThrow
 	)
-	return `${doc}\n\t${jsonText(found.key)}: ${found.printed},`
+	return `${jsdoc(`${found.key}: case ${found.index} of the search's stream, the shortest reaching it.`, 2)}\n\t\t${jsonText(found.key)}: ${place},`
+}
+
+/** A table's text: its distinct witnesses, then each situation's place among them. */
+const tableText = (t: WitnessTable, found: ReadonlyArray<Found>): string => {
+	const distinct = distinctOf(found)
+	return Arr.join(
+		[
+			`/** ${t.name}'s witnesses, each written once, and each situation's by its key. */`,
+			`export const ${t.name}: Witnesses<${t.type}> = {`,
+			"\tcases: [",
+			...Arr.map(distinct, caseEntryOf),
+			"\t],",
+			"\tsituations: {",
+			...Arr.map(found, (f) => situationEntryOf(distinct, f)),
+			"\t}",
+			"}"
+		],
+		"\n"
+	)
 }
 
 /** A witnesses module's text as its writer writes it, before oxfmt formats it, and what each table's search drew. */
@@ -255,11 +284,7 @@ export const moduleText = (
 			'import type { Witnesses } from "#test/support/witnesses/search.ts"',
 			"",
 			Arr.join(
-				Arr.map(
-					tables,
-					({ t, found }) =>
-						`/** ${t.name}'s witnesses, each situation's by its key. */\nexport const ${t.name}: Witnesses<${t.type}> = {\n${Arr.join(Arr.map(found, entryOf), "\n")}\n}`
-				),
+				Arr.map(tables, ({ t, found }) => tableText(t, found)),
 				"\n\n"
 			),
 			""
@@ -269,7 +294,7 @@ export const moduleText = (
 	const drawn = Arr.map(
 		tables,
 		({ t, found }) =>
-			`${t.label}: ${found.length} witnesses, the last at case ${Arr.reduce(found, 0, (most, f) => Math.max(most, f.index))}`
+			`${t.label}: ${found.length} situations, ${distinctOf(found).length} witnesses, the last at case ${Arr.reduce(found, 0, (most, f) => Math.max(most, f.index))}`
 	)
 	return { text, drawn }
 }
